@@ -427,9 +427,9 @@ def _handle_peer_call(caller_type_id, caller_instance_id, payload):
 
 ```python
 peers = reeve.plugins_get_peers()                                  # list of {instanceId, pluginTypeId}
-reply = reeve.plugins_invoke("acme.spotify", '{"op":"now-playing"}')  # -> str
+reply = reeve.plugins_invoke("acme.player", '{"op":"now-playing"}')  # -> str
 # instance_id narrows when more than one instance of the type runs:
-reply = reeve.plugins_invoke("acme.spotify", "...", instance_id="...")
+reply = reeve.plugins_invoke("acme.player", "...", instance_id="...")
 ```
 
 Errors mirror the family: `not_supported` when no peer-callable instance of the

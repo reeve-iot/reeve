@@ -315,7 +315,7 @@ security axis (kind, network mode, privileges, paths) and an informational axis 
 asserts the desired spec is a subset of it.
 
 **Retained volume** — storage holding data whose loss is unrecoverable: Matter and Thread fabric state,
-Bluetooth bind keys, Z-Wave network keys. Never auto-deleted, matched by label, single-owner.
+Bluetooth bind keys. Never auto-deleted, matched by label, single-owner.
 
 **Adoption** — binding pre-existing labelled resources to a new workload instance after ownership
 evidence is verified.

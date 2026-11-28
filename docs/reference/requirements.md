@@ -154,7 +154,7 @@ event and listed in the device's history for 90 days. Basic shows it as "Turned 
 The plugin reports source health. A device that reports on a cadence, such as a sensor, turns degraded once a reading is
 older than its window. A device that reports on change, such as a light, switch, outlet or camera, stays reachable while
 its driver says Online, and becomes unreachable when the driver says Offline or the plugin instance is down. A session
-plugin (Virtual Devices, Bluetooth, Z-Wave, Matter) whose adapter session has been absent for 180 seconds has its devices
+plugin (Virtual Devices, Bluetooth, Matter) whose adapter session has been absent for 180 seconds has its devices
 marked Offline. During those 180 seconds its devices stay Online and their REST reads say `stale` instead of `fresh`.
 
 Basic shows a sensor silent for 24 hours as Unavailable and counts it in no summary
@@ -491,8 +491,8 @@ execution.
 
 ### Protocols
 
-Zigbee (through the Zigbee2MQTT plugin, or a plugin built on another Zigbee stack), Z-Wave, Matter as a
-controller, Thread, Bluetooth Low Energy, ESPHome, Home Assistant MQTT discovery, Cast, DLNA, UniFi, Spotify and
+Zigbee (through the Zigbee2MQTT plugin, or a plugin built on another Zigbee stack), Matter as a
+controller, Thread, Bluetooth Low Energy, ESPHome, Home Assistant MQTT discovery, Cast, DLNA, UniFi and
 notification services, outbound webhooks included.
 Protocol plugins live in their own repositories. Reeve ships no MQTT broker and needs none. An MQTT plugin
 connects to the broker named in the instance's settings, and an instance that names none is refused.
@@ -715,8 +715,8 @@ section stays in the form, is saved and is delivered to the container.
 
 Password parameters may hold provider references, which resolve before deployment. An unresolved reference blocks
 the deploy. Pinning a provider version is the default where the provider supports it, because rotating a network
-key can orphan secure Z-Wave nodes. An unpinned reference that resolves to a new value raises a redeploy prompt on
-the instance, and the new value is applied only after an operator approves. The pending response lists parameter
+key can orphan the devices secured with it. An unpinned reference that resolves to a new value raises a redeploy prompt
+on the instance, and the new value is applied only after an operator approves. The pending response lists parameter
 names, opaque references and rollout states, never values. A resolution failure must be fixed at the provider
 first.
 
@@ -791,8 +791,8 @@ Parameters and the consented profile commit only on success.
 
 ### Retained volumes
 
-Retained volumes hold data whose loss cannot be recovered: Matter and Thread fabric state, Bluetooth bind keys and
-Z-Wave network keys. They are kept indefinitely, matched by label, owned by one workload, purged only by an
+Retained volumes hold data whose loss cannot be recovered: Matter and Thread fabric state and Bluetooth bind
+keys. They are kept indefinitely, matched by label, owned by one workload, purged only by an
 explicit operator action and offered for restore at reinstall.
 
 ### Networking

@@ -5,7 +5,7 @@ An integration is a plugin. Where it runs is a **topology** decision, not a trus
 | Shape | When | Example |
 |---|---|---|
 | In-process | the protocol is just a network socket | ESPHome over TCP, Cast over TLS, MQTT clients |
-| Sidecar plus a thin companion plugin | a radio is pinned to a host, or the runtime is heavy and native | Thread and 802.15.4, Z-Wave, Bluetooth over the host bus, the Matter bridge |
+| Sidecar plus a thin companion plugin | a radio is pinned to a host, or the runtime is heavy and native | Thread and 802.15.4, Bluetooth over the host bus, the Matter bridge |
 
 A sidecar keeps the backend stateless and horizontally replicable and keeps native build complexity
 off the host. **It is explicitly not a security boundary**: the sidecar and its companion plugin are
@@ -15,7 +15,7 @@ The rule is [Hardware-bound integrations run beside the backend](constraints.md#
 how a sidecar is declared, consented to and updated is in [workloads.md](workloads.md).
 
 Protocol integrations live in their own repositories and release independently: the inbound Matter
-controller, Bluetooth, Z-Wave, the discovery host, and the lightweight in-process plugins. **A change to the plugin SDK is
+controller, Bluetooth, the discovery host, and the lightweight in-process plugins. **A change to the plugin SDK is
 therefore a cross-repository contract change, and a protocol claim is verified in the owning
 repository.** Only the Matter bridge sidecar, the shared session protocol and the BLE decoding library
 live in this repository.

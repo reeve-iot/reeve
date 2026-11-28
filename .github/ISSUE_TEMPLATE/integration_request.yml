@@ -15,7 +15,7 @@ body:
     id: protocol_name
     attributes:
       label: "Protocol / Product Name"
-      description: "e.g., Matter, Z-Wave, Apple HomeKit, Tasmota MQTT"
+      description: "e.g., Matter, Apple HomeKit, Tasmota MQTT"
       placeholder: "e.g., Matter"
     validations:
       required: true

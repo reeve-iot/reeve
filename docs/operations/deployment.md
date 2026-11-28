@@ -356,7 +356,7 @@ Built-in plugins ship inside the image at `/app/plugins`. Marketplace installs n
 ### Node preparation
 
 Label the nodes that carry hardware, then pin the workloads that need it: `reeve-iot.dev/ble`,
-`reeve-iot.dev/has-thread-radio`, `reeve-iot.dev/has-zwave-radio`, `reeve-iot.dev/lan-reachable`.
+`reeve-iot.dev/has-thread-radio`, `reeve-iot.dev/lan-reachable`.
 
 - A privileged adapter needs the namespace's pod-security level to permit privileged pods. Keep the
   stricter warn and audit levels.
@@ -615,7 +615,7 @@ A workload only talks to Reeve, so on Docker it stays on the container network.
 
 ### Retained data
 
-Critical retained data (Matter and Thread fabric material, Bluetooth bind keys, Z-Wave keys) is never
+Critical retained data (Matter and Thread fabric material, Bluetooth bind keys) is never
 deleted automatically. Volumes carry a criticality label so a backup selector can pick them up. Adoption,
 drift detection and teardown key on the workload-instance label, never on a reconstructed name. An adopted
 claim must exist or the operation fails (no path provisions a fresh empty volume in its place), and at most

@@ -8,7 +8,7 @@ This page describes where Reeve fits and where it does not. Reeve goes deep on a
 
 ## Scope
 
-Reeve goes deep, not wide. It invests in architecture, access control and operations (typed workflows, RBAC, OIDC, audit, Kubernetes-native deployment) rather than integration count. It ships a focused plugin set (Zigbee2MQTT, Z-Wave, ESPHome, BLE, Home Assistant MQTT Discovery, the Matter bridge and the virtual-device harness), not thousands of integrations.
+Reeve goes deep, not wide. It invests in architecture, access control and operations (typed workflows, RBAC, OIDC, audit, Kubernetes-native deployment) rather than integration count. It ships a focused plugin set (Zigbee2MQTT, ESPHome, BLE, Home Assistant MQTT Discovery, the Matter bridge and the virtual-device harness), not thousands of integrations.
 
 If breadth of device support is your most important need, Reeve may not be the right tool.
 

@@ -42,15 +42,12 @@ version every plugin manifest declares, and the plugin index.
 | [reeve-testkit](https://github.com/reeve-iot/reeve-testkit) | library (NuGet) | the in-process test harness and recording fakes for plugin authors |
 | [reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins) | plugins | lightweight in-process plugins, each released independently as an OCI artefact |
 | [reeve-plugin-matter](https://github.com/reeve-iot/reeve-plugin-matter) | plugin | the Matter controller and Thread commissioning |
-| [reeve-plugin-z-wave](https://github.com/reeve-iot/reeve-plugin-z-wave) | plugin | the Z-Wave integration (plugin plus sidecar) |
 | [reeve-plugin-bt](https://github.com/reeve-iot/reeve-plugin-bt) | plugin | Bluetooth Low Energy (plugin plus sidecar that owns the radio) |
 | [reeve-plugin-discovery-host](https://github.com/reeve-iot/reeve-plugin-discovery-host) | plugin | network and USB discovery beyond mDNS (SSDP, USB, DHCP) |
-| [reeve-plugin-spotify](https://github.com/reeve-iot/reeve-plugin-spotify) | plugin | a Spotify output plugin |
 | [reeve-plugin-virtual-devices](https://github.com/reeve-iot/reeve-plugin-virtual-devices) | plugin | a household of simulated devices for demos and end-to-end tests |
 | [reeve-index](https://github.com/reeve-iot/reeve-index) | catalogue | the official discovery index of plugins, widgets and blueprints |
 | [reeve-blueprints](https://github.com/reeve-iot/reeve-blueprints) | catalogue | the official starter blueprints (parametrised workflow templates) |
 | [reeve-widgets](https://github.com/reeve-iot/reeve-widgets) | catalogue | the official sandboxed custom dashboard widgets |
-| [reeve-matter-vendors](https://github.com/reeve-iot/reeve-matter-vendors) | catalogue | vendor packs (cluster XML and binding manifests) for the Matter plugin |
 
 A cross-repository problem is fixed by releasing: bump the SDK version, raise a plugin's minimum host
 version, or publish a release. Cross-repository decisions are recorded here; the other repositories hold

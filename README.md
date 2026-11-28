@@ -65,7 +65,7 @@ exposed to the browser. Managed and external recorder postures both work; Reeve 
 Alexa, Home Assistant and any other Matter controller over the LAN — no cloud account, no vendor
 partnership.
 
-**Protocols.** Zigbee, Z-Wave, Matter, Thread, Bluetooth Low Energy, ESPHome, Home Assistant MQTT
+**Protocols.** Zigbee, Matter, Thread, Bluetooth Low Energy, ESPHome, Home Assistant MQTT
 discovery, Cast, DLNA, UniFi and notification services (webhook, email and push) — all through plugins.
 
 **Energy.** Consumption and cost for electricity, gas, water, sewage and heat, with formula-driven
@@ -87,7 +87,7 @@ different levels of access, automations want types and error handling, and "it b
 acceptable. It goes deep rather than wide. The investment is in architecture, access control and operations (typed
 visual workflows, a permission-based access model with per-user and per-device overrides and time windows, OIDC, TOTP
 and WebAuthn, an audit trail, a Helm chart with multi-replica backends, OpenTelemetry) and in a curated plugin set
-(Zigbee2MQTT, Z-Wave, ESPHome, Bluetooth LE, Home Assistant MQTT discovery, Cast, the Matter bridge) instead of
+(Zigbee2MQTT, ESPHome, Bluetooth LE, Home Assistant MQTT discovery, Cast, the Matter bridge) instead of
 integration count.
 
 It fits when you run many devices, several people need different access, you already have an identity provider, you

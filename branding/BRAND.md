@@ -429,7 +429,7 @@ command names keep their own spelling.
 ### Repositories
 
 Lowercase and hyphenated, under `github.com/reeve-iot`. Plugins are named `reeve-plugin-*`, for example
-`reeve-plugin-zwave`.
+`reeve-plugin-bt`.
 
 | Repository | Contents |
 | --- | --- |

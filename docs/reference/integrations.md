@@ -33,10 +33,8 @@ answered; the timestamps identify the health check and diagnostics scan when ava
 | [ESPHome](esphome.md) | In-process | ESPHome nodes over their protobuf API. | [reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins) |
 | [Google Cast](cast-plugin.md) | In-process | Chromecast, Nest speakers and displays, Cast-capable televisions. | [reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins) |
 | Bluetooth LE | Sidecar (radio-pinned) plus companion plugin | Active connections and passive advertisement decoding. | [reeve-plugin-bt](https://github.com/reeve-iot/reeve-plugin-bt) |
-| [Z-Wave](#z-wave) | Sidecar (radio-pinned) plus companion plugin | Wraps a supervised Z-Wave runtime. | [reeve-plugin-z-wave](https://github.com/reeve-iot/reeve-plugin-z-wave) |
 | DLNA | In-process | Media renderers over UPnP. | [reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins) |
 | UniFi | In-process | Presence and client data from a network controller. | [reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins) |
-| Spotify | In-process | Playback state and control through an authorized account. | [reeve-plugin-spotify](https://github.com/reeve-iot/reeve-plugin-spotify) |
 | Notifications | In-process | Email, webhook and mobile push delivery as workflow actions. | [reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins) |
 | Virtual devices | In-process | Deterministic simulated devices for development and testing. | [reeve-plugin-virtual-devices](https://github.com/reeve-iot/reeve-plugin-virtual-devices) |
 | Discovery host | Per-node workload | On-demand SSDP, USB, BLE and DHCP scanning. | [reeve-plugin-discovery-host](https://github.com/reeve-iot/reeve-plugin-discovery-host) |
@@ -54,28 +52,15 @@ how it behaves when it goes wrong.
 | Integration | Guide | Sidecar workload |
 |---|---|---|
 | Matter bridge: publish Reeve devices to Apple Home, Google Home, Alexa, Home Assistant and any other Matter controller | [matter-bridge.md](../operations/matter-bridge.md) | Yes, deployed as described in [deployment](../operations/deployment.md) |
-| Z-Wave | [Z-Wave](#z-wave) | Yes, an adapter sidecar released from its own repository |
 
 Protocol integrations that need no hardware-bound sidecar (Zigbee2MQTT, ESPHome, Home Assistant MQTT discovery,
 Cast, DLNA, UniFi) are described in the pages linked from the catalogue. To write an integration of your
 own, see [plugin authoring](../development/plugin-authoring.md).
 
-## Z-Wave
-
-Z-Wave lives in its own repository,
-[reeve-iot/reeve-plugin-z-wave](https://github.com/reeve-iot/reeve-plugin-z-wave). The sidecar adapter and the
-in-backend client plugin release together, independently of the platform, and consume the published SDK and
-adapter-protocol packages.
-
-Install it from the plugin index like any other plugin. Its architecture and operator setup (controller passthrough,
-network security keys, adapter deployment) are documented in that repository. How any adapter sidecar relates to the
-platform is in the [adapter microservice pattern](adapter-microservice-pattern.md); the deployment mechanics are in
-[deployment](../operations/deployment.md).
-
 ## Choosing a topology
 
-An integration ships as a sidecar only when it needs a radio pinned to a host (Thread and 802.15.4, Z-Wave, a
-Bluetooth stack over the host's device bus) or a heavy native runtime. The sidecar never touches the database. All
+An integration ships as a sidecar only when it needs a radio pinned to a host (Thread and 802.15.4, a Bluetooth
+stack over the host's device bus) or a heavy native runtime. The sidecar never touches the database. All
 persistence flows through its companion plugin.
 
 The split is about topology, not trust: the sidecar and its companion plugin are equally trusted, so a sidecar is not

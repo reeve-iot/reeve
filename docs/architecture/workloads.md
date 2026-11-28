@@ -808,7 +808,7 @@ about the workload's route. The live session count comes from presence, not from
 
 ## Volumes and adoption
 
-Critical retained data (Thread and Matter fabrics, Bluetooth bind keys, Z-Wave keys) is never
+Critical retained data (Thread and Matter fabrics, Bluetooth bind keys) is never
 auto-deleted. Purge is a manual operator action and restore is offered at reinstall.
 
 Adoption, drift and teardown key on the workload-instance label, never on a reconstructed name

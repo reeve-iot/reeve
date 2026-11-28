@@ -57,12 +57,12 @@ string crosses the boundary, so there is no shared-type coupling and the produce
 ```rust
 // Rust: discover peers, then invoke one by type id (instance_id narrows when >1 of the type runs).
 let peers = reeve_plugin_sdk::host::plugins_get_peers()?;            // Vec<RawJson> of {instanceId, pluginTypeId}
-let reply = reeve_plugin_sdk::host::plugins_invoke("acme.spotify", r#"{"op":"now-playing"}"#, None)?; // -> String
+let reply = reeve_plugin_sdk::host::plugins_invoke("acme.player", r#"{"op":"now-playing"}"#, None)?; // -> String
 ```
 ```go
 // Go:
 peers, _ := reeve.PluginsGetPeers()
-reply, err := reeve.PluginsInvoke("acme.spotify", `{"op":"now-playing"}`, "") // instanceID "" = the only one
+reply, err := reeve.PluginsInvoke("acme.player", `{"op":"now-playing"}`, "") // instanceID "" = the only one
 ```
 
 Errors: `not_supported` when no peer-callable instance of the type runs; `invalid_request` when the type has
@@ -74,7 +74,7 @@ answers again after readmission, so do not disable the feature on one refusal.
 
 ```rust
 // Rust: set exposesPeerCall in describe() AND export handle_peer_call.
-let d = PluginDescriptor::notification_sink("Acme Spotify").expose_peer_call();
+let d = PluginDescriptor::notification_sink("Acme Player").expose_peer_call();
 #[plugin_fn]
 pub fn handle_peer_call(input: String) -> FnResult<String> {
     let call: reeve_plugin_sdk::export::PeerCallInput = reeve_plugin_sdk::export::parse_input(&input)?;   // {callerPluginTypeId, callerInstanceId, payload}
@@ -95,12 +95,12 @@ On the **native** lane the producer implements `IPeerCallHandler` and the consum
 
 ```csharp
 // Producer plugin (native): expose a peer service by implementing IPeerCallHandler.
-public sealed class SpotifyPlugin : IOutputPlugin, IPeerCallHandler
+public sealed class PlayerPlugin : IOutputPlugin, IPeerCallHandler
 {
     public Task<string> HandlePeerCallAsync(PeerCallContext caller, string payload, CancellationToken ct)
         => Task.FromResult(NowPlayingJson(payload));
     // ... IReevePlugin members ...
 }
 // Consumer (e.g. a workflow block) — needs the plugins.invoke grant:
-var reply = await HostServices.TryGet<IPeerPluginInvoke>()!.InvokeAsync("acme.spotify", "{\"op\":\"now-playing\"}");
+var reply = await HostServices.TryGet<IPeerPluginInvoke>()!.InvokeAsync("acme.player", "{\"op\":\"now-playing\"}");
 ```

@@ -14,7 +14,7 @@ against the owning plugin instance. The audit rows are written after the change 
 between can leave the move complete without one or both rows.
 
 A version in the reference pins the provider value. Workload password controls pin by default when the
-provider supports versions. This matters for network keys: changing a key can orphan secure Z-Wave nodes.
+provider supports versions. This matters for network keys: changing a key can orphan the devices secured with it.
 
 The host's `Tls__TrustedCaCertificates` is a PEM bundle of additional CA roots, validated and normalized at
 startup (maximum 64 KiB). The host trusts it for its own outbound TLS as well. A workload receives it only when
