@@ -1,11 +1,11 @@
 #!/bin/sh
 set -eu
 
-extism_tag=v1.13.0
-extism_commit=7230657f6f4d8ce5efee291f171ca45782d8c3fe
-extism_release_build_time=2025-11-25T17:12:08Z
-rust_toolchain=1.91.1
-resolver_toolchain=nightly-2025-11-25
+extism_tag=v1.41.0
+extism_commit=051b765bb6abe4fe95d5e4f489f03ad7b137edbc
+extism_release_build_time=2026-10-09T18:12:42Z
+rust_toolchain=1.99.0
+resolver_toolchain=nightly-2026-10-09
 cargo_about_version=0.9.3
 target=x86_64-unknown-linux-gnu
 

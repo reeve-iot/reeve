@@ -438,7 +438,7 @@ internal sealed class BlueprintMarketplaceService(
             approveScripts, "blueprint-rollback", capabilities, blockRegistry, cancellationToken);
         var contentSnapshotJson = gated.ContentJson;
 
-        var bindings = BuildBindingsDictionary(ParseBindings(priorSnapshot!.InputBindingsJson ?? "{}"));
+        var storedBindings = BuildBindingsDictionary(ParseBindings(priorSnapshot!.InputBindingsJson ?? "{}"));
 
         WorkflowResponse workflow;
         IReadOnlyList<DroppedWorkflowSecretResponse> droppedSecrets;
@@ -451,6 +451,7 @@ internal sealed class BlueprintMarketplaceService(
                 var exportDto = gated.Export;
 
                 var inputDefinitions = ParseInputDefinitions(blueprintSlug, contentSnapshotJson);
+                var bindings = BlueprintDefaultBindings.Apply(storedBindings, inputDefinitions);
                 var workflowJson = exportDto.DefinitionJson ?? "{}";
                 var (remappedJson, _) = BlueprintGuidRemapper.Remap(workflowJson);
                 var resolvedJson = inputDefinitions.Count > 0

@@ -89,6 +89,8 @@
     "src/features/automations/executions/ExecutionDetails.test.tsx",
     "src/features/automations/executions/ExecutionHistoryTable.test.tsx",
     "src/features/blueprints/InstallBlueprintDialog.test.tsx",
+    "src/features/blueprints/RepairBlueprintDialog.test.tsx",
+    "src/features/blueprints/blueprintInputUtils.test.ts",
     "src/features/blueprints/marketplace/BlueprintGraphPreview.test.tsx",
     "src/features/blueprints/marketplace/BlueprintInstallDialog.test.tsx",
     "src/features/blueprints/marketplace/BlueprintRollbackDialog.test.tsx",

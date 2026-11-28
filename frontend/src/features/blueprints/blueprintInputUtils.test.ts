@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { BlueprintInputDefinition } from '../../contracts/blueprintContracts'
-import { areBindingsComplete, contentHoldsScriptBlock, scriptApprovalAsked } from './blueprintInputUtils'
+import { areBindingsComplete, contentHoldsScriptBlock, initialBindings, scriptApprovalAsked } from './blueprintInputUtils'
 import { ApiError } from '../../lib/apiErrors'
 
 const OPTIONAL_RATE: BlueprintInputDefinition = {
@@ -55,5 +55,39 @@ describe('scriptApprovalAsked', () => {
   it('answers null for any other refusal', () => {
     expect(scriptApprovalAsked(new ApiError('Forbidden', 403))).toBeNull()
     expect(scriptApprovalAsked(new Error('boom'))).toBeNull()
+  })
+})
+
+describe('initialBindings', () => {
+  const inputs: BlueprintInputDefinition[] = [
+    { name: 'on', label: 'On', default: true, selector: { type: 'boolean' } },
+    { name: 'off', label: 'Off', default: false, selector: { type: 'boolean' } },
+    { name: 'level', label: 'Level', default: 0, selector: { type: 'number' } },
+    { name: 'window', label: 'Window', default: { start: '08:00', end: '09:00' }, selector: { type: 'time_range' } },
+    { name: 'flag', label: 'Flag', required: true, selector: { type: 'boolean' } },
+    { name: 'plain', label: 'Plain', selector: { type: 'room' } },
+    { name: 'nulled', label: 'Nulled', default: null, selector: { type: 'room' } },
+  ]
+
+  it('takes every declared default with its native type and leaves inputs without one unset', () => {
+    expect(initialBindings(inputs)).toEqual({
+      on: true,
+      off: false,
+      level: 0,
+      window: { start: '08:00', end: '09:00' },
+      flag: false,
+    })
+  })
+
+  it('treats a prior null as missing', () => {
+    expect(initialBindings(inputs, { on: null, flag: null, level: null })).toMatchObject({ on: true, flag: false, level: 0 })
+  })
+
+  it('lets a prior value win over the default, including a falsy one', () => {
+    expect(initialBindings(inputs, { on: false, level: 3, plain: 'x' })).toMatchObject({
+      on: false,
+      level: 3,
+      plain: 'x',
+    })
   })
 })

@@ -32,6 +32,11 @@ public static class BlueprintInputSchemaValidator
             try
             {
                 input = ParseInputDefinition(inputEl);
+                if (input != null) ValidateDefault(blueprintId, input);
+            }
+            catch (InvalidBlueprintInputSchemaException)
+            {
+                throw;
             }
             catch (Exception ex)
             {
@@ -247,6 +252,24 @@ public static class BlueprintInputSchemaValidator
         }
     }
 
+    private static void ValidateDefault(string blueprintId, BlueprintInputDefinition input)
+    {
+        if (input.Default == null) return;
+
+        var error = ValidateBindingValue(input, input.Default as JsonElement? ?? JsonSerializer.SerializeToElement(input.Default));
+        if (error != null)
+            throw new InvalidBlueprintInputSchemaException(blueprintId, $"inputs[{input.Name}].default",
+                $"does not match the '{input.Selector.Type}' selector ({error})");
+    }
+
+    private static TimeRangeValue? ParseTimeRangeDefault(JsonElement def)
+    {
+        if (def.TryGetProperty("start", out var start) && start.ValueKind == JsonValueKind.String &&
+            def.TryGetProperty("end", out var end) && end.ValueKind == JsonValueKind.String)
+            return new TimeRangeValue(start.GetString()!, end.GetString()!);
+        return null;
+    }
+
     private static BlueprintInputDefinition ParseInputDefinition(JsonElement el)
     {
         string? name = el.TryGetProperty("name", out var n) ? n.GetString() : null;
@@ -264,8 +287,10 @@ public static class BlueprintInputSchemaValidator
             {
                 JsonValueKind.True => (object?)true,
                 JsonValueKind.False => false,
-                JsonValueKind.Number => def.TryGetDouble(out var dbl) ? dbl : (object?)null,
+                JsonValueKind.Number => def.TryGetDouble(out var dbl) ? dbl : def.Clone(),
                 JsonValueKind.String => def.GetString(),
+                JsonValueKind.Object => ParseTimeRangeDefault(def) ?? (object)def.Clone(),
+                JsonValueKind.Array => def.Clone(),
                 JsonValueKind.Null => null,
                 _ => null
             };
@@ -343,7 +368,7 @@ public static class BlueprintInputSchemaValidator
                 double dval;
                 if (value is JsonElement je)
                 {
-                    if (!je.TryGetDouble(out dval))
+                    if (je.ValueKind != JsonValueKind.Number || !je.TryGetDouble(out dval))
                         return "number.invalid";
                 }
                 else if (!double.TryParse(Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture), System.Globalization.NumberStyles.Any,
@@ -369,8 +394,10 @@ public static class BlueprintInputSchemaValidator
                 string? start = null, end = null;
                 if (value is JsonElement je)
                 {
-                    if (je.TryGetProperty("start", out var s)) start = s.GetString();
-                    if (je.TryGetProperty("end", out var e)) end = e.GetString();
+                    if (je.ValueKind != JsonValueKind.Object)
+                        return "time_range.invalid_start";
+                    if (je.TryGetProperty("start", out var s) && s.ValueKind == JsonValueKind.String) start = s.GetString();
+                    if (je.TryGetProperty("end", out var e) && e.ValueKind == JsonValueKind.String) end = e.GetString();
                 }
                 else if (value is TimeRangeValue trv)
                 {
@@ -404,6 +431,8 @@ public static class BlueprintInputSchemaValidator
             case CapabilitySelector:
             case RoomSelector:
             {
+                if (value is JsonElement { ValueKind: not JsonValueKind.String })
+                    return "value.empty";
                 var str = value is JsonElement je2 ? je2.GetString() : Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture);
                 if (string.IsNullOrWhiteSpace(str))
                     return "value.empty";

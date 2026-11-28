@@ -37,7 +37,7 @@ dotnet build -c Release
 dotnet test ./tests -c Release
 ```
 
-The pinned versions are the ones the host itself runs. The `Reeve.PluginAuthoring.TestKit` package is published separately from this repository, so `dotnet test` restores only once that package is on nuget.org.
+The pinned versions are the ones the host itself runs. The `Reeve.PluginAuthoring.TestKit` package is published to nuget.org from its own repository, [reeve-iot/reeve-testkit](https://github.com/reeve-iot/reeve-testkit).
 
 ## Packaging a release
 

@@ -241,7 +241,7 @@ jobs:
           retention-days: 7
 
   plugin-template:
-    name: Plugin template (5 kinds, build)
+    name: Plugin template (5 kinds, build and test)
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -297,16 +297,17 @@ jobs:
             </packageSourceMapping>
           </configuration>
           EOF
-      - name: Generate and build every kind
+      - name: Generate, build and test every kind
         run: |
           set -euo pipefail
           dotnet new install --force ./templates/Reeve.PluginTemplate
           cd "$RUNNER_TEMP/plugin-test"
           for kind in Input Output Trigger Block Notification; do
-            echo "--- Building kind=$kind ---"
+            echo "--- Building and testing kind=$kind ---"
             rm -rf "TestPlugin_$kind"
             dotnet new reeve-plugin -n "TestPlugin_$kind" --kind="$kind"
             dotnet build "TestPlugin_$kind/TestPlugin_$kind.csproj" -c Release
+            dotnet test "TestPlugin_$kind/tests" -c Release
           done
 
   contracts-codegen:

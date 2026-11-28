@@ -527,8 +527,8 @@ community-trust blueprint carrying a script node needs explicit approval at ever
 
 Install first replaces every GUID-shaped string outside `inputs.*` with a fresh id. It then replaces every placeholder
 (`{{input.X}}`) in one pass by the bound value as its native JSON type, without recursing into a bound value and without
-the expression engine, so install-time placeholders and runtime expressions never mix. A declared default is not merged
-into the bindings, so an unbound input ships its literal placeholder text. A `time_range` input does not wrap midnight.
+the expression engine, so install-time placeholders and runtime expressions never mix. An unbound input first takes its declared
+default, which is merged into the bindings before validation and substitution. A `time_range` input does not wrap midnight.
 
 ### Install, update, repair and rollback go through one apply gate
 

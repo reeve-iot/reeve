@@ -522,7 +522,7 @@ internal sealed class BlueprintRepositoryService(
 
         var inputDefinitions = ParseInputDefinitions(blueprintId, contentJson);
 
-        var bindings = BuildBindingsDictionary(request.InputBindings);
+        var bindings = BlueprintDefaultBindings.Apply(request.InputBindings, inputDefinitions);
         if (inputDefinitions.Count > 0 && homeId != Guid.Empty)
         {
             var validationResult = await bindingValidator.ValidateAsync(
@@ -572,9 +572,7 @@ internal sealed class BlueprintRepositoryService(
             catch { }
         }
 
-        var inputBindingsJson = request.InputBindings != null
-            ? JsonSerializer.Serialize(request.InputBindings)
-            : "{}";
+        var inputBindingsJson = JsonSerializer.Serialize(bindings);
 
         WorkflowResponse workflow;
         IReadOnlyList<DroppedWorkflowSecretResponse> droppedSecrets;
@@ -678,7 +676,8 @@ internal sealed class BlueprintRepositoryService(
                 UpdatedInstallation: null);
         }
 
-        var (updatedBindings, droppedInputs) = RetainDeclaredBindings(existingBindings, newInputDefinitions);
+        var (retainedBindings, droppedInputs) = RetainDeclaredBindings(existingBindings, newInputDefinitions);
+        var updatedBindings = BlueprintDefaultBindings.Apply(retainedBindings, newInputDefinitions);
 
         if (newInputDefinitions.Count > 0 && homeId != Guid.Empty)
         {
@@ -832,8 +831,9 @@ internal sealed class BlueprintRepositoryService(
         var (repairContentJson, exportDto, _, _) = await GateEntryAsync(
             userId, entry, approveScripts, "blueprint-repair", cancellationToken);
         var inputDefinitions = ParseInputDefinitions(installation.BlueprintId, repairContentJson);
-        var (newBindings, droppedInputs) = RetainDeclaredBindings(
+        var (retainedBindings, droppedInputs) = RetainDeclaredBindings(
             BuildBindingsDictionary(request.InputBindings), inputDefinitions);
+        var newBindings = BlueprintDefaultBindings.Apply(retainedBindings, inputDefinitions);
 
         if (homeId != Guid.Empty)
         {
@@ -947,8 +947,19 @@ internal sealed class BlueprintRepositoryService(
             if (entry == null)
                 continue;
 
-            var validateContentJson = await ReadBlueprintBlobAsync(entry.ContentKey, cancellationToken) ?? "{}";
-            var inputDefinitions = ParseInputDefinitions(installation.BlueprintId, validateContentJson);
+            IReadOnlyList<BlueprintInputDefinition> inputDefinitions;
+            try
+            {
+                var validateContentJson = await ReadBlueprintBlobAsync(entry.ContentKey, cancellationToken) ?? "{}";
+                inputDefinitions = ParseInputDefinitions(installation.BlueprintId, validateContentJson);
+            }
+            catch (InvalidBlueprintInputSchemaException ex)
+            {
+                // There is no installation state for unreadable content, so the installation keeps its status.
+                logger.LogWarning(ex, "Skipping the binding check of blueprint installation {InstallationId}: its cached content has an invalid input schema.", installation.Id);
+                continue;
+            }
+
             if (inputDefinitions.Count == 0) continue;
 
             var bindings = BuildBindingsDictionary(

@@ -1,4 +1,12 @@
 <Project>
+  <!-- The runtime the Extism library of backend/src/Reeve.Infrastructure/ExtismRuntime.targets is bundled for: the
+       ReeveExtismRuntimeRid given on the command line, else the project's RuntimeIdentifier, else the SDK's portable one. -->
+  <PropertyGroup>
+    <ReeveExtismRuntimeRid Condition="'$(ReeveExtismRuntimeRid)' == ''">$(RuntimeIdentifier)</ReeveExtismRuntimeRid>
+    <ReeveExtismRuntimeRid Condition="'$(ReeveExtismRuntimeRid)' == ''">$(NETCoreSdkPortableRuntimeIdentifier)</ReeveExtismRuntimeRid>
+    <ReeveExtismRuntimeApplies Condition="'$(ReeveExtismRuntimeRid)' == 'linux-x64'">true</ReeveExtismRuntimeApplies>
+  </PropertyGroup>
+
   <Import Project="$(MSBuildThisFileDirectory)tools/third-party-notices/ThirdPartyNotices.targets"
           Condition="'$(ReeveThirdPartyNotices)' != ''" />
 

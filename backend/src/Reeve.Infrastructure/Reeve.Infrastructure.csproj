@@ -60,7 +60,6 @@
     <PackageReference Include="Fido2.Models" />
     <PackageReference Include="Fido2.AspNet" />
     <PackageReference Include="Extism.Sdk" />
-    <PackageReference Include="Extism.runtime.linux-x64" />
     <PackageReference Include="NSec.Cryptography" />
     <PackageReference Include="Polly" />
     <PackageReference Include="StackExchange.Redis" />
@@ -111,4 +110,6 @@
       <_Parameter1>Reeve.PluginDev.Tests</_Parameter1>
     </AssemblyAttribute>
   </ItemGroup>
+
+  <Import Project="ExtismRuntime.targets" />
 </Project>

@@ -43,6 +43,26 @@ function isEmpty(v: BlueprintInputValue | undefined): boolean {
   return false
 }
 
+/** Bindings exactly as the form shows them: the declared default, `false` for a boolean without one, otherwise unset. */
+export function initialBindings(
+  inputs: BlueprintInputDefinition[],
+  prior?: Record<string, BlueprintInputValue>,
+): Record<string, BlueprintInputValue> {
+  const out: Record<string, BlueprintInputValue> = {}
+  for (const input of inputs) {
+    if (prior && prior[input.name] !== undefined && prior[input.name] !== null) {
+      out[input.name] = prior[input.name]
+      continue
+    }
+    if (input.default !== undefined && input.default !== null) {
+      out[input.name] = input.default
+    } else if (input.selector.type === 'boolean') {
+      out[input.name] = false
+    }
+  }
+  return out
+}
+
 export function areBindingsComplete(
   inputs: BlueprintInputDefinition[],
   values: Record<string, BlueprintInputValue>,

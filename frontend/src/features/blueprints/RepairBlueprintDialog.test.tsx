@@ -25,6 +25,10 @@ const mockDetails = {
   tags: [],
   author: 'Reeve Team',
   description: 'Temperature alert',
+  minPlatformVersion: null,
+  installedVersion: null,
+  updateAvailable: false,
+  contentJson: null,
   isTampered: false,
   hasCSharpScriptNodes: false,
   scriptNodeIds: [],
@@ -288,5 +292,47 @@ describe('RepairBlueprintDialog', () => {
     await user.click(repairBtn)
 
     expect(await screen.findByText(/validation failed|repair failed/i)).toBeInTheDocument()
+  })
+
+  const renderDialog = () => render(
+    <RepairBlueprintDialog
+      installationId={installation.id}
+      repoId={installation.repositoryId}
+      blueprintId={installation.blueprintId}
+      onClose={vi.fn()}
+      onRepaired={vi.fn()}
+    />,
+  )
+
+  it('sends the declared default for a stored binding that is null', async () => {
+    vi.spyOn(apiClient.blueprints, 'getInstallation').mockResolvedValue({ ...installation, inputBindingsJson: '{"brightness":null}' })
+    vi.spyOn(apiClient.blueprints, 'getBlueprintDetails').mockResolvedValue(mockDetails)
+    vi.spyOn(apiClient.blueprints, 'getBindingErrors').mockResolvedValue([])
+    const repairMock = vi.spyOn(apiClient.blueprints, 'repairInstallation').mockResolvedValue(installation)
+    const user = setupUser()
+    renderDialog()
+
+    const repairButton = await screen.findByRole('button', { name: /^repair$/i })
+    await waitFor(() => expect(repairButton).toBeEnabled())
+    await user.click(repairButton)
+
+    await waitFor(() => expect(repairMock).toHaveBeenCalled())
+    expect(repairMock.mock.calls[0][1]).toEqual({ inputBindings: { brightness: 80 } })
+  })
+
+  it('keeps the stored bindings when the input schema cannot be loaded', async () => {
+    vi.spyOn(apiClient.blueprints, 'getInstallation').mockResolvedValue({ ...installation, inputBindingsJson: '{"brightness":42}' })
+    vi.spyOn(apiClient.blueprints, 'getBlueprintDetails').mockRejectedValue(new Error('boom'))
+    vi.spyOn(apiClient.blueprints, 'getBindingErrors').mockResolvedValue([])
+    const repairMock = vi.spyOn(apiClient.blueprints, 'repairInstallation').mockResolvedValue(installation)
+    const user = setupUser()
+    renderDialog()
+
+    const repairButton = await screen.findByRole('button', { name: /^repair$/i })
+    await waitFor(() => expect(repairButton).toBeEnabled())
+    await user.click(repairButton)
+
+    await waitFor(() => expect(repairMock).toHaveBeenCalled())
+    expect(repairMock.mock.calls[0][1]).toEqual({ inputBindings: { brightness: 42 } })
   })
 })

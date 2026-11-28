@@ -28,7 +28,7 @@ import type {
 import type { InstallBlueprintWithInputsRequest } from '../../contracts/generated/blueprints'
 import { BlueprintInputForm } from './BlueprintInputForm'
 import { ScriptApprovalAskedNotice, ScriptApprovalCheckbox } from './ScriptApprovalCheckbox'
-import { areBindingsComplete, needsScriptApproval, scriptApprovalAsked } from './blueprintInputUtils'
+import { areBindingsComplete, initialBindings, needsScriptApproval, scriptApprovalAsked } from './blueprintInputUtils'
 import { DecimalGuardContext, useDecimalGuard } from '../../lib/decimalGuard'
 import { WorkflowSaveAnswerSummary } from '../automations/WorkflowSaveAnswerSummary'
 import { DroppedSecretsNotice } from '../automations/DroppedSecretsNotice'
@@ -61,23 +61,6 @@ function parseInputsSchema(json?: string | null): BlueprintInputDefinition[] {
   }
 }
 
-function applyDefaults(
-  inputs: BlueprintInputDefinition[],
-  prior?: Record<string, BlueprintInputValue>,
-): Record<string, BlueprintInputValue> {
-  const out: Record<string, BlueprintInputValue> = {}
-  for (const input of inputs) {
-    if (prior && Object.prototype.hasOwnProperty.call(prior, input.name)) {
-      out[input.name] = prior[input.name]
-      continue
-    }
-    if (input.default !== undefined && input.default !== null) {
-      out[input.name] = input.default
-    }
-  }
-  return out
-}
-
 export function InstallBlueprintDialog({
   repoId,
   blueprintId,
@@ -87,7 +70,7 @@ export function InstallBlueprintDialog({
   holdsCSharpScript,
   trustLevel,
   inputsSchemaJson,
-  initialBindings,
+  initialBindings: initialBindingsProp,
   folders,
   onClose,
   onInstalled,
@@ -98,7 +81,7 @@ export function InstallBlueprintDialog({
   const [newName, setNewName] = useState(blueprintName)
   const [folderId, setFolderId] = useState('')
   const [bindings, setBindings] = useState<Record<string, BlueprintInputValue>>(() =>
-    applyDefaults(inputs, initialBindings),
+    initialBindings(inputs, initialBindingsProp),
   )
   const [scriptApproved, setScriptApproved] = useState(false)
   const [installed, setInstalled] = useState<InstallBlueprintResponse | null>(null)
