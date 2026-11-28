@@ -21,12 +21,14 @@ env:
 
 jobs:
   build-images:
-    name: Build image reeve-${{ matrix.name }}
-    runs-on: ubuntu-latest
+    name: Build image reeve-${{ matrix.name }} (${{ matrix.arch }})
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
+        name: [backend, frontend, matter-bridge]
+        arch: [amd64, arm64]
         include:
           - name: backend
             context: .
@@ -73,19 +75,20 @@ jobs:
             ${{ matrix.name == 'backend' && format('FILE_VERSION={0}', steps.version.outputs.file_version) || '' }}
             ${{ matrix.name == 'matter-bridge' && format('VERSION={0}', steps.version.outputs.version) || '' }}
           secrets: ${{ matrix.name == 'matter-bridge' && format('github_token={0}', secrets.GITHUB_TOKEN) || '' }}
-          platforms: linux/amd64
-          outputs: type=docker,dest=${{ runner.temp }}/image/image.tar
-          tags: ${{ steps.meta.outputs.tags }}
+          platforms: linux/${{ matrix.arch }}
+          outputs: type=oci,dest=${{ runner.temp }}/image/image.tar
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=${{ matrix.name }}
-          cache-to: type=gha,scope=${{ matrix.name }},mode=max
+          provenance: false
+          sbom: false
+          cache-from: type=gha,scope=${{ matrix.name }}-${{ matrix.arch }}
+          cache-to: type=gha,scope=${{ matrix.name }}-${{ matrix.arch }},mode=max
       - name: Record the tags
         env:
           TAGS: ${{ steps.meta.outputs.tags }}
         run: printf '%s\n' "$TAGS" > "$RUNNER_TEMP/image/tags.txt"
       - uses: actions/upload-artifact@v7
         with:
-          name: image-${{ matrix.name }}
+          name: image-${{ matrix.name }}-${{ matrix.arch }}
           path: ${{ runner.temp }}/image/
           if-no-files-found: error
           compression-level: 0
@@ -295,15 +298,41 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Load and push
+      - name: Install oras
         run: |
           set -euo pipefail
-          for dir in images/image-*; do
-            docker load --input "$dir/image.tar"
+          curl -fsSLo "$RUNNER_TEMP/oras.tar.gz" "https://github.com/oras-project/oras/releases/download/v${ORAS_VERSION}/oras_${ORAS_VERSION}_linux_amd64.tar.gz"
+          echo "$ORAS_SHA256  $RUNNER_TEMP/oras.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/oras.tar.gz" -C "$RUNNER_TEMP" oras
+      - name: Push the images and their manifest lists
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          oras="$RUNNER_TEMP/oras"
+          printf '%s' "$REGISTRY_TOKEN" | "$oras" login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          for name in backend frontend matter-bridge; do
+            base="images/image-$name"
+            amd64_dir="$base-amd64"
+            repo="ghcr.io/reeve-iot/reeve-$name"
+            refs=()
+            for arch in amd64 arm64; do
+              dir="$base-$arch"
+              [ -d "$dir" ] || { echo "the $arch image of $repo was not built"; exit 1; }
+              mkdir "$dir/layout"
+              tar -xf "$dir/image.tar" -C "$dir/layout"
+              jq -e '.manifests | length == 1' "$dir/layout/index.json" > /dev/null
+              digest="$(jq -r '.manifests[0].digest' "$dir/layout/index.json")"
+              # Pushed by digest only, so no per-architecture tag exists in the registry.
+              "$oras" cp --from-oci-layout "$dir/layout@$digest" "$repo"
+              refs+=("$repo@$digest")
+            done
+            tag_args=()
             while read -r tag; do
               [ -n "$tag" ] || continue
-              docker push "$tag"
-            done < "$dir/tags.txt"
+              tag_args+=(--tag "$tag")
+            done < "$amd64_dir/tags.txt"
+            docker buildx imagetools create "${tag_args[@]}" "${refs[@]}"
           done
 
   publish-chart:

@@ -21,7 +21,7 @@ Bring your own; see [Observability](observability.md) and [Backup and restore](b
 
 ## Platform
 
-- **Images.** The published images (`ghcr.io/reeve-iot/reeve-backend`, `reeve-frontend` and `reeve-matter-bridge`) are linux/amd64. The backend image is built on Microsoft's
+- **Images.** The published images (`ghcr.io/reeve-iot/reeve-backend`, `reeve-frontend` and `reeve-matter-bridge`) are multi-architecture images for linux/amd64 and linux/arm64. The backend image is built on Microsoft's
   `aspnet:11.0` image, whose userland is Ubuntu 26.04 LTS (glibc 2.43); an image you derive from it
   installs Ubuntu 26.04 packages. The machine's own distribution does not matter to the containers.
 - **Docker Compose.** Docker Engine with the Compose plugin (profiles and `--profile '*'` are used). The
@@ -49,9 +49,9 @@ requests, not in steady running.
 | x64 at x86-64-v3 (x86-64-v2 plus AVX, AVX2, BMI1, BMI2, F16C, FMA, LZCNT and MOVBE) | yes | Precompiled code is used |
 | x64 at x86-64-v2 (CX16, POPCNT, SSE3, SSSE3, SSE4.1 and SSE4.2) without the x86-64-v3 set | yes | Slower: the host and framework code is compiled just in time |
 | x64 below x86-64-v2 (no SSE4.2 or POPCNT) | **no** | The .NET runtime refuses to start, printing that the CPU is missing baseline instruction sets |
-| arm64 with LSE atomics (Armv8.1 and newer) | from an image you build | Precompiled code is used |
-| arm64 without LSE (Armv8.0) | from an image you build | Slower, as for x86-64-v2 |
-| 32-bit (x86, armv7), including a 32-bit system on a 64-bit processor | **no** | No backend image builds for it |
+| arm64 with LSE atomics (Armv8.1 and newer) | yes | Precompiled code is used |
+| arm64 without LSE (Armv8.0) | yes | Slower, as for x86-64-v2 |
+| 32-bit (x86, armv7), including a 32-bit system on a 64-bit processor | **no** | No image is published for it |
 
 A processor's name or family does not tell its level. Check the machine itself:
 
@@ -63,10 +63,9 @@ A processor's name or family does not tell its level. Check the machine itself:
   minimum, `avx2`, `bmi2`, `fma`, `f16c`, `movbe` and `abm` (LZCNT) for the precompiled code.
 - **arm64.** `grep -m1 Features /proc/cpuinfo` lists `atomics` when the processor has LSE.
 
-The published images are amd64 only; for arm64, build the backend image yourself with
-`docker buildx build --platform linux/arm64`, which compiles it for arm64; see
-[Image builds](../development/image-builds.md#readytorun). On a slow machine that compiles its start-up just
-in time, raise `Bootstrap:MaxStartupSeconds` (60 s) if the start-up watchdog ends the boot with exit code
+Docker and Kubernetes pull the image that matches the node's architecture. The backend image for arm64 is
+compiled for arm64; see [Image builds](../development/image-builds.md#readytorun). On a slow machine that compiles
+its start-up just in time, raise `Bootstrap:MaxStartupSeconds` (60 s) if the start-up watchdog ends the boot with exit code
 75; see [Bootstrap and safe mode](configuration.md#bootstrap-and-safe-mode).
 
 ## Sizing

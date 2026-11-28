@@ -6,6 +6,11 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 
 ## [Unreleased]
 
+### Added
+
+- Images for linux/arm64 alongside linux/amd64 for the backend, the web app and the Matter bridge, and WebAssembly
+  plugins on arm64.
+
 ### Fixed
 
 - Installing a blueprint with an input that has a default no longer puts the placeholder text, such as `{{input.on}}`,

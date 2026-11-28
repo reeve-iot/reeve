@@ -32,9 +32,13 @@ jobs:
       - run: dotnet build Reeve.slnx
 
   backend-unit:
-    name: Backend unit tests
-    runs-on: ubuntu-latest
+    name: Backend unit tests (${{ matrix.arch }})
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
@@ -96,9 +100,13 @@ jobs:
       - run: npm run build
 
   matter-bridge-node:
-    name: Matter bridge typecheck and tests (Node)
-    runs-on: ubuntu-latest
+    name: Matter bridge typecheck and tests (Node, ${{ matrix.arch }})
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -125,7 +133,7 @@ jobs:
 
   integration:
     name: Integration tests (${{ matrix.name }})
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     timeout-minutes: ${{ matrix.timeout }}
     strategy:
       fail-fast: false
@@ -140,6 +148,12 @@ jobs:
             suite: infrastructure
             project: backend/tests/Reeve.Infrastructure.IntegrationTests/Reeve.Infrastructure.IntegrationTests.csproj
             report: backend-infrastructure-integration.xml
+            timeout: 90
+          - name: backend infrastructure (arm64)
+            arch: arm64
+            suite: infrastructure
+            project: backend/tests/Reeve.Infrastructure.IntegrationTests/Reeve.Infrastructure.IntegrationTests.csproj
+            report: backend-infrastructure-integration-arm64.xml
             timeout: 90
           - name: PluginDev
             suite: plugindev
@@ -235,7 +249,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: test-results-${{ matrix.suite }}
+          name: test-results-${{ matrix.suite }}-${{ matrix.arch || 'amd64' }}
           path: test-results/
           if-no-files-found: ignore
           retention-days: 7

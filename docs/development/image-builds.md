@@ -36,6 +36,10 @@ the tag, and the chart's default image tags follow it.
 A release is built from the tagged commit, not promoted from an earlier build, because the version is compiled into
 the binary.
 
+Each image is built natively for linux/amd64 and linux/arm64, on `ubuntu-latest` and `ubuntu-24.04-arm`. Nothing is
+pushed until every build job of the release has succeeded. Then each architecture's image is pushed by digest and a
+multi-architecture manifest list carries the tags, so the registry holds no per-architecture tags.
+
 ## Backend image
 
 `backend/Dockerfile` has these stages:
