@@ -101,4 +101,6 @@ public sealed class BlueprintInputsManifest
     public IReadOnlyList<BlueprintInputDefinition> Inputs { get; init; } = [];
 }
 
-public sealed record TimeRangeValue(string Start, string End);
+public sealed record TimeRangeValue(
+    [property: JsonPropertyName("start")] string Start,
+    [property: JsonPropertyName("end")] string End);

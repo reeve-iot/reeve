@@ -56,7 +56,7 @@ The input schema is published as `schemas/blueprints.schema.json`.
 | `label` | yes | Form label |
 | `description` | no | Helper text under the field |
 | `required` | no | Defaults to `true` |
-| `default` | no | Shown in the form. It is not merged into the bindings, see [install processing order](#install-processing-order). |
+| `default` | no | Shown in the form. An input left unbound takes it, see [install processing order](#install-processing-order). |
 | `selector` | yes | Typed selector |
 
 The set of selectors is closed:
@@ -144,23 +144,23 @@ capabilities and a value.
 }
 ```
 
-## Worked example: toggle a fan
+## Worked example: set a fan's power
 
 This blueprint uses the `device` selector, constrained by capability and device type, and a `boolean` input with a
 default.
 
 ```json
 {
-  "id": "toggle-fan-power",
+  "id": "set-fan-power",
   "schemaVersion": "1.0",
-  "name": "Toggle fan power",
+  "name": "Set fan power",
   "version": "1.0.0",
   "description": "Switch a fan on or off based on a boolean input.",
   "tags": [
     "general"
   ],
   "author": "<author>",
-  "definitionJson": "{\"nodes\":[{\"id\":\"start\",\"blockTypeId\":\"WorkflowInput\",\"position\":{\"x\":160,\"y\":160},\"configuration\":{}},{\"id\":\"toggle\",\"blockTypeId\":\"SetProperty\",\"position\":{\"x\":400,\"y\":160},\"configuration\":{},\"typeArguments\":{\"T\":\"Boolean\"}}],\"edges\":[{\"id\":\"start->toggle\",\"sourceNodeId\":\"start\",\"targetNodeId\":\"toggle\",\"mappings\":{\"Target\":{\"type\":\"literal\",\"literalValue\":{\"deviceId\":\"{{input.device}}\",\"key\":\"fan.isOn\"}},\"Value\":{\"type\":\"literal\",\"literalValue\":\"{{input.on}}\"}}}]}",
+  "definitionJson": "{\"nodes\":[{\"id\":\"start\",\"blockTypeId\":\"WorkflowInput\",\"position\":{\"x\":160,\"y\":160},\"configuration\":{}},{\"id\":\"set-power\",\"blockTypeId\":\"SetProperty\",\"position\":{\"x\":400,\"y\":160},\"configuration\":{},\"typeArguments\":{\"T\":\"Boolean\"}}],\"edges\":[{\"id\":\"start->set-power\",\"sourceNodeId\":\"start\",\"targetNodeId\":\"set-power\",\"mappings\":{\"Target\":{\"type\":\"literal\",\"literalValue\":{\"deviceId\":\"{{input.device}}\",\"key\":\"fan.isOn\"}},\"Value\":{\"type\":\"literal\",\"literalValue\":\"{{input.on}}\"}}}]}",
   "inputs": [
     {
       "name": "device",
@@ -196,7 +196,7 @@ native JSON type (string id, number, object for a time range, boolean).
 |---|---|
 | The two passes never run in the other order, and the installer's own chosen ids are never remapped. | Either mistake destroys the installer's choices. |
 | Substitution is one pass. | It does not recurse into a bound value that itself looks like a placeholder. |
-| A declared default is not merged into the bindings. | Validation treats "has a default" as satisfied, so an input left unbound ships the literal placeholder text into the generated workflow. |
+| An unbound input takes its declared default. | The default is merged into the bindings before validation and substitution, with its native JSON type. An explicit value, including `false` or `0`, always wins. The merged values are stored on the installation, so update and repair render the same values. A default accepted at install therefore stays with the installation: a new version's default applies only to inputs that version adds or that have no stored value. A default must fit its selector, or the blueprint's schema is refused. |
 | The installation row and its workflow commit in one transaction. | A failed installation insert leaves no orphan workflow. |
 | Update and repair persist the re-rendered definition. | |
 | Repair records the version it rendered. | The cache keeps only the latest content, so a repair always renders it, and the installation moves to that version. |
@@ -314,7 +314,7 @@ events are `blueprint.installation.created`, `blueprint.installation.updated`, `
 
 | Symptom | Cause and fix |
 |---|---|
-| An installed blueprint's workflow contains literal placeholder text | An input with a declared default was left unbound. Defaults are never merged into bindings. |
+| An installed blueprint's workflow contains literal placeholder text | An optional input without a default was left unbound. Bind it, or give the input a default. |
 | An installation flips to a binding error | A bound device or room no longer resolves. Repair rebinds and re-renders. |
 | An update is refused listing missing inputs | The new version added a required input. The dialog reopens pre-filled. |
 | A blueprint cannot be installed and is marked tampered | The fetched file did not match its checksum. |

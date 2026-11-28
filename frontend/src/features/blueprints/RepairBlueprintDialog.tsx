@@ -15,7 +15,7 @@ import { queryClient } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
 import type { BlueprintInputDefinition, BlueprintInputValue } from '../../contracts/blueprintContracts'
 import { BlueprintInputForm } from './BlueprintInputForm'
-import { areBindingsComplete, draftDiscardAsked, needsScriptApproval, scriptApprovalAsked } from './blueprintInputUtils'
+import { areBindingsComplete, draftDiscardAsked, initialBindings, needsScriptApproval, scriptApprovalAsked } from './blueprintInputUtils'
 import { DecimalGuardContext, useDecimalGuard } from '../../lib/decimalGuard'
 import { ScriptApprovalAskedNotice, ScriptApprovalCheckbox } from './ScriptApprovalCheckbox'
 import { DraftDiscardConfirm } from './DraftDiscardConfirm'
@@ -88,8 +88,8 @@ export function RepairBlueprintDialog({
   const [draftDiscardAskedState, setDraftDiscardAsked] = useState(false)
   const [draftDiscardConfirmed, setDraftDiscardConfirmed] = useState(false)
 
-  if (!initialised && installationQuery.data) {
-    setBindings(currentBindings)
+  if (!initialised && installationQuery.data && (detailsQuery.data || detailsQuery.isError)) {
+    setBindings(inputs.length > 0 ? initialBindings(inputs, currentBindings) : currentBindings)
     setInitialised(true)
   }
 

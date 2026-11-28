@@ -6,6 +6,12 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 
 ## [Unreleased]
 
+### Fixed
+
+- Installing a blueprint with an input that has a default no longer puts the placeholder text, such as `{{input.on}}`,
+  into the generated workflow. An input left unbound now takes its declared default, and a required on/off input without
+  a default starts switched off so you can install straight away.
+
 ## [1.0.0] - 2026-11-28
 
 First public release.

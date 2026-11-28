@@ -339,7 +339,7 @@ Media plane symptoms (MediaMTX, the remux, switched-off transports, STUN) are in
 | A webhook fires the automation but the payload is nowhere | By design. The body is stored for inspection and replay only, never mapped into input ports | Pass values through automation parameters instead |
 | A scene tile reports success whether the scene fully applied, partly skipped or failed | The tile discarded the activation result | Scene activation is partial by design. The scenes page reports the skipped list correctly |
 | A blueprint installation flips to a binding error and its automation is disabled | A bound device or room no longer resolves | The response names the offending input and the missing entity. Repair rebinds and re-renders |
-| An installed blueprint's automation contains literal placeholder text | An input with a declared default was left unbound; defaults are never merged into bindings | Bind it explicitly |
+| An installed blueprint's automation contains literal placeholder text | An optional input without a default was left unbound | Bind it explicitly |
 | A blueprint cannot be installed and is marked tampered | The fetched file did not match its declared checksum | It stays listed for diagnostics only |
 | The blueprint catalogue silently empties with no operator action | A sync swapped in an unpopulated staging set | The swap keys on an explicit changed flag, and an unresolvable upstream fails closed leaving the live catalogue untouched |
 | Deleting a blueprint repository, or a blueprint-installed automation, returns a conflict | Installation records still reference it | Remove the installation first |

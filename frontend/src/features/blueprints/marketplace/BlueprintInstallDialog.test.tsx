@@ -67,6 +67,71 @@ describe('BlueprintInstallDialog', () => {
     })
   })
 
+  it('sends the declared defaults when the user installs without touching the form', async () => {
+    const installMock = vi.spyOn(apiClient.blueprints, 'installMarketplaceBlueprint').mockResolvedValue({
+      workflowId: 'wf-123',
+      workflowName: 'Motion-triggered Lights',
+      requiresScriptApproval: false,
+      scriptNodeIds: [],
+      outcome: 'Published',
+      versionId: 'cccccccc-0000-4000-8000-000000000001',
+      versionNumber: 1,
+      diagnostics: [],
+      versionPublished: true,
+      publishDeferred: false,
+      droppedSecrets: [],
+    })
+    vi.spyOn(apiClient.blueprints, 'getInstalledBlueprints').mockResolvedValue([])
+    vi.spyOn(apiClient.blueprints, 'listMarketplace').mockResolvedValue({ items: [], totalCount: 0, page: 1, pageSize: 30 })
+
+    const inputsSchemaJson = JSON.stringify([
+      { name: 'on', label: 'Turn on', required: true, default: true, selector: { type: 'boolean' } },
+      { name: 'delay', label: 'Delay', default: 5, selector: { type: 'number' } },
+      { name: 'note', label: 'Note', required: false, selector: { type: 'room' } },
+    ])
+    const user = setupUser()
+    render(<BlueprintInstallDialog {...defaultProps} detail={{ ...blueprintMarketplaceDetailFixture, inputsSchemaJson }} />)
+
+    await user.click(screen.getByRole('button', { name: /^install$/i }))
+
+    await waitFor(() => expect(installMock).toHaveBeenCalled())
+    const body = installMock.mock.calls[0][2] as { inputBindings: Record<string, unknown> }
+    expect(body.inputBindings).toEqual({ on: true, delay: 5 })
+    expect(body.inputBindings.on).toBe(true)
+  })
+
+  it('lets the user install at once with a required boolean without a default and sends false', async () => {
+    const installMock = vi.spyOn(apiClient.blueprints, 'installMarketplaceBlueprint').mockResolvedValue({
+      workflowId: 'wf-123',
+      workflowName: 'Motion-triggered Lights',
+      requiresScriptApproval: false,
+      scriptNodeIds: [],
+      outcome: 'Published',
+      versionId: 'cccccccc-0000-4000-8000-000000000001',
+      versionNumber: 1,
+      diagnostics: [],
+      versionPublished: true,
+      publishDeferred: false,
+      droppedSecrets: [],
+    })
+    vi.spyOn(apiClient.blueprints, 'getInstalledBlueprints').mockResolvedValue([])
+    vi.spyOn(apiClient.blueprints, 'listMarketplace').mockResolvedValue({ items: [], totalCount: 0, page: 1, pageSize: 30 })
+
+    const inputsSchemaJson = JSON.stringify([
+      { name: 'power', label: 'Power', required: true, selector: { type: 'boolean' } },
+    ])
+    const user = setupUser()
+    render(<BlueprintInstallDialog {...defaultProps} detail={{ ...blueprintMarketplaceDetailFixture, inputsSchemaJson }} />)
+
+    const install = screen.getByRole('button', { name: /^install$/i })
+    expect(install).toBeEnabled()
+    await user.click(install)
+
+    await waitFor(() => expect(installMock).toHaveBeenCalled())
+    const body = installMock.mock.calls[0][2] as { inputBindings: Record<string, unknown> }
+    expect(body.inputBindings).toEqual({ power: false })
+  })
+
   it('asks for the script approval after an approval-required refusal of an install and retries with it', async () => {
     const onInstalled = vi.fn()
     const installMock = vi.spyOn(apiClient.blueprints, 'installMarketplaceBlueprint')

@@ -13,10 +13,10 @@ import Typography from '@mui/material/Typography'
 import { apiClient } from '../../../lib/api'
 import { queryKeys } from '../../../lib/queryKeys'
 import { DecimalGuardContext, useDecimalGuard } from '../../../lib/decimalGuard'
-import type { BlueprintInputValue, InstallBlueprintResponse } from '../../../contracts/blueprintContracts'
+import type { BlueprintInputDefinition, BlueprintInputValue, InstallBlueprintResponse } from '../../../contracts/blueprintContracts'
 import type { BlueprintMarketplaceDetail } from '../../../contracts/generated/blueprints'
 import { BlueprintInputForm } from '../BlueprintInputForm'
-import { areBindingsComplete, scriptApprovalAsked } from '../blueprintInputUtils'
+import { areBindingsComplete, initialBindings, scriptApprovalAsked } from '../blueprintInputUtils'
 import { ScriptApprovalAskedNotice, ScriptApprovalCheckbox } from '../ScriptApprovalCheckbox'
 import { WorkflowSaveAnswerSummary } from '../../automations/WorkflowSaveAnswerSummary'
 import { DroppedSecretsNotice } from '../../automations/DroppedSecretsNotice'
@@ -42,7 +42,9 @@ function parseInputsSchema(json?: string | null) {
 export function BlueprintInstallDialog({ open, detail, onClose, onInstalled }: Props) {
   const queryClient = useQueryClient()
   const inputDefs = parseInputsSchema(detail.inputsSchemaJson)
-  const [bindings, setBindings] = useState<Record<string, BlueprintInputValue>>({})
+  const [bindings, setBindings] = useState<Record<string, BlueprintInputValue>>(() =>
+    initialBindings(inputDefs as BlueprintInputDefinition[]),
+  )
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [unpublished, setUnpublished] = useState<InstallBlueprintResponse | null>(null)
   const [askedScriptNodes, setAskedScriptNodes] = useState<string[] | null>(null)

@@ -269,6 +269,134 @@ public sealed class BlueprintMarketplaceApiTests : IDisposable
             .Should().BeFalse("deleteWorkflow=true must remove the generated workflow");
     }
 
+    [Fact]
+    public async Task Install_with_an_accepted_default_writes_the_default_with_its_json_type()
+    {
+        await factory.SeedHouseholdMemberAsync();
+        var (repoId, _) = await SeedCacheEntryAsync("defaulted", "1.0.0", "Defaulted",
+            contentJson: BuildDefaultedInputsWorkflowJson("Defaulted"));
+
+        var installReq = new InstallBlueprintWithInputsRequest(
+            Version: "1.0.0",
+            InputBindings: null,
+            NewName: null, FolderId: null);
+        var installResponse = await client.PostAsJsonAsync($"/api/blueprints/marketplace/{repoId}/defaulted/install", installReq);
+        installResponse.StatusCode.Should().Be(HttpStatusCode.OK, await installResponse.Content.ReadAsStringAsync());
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        var workflow = await db.WorkflowStore().Workflows.AsNoTracking().SingleAsync(w => w.Name == "Defaulted");
+        var definition = (await db.WorkflowStore().WorkflowVersions.AsNoTracking()
+            .Where(v => v.WorkflowId == workflow.Id).OrderByDescending(v => v.VersionNumber).FirstAsync()).DefinitionJson;
+
+        definition.Should().NotContain("{{input.");
+        var nodes = JsonDocument.Parse(definition).RootElement.GetProperty("nodes").EnumerateArray().ToList();
+        var gate = nodes.Single(n => n.GetProperty("id").GetString() == "gate").GetProperty("configuration");
+        var wait = nodes.Single(n => n.GetProperty("id").GetString() == "wait").GetProperty("configuration");
+        gate.GetProperty("Condition").ValueKind.Should().Be(JsonValueKind.True);
+        wait.GetProperty("DurationMs").ValueKind.Should().Be(JsonValueKind.Number);
+        wait.GetProperty("DurationMs").GetDouble().Should().Be(7);
+
+        var installation = await db.BlueprintInstallations.AsNoTracking().SingleAsync(i => i.WorkflowId == workflow.Id);
+        var stored = JsonDocument.Parse(installation.InputBindingsJson).RootElement;
+        stored.GetProperty("armed").ValueKind.Should().Be(JsonValueKind.True);
+        stored.GetProperty("level").GetDouble().Should().Be(7);
+        stored.GetProperty("window").GetProperty("start").GetString().Should().Be("08:00");
+        stored.GetProperty("window").GetProperty("end").GetString().Should().Be("09:00");
+
+        var update = await client.PostAsync($"/api/blueprint-installations/{installation.Id}/update", null);
+        update.StatusCode.Should().Be(HttpStatusCode.OK, await update.Content.ReadAsStringAsync());
+
+        var repair = await client.PostAsJsonAsync($"/api/blueprint-installations/{installation.Id}/repair",
+            new RepairInstallationRequest(new Dictionary<string, object?> { ["level"] = null }));
+        repair.StatusCode.Should().Be(HttpStatusCode.OK, await repair.Content.ReadAsStringAsync());
+
+        using var verifyScope = factory.Services.CreateScope();
+        var verifyDb = verifyScope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        var repaired = await verifyDb.BlueprintInstallations.AsNoTracking().SingleAsync(i => i.Id == installation.Id);
+        var repairedBindings = JsonDocument.Parse(repaired.InputBindingsJson).RootElement;
+        repairedBindings.GetProperty("armed").ValueKind.Should().Be(JsonValueKind.True, "repair merges the declared defaults for unbound inputs");
+        repairedBindings.GetProperty("level").GetDouble().Should().Be(7, "an explicit null counts as unbound");
+        repairedBindings.GetProperty("window").GetProperty("start").GetString().Should().Be("08:00");
+    }
+
+    [Fact]
+    public async Task Update_of_an_installation_with_accepted_defaults_keeps_the_stored_default_values()
+    {
+        await factory.SeedHouseholdMemberAsync();
+        var (repoId, entryId) = await SeedCacheEntryAsync("defaulted-upd", "1.0.0", "Defaulted Update",
+            contentJson: BuildDefaultedInputsWorkflowJson("Defaulted Update"));
+        (await client.PostAsJsonAsync($"/api/blueprints/marketplace/{repoId}/defaulted-upd/install",
+            new InstallBlueprintWithInputsRequest("1.0.0", null, null, null))).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        Guid installationId;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+            installationId = (await db.BlueprintInstallations.AsNoTracking().SingleAsync()).Id;
+            var entry = await db.BlueprintCacheEntries.SingleAsync(e => e.Id == entryId);
+            entry.Update("2.0.0", "sha256-v2", isTampered: false, factory.Clock.UtcNow);
+            await db.SaveChangesAsync();
+            await scope.ServiceProvider.GetRequiredService<IObjectStorageProvider>().ForCore("blueprint-cache")
+                .PutBytesAsync(entry.ContentKey,
+                    Encoding.UTF8.GetBytes(BuildDefaultedInputsWorkflowJson("Defaulted Update", levelDefault: 9)), options: null);
+        }
+
+        var update = await client.PostAsync($"/api/blueprint-installations/{installationId}/update", null);
+        update.StatusCode.Should().Be(HttpStatusCode.OK, await update.Content.ReadAsStringAsync());
+
+        using var verifyScope = factory.Services.CreateScope();
+        var verifyDb = verifyScope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        var installation = await verifyDb.BlueprintInstallations.AsNoTracking().SingleAsync(i => i.Id == installationId);
+        installation.InstalledVersion.Should().Be("2.0.0");
+        var stored = JsonDocument.Parse(installation.InputBindingsJson).RootElement;
+        stored.GetProperty("level").GetDouble().Should().Be(7, "the default accepted at install stays with the installation");
+        stored.GetProperty("armed").ValueKind.Should().Be(JsonValueKind.True);
+        stored.GetProperty("window").GetProperty("end").GetString().Should().Be("09:00");
+
+        var workflow = await verifyDb.WorkflowStore().Workflows.AsNoTracking().SingleAsync(w => w.Id == installation.WorkflowId);
+        var definition = (await verifyDb.WorkflowStore().WorkflowVersions.AsNoTracking()
+            .Where(v => v.WorkflowId == workflow.Id).OrderByDescending(v => v.VersionNumber).FirstAsync()).DefinitionJson;
+        definition.Should().NotContain("{{input.");
+        var nodes = JsonDocument.Parse(definition).RootElement.GetProperty("nodes").EnumerateArray().ToList();
+        nodes.Single(n => n.GetProperty("id").GetString() == "gate").GetProperty("configuration")
+            .GetProperty("Condition").ValueKind.Should().Be(JsonValueKind.True);
+        nodes.Single(n => n.GetProperty("id").GetString() == "wait").GetProperty("configuration")
+            .GetProperty("DurationMs").GetDouble().Should().Be(7);
+    }
+
+    private static string BuildDefaultedInputsWorkflowJson(string name, int levelDefault = 7)
+    {
+        var definition = JsonSerializer.Serialize(new
+        {
+            nodes = new object[]
+            {
+                new { id = "start", blockTypeId = "WorkflowInput", position = new { x = 0, y = 0 }, configuration = new { } },
+                new { id = "gate", blockTypeId = "IfElse", position = new { x = 100, y = 0 }, configuration = new Dictionary<string, object> { ["Condition"] = "{{input.armed}}" } },
+                new { id = "wait", blockTypeId = "WaitForDuration", position = new { x = 200, y = 0 }, configuration = new Dictionary<string, object> { ["DurationMs"] = "{{input.level}}" } },
+            },
+            edges = new object[]
+            {
+                new { id = "start->gate", sourceNodeId = "start", targetNodeId = "gate", mappings = Array.Empty<object>() },
+                new { id = "start->wait", sourceNodeId = "start", targetNodeId = "wait", mappings = Array.Empty<object>() },
+            },
+        });
+
+        return JsonSerializer.Serialize(new
+        {
+            id = Guid.NewGuid().ToString(),
+            name,
+            version = "1.0.0",
+            definitionJson = SeededWorkflow.WellFormed(definition),
+            inputs = new object[]
+            {
+                new { name = "armed", label = "Armed", required = true, @default = true, selector = new { type = "boolean" } },
+                new { name = "level", label = "Level", required = true, @default = levelDefault, selector = new { type = "number" } },
+                new { name = "window", label = "Window", required = true, @default = new { start = "08:00", end = "09:00" }, selector = new { type = "time_range" } },
+            },
+        });
+    }
+
     private static string BuildDeviceInputWorkflowJson(string name)
     {
         var definition = JsonSerializer.Serialize(new

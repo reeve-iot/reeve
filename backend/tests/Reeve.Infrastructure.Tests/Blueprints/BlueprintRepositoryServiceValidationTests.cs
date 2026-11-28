@@ -111,4 +111,22 @@ public sealed class BlueprintRepositoryServiceValidationTests : IDisposable
         installation.Status.Should().Be(BlueprintInstallationStatus.Active);
         enabled.Should().BeTrue();
     }
+
+    [Fact]
+    public async Task An_installation_whose_cached_content_has_an_invalid_schema_is_skipped_and_the_others_are_still_checked()
+    {
+        var broken = new BlueprintCacheEntry(Guid.NewGuid(), repoId, "broken", "1.0.0", "sha256:y", false, DateTimeOffset.UnixEpoch);
+        db.BlueprintCacheEntries.Add(broken);
+        db.SaveChanges();
+        await storage.ForCore("blueprint-cache").PutBytesAsync(broken.ContentKey, Encoding.UTF8.GetBytes(
+            """{"name":"x","definitionJson":"{}","inputs":[{"name":"on","label":"On","default":"yes","selector":{"type":"boolean"}}]}"""),
+            options: null);
+        var brokenId = SeedUnboundInstallation(workflowEnabled: true, blueprintId: "broken");
+        var unboundId = SeedUnboundInstallation(workflowEnabled: true);
+
+        await CreateService().ValidateAllInstallationsAsync(userId, Guid.Empty);
+
+        (await ReadAsync(brokenId)).Installation.Status.Should().Be(BlueprintInstallationStatus.Active);
+        (await ReadAsync(unboundId)).Installation.Status.Should().Be(BlueprintInstallationStatus.BindingError);
+    }
 }
