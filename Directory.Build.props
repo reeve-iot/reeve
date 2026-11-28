@@ -4,6 +4,8 @@
     <ReeveSdkTargetFramework>net11.0</ReeveSdkTargetFramework>
     <ReeveMobileTargetFramework>net11.0</ReeveMobileTargetFramework>
     <ReeveAndroidTargetFramework>$(ReeveMobileTargetFramework)-android</ReeveAndroidTargetFramework>
+    <!-- The Extism runtime downloaded by backend/src/Reeve.Infrastructure/ExtismRuntime.targets; the notices name it too. -->
+    <ReeveExtismRuntimeVersion>1.41.0</ReeveExtismRuntimeVersion>
   </PropertyGroup>
 
   <PropertyGroup>

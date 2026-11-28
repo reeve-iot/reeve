@@ -1,0 +1,110 @@
+<Project>
+  <!--
+    The native Extism runtime (libextism.so, Wasmtime inside) that Extism.Sdk's DllImport("extism") loads.
+
+    It is taken from the upstream GitHub release instead of the NuGet package Extism.runtime.linux-x64, whose newest
+    build (1.13.0) bundles Wasmtime 37 and has no successor. Linux x64 only, as the package was.
+
+    Provenance: https://github.com/extism/extism/releases/tag/v1.41.0 (commit 051b765bb6abe4fe95d5e4f489f03ad7b137edbc),
+    asset libextism-x86_64-unknown-linux-gnu-v1.41.0.tar.gz, built by upstream CI with rustc 1.99.0. The tarball hash is
+    the one in the release's libextism-x86_64-unknown-linux-gnu-v1.41.0.checksum.txt, and was recomputed on the
+    downloaded file. The library hash is that of libextism.so inside the tarball. The licences of the crates linked into
+    it are listed in tools/third-party-notices/licenses/Extism.runtime-<version>-crates.txt, which
+    tools/third-party-notices/extism-runtime/generate.sh produces.
+
+    ReeveExtismRuntimeVersion (in Directory.Build.props, so the notices can name the same version),
+    ReeveExtismRuntimeTarballSha256 and ReeveExtismRuntimeLibrarySha256 change together, and so do the pins in
+    generate.sh and the crate list. Renovate does not track this file.
+
+    Reeve.Infrastructure is a library, so a RuntimeIdentifier given to the app being published does not reach it. The
+    target runtime is ReeveExtismRuntimeRid, which the backend Dockerfile passes on the command line; Directory.Build.targets
+    derives ReeveExtismRuntimeApplies from it, so the third-party notices list the runtime only where it is bundled.
+
+    The tarball is downloaded once into a cache beside the NuGet package folder and checked against the pinned hash;
+    the extracted library is checked against its pinned hash on every build. The library lands in the output root of
+    every project that references Reeve.Infrastructure (build, test and publish output), where the host probes first.
+  -->
+  <PropertyGroup>
+    <ReeveExtismRuntimeTarballSha256>753cef478c853556212f6ad64b6e98adbc8b7908931c54b79678bb7c1fb2643b</ReeveExtismRuntimeTarballSha256>
+    <ReeveExtismRuntimeLibrarySha256>44eb7ed56c6b5610b97b9aa62a436e6ff7e3175730e487c42bb67105185d7e01</ReeveExtismRuntimeLibrarySha256>
+    <ReeveExtismRuntimeTarball>libextism-x86_64-unknown-linux-gnu-v$(ReeveExtismRuntimeVersion).tar.gz</ReeveExtismRuntimeTarball>
+    <ReeveExtismRuntimeUrl>https://github.com/extism/extism/releases/download/v$(ReeveExtismRuntimeVersion)/$(ReeveExtismRuntimeTarball)</ReeveExtismRuntimeUrl>
+
+    <ReeveExtismRuntimePackagesRoot>$(NuGetPackageRoot)</ReeveExtismRuntimePackagesRoot>
+    <ReeveExtismRuntimePackagesRoot Condition="'$(ReeveExtismRuntimePackagesRoot)' == '' and '$(NUGET_PACKAGES)' != ''">$(NUGET_PACKAGES)</ReeveExtismRuntimePackagesRoot>
+    <ReeveExtismRuntimePackagesRoot Condition="'$(ReeveExtismRuntimePackagesRoot)' == ''">$([System.Environment]::GetFolderPath(SpecialFolder.UserProfile))/.nuget/packages</ReeveExtismRuntimePackagesRoot>
+    <ReeveExtismRuntimeCacheDir>$([MSBuild]::NormalizeDirectory('$(ReeveExtismRuntimePackagesRoot)', '..', 'reeve-extism-runtime', '$(ReeveExtismRuntimeVersion)'))</ReeveExtismRuntimeCacheDir>
+    <ReeveExtismRuntimeLibrary>$(ReeveExtismRuntimeCacheDir)libextism.so</ReeveExtismRuntimeLibrary>
+
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(ReeveExtismRuntimeApplies)' == 'true'">
+    <Content Include="$(ReeveExtismRuntimeLibrary)"
+             Link="libextism.so"
+             CopyToOutputDirectory="IfDifferent"
+             CopyToPublishDirectory="IfDifferent"
+             Visible="false" />
+  </ItemGroup>
+
+  <Target Name="ReeveExtismRuntimeSkipped"
+          BeforeTargets="BeforeBuild"
+          Condition="'$(ReeveExtismRuntimeApplies)' != 'true'">
+    <Message Importance="high"
+             Text="Reeve pins the Extism runtime $(ReeveExtismRuntimeVersion) for linux-x64 only; not bundling libextism.so for $(ReeveExtismRuntimeRid), so WASM plugins cannot load there." />
+  </Target>
+
+  <Target Name="ReeveFetchExtismRuntime"
+          BeforeTargets="BeforeBuild;GetCopyToOutputDirectoryItems;GetCopyToPublishDirectoryItems"
+          Condition="'$(ReeveExtismRuntimeApplies)' == 'true'">
+    <GetFileHash Files="$(ReeveExtismRuntimeLibrary)" Algorithm="SHA256" Condition="Exists('$(ReeveExtismRuntimeLibrary)')">
+      <Output TaskParameter="Hash" PropertyName="_ReeveExtismCachedLibraryHash" />
+    </GetFileHash>
+
+    <PropertyGroup>
+      <_ReeveExtismCacheValid Condition="'$(_ReeveExtismCachedLibraryHash)' != '' and $([System.String]::Equals('$(_ReeveExtismCachedLibraryHash)', '$(ReeveExtismRuntimeLibrarySha256)', System.StringComparison.OrdinalIgnoreCase))">true</_ReeveExtismCacheValid>
+      <_ReeveExtismWorkDir>$(ReeveExtismRuntimeCacheDir)work-$([System.Guid]::NewGuid().ToString('N'))/</_ReeveExtismWorkDir>
+      <_ReeveExtismTarballPath>$(_ReeveExtismWorkDir)$(ReeveExtismRuntimeTarball)</_ReeveExtismTarballPath>
+    </PropertyGroup>
+
+    <MakeDir Directories="$(_ReeveExtismWorkDir)" Condition="'$(_ReeveExtismCacheValid)' != 'true'" />
+    <DownloadFile SourceUrl="$(ReeveExtismRuntimeUrl)"
+                  DestinationFolder="$(_ReeveExtismWorkDir)"
+                  DestinationFileName="$(ReeveExtismRuntimeTarball)"
+                  Retries="3"
+                  ContinueOnError="true"
+                  Condition="'$(_ReeveExtismCacheValid)' != 'true'" />
+    <PropertyGroup Condition="'$(_ReeveExtismCacheValid)' != 'true'">
+      <_ReeveExtismDownloaded>$(MSBuildLastTaskResult)</_ReeveExtismDownloaded>
+    </PropertyGroup>
+    <RemoveDir Directories="$(_ReeveExtismWorkDir)" Condition="'$(_ReeveExtismCacheValid)' != 'true' and '$(_ReeveExtismDownloaded)' != 'true'" />
+    <Error Condition="'$(_ReeveExtismCacheValid)' != 'true' and '$(_ReeveExtismDownloaded)' != 'true'"
+           Text="Could not download $(ReeveExtismRuntimeUrl)." />
+    <GetFileHash Files="$(_ReeveExtismTarballPath)" Algorithm="SHA256" Condition="'$(_ReeveExtismCacheValid)' != 'true'">
+      <Output TaskParameter="Hash" PropertyName="_ReeveExtismTarballHash" />
+    </GetFileHash>
+    <RemoveDir Directories="$(_ReeveExtismWorkDir)"
+               Condition="'$(_ReeveExtismCacheValid)' != 'true' and !$([System.String]::Equals('$(_ReeveExtismTarballHash)', '$(ReeveExtismRuntimeTarballSha256)', System.StringComparison.OrdinalIgnoreCase))" />
+    <Error Condition="'$(_ReeveExtismCacheValid)' != 'true' and !$([System.String]::Equals('$(_ReeveExtismTarballHash)', '$(ReeveExtismRuntimeTarballSha256)', System.StringComparison.OrdinalIgnoreCase))"
+           Text="The downloaded $(ReeveExtismRuntimeUrl) has SHA-256 $(_ReeveExtismTarballHash), expected $(ReeveExtismRuntimeTarballSha256). Refusing to use it." />
+
+    <Exec Command="tar -xzf &quot;$(_ReeveExtismTarballPath)&quot; -C &quot;$(_ReeveExtismWorkDir)&quot; libextism.so"
+          ContinueOnError="true"
+          Condition="'$(_ReeveExtismCacheValid)' != 'true'">
+      <Output TaskParameter="ExitCode" PropertyName="_ReeveExtismTarExitCode" />
+    </Exec>
+    <RemoveDir Directories="$(_ReeveExtismWorkDir)" Condition="'$(_ReeveExtismCacheValid)' != 'true' and '$(_ReeveExtismTarExitCode)' != '0'" />
+    <Error Condition="'$(_ReeveExtismCacheValid)' != 'true' and '$(_ReeveExtismTarExitCode)' != '0'"
+           Text="Could not extract libextism.so from $(ReeveExtismRuntimeTarball)." />
+    <GetFileHash Files="$(_ReeveExtismWorkDir)libextism.so" Algorithm="SHA256" Condition="'$(_ReeveExtismCacheValid)' != 'true'">
+      <Output TaskParameter="Hash" PropertyName="_ReeveExtismExtractedHash" />
+    </GetFileHash>
+    <RemoveDir Directories="$(_ReeveExtismWorkDir)"
+               Condition="'$(_ReeveExtismCacheValid)' != 'true' and !$([System.String]::Equals('$(_ReeveExtismExtractedHash)', '$(ReeveExtismRuntimeLibrarySha256)', System.StringComparison.OrdinalIgnoreCase))" />
+    <Error Condition="'$(_ReeveExtismCacheValid)' != 'true' and !$([System.String]::Equals('$(_ReeveExtismExtractedHash)', '$(ReeveExtismRuntimeLibrarySha256)', System.StringComparison.OrdinalIgnoreCase))"
+           Text="libextism.so extracted from $(ReeveExtismRuntimeTarball) has SHA-256 $(_ReeveExtismExtractedHash), expected $(ReeveExtismRuntimeLibrarySha256)." />
+    <!-- mv renames over the destination atomically; MSBuild's Move deletes it first, which a parallel build can see. -->
+    <Exec Command="mv -f &quot;$(_ReeveExtismWorkDir)libextism.so&quot; &quot;$(ReeveExtismRuntimeLibrary)&quot;"
+          Condition="'$(_ReeveExtismCacheValid)' != 'true'" />
+    <RemoveDir Directories="$(_ReeveExtismWorkDir)" Condition="'$(_ReeveExtismCacheValid)' != 'true'" />
+  </Target>
+</Project>

@@ -27,6 +27,7 @@ COPY ["backend/src/Reeve.Contracts/Reeve.Contracts.csproj", "backend/src/Reeve.C
 COPY ["backend/src/Reeve.Discovery.Contracts/Reeve.Discovery.Contracts.csproj", "backend/src/Reeve.Discovery.Contracts/"]
 COPY ["backend/src/Reeve.Domain/Reeve.Domain.csproj", "backend/src/Reeve.Domain/"]
 COPY ["backend/src/Reeve.Infrastructure/Reeve.Infrastructure.csproj", "backend/src/Reeve.Infrastructure/"]
+COPY ["backend/src/Reeve.Infrastructure/ExtismRuntime.targets", "backend/src/Reeve.Infrastructure/"]
 COPY ["backend/src/Reeve.PluginAbstractions/Reeve.PluginAbstractions.csproj", "backend/src/Reeve.PluginAbstractions/"]
 COPY ["backend/src/Reeve.PluginAuthoring/Reeve.PluginAuthoring.csproj", "backend/src/Reeve.PluginAuthoring/"]
 COPY ["services/adapter-protocol/Reeve.Adapters.Protocol/Reeve.Adapters.Protocol.csproj", "services/adapter-protocol/Reeve.Adapters.Protocol/"]
@@ -50,7 +51,7 @@ RUN VERSION_ARGS=""; \
     if [ -n "$VERSION" ]; then VERSION_ARGS="-p:Version=${VERSION%%+*} -p:InformationalVersion=$VERSION"; fi; \
     if [ -n "$FILE_VERSION" ]; then VERSION_ARGS="$VERSION_ARGS -p:FileVersion=$FILE_VERSION"; fi; \
     if [ -n "$REEVE_ROLL_FROM" ]; then VERSION_ARGS="$VERSION_ARGS -p:ReeveRollFrom=$REEVE_ROLL_FROM"; fi; \
-    dotnet publish "Reeve.Api.csproj" -c Release -r "$(cat /src/.rid)" --no-self-contained \
+    dotnet publish "Reeve.Api.csproj" -c Release -r "$(cat /src/.rid)" -p:ReeveExtismRuntimeRid="$(cat /src/.rid)" --no-self-contained \
       -p:PublishReadyToRun=true -o /app/publish $VERSION_ARGS
 
 RUN mkdir -p /app/plugins
@@ -60,7 +61,7 @@ RUN VERSION_ARGS=""; \
     if [ -n "$VERSION" ]; then VERSION_ARGS="-p:Version=${VERSION%%+*} -p:InformationalVersion=$VERSION"; fi; \
     if [ -n "$FILE_VERSION" ]; then VERSION_ARGS="$VERSION_ARGS -p:FileVersion=$FILE_VERSION"; fi; \
     if [ -n "$REEVE_ROLL_FROM" ]; then VERSION_ARGS="$VERSION_ARGS -p:ReeveRollFrom=$REEVE_ROLL_FROM"; fi; \
-    dotnet publish "/src/backend/src/Reeve.Api.E2E/Reeve.Api.E2E.csproj" -c Release -r "$(cat /src/.rid)" --no-self-contained \
+    dotnet publish "/src/backend/src/Reeve.Api.E2E/Reeve.Api.E2E.csproj" -c Release -r "$(cat /src/.rid)" -p:ReeveExtismRuntimeRid="$(cat /src/.rid)" --no-self-contained \
       -o /app/e2e $VERSION_ARGS
 
 FROM runtime-base AS final

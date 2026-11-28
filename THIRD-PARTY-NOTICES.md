@@ -31,18 +31,23 @@ itself, which the shipping project lists (the Android app's fonts and map librar
 
 A work inside a package carries the package version its texts were taken from, and the build fails when the artefact
 ships another version. Swagger UI's licence, notice and bundled-module notices come from the `swagger-ui-dist` release
-that `Swashbuckle.AspNetCore.SwaggerUI` embeds, and the licence texts of the DOMPurify release bundled into it from
-that DOMPurify release. The Rust crates linked into the Extism runtime's `libextism.so` are listed by
-[tools/third-party-notices/extism-runtime/generate.sh](tools/third-party-notices/extism-runtime/generate.sh). The
-script pins its inputs: the Extism tag and the commit it must point at, the release build time, the Rust toolchain
-(the rustc version the shipped `libextism.so` names in its `.comment` section, whose standard library it lists), the
-nightly toolchain that resolves the lockfile, and the cargo-about version, which it installs itself. Run without
-arguments where `rustup` is installed, it checks out that commit, fetches the crates of the committed `Cargo.lock`
-with `--locked` and regenerates the list, so a rerun reproduces the committed file; the list is written to a
-temporary file and moved into place only when cargo-about succeeds. After an Extism runtime bump, update the pins,
-run it as `generate.sh resolve` to resolve a new `Cargo.lock` from the crate versions published before the release
-build (cargo offers that only as the unstable `--publish-time` option, hence the pinned nightly), check that the crate
-versions named in the new `libextism.so` are the ones in the lockfile, and update the work in the targets file.
+that `Swashbuckle.AspNetCore.SwaggerUI` embeds, and the licence texts of the DOMPurify release bundled into it from that
+DOMPurify release.
+
+The Rust crates linked into the Extism runtime's `libextism.so` are listed by
+[tools/third-party-notices/extism-runtime/generate.sh](tools/third-party-notices/extism-runtime/generate.sh). The script
+pins its inputs: the Extism tag and the commit it must point at, the release build time, the Rust toolchain (the rustc
+version the shipped `libextism.so` names in its `.comment` section, whose standard library it lists), the nightly
+toolchain that resolves the lockfile, and the cargo-about version, which it installs itself. Run without arguments where
+`rustup` is installed, it checks out that commit, fetches the crates of the committed `Cargo.lock` with `--locked` and
+regenerates the list, so a rerun reproduces the committed file; the list is written to a temporary file and moved into
+place only when cargo-about succeeds. After an Extism runtime bump, update the pins, run it as `generate.sh resolve` to
+resolve a new `Cargo.lock` from the crate versions published before the release build (cargo offers that only as the
+unstable `--publish-time` option, hence the pinned nightly), and check that the crate versions named in the new
+`libextism.so` are the ones in the lockfile. The runtime itself is not a package: it is the pinned download in
+`backend/src/Reeve.Infrastructure/ExtismRuntime.targets`, whose hashes move together with these pins, and its version,
+`ReeveExtismRuntimeVersion` in `Directory.Build.props`, also names the work and its crate list, so a bump without a new
+crate list fails the build.
 
 The backend, frontend and Matter bridge images also list every operating system package they contain, the base image's
 included, with its licence texts and a written offer for the source code of the GPL and LGPL ones, in

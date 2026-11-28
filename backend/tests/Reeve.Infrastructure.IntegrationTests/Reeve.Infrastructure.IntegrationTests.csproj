@@ -21,7 +21,6 @@
     <PackageReference Include="MQTTnet" />
     <PackageReference Include="Testcontainers" />
     <PackageReference Include="Extism.Sdk" />
-    <PackageReference Include="Extism.runtime.linux-x64" />
     <PackageReference Include="NSubstitute" />
     <PackageReference Include="StackExchange.Redis" />
     <PackageReference Include="xunit" />

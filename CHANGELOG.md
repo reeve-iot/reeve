@@ -12,6 +12,14 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   into the generated workflow. An input left unbound now takes its declared default, and a required on/off input without
   a default starts switched off so you can install straight away.
 
+### Security
+
+- WebAssembly plugins now run on Extism 1.41.0 with Wasmtime 49.0.2, in place of Extism 1.13.0 with Wasmtime 37,
+  which has published vulnerabilities. The build downloads the runtime library from the Extism release and refuses
+  it unless its SHA-256 matches the pinned one.
+- Updated npm dependencies with published advisories in the web app, the Matter bridge and the Node workload client:
+  `ws`, `vite`, `@babel/core` and `ip-address`.
+
 ## [1.0.0] - 2026-11-28
 
 First public release.

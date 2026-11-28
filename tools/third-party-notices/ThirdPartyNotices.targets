@@ -42,11 +42,11 @@
                          LicenseFile="$(MSBuildThisFileDirectory)licenses/swagger-ui-5.34.1/LICENSE;$(MSBuildThisFileDirectory)licenses/swagger-ui-5.34.1/NOTICE;$(MSBuildThisFileDirectory)licenses/swagger-ui-5.34.1/swagger-ui-bundle.js.LICENSE.txt;$(MSBuildThisFileDirectory)licenses/swagger-ui-5.34.1/swagger-ui-standalone-preset.js.LICENSE.txt"
                          Source="https://github.com/swagger-api/swagger-ui" />
     <ReeveThirdPartyWork Include="Rust crates linked into libextism.so"
-                         Version="Extism 1.13.0"
-                         InPackage="Extism.runtime.linux-x64"
-                         InPackageVersion="1.13.0"
+                         Condition="'$(ReeveThirdPartyNotices)' == 'publish' and '$(ReeveExtismRuntimeApplies)' == 'true'"
+                         Version="Extism $(ReeveExtismRuntimeVersion)"
+                         ShippedAs="libextism.so"
                          License="per crate, in the crate list"
-                         LicenseFile="$(MSBuildThisFileDirectory)licenses/Extism.runtime-1.13.0-crates.txt"
+                         LicenseFile="$(MSBuildThisFileDirectory)licenses/Extism.runtime-$(ReeveExtismRuntimeVersion)-crates.txt"
                          Source="https://github.com/extism/extism" />
   </ItemGroup>
 
@@ -66,7 +66,6 @@
     <ReeveThirdPartyPackageLicence Include="Sentry.Serilog" Copyright="Copyright (c) 2018 Sentry" />
     <ReeveThirdPartyPackageLicence Include="Mono.TextTemplating" Copyright="Copyright (c) 2009-2011 Novell, Inc. (http://www.novell.com); Copyright (c) 2011-2016 Xamarin Inc. (http://www.xamarin.com); Copyright (c) Microsoft Corp. (http://www.microsoft.com); Copyright (c) The contributors" />
     <ReeveThirdPartyPackageLicence Include="Extism.Sdk" LicenseFile="$(MSBuildThisFileDirectory)licenses/Extism.txt" />
-    <ReeveThirdPartyPackageLicence Include="Extism.runtime.linux-x64" LicenseFile="$(MSBuildThisFileDirectory)licenses/Extism.txt" />
     <ReeveThirdPartyPackageLicence Include="Npgsql" LicenseFile="$(MSBuildThisFileDirectory)licenses/Npgsql.txt" />
     <ReeveThirdPartyPackageLicence Include="Npgsql.EntityFrameworkCore.PostgreSQL" LicenseFile="$(MSBuildThisFileDirectory)licenses/Npgsql.EntityFrameworkCore.PostgreSQL.txt" />
     <ReeveThirdPartyPackageLicence Include="Plugin.Fingerprint" LicenseFile="$(MSBuildThisFileDirectory)licenses/Plugin.Fingerprint.txt" />
