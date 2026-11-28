@@ -95,7 +95,8 @@ The per-protocol details are in [MQTT integrations](../reference/mqtt-integratio
   ([Transport identity is per replica](constraints.md#transport-identity-is-per-replica-and-nothing-may-depend-on-affinity)).
 - Retained messages are never delivered to shared subscriptions. Anything depending on a retained
   snapshot (bridge state, availability, discovery configuration) stays broadcast, never sharded.
-  Sharding is opt-in per instance, off by default, and applies only to the device-state stream.
+  A plugin shards only by asking the host for a shared subscription, and only a device-state stream is
+  a candidate; none of the published MQTT plugins does.
 - Shared subscriptions round-robin with **no affinity**, so state can arrive out of order across
   replicas. Order tolerance comes from a source-time monotonic guard enforced as a conditional upsert
   under a row lock, so an older concurrent write from another replica is rejected outright.
@@ -297,7 +298,7 @@ product. How the bridge works is in [Matter bridge](../reference/matter-bridge.m
 
 | Symptom | Cause |
 |---|---|
-| A shared-subscription setting makes state worse on a single replica | Sharding costs retained-on-reconnect delivery and buys nothing below two replicas. |
+| A plugin's shared subscription makes state worse on a single replica | Sharding costs retained-on-reconnect delivery and buys nothing below two replicas. |
 | Commands from a non-owning replica take longer than expected | They are written as durable rows and the owner delivers on its local socket. Delivery is reliable but the latency is real. |
 | The same physical device appears twice | It is heard by two sources. Reconciled at the logical-device layer by attaching several single-writer sources to one device, never by de-duplicating on signal strength inside a driver. |
 | A discovery candidate keeps coming back after dismissal | Dismissal hides one row until it expires, and a device whose advertised identifier is unstable produces a fresh candidate each rotation. Stable identifiers dismiss once and stay dismissed. |

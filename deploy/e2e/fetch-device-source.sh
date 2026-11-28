@@ -4,8 +4,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 FETCH="${SCRIPT_DIR}/fetch-plugin-artifact.sh"
 
-VIRTUAL_DEVICES_VERSION="${VIRTUAL_DEVICES_VERSION:-0.3.1}"
-NOTIFICATIONS_VERSION="${NOTIFICATIONS_PLUGIN_VERSION:-1.0.1}"
+VIRTUAL_DEVICES_VERSION="${VIRTUAL_DEVICES_VERSION:-1.0.0}"
+NOTIFICATIONS_VERSION="${NOTIFICATIONS_PLUGIN_VERSION:-1.0.0}"
 
 "${FETCH}" "${PLUGIN_REPO:-reeve-iot/reeve-plugin-virtual-devices}" "${VIRTUAL_DEVICES_VERSION}" \
   "${SCRIPT_DIR}/device-source" "Reeve.Plugins.VirtualDevices.dll"

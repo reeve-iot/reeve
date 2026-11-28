@@ -542,7 +542,7 @@ internal sealed class WidgetRepositoryService(
             .AsNoTracking()
             .FirstOrDefaultAsync(e => e.RepositoryId == repoId && e.WidgetId == widgetId, cancellationToken);
 
-        if (entry == null) return null;
+        if (entry == null || entry.IsTampered) return null;
 
         var manifestJson = await ReadWidgetBlobAsync(entry.ManifestKey, cancellationToken);
         if (manifestJson == null) return null;
@@ -569,7 +569,7 @@ internal sealed class WidgetRepositoryService(
             .AsNoTracking()
             .FirstOrDefaultAsync(e => e.RepositoryId == repoId && e.WidgetId == widgetId, cancellationToken);
 
-        if (entry == null) return null;
+        if (entry == null || entry.IsTampered) return null;
 
         var key = entry.CacheFileKeyPrefix + fileName;
         var fileBytes = await WidgetStorage.GetBytesAsync(key, cancellationToken);
@@ -599,7 +599,7 @@ internal sealed class WidgetRepositoryService(
                 .Where(e => e.RepositoryId == installation.RepositoryId && e.WidgetId == installation.WidgetId)
                 .FirstOrDefaultAsync(cancellationToken);
 
-            if (latestEntry == null)
+            if (latestEntry == null || latestEntry.IsTampered)
                 continue;
 
             if (latestEntry.Version != installation.InstalledVersion)
@@ -783,6 +783,16 @@ internal sealed class WidgetRepositoryService(
         if (!files.TryGetValue(manifestEntry.ManifestFile.TrimStart('/'), out var manifestFileBytes))
             throw new InvalidWidgetManifestException($"Artifact is missing the manifest file '{manifestEntry.ManifestFile}'.");
 
+        var bundleContents = new List<(string Name, byte[] Content)>(manifestEntry.BundleFiles.Count);
+        foreach (var bundleFile in manifestEntry.BundleFiles)
+        {
+            if (!files.TryGetValue(bundleFile.TrimStart('/'), out var content))
+                throw new InvalidWidgetManifestException($"Artifact is missing bundle file '{bundleFile}'.");
+            bundleContents.Add((bundleFile, content));
+        }
+
+        var isTampered = !BundleChecksumMatches(bundleContents.Select(b => b.Content), manifestEntry.Checksum);
+
         var now = clock.UtcNow;
         var existingEntry = await db.WidgetCacheEntries
             .FirstOrDefaultAsync(e => e.RepositoryId == repo.Id && e.WidgetId == manifestEntry.Id, cancellationToken);
@@ -790,23 +800,19 @@ internal sealed class WidgetRepositoryService(
         WidgetCacheEntry cacheEntry;
         if (existingEntry == null)
         {
-            cacheEntry = new WidgetCacheEntry(Guid.NewGuid(), repo.Id, manifestEntry.Id, manifestEntry.Version, integrityChecksum, isTampered: false, now);
+            cacheEntry = new WidgetCacheEntry(Guid.NewGuid(), repo.Id, manifestEntry.Id, manifestEntry.Version, integrityChecksum, isTampered, now);
             db.WidgetCacheEntries.Add(cacheEntry);
         }
         else
         {
-            existingEntry.Update(manifestEntry.Version, integrityChecksum, isTampered: false, now);
+            existingEntry.Update(manifestEntry.Version, integrityChecksum, isTampered, now);
             cacheEntry = existingEntry;
         }
 
         await WriteWidgetBlobAsync(cacheEntry.ManifestKey, manifestEntryJson, cancellationToken);
         await WriteWidgetBlobAsync(cacheEntry.ContentKey, Encoding.UTF8.GetString(manifestFileBytes), cancellationToken);
-        foreach (var bundleFile in manifestEntry.BundleFiles)
-        {
-            if (!files.TryGetValue(bundleFile.TrimStart('/'), out var content))
-                throw new InvalidWidgetManifestException($"Artifact is missing bundle file '{bundleFile}'.");
-            await WidgetStorage.PutBytesAsync(cacheEntry.CacheFileKeyPrefix + bundleFile, content, options: null, cancellationToken);
-        }
+        foreach (var (name, content) in bundleContents)
+            await WidgetStorage.PutBytesAsync(cacheEntry.CacheFileKeyPrefix + name, content, options: null, cancellationToken);
 
         var unlistedEntries = await db.WidgetCacheEntries
             .Where(e => e.RepositoryId == repo.Id && e.WidgetId != manifestEntry.Id)
@@ -818,6 +824,22 @@ internal sealed class WidgetRepositoryService(
         }
 
         repo.MarkSyncSuccess(commitShaToMark);
+    }
+
+    internal static bool BundleChecksumMatches(IEnumerable<byte[]> bundleFiles, string? expectedChecksum)
+    {
+        if (string.IsNullOrWhiteSpace(expectedChecksum))
+            return false;
+
+        var expected = expectedChecksum.Trim();
+        if (expected.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase))
+            expected = expected["sha256:".Length..];
+
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        foreach (var content in bundleFiles)
+            hash.AppendData(content);
+
+        return string.Equals(Convert.ToHexString(hash.GetHashAndReset()), expected, StringComparison.OrdinalIgnoreCase);
     }
 
     internal async Task SyncRepositoryInternalAsync(WidgetRepository repo, CancellationToken cancellationToken)

@@ -83,9 +83,7 @@ public sealed class DeviceService(
 
         if (!string.IsNullOrWhiteSpace(query.MetricName))
         {
-            var metricName = query.MetricName.Trim();
-            var candidates = new[] { metricName, metricName.ToLowerInvariant() }.Distinct().ToArray();
-            telemetryQuery = telemetryQuery.Where(entity => candidates.Contains(entity.MetricName));
+            telemetryQuery = WhereMetricName(telemetryQuery, query.MetricName.Trim());
         }
 
         var telemetry = await telemetryQuery
@@ -121,6 +119,14 @@ public sealed class DeviceService(
             .ToListAsync(cancellationToken);
 
         return new DeviceHistoryResponse(deviceId, fromUtc, toUtc, telemetry, stateEvents);
+    }
+
+    internal static IQueryable<TelemetrySample> WhereMetricName(IQueryable<TelemetrySample> samples, string metricName)
+    {
+        var lower = metricName.ToLowerInvariant();
+        return lower == metricName
+            ? samples.Where(entity => entity.MetricName == metricName)
+            : samples.Where(entity => entity.MetricName == metricName || entity.MetricName == lower);
     }
 
     public async Task<DeviceCommandResponse> SetRawPropertiesAsync(Guid userId, Guid deviceId, IReadOnlyDictionary<string, JsonElement> properties, CancellationToken cancellationToken = default, string? idempotencyKey = null)
