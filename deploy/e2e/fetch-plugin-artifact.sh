@@ -54,7 +54,9 @@ curl -sfL -H "Authorization: Bearer ${BEARER}" \
 mkdir -p "${TMP}/unpacked"
 tar -xf "${TMP}/layer.tar" -C "${TMP}/unpacked"
 
-[ -f "${TMP}/unpacked/${EXPECTED_FILE}" ] \
+# reeve-plugindev pack puts the assemblies under the target framework folder (net11.0/); the backend searches the
+# plugin folder recursively, so the layer is copied as it is.
+[ -n "$(find "${TMP}/unpacked" -type f -name "${EXPECTED_FILE}" -print -quit)" ] \
   || fail "the ${PLUGIN_REPO}:${PLUGIN_VERSION} layer contains no ${EXPECTED_FILE} — wrong artifact?"
 
 rm -rf "${TARGET_DIR}"

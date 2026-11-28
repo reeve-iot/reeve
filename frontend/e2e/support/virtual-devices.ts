@@ -108,7 +108,7 @@ async function ensureDeviceSourceInstalled(api: APIRequestContext) {
   await purgeOrphanedSimulators(api)
 
   const reference = process.env.E2E_PLUGIN_OCI_REFERENCE
-    ?? 'host.docker.internal:5010/reeve/reeve-plugin-virtual-devices'
+    ?? 'host.docker.internal:5010/reeve-iot/reeve-plugin-virtual-devices'
 
   const repositories = await json<Array<{ id: string; slug: string }>>(
     await api.get('/api/plugins/repositories'),

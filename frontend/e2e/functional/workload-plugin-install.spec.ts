@@ -6,7 +6,7 @@ import { purgeOrphanedSimulators } from '../support/virtual-devices'
 import { chooseMuiOption, loginThroughUi, switchToAdvancedView } from '../support/ui'
 
 const MIRROR_REFERENCE =
-  process.env.E2E_PLUGIN_OCI_REFERENCE ?? 'host.docker.internal:5010/reeve/reeve-plugin-virtual-devices'
+  process.env.E2E_PLUGIN_OCI_REFERENCE ?? 'host.docker.internal:5010/reeve-iot/reeve-plugin-virtual-devices'
 
 const DOCKER_PROVIDER_ENTRY = {
   socketUri: 'unix:///var/run/docker.sock',
