@@ -314,7 +314,7 @@ public sealed class FeedTriggerMultiReplicaTests : IAsyncLifetime, IClassFixture
     private static int Runs(params FeedReplica[] replicas) => replicas.Sum(r => r.Plugin.Invocations);
 
     [Fact]
-    public async Task SharedIngest_shard_on_non_leader_replica_fires_exactly_once()
+    public async Task Shared_subscription_delivery_on_non_leader_replica_fires_exactly_once()
     {
         var dedup = ReplicaDedup();
         var replicas = Enumerable.Range(0, 3).Select(_ => BuildReplica(dedup)).ToList();

@@ -158,10 +158,9 @@ Telemetry is stored change-only and is idempotent by its row key.
   that replica's stream, so a series returning to an earlier value is not taken for a copy. **De-duplication
   fails open**: with Redis unavailable every claim is granted, so an outage degrades to a row per replica,
   counted, never to a lost or delayed reading.
-- Which replica ingests. Home Assistant discovery ingests on one lease-holding replica and ESPHome on
-  the connection owner, both timing readings at receipt. Zigbee2MQTT state is sharded across replicas only
-  when an operator opts in with `last_seen` enabled, because the broker reorders a device's burst across
-  replicas and only a device timestamp repairs it.
+- Which replica ingests. Zigbee2MQTT and Home Assistant discovery each ingest on one lease-holding
+  replica, and ESPHome on the connection owner. Zigbee2MQTT times a reading by `last_seen` when the
+  bridge sends it; the others time readings at receipt.
 - Batch window. After a batch's first state update arrives the sink keeps it open for
   `DeviceIngest:BatchWindow` (20 ms, at most 500 ms) unless it is already full, so a queue holding 50 or more
   updates is written without waiting. Every state push, automation trigger and telemetry row is up to one

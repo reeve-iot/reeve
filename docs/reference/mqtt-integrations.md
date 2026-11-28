@@ -27,7 +27,6 @@ connection logs one line with the broker's disconnect reason.
 | `Username` / `Password` | — | Needed for a broker that refuses anonymous clients. Nothing is filled in from the host. |
 | `UseMqtt5` | `false` | Negotiate MQTT 5 instead of 3.1.1. Requires a broker that speaks it. Sessions stay clean. |
 | `CommandExpirySeconds` | `60` | Message-expiry interval on **command** publishes only. Zero or less disables it. |
-| `SharedIngest` | `false` | Shard the per-device state stream across replicas of this instance. Zigbee2MQTT needs `last_seen` enabled on the bridge; see the traps below before turning it on for Home Assistant. |
 
 The client id is not configurable. Reeve derives it from the replica, the plugin instance and the connection's
 role, because a broker disconnects the older of two connections that share an id, and a shared id would cause a
@@ -37,8 +36,7 @@ collide.
 
 The role also becomes the shared-subscription group name (`reeve-{role}`). Every replica of one logical consumer must
 declare the same role, or they land in different groups and each receives every message. No other installation may
-use that role, or two deployments on one broker split each other's messages. Zigbee2MQTT's role includes its plugin
-instance id for that reason.
+use that role, or two deployments on one broker split each other's messages.
 
 A subscriber can rely on three things:
 
@@ -59,17 +57,13 @@ fresh report.
 - **Shard only a stream whose every message is a device's whole state and carries the device's own
   timestamp.** A sharded stream reaches replicas out of order: a cumulative counter's 5.0, 5.1, 5.2
   can be ingested 5.0, 5.2, 5.1, read as a reset and billed again, and current state steps backwards.
-  Zigbee2MQTT publishes whole states but sends `last_seen` only when the bridge enables it, so it
-  stays broadcast unless `SharedIngest=true`, and warns (at most every ten minutes) when a sharded
-  state arrives without `last_seen`. Home Assistant devices report one value per topic, and the plugin
-  merges them into one state: sharded, each replica publishes the part it heard as the device's whole
-  state. So Home Assistant ingest runs on the one replica holding the instance's ingest lease,
-  broadcast; the lease is checked every 30 seconds and given up when the holder's broker link has been
-  down for more than 15 seconds, and another replica takes over within about a minute. Every replica
-  subscribes the retained discovery configs, so any of them can send a command; a command with no
-  known command topic fails rather than passing as sent.
-- **Sharding buys nothing below two replicas and costs retained-on-reconnect delivery.** It stays off
-  on one replica whatever the setting's default.
+- **Neither Zigbee2MQTT nor Home Assistant MQTT discovery shards.** Each instance takes one ingest
+  lease; only the replica holding it connects to the broker, subscribes every topic as a broadcast
+  subscription and ingests. A command or Resync that reaches another replica is carried by the backend
+  to the holder. A replica without the lease retries every 10 s; a stopped instance releases it, and
+  the new holder rebuilds its registry from retained messages. A command with no known command topic
+  fails rather than passing as sent.
+- **Sharding buys nothing below two replicas and costs retained-on-reconnect delivery.**
 - **A refused subscription is reported — when the broker refuses it.** A subscribe answered with a
   failure code is logged at warning, once per attempt and without a stack trace, and only that filter
   is sent again: after 5 seconds, then after a delay that doubles each time up to 5 minutes. Not
@@ -79,9 +73,9 @@ fresh report.
 - **Copies across replicas are absorbed by the host.** Change-only telemetry is judged against the
   cluster's last stored value and an untimed reading is stored by one replica
   ([running multiple replicas](../operations/running-multiple-replicas.md)), so broadcast ingest on
-  several replicas does not multiply rows. Enabling `last_seen` on a Zigbee2MQTT bridge, in any of its
-  formats, gives readings a source time that needs no claim. Home Assistant readings are timed at
-  receipt, since one replica ingests them, and need no claim either.
+  several replicas does not multiply rows. Zigbee2MQTT and Home Assistant discovery ingest on one
+  replica, the lease holder. Enabling `last_seen` on a Zigbee2MQTT bridge, in any of its formats, gives
+  readings a source time; Home Assistant readings are timed at receipt.
 - **The broker round-robins shared subscriptions with no affinity**, so current-state messages can
   arrive out of order across replicas. Order tolerance comes from a source-time monotonic guard,
   enforced as a conditional upsert under a row lock so an older concurrent write from another replica
@@ -102,11 +96,13 @@ fresh report.
 Subscribes to a Zigbee2MQTT bridge's topic tree, discovers devices from the bridge's device list,
 publishes typed state, and publishes canonical commands back to each device's set topic.
 
+Only the replica holding the instance's ingest lease subscribes.
+
 | Subscription | Delivery | Why |
 |---|---|---|
-| Bridge state and device list | Broadcast | Retained; every replica needs the snapshot |
+| Bridge state and device list | Broadcast | Retained; a new holder rebuilds its registry from the snapshot |
 | Per-device availability | Broadcast | Retained |
-| Per-device state | Shardable | The only high-volume stream |
+| Per-device state | Broadcast | One replica ingests it |
 
 Zigbee2MQTT publishes availability either as a bare string or as a JSON object with a state field, depending
 on the bridge's configuration. The plugin accepts both.
@@ -157,11 +153,8 @@ nested device hierarchies are not represented.
 | A device never appears | The discovery prefix does not match, or the payload failed to parse | Check the prefix setting and the plugin's parse warnings |
 | State stops updating but the device is reachable | The component's availability topic reports offline | Check what the device or bridge publishes there |
 | A command is accepted and nothing happens | The published payload token is not the one the discovery document declared | Publish the device's own declared payload |
-| A Zigbee2MQTT device shows no state after a reconnect with `SharedIngest=true` | Its state was retained, and a shared subscription never replays retained messages | Wait for its next report, or set `SharedIngest=false` |
-| A warning that a sharded Zigbee2MQTT state arrived without `last_seen` | `SharedIngest=true` on a bridge that does not send `last_seen` | Enable `last_seen` in Zigbee2MQTT, or set `SharedIngest=false` |
-| A Home Assistant command fails with no discovery record | The device's retained discovery config has not reached this replica, or no longer exists | Check the discovery prefix and that the device still publishes its config |
-| A Home Assistant device shows only some of its values | `SharedIngest=true` split its topics across replicas | Turn `SharedIngest` off |
-| Home Assistant devices stop updating for up to a minute after a replica stops or loses the broker | The ingest lease moves to another replica on its next check | Nothing — it resumes, with retained states replayed |
-| A warning that the broker refused a subscription | The broker or its access list does not allow `$share` subscriptions | Allow them, or set `SharedIngest=false` |
-| A sharded Zigbee2MQTT instance hears nothing and logs no refusal | A 3.1.1 broker without shared-subscription support granted `$share/…` as a literal filter | Use a broker that supports shared subscriptions, or set `SharedIngest=false` |
+| A Home Assistant command fails with no discovery record | The device's retained discovery config has not reached the replica holding the ingest lease, or no longer exists | Check the discovery prefix and that the device still publishes its config |
+| Zigbee2MQTT or Home Assistant devices stop updating while the replica holding the ingest lease has lost the broker | The holder keeps the lease while its broker link is down, so no other replica takes over | Restore that replica's broker link, or stop the replica so the lease moves |
+| Zigbee2MQTT or Home Assistant devices stop updating for up to 10 s after the holding replica stops, or about 40 s after it crashes | A stop releases the ingest lease and a crashed holder's lease expires after 30 s; a replica without it retries every 10 s | Nothing — it resumes, and the new holder rebuilds its registry from retained messages |
+| A warning that the broker refused a subscription | The broker or its access list does not allow the subscription | Allow the subscription in the broker's access list |
 | A command actuates minutes after it was sent | The command sat queued on the broker | Negotiate MQTT 5 **and** set a command expiry — one without the other does nothing |
