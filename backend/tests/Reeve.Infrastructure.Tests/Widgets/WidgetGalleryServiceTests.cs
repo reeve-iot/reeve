@@ -354,6 +354,24 @@ public sealed class WidgetGalleryServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task CheckForUpdatesAsync_offers_no_update_to_a_tampered_newer_version()
+    {
+        var userId = Guid.NewGuid();
+        var (repoId, _) = await SeedRepoAndEntriesAsync(new[] { ("tampered-widget", "Tampered Widget", "2.0.0") });
+        var entry = await db.WidgetCacheEntries.SingleAsync(e => e.WidgetId == "tampered-widget");
+        entry.Update("2.0.0", entry.Checksum, isTampered: true, DateTimeOffset.UtcNow);
+
+        var installationId = Guid.NewGuid();
+        db.WidgetInstallations.Add(
+            new WidgetInstallation(installationId, repoId, "tampered-widget", "1.0.0", null, DateTimeOffset.UtcNow, userId));
+        await db.SaveChangesAsync();
+
+        var result = await service.CheckForUpdatesAsync(installationId);
+
+        result.HasUpdate.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task CheckForUpdatesAsync_throws_WidgetInstallationNotFoundException_for_unknown_installation()
     {
         Func<Task> act = () => service.CheckForUpdatesAsync(Guid.NewGuid());

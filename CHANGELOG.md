@@ -11,6 +11,10 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 - Installing a blueprint with an input that has a default no longer puts the placeholder text, such as `{{input.on}}`,
   into the generated workflow. An input left unbound now takes its declared default, and a required on/off input without
   a default starts switched off so you can install straight away.
+- A widget whose bundle files do not match the `checksum` in its manifest is now marked tampered and cannot be
+  installed or updated, as the documentation already said. Before, the checksum was required but never checked.
+- A device history request for one metric now filters with a plain equality on the metric name, so PostgreSQL can
+  use its index.
 
 ### Security
 

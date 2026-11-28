@@ -266,7 +266,7 @@ internal sealed class WidgetGalleryService(
             .FirstOrDefaultAsync(cancellationToken);
 
         var latestVersion = latest?.Version ?? installation.InstalledVersion;
-        var hasUpdate = latest != null && latestVersion != installation.InstalledVersion;
+        var hasUpdate = latest is { IsTampered: false } && latestVersion != installation.InstalledVersion;
 
         return new WidgetGalleryUpdateCheckDto(hasUpdate, installation.InstalledVersion, latestVersion);
     }
