@@ -1,0 +1,57 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>$(ReeveTargetFramework)</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
+    <PackageReference Include="MQTTnet" />
+    <PackageReference Include="coverlet.collector" />
+    <PackageReference Include="FluentAssertions" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+    <PackageReference Include="JunitXml.TestLogger" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="NSubstitute" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="Xunit.SkippableFact" />
+    <PackageReference Include="NSec.Cryptography" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <Using Include="Reeve.Tests.Shared" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="Resources\PluginRepository\HelloWorldPlugin.dll">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\Fixtures\cameras\*.bin" CopyToOutputDirectory="PreserveNewest"
+          Link="Cameras\fixtures\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Reeve.Api\Reeve.Api.csproj" />
+    <ProjectReference Include="..\..\src\Reeve.Api.E2E\Reeve.Api.E2E.csproj" />
+    <ProjectReference Include="..\Reeve.TestInfrastructure\Reeve.TestInfrastructure.csproj" />
+    <ProjectReference Include="..\..\..\mobile\Reeve.Mobile.Core\Reeve.Mobile.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Shared\WorkloadsTestContext.cs" Link="Shared\WorkloadsTestContext.cs" />
+    <Compile Include="..\Shared\PermissivePluginGenerationGuard.cs" Link="Shared\PermissivePluginGenerationGuard.cs" />
+    <Compile Include="..\Shared\PerformanceFactAttribute.cs" Link="Shared\PerformanceFactAttribute.cs" />
+    <Compile Include="..\Shared\SeededWorkflow.cs" Link="Shared\SeededWorkflow.cs" />
+    <Compile Include="..\Shared\TestOwnedContext.cs" Link="Shared\TestOwnedContext.cs" />
+  </ItemGroup>
+</Project>

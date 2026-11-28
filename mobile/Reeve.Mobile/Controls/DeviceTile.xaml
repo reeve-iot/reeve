@@ -1,0 +1,288 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<ContentView
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:shapes="clr-namespace:Microsoft.Maui.Controls.Shapes;assembly=Microsoft.Maui.Controls"
+    xmlns:controls="clr-namespace:Reeve.Mobile.Controls"
+    xmlns:conv="clr-namespace:Reeve.Mobile.Converters"
+    xmlns:devices="clr-namespace:Reeve.Mobile.Core.Devices;assembly=Reeve.Mobile.Core"
+    x:Class="Reeve.Mobile.Controls.DeviceTile"
+    x:Name="Root"
+    HorizontalOptions="Fill"
+    VerticalOptions="Fill"
+    MinimumWidthRequest="140"
+    MinimumHeightRequest="140"
+    HeightRequest="{Binding TileStill.TileHeightRequest, Source={RelativeSource Self}, FallbackValue=-1}">
+
+    <ContentView.Resources>
+        <ResourceDictionary>
+            <conv:IconKeyToGeometryConverter x:Key="ToGeometry" />
+            <conv:StringNotEmptyConverter x:Key="NotEmpty" />
+            <conv:BytesToImageSourceConverter x:Key="BytesToImage" />
+
+        <Style x:Key="CardStyle" TargetType="Border">
+            <Style.Triggers>
+                <DataTrigger TargetType="Border" Binding="{Binding TileState.Tone, Source={x:Reference Root}}" Value="{x:Static devices:TileTone.None}">
+                    <Setter Property="Stroke" Value="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}" />
+                </DataTrigger>
+                <DataTrigger TargetType="Border" Binding="{Binding TileState.Tone, Source={x:Reference Root}}" Value="{x:Static devices:TileTone.Warn}">
+                    <Setter Property="Stroke" Value="Transparent" />
+                </DataTrigger>
+                <DataTrigger TargetType="Border" Binding="{Binding TileState.Tone, Source={x:Reference Root}}" Value="{x:Static devices:TileTone.Ok}">
+                    <Setter Property="Stroke" Value="Transparent" />
+                </DataTrigger>
+                <DataTrigger TargetType="Border" Binding="{Binding TileState.Tone, Source={x:Reference Root}}" Value="{x:Static devices:TileTone.Err}">
+                    <Setter Property="Stroke" Value="Transparent" />
+                </DataTrigger>
+                <DataTrigger TargetType="Border" Binding="{Binding TileState.Tone, Source={x:Reference Root}}" Value="{x:Static devices:TileTone.Info}">
+                    <Setter Property="Stroke" Value="Transparent" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="TintStyle" TargetType="BoxView">
+            <Style.Triggers>
+                <DataTrigger TargetType="BoxView" Binding="{Binding TileState.Tone, Source={x:Reference Root}}" Value="{x:Static devices:TileTone.None}">
+                    <Setter Property="Color" Value="Transparent" />
+                </DataTrigger>
+                <DataTrigger TargetType="BoxView" Binding="{Binding TileState.Tone, Source={x:Reference Root}}" Value="{x:Static devices:TileTone.Warn}">
+                    <Setter Property="Color" Value="{AppThemeBinding Light={StaticResource WarnLight}, Dark={StaticResource WarnDark}}" />
+                </DataTrigger>
+                <DataTrigger TargetType="BoxView" Binding="{Binding TileState.Tone, Source={x:Reference Root}}" Value="{x:Static devices:TileTone.Ok}">
+                    <Setter Property="Color" Value="{AppThemeBinding Light={StaticResource OkLight}, Dark={StaticResource OkDark}}" />
+                </DataTrigger>
+                <DataTrigger TargetType="BoxView" Binding="{Binding TileState.Tone, Source={x:Reference Root}}" Value="{x:Static devices:TileTone.Err}">
+                    <Setter Property="Color" Value="{AppThemeBinding Light={StaticResource ErrLight}, Dark={StaticResource ErrDark}}" />
+                </DataTrigger>
+                <DataTrigger TargetType="BoxView" Binding="{Binding TileState.Tone, Source={x:Reference Root}}" Value="{x:Static devices:TileTone.Info}">
+                    <Setter Property="Color" Value="{AppThemeBinding Light={StaticResource InfoLight}, Dark={StaticResource InfoDark}}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="ChipStyle" TargetType="Border">
+            <Style.Triggers>
+                <DataTrigger TargetType="Border" Binding="{Binding TileState.Tone, Source={x:Reference Root}}" Value="{x:Static devices:TileTone.None}">
+                    <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource Sur2Light}, Dark={StaticResource Sur2Dark}}" />
+                    <Setter Property="Opacity" Value="1" />
+                </DataTrigger>
+                <DataTrigger TargetType="Border" Binding="{Binding TileState.Tone, Source={x:Reference Root}}" Value="{x:Static devices:TileTone.Warn}">
+                    <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource WarnLight}, Dark={StaticResource WarnDark}}" />
+                    <Setter Property="Opacity" Value="0.3" />
+                </DataTrigger>
+                <DataTrigger TargetType="Border" Binding="{Binding TileState.Tone, Source={x:Reference Root}}" Value="{x:Static devices:TileTone.Ok}">
+                    <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource OkLight}, Dark={StaticResource OkDark}}" />
+                    <Setter Property="Opacity" Value="0.3" />
+                </DataTrigger>
+                <DataTrigger TargetType="Border" Binding="{Binding TileState.Tone, Source={x:Reference Root}}" Value="{x:Static devices:TileTone.Err}">
+                    <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource ErrLight}, Dark={StaticResource ErrDark}}" />
+                    <Setter Property="Opacity" Value="0.3" />
+                </DataTrigger>
+                <DataTrigger TargetType="Border" Binding="{Binding TileState.Tone, Source={x:Reference Root}}" Value="{x:Static devices:TileTone.Info}">
+                    <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource InfoLight}, Dark={StaticResource InfoDark}}" />
+                    <Setter Property="Opacity" Value="0.3" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="IconStyle" TargetType="Path">
+            <Style.Triggers>
+                <DataTrigger TargetType="Path" Binding="{Binding TileState.Tone, Source={x:Reference Root}}" Value="{x:Static devices:TileTone.None}">
+                    <Setter Property="Stroke" Value="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                </DataTrigger>
+                <DataTrigger TargetType="Path" Binding="{Binding TileState.Tone, Source={x:Reference Root}}" Value="{x:Static devices:TileTone.Warn}">
+                    <Setter Property="Stroke" Value="{AppThemeBinding Light={StaticResource WarnTextLight}, Dark={StaticResource WarnTextDark}}" />
+                </DataTrigger>
+                <DataTrigger TargetType="Path" Binding="{Binding TileState.Tone, Source={x:Reference Root}}" Value="{x:Static devices:TileTone.Ok}">
+                    <Setter Property="Stroke" Value="{AppThemeBinding Light={StaticResource OkTextLight}, Dark={StaticResource OkTextDark}}" />
+                </DataTrigger>
+                <DataTrigger TargetType="Path" Binding="{Binding TileState.Tone, Source={x:Reference Root}}" Value="{x:Static devices:TileTone.Err}">
+                    <Setter Property="Stroke" Value="{AppThemeBinding Light={StaticResource ErrTextLight}, Dark={StaticResource ErrTextDark}}" />
+                </DataTrigger>
+                <DataTrigger TargetType="Path" Binding="{Binding TileState.Tone, Source={x:Reference Root}}" Value="{x:Static devices:TileTone.Info}">
+                    <Setter Property="Stroke" Value="{AppThemeBinding Light={StaticResource InfoTextLight}, Dark={StaticResource InfoTextDark}}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="StateStyle" TargetType="Label">
+            <Style.Triggers>
+                <DataTrigger TargetType="Label" Binding="{Binding TileState.Tone, Source={x:Reference Root}}" Value="{x:Static devices:TileTone.None}">
+                    <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                </DataTrigger>
+                <DataTrigger TargetType="Label" Binding="{Binding TileState.Tone, Source={x:Reference Root}}" Value="{x:Static devices:TileTone.Warn}">
+                    <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource WarnTileInkLight}, Dark={StaticResource WarnTileInkDark}}" />
+                </DataTrigger>
+                <DataTrigger TargetType="Label" Binding="{Binding TileState.Tone, Source={x:Reference Root}}" Value="{x:Static devices:TileTone.Ok}">
+                    <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource OkTileInkLight}, Dark={StaticResource OkTileInkDark}}" />
+                </DataTrigger>
+                <DataTrigger TargetType="Label" Binding="{Binding TileState.Tone, Source={x:Reference Root}}" Value="{x:Static devices:TileTone.Err}">
+                    <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource ErrTileInkLight}, Dark={StaticResource ErrTileInkDark}}" />
+                </DataTrigger>
+                <DataTrigger TargetType="Label" Binding="{Binding TileState.Tone, Source={x:Reference Root}}" Value="{x:Static devices:TileTone.Info}">
+                    <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource InfoTileInkLight}, Dark={StaticResource InfoTileInkDark}}" />
+                </DataTrigger>
+                <DataTrigger TargetType="Label" Binding="{Binding TileStill.HasStill, Source={x:Reference Root}}" Value="True">
+                    <Setter Property="TextColor" Value="{StaticResource TxtDark}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+            <Style x:Key="NameStyle" TargetType="Label">
+                <Style.Triggers>
+                    <DataTrigger TargetType="Label" Binding="{Binding TileState.IsOffline, Source={x:Reference Root}}" Value="False">
+                        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                    </DataTrigger>
+                    <DataTrigger TargetType="Label" Binding="{Binding TileState.IsOffline, Source={x:Reference Root}}" Value="True">
+                        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                    </DataTrigger>
+                    <DataTrigger TargetType="Label" Binding="{Binding TileStill.HasStill, Source={x:Reference Root}}" Value="True">
+                        <Setter Property="TextColor" Value="{StaticResource TxtDark}" />
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+        </ResourceDictionary>
+    </ContentView.Resources>
+
+    <ContentView.GestureRecognizers>
+        <TapGestureRecognizer Tapped="OnTileTapped" />
+    </ContentView.GestureRecognizers>
+
+    <Border Style="{StaticResource CardStyle}"
+            Padding="0"
+            StrokeThickness="1"
+            BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}"
+            HorizontalOptions="Fill"
+            VerticalOptions="Fill">
+        <Border.StrokeShape>
+            <shapes:RoundRectangle CornerRadius="12" />
+        </Border.StrokeShape>
+
+        <Grid>
+            <Image Source="{Binding TileStill.Bytes, Source={x:Reference Root}, Converter={StaticResource BytesToImage}}"
+                   IsVisible="{Binding TileStill.HasStill, Source={x:Reference Root}, FallbackValue=False}"
+                   AutomationId="TileStill"
+                   Aspect="AspectFill" InputTransparent="True" />
+            <BoxView Color="Black" Opacity="0.4" InputTransparent="True"
+                     IsVisible="{Binding TileStill.HasStill, Source={x:Reference Root}, FallbackValue=False}" />
+
+            <BoxView Style="{StaticResource TintStyle}" Opacity="0.28" InputTransparent="True" />
+
+            <Grid Padding="12" RowDefinitions="Auto,*" RowSpacing="10">
+
+                <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" VerticalOptions="Start">
+                    <Border Grid.Column="0"
+                            Style="{StaticResource ChipStyle}"
+                            WidthRequest="40"
+                            HeightRequest="40"
+                            StrokeThickness="0"
+                            VerticalOptions="Start">
+                        <Border.StrokeShape>
+                            <shapes:RoundRectangle CornerRadius="12" />
+                        </Border.StrokeShape>
+                    </Border>
+                    <Path Grid.Column="0"
+                          Style="{StaticResource IconStyle}"
+                          Data="{Binding TileState.IconKey, Source={x:Reference Root}, Converter={StaticResource ToGeometry}}"
+                          Aspect="Uniform"
+                          StrokeThickness="1.8"
+                          StrokeLineCap="Round"
+                          StrokeLineJoin="Round"
+                          HeightRequest="22"
+                          WidthRequest="22"
+                          HorizontalOptions="Center"
+                          VerticalOptions="Start"
+                          Margin="0,9,0,0" />
+
+                    <Label Grid.Column="2"
+                           Text="{Binding TileState.Hero, Source={x:Reference Root}}"
+                           IsVisible="{Binding TileState.Hero, Source={x:Reference Root}, Converter={StaticResource NotEmpty}}"
+                           FontSize="22"
+                           FontAttributes="Bold"
+                           VerticalOptions="Start"
+                           HorizontalOptions="End"
+                           TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}">
+                        <Label.Triggers>
+                            <DataTrigger TargetType="Label"
+                                         Binding="{Binding TileState.Moisture, Source={x:Reference Root}}"
+                                         Value="{x:Static devices:SoilMoistureLevel.Dry}">
+                                <Setter Property="TextColor"
+                                        Value="{AppThemeBinding Light={StaticResource ErrTextLight}, Dark={StaticResource ErrTextDark}}" />
+                            </DataTrigger>
+                            <DataTrigger TargetType="Label"
+                                         Binding="{Binding TileState.Moisture, Source={x:Reference Root}}"
+                                         Value="{x:Static devices:SoilMoistureLevel.Low}">
+                                <Setter Property="TextColor"
+                                        Value="{AppThemeBinding Light={StaticResource WarnTextLight}, Dark={StaticResource WarnTextDark}}" />
+                            </DataTrigger>
+                            <DataTrigger TargetType="Label"
+                                         Binding="{Binding TileState.Moisture, Source={x:Reference Root}}"
+                                         Value="{x:Static devices:SoilMoistureLevel.Wet}">
+                                <Setter Property="TextColor"
+                                        Value="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                            </DataTrigger>
+                            <DataTrigger TargetType="Label"
+                                         Binding="{Binding TileState.IsOffline, Source={x:Reference Root}}"
+                                         Value="True">
+                                <Setter Property="TextColor"
+                                        Value="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                            </DataTrigger>
+                        </Label.Triggers>
+                    </Label>
+
+                    <Button Grid.Column="2"
+                            Style="{StaticResource ButtonOutline}"
+                            Text="{Binding TileStill.PreviewButtonText, Source={x:Reference Root}}"
+                            Command="{Binding TileStill.ToggleCommand, Source={x:Reference Root}}"
+                            IsVisible="{Binding TileStill.ShowsPreviewButton, Source={x:Reference Root}, FallbackValue=False}"
+                            AutomationId="TilePreviewButton"
+                            BackgroundColor="#99000000" BorderWidth="0" TextColor="{StaticResource TxtDark}"
+                            FontSize="12" LineBreakMode="NoWrap"
+                            HeightRequest="48" MinimumHeightRequest="48" MinimumWidthRequest="48" Padding="10,0"
+                            VerticalOptions="Start" HorizontalOptions="End"
+                            Margin="0,-4,-4,-4" />
+
+                    <controls:TileSwitch Grid.Column="2"
+                                         Margin="0,-6,-8,0"
+                                         IsVisible="{Binding ShowsSwitch, Source={x:Reference Root}}"
+                                         IsEnabled="{Binding TileState.ToggleEnabled, Source={x:Reference Root}}"
+                                         IsOn="{Binding TileState.ToggleOn, Source={x:Reference Root}}"
+                                         Tone="{Binding TileState.Tone, Source={x:Reference Root}}"
+                                         Command="{Binding ToggleCommand, Source={x:Reference Root}}"
+                                         CommandParameter="{Binding TileState.DeviceId, Source={x:Reference Root}}"
+                                         SemanticProperties.Description="{Binding TileState.Name, Source={x:Reference Root}, StringFormat='Switch {0}'}" />
+                </Grid>
+
+                <VerticalStackLayout Grid.Row="1" VerticalOptions="End" Spacing="2">
+                    <Label Style="{StaticResource NameStyle}"
+                           Text="{Binding TileState.Name, Source={x:Reference Root}}"
+                           FontSize="15"
+                           FontAttributes="Bold"
+                           MaxLines="1"
+                           LineBreakMode="TailTruncation" />
+
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+                        <Border Grid.Column="0"
+                                IsVisible="{Binding TileState.IsOffline, Source={x:Reference Root}}"
+                                WidthRequest="8"
+                                HeightRequest="8"
+                                StrokeThickness="0"
+                                VerticalOptions="Center"
+                                BackgroundColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}">
+                            <Border.StrokeShape>
+                                <shapes:RoundRectangle CornerRadius="4" />
+                            </Border.StrokeShape>
+                        </Border>
+                        <Label Grid.Column="1"
+                               Style="{StaticResource StateStyle}"
+                               Text="{Binding TileState.StatusLine, Source={x:Reference Root}}"
+                               IsVisible="{Binding TileState.StatusLine, Source={x:Reference Root}, Converter={StaticResource NotEmpty}}"
+                               FontSize="13"
+                               MaxLines="2"
+                               LineBreakMode="TailTruncation" />
+                    </Grid>
+                </VerticalStackLayout>
+            </Grid>
+        </Grid>
+    </Border>
+</ContentView>

@@ -1,0 +1,50 @@
+{{/*
+Digital Asset Links (https://<host>/.well-known/assetlinks.json) render-time validation. Invoked
+UNCONDITIONALLY, so a typo in the DEFAULT fingerprint fails the render instead of silently on device.
+*/}}
+{{- define "reeve.validateAssetlinks" -}}
+{{- $a := .Values.assetlinks -}}
+{{- range $fp := (concat (list $a.releaseFingerprint) $a.extraFingerprints) -}}
+  {{- if not (regexMatch "^([0-9A-F]{2}:){31}[0-9A-F]{2}$" $fp) -}}
+    {{- fail (printf "MOBILE/ASSETLINKS: fingerprint %q is malformed. Android requires 32 UPPERCASE hex byte pairs separated by colons (95 chars). `apksigner --print-certs` prints the SAME bytes lowercase and WITHOUT colons — do not paste that form directly; convert it (colons + uppercase), or run deploy/scripts/verify-assetlinks.sh --apk <your.apk> to extract it already formatted. The render is refused because a wrong fingerprint fails SILENTLY on the device: App Links open in a browser and passkeys fail their origin check, with nothing logged on the phone, the server, or any monitor." $fp) -}}
+  {{- end -}}
+{{- end -}}
+{{- if and $a.extraFingerprints (not $a.acknowledgeExtraSigningKeys) -}}
+  {{- fail (printf "MOBILE/ASSETLINKS: %d additional signing certificate(s) are listed in assetlinks.extraFingerprints. EVERY key listed can claim https://<your host>/* AND request your users' passkeys. If deliberate (your own build, or a key rotation window), set assetlinks.acknowledgeExtraSigningKeys=true." (len $a.extraFingerprints)) -}}
+{{- end -}}
+{{- if .Values.ingress.enabled -}}
+  {{- $host := (index .Values.ingress.hosts 0).host -}}
+  {{- if $a.extraFingerprints -}}
+    {{- if not .Values.ingress.tls -}}
+      {{- fail (printf "MOBILE/ASSETLINKS: ingress.tls is empty. Android's Digital Asset Links verifier fetches https://%s/.well-known/assetlinks.json itself and rejects plaintext or a self-signed certificate. Provide a publicly-trusted certificate (cert-manager.io/cluster-issuer + ingress.tls) before listing an extra signing key." $host) -}}
+    {{- end -}}
+    {{- if or (hasSuffix ".local" $host) (hasSuffix ".lan" $host) (hasSuffix ".internal" $host) (hasSuffix ".home.arpa" $host) (not (contains "." $host)) -}}
+      {{- fail (printf "MOBILE/ASSETLINKS: ingress host %q is not a publicly resolvable domain, so Google's verifier can never fetch the statement and App Links/passkeys can never verify." $host) -}}
+    {{- end -}}
+  {{- end -}}
+  {{- /* DELIBERATELY unconditional on extraFingerprints: it fires for the DEFAULT statement too,
+         whose App Links + passkeys are just as broken by a rewrite/redirect. */}}
+  {{- range $k, $v := (.Values.ingress.annotations | default dict) -}}
+    {{- if or (hasSuffix "/rewrite-target" $k) (hasSuffix "/app-root" $k) (hasSuffix "/from-to-www-redirect" $k) (hasSuffix "/permanent-redirect" $k) (hasSuffix "/temporal-redirect" $k) -}}
+      {{- fail (printf "MOBILE/ASSETLINKS: ingress annotation %q rewrites or redirects the request URI. It breaks /api/* AND makes /.well-known/assetlinks.json arrive as a different path, which the SPA answers 200 text/html — the exact silent failure Digital Asset Links serving was built to eliminate." $k) -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- end }}
+{{- include "reeve.validateAssetlinks" . }}
+{{- if .Values.assetlinks.extraFingerprints }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "reeve.fullname" . }}-assetlinks
+  labels:
+    {{- include "reeve.labels" . | nindent 4 }}
+    app.kubernetes.io/component: frontend
+  {{- if .Values.argocd.enabled }}
+  annotations:
+    "argocd.argoproj.io/sync-wave": "0"
+  {{- end }}
+data:
+  assetlinks.json: |-
+    {{- list (dict "relation" (list "delegate_permission/common.handle_all_urls" "delegate_permission/common.get_login_creds") "target" (dict "namespace" "android_app" "package_name" .Values.assetlinks.packageName "sha256_cert_fingerprints" (concat (list .Values.assetlinks.releaseFingerprint) .Values.assetlinks.extraFingerprints | uniq))) | toPrettyJson | nindent 4 }}
+{{- end }}

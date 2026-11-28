@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reeve device drawer, Basic mode</title>
+<style>
+body{margin:0}
+a{color:#1F4D3A}a:hover{color:#143326}
+</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+</head>
+<body>
+<div style="width: 480px; height: 1180px; box-sizing: border-box; font-family: Inter, system-ui, sans-serif; color: #1F2A24; background: #FBF9F5; display: flex; flex-direction: column; box-shadow: -8px 0 24px rgba(31,42,36,0.12)">
+
+<header style="display: flex; align-items: center; gap: 14px; padding: 20px 20px 16px; border-bottom: 1px solid #ECE6DA; background: #FFFFFF">
+<span style="width: 44px; height: 44px; border-radius: 50%; background: #2E7D57; color: #FFFFFF; display: flex; align-items: center; justify-content: center; flex: none">
+<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2v6M15 2v6M6 8h12v3a6 6 0 0 1-12 0V8zM12 17v5"></path></svg>
+</span>
+<div style="display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0">
+<h1 style="margin: 0; font-size: 19px; font-weight: 700">Server rack</h1>
+<span style="font-size: 13px; color: #5F6B63; display: flex; align-items: center; gap: 6px"><span style="width: 8px; height: 8px; border-radius: 50%; background: #2E9E5B"></span>Living room · Online</span>
+</div>
+<button type="button" aria-label="Add to favourites" style="width: 44px; height: 44px; border: none; background: transparent; border-radius: 12px; color: #5F6B63; display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"></path></svg></button>
+<button type="button" aria-label="Close" style="width: 44px; height: 44px; border: none; background: transparent; border-radius: 12px; color: #5F6B63; display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>
+</header>
+
+<div style="flex: 1; overflow: hidden; padding: 20px; display: flex; flex-direction: column; gap: 16px">
+
+<section style="background: #E3EFE7; border-radius: 20px; padding: 20px; display: flex; align-items: center; justify-content: space-between; gap: 16px">
+<div style="display: flex; flex-direction: column; gap: 4px">
+<span style="font-size: 28px; font-weight: 700; color: #1F4D3A">On</span>
+<span style="font-size: 14px; color: #2B5A45">Drawing 107 W right now</span>
+</div>
+<button type="button" role="switch" aria-checked="true" aria-label="Server rack power" style="width: 64px; height: 36px; border-radius: 999px; border: none; padding: 4px; background: #2E7D57; display: flex; justify-content: flex-end">
+<span style="width: 28px; height: 28px; border-radius: 50%; background: #FFFFFF; box-shadow: 0 1px 3px rgba(0,0,0,0.25)"></span>
+</button>
+</section>
+
+<section style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px">
+<div style="background: #FFFFFF; border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 20px; font-weight: 700">107 W</span><span style="font-size: 12px; color: #5F6B63">Power</span></div>
+<div style="background: #FFFFFF; border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 20px; font-weight: 700">2.41 kWh</span><span style="font-size: 12px; color: #5F6B63">Today</span></div>
+<div style="background: #FFFFFF; border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 20px; font-weight: 700">239 V</span><span style="font-size: 12px; color: #5F6B63">Voltage</span></div>
+</section>
+
+<section style="background: #FFFFFF; border-radius: 20px; padding: 18px 18px 14px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; justify-content: space-between; align-items: center">
+<h2 style="margin: 0; font-size: 16px; font-weight: 600">Power</h2>
+<div role="group" aria-label="Range" style="display: flex; background: #F2EEE6; border-radius: 10px; padding: 3px">
+<button type="button" aria-pressed="true" style="font: inherit; font-size: 13px; font-weight: 600; border: none; border-radius: 8px; padding: 6px 10px; background: #FFFFFF; color: #1F2A24">24 h</button>
+<button type="button" aria-pressed="false" style="font: inherit; font-size: 13px; border: none; border-radius: 8px; padding: 6px 10px; background: transparent; color: #4A564F">7 d</button>
+<button type="button" aria-pressed="false" style="font: inherit; font-size: 13px; border: none; border-radius: 8px; padding: 6px 10px; background: transparent; color: #4A564F">30 d</button>
+</div>
+</div>
+<svg role="img" aria-label="Power over the last 24 hours, between 96 and 131 watts" width="404" height="150" viewBox="0 0 404 150" style="display: block">
+<line x1="36" y1="20" x2="404" y2="20" stroke="#EFEAE0"></line>
+<line x1="36" y1="65" x2="404" y2="65" stroke="#EFEAE0"></line>
+<line x1="36" y1="110" x2="404" y2="110" stroke="#EFEAE0"></line>
+<text x="0" y="24" font-size="11" fill="#5F6B63" font-family="Inter, sans-serif">130 W</text>
+<text x="0" y="69" font-size="11" fill="#5F6B63" font-family="Inter, sans-serif">115 W</text>
+<text x="0" y="114" font-size="11" fill="#5F6B63" font-family="Inter, sans-serif">100 W</text>
+<path d="M36 92 L60 88 L84 95 L108 90 L132 84 L156 70 L180 52 L204 30 L228 26 L252 40 L276 58 L300 72 L324 80 L348 76 L372 84 L404 78 L404 130 L36 130 Z" fill="#E3EFE7"></path>
+<polyline points="36,92 60,88 84,95 108,90 132,84 156,70 180,52 204,30 228,26 252,40 276,58 300,72 324,80 348,76 372,84 404,78" fill="none" stroke="#2E7D57" stroke-width="2.2" stroke-linejoin="round"></polyline>
+<text x="36" y="146" font-size="11" fill="#5F6B63" font-family="Inter, sans-serif">14:00</text>
+<text x="200" y="146" font-size="11" fill="#5F6B63" font-family="Inter, sans-serif">02:00</text>
+<text x="368" y="146" font-size="11" fill="#5F6B63" font-family="Inter, sans-serif">Now</text>
+</svg>
+</section>
+
+<section style="background: #FFFFFF; border-radius: 20px; padding: 18px; display: flex; flex-direction: column; gap: 4px">
+<h2 style="margin: 0 0 8px; font-size: 16px; font-weight: 600">Activity</h2>
+
+<div style="display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid #F2EEE6">
+<span style="font-size: 14px">Turned on by Alex</span>
+<span style="font-size: 13px; color: #5F6B63; white-space: nowrap">2 h ago</span>
+</div>
+
+<div style="display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid #F2EEE6">
+<span style="font-size: 14px">Turned off by Good night scene</span>
+<span style="font-size: 13px; color: #5F6B63; white-space: nowrap">Yesterday, 23:30</span>
+</div>
+
+<div style="display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid #F2EEE6">
+<span style="font-size: 14px">Back online</span>
+<span style="font-size: 13px; color: #5F6B63; white-space: nowrap">Yesterday, 18:02</span>
+</div>
+
+<div style="display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid #F2EEE6">
+<span style="font-size: 14px">Turned on by automation Morning</span>
+<span style="font-size: 13px; color: #5F6B63; white-space: nowrap">Yesterday, 07:00</span>
+</div>
+
+</section>
+
+<details style="background: #FFFFFF; border-radius: 20px; padding: 6px 18px">
+<summary style="font-size: 16px; font-weight: 600; padding: 12px 0; cursor: pointer">Settings · 3</summary>
+<div style="padding: 4px 0 14px; font-size: 14px; color: #45514A">Power-on behaviour · Child lock · Indicator light</div>
+</details>
+
+<a href="#" style="align-self: center; font-size: 14px; font-weight: 600; padding: 10px; text-decoration: none">Open full device page</a>
+</div>
+</div>
+</body>
+</html>

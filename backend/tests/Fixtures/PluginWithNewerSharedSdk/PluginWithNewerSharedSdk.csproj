@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>$(ReeveSdkTargetFramework)</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>Reeve.Plugins.NewerSdkFixture</AssemblyName>
+    <!-- Fixture for PluginPreflightValidatorTests: references a host-shared assembly at a version above the host's. -->
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PluginWithNewerSharedSdk.Stub\PluginWithNewerSharedSdk.Stub.csproj" />
+  </ItemGroup>
+
+</Project>

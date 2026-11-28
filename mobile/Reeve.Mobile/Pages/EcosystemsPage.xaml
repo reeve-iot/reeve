@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:shapes="clr-namespace:Microsoft.Maui.Controls.Shapes;assembly=Microsoft.Maui.Controls"
+             xmlns:controls="clr-namespace:Reeve.Mobile.Controls"
+             xmlns:vm="clr-namespace:Reeve.Mobile.Core.ViewModels;assembly=Reeve.Mobile.Core"
+             x:Class="Reeve.Mobile.Pages.EcosystemsPage"
+             x:DataType="vm:EcosystemsViewModel"
+             Title="Ecosystems"
+             BackgroundColor="{AppThemeBinding Light={StaticResource InkLight}, Dark={StaticResource InkDark}}">
+
+    <Grid RowDefinitions="Auto,*">
+
+        <Grid Grid.Row="0" Padding="16,8" MinimumHeightRequest="48" VerticalOptions="Center">
+            <Grid.GestureRecognizers>
+                <TapGestureRecognizer Command="{Binding CloseCommand}" />
+            </Grid.GestureRecognizers>
+            <Label Text="{x:Static vm:EcosystemsViewModel.CloseActionLabel}"
+                   Style="{StaticResource BodyText}"
+                   TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}"
+                   HorizontalOptions="Start"
+                   VerticalTextAlignment="Center" />
+        </Grid>
+
+        <ScrollView Grid.Row="1">
+            <VerticalStackLayout Padding="16,0,16,32" Spacing="16">
+
+                <Label Text="{x:Static vm:EcosystemsViewModel.Headline}" Style="{StaticResource DisplayText}" />
+                <Label Text="{x:Static vm:EcosystemsViewModel.Intro}" Style="{StaticResource MetaText}" />
+
+                <Label x:Name="ReadingLine"
+                       IsVisible="{Binding IsReading}"
+                       Text="{x:Static vm:EcosystemsViewModel.ReadingText}"
+                       Style="{StaticResource MetaText}" />
+
+                <Border x:Name="CauseCard"
+                        IsVisible="{Binding ShowsCause}"
+                        Padding="16"
+                        StrokeThickness="1"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}"
+                        Stroke="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}">
+                    <Border.StrokeShape>
+                        <shapes:RoundRectangle CornerRadius="20" />
+                    </Border.StrokeShape>
+                    <VerticalStackLayout Spacing="8">
+                        <Label Text="{Binding CauseTitle}" Style="{StaticResource TitleText}" />
+                        <Label Text="{Binding CauseDetail}" Style="{StaticResource MetaText}" />
+                        <Border x:Name="CauseAction"
+                                MinimumHeightRequest="48"
+                                Padding="16,0"
+                                Margin="0,8,0,0"
+                                IsEnabled="{Binding CanAct}"
+                                StrokeThickness="1"
+                                BackgroundColor="Transparent"
+                                Stroke="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}">
+                            <Border.StrokeShape>
+                                <shapes:RoundRectangle CornerRadius="12" />
+                            </Border.StrokeShape>
+                            <Border.GestureRecognizers>
+                                <TapGestureRecognizer Command="{Binding RunActionCommand}" />
+                            </Border.GestureRecognizers>
+                            <Label Text="{Binding ActionLabel}"
+                                   Style="{StaticResource BodyText}"
+                                   HorizontalOptions="Center"
+                                   VerticalTextAlignment="Center" />
+                        </Border>
+                    </VerticalStackLayout>
+                </Border>
+
+                <VerticalStackLayout x:Name="CodeSection" IsVisible="{Binding HasCode}" Spacing="16">
+
+                    <controls:QrPlateView Payload="{Binding QrPayload}" HasManualCode="{Binding HasManualCode}" />
+
+                    <Label x:Name="Countdown"
+                           IsVisible="{Binding ShowsCountdown}"
+                           Text="{Binding CountdownText}"
+                           Style="{StaticResource MetaText}"
+                           HorizontalOptions="Center" />
+
+                    <VerticalStackLayout IsVisible="{Binding HasManualCode}" Spacing="4">
+                        <Label Text="{x:Static vm:EcosystemsViewModel.ManualCodeHeading}" Style="{StaticResource BodyText}" />
+                        <Label x:Name="ManualCode" Text="{Binding ManualCode}" Style="{StaticResource TitleText}" />
+                        <Label Text="{x:Static vm:EcosystemsViewModel.ManualCodeNote}" Style="{StaticResource MetaText}" />
+                    </VerticalStackLayout>
+
+                    <Border x:Name="UncertifiedCard"
+                            Padding="16"
+                            StrokeThickness="1"
+                            BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}"
+                            Stroke="{AppThemeBinding Light={StaticResource WarnLight}, Dark={StaticResource WarnDark}}">
+                        <Border.StrokeShape>
+                            <shapes:RoundRectangle CornerRadius="20" />
+                        </Border.StrokeShape>
+                        <VerticalStackLayout Spacing="8">
+                            <Label Text="{x:Static vm:EcosystemsViewModel.UncertifiedTitle}"
+                                   Style="{StaticResource BodyText}"
+                                   TextColor="{AppThemeBinding Light={StaticResource WarnTextLight}, Dark={StaticResource WarnTextDark}}" />
+                            <Label Text="{Binding UncertifiedDetail}" Style="{StaticResource MetaText}" />
+                            <Label Text="{x:Static vm:EcosystemsViewModel.UncertifiedFootnote}" Style="{StaticResource MetaText}" />
+                        </VerticalStackLayout>
+                    </Border>
+
+                    <Label Text="{x:Static vm:EcosystemsViewModel.DestinationsHeading}" Style="{StaticResource TitleText}" />
+
+                    <Border x:Name="GoogleCard"
+                            Padding="16"
+                            StrokeThickness="1"
+                            BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}"
+                            Stroke="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}">
+                        <Border.StrokeShape>
+                            <shapes:RoundRectangle CornerRadius="20" />
+                        </Border.StrokeShape>
+                        <VerticalStackLayout Spacing="6">
+                            <Label Text="{x:Static vm:EcosystemsViewModel.GoogleCardTitle}" Style="{StaticResource BodyText}" />
+                            <Label Text="{x:Static vm:EcosystemsViewModel.GoogleCardBody}" Style="{StaticResource MetaText}" />
+                        </VerticalStackLayout>
+                    </Border>
+
+                    <Border x:Name="AppleCard"
+                            Padding="16"
+                            StrokeThickness="1"
+                            BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}"
+                            Stroke="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}">
+                        <Border.StrokeShape>
+                            <shapes:RoundRectangle CornerRadius="20" />
+                        </Border.StrokeShape>
+                        <VerticalStackLayout Spacing="6">
+                            <Label Text="{x:Static vm:EcosystemsViewModel.AppleCardTitle}" Style="{StaticResource BodyText}" />
+                            <Label Text="{x:Static vm:EcosystemsViewModel.AppleCardBody}" Style="{StaticResource MetaText}" />
+                        </VerticalStackLayout>
+                    </Border>
+
+                    <Border x:Name="AlexaCard"
+                            Padding="16"
+                            StrokeThickness="1"
+                            BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}"
+                            Stroke="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}">
+                        <Border.StrokeShape>
+                            <shapes:RoundRectangle CornerRadius="20" />
+                        </Border.StrokeShape>
+                        <VerticalStackLayout Spacing="6">
+                            <Label Text="{x:Static vm:EcosystemsViewModel.AlexaCardTitle}" Style="{StaticResource BodyText}" />
+                            <Label Text="{x:Static vm:EcosystemsViewModel.AlexaCardBody}" Style="{StaticResource MetaText}" />
+                        </VerticalStackLayout>
+                    </Border>
+
+                </VerticalStackLayout>
+            </VerticalStackLayout>
+        </ScrollView>
+    </Grid>
+</ContentPage>

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>$(ReeveAndroidTargetFramework)</TargetFramework>
+    <SupportedOSPlatformVersion>24.0</SupportedOSPlatformVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsBindingProject>false</IsBindingProject>
+    <RootNamespace>Reeve.MatterAndroid.Bindings</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Xamarin.GooglePlayServices.Home" />
+    <PackageReference Include="Xamarin.GooglePlayServices.ThreadNetwork" />
+  </ItemGroup>
+
+</Project>

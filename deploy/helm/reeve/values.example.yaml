@@ -1,0 +1,98 @@
+image:
+  backend:
+    repository: ghcr.io/reeve-iot/reeve-backend
+    pullPolicy: IfNotPresent
+  frontend:
+    repository: ghcr.io/reeve-iot/reeve-frontend
+    pullPolicy: IfNotPresent
+
+replicaCount: 3
+
+resources:
+  backend:
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+    requests:
+      cpu: 500m
+      memory: 512Mi
+  frontend:
+    limits:
+      cpu: 500m
+      memory: 256Mi
+    requests:
+      cpu: 250m
+      memory: 128Mi
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+serviceAccount:
+  create: true
+  annotations: {}
+  name: reeve
+
+redis:
+  builtin:
+    enabled: true
+    persistence:
+      size: 2Gi
+      storageClassName: "fast-ssd"
+
+workloads:
+  observationReplication:
+    redisMaxmemoryBytes: 1073741824
+
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+  hosts:
+    - host: reeve.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+        - path: /api
+          pathType: Prefix
+        - path: /hubs
+          pathType: Prefix
+        - path: /ws/workloads
+          pathType: Prefix
+  tls:
+    - secretName: reeve-tls
+      hosts:
+        - reeve.example.com
+
+secrets:
+  jwtSigningKey:
+    existingSecret: "reeve-secrets"
+    existingSecretKey: "jwt-signing-key"
+  bootstrapAdminPassword:
+    existingSecret: "reeve-secrets"
+    existingSecretKey: "bootstrap-admin-password"
+  oidcStateSigningKey:
+    existingSecret: "reeve-secrets"
+    existingSecretKey: "oidc-state-signing-key"
+
+bootstrapAdmin:
+  username: admin
+  displayName: Administrator
+  email: admin@example.com
+
+authentication:
+  oidc:
+    callbackBaseUrl: "https://reeve.example.com"
+    allowInsecureMetadata: false
+    allowPrivateMetadata: false
+  jwt:
+    accessTokenLifetimeMinutes: 15
+    refreshTokenLifetimeDays: 30
+
+cors:
+  allowedOrigins:
+    - "https://reeve.example.com"
+
+metrics:
+  prometheusEnabled: false

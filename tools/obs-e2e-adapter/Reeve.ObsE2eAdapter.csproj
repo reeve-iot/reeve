@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>$(ReeveTargetFramework)</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Reeve.ObsE2eAdapter</RootNamespace>
+    <AssemblyName>obs-e2e-adapter</AssemblyName>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../services/adapter-protocol/Reeve.Adapters.Protocol/Reeve.Adapters.Protocol.csproj" />
+  </ItemGroup>
+
+</Project>

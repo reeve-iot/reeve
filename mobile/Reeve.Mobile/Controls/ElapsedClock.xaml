@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<ContentView
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:shapes="clr-namespace:Microsoft.Maui.Controls.Shapes;assembly=Microsoft.Maui.Controls"
+    x:Class="Reeve.Mobile.Controls.ElapsedClock"
+    HorizontalOptions="Fill">
+
+    <Border Margin="16,22,16,0"
+            Padding="0,22,0,20"
+            StrokeThickness="1"
+            Stroke="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}"
+            BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}"
+            HorizontalOptions="Fill">
+        <Border.StrokeShape>
+            <shapes:RoundRectangle CornerRadius="20" />
+        </Border.StrokeShape>
+
+        <VerticalStackLayout Spacing="6" HorizontalOptions="Center">
+
+            <Label x:Name="TopCaption"
+                   Style="{StaticResource MicroText}"
+                   HorizontalOptions="Center"
+                   HorizontalTextAlignment="Center" />
+
+            <HorizontalStackLayout x:Name="Cells"
+                                   Spacing="0"
+                                   HorizontalOptions="Center" />
+
+            <Label x:Name="BottomCaption"
+                   Style="{StaticResource MicroText}"
+                   HorizontalOptions="Center"
+                   HorizontalTextAlignment="Center" />
+
+        </VerticalStackLayout>
+    </Border>
+</ContentView>

@@ -1,0 +1,41 @@
+{{- include "reeve.plugins.validateMode" . }}
+{{- include "reeve.redis.validateMode" . }}
+{{- include "reeve.errorReporting.validate" . }}
+{{- include "reeve.backend.validateShutdownBudget" . }}
+{{- include "reeve.managed.validate" . }}
+{{- if ne (include "reeve.plugins.mode" .) "perReplica" }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "reeve.fullname" . }}-backend
+  labels:
+    {{- include "reeve.labels" . | nindent 4 }}
+    app.kubernetes.io/component: backend
+  {{- if .Values.argocd.enabled }}
+  annotations:
+    "argocd.argoproj.io/sync-wave": "0"
+  {{- end }}
+spec:
+  {{- $clustered := gt (int .Values.replicaCount) 1 }}
+  {{- if not (kindIs "invalid" .Values.coordination.clustered) }}
+    {{- $clustered = .Values.coordination.clustered }}
+  {{- end }}
+  {{- /* Recreate never overlaps a replacement; rolling replaces one pod at a time with no spare.
+         The null drops the defaulted rollingUpdate block when a client-side apply goes back to Recreate. */}}
+  strategy:
+    {{- if or (not $clustered) .Values.cluster.fullStopUpgrade }}
+    type: Recreate
+    rollingUpdate: null
+    {{- else }}
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+    {{- end }}
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "reeve.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: backend
+  {{- include "reeve.backend.podSpec" . | nindent 2 }}
+{{- end }}

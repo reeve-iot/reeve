@@ -1,0 +1,225 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:shapes="clr-namespace:Microsoft.Maui.Controls.Shapes;assembly=Microsoft.Maui.Controls"
+             xmlns:vm="clr-namespace:Reeve.Mobile.Core.ViewModels;assembly=Reeve.Mobile.Core"
+             xmlns:contracts="clr-namespace:Reeve.Contracts;assembly=Reeve.Contracts"
+             x:Class="Reeve.Mobile.Pages.LoginPage"
+             x:Name="Page"
+             x:DataType="vm:LoginViewModel"
+             Title="Sign in"
+             BackgroundColor="{AppThemeBinding Light={StaticResource InkLight}, Dark={StaticResource InkDark}}">
+
+    <ScrollView>
+        <VerticalStackLayout Padding="24,32,24,32" Spacing="24">
+
+            <VerticalStackLayout Spacing="6">
+                <Label Text="Reeve" Style="{StaticResource DisplayText}" />
+                <Label Text="Sign in to your home."
+                       Style="{StaticResource MetaText}" />
+            </VerticalStackLayout>
+
+            <VerticalStackLayout Spacing="24" IsVisible="{Binding IsAddressStep}">
+
+                <Border StrokeThickness="0"
+                        Padding="16"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}">
+                    <Border.StrokeShape>
+                        <shapes:RoundRectangle CornerRadius="12" />
+                    </Border.StrokeShape>
+
+                    <VerticalStackLayout Spacing="4">
+                        <Label Text="Server" Style="{StaticResource MicroText}" />
+                        <Entry Text="{Binding ServerBaseUrl}"
+                               AutomationId="LoginServerUrl"
+                               Placeholder="https://reeve.example.com"
+                               Keyboard="Url"
+                               ReturnType="Go"
+                               ReturnCommand="{Binding ContinueCommand}"
+                               MinimumHeightRequest="48"
+                               TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}"
+                               PlaceholderColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                    </VerticalStackLayout>
+                </Border>
+
+                <Border StrokeThickness="0"
+                        AutomationId="LoginContinue"
+                        Padding="16,0"
+                        MinimumHeightRequest="56"
+                        HorizontalOptions="Fill"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource BrandLight}, Dark={StaticResource BrandDark}}">
+                    <Border.StrokeShape>
+                        <shapes:RoundRectangle CornerRadius="8" />
+                    </Border.StrokeShape>
+                    <Border.GestureRecognizers>
+                        <TapGestureRecognizer Command="{Binding ContinueCommand}" />
+                    </Border.GestureRecognizers>
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10" HorizontalOptions="Center" VerticalOptions="Center">
+                        <ActivityIndicator Grid.Column="0"
+                                           IsVisible="{Binding IsBusy}"
+                                           IsRunning="{Binding IsBusy}"
+                                           WidthRequest="18"
+                                           HeightRequest="18"
+                                           VerticalOptions="Center"
+                                           Color="{AppThemeBinding Light={StaticResource BrandInkLight}, Dark={StaticResource BrandInkDark}}" />
+                        <Label Grid.Column="1"
+                               Text="Continue"
+                               Style="{StaticResource BodyText}"
+                               HorizontalOptions="Center"
+                               VerticalOptions="Center"
+                               TextColor="{AppThemeBinding Light={StaticResource BrandInkLight}, Dark={StaticResource BrandInkDark}}" />
+                    </Grid>
+                </Border>
+            </VerticalStackLayout>
+
+            <VerticalStackLayout Spacing="24" IsVisible="{Binding IsCredentialsStep}">
+
+                <Label Text="{Binding HelperMessage}"
+                       AutomationId="LoginServerConfirmation"
+                       Style="{StaticResource MetaText}"
+                       IsVisible="{Binding HelperMessage, Converter={StaticResource StringNotEmptyConverter}}" />
+
+                <VerticalStackLayout Spacing="24" IsVisible="{Binding ShowCredentialForm}">
+
+                    <Border StrokeThickness="0"
+                            Padding="16"
+                            BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}">
+                        <Border.StrokeShape>
+                            <shapes:RoundRectangle CornerRadius="12" />
+                        </Border.StrokeShape>
+
+                        <VerticalStackLayout Spacing="14">
+
+                            <VerticalStackLayout Spacing="4">
+                                <Label Text="Username" Style="{StaticResource MicroText}" />
+                                <Entry Text="{Binding UserName}"
+                                       AutomationId="LoginUserName"
+                                       Placeholder="bootstrap-admin"
+                                       MinimumHeightRequest="48"
+                                       TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}"
+                                       PlaceholderColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                            </VerticalStackLayout>
+
+                            <BoxView HeightRequest="1"
+                                     Color="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}" />
+
+                            <VerticalStackLayout Spacing="4">
+                                <Label Text="Password" Style="{StaticResource MicroText}" />
+                                <Entry Text="{Binding Password}"
+                                       AutomationId="LoginPassword"
+                                       IsPassword="True"
+                                       Placeholder="Enter password"
+                                       ReturnType="Go"
+                                       ReturnCommand="{Binding SignInCommand}"
+                                       MinimumHeightRequest="48"
+                                       TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}"
+                                       PlaceholderColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                            </VerticalStackLayout>
+                        </VerticalStackLayout>
+                    </Border>
+
+                    <Border StrokeThickness="0"
+                            AutomationId="LoginSubmit"
+                            Padding="16,0"
+                            MinimumHeightRequest="56"
+                            HorizontalOptions="Fill"
+                            BackgroundColor="{AppThemeBinding Light={StaticResource BrandLight}, Dark={StaticResource BrandDark}}">
+                        <Border.StrokeShape>
+                            <shapes:RoundRectangle CornerRadius="8" />
+                        </Border.StrokeShape>
+                        <Border.GestureRecognizers>
+                            <TapGestureRecognizer Command="{Binding SignInCommand}" />
+                        </Border.GestureRecognizers>
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10" HorizontalOptions="Center" VerticalOptions="Center">
+                            <ActivityIndicator Grid.Column="0"
+                                               IsVisible="{Binding IsBusy}"
+                                               IsRunning="{Binding IsBusy}"
+                                               WidthRequest="18"
+                                               HeightRequest="18"
+                                               VerticalOptions="Center"
+                                               Color="{AppThemeBinding Light={StaticResource BrandInkLight}, Dark={StaticResource BrandInkDark}}" />
+                            <Label Grid.Column="1"
+                                   Text="Sign in"
+                                   Style="{StaticResource BodyText}"
+                                   HorizontalOptions="Center"
+                                   VerticalOptions="Center"
+                                   TextColor="{AppThemeBinding Light={StaticResource BrandInkLight}, Dark={StaticResource BrandInkDark}}" />
+                        </Grid>
+                    </Border>
+                </VerticalStackLayout>
+
+                <VerticalStackLayout Spacing="12" IsVisible="{Binding ShowOidcProviders}">
+
+                    <Label Text="{Binding OidcCaption}"
+                           AutomationId="LoginOidcCaption"
+                           Style="{StaticResource MicroText}" />
+
+                    <VerticalStackLayout Spacing="10"
+                                         BindableLayout.ItemsSource="{Binding OidcProviders}">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate x:DataType="contracts:OidcProviderSummaryResponse">
+                                <Border StrokeThickness="0"
+                                        AutomationId="LoginOidcProvider"
+                                        Padding="16,0"
+                                        MinimumHeightRequest="56"
+                                        HorizontalOptions="Fill"
+                                        BackgroundColor="{AppThemeBinding Light={StaticResource Sur2Light}, Dark={StaticResource Sur2Dark}}">
+                                    <Border.StrokeShape>
+                                        <shapes:RoundRectangle CornerRadius="8" />
+                                    </Border.StrokeShape>
+                                    <Border.GestureRecognizers>
+                                        <TapGestureRecognizer
+                                            Command="{Binding BindingContext.SignInWithOidcCommand, Source={x:Reference Page}}"
+                                            CommandParameter="{Binding}" />
+                                    </Border.GestureRecognizers>
+                                    <Label Text="{Binding Name}"
+                                           Style="{StaticResource BodyText}"
+                                           HorizontalOptions="Center"
+                                           VerticalOptions="Center"
+                                           TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                                </Border>
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </VerticalStackLayout>
+                </VerticalStackLayout>
+
+                <Border IsVisible="{Binding ShowUnavailableNotice}"
+                        AutomationId="LoginUnavailableNotice"
+                        StrokeThickness="0"
+                        Padding="16"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}">
+                    <Border.StrokeShape>
+                        <shapes:RoundRectangle CornerRadius="12" />
+                    </Border.StrokeShape>
+                    <Label Text="{Binding UnavailableMessage}"
+                           Style="{StaticResource MetaText}"
+                           TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                </Border>
+
+                <Border StrokeThickness="0"
+                        AutomationId="LoginBackToAddress"
+                        Padding="14,0"
+                        MinimumHeightRequest="48"
+                        HorizontalOptions="Fill"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource Sur2Light}, Dark={StaticResource Sur2Dark}}">
+                    <Border.StrokeShape>
+                        <shapes:RoundRectangle CornerRadius="12" />
+                    </Border.StrokeShape>
+                    <Border.GestureRecognizers>
+                        <TapGestureRecognizer Command="{Binding BackToAddressCommand}" />
+                    </Border.GestureRecognizers>
+                    <Label Text="Use a different server"
+                           Style="{StaticResource BodyText}"
+                           HorizontalOptions="Center"
+                           VerticalOptions="Center" />
+                </Border>
+            </VerticalStackLayout>
+
+            <Label Text="{Binding ErrorMessage}"
+                   AutomationId="LoginError"
+                   Style="{StaticResource MetaText}"
+                   TextColor="{AppThemeBinding Light={StaticResource ErrTextLight}, Dark={StaticResource ErrTextDark}}"
+                   IsVisible="{Binding ErrorMessage, Converter={StaticResource StringNotEmptyConverter}}" />
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>

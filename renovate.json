@@ -1,0 +1,194 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    ":semanticCommits",
+    ":separateMultipleMajorReleases",
+    "github>reeve-iot/reeve:renovate-licenses"
+  ],
+  "dependencyDashboard": false,
+  "enabledManagers": [
+    "npm",
+    "nuget",
+    "dockerfile",
+    "docker-compose",
+    "github-actions",
+    "helmv3",
+    "helm-values",
+    "custom.regex",
+    "cargo",
+    "gomod",
+    "pep621"
+  ],
+  "helm-values": {
+    "managerFilePatterns": [
+      "/(^|/)deploy\\/helm\\/.+\\/values\\.ya?ml$/"
+    ]
+  },
+  "ignorePaths": [
+    "**/node_modules/**",
+    "**/dist/**",
+    "**/.git/**"
+  ],
+  "packageRules": [
+    {
+      "description": "Group frontend npm updates",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchFileNames": [
+        "frontend/package.json",
+        "frontend/package-lock.json"
+      ],
+      "groupName": "frontend npm dependencies"
+    },
+    {
+      "description": "Group .NET/NuGet updates across backend and mobile",
+      "matchManagers": [
+        "nuget"
+      ],
+      "groupName": ".NET dependencies"
+    },
+    {
+      "description": "Group container image updates",
+      "matchDatasources": [
+        "docker"
+      ],
+      "groupName": "container images"
+    },
+    {
+      "description": "Plugin fixtures pin old versions on purpose.",
+      "matchFileNames": [
+        "backend/tests/Fixtures/**"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "backend/Dockerfile pins the runtime and the SDK image to one .NET release, and its final stage fails when the runtime image lacks a runtime of the SDK, so the two move in one pull request or not at all.",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchFileNames": [
+        "backend/Dockerfile"
+      ],
+      "matchPackageNames": [
+        "mcr.microsoft.com/dotnet/aspnet",
+        "mcr.microsoft.com/dotnet/sdk"
+      ],
+      "groupName": ".NET runtime and SDK images"
+    },
+    {
+      "description": "node-datachannel is BUILT FROM SOURCE in services/matter-bridge/Dockerfile so the shipped binary links the image's OpenSSL 3 instead of the prebuilt's end-of-life OpenSSL 1.1.1w. A bump therefore recompiles it, and the image build asserts on the resulting bytes — if a release reintroduces an OpenSSL 1.x, or changes the build inputs, the pipeline fails rather than shipping it. Review the build log, not just the diff.",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchPackageNames": [
+        "node-datachannel"
+      ],
+      "groupName": "matter-bridge media stack"
+    },
+    {
+      "description": "@matter/* is one release train pinned to a single version. A partial bump installs two copies of @matter/general and the bridge stops compiling on mismatched types, so the packages move in one pull request.",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchPackageNames": [
+        "@matter/*"
+      ],
+      "groupName": "matter.js"
+    },
+    {
+      "description": "The Playwright npm packages move together; the e2e workflow installs the browsers of the installed version.",
+      "matchPackageNames": [
+        "@playwright/test",
+        "playwright",
+        "playwright-core"
+      ],
+      "groupName": "playwright"
+    },
+    {
+      "description": "KubernetesClient changes its generated method signatures on every major, and Reeve.Workloads.Providers.Kubernetes is compiled against one of them. A host-only major bump builds and then throws MissingMethodException at runtime, so the major moves here together with the Reeve.Workloads.* release built on it (WorkloadPackageBindingTests fails otherwise).",
+      "matchPackageNames": [
+        "KubernetesClient"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Renovate never proposes a major of the .NET release train: the retarget pull request bumps these by hand together with the projects' target framework (libraries and SDK first, plugins next, host last). After it merges, minors and patches of the new major flow as before.",
+      "matchPackageNames": [
+        "Microsoft.Extensions.*",
+        "Microsoft.AspNetCore.*",
+        "Microsoft.NET.*",
+        "!Microsoft.NET.Test.Sdk",
+        "Microsoft.Maui.*",
+        "System.*",
+        "Npgsql",
+        "Npgsql.*",
+        "mcr.microsoft.com/dotnet/**"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "EF Core stays on the runtime's major: each EF major targets its own .NET release only, and CmdScale.EntityFrameworkCore.TimescaleDB, which subclasses EF and Npgsql internals, ships one build per EF major. Raise this cap in the retarget pull request, once the provider has a build for the next major.",
+      "matchDatasources": [
+        "nuget"
+      ],
+      "matchPackageNames": [
+        "Microsoft.EntityFrameworkCore*",
+        "Npgsql.EntityFrameworkCore.PostgreSQL",
+        "Microsoft.AspNetCore.DataProtection.EntityFrameworkCore",
+        "dotnet-ef"
+      ],
+      "allowedVersions": "<12"
+    }
+  ],
+  "prHourlyLimit": 10,
+  "prConcurrentLimit": 10,
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Container images that the integration-test fixtures and the CI workflows start with docker run, and the plain image strings in the chart values; they move with the Compose and chart pins in the container images group.",
+      "managerFilePatterns": [
+        "/^backend\\/tests\\/.+\\.cs$/",
+        "/^tools\\/.+\\.cs$/",
+        "/^\\.github\\/workflows\\/.+\\.ya?ml$/",
+        "/^deploy\\/helm\\/.+\\/values\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "(?<depName>timescale\\/timescaledb|redis|postgres|tinygo\\/tinygo|busybox):(?<currentValue>\\d+(?:\\.\\d+|-[a-z][\\w.-]*)+)",
+        "(?<depName>eclipse-mosquitto):(?<currentValue>\\d+)"
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "The MinIO image pin, whose tags are dated releases.",
+      "managerFilePatterns": [
+        "/^backend\\/tests\\/.+\\.cs$/"
+      ],
+      "matchStrings": [
+        "(?<depName>pgsty\\/minio):(?<currentValue>RELEASE\\.[0-9T:-]+Z)"
+      ],
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "regex:^RELEASE\\.(?<major>\\d{4})-(?<minor>\\d{2})-(?<patch>\\d{2})T"
+    },
+    {
+      "customType": "regex",
+      "description": "The Helm version that the workflows install.",
+      "managerFilePatterns": [
+        "/^\\.github\\/workflows\\/.+\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "uses: azure\\/setup-helm@\\S+\\n\\s+with:\\n\\s+version: (?<currentValue>v\\d[\\w.-]*)"
+      ],
+      "depNameTemplate": "helm/helm",
+      "datasourceTemplate": "github-releases"
+    }
+  ]
+}

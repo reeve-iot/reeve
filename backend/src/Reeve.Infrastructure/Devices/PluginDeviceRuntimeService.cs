@@ -1,0 +1,453 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Reeve.Application.Abstractions;
+using Reeve.Application.Devices;
+using Reeve.Contracts.Devices;
+using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Configuration;
+using Reeve.Infrastructure.Persistence;
+
+using ContractDeviceCapabilityDto = Reeve.Contracts.Devices.DeviceCapabilityDto;
+using ContractSourceHealth = Reeve.Contracts.Devices.SourceHealth;
+using DomainDeviceCapabilityDto = Reeve.Domain.Entities.DeviceCapabilityDto;
+using DomainMergeMatchKind = Reeve.Domain.Entities.MergeMatchKind;
+using DomainSourceHealth = Reeve.Domain.Entities.SourceHealth;
+
+namespace Reeve.Infrastructure.Devices;
+
+public sealed class PluginDeviceRuntimeService : IPluginDeviceRuntimeService
+{
+    private readonly ReeveDbContext dbContext;
+    private readonly ISystemClock clock;
+    private readonly ILogicalDeviceRealtimeNotifier notifier;
+    private readonly ILogger<PluginDeviceRuntimeService> logger;
+    private readonly AutomationFreshnessOptions freshness;
+    private readonly Plugins.DeviceIngestViewCache ingestViews;
+
+    public PluginDeviceRuntimeService(
+        ReeveDbContext dbContext,
+        ISystemClock clock,
+        ILogicalDeviceRealtimeNotifier notifier,
+        ILogger<PluginDeviceRuntimeService> logger,
+        Plugins.DeviceIngestViewCache ingestViews,
+        Microsoft.Extensions.Options.IOptions<AutomationFreshnessOptions>? freshnessOptions = null)
+    {
+        this.ingestViews = ingestViews;
+        this.dbContext = dbContext;
+        this.clock = clock;
+        this.notifier = notifier;
+        this.logger = logger;
+        this.freshness = freshnessOptions?.Value ?? new AutomationFreshnessOptions();
+    }
+
+    public async Task<PluginDeviceRuntimeResolution> SyncDiscoveredDeviceAsync(
+        PluginDeviceRuntimeDiscoveryRequest request,
+        IReadOnlyCollection<ContractDeviceCapabilityDto> capabilities,
+        ContractSourceHealth health,
+        CancellationToken cancellationToken = default,
+        Action<Func<CancellationToken, Task>>? deferPush = null)
+    {
+        var now = clock.UtcNow;
+        var pluginInstanceExists = await dbContext.PluginInstances
+            .AnyAsync(instance => instance.Id == request.PluginInstanceId, cancellationToken);
+        if (!pluginInstanceExists)
+        {
+            logger.LogWarning(
+                "Skipping discovered device {ExternalId} because plugin instance {PluginInstanceId} no longer exists.",
+                request.ExternalId,
+                request.PluginInstanceId);
+            throw new InvalidOperationException($"Plugin instance {request.PluginInstanceId} no longer exists.");
+        }
+
+        var externalId = NormalizeRequired(request.ExternalId, nameof(request.ExternalId));
+        _ = NormalizeRequired(request.SourceUniqueKey, nameof(request.SourceUniqueKey));
+        var deviceType = NormalizeRequired(request.DeviceType, nameof(request.DeviceType));
+        var friendlyName = NormalizeRequired(request.FriendlyName, nameof(request.FriendlyName));
+        var firmwareVersion = NormalizeOptional(request.FirmwareVersion);
+
+        LogicalDevice aggregate;
+        DeviceSource source;
+        string previousFriendlyName;
+        bool createdLogicalDevice, createdDeviceSource;
+        var baseNow = now;
+        for (var attempt = 0; ; attempt++)
+        {
+            now = baseNow;
+            createdLogicalDevice = false;
+            createdDeviceSource = false;
+
+            var found = await dbContext.LogicalDevices
+                .Include(d => d.Sources)
+                    .ThenInclude(s => s.CurrentState)
+                .FirstOrDefaultAsync(
+                    d => d.Sources.Any(s => s.PluginInstanceId == request.PluginInstanceId && s.ExternalId == externalId),
+                    cancellationToken);
+            DeviceSource? foundSource = found?.Sources.First(s => s.PluginInstanceId == request.PluginInstanceId && s.ExternalId == externalId);
+
+            if (found != null)
+            {
+                now = EnsureMonotonicTimestamp(now, found.UpdatedAtUtc);
+            }
+
+            if (found == null)
+            {
+                foundSource = new DeviceSource(request.PluginInstanceId, externalId, deviceType, firmwareVersion, now);
+                found = new LogicalDevice(Guid.NewGuid(), deviceType, friendlyName, null, foundSource, now);
+                dbContext.LogicalDevices.Add(found);
+                createdLogicalDevice = true;
+                createdDeviceSource = true;
+            }
+            else if (foundSource == null)
+            {
+                foundSource = new DeviceSource(request.PluginInstanceId, externalId, deviceType, firmwareVersion, now);
+                found.AttachSource(foundSource, now);
+                createdDeviceSource = true;
+            }
+
+            aggregate = found;
+            source = foundSource!;
+
+            if (request.DescriptorFollows && !createdDeviceSource && source.DeviceType != deviceType && aggregate.DeviceType == "Unknown" && aggregate.Sources.Count == 1)
+            {
+                aggregate.ReclassifySingleSource(source.Id, deviceType, now);
+            }
+            else if (!createdDeviceSource && source.DeviceType != deviceType)
+            {
+                if (request.DescriptorFollows)
+                    logger.LogDebug("Source {ExternalId} reports {NewType} for logical device {LogicalId} ({OldType}); the model gate decides the type transition.",
+                        externalId, deviceType, aggregate.Id, aggregate.DeviceType);
+                else
+                    logger.LogWarning("Source {ExternalId} reports {NewType} without a descriptor; logical device {LogicalId} stays {OldType}.",
+                        externalId, deviceType, aggregate.Id, aggregate.DeviceType);
+            }
+
+            var domainCapabilities = capabilities
+                .Select(capability => new DomainDeviceCapabilityDto(capability.CapabilityKey, capability.DisplayName, capability.IsControllable))
+                .ToList();
+
+            previousFriendlyName = aggregate.FriendlyName;
+            aggregate.RecordSourceReportedName(source.Id, ReportedNameOf(request, friendlyName, externalId, source), now);
+
+            aggregate.RecordSourceCapabilities(source.Id, domainCapabilities, now);
+            RecordHealth(aggregate, source.Id, (DomainSourceHealth)health, now);
+
+            try
+            {
+                await dbContext.SaveChangesAsync(cancellationToken);
+                break;
+            }
+            catch (DbUpdateException race) when (attempt == 0 && createdDeviceSource && IsDeviceSourceKeyViolation(race))
+            {
+                DetachFailedSync(aggregate);
+            }
+        }
+
+        if (createdDeviceSource)
+        {
+            ingestViews.InvalidateSourceLookup(request.PluginInstanceId, externalId);
+        }
+
+        if (createdLogicalDevice)
+        {
+            await GenerateMergeSuggestionsAsync(aggregate, now, cancellationToken);
+        }
+
+        await NotifyChangedAsync(aggregate, cancellationToken, deferPush);
+
+        if (!string.Equals(previousFriendlyName, aggregate.FriendlyName, StringComparison.Ordinal))
+        {
+            logger.LogInformation(
+                "Logical device {LogicalDeviceId} follows its primary source's reported name: '{OldName}' -> '{NewName}'.",
+                aggregate.Id, previousFriendlyName, aggregate.FriendlyName);
+        }
+
+        return new PluginDeviceRuntimeResolution(
+            aggregate.Id,
+            source.Id,
+            source.ExternalId,
+            createdLogicalDevice,
+            createdDeviceSource);
+    }
+
+    private static bool IsDeviceSourceKeyViolation(DbUpdateException exception)
+        => exception.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation, ConstraintName: "IX_device_sources_PluginInstanceId_ExternalId" };
+
+    private void DetachFailedSync(LogicalDevice aggregate)
+    {
+        foreach (var entry in dbContext.ChangeTracker.Entries().Where(entry => entry.State is EntityState.Added).ToList())
+            entry.State = EntityState.Detached;
+        foreach (var source in aggregate.Sources.ToList())
+        {
+            if (source.CurrentState is { } state) dbContext.Entry(state).State = EntityState.Detached;
+            dbContext.Entry(source).State = EntityState.Detached;
+        }
+
+        dbContext.Entry(aggregate).State = EntityState.Detached;
+    }
+
+    private async Task GenerateMergeSuggestionsAsync(
+        LogicalDevice newDevice,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var normalizedNew = NormalizeFriendlyNameForMerge(newDevice.FriendlyName);
+
+        var newHwIds = ExtractHardwareIdentities(newDevice.Sources.Select(s => s.ExternalId));
+
+        var candidates = await dbContext.LogicalDevices
+            .AsNoTracking()
+            .Where(d => d.Id != newDevice.Id && d.RetiredAtUtc == null)
+            .Select(d => new
+            {
+                d.Id,
+                d.FriendlyName,
+                ExternalIds = d.Sources.Select(s => s.ExternalId).ToList()
+            })
+            .ToListAsync(cancellationToken);
+
+        var existingPairPartners = await dbContext.MergeSuggestions
+            .AsNoTracking()
+            .Where(s => !s.Dismissed &&
+                        (s.LeftLogicalDeviceId == newDevice.Id || s.RightLogicalDeviceId == newDevice.Id))
+            .Select(s => s.LeftLogicalDeviceId == newDevice.Id ? s.RightLogicalDeviceId : s.LeftLogicalDeviceId)
+            .ToListAsync(cancellationToken);
+
+        var existingPartnerSet = existingPairPartners.ToHashSet();
+
+        foreach (var candidate in candidates)
+        {
+            if (existingPartnerSet.Contains(candidate.Id)) continue;
+
+            DomainMergeMatchKind matchKind;
+            string matchValue;
+
+            var candidateHwIds = ExtractHardwareIdentities(candidate.ExternalIds);
+
+            if (newHwIds.Count > 0 && candidateHwIds.Count > 0)
+            {
+                var shared = newHwIds.FirstOrDefault(id => candidateHwIds.Contains(id));
+                if (shared.Value is null) continue;
+                matchKind = shared.Kind;
+                matchValue = shared.Value;
+            }
+            else
+            {
+                if (string.IsNullOrEmpty(normalizedNew)) continue;
+                var normalizedCandidate = NormalizeFriendlyNameForMerge(candidate.FriendlyName);
+                if (string.IsNullOrEmpty(normalizedCandidate)) continue;
+                if (!string.Equals(normalizedNew, normalizedCandidate, StringComparison.OrdinalIgnoreCase)) continue;
+                matchKind = DomainMergeMatchKind.Name;
+                matchValue = normalizedNew;
+            }
+
+            try
+            {
+                var suggestion = new MergeSuggestion(
+                    newDevice.Id,
+                    candidate.Id,
+                    matchKind,
+                    matchValue,
+                    now);
+                dbContext.MergeSuggestions.Add(suggestion);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Skipping merge suggestion for devices {A} / {B}: {Reason}",
+                    newDevice.Id, candidate.Id, ex.Message);
+            }
+        }
+
+        if (dbContext.ChangeTracker.HasChanges())
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex MacPattern =
+        new(@"(?<![0-9A-Fa-f])[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5}(?![0-9A-Fa-f])",
+            System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    private static readonly System.Text.RegularExpressions.Regex IeeePattern =
+        new(@"(?<![0-9A-Za-z])0[xX][0-9A-Fa-f]{16}(?![0-9A-Za-z])",
+            System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    private readonly record struct HardwareIdentity(DomainMergeMatchKind Kind, string Value);
+
+    private static HashSet<HardwareIdentity> ExtractHardwareIdentities(IEnumerable<string> externalIds)
+    {
+        var result = new HashSet<HardwareIdentity>();
+        foreach (var raw in externalIds)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) continue;
+
+            foreach (System.Text.RegularExpressions.Match m in MacPattern.Matches(raw))
+            {
+                var hex = m.Value.Replace(":", string.Empty).Replace("-", string.Empty).ToLowerInvariant();
+                var canonical = string.Join(":", Enumerable.Range(0, 6).Select(i => hex.Substring(i * 2, 2)));
+                result.Add(new HardwareIdentity(DomainMergeMatchKind.Mac, canonical));
+            }
+
+            foreach (System.Text.RegularExpressions.Match m in IeeePattern.Matches(raw))
+            {
+                result.Add(new HardwareIdentity(DomainMergeMatchKind.Ieee, m.Value.ToLowerInvariant()));
+            }
+        }
+
+        return result;
+    }
+
+    private static string NormalizeFriendlyNameForMerge(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return string.Empty;
+        var sb = new System.Text.StringBuilder(name.Length);
+        foreach (var c in name)
+        {
+            if (char.IsLetterOrDigit(c))
+                sb.Append(char.ToLowerInvariant(c));
+        }
+        return sb.ToString();
+    }
+
+    public async Task<PluginDeviceRuntimeResolution?> FindByExternalIdAsync(
+        Guid pluginInstanceId,
+        string externalId,
+        CancellationToken cancellationToken = default)
+    {
+        var normalizedExternalId = NormalizeRequired(externalId, nameof(externalId));
+        var found = await dbContext.DeviceSources
+            .AsNoTracking()
+            .Where(s => s.PluginInstanceId == pluginInstanceId && s.ExternalId == normalizedExternalId)
+            .Select(s => new { s.Id, s.ExternalId, LogicalDeviceId = EF.Property<Guid?>(s, "LogicalDeviceId") })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return found?.LogicalDeviceId is not { } ownerId
+            ? null
+            : new PluginDeviceRuntimeResolution(ownerId, found.Id, found.ExternalId, false, false);
+    }
+
+    public async Task RecordSourceHealthAsync(
+        Guid logicalDeviceId,
+        Guid sourceId,
+        ContractSourceHealth health,
+        DateTimeOffset? timestamp = null,
+        CancellationToken cancellationToken = default,
+        Action<Func<CancellationToken, Task>>? deferPush = null)
+    {
+        var aggregate = await dbContext.LogicalDevices
+            .Include(d => d.Sources)
+                .ThenInclude(s => s.CurrentState)
+            .FirstOrDefaultAsync(d => d.Id == logicalDeviceId, cancellationToken);
+
+        if (aggregate == null)
+        {
+            return;
+        }
+
+        var now = EnsureMonotonicTimestamp(timestamp ?? clock.UtcNow, aggregate.UpdatedAtUtc);
+
+        try
+        {
+            RecordHealth(aggregate, sourceId, (DomainSourceHealth)health, now);
+            await dbContext.SaveChangesAsync(cancellationToken);
+            await NotifyChangedAsync(aggregate, cancellationToken, deferPush);
+        }
+        catch (InvalidLogicalDeviceOperationDomainException ex)
+        {
+            logger.LogWarning(ex, "Skipping source health update for logical device {LogicalDeviceId}: UpdatedAtUtc {UpdatedAtUtc:O} is ahead of incoming timestamp {NowUtc:O}.", logicalDeviceId, aggregate.UpdatedAtUtc, now);
+        }
+        catch (SourceNotFoundDomainException ex)
+        {
+            logger.LogWarning(ex, "Logical device runtime source health update skipped because source {SourceId} was not found on logical device {LogicalDeviceId}.", sourceId, logicalDeviceId);
+        }
+    }
+
+    public async Task<int> ReassertSourceHealthAsync(
+        Guid logicalDeviceId,
+        Guid sourceId,
+        ContractSourceHealth health,
+        DateTimeOffset timestamp,
+        CancellationToken cancellationToken = default)
+    {
+        var domainHealth = (DomainSourceHealth)health;
+
+        var sourceUpdated = await dbContext.DeviceSources
+            .Where(s => s.Id == sourceId
+                && EF.Property<Guid?>(s, "LogicalDeviceId") == logicalDeviceId
+                && (s.Health != domainHealth || s.OfflineByHost))
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(p => p.Health, domainHealth)
+                .SetProperty(p => p.OfflineByHost, false)
+                .SetProperty(p => p.LastSeenAtUtc, timestamp),
+                cancellationToken);
+
+        if (sourceUpdated > 0)
+        {
+            await dbContext.LogicalDevices
+                .Where(d => d.Id == logicalDeviceId && d.UpdatedAtUtc < timestamp)
+                .ExecuteUpdateAsync(d => d.SetProperty(p => p.UpdatedAtUtc, timestamp), cancellationToken);
+
+            ingestViews.InvalidateAfterCommit(dbContext, logicalDeviceId);
+        }
+
+        return sourceUpdated;
+    }
+
+    public async Task NotifyRehomedAsync(
+        Guid oldDeviceId,
+        Guid targetDeviceId,
+        CancellationToken cancellationToken = default,
+        Action<Func<CancellationToken, Task>>? deferPush = null)
+    {
+        foreach (var id in new[] { oldDeviceId, targetDeviceId }.Distinct())
+        {
+            var aggregate = await dbContext.LogicalDevices.Include(device => device.Sources)
+                .ThenInclude(source => source.CurrentState).SingleOrDefaultAsync(device => device.Id == id, cancellationToken);
+            if (aggregate is not null) await NotifyChangedAsync(aggregate, cancellationToken, deferPush);
+        }
+    }
+
+    private async Task NotifyChangedAsync(
+        LogicalDevice aggregate, CancellationToken cancellationToken, Action<Func<CancellationToken, Task>>? deferPush)
+    {
+        try
+        {
+            var changed = new LogicalDeviceChangedEvent(aggregate.Id, aggregate.ToDto(clock.UtcNow, freshness));
+            if (deferPush is null)
+                await notifier.NotifyLogicalDeviceChangedAsync(changed, cancellationToken);
+            else
+                deferPush(ct => notifier.NotifyLogicalDeviceChangedAsync(changed, ct));
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to send logical device runtime notification for {LogicalDeviceId}.", aggregate.Id);
+        }
+    }
+
+    private void RecordHealth(LogicalDevice aggregate, Guid sourceId, DomainSourceHealth health, DateTimeOffset now)
+    {
+        var held = aggregate.Sources.FirstOrDefault(s => s.Id == sourceId && s.OfflineByHost);
+        aggregate.RecordSourceHealth(sourceId, health, now);
+        if (held is not null)
+            dbContext.Entry(held).Property(s => s.Health).IsModified = true;
+    }
+
+    private static DateTimeOffset EnsureMonotonicTimestamp(DateTimeOffset candidate, DateTimeOffset lowerBound)
+        => lowerBound > candidate ? lowerBound : candidate;
+
+    private static string? ReportedNameOf(PluginDeviceRuntimeDiscoveryRequest request, string name, string externalId, DeviceSource source) =>
+        request.FriendlyNameIsFallback || string.Equals(name, externalId, StringComparison.Ordinal)
+            ? source.ReportedName
+            : name;
+
+    private static string NormalizeRequired(string value, string paramName)
+    {
+        return string.IsNullOrWhiteSpace(value)
+            ? throw new ArgumentException("Value is required.", paramName)
+            : value.Trim();
+    }
+
+    private static string? NormalizeOptional(string? value)
+    {
+        return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+    }
+}

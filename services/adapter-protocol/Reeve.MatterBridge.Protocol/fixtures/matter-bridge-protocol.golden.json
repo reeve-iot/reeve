@@ -1,0 +1,464 @@
+{
+  "_README": "Golden wire fixture for the Reeve Matter-bridge OUTBOUND protocol. SINGLE SHARED SOURCE OF TRUTH: round-tripped by BOTH the C# parity test (Reeve.MatterBridge.Protocol.Tests) and the TS sidecar parity test. Each top-level key is a C#/TS record-type name; its value is one representative wire instance. Serialisation contract: camelCase property names + omit-when-null (DefaultIgnoreCondition.WhenWritingNull). Enum fields DeviceType/CapabilityKind/UnmappedPropertyValueType serialise as their member-name STRING; ColorModel serialises as its NUMERIC ordinal (it carries no string converter). Keys prefixed with '_' are documentation, not records. Edit this file and BOTH parity tests follow.",
+  "_README_session_frames": "These SAME record instances also ride the WS workload-gateway SESSION plane, byte-identically (SessionProtocol uses the identical camelCase+WhenWritingNull options as the MQTT AdapterEnvelope). SessionFrameParityTests proves it: bridge->backend intents (MatterBridgeCanonicalCommand/SceneActivate) + fabric/commissioning state ride a generic DATA frame tagged by the OPEN dataKind (matterBridgeCanonicalCommand/matterBridgeSceneActivate/matterBridgeCommissioning/matterBridgeFabricList/matterBridgeFabricEvent); backend->bridge control (ExposeSnapshot/ExposeDevice/ExposeRemove/StateMessage/CommissioningRequest) + replies (CommandResponse) ride a generic COMMAND frame tagged by AdapterCommand.CommandKind (matterBridge.expose.snapshot|add|remove, matterBridge.state, matterBridge.commissioning.request, matterBridge.command.response, matterBridge.scene.response). NO new SessionFrameType is added; the top-level frame-type contract stays CLOSED and by-name.",
+  "MatterBridgeExposeDevice": {
+    "logicalDeviceId": "11111111-1111-1111-1111-111111111111",
+    "friendlyName": "Living Room Lamp",
+    "deviceType": "Light",
+    "availability": "Online",
+    "availabilityDescriptor": {
+      "deviceType": "Light",
+      "capabilities": [
+        {
+          "key": "light.isOn",
+          "kind": "Toggle",
+          "controllable": true,
+          "label": "Power",
+          "isCritical": false
+        },
+        {
+          "key": "light.brightness",
+          "kind": "Number",
+          "controllable": true,
+          "label": "Brightness",
+          "unit": "percent",
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "isCritical": false
+        },
+        {
+          "key": "light.color",
+          "kind": "Color",
+          "controllable": true,
+          "label": "Colour",
+          "isCritical": false
+        },
+        {
+          "key": "light.channels",
+          "kind": "Channel",
+          "controllable": true,
+          "label": "Light channels",
+          "isCritical": false,
+          "channels": [
+            {
+              "number": 1,
+              "sourceId": "warm-white",
+              "label": "Warm white",
+              "controllable": true
+            },
+            {
+              "number": 3,
+              "sourceId": "cool-white",
+              "label": "Cool white",
+              "controllable": false
+            }
+          ]
+        }
+      ]
+    },
+    "canonicalState": {
+      "light.isOn": {
+        "kind": "Toggle",
+        "toggle": true
+      },
+      "light.brightness": {
+        "kind": "Number",
+        "number": 80
+      },
+      "light.color": {
+        "kind": "Color",
+        "color": {
+          "red": 255,
+          "green": 170,
+          "blue": 64,
+          "model": 0
+        }
+      },
+      "light.effect": null
+    },
+    "unmappedProperties": [
+      {
+        "key": "linkquality",
+        "valueType": "Number",
+        "currentValue": "120",
+        "displayName": "Link quality",
+        "writable": false,
+        "unit": "lqi"
+      }
+    ],
+    "roomName": "Living Room"
+  },
+  "_comment_ExposeDevice_tokenset": "Pins the descriptor-side spelling of TokenSet as a declared capability, next to its use as a state value and as a command value. It also pins per-option source ids and meaning.",
+  "MatterBridgeExposeDeviceVacuum": {
+    "logicalDeviceId": "99999999-9999-9999-9999-999999999999",
+    "friendlyName": "Robot Vacuum",
+    "deviceType": "Vacuum",
+    "availability": "Online",
+    "availabilityDescriptor": {
+      "deviceType": "Vacuum",
+      "capabilities": [
+        {
+          "key": "vacuum.selectedAreas",
+          "kind": "TokenSet",
+          "controllable": true,
+          "label": "Selected areas",
+          "allowedTokens": [
+            "Kuchnia",
+            "Salon"
+          ],
+          "isCritical": false,
+          "options": [
+            {
+              "token": "Kuchnia",
+              "sourceId": "3"
+            },
+            {
+              "token": "Salon",
+              "sourceId": "11"
+            }
+          ]
+        },
+        {
+          "key": "vacuum.currentArea",
+          "kind": "OpenEnum",
+          "controllable": false,
+          "label": "Current area",
+          "allowedTokens": [
+            "Kuchnia",
+            "Salon"
+          ],
+          "isCritical": false,
+          "options": [
+            {
+              "token": "Kuchnia",
+              "sourceId": "3"
+            },
+            {
+              "token": "Salon",
+              "sourceId": "11"
+            }
+          ]
+        },
+        {
+          "key": "vacuum.fanSpeed",
+          "kind": "OpenEnum",
+          "controllable": true,
+          "label": "Fan speed",
+          "allowedTokens": [
+            "Vacuum",
+            "Mop"
+          ],
+          "isCritical": false,
+          "options": [
+            {
+              "token": "Vacuum",
+              "sourceId": "1",
+              "semantics": [
+                "vacuum"
+              ]
+            },
+            {
+              "token": "Mop",
+              "sourceId": "7",
+              "semantics": [
+                "mop",
+                "quiet"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "canonicalState": {
+      "vacuum.selectedAreas": {
+        "kind": "TokenSet",
+        "tokens": [
+          "Kuchnia"
+        ]
+      },
+      "vacuum.currentArea": {
+        "kind": "OpenEnum",
+        "text": "Kuchnia"
+      }
+    },
+    "unmappedProperties": [],
+    "areaLabels": {
+      "Kuchnia": "Kitchen"
+    }
+  },
+  "_comment_ExposeDevice_minimal": "Optional-field omission variant: no canonicalState, no unmappedProperties, no roomName - proves WhenWritingNull omits them entirely (the keys must be ABSENT, not null).",
+  "MatterBridgeExposeDeviceSwitch": {
+    "logicalDeviceId": "33333333-3333-3333-3333-333333333333",
+    "friendlyName": "Hallway Switch",
+    "deviceType": "Switch",
+    "availability": "Online",
+    "availabilityDescriptor": {
+      "deviceType": "Switch",
+      "capabilities": [
+        {
+          "key": "switch.channels",
+          "kind": "Channel",
+          "controllable": true,
+          "label": "Channels",
+          "isCritical": false,
+          "channels": [
+            {
+              "number": 0,
+              "label": "Lamp",
+              "controllable": true
+            }
+          ]
+        }
+      ]
+    },
+    "onOffKind": "plug"
+  },
+  "MatterBridgeExposeDeviceMinimal": {
+    "logicalDeviceId": "22222222-2222-2222-2222-222222222222",
+    "friendlyName": "Garage Door",
+    "deviceType": "Cover",
+    "availability": "Unknown",
+    "availabilityDescriptor": {
+      "deviceType": "Cover",
+      "capabilities": [
+        {
+          "key": "cover.position",
+          "kind": "Number",
+          "controllable": true,
+          "label": "Position",
+          "unit": "percent",
+          "isCritical": false
+        }
+      ]
+    }
+  },
+  "MatterBridgeExposeSnapshot": {
+    "devices": [
+      {
+        "logicalDeviceId": "33333333-3333-3333-3333-333333333333",
+        "friendlyName": "Hallway Switch",
+        "deviceType": "Switch",
+        "availability": "Online",
+        "availabilityDescriptor": {
+          "deviceType": "Switch",
+          "capabilities": [
+            {
+              "key": "switch.isOn",
+              "kind": "Toggle",
+              "controllable": true,
+              "label": "Power",
+              "isCritical": false
+            }
+          ]
+        }
+      }
+    ],
+    "revision": 7,
+    "sequenceNumber": 1759900000000000
+  },
+  "MatterBridgeExposeRemove": {
+    "logicalDeviceId": "44444444-4444-4444-4444-444444444444"
+  },
+  "_comment_StateMessage_full": "Carries the optional availability transition (present), a null state value (key present per descriptor, no value), and an Enum-kind value (text).",
+  "MatterBridgeStateMessage": {
+    "logicalDeviceId": "55555555-5555-5555-5555-555555555555",
+    "canonicalState": {
+      "lock.lockState": {
+        "kind": "Enum",
+        "text": "locked"
+      },
+      "lock.batteryLevel": {
+        "kind": "Number",
+        "number": 95
+      },
+      "lock.doorState": null,
+      "vacuum.selectedAreas": {
+        "kind": "TokenSet",
+        "tokens": [
+          "Kuchnia",
+          "Salon"
+        ]
+      }
+    },
+    "timestamp": "2026-06-29T12:34:56.0000000Z",
+    "sequenceNumber": 42,
+    "availability": "Online"
+  },
+  "_comment_StateMessage_minimal": "Optional availability omitted - proves WhenWritingNull.",
+  "MatterBridgeStateMessageMinimal": {
+    "logicalDeviceId": "66666666-6666-6666-6666-666666666666",
+    "canonicalState": {
+      "sensor.temperature": {
+        "kind": "Number",
+        "number": 21.5
+      }
+    },
+    "timestamp": "2026-06-29T12:35:00.0000000Z",
+    "sequenceNumber": 1
+  },
+  "MatterBridgeCanonicalCommand": {
+    "correlationId": "77777777-7777-7777-7777-777777777777",
+    "logicalDeviceId": "55555555-5555-5555-5555-555555555555",
+    "fabricIndex": 2,
+    "request": {
+      "deviceType": "Light",
+      "values": [
+        {
+          "key": "light.isOn",
+          "kind": "Toggle",
+          "boolValue": true
+        },
+        {
+          "key": "light.brightness",
+          "kind": "Number",
+          "numberValue": 60
+        }
+      ]
+    }
+  },
+  "_comment_CanonicalCommand_tokenset": "A TokenSet command on the device type that actually has one.",
+  "MatterBridgeCanonicalCommandVacuum": {
+    "correlationId": "88888888-8888-8888-8888-888888888888",
+    "logicalDeviceId": "99999999-9999-9999-9999-999999999999",
+    "fabricIndex": 2,
+    "request": {
+      "deviceType": "Vacuum",
+      "values": [
+        {
+          "key": "vacuum.selectedAreas",
+          "kind": "TokenSet",
+          "tokensValue": [
+            "Kuchnia",
+            "Salon"
+          ]
+        }
+      ]
+    }
+  },
+  "MatterBridgeSceneActivate": {
+    "correlationId": "88888888-8888-8888-8888-888888888888",
+    "sceneId": "99999999-9999-9999-9999-999999999999",
+    "fabricIndex": 1
+  },
+  "_comment_SnapshotRequest": "A Matter CaptureSnapshot asking the backend for one still frame.",
+  "MatterBridgeSnapshotRequest": {
+    "correlationId": "6f1d0f0c-3a2b-4c5d-8e9f-0a1b2c3d4e5f",
+    "logicalDeviceId": "a3deaf28-4248-48ab-9729-780b16e5d03c",
+    "fabricIndex": 1
+  },
+  "_comment_SnapshotResponse_success": "The frame, Base64. Two JPEG bytes here: the fixture pins the encoding, not a picture.",
+  "MatterBridgeSnapshotResponse": {
+    "correlationId": "6f1d0f0c-3a2b-4c5d-8e9f-0a1b2c3d4e5f",
+    "success": true,
+    "dataBase64": "/9g="
+  },
+  "_comment_SnapshotResponse_failure": "A camera with no snapshot route: no data, a coarse code, a reason.",
+  "MatterBridgeSnapshotResponseFailure": {
+    "correlationId": "6f1d0f0c-3a2b-4c5d-8e9f-0a1b2c3d4e5f",
+    "success": false,
+    "errorCode": "NoSnapshot",
+    "errorMessage": "This camera has no snapshot"
+  },
+  "_comment_MediaTicketRequest": "The bridge asks the backend for permission to fetch one camera's live media. Shape mirrors MatterBridgeSnapshotRequest — the bridge names a device it was already told to expose, and the backend authorises it as the BridgeIdentityId.",
+  "MatterBridgeMediaTicketRequest": {
+    "correlationId": "9f2b7c14-3a58-4d61-8e07-2b4c6d9a1f30",
+    "logicalDeviceId": "11110000-2222-3333-4444-555566660009",
+    "fabricIndex": 2
+  },
+  "_comment_MediaTicketResponse_success": "Success carries the signed ticket, the backend-owned path to present it at, and an expiry. The ticket is a credential and travels in a header, never a query value.",
+  "MatterBridgeMediaTicketResponse": {
+    "correlationId": "9f2b7c14-3a58-4d61-8e07-2b4c6d9a1f30",
+    "success": true,
+    "ticket": "CfDJ8ExampleProtectedTicketPayloadNotARealToken",
+    "streamPath": "/media/matter-bridge/stream",
+    "expiresAtUtc": "2026-08-20T12:34:56.0000000Z"
+  },
+  "_comment_MediaTicketResponse_failure": "Failure omits ticket/streamPath/expiresAtUtc entirely (WhenWritingNull), exactly as the snapshot failure omits dataBase64.",
+  "MatterBridgeMediaTicketResponseFailure": {
+    "correlationId": "9f2b7c14-3a58-4d61-8e07-2b4c6d9a1f30",
+    "success": false,
+    "errorCode": "NotVisible",
+    "errorMessage": "The bridge identity may not view this device."
+  },
+  "_comment_CommandResponse_success": "Success variant: status present, no error fields, durationMs present.",
+  "MatterBridgeCommandResponse": {
+    "correlationId": "77777777-7777-7777-7777-777777777777",
+    "success": true,
+    "status": "ACCEPTED",
+    "durationMs": 12.5
+  },
+  "_comment_CommandResponse_failure": "Failure variant: error fields present, no durationMs - exercises both branches of WhenWritingNull.",
+  "MatterBridgeCommandResponseFailure": {
+    "correlationId": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+    "success": false,
+    "status": "REJECTED",
+    "errorCode": "NotControllable",
+    "errorMessage": "Capability light.brightness is not controllable on this device."
+  },
+  "_comment_CommissioningState_open": "Window-open variant: QR + manual codes present (only published while a window is open), windowKind + expiry present.",
+  "MatterBridgeCommissioningState": {
+    "commissioned": false,
+    "windowOpen": true,
+    "vendorId": 65521,
+    "productId": 32769,
+    "windowKind": "initial",
+    "qrCodePayload": "MT:Y.K9042C00KA0648G00",
+    "manualPairingCode": "34970112332",
+    "windowExpiresAtUtc": "2026-06-29T12:45:00.0000000Z"
+  },
+  "_comment_CommissioningState_closed": "Window-closed variant: all the secret/optional fields omitted - proves WhenWritingNull keeps codes off the wire when no window is open.",
+  "MatterBridgeCommissioningStateClosed": {
+    "commissioned": true,
+    "windowOpen": false,
+    "vendorId": 65521,
+    "productId": 32769
+  },
+  "_comment_FabricDescriptor_labelled": "Optional label present.",
+  "MatterBridgeFabricDescriptor": {
+    "fabricIndex": 2,
+    "rootVendorId": 4631,
+    "nodeId": "1234567890123456789",
+    "label": "Apple Home"
+  },
+  "_comment_FabricDescriptor_unlabelled": "Optional label omitted - proves WhenWritingNull.",
+  "MatterBridgeFabricDescriptorUnlabelled": {
+    "fabricIndex": 3,
+    "rootVendorId": 6006,
+    "nodeId": "9876543210987654321"
+  },
+  "MatterBridgeFabricList": {
+    "fabrics": [
+      {
+        "fabricIndex": 2,
+        "rootVendorId": 4631,
+        "nodeId": "1234567890123456789",
+        "label": "Apple Home"
+      },
+      {
+        "fabricIndex": 3,
+        "rootVendorId": 6006,
+        "nodeId": "9876543210987654321"
+      }
+    ]
+  },
+  "MatterBridgeFabricEvent": {
+    "change": "added",
+    "fabric": {
+      "fabricIndex": 2,
+      "rootVendorId": 4631,
+      "nodeId": "1234567890123456789",
+      "label": "Apple Home"
+    },
+    "timestampUtc": "2026-06-29T12:40:00.0000000Z"
+  },
+  "_comment_CommissioningRequest_removeFabric": "Backend->bridge operator control on commissioning/request: remove a fabric by index. The open-window/rotate variants omit fabricIndex (proves WhenWritingNull).",
+  "MatterBridgeCommissioningRequest": {
+    "action": "remove-fabric",
+    "fabricIndex": 3
+  },
+  "_comment_CommissioningRequest_openWindow": "open-window variant: no fabricIndex.",
+  "MatterBridgeCommissioningRequestOpenWindow": {
+    "action": "open-window"
+  }
+}

@@ -1,0 +1,270 @@
+using Microsoft.Extensions.Logging;
+using Reeve.Application.ReplicaStatus;
+using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Cluster;
+using Reeve.Infrastructure.Plugins.Mqtt;
+using Reeve.Infrastructure.Workloads.Gateway;
+using Reeve.Infrastructure.Workloads.Gateway.Cluster;
+using Reeve.PluginAbstractions;
+using Reeve.Workloads.Abstractions;
+using Reeve.Workloads.Abstractions.Domain;
+using Reeve.Workloads.Abstractions.Domain.Entities;
+
+namespace Reeve.Infrastructure.Plugins;
+
+public enum PluginHealthCause
+{
+    Plugin = 0,
+    Workload,
+    Session,
+}
+
+public sealed record ComposedPluginHealth(
+    PluginHealthStatus Status,
+    string? Message,
+    string? ReplicaId,
+    PluginHealthCause Cause = PluginHealthCause.Plugin,
+    bool SessionLost = false);
+
+public interface IPluginHealthView
+{
+    Task<IReadOnlyDictionary<Guid, ComposedPluginHealth>> ReadAsync(IReadOnlyCollection<PluginInstance> instances, CancellationToken cancellationToken);
+}
+
+public sealed class PluginHealthView(
+    IPluginFaultSnapshot plugins,
+    IReplicaIdentity replica,
+    IOwnershipCoordinationMode coordination,
+    IReplicaRosterReader roster,
+    IWorkloadInstanceRepository workloads,
+    IAdapterSessionPresence sessions,
+    IWorkloadPresenceStore presence,
+    TimeProvider time,
+    ILogger<PluginHealthView> logger) : IPluginHealthView
+{
+    public const string DisabledMessage = "The instance is disabled.";
+
+    public static readonly TimeSpan FirstReportGrace = TimeSpan.FromMinutes(2);
+
+    public async Task<IReadOnlyDictionary<Guid, ComposedPluginHealth>> ReadAsync(
+        IReadOnlyCollection<PluginInstance> instances, CancellationToken cancellationToken)
+    {
+        var result = new Dictionary<Guid, ComposedPluginHealth>(instances.Count);
+        var enabled = instances.Where(instance => instance.IsEnabled).ToArray();
+        foreach (var instance in instances.Where(instance => !instance.IsEnabled))
+            result[instance.Id] = new ComposedPluginHealth(PluginHealthStatus.Unknown, DisabledMessage, null);
+        if (enabled.Length == 0)
+            return result;
+
+        var published = await ReadPublishedReportsAsync(cancellationToken).ConfigureAwait(false)
+            ?? await ReadLiveReportAsync(enabled, cancellationToken).ConfigureAwait(false);
+        var rowsByInstance = await ReadRowsAsync(enabled, cancellationToken).ConfigureAwait(false);
+        foreach (var instance in enabled)
+        {
+            var reports = ReportsOf(published, instance.Id);
+            var rows = rowsByInstance.GetValueOrDefault(instance.Id) ?? [];
+            var owner = rows.Count == 0 ? null : await OwnerAsync(rows, cancellationToken).ConfigureAwait(false);
+            var session = rows.Count == 0
+                ? new AdapterSessionRead(AdapterSessionReading.NotSessionInstance, [])
+                : await ReadSessionAsync(rows, cancellationToken).ConfigureAwait(false);
+            var picked = PluginHealthComposition.Pick(reports, owner);
+            result[instance.Id] = PluginHealthComposition.Compose(
+                picked,
+                rows.Select(row => new WorkloadHealthFact(row.WorkloadId, row.State, row.StateMessage)).ToArray(),
+                new SessionFact(session.Reading, session.SessionRows.Select(row => row.State).ToArray()),
+                awaitingFirstReport: picked.ReplicaId is null && time.GetUtcNow() - instance.UpdatedAtUtc < FirstReportGrace);
+        }
+
+        return result;
+    }
+
+    private async Task<IReadOnlyDictionary<string, IReadOnlyList<PluginInstanceHealthStatus>>> ReadLiveReportAsync(
+        IReadOnlyList<PluginInstance> enabled, CancellationToken cancellationToken)
+    {
+        var own = await plugins.HealthOfAsync(enabled.Select(instance => instance.Id).ToArray(), cancellationToken).ConfigureAwait(false);
+        return new Dictionary<string, IReadOnlyList<PluginInstanceHealthStatus>>(StringComparer.Ordinal) { [replica.ReplicaId] = own };
+    }
+
+    private static Dictionary<string, PluginInstanceHealthStatus> ReportsOf(
+        IReadOnlyDictionary<string, IReadOnlyList<PluginInstanceHealthStatus>> published, Guid instanceId)
+    {
+        var reports = new Dictionary<string, PluginInstanceHealthStatus>(StringComparer.Ordinal);
+        foreach (var (replicaId, health) in published)
+        {
+            if (health.FirstOrDefault(item => item.InstanceId == instanceId) is { } report)
+                reports[replicaId] = report;
+        }
+
+        return reports;
+    }
+
+    private async Task<IReadOnlyDictionary<string, IReadOnlyList<PluginInstanceHealthStatus>>?> ReadPublishedReportsAsync(CancellationToken cancellationToken)
+    {
+        if (!coordination.IsClustered)
+            return null;
+        try
+        {
+            var read = await roster.ReadAsync(cancellationToken).ConfigureAwait(false);
+            return read.Reports.Values.Where(report => report.PluginHealth is not null)
+                .ToDictionary(report => report.ReplicaId, report => report.PluginHealth!, StringComparer.Ordinal);
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning(exception, "The replicas' published plugin health could not be read; this replica answers with its own report.");
+            return null;
+        }
+    }
+
+    private async Task<IReadOnlyDictionary<Guid, IReadOnlyList<WorkloadInstance>>> ReadRowsAsync(
+        IReadOnlyList<PluginInstance> enabled, CancellationToken cancellationToken)
+    {
+        if (enabled.Count == 1)
+        {
+            var rows = await workloads.ListByPluginInstanceAsync(enabled[0].Id, cancellationToken).ConfigureAwait(false);
+            return new Dictionary<Guid, IReadOnlyList<WorkloadInstance>> { [enabled[0].Id] = rows };
+        }
+
+        var wanted = enabled.Select(instance => instance.Id).ToHashSet();
+        return (await workloads.ListAllAsync(cancellationToken).ConfigureAwait(false))
+            .Where(row => wanted.Contains(row.GroupInstanceId))
+            .GroupBy(row => row.GroupInstanceId)
+            .ToDictionary(group => group.Key, group => (IReadOnlyList<WorkloadInstance>)group.ToList());
+    }
+
+    private async Task<string?> OwnerAsync(IReadOnlyList<WorkloadInstance> rows, CancellationToken cancellationToken)
+    {
+        try
+        {
+            foreach (var row in rows)
+            {
+                if (await presence.TryGetAsync(row.Id, cancellationToken).ConfigureAwait(false) is { } entry)
+                    return entry.ReplicaId;
+            }
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogDebug(exception, "The session owner of a plugin instance's workloads could not be read.");
+        }
+
+        return null;
+    }
+
+    private async Task<AdapterSessionRead> ReadSessionAsync(IReadOnlyList<WorkloadInstance> rows, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await sessions.ReadRowsAsync(rows, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogDebug(exception, "The adapter session of plugin instance {InstanceId} could not be read.", rows[0].GroupInstanceId);
+            return new AdapterSessionRead(AdapterSessionReading.Unknown, []);
+        }
+    }
+}
+
+public sealed record WorkloadHealthFact(string WorkloadId, WorkloadInstanceState State, string? StateMessage);
+
+public sealed record SessionFact(AdapterSessionReading Reading, IReadOnlyList<WorkloadInstanceState> SessionWorkloadStates);
+
+public static class PluginHealthComposition
+{
+    public readonly record struct PickedReport(string? ReplicaId, PluginHealthStatus Status, string? Message);
+
+    public const string NoReportMessage = "No replica reports this instance running yet.";
+
+    public static int Rank(PluginHealthStatus status) => status switch
+    {
+        PluginHealthStatus.Faulted => 5,
+        PluginHealthStatus.Unhealthy => 4,
+        PluginHealthStatus.Degraded => 3,
+        PluginHealthStatus.NotConfigured => 2,
+        PluginHealthStatus.Healthy => 1,
+        _ => 0,
+    };
+
+    public static PickedReport Pick(IReadOnlyDictionary<string, PluginInstanceHealthStatus> reportsByReplica, string? sessionOwnerReplicaId)
+    {
+        var reports = reportsByReplica
+            .Select(pair => new PickedReport(pair.Key, Parse(pair.Value.Status), pair.Value.Message))
+            .OrderByDescending(report => Rank(report.Status))
+            .ThenBy(report => report.ReplicaId, StringComparer.Ordinal)
+            .ToArray();
+        if (reports.Length == 0)
+            return new PickedReport(null, PluginHealthStatus.Unknown, NoReportMessage);
+        if (reports[0].Status == PluginHealthStatus.Faulted)
+            return reports[0];
+        return sessionOwnerReplicaId is not null && reports.FirstOrDefault(report => report.ReplicaId == sessionOwnerReplicaId) is { ReplicaId: not null } owner
+            ? owner
+            : reports[0];
+    }
+
+    public static ComposedPluginHealth Compose(
+        PickedReport report, IReadOnlyList<WorkloadHealthFact> workloads, SessionFact session, bool awaitingFirstReport = false)
+    {
+        var status = report.Status;
+        var cause = PluginHealthCause.Plugin;
+        var reasons = new List<string>();
+        var aggregate = WorkloadHealthAggregation.AggregateHealth(workloads.Select(workload => workload.State));
+        var fromWorkloads = workloads.Count == 0 ? (PluginHealthStatus?)null : aggregate switch
+        {
+            WorkloadInstanceState.Failed => PluginHealthStatus.Unhealthy,
+            WorkloadInstanceState.Degraded or WorkloadInstanceState.VersionSkew or WorkloadInstanceState.Unknown => PluginHealthStatus.Degraded,
+            WorkloadInstanceState.PendingConfiguration or WorkloadInstanceState.AdoptionPending => PluginHealthStatus.NotConfigured,
+            null => PluginHealthStatus.Degraded,
+            _ => null,
+        };
+        if (fromWorkloads is { } workloadStatus && Rank(workloadStatus) > Rank(status))
+        {
+            status = workloadStatus;
+            cause = PluginHealthCause.Workload;
+        }
+
+        if (workloads.Count > 0 && aggregate is null)
+            reasons.Add("All of its workloads are suspended.");
+        foreach (var workload in workloads.OrderBy(item => item.WorkloadId, StringComparer.Ordinal))
+        {
+            if (Reason(workload) is { } reason)
+                reasons.Add(reason);
+        }
+
+        var sessionLost = session.Reading == AdapterSessionReading.Absent && !awaitingFirstReport && !SessionAbsenceExplained(session);
+        if (sessionLost)
+        {
+            reasons.Add("Its adapter session is not connected on any replica, so its devices cannot be reached.");
+            if (Rank(PluginHealthStatus.Unhealthy) > Rank(status))
+            {
+                status = PluginHealthStatus.Unhealthy;
+                cause = PluginHealthCause.Session;
+            }
+        }
+
+        var replicaId = cause == PluginHealthCause.Plugin ? report.ReplicaId : null;
+        if (reasons.Count == 0)
+            return new ComposedPluginHealth(status, report.Message, replicaId, cause, sessionLost);
+        var own = string.IsNullOrWhiteSpace(report.Message) ? "" : $" Plugin: {report.Message}";
+        return new ComposedPluginHealth(status, string.Join(' ', reasons) + own, replicaId, cause, sessionLost);
+    }
+
+    private static bool SessionAbsenceExplained(SessionFact session) =>
+        session.SessionWorkloadStates.Any(state => state is WorkloadInstanceState.Deploying or WorkloadInstanceState.Switching
+            or WorkloadInstanceState.PendingConfiguration or WorkloadInstanceState.AdoptionPending
+            or WorkloadInstanceState.Suspended or WorkloadInstanceState.Terminating);
+
+    private static string? Reason(WorkloadHealthFact workload)
+    {
+        var detail = string.IsNullOrWhiteSpace(workload.StateMessage) ? "" : $": {workload.StateMessage.Trim().TrimEnd('.')}";
+        return workload.State switch
+        {
+            WorkloadInstanceState.Failed => $"Workload '{workload.WorkloadId}' is Failed{detail}. Redeploy it from the plugin's deployment tab.",
+            WorkloadInstanceState.Degraded or WorkloadInstanceState.VersionSkew or WorkloadInstanceState.Unknown => $"Workload '{workload.WorkloadId}' is {workload.State}{detail}.",
+            WorkloadInstanceState.PendingConfiguration => $"Workload '{workload.WorkloadId}' waits for its required parameters{detail}.",
+            WorkloadInstanceState.AdoptionPending => $"Workload '{workload.WorkloadId}' waits for its adoption to be confirmed{detail}.",
+            WorkloadInstanceState.Deploying or WorkloadInstanceState.Switching => $"Workload '{workload.WorkloadId}' is {workload.State}.",
+            _ => null,
+        };
+    }
+
+    private static PluginHealthStatus Parse(string status) =>
+        Enum.TryParse<PluginHealthStatus>(status, ignoreCase: false, out var parsed) && Enum.IsDefined(parsed) ? parsed : PluginHealthStatus.Unknown;
+}

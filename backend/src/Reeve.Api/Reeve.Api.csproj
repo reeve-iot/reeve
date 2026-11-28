@@ -1,0 +1,81 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <ItemGroup>
+    <ProjectReference Include="..\Reeve.Application\Reeve.Application.csproj" />
+    <PackageReference Include="Reeve.Cluster.AspNetCore" />
+    <PackageReference Include="ReeveWorkflow.AspNetCore" />
+    <PackageReference Include="ReeveWorkflow.Core" />
+    <ProjectReference Include="..\Reeve.Infrastructure\Reeve.Infrastructure.csproj" />
+    <ProjectReference Include="..\Reeve.Contracts\Reeve.Contracts.csproj" />
+    <ProjectReference Include="..\Reeve.Discovery.Contracts\Reeve.Discovery.Contracts.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.StackExchangeRedis" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="Npgsql.OpenTelemetry" />
+    <PackageReference Include="Npgsql" />
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
+    <PackageReference Include="OpenTelemetry.Exporter.Prometheus.AspNetCore" />
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.EntityFrameworkCore" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Http" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Runtime" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.StackExchangeRedis" />
+    <PackageReference Include="Sentry.AspNetCore" />
+    <PackageReference Include="Sentry.Serilog" />
+    <PackageReference Include="Serilog.AspNetCore" />
+    <PackageReference Include="Serilog.Sinks.Console" />
+    <PackageReference Include="Serilog.Sinks.Grafana.Loki" />
+    <PackageReference Include="Swashbuckle.AspNetCore" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <TargetFramework>$(ReeveTargetFramework)</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);1591</NoWarn>
+    <ReeveThirdPartyNotices>publish</ReeveThirdPartyNotices>
+    <ReeveThirdPartyNoticesArtefact>the Reeve backend image</ReeveThirdPartyNoticesArtefact>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.Net.Security.DisableTlsResume" Value="true" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(ReeveRollFrom)' != ''">
+    <AssemblyMetadata Include="ReeveRollFrom" Value="$(ReeveRollFrom)" />
+  </ItemGroup>
+
+  <Target Name="ReeveCheckRollFrom" BeforeTargets="CoreCompile" Condition="'$(ReeveRollFrom)' != ''">
+    <PropertyGroup>
+      <_ReeveVersionCore>$([System.Text.RegularExpressions.Regex]::Match('$(Version)', '^[0-9]+\.[0-9]+\.[0-9]+').Value)</_ReeveVersionCore>
+      <_ReeveVersionIsPrerelease>$(Version.Contains('-'))</_ReeveVersionIsPrerelease>
+      <_ReeveRollFromIsCore>$([System.Text.RegularExpressions.Regex]::IsMatch('$(ReeveRollFrom)', '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'))</_ReeveRollFromIsCore>
+    </PropertyGroup>
+    <Error Condition="'$(_ReeveRollFromIsCore)' != 'True'"
+           Text="ReeveRollFrom '$(ReeveRollFrom)' is not a plain X.Y.Z version without leading zeros. See docs/operations/upgrading.md, 'The window: ReeveRollFrom'." />
+    <Error Condition="'$(_ReeveRollFromIsCore)' == 'True' and $([MSBuild]::VersionGreaterThan('$(ReeveRollFrom)', '$(_ReeveVersionCore)'))"
+           Text="ReeveRollFrom '$(ReeveRollFrom)' is above the core of Version '$(_ReeveVersionCore)': a build cannot accept builds newer than itself." />
+    <Error Condition="'$(_ReeveRollFromIsCore)' == 'True' and '$(_ReeveVersionIsPrerelease)' == 'True' and $([MSBuild]::VersionEquals('$(ReeveRollFrom)', '$(_ReeveVersionCore)'))"
+           Text="ReeveRollFrom '$(ReeveRollFrom)' is above the prerelease Version '$(Version)', which sorts below its own core: a build cannot accept builds newer than itself." />
+  </Target>
+
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+      <_Parameter1>Reeve.Api.Tests</_Parameter1>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+      <_Parameter1>Reeve.Api.IntegrationTests</_Parameter1>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+      <_Parameter1>Reeve.Api.E2E</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+</Project>

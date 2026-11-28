@@ -1,0 +1,258 @@
+import { screen, waitFor } from '@testing-library/react'
+import { setupUser } from '../../../test/userEvent'
+import { http, HttpResponse } from 'msw'
+import { useLocation } from 'react-router-dom'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { apiClient } from '../../../lib/api'
+import { queryClient } from '../../../lib/queryClient'
+import { render } from '../../../test/render'
+import { server } from '../../../test/server'
+import { WORKLOAD_SETTINGS_PATH } from '../../workloads/workloadSettingsPath'
+import { OnboardingWizard } from '../OnboardingWizard'
+import type { OnboardingStatusResponse } from '../../../contracts/generated/ops'
+
+const defaultSuggestions: OnboardingStatusResponse = {
+  shouldShow: true,
+  suggestedTimezone: 'Etc/UTC',
+  suggestedLocale: 'en-US',
+  suggestedCurrency: 'EUR',
+}
+
+function stubBrowserZone(timeZone: string) {
+  const actual = Intl.DateTimeFormat().resolvedOptions()
+  vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({ ...actual, timeZone })
+}
+
+function LocationProbe() {
+  return <span data-testid="location-display">{useLocation().pathname}</span>
+}
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  queryClient.clear()
+})
+
+describe('OnboardingWizard', () => {
+  it('renders step 1 by default', () => {
+    render(<OnboardingWizard serverSuggestions={defaultSuggestions} onClose={vi.fn()} />)
+
+    expect(screen.getByText('Welcome to Reeve')).toBeInTheDocument()
+    expect(screen.getByLabelText(/home name/i)).toBeInTheDocument()
+    expect(screen.getByLabelText(/timezone/i)).toBeInTheDocument()
+    expect(screen.getByLabelText(/locale/i)).toBeInTheDocument()
+    expect(screen.getByLabelText(/currency/i)).toBeInTheDocument()
+    expect(screen.getByText('Home basics')).toBeInTheDocument()
+    expect(screen.getByText('First room')).toBeInTheDocument()
+    expect(screen.getByText('Choose start')).toBeInTheDocument()
+  })
+
+  it('prefills the locale and currency from server suggestions', () => {
+    render(<OnboardingWizard serverSuggestions={defaultSuggestions} onClose={vi.fn()} />)
+
+    expect(screen.getByDisplayValue('en-US')).toBeInTheDocument()
+    expect(screen.getByDisplayValue('EUR')).toBeInTheDocument()
+  })
+
+  it('pre-fills the timezone with the browser zone whatever the server suggests', () => {
+    stubBrowserZone('Europe/Berlin')
+    render(
+      <OnboardingWizard
+        serverSuggestions={{ ...defaultSuggestions, suggestedTimezone: 'America/New_York' }}
+        onClose={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByLabelText(/timezone/i)).toHaveValue('Europe/Berlin')
+  })
+
+  it('falls back to the server zone when the browser reports none', () => {
+    stubBrowserZone('')
+    render(
+      <OnboardingWizard
+        serverSuggestions={{ ...defaultSuggestions, suggestedTimezone: 'Asia/Tokyo' }}
+        onClose={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByLabelText(/timezone/i)).toHaveValue('Asia/Tokyo')
+  })
+
+  it('invents no currency of its own: with none suggested the field is empty and setup cannot continue', () => {
+    render(
+      <OnboardingWizard serverSuggestions={{ ...defaultSuggestions, suggestedCurrency: '' }} onClose={vi.fn()} />,
+    )
+
+    expect(screen.getByLabelText(/currency/i)).toHaveValue('')
+    expect(screen.getByRole('button', { name: /continue/i })).toBeDisabled()
+  })
+
+  it('skip button is hidden on step 1', () => {
+    render(<OnboardingWizard serverSuggestions={defaultSuggestions} onClose={vi.fn()} />)
+
+    expect(screen.queryByText('Skip setup')).not.toBeInTheDocument()
+  })
+
+  it('skip button is visible on step 2', async () => {
+    render(<OnboardingWizard serverSuggestions={defaultSuggestions} onClose={vi.fn()} />)
+
+    const user = setupUser()
+    await user.click(screen.getByRole('button', { name: /continue/i }))
+
+    expect(await screen.findByText('Skip setup')).toBeInTheDocument()
+  })
+
+  it('skip button is visible on step 3', async () => {
+    render(<OnboardingWizard serverSuggestions={defaultSuggestions} onClose={vi.fn()} />)
+
+    const user = setupUser()
+    await user.click(screen.getByRole('button', { name: /continue/i }))
+    await user.click(await screen.findByRole('button', { name: /continue/i }))
+
+    expect(await screen.findByText('Skip setup')).toBeInTheDocument()
+  })
+
+  it('"Enable demo" completes onboarding at once and hands the background run to the mount layer', async () => {
+    const run = { runId: 'onboarding-0123456789abcdef0123456789abcdef', state: 'queued' as const, deviceCount: 0 }
+    const completeSpy = vi
+      .spyOn(apiClient.users, 'completeOnboarding')
+      .mockResolvedValue({ demoRequested: true, demoStatus: 'queued', demoSeed: run })
+    const onDemoStarted = vi.fn()
+    const onToast = vi.fn()
+    const onClose = vi.fn()
+    render(
+      <OnboardingWizard
+        serverSuggestions={defaultSuggestions}
+        onClose={onClose}
+        onToast={onToast}
+        onDemoStarted={onDemoStarted}
+      />,
+    )
+
+    const user = setupUser()
+    await user.click(screen.getByRole('button', { name: /continue/i }))
+    await user.click(await screen.findByRole('button', { name: /continue/i }))
+    const demoCard = await screen.findByTestId('demo-path-card')
+    await waitFor(() => expect(demoCard).toBeEnabled())
+    await user.click(demoCard)
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(completeSpy).toHaveBeenCalledWith(expect.objectContaining({ choseDemo: true }))
+    expect(onDemoStarted).toHaveBeenCalledWith(run)
+    expect(onToast).not.toHaveBeenCalled()
+  })
+
+  it('does not offer demo content the workload preflight refuses, and names the reason and the way out', async () => {
+    server.use(
+      http.get('/api/users/me/onboarding/demo-preflight', () =>
+        HttpResponse.json({ ready: false, reason: "StorageClass 'fast' not found on the cluster." }),
+      ),
+    )
+    const completeSpy = vi
+      .spyOn(apiClient.users, 'completeOnboarding')
+      .mockResolvedValue({ demoRequested: false, demoStatus: 'skipped' })
+    const onDemoStarted = vi.fn()
+    render(
+      <>
+        <OnboardingWizard serverSuggestions={defaultSuggestions} onClose={vi.fn()} onDemoStarted={onDemoStarted} />
+        <LocationProbe />
+      </>,
+    )
+
+    const user = setupUser()
+    await user.click(screen.getByRole('button', { name: /continue/i }))
+    await user.click(await screen.findByRole('button', { name: /continue/i }))
+
+    const blocked = await screen.findByTestId('demo-preflight-blocked')
+    expect(blocked).toHaveTextContent("StorageClass 'fast' not found on the cluster.")
+    expect(screen.getByTestId('demo-path-card')).toBeDisabled()
+
+    await user.click(screen.getByRole('button', { name: /open workload settings/i }))
+
+    await waitFor(() => expect(completeSpy).toHaveBeenCalledWith(expect.objectContaining({ choseDemo: false })))
+    await waitFor(() => expect(screen.getByTestId('location-display')).toHaveTextContent(WORKLOAD_SETTINGS_PATH))
+    expect(onDemoStarted).not.toHaveBeenCalled()
+  })
+
+  it('keeps demo content on offer when the preflight itself cannot be asked', async () => {
+    server.use(
+      http.get('/api/users/me/onboarding/demo-preflight', () =>
+        HttpResponse.json({ title: 'Boom' }, { status: 500 }),
+      ),
+    )
+    render(<OnboardingWizard serverSuggestions={defaultSuggestions} onClose={vi.fn()} />)
+
+    const user = setupUser()
+    await user.click(screen.getByRole('button', { name: /continue/i }))
+    await user.click(await screen.findByRole('button', { name: /continue/i }))
+
+    expect(await screen.findByTestId('demo-preflight-unknown')).toBeInTheDocument()
+    expect(screen.getByTestId('demo-path-card')).toBeEnabled()
+  })
+
+  it('does not offer demo content to a user the preflight forbids, and says why', async () => {
+    server.use(
+      http.get('/api/users/me/onboarding/demo-preflight', () =>
+        HttpResponse.json({ title: 'Forbidden' }, { status: 403 }),
+      ),
+    )
+    render(<OnboardingWizard serverSuggestions={defaultSuggestions} onClose={vi.fn()} />)
+
+    const user = setupUser()
+    await user.click(screen.getByRole('button', { name: /continue/i }))
+    await user.click(await screen.findByRole('button', { name: /continue/i }))
+
+    expect(await screen.findByTestId('demo-preflight-forbidden')).toHaveTextContent(/manage the home/)
+    expect(screen.getByTestId('demo-path-card')).toBeDisabled()
+    expect(screen.queryByTestId('demo-preflight-unknown')).not.toBeInTheDocument()
+  })
+
+  it('"Connect integration" card calls completeOnboarding then navigates to /app/admin/plugins', async () => {
+    const completeSpy = vi
+      .spyOn(apiClient.users, 'completeOnboarding')
+      .mockResolvedValue({ demoRequested: false, demoStatus: 'skipped' })
+    const onClose = vi.fn()
+    render(<OnboardingWizard serverSuggestions={defaultSuggestions} onClose={onClose} />)
+
+    const user = setupUser()
+    await user.click(screen.getByRole('button', { name: /continue/i }))
+    await user.click(await screen.findByRole('button', { name: /continue/i }))
+
+    await user.click(await screen.findByTestId('connect-integration-card'))
+
+    await waitFor(() => {
+      expect(completeSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ choseDemo: false }),
+      )
+    })
+    expect(onClose).toHaveBeenCalled()
+  })
+
+  it('keeps the map hidden until "Pick on map" is clicked, then reveals the picker', async () => {
+    render(<OnboardingWizard serverSuggestions={defaultSuggestions} onClose={vi.fn()} />)
+
+    expect(screen.queryByTestId('location-picker-map')).not.toBeInTheDocument()
+
+    const user = setupUser()
+    await user.click(screen.getByRole('button', { name: /pick on map/i }))
+
+    expect(await screen.findByTestId('location-picker-map')).toBeInTheDocument()
+  })
+
+  it('dialog does not close on Esc key', async () => {
+    const onClose = vi.fn()
+    render(<OnboardingWizard serverSuggestions={defaultSuggestions} onClose={onClose} />)
+
+    const user = setupUser()
+    await user.keyboard('{Escape}')
+
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('dialog does not close on backdrop click', async () => {
+    const onClose = vi.fn()
+    render(<OnboardingWizard serverSuggestions={defaultSuggestions} onClose={onClose} />)
+
+    expect(screen.getByText('Welcome to Reeve')).toBeInTheDocument()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+})

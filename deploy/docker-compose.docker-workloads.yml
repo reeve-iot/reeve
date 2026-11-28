@@ -1,0 +1,15 @@
+services:
+  backend:
+    group_add:
+      - "${DOCKER_GID:?set DOCKER_GID in .env to the group id that owns /var/run/docker.sock}"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      default: {}
+      reeve-workloads:
+        aliases:
+          - reeve-backend
+
+networks:
+  reeve-workloads:
+    name: reeve-workloads

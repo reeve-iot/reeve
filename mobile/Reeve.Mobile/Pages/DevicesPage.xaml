@@ -1,0 +1,223 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:shapes="clr-namespace:Microsoft.Maui.Controls.Shapes;assembly=Microsoft.Maui.Controls"
+             xmlns:controls="clr-namespace:Reeve.Mobile.Controls"
+             xmlns:devices="clr-namespace:Reeve.Mobile.Core.Devices;assembly=Reeve.Mobile.Core"
+             xmlns:vm="clr-namespace:Reeve.Mobile.Core.ViewModels;assembly=Reeve.Mobile.Core"
+             x:Class="Reeve.Mobile.Pages.DevicesPage"
+             x:Name="Page"
+             x:DataType="vm:HomeViewModel"
+             Title="Devices"
+             BackgroundColor="{AppThemeBinding Light={StaticResource InkLight}, Dark={StaticResource InkDark}}">
+
+    <ContentPage.Resources>
+        <ResourceDictionary>
+
+            <DataTemplate x:Key="RoomChipTemplate" x:DataType="devices:RoomChip">
+                <Grid MinimumHeightRequest="48"
+                      MinimumWidthRequest="48"
+                      BackgroundColor="Transparent"
+                      VerticalOptions="Center">
+                    <Grid.GestureRecognizers>
+                        <TapGestureRecognizer Command="{Binding SelectRoomCommand, Source={x:Reference Page}}"
+                                              CommandParameter="{Binding RoomIdValue}" />
+                    </Grid.GestureRecognizers>
+                    <Border Padding="14,0"
+                            HeightRequest="36"
+                            StrokeThickness="1"
+                            VerticalOptions="Center">
+                        <Border.StrokeShape>
+                            <shapes:RoundRectangle CornerRadius="18" />
+                        </Border.StrokeShape>
+                        <Border.Triggers>
+                            <DataTrigger TargetType="Border" Binding="{Binding IsSelected}" Value="False">
+                                <Setter Property="BackgroundColor" Value="Transparent" />
+                                <Setter Property="Stroke" Value="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}" />
+                            </DataTrigger>
+                            <DataTrigger TargetType="Border" Binding="{Binding IsSelected}" Value="True">
+                                <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource BrandLight}, Dark={StaticResource BrandDark}}" />
+                                <Setter Property="Stroke" Value="Transparent" />
+                            </DataTrigger>
+                        </Border.Triggers>
+                        <HorizontalStackLayout Spacing="6" VerticalOptions="Center">
+                            <Label Text="{Binding Label}"
+                                   LineBreakMode="NoWrap"
+                                   FontSize="14"
+                                   FontAttributes="Bold"
+                                   VerticalOptions="Center">
+                                <Label.Triggers>
+                                    <DataTrigger TargetType="Label" Binding="{Binding IsSelected}" Value="False">
+                                        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                                    </DataTrigger>
+                                    <DataTrigger TargetType="Label" Binding="{Binding IsSelected}" Value="True">
+                                        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource BrandInkLight}, Dark={StaticResource BrandInkDark}}" />
+                                    </DataTrigger>
+                                </Label.Triggers>
+                            </Label>
+                            <Label Text="{Binding Count}"
+                                   LineBreakMode="NoWrap"
+                                   FontSize="14"
+                                   VerticalOptions="Center">
+                                <Label.Triggers>
+                                    <DataTrigger TargetType="Label" Binding="{Binding IsSelected}" Value="False">
+                                        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                                    </DataTrigger>
+                                    <DataTrigger TargetType="Label" Binding="{Binding IsSelected}" Value="True">
+                                        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource BrandInkLight}, Dark={StaticResource BrandInkDark}}" />
+                                    </DataTrigger>
+                                </Label.Triggers>
+                            </Label>
+                        </HorizontalStackLayout>
+                    </Border>
+                </Grid>
+            </DataTemplate>
+
+        </ResourceDictionary>
+    </ContentPage.Resources>
+
+    <Grid RowDefinitions="Auto,*">
+
+        <VerticalStackLayout Grid.Row="0"
+                             Padding="16,12,16,8"
+                             Spacing="12"
+                             BackgroundColor="{AppThemeBinding Light={StaticResource InkLight}, Dark={StaticResource InkDark}}">
+
+            <Label Text="Devices"
+                   FontSize="26"
+                   FontAttributes="Bold"
+                   MinimumHeightRequest="48"
+                   VerticalOptions="Center"
+                   VerticalTextAlignment="Center"
+                   TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+
+            <controls:ChipRow x:Name="RoomChipRow"
+                              ItemsSource="{Binding RoomChips, Source={x:Reference Page}}"
+                              ItemTemplate="{StaticResource RoomChipTemplate}" />
+
+            <Border Padding="14,0"
+                    MinimumHeightRequest="48"
+                    StrokeThickness="1"
+                    Stroke="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}">
+                <Border.StrokeShape>
+                    <shapes:RoundRectangle CornerRadius="12" />
+                </Border.StrokeShape>
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                    <Path Grid.Column="0"
+                          Data="{StaticResource IconSearch}"
+                          Aspect="Uniform"
+                          StrokeThickness="1.8"
+                          StrokeLineCap="Round"
+                          StrokeLineJoin="Round"
+                          WidthRequest="20"
+                          HeightRequest="20"
+                          VerticalOptions="Center"
+                          Stroke="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                    <Entry Grid.Column="1"
+                           Text="{Binding SearchText}"
+                           Placeholder="Search devices and rooms"
+                           MinimumHeightRequest="48"
+                           VerticalOptions="Center"
+                           BackgroundColor="Transparent"
+                           TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}"
+                           PlaceholderColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                </Grid>
+            </Border>
+
+            <controls:ToneText Text="{Binding ToggleNotice}"
+                               Tone="{Binding ToggleNoticeTone}"
+                               IsVisible="{Binding HasToggleNotice}"
+                               FontSize="13" />
+        </VerticalStackLayout>
+
+        <CollectionView Grid.Row="1"
+                        Margin="16,0,16,0"
+                        ItemsSource="{Binding SectionGroups, Source={x:Reference Page}}"
+                        IsGrouped="True">
+
+            <CollectionView.ItemsLayout>
+                <GridItemsLayout Orientation="Vertical"
+                                 Span="2"
+                                 HorizontalItemSpacing="12"
+                                 VerticalItemSpacing="12" />
+            </CollectionView.ItemsLayout>
+
+            <CollectionView.Header>
+                <VerticalStackLayout>
+                    <controls:OfflineBanner IsVisible="{Binding IsUsingOfflineData}"
+                                            Margin="0,12,0,0"
+                                            AsOfTime="{Binding OfflineAsOf, Source={x:Reference Page}}"
+                                            TryAgainCommand="{Binding RefreshCommand}" />
+                </VerticalStackLayout>
+            </CollectionView.Header>
+
+            <CollectionView.GroupHeaderTemplate>
+                <DataTemplate x:DataType="devices:DeviceTileGroup">
+                    <Grid ColumnDefinitions="*,Auto"
+                          ColumnSpacing="8"
+                          Padding="0,16,0,8"
+                          MinimumHeightRequest="32"
+                          VerticalOptions="Center">
+                        <Label Grid.Column="0"
+                               Text="{Binding Header}"
+                               FontSize="17"
+                               FontAttributes="Bold"
+                               LineBreakMode="TailTruncation"
+                               VerticalOptions="Center"
+                               TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                        <Label Grid.Column="1"
+                               Text="{Binding Aggregate}"
+                               FontSize="13"
+                               VerticalOptions="Center"
+                               TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                    </Grid>
+                </DataTemplate>
+            </CollectionView.GroupHeaderTemplate>
+
+            <CollectionView.ItemTemplate>
+                <DataTemplate x:DataType="devices:DeviceTileState">
+                    <controls:DeviceTile TileState="{Binding}"
+                                         TappedCommand="{Binding OpenTileCommand, Source={x:Reference Page}}"
+                                         ToggleCommand="{Binding ToggleTileCommand, Source={x:Reference Page}}" />
+                </DataTemplate>
+            </CollectionView.ItemTemplate>
+
+            <CollectionView.Footer>
+                <VerticalStackLayout Padding="0,0,0,32">
+                    <VerticalStackLayout IsVisible="{Binding IsSearchEmptyState, Source={x:Reference Page}}"
+                                         Spacing="4"
+                                         Margin="0,24,0,0">
+                        <Label Text="{Binding SearchEmptyLine1, Source={x:Reference Page}}"
+                               FontSize="15"
+                               TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                        <Label Text="Try a room name, or clear the search."
+                               FontSize="13"
+                               TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                        <Border Padding="16,0"
+                                MinimumHeightRequest="48"
+                                Margin="0,8,0,0"
+                                HorizontalOptions="Start"
+                                StrokeThickness="1"
+                                Stroke="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}"
+                                BackgroundColor="Transparent">
+                            <Border.StrokeShape>
+                                <shapes:RoundRectangle CornerRadius="12" />
+                            </Border.StrokeShape>
+                            <Border.GestureRecognizers>
+                                <TapGestureRecognizer Command="{Binding ClearSearchCommand, Source={x:Reference Page}}" />
+                            </Border.GestureRecognizers>
+                            <Label Text="Clear"
+                                   FontSize="14"
+                                   FontAttributes="Bold"
+                                   VerticalOptions="Center"
+                                   HorizontalOptions="Center"
+                                   TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                        </Border>
+                    </VerticalStackLayout>
+                </VerticalStackLayout>
+            </CollectionView.Footer>
+
+        </CollectionView>
+    </Grid>
+</ContentPage>

@@ -1,0 +1,137 @@
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Reeve.Infrastructure.Configuration;
+using Reeve.Infrastructure.Plugins;
+using Reeve.PluginAbstractions.Cameras;
+
+namespace Reeve.Infrastructure.Cameras.MediaPlane;
+
+public sealed class MediaPlaneCameraPaths(
+    IPluginInstanceManager pluginInstanceManager,
+    MediaMtxControlClient control,
+    IOptions<CameraMediaPlaneOptions> options,
+    ILogger<MediaPlaneCameraPaths> logger)
+{
+    public readonly record struct PlaneIngest(CameraPlaneIngest? Declared, bool MayBeHeldElsewhere);
+
+    public async Task<PlaneIngest> DeclaredAsync(
+        Guid pluginInstanceId,
+        string deviceSourceId,
+        CancellationToken cancellationToken)
+    {
+        if (!options.Value.IsConfigured
+            || pluginInstanceManager.GetPlugin(pluginInstanceId) is not ICameraPlaneIngestSource declaring)
+        {
+            return new PlaneIngest(null, false);
+        }
+
+        try
+        {
+            var declared = await declaring.GetPlaneIngestAsync(deviceSourceId, cancellationToken).ConfigureAwait(false);
+            if (declared is null)
+            {
+                return new PlaneIngest(null, true);
+            }
+
+            return IsPullable(declared) ? new PlaneIngest(declared, false) : new PlaneIngest(null, false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception failure)
+        {
+            logger.LogWarning(failure, "Plugin instance {InstanceId} failed to declare a plane ingest for {SourceId}.",
+                pluginInstanceId, deviceSourceId);
+            return new PlaneIngest(null, false);
+        }
+    }
+
+    public async Task<bool> HeldElsewhereAsync(
+        PlaneIngest ingest,
+        string path,
+        CancellationToken cancellationToken) =>
+        ingest.MayBeHeldElsewhere
+        && await control.HoldsPathAsync(path, cancellationToken).ConfigureAwait(false);
+
+    public async Task<bool> HeldElsewhereForReadingAsync(
+        PlaneIngest ingest,
+        string path,
+        CancellationToken cancellationToken) =>
+        ingest.MayBeHeldElsewhere
+        && await control.HoldsReadyPathAsync(path, cancellationToken).ConfigureAwait(false);
+
+    public Task<string?> PublishedVideoCodecAsync(string path, CancellationToken cancellationToken) =>
+        control.PublishedVideoCodecAsync(path, cancellationToken);
+
+    public async Task<string?> EnsureAsync(
+        Guid pluginInstanceId,
+        string deviceSourceId,
+        CameraPlaneIngest declared,
+        CancellationToken cancellationToken)
+    {
+        var path = MediaPlanePathNames.For(pluginInstanceId, deviceSourceId);
+        var source = SourceFor(declared, path, pluginInstanceId, deviceSourceId);
+        if (source is null
+            || !await control.EnsurePathAsync(path, source, cancellationToken).ConfigureAwait(false))
+        {
+            logger.LogDebug("The media plane would not take {SourceId}; falling through to the plugin.", deviceSourceId);
+            return null;
+        }
+
+        return path;
+    }
+
+    private MediaPlaneSource? SourceFor(
+        CameraPlaneIngest declared,
+        string path,
+        Guid pluginInstanceId,
+        string deviceSourceId)
+    {
+        if (declared.Kind == CameraPlaneIngestKind.Pull)
+        {
+            return new MediaPlaneSource(declared.Address!, declared.Username, declared.Password)
+            {
+                HeldOpen = true,
+            };
+        }
+
+        var credential = MediaPlaneIngestCredential.For(options.Value);
+        if (credential is null || options.Value.IngestAddress is null)
+        {
+            logger.LogWarning(
+                "The media plane cannot pull {SourceId} from this backend: no ingest address is configured.",
+                deviceSourceId);
+            return null;
+        }
+
+        if (PullScheme(options.Value.IngestAddress.Scheme) is not { } scheme)
+        {
+            logger.LogWarning(
+                "The media plane cannot pull {SourceId} over {Scheme}; this backend serves ingest on http or https.",
+                deviceSourceId, options.Value.IngestAddress.Scheme);
+            return null;
+        }
+
+        var ingest = new UriBuilder(options.Value.IngestAddress)
+        {
+            Scheme = scheme,
+            Path = MediaPlaneIngestRoute.For(pluginInstanceId, deviceSourceId),
+        };
+
+        return new MediaPlaneSource(ingest.Uri, path, credential.PasswordFor(path));
+    }
+
+    private static string? PullScheme(string ingestScheme) => ingestScheme switch
+    {
+        "http" => "whep",
+        "https" => "wheps",
+        _ => null,
+    };
+
+    private static bool IsPullable(CameraPlaneIngest declared) =>
+        declared.Kind == CameraPlaneIngestKind.HostNegotiated
+        || (declared.Address is { Scheme: "rtsp" or "rtsps" } address && !string.IsNullOrEmpty(address.Host));
+
+    public static bool IsPullScheme(string? sourceScheme) => sourceScheme is "rtsp" or "rtsps";
+}

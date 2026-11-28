@@ -1,0 +1,15 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls",
+      "delegate_permission/common.get_login_creds"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "dev.reeve_iot.mobile",
+      "sha256_cert_fingerprints": [
+        "CD:C9:0B:1A:BF:3E:1F:B6:6A:CF:77:B5:84:72:17:C1:42:FC:C8:C2:C8:7D:E8:43:F5:C6:9B:A6:04:48:E6:4A"
+      ]
+    }
+  }
+]

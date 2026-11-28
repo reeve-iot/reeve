@@ -1,0 +1,17 @@
+{{- $enabled := .Values.podDisruptionBudget.enabled }}
+{{- if kindIs "invalid" $enabled }}{{ $enabled = gt (int .Values.replicaCount) 1 }}{{ end }}
+{{- if $enabled }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "reeve.fullname" . }}-backend
+  labels:
+    {{- include "reeve.labels" . | nindent 4 }}
+    app.kubernetes.io/component: backend
+spec:
+  minAvailable: {{ .Values.podDisruptionBudget.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "reeve.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: backend
+{{- end }}

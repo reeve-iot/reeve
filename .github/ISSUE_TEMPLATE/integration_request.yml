@@ -1,0 +1,73 @@
+name: "🔌 Integration Request"
+description: "Suggest a new integration or protocol support"
+labels: ["integration"]
+assignees: []
+
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Help us expand our integrations! We support Zigbee2MQTT, the Matter bridge, and Home Assistant MQTT.
+        
+        Please provide details about the protocol or service you'd like to integrate.
+
+  - type: input
+    id: protocol_name
+    attributes:
+      label: "Protocol / Product Name"
+      description: "e.g., Matter, Z-Wave, Apple HomeKit, Tasmota MQTT"
+      placeholder: "e.g., Matter"
+    validations:
+      required: true
+
+  - type: input
+    id: specification_link
+    attributes:
+      label: "Link to Specification or Documentation"
+      description: "Official spec or docs URL"
+      placeholder: "https://example.com/spec"
+    validations:
+      required: true
+
+  - type: textarea
+    id: use_cases
+    attributes:
+      label: "Use Cases & Device Examples"
+      description: "What devices would this enable? What problems does it solve?"
+      placeholder: |
+        This would enable:
+        - Wireless door locks (Example Brand X)
+        - Water leak sensors (Brand Y)
+        
+        Currently unsupported because these devices use [protocol] instead of Zigbee.
+
+  - type: dropdown
+    id: willing_to_implement
+    attributes:
+      label: "Are you willing to implement this?"
+      options:
+        - "Yes, I want to contribute a plugin"
+        - "No, I'm just requesting it"
+        - "Maybe, I need guidance"
+    validations:
+      required: true
+
+  - type: textarea
+    id: additional_info
+    attributes:
+      label: "Additional Information"
+      description: "Library recommendations, architecture notes, or complexity assessment"
+      placeholder: |
+        - Existing Python/Go/JS libraries: [example]
+        - Integration complexity: Low/Medium/High
+        - Estimated effort: [hours/days]
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: "Pre-submission Checklist"
+      options:
+        - label: "I have searched for existing integration requests"
+          required: true
+        - label: "The protocol/service has public documentation"
+          required: true

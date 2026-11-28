@@ -1,0 +1,342 @@
+using System;
+using System.Collections.Generic;
+using System.Formats.Tar;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using AuditEntry = Reeve.Application.Auditing.AuditEntry;
+using FluentAssertions;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using NSubstitute;
+using Reeve.Application.Abstractions;
+using Reeve.Application.Auditing;
+using Reeve.Application.Authorization;
+using Reeve.Application.Plugins;
+using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Integrations;
+using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Providers;
+using Reeve.Infrastructure.Repositories;
+using Xunit;
+using Reeve.Infrastructure.Cluster.Mutex;
+
+namespace Reeve.Infrastructure.Tests.Plugins;
+
+public sealed class PluginRepositoryServiceAutoUpdateDeviceTypeTests : IDisposable
+{
+    private const string PluginTypeId = "acme-lights";
+    private const string InstalledVersion = "1.0.0";
+    private const string CandidateVersion = "1.1.0";
+    private const string OciHost = "registry.example";
+    private const string DllName = "PluginWithDuplicateId.dll";
+
+    private readonly ReeveDbContext db;
+    private readonly IAuditWriter audit = Substitute.For<IAuditWriter>();
+    private readonly Reeve.Application.Repositories.IOciArtifactClient oci =
+        Substitute.For<Reeve.Application.Repositories.IOciArtifactClient>();
+    private readonly Guid actorId = Guid.NewGuid();
+    private readonly Guid repoId = Guid.NewGuid();
+    private readonly DirectoryInfo pluginsRoot = Directory.CreateTempSubdirectory("reeve-device-type-carry-");
+
+    public PluginRepositoryServiceAutoUpdateDeviceTypeTests()
+    {
+        db = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
+            .UseInMemoryDatabase($"autoupdate-device-types-{Guid.NewGuid()}")
+            .Options);
+        SystemAdministratorSeed.Add(db);
+        oci.PullBlobAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<long?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(FixtureLayer()));
+    }
+
+    public void Dispose()
+    {
+        db.Dispose();
+        pluginsRoot.Delete(recursive: true);
+    }
+
+    private Reeve.Application.Configuration.IDeploymentCapabilities capabilities =
+        Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All;
+
+    [Fact]
+    public async Task A_background_auto_update_still_installs_with_the_plugin_install_switch_off()
+    {
+        capabilities = Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.Off(
+            Reeve.Application.Configuration.CapabilitySwitches.PluginInstall);
+        Seed("Light", "Light", "");
+
+        await RunSweepAsync();
+
+        db.PluginAutoUpdateSubscriptions.Single().PendingApprovalVersion.Should().BeNull();
+        GrantedDeviceTypes().Should().BeEquivalentTo(["Light"], "the unattended sweep reaches the grant write although a user's install would be refused");
+    }
+
+    [Fact]
+    public async Task An_update_the_workload_library_refuses_is_parked_once_and_not_retried_on_the_next_pass()
+    {
+        Seed("Light", "Light", "");
+        oci.PullBlobAsync(default!, default!, default, default, default).ReturnsForAnyArgs<Task<byte[]>>(_ =>
+            throw new PluginInstallFailedException(
+                PluginRepositoryService.WorkloadUpdateRefusedReason, "An instance of the type is disabled."));
+
+        await RunSweepAsync();
+        await RunSweepAsync();
+
+        (await HeldCodesAsync()).Should().Contain(PluginRepositoryService.WorkloadUpdateRefusedReason);
+        await audit.Received(1).WriteAsync(
+            Arg.Is<AuditEntry>(e => e.Action == "plugin.autoupdate.blocked"
+                && AuditMetadataReader.Reason(e) == "An instance of the type is disabled."),
+            Arg.Any<CancellationToken>());
+        await oci.ReceivedWithAnyArgs(1).PullBlobAsync(default!, default!, default, default, default);
+    }
+
+    [Theory]
+    [InlineData("Light,Switch", "Light", "", "Light")]
+    [InlineData("", "", "Light,Switch", "Light,Switch")]
+    [InlineData("Light,Switch", "Light,Climate", "", "Light")]
+    [InlineData("Light", "Climate", "Light,Climate", "")]
+    [InlineData("", "Light", "Light,Switch", "Light")]
+    public async Task An_auto_update_installs_with_the_device_types_the_installed_release_runs_with(
+        string installedTypes, string grantedTypes, string candidateTypes, string expectedStored)
+    {
+        Seed(installedTypes, grantedTypes, candidateTypes);
+
+        await RunSweepAsync();
+
+        db.PluginAutoUpdateSubscriptions.Single().PendingApprovalVersion.Should().BeNull();
+        GrantedDeviceTypes().Should().BeEquivalentTo(Split(expectedStored));
+    }
+
+    [Theory]
+    [InlineData("Light,Switch", "", "", true)]
+    [InlineData("Light", "Climate", "", true)]
+    [InlineData("", "", "", false)]
+    [InlineData("", "Light", "", false)]
+    [InlineData("", "", "Light", false)]
+    public async Task An_auto_update_holds_a_release_that_cannot_keep_the_granted_device_types(
+        string installedTypes, string grantedTypes, string candidateTypes, bool installedManifest)
+    {
+        Seed(installedTypes, grantedTypes, candidateTypes, installedManifest: installedManifest);
+
+        await RunSweepAsync();
+
+        (await HeldCodesAsync()).Should().Contain(PluginAnomalyCodes.DeviceTypesNeedChoice);
+        await audit.DidNotReceive().WriteAsync(
+            Arg.Is<AuditEntry>(e => e.Action == "plugin.permissions.granted"), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_release_that_reaches_no_device_is_not_held_for_device_types()
+    {
+        Seed("", "", "", installedManifest: false, deviceScoped: false);
+
+        await RunSweepAsync();
+
+        db.PluginAutoUpdateSubscriptions.Single().PendingApprovalVersion.Should().BeNull();
+        GrantedDeviceTypes().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_device_type_hold_and_a_host_change_are_one_hold_naming_both()
+    {
+        Seed("Light", "", "", candidateHosts: "api.example.com,cloud.example.com");
+
+        await RunSweepAsync();
+        await RunSweepAsync();
+
+        (await HeldCodesAsync()).Should().BeEquivalentTo(
+            [PluginAnomalyCodes.DeviceTypesNeedChoice, PluginAnomalyCodes.HostsChanged]);
+        await audit.Received(1).WriteAsync(
+            Arg.Is<AuditEntry>(e => e.Action == "plugin.autoupdate.blocked"), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_hold_of_the_same_version_is_refreshed_with_the_grant_judgements_of_this_pass()
+    {
+        Seed("Light", "", "");
+        db.PluginAutoUpdateSubscriptions.Single().SetPendingApproval(CandidateVersion, JsonSerializer.Serialize(new[]
+        {
+            new { Code = PluginAnomalyCodes.HostsChanged, Severity = "warning", Previous = (string?)null, Candidate = (string?)"api.example.com" },
+            new { Code = "security_escalation", Severity = "critical", Previous = (string?)null, Candidate = (string?)"privileged" },
+        }), DateTimeOffset.UnixEpoch);
+        db.SaveChanges();
+
+        await RunSweepAsync();
+
+        (await HeldCodesAsync()).Should().BeEquivalentTo(
+            [PluginAnomalyCodes.DeviceTypesNeedChoice, "security_escalation"]);
+        await audit.Received(1).WriteAsync(
+            Arg.Is<AuditEntry>(e => e.Action == "plugin.autoupdate.blocked"), Arg.Any<CancellationToken>());
+    }
+
+    private static string[] Split(string csv) => csv.Split(',', StringSplitOptions.RemoveEmptyEntries);
+
+    private static string ManifestFor(string version, string deviceTypes, string hosts, bool deviceScoped)
+    {
+        var permissions = new List<string>();
+        if (deviceScoped) permissions.Add("\"devices.read\"");
+        if (hosts.Length > 0) permissions.Add("\"http.outbound\"");
+        return $$"""
+        {
+          "pluginTypeId": "{{PluginTypeId}}",
+          "version": "{{version}}",
+          "displayName": "Acme lights",
+          "dllAssetName": "{{DllName}}",
+          "sha256": "{{PluginFixtureEntry.Sha256}}",
+          "permissions": [{{string.Join(",", permissions)}}],
+          "hosts": [{{string.Join(",", Split(hosts).Select(h => $"\"{h}\""))}}],
+          "deviceTypes": [{{string.Join(",", Split(deviceTypes).Select(t => $"\"{t}\""))}}]
+        }
+        """;
+    }
+
+    private void Seed(
+        string installedTypes, string grantedTypes, string candidateTypes, bool installedManifest = true,
+        bool deviceScoped = true, string candidateHosts = "api.example.com")
+    {
+        const string installedHosts = "api.example.com";
+        db.PluginRepositories.Add(new PluginRepository(
+            repoId, $"{OciHost}/reeve-plugin-{PluginTypeId}", "Acme lights", null, true,
+            PluginRepositoryProvider.Oci, actorId, DateTimeOffset.UnixEpoch));
+        if (installedManifest)
+        {
+            db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
+                Guid.NewGuid(), repoId, InstalledVersion, DateTimeOffset.UnixEpoch,
+                ManifestFor(InstalledVersion, installedTypes, installedHosts, deviceScoped),
+                $"{OciHost}/reeve-plugin-{PluginTypeId}:{InstalledVersion}", PluginFixtureEntry.Sha256, isYanked: false, DateTimeOffset.UnixEpoch));
+        }
+        db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
+            Guid.NewGuid(), repoId, CandidateVersion, DateTimeOffset.UnixEpoch,
+            ManifestFor(CandidateVersion, candidateTypes, candidateHosts, deviceScoped),
+            $"{OciHost}/reeve-plugin-{PluginTypeId}:{CandidateVersion}", PluginFixtureEntry.Sha256, isYanked: false, DateTimeOffset.UnixEpoch));
+        db.PluginGrants.Add(new PluginGrant(
+            repoId, PluginTypeId, deviceScoped ? ["devices.read", "http.outbound"] : ["http.outbound"],
+            Split(grantedTypes), [installedHosts], DateTimeOffset.UnixEpoch, installedVersion: InstalledVersion));
+        db.PluginInstallations.Add(new PluginInstallation(repoId, PluginTypeId, InstalledVersion, actorId, DateTimeOffset.UnixEpoch));
+        db.PluginAutoUpdateSubscriptions.Add(new PluginAutoUpdateSubscription(
+            Guid.NewGuid(), PluginTypeId, repoId, InstalledVersion,
+            PluginAutoUpdateMode.FollowLatestMinor, DateTimeOffset.UnixEpoch));
+        db.SaveChanges();
+
+        var installedDir = Directory.CreateDirectory(
+            Path.Combine(pluginsRoot.FullName, repoId.ToString("D"), InstalledVersion));
+        File.WriteAllText(Path.Combine(installedDir.FullName, InstalledPluginManifest.FileName),
+            ManifestFor(InstalledVersion, installedTypes, installedHosts, deviceScoped));
+    }
+
+    private static byte[] FixtureLayer()
+    {
+        using var ms = new MemoryStream();
+        using (var writer = new TarWriter(ms, leaveOpen: true))
+        {
+            writer.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, DllName)
+            {
+                DataStream = new MemoryStream(File.ReadAllBytes(PluginFixtureEntry.FilePath)),
+            });
+        }
+        return ms.ToArray();
+    }
+
+    private Task RunSweepAsync() => CreateService().ProcessAutoUpdateSubscriptionsAsync(repoId, CancellationToken.None);
+
+    private IReadOnlyList<string> GrantedDeviceTypes()
+    {
+        var granted = audit.ReceivedCalls()
+            .Select(call => call.GetArguments()[0])
+            .OfType<AuditEntry>()
+            .Where(e => e.Action == "plugin.permissions.granted")
+            .ToList();
+        granted.Should().ContainSingle("the unattended update reaches the grant write");
+        return JsonSerializer.Deserialize<string[]>(AuditMetadataReader.Field(granted[0], "grantedDeviceTypes")!)!;
+    }
+
+    private async Task<IReadOnlyList<string>> HeldCodesAsync()
+    {
+        var marketplace = new PluginMarketplaceService(db, Substitute.For<IAuthorizationService>(), audit,
+            new FixedClock(DateTimeOffset.UnixEpoch), Substitute.For<IPluginRepositoryService>(),
+            NullLogger<PluginMarketplaceService>.Instance, Substitute.For<IActivePluginUpdates>(), null, trustedKeysSource: new DbTrustedKeysSource(db), indexes: new IndexesConfigFromRows(db), deploymentCapabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
+        var dto = await marketplace.GetAutoUpdateSubscriptionAsync(actorId, PluginTypeId, CancellationToken.None);
+        dto!.PendingApprovalVersion.Should().Be(CandidateVersion);
+        return dto.PendingApprovalAnomalies!.Select(a => a.Code).ToList();
+    }
+
+    private PluginRepositoryService CreateService()
+    {
+        var pluginsOptions = Options.Create(new PluginsOptions
+        {
+            PluginsDirectory = pluginsRoot.FullName,
+            RequireSignature = false,
+            RequireSignatureWasm = false,
+        });
+        var hostPolicy = new RepositoryHostPolicy(Options.Create(new RepositoryHostPolicyOptions
+        {
+            AllowedHosts = [OciHost],
+        }));
+        var httpFactory = Substitute.For<System.Net.Http.IHttpClientFactory>();
+        var settingsStore = Reeve.Infrastructure.Tests.IntegrationSettingsStoreTestFactory.Create(
+            db, new EphemeralDataProtectionProvider(), NullLogger<IntegrationSettingsStore>.Instance);
+
+        return new PluginRepositoryService(
+            db, new DbTrustedKeysSource(db), new TrustedKeysFeature(),
+            Reeve.Workloads.Testing.HostModuleStore.ConsentStore(db),
+            Substitute.For<IAuthorizationService>(),
+            audit,
+            Substitute.For<IPluginInstanceManager>(),
+            settingsStore,
+            Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigReader>(),
+            Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigWriter>(),
+            Substitute.For<Reeve.Application.Secrets.ISecretProviderRegistry>(),
+            Substitute.For<IClusterMutexProvider>(),
+            pluginsOptions,
+            new FixedClock(DateTimeOffset.UnixEpoch),
+            new GitHubPluginProvider(httpFactory, pluginsOptions, NullLogger<GitHubPluginProvider>.Instance),
+            new GitLabPluginProvider(httpFactory, hostPolicy, pluginsOptions, NullLogger<GitLabPluginProvider>.Instance),
+            oci,
+            Substitute.For<Reeve.Application.Repositories.IRepositoryCredentialStore>(),
+            hostPolicy,
+            Substitute.For<IWasmHotInstaller>(),
+            Substitute.For<INativePluginTypeRegistrar>(),
+            new PluginLoader(
+                NullLogger<PluginLoader>.Instance,
+                Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(),
+                pluginsOptions,
+                Options.Create(new Reeve.Infrastructure.Plugins.OAuth.PluginOAuthOptions()), TestTypeRegistry.Create(),
+                hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current, trustedKeysSource: new DatabaseTrustedKeysSource(Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>())),
+            Substitute.For<IClusterBus>(),
+            Substitute.For<Reeve.Workloads.Abstractions.Update.IWorkloadUpdateInitiator>(),
+            Substitute.For<Reeve.Workloads.Abstractions.IWorkloadInstanceRepository>(),
+            new Reeve.Workloads.Core.WorkloadParameterSecretCodec(DataProtectionProvider.Create("test")),
+            NullLogger<PluginRepositoryService>.Instance,
+            Substitute.For<Reeve.Workloads.Abstractions.Network.INetworkAttachmentEvaluator>(),
+            Substitute.For<Reeve.Workloads.Abstractions.Network.INetworkAttachmentEnumerationService>(),
+            Substitute.For<Reeve.Infrastructure.Workloads.Consent.IAttachmentPinBuilder>(),
+            Substitute.For<Reeve.Application.Versioning.ICompatibilityEnforcer>(),
+            new Reeve.Plugins.Testing.TestPluginArtifactStore(),
+            new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
+            hostBuilds: Substitute.For<Reeve.Application.Abstractions.IHostBuildConsensus>(),
+            rollFleet: Substitute.For<Reeve.Application.Abstractions.IPluginRollFleetGate>(),
+            activeUpdates: Substitute.For<IActivePluginUpdates>(),
+            typeActivationGate: new PluginTypeActivationGate(),
+            consentEnforcer: null,
+            workloadRequirements: null,
+            updateReview: null,
+            autoUpdatePark: null,
+            configWriteCoordinator: Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigWriteCoordinator>(),
+            rejectedOciTags: new RejectedOciTagMemo(),
+            runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
+            safeModeState: new Reeve.Application.Bootstrap.SafeModeState(false, null),
+            pluginInstallGate: new PluginInstallInFlight(),
+            hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current,
+            trustedKeysRevalidation: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.ITrustedKeysRevalidationSignal>(),
+            indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),
+            replicaPhase: Substitute.For<Reeve.Cluster.IReplicaPhase>(),
+            capabilities: capabilities, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>());
+    }
+
+    private sealed class FixedClock(DateTimeOffset now) : ISystemClock { public DateTimeOffset UtcNow => now; }
+}

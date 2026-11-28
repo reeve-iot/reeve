@@ -1,0 +1,9 @@
+{
+  "$schema": "https://json.schemastore.org/launchsettings.json",
+  "profiles": {
+    "Tests": {
+      "commandName": "Project",
+      "commandLineArgs": "test"
+    }
+  }
+}

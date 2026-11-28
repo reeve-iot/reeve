@@ -1,0 +1,297 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<ContentView
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:shapes="clr-namespace:Microsoft.Maui.Controls.Shapes;assembly=Microsoft.Maui.Controls"
+    xmlns:conv="clr-namespace:Reeve.Mobile.Converters"
+    xmlns:controls="clr-namespace:Reeve.Mobile.Controls"
+    x:Class="Reeve.Mobile.Controls.ClimateSheetView"
+    HorizontalOptions="Fill">
+
+    <ContentView.Resources>
+        <conv:IconKeyToGeometryConverter x:Key="ToGeometry" />
+    </ContentView.Resources>
+
+    <VerticalStackLayout Padding="16,0,16,16" Spacing="12" HorizontalOptions="Fill">
+
+        <ScrollView Orientation="Horizontal"
+                    HorizontalScrollBarVisibility="Never"
+                    IsVisible="{Binding Climate.HasModes}">
+            <HorizontalStackLayout Spacing="8"
+                                   Padding="0,2"
+                                   BindableLayout.ItemsSource="{Binding Climate.Modes.Options}">
+                <BindableLayout.ItemTemplate>
+                    <DataTemplate>
+                        <Border MinimumHeightRequest="48"
+                                Padding="16,0"
+                                StrokeThickness="1"
+                                BackgroundColor="Transparent"
+                                Stroke="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}">
+                            <Border.StrokeShape>
+                                <shapes:RoundRectangle CornerRadius="24" />
+                            </Border.StrokeShape>
+                            <Border.Triggers>
+                                <DataTrigger TargetType="Border" Binding="{Binding IsSelected}" Value="True">
+                                    <Setter Property="StrokeThickness" Value="2" />
+                                    <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource Sur2Light}, Dark={StaticResource Sur2Dark}}" />
+                                    <Setter Property="Stroke" Value="{AppThemeBinding Light={StaticResource BrandLight}, Dark={StaticResource BrandDark}}" />
+                                </DataTrigger>
+                                <DataTrigger TargetType="Border" Binding="{Binding IsControllable}" Value="False">
+                                    <Setter Property="Opacity" Value="0.6" />
+                                </DataTrigger>
+                            </Border.Triggers>
+                            <Border.GestureRecognizers>
+                                <TapGestureRecognizer Command="{Binding SelectCommand}" />
+                            </Border.GestureRecognizers>
+                            <HorizontalStackLayout Spacing="8" VerticalOptions="Center">
+                                <Path Data="{Binding GlyphKey, Converter={StaticResource ToGeometry}}"
+                                      IsVisible="{Binding HasGlyph}"
+                                      Aspect="Uniform"
+                                      WidthRequest="20"
+                                      HeightRequest="20"
+                                      StrokeThickness="1.8"
+                                      StrokeLineCap="Round"
+                                      StrokeLineJoin="Round"
+                                      VerticalOptions="Center"
+                                      Stroke="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                                <Label Text="{Binding Letter}"
+                                       IsVisible="False"
+                                       FontSize="15"
+                                       FontAttributes="Bold"
+                                       VerticalOptions="Center"
+                                       TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}">
+                                    <Label.Triggers>
+                                        <DataTrigger TargetType="Label" Binding="{Binding HasGlyph}" Value="False">
+                                            <Setter Property="IsVisible" Value="True" />
+                                        </DataTrigger>
+                                    </Label.Triggers>
+                                </Label>
+                                <Label Text="{Binding Display}"
+                                       LineBreakMode="NoWrap"
+                                       FontSize="15"
+                                       FontAttributes="Bold"
+                                       VerticalOptions="Center"
+                                       TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                            </HorizontalStackLayout>
+                        </Border>
+                    </DataTemplate>
+                </BindableLayout.ItemTemplate>
+            </HorizontalStackLayout>
+        </ScrollView>
+
+        <Grid IsVisible="{Binding Climate.HasSetpoint}">
+            <controls:ClimateDialView BindingContext="{Binding Climate}" />
+        </Grid>
+
+        <VerticalStackLayout Spacing="4" HorizontalOptions="Center" IsVisible="{Binding Climate.HasSummary}">
+            <Label Text="{Binding Climate.ReadOnlyTarget}"
+                   IsVisible="{Binding Climate.HasReadOnlyTarget}"
+                   FontSize="44"
+                   FontAttributes="Bold"
+                   HorizontalTextAlignment="Center"
+                   TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+            <Label Text="{Binding Climate.CurrentText}"
+                   IsVisible="{Binding Climate.HasCurrent}"
+                   FontSize="14"
+                   HorizontalTextAlignment="Center"
+                   TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+            <Label Text="{Binding Climate.Badge}"
+                   IsVisible="{Binding Climate.HasBadge}"
+                   FontSize="13"
+                   FontAttributes="Bold"
+                   HorizontalTextAlignment="Center"
+                   TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+        </VerticalStackLayout>
+
+        <VerticalStackLayout Spacing="12"
+                             IsVisible="{Binding Climate.HasNumbers}"
+                             BindableLayout.ItemsSource="{Binding Climate.Numbers}">
+            <BindableLayout.ItemTemplate>
+                <DataTemplate>
+                    <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="12">
+                        <Label Grid.Column="0"
+                               Text="{Binding Title}"
+                               FontSize="15"
+                               FontAttributes="Bold"
+                               VerticalOptions="Center"
+                               TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                        <Border Grid.Column="1"
+                                WidthRequest="48"
+                                HeightRequest="48"
+                                BackgroundColor="Transparent"
+                                IsVisible="{Binding ShowsStepper}"
+                                Stroke="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}"
+                                StrokeThickness="1">
+                            <Border.Triggers>
+                                <DataTrigger TargetType="Border" Binding="{Binding IsLocked}" Value="True">
+                                    <Setter Property="Opacity" Value="0.4" />
+                                </DataTrigger>
+                            </Border.Triggers>
+                            <Border.StrokeShape>
+                                <shapes:RoundRectangle CornerRadius="24" />
+                            </Border.StrokeShape>
+                            <Border.GestureRecognizers>
+                                <TapGestureRecognizer Command="{Binding NudgeDownCommand}" />
+                            </Border.GestureRecognizers>
+                            <Path Data="{StaticResource IconMinus}"
+                                  Aspect="Uniform"
+                                  WidthRequest="20"
+                                  HeightRequest="20"
+                                  StrokeThickness="2"
+                                  StrokeLineCap="Round"
+                                  HorizontalOptions="Center"
+                                  VerticalOptions="Center"
+                                  Stroke="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                        </Border>
+                        <Label Grid.Column="2"
+                               Text="{Binding Text}"
+                               MinimumWidthRequest="64"
+                               FontSize="20"
+                               FontAttributes="Bold"
+                               HorizontalTextAlignment="Center"
+                               VerticalOptions="Center"
+                               TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                        <Border Grid.Column="3"
+                                WidthRequest="48"
+                                HeightRequest="48"
+                                BackgroundColor="Transparent"
+                                IsVisible="{Binding ShowsStepper}"
+                                Stroke="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}"
+                                StrokeThickness="1">
+                            <Border.Triggers>
+                                <DataTrigger TargetType="Border" Binding="{Binding IsLocked}" Value="True">
+                                    <Setter Property="Opacity" Value="0.4" />
+                                </DataTrigger>
+                            </Border.Triggers>
+                            <Border.StrokeShape>
+                                <shapes:RoundRectangle CornerRadius="24" />
+                            </Border.StrokeShape>
+                            <Border.GestureRecognizers>
+                                <TapGestureRecognizer Command="{Binding NudgeUpCommand}" />
+                            </Border.GestureRecognizers>
+                            <Path Data="{StaticResource IconPlus}"
+                                  Aspect="Uniform"
+                                  WidthRequest="20"
+                                  HeightRequest="20"
+                                  StrokeThickness="2"
+                                  StrokeLineCap="Round"
+                                  HorizontalOptions="Center"
+                                  VerticalOptions="Center"
+                                  Stroke="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                        </Border>
+                    </Grid>
+                </DataTemplate>
+            </BindableLayout.ItemTemplate>
+        </VerticalStackLayout>
+
+        <VerticalStackLayout Spacing="12"
+                             IsVisible="{Binding Climate.HasExtras}"
+                             BindableLayout.ItemsSource="{Binding Climate.Extras}">
+            <BindableLayout.ItemTemplate>
+                <DataTemplate>
+                    <VerticalStackLayout Spacing="6">
+                        <Label Text="{Binding Title}"
+                               FontSize="13"
+                               FontAttributes="Bold"
+                               TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+
+                        <Border StrokeThickness="0"
+                                Padding="3"
+                                IsVisible="{Binding HasOptions}"
+                                BackgroundColor="{AppThemeBinding Light={StaticResource Sur2Light}, Dark={StaticResource Sur2Dark}}">
+                            <Border.StrokeShape>
+                                <shapes:RoundRectangle CornerRadius="8" />
+                            </Border.StrokeShape>
+                            <ScrollView Orientation="Horizontal" HorizontalScrollBarVisibility="Never">
+                                <HorizontalStackLayout Spacing="2" BindableLayout.ItemsSource="{Binding Options}">
+                                    <BindableLayout.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border MinimumHeightRequest="44"
+                                                    MinimumWidthRequest="64"
+                                                    Padding="14,0"
+                                                    StrokeThickness="0"
+                                                    BackgroundColor="Transparent">
+                                                <Border.StrokeShape>
+                                                    <shapes:RoundRectangle CornerRadius="6" />
+                                                </Border.StrokeShape>
+                                                <Border.Triggers>
+                                                    <DataTrigger TargetType="Border" Binding="{Binding IsSelected}" Value="True">
+                                                        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource BrandLight}, Dark={StaticResource BrandDark}}" />
+                                                    </DataTrigger>
+                                                    <DataTrigger TargetType="Border" Binding="{Binding IsControllable}" Value="False">
+                                                        <Setter Property="Opacity" Value="0.6" />
+                                                    </DataTrigger>
+                                                </Border.Triggers>
+                                                <Border.GestureRecognizers>
+                                                    <TapGestureRecognizer Command="{Binding SelectCommand}" />
+                                                </Border.GestureRecognizers>
+                                                <Label Text="{Binding Display}"
+                                                       LineBreakMode="NoWrap"
+                                                       FontSize="14"
+                                                       FontAttributes="Bold"
+                                                       HorizontalOptions="Center"
+                                                       VerticalOptions="Center"
+                                                       TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}">
+                                                    <Label.Triggers>
+                                                        <DataTrigger TargetType="Label" Binding="{Binding IsSelected}" Value="True">
+                                                            <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource BrandInkLight}, Dark={StaticResource BrandInkDark}}" />
+                                                        </DataTrigger>
+                                                    </Label.Triggers>
+                                                </Label>
+                                            </Border>
+                                        </DataTemplate>
+                                    </BindableLayout.ItemTemplate>
+                                </HorizontalStackLayout>
+                            </ScrollView>
+                        </Border>
+
+                        <Label Text="{Binding ReadOnlyText}"
+                               IsVisible="{Binding HasReadOnlyText}"
+                               FontSize="15"
+                               TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                    </VerticalStackLayout>
+                </DataTemplate>
+            </BindableLayout.ItemTemplate>
+        </VerticalStackLayout>
+
+        <VerticalStackLayout Spacing="4" HorizontalOptions="Center" IsVisible="{Binding Climate.OffersFullControls}">
+            <Border StrokeThickness="1"
+                    MinimumHeightRequest="48"
+                    Padding="16,4"
+                    HorizontalOptions="Center"
+                    BackgroundColor="Transparent"
+                    Stroke="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}">
+                <Border.StrokeShape>
+                    <shapes:RoundRectangle CornerRadius="12" />
+                </Border.StrokeShape>
+                <Border.GestureRecognizers>
+                    <TapGestureRecognizer Command="{Binding OpenFullControlsCommand}" />
+                </Border.GestureRecognizers>
+                <Label Text="Full controls"
+                       FontSize="14"
+                       FontAttributes="Bold"
+                       HorizontalOptions="Center"
+                       VerticalOptions="Center"
+                       TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+            </Border>
+            <Label Text="Settings marked critical are changed there, with a confirmation."
+                   FontSize="12"
+                   HorizontalTextAlignment="Center"
+                   TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+        </VerticalStackLayout>
+
+        <Label Text="{Binding Climate.Readings}"
+               IsVisible="{Binding Climate.HasReadings}"
+               FontSize="13"
+               HorizontalOptions="Center"
+               TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+
+        <Label Text="{Binding Climate.Notice}"
+               IsVisible="{Binding Climate.HasNotice}"
+               FontSize="13"
+               HorizontalOptions="Center"
+               TextColor="{AppThemeBinding Light={StaticResource ErrTextLight}, Dark={StaticResource ErrTextDark}}" />
+
+        <controls:SheetSettingsView />
+    </VerticalStackLayout>
+</ContentView>

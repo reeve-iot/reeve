@@ -1,0 +1,128 @@
+using System.Runtime.CompilerServices;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.Extensions.Logging.Abstractions;
+using Reeve.Application.Auditing;
+using Reeve.Application.Authorization;
+using Reeve.Infrastructure.Automations.Seams;
+using ReeveWorkflow.Core.Hosting;
+using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
+using Reeve.Infrastructure.Persistence;
+using ReeveWorkflow.Core.Catalog;
+using ReeveWorkflow.EntityFrameworkCore;
+using ReeveWorkflow.EntityFrameworkCore.PostgreSql;
+
+namespace Reeve.Infrastructure.IntegrationTests;
+
+internal static class WorkflowContextForTests
+{
+    internal static WorkflowDbContext SharingStoreWith(ReeveDbContext host) =>
+        Over(host.Database.GetConnectionString()!);
+
+    private static readonly ConditionalWeakTable<ReeveDbContext, Companion> Companions = new();
+
+    private sealed record Companion(DbContextId Lease, WorkflowDbContext Context);
+
+    internal static WorkflowDbContext WorkflowStore(this ReeveDbContext host)
+    {
+        if (Companions.TryGetValue(host, out var existing))
+        {
+            if (existing.Lease == host.ContextId)
+                return existing.Context;
+
+            existing.Context.Dispose();
+            Companions.Remove(host);
+        }
+
+        var companion = SharingStoreWith(host);
+        Companions.Add(host, new Companion(host.ContextId, companion));
+        return companion;
+    }
+
+    internal static async Task SaveBothAsync(this ReeveDbContext host)
+    {
+        await host.WorkflowStore().SaveChangesAsync();
+        await host.SaveChangesAsync();
+    }
+
+    internal static void SaveBoth(this ReeveDbContext host)
+    {
+        host.WorkflowStore().SaveChanges();
+        host.SaveChanges();
+    }
+
+    internal static void ClearBoth(this ReeveDbContext host)
+    {
+        host.ChangeTracker.Clear();
+        host.WorkflowStore().ChangeTracker.Clear();
+    }
+
+    internal static ReeveWorkflow.Editor.IWorkflowEditorTransaction TransactionFor(ReeveDbContext host) =>
+        new ReeveWorkflowEditorTransaction(host, host.WorkflowStore(), new RecordingWorkflowWriteLog());
+
+    internal static ReeveWorkflow.Editor.IWorkflowEditor EditorFor(
+        ReeveDbContext host,
+        Reeve.Infrastructure.Automations.WorkflowBlockRegistry blocks,
+        Reeve.Application.Abstractions.ISystemClock? clock = null,
+        ReeveWorkflow.Core.Hosting.IWorkflowSecretCodec? codec = null,
+        ReeveWorkflow.Editor.IWorkflowEditorTransaction? transaction = null,
+        WorkflowDbContext? workflowContext = null) =>
+        new ReeveWorkflow.Editor.WorkflowEditor(
+            workflowContext ?? host.WorkflowStore(),
+            transaction ?? TransactionFor(host),
+            Reeve.Tests.Shared.TestWorkflowEngine.CompilerOver(workflowContext ?? host.WorkflowStore(), blocks),
+            new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks, codec),
+            clock is null ? null : new HostClock(clock),
+            blocks);
+
+    internal static Reeve.Infrastructure.Automations.WorkflowDraftPublisher DraftPublisherFor(
+        ReeveDbContext host,
+        Reeve.Infrastructure.Automations.WorkflowBlockRegistry blocks,
+        ReeveWorkflow.Core.Hosting.IWorkflowSecretCodec? codec = null) =>
+        new(host.WorkflowStore(), host, EditorFor(host, blocks, codec: codec),
+            NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Automations.WorkflowDraftPublisher>.Instance);
+
+    private sealed class HostClock(Reeve.Application.Abstractions.ISystemClock clock) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => clock.UtcNow;
+    }
+
+    internal static IWorkflowCatalog CatalogOver(
+        ReeveDbContext host, Reeve.Infrastructure.Automations.WorkflowBlockRegistry blocks,
+        ReeveWorkflow.Core.Hosting.IWorkflowSecretCodec? codec = null) =>
+        new WorkflowCatalog(host.WorkflowStore(), blocks,
+            Reeve.Tests.Shared.TestWorkflowEngine.CompilerOver(host.WorkflowStore(), blocks),
+            new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(blocks, codec));
+
+    internal static WorkflowDbContext Over(
+        string connectionString, params Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor[] interceptors) =>
+        new(new DbContextOptionsBuilder<WorkflowDbContext>()
+            .UseNpgsql(connectionString)
+            .UseWorkflowPostgreSqlSchema()
+            .AddInterceptors(interceptors)
+            .Options);
+
+    internal static IServiceCollection AddWorkflowContextOver(
+        this IServiceCollection services, string connectionString) =>
+        services.AddScoped(_ => Over(connectionString));
+
+    internal static void ServedBy(
+        IServiceProvider substitute, ReeveDbContext host,
+        params Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor[] interceptors)
+    {
+        substitute.GetService(typeof(ReeveDbContext)).Returns(host);
+        substitute.GetService(typeof(WorkflowDbContext)).Returns(
+            interceptors.Length == 0
+                ? host.WorkflowStore()
+                : Over(host.Database.GetConnectionString()!, interceptors));
+
+        substitute.GetService(typeof(IWorkflowAuthorization)).Returns(
+            _ => new ReeveWorkflowAuthorization((IAuthorizationService)substitute.GetService(typeof(IAuthorizationService))!));
+        substitute.GetService(typeof(IWorkflowAuditSink)).Returns(
+            _ => new ReeveWorkflowAuditSink(
+                (IAuditWriter)substitute.GetService(typeof(IAuditWriter))!,
+                NullLogger<ReeveWorkflowAuditSink>.Instance));
+    }
+}

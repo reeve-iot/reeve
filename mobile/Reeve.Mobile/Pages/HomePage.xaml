@@ -1,0 +1,337 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:shapes="clr-namespace:Microsoft.Maui.Controls.Shapes;assembly=Microsoft.Maui.Controls"
+             xmlns:controls="clr-namespace:Reeve.Mobile.Controls"
+             xmlns:conv="clr-namespace:Reeve.Mobile.Converters"
+             x:Class="Reeve.Mobile.Pages.HomePage"
+             x:Name="Page"
+             Title="Home"
+             BackgroundColor="{AppThemeBinding Light={StaticResource InkLight}, Dark={StaticResource InkDark}}">
+
+    <ContentPage.Resources>
+        <ResourceDictionary>
+            <conv:StringNotEmptyConverter x:Key="NotEmpty" />
+            <Style x:Key="SectionHead" TargetType="Label">
+                <Setter Property="FontSize" Value="17" />
+                <Setter Property="FontAttributes" Value="Bold" />
+                <Setter Property="Margin" Value="0,24,0,10" />
+                <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+            </Style>
+        </ResourceDictionary>
+    </ContentPage.Resources>
+
+    <CollectionView Margin="16,0,16,0"
+                    ItemsSource="{Binding UnsortedDevices}">
+
+        <CollectionView.ItemsLayout>
+            <GridItemsLayout Orientation="Vertical"
+                             Span="2"
+                             HorizontalItemSpacing="12"
+                             VerticalItemSpacing="12" />
+        </CollectionView.ItemsLayout>
+
+        <CollectionView.Header>
+            <VerticalStackLayout Spacing="0" Padding="0,20,0,0">
+
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                    <Label Grid.Column="0"
+                           Text="{Binding Greeting}"
+                           FontSize="24"
+                           FontAttributes="Bold"
+                           LineBreakMode="TailTruncation"
+                           TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                    <Label Grid.Column="1"
+                           Text="{Binding DateLine}"
+                           FontSize="13"
+                           VerticalOptions="End"
+                           TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                </Grid>
+
+                <controls:OfflineBanner Margin="0,12,0,0"
+                                        IsVisible="{Binding IsOffline}"
+                                        AsOfTime="{Binding AsOfTime}"
+                                        TryAgainCommand="{Binding TryAgainCommand}" />
+
+                <Border Margin="0,16,0,0"
+                        Padding="0"
+                        IsVisible="{Binding HasSummary}"
+                        StrokeThickness="1"
+                        Stroke="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}">
+                    <Border.StrokeShape>
+                        <shapes:RoundRectangle CornerRadius="12" />
+                    </Border.StrokeShape>
+                    <FlexLayout Direction="Row"
+                                Wrap="NoWrap"
+                                BindableLayout.ItemsSource="{Binding Summary}">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate>
+                                <VerticalStackLayout FlexLayout.Grow="1"
+                                                     FlexLayout.Basis="25%"
+                                                     Spacing="2"
+                                                     Padding="4,12">
+                                    <controls:ToneChip IconKey="{Binding IconKey}"
+                                                       Tone="{Binding Tone}" />
+                                    <Label Text="{Binding Value}"
+                                           Margin="0,4,0,0"
+                                           FontSize="15"
+                                           FontAttributes="Bold"
+                                           HorizontalTextAlignment="Center"
+                                           LineBreakMode="TailTruncation"
+                                           TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                                    <Label Text="{Binding Label}"
+                                           FontSize="11"
+                                           HorizontalTextAlignment="Center"
+                                           LineBreakMode="TailTruncation"
+                                           TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                                </VerticalStackLayout>
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </FlexLayout>
+                </Border>
+
+                <Border Margin="0,12,0,0"
+                        Padding="12,10,8,10"
+                        MinimumHeightRequest="64"
+                        IsVisible="{Binding ShowBabyMonitorEntry}"
+                        AutomationId="HomeBabyMonitorEntry"
+                        StrokeThickness="1"
+                        Stroke="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}">
+                    <Border.StrokeShape>
+                        <shapes:RoundRectangle CornerRadius="12" />
+                    </Border.StrokeShape>
+                    <Border.GestureRecognizers>
+                        <TapGestureRecognizer Command="{Binding OpenBabyMonitorCommand}" />
+                    </Border.GestureRecognizers>
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                        <controls:ToneChip Grid.Column="0"
+                                           IconKey="IconBaby"
+                                           Tone="{Binding BabyMonitorTone}" />
+                        <VerticalStackLayout Grid.Column="1" VerticalOptions="Center">
+                            <Label Text="Baby monitor"
+                                   FontSize="15"
+                                   FontAttributes="Bold"
+                                   TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                            <controls:ToneText Text="{Binding BabyMonitorStatus}"
+                                               Tone="{Binding BabyMonitorTone}"
+                                               IsVisible="{Binding BabyMonitorStatus, Converter={StaticResource NotEmpty}}"
+                                               FontSize="13" />
+                        </VerticalStackLayout>
+                        <Path Grid.Column="2"
+                              Data="{StaticResource IconChevron}"
+                              Aspect="Uniform"
+                              WidthRequest="20"
+                              HeightRequest="20"
+                              Margin="0,0,8,0"
+                              VerticalOptions="Center"
+                              Fill="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                    </Grid>
+                </Border>
+
+                <VerticalStackLayout IsVisible="{Binding HasScenes}">
+                    <Label Text="Scenes" Style="{StaticResource SectionHead}" />
+                    <FlexLayout Wrap="Wrap"
+                                Direction="Row"
+                                AlignItems="Start"
+                                BindableLayout.ItemsSource="{Binding ScenePills}">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate>
+                                <Border Margin="0,0,8,8"
+                                        Padding="16,0"
+                                        MinimumHeightRequest="44"
+                                        StrokeThickness="1"
+                                        Stroke="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}"
+                                        BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}">
+                                    <Border.StrokeShape>
+                                        <shapes:RoundRectangle CornerRadius="22" />
+                                    </Border.StrokeShape>
+                                    <Border.GestureRecognizers>
+                                        <TapGestureRecognizer
+                                            Command="{Binding BindingContext.ScenePillTappedCommand, Source={x:Reference Page}}"
+                                            CommandParameter="{Binding}" />
+                                    </Border.GestureRecognizers>
+                                    <HorizontalStackLayout Spacing="8" VerticalOptions="Center">
+                                        <Path Data="{StaticResource IconScene}"
+                                              IsVisible="{Binding IsScene}"
+                                              Aspect="Uniform"
+                                              WidthRequest="18"
+                                              HeightRequest="18"
+                                              StrokeThickness="1.8"
+                                              StrokeLineCap="Round"
+                                              StrokeLineJoin="Round"
+                                              VerticalOptions="Center"
+                                              Stroke="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                                        <Label Text="{Binding Text}"
+                                               LineBreakMode="NoWrap"
+                                               FontSize="14"
+                                               FontAttributes="Bold"
+                                               VerticalOptions="Center"
+                                               TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                                    </HorizontalStackLayout>
+                                </Border>
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </FlexLayout>
+                </VerticalStackLayout>
+
+                <VerticalStackLayout IsVisible="{Binding HasFavourites}">
+                    <Label Text="Favourites" Style="{StaticResource SectionHead}" />
+                    <Border Padding="0"
+                            StrokeThickness="1"
+                            Stroke="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}"
+                            BackgroundColor="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}">
+                        <Border.StrokeShape>
+                            <shapes:RoundRectangle CornerRadius="12" />
+                        </Border.StrokeShape>
+                        <VerticalStackLayout Spacing="1"
+                                             BindableLayout.ItemsSource="{Binding Favourites}">
+                            <BindableLayout.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid ColumnDefinitions="Auto,*,Auto"
+                                          ColumnSpacing="12"
+                                          Padding="12,10,8,10"
+                                          MinimumHeightRequest="64"
+                                          BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}">
+                                        <Grid.GestureRecognizers>
+                                            <TapGestureRecognizer
+                                                Command="{Binding BindingContext.TileTappedCommand, Source={x:Reference Page}}"
+                                                CommandParameter="{Binding DeviceId}" />
+                                        </Grid.GestureRecognizers>
+                                        <controls:ToneChip Grid.Column="0"
+                                                           IconKey="{Binding IconKey}"
+                                                           Tone="{Binding Tone}" />
+                                        <VerticalStackLayout Grid.Column="1" VerticalOptions="Center">
+                                            <Label Text="{Binding Name}"
+                                                   FontSize="15"
+                                                   FontAttributes="Bold"
+                                                   LineBreakMode="TailTruncation"
+                                                   TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                                            <controls:ToneText Text="{Binding StatusLine}"
+                                                               Tone="{Binding Tone}"
+                                                               FontSize="13"
+                                                               LineBreakMode="TailTruncation" />
+                                        </VerticalStackLayout>
+                                        <controls:TileSwitch Grid.Column="2"
+                                                             VerticalOptions="Center"
+                                                             IsVisible="{Binding CanToggle}"
+                                                             IsEnabled="{Binding ToggleEnabled}"
+                                                             IsOn="{Binding ToggleOn}"
+                                                             Tone="{Binding Tone}"
+                                                             Command="{Binding BindingContext.ToggleDeviceCommand, Source={x:Reference Page}}"
+                                                             CommandParameter="{Binding DeviceId}"
+                                                             SemanticProperties.Description="{Binding Name, StringFormat='Switch {0}'}" />
+                                    </Grid>
+                                </DataTemplate>
+                            </BindableLayout.ItemTemplate>
+                        </VerticalStackLayout>
+                    </Border>
+                </VerticalStackLayout>
+
+                <VerticalStackLayout IsVisible="{Binding HasRooms}">
+                    <Label Text="Rooms" Style="{StaticResource SectionHead}" />
+                    <Border Padding="0"
+                            StrokeThickness="1"
+                            Stroke="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}"
+                            BackgroundColor="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}">
+                        <Border.StrokeShape>
+                            <shapes:RoundRectangle CornerRadius="12" />
+                        </Border.StrokeShape>
+                        <VerticalStackLayout Spacing="1"
+                                             BindableLayout.ItemsSource="{Binding Rooms}">
+                            <BindableLayout.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid ColumnDefinitions="Auto,*,Auto,Auto"
+                                          ColumnSpacing="12"
+                                          Padding="12,0,8,0"
+                                          MinimumHeightRequest="60"
+                                          BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}">
+                                        <Grid.GestureRecognizers>
+                                            <TapGestureRecognizer
+                                                Command="{Binding BindingContext.RoomBandTappedCommand, Source={x:Reference Page}}"
+                                                CommandParameter="{Binding RoomId}" />
+                                        </Grid.GestureRecognizers>
+                                        <controls:ToneChip Grid.Column="0"
+                                                           IconKey="IconRoom"
+                                                           Tone="{Binding Tone}" />
+                                        <VerticalStackLayout Grid.Column="1" VerticalOptions="Center">
+                                            <Label Text="{Binding Name}"
+                                                   FontSize="15"
+                                                   FontAttributes="Bold"
+                                                   LineBreakMode="TailTruncation"
+                                                   TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                                            <controls:ToneText Text="{Binding OnLabel}"
+                                                               Tone="{Binding Tone}"
+                                                               IsVisible="{Binding HasOn}"
+                                                               FontSize="13"
+                                                               FontAttributes="Bold" />
+                                        </VerticalStackLayout>
+                                        <Label Grid.Column="2"
+                                               Text="{Binding Temperature}"
+                                               IsVisible="{Binding HasTemperature}"
+                                               FontSize="15"
+                                               FontAttributes="Bold"
+                                               VerticalOptions="Center"
+                                               TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                                        <Path Grid.Column="3"
+                                              Data="{StaticResource IconChevron}"
+                                              Aspect="Uniform"
+                                              WidthRequest="20"
+                                              HeightRequest="20"
+                                              Margin="8,0"
+                                              VerticalOptions="Center"
+                                              Fill="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                                    </Grid>
+                                </DataTemplate>
+                            </BindableLayout.ItemTemplate>
+                        </VerticalStackLayout>
+                    </Border>
+                </VerticalStackLayout>
+
+                <VerticalStackLayout Spacing="16" Margin="0,24,0,0" IsVisible="{Binding HasNoRooms}">
+                    <Border Padding="16"
+                            StrokeThickness="1"
+                            Stroke="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}"
+                            BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}">
+                        <Border.StrokeShape>
+                            <shapes:RoundRectangle CornerRadius="12" />
+                        </Border.StrokeShape>
+                        <VerticalStackLayout Spacing="8">
+                            <Label Text="No rooms yet"
+                                   FontSize="17"
+                                   FontAttributes="Bold"
+                                   TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                            <Label Text="All your devices are here and working — they just don't belong anywhere yet. Rooms are created on a computer, in the Reeve web app. Once a room exists, open any device here and use 'Move to room.'"
+                                   FontSize="14"
+                                   TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                            <Label Text="{Binding WebAppUrl}"
+                                   IsVisible="{Binding WebAppUrl, Converter={StaticResource NotEmpty}}"
+                                   FontSize="14"
+                                   FontAttributes="Bold"
+                                   TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                        </VerticalStackLayout>
+                    </Border>
+
+                    <Label Text="{Binding UnsortedHead}"
+                           FontSize="17"
+                           FontAttributes="Bold"
+                           TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                </VerticalStackLayout>
+
+            </VerticalStackLayout>
+        </CollectionView.Header>
+
+        <CollectionView.ItemTemplate>
+            <DataTemplate>
+                <controls:DeviceTile TileState="{Binding}"
+                                     TappedCommand="{Binding BindingContext.TileTappedCommand, Source={x:Reference Page}}"
+                                     ToggleCommand="{Binding BindingContext.ToggleDeviceCommand, Source={x:Reference Page}}" />
+            </DataTemplate>
+        </CollectionView.ItemTemplate>
+
+        <CollectionView.Footer>
+            <ContentView HeightRequest="32" />
+        </CollectionView.Footer>
+    </CollectionView>
+</ContentPage>

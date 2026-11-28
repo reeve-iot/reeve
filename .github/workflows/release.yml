@@ -1,0 +1,470 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+*"
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_VERSION: 11.0.x
+  ORAS_VERSION: 1.2.3
+  ORAS_SHA256: b4efc97a91f471f323f193ea4b4d63d8ff443ca3aab514151a30751330852827
+
+jobs:
+  build-images:
+    name: Build image reeve-${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: backend
+            context: .
+            file: backend/Dockerfile
+            target: production
+          - name: frontend
+            context: frontend
+            file: frontend/Dockerfile
+            target: serve
+            contexts: repo=.
+          - name: matter-bridge
+            context: .
+            file: services/matter-bridge/Dockerfile
+            target: runtime
+    steps:
+      - uses: actions/checkout@v7
+      - name: Version
+        id: version
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "file_version=${version%%[-+]*}.0" >> "$GITHUB_OUTPUT"
+      - run: mkdir -p "$RUNNER_TEMP/image"
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/metadata-action@v6
+        id: meta
+        with:
+          images: ghcr.io/reeve-iot/reeve-${{ matrix.name }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}}
+          labels: |
+            org.opencontainers.image.licenses=MIT
+      - uses: docker/build-push-action@v7
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          target: ${{ matrix.target }}
+          build-contexts: ${{ matrix.contexts }}
+          build-args: |
+            ${{ matrix.name == 'backend' && format('VERSION={0}', steps.version.outputs.version) || '' }}
+            ${{ matrix.name == 'backend' && format('FILE_VERSION={0}', steps.version.outputs.file_version) || '' }}
+            ${{ matrix.name == 'matter-bridge' && format('VERSION={0}', steps.version.outputs.version) || '' }}
+          secrets: ${{ matrix.name == 'matter-bridge' && format('github_token={0}', secrets.GITHUB_TOKEN) || '' }}
+          platforms: linux/amd64
+          outputs: type=docker,dest=${{ runner.temp }}/image/image.tar
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,scope=${{ matrix.name }},mode=max
+      - name: Record the tags
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: printf '%s\n' "$TAGS" > "$RUNNER_TEMP/image/tags.txt"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: image-${{ matrix.name }}
+          path: ${{ runner.temp }}/image/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  build-chart:
+    name: Build Helm chart
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v5
+        with:
+          version: v4.3.2
+      - name: Package
+        run: sh deploy/helm/package-chart.sh "$GITHUB_REF_NAME" chart
+      - uses: actions/upload-artifact@v7
+        with:
+          name: chart
+          path: chart/*.tgz
+          if-no-files-found: error
+          retention-days: 7
+
+  build-nuget:
+    name: Build NuGet packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - name: Pack
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          mkdir -p artifacts/nupkg
+          for proj in \
+            backend/src/Reeve.Contracts/Reeve.Contracts.csproj \
+            backend/src/Reeve.PluginAbstractions/Reeve.PluginAbstractions.csproj \
+            backend/src/Reeve.PluginAuthoring/Reeve.PluginAuthoring.csproj \
+            backend/src/Reeve.Discovery.Contracts/Reeve.Discovery.Contracts.csproj \
+            backend/src/Reeve.Ble.Decoding/Reeve.Ble.Decoding.csproj \
+            services/adapter-protocol/Reeve.Adapters.Protocol/Reeve.Adapters.Protocol.csproj \
+            services/adapter-protocol/Reeve.MatterBridge.Protocol/Reeve.MatterBridge.Protocol.csproj \
+            services/adapter-protocol/Reeve.Adapters.Protocol.MockGateway/Reeve.Adapters.Protocol.MockGateway.csproj \
+            tools/Reeve.PluginDev/Reeve.PluginDev.csproj
+          do
+            echo "--- Packing $proj @ $version ---"
+            dotnet pack "$proj" -c Release -o artifacts/nupkg \
+              -p:Version="$version" -p:InformationalVersion="$version" -p:ContinuousIntegrationBuild=true
+          done
+          ls -l artifacts/nupkg
+      - uses: actions/upload-artifact@v7
+        with:
+          name: nupkg
+          path: artifacts/nupkg/
+          if-no-files-found: error
+          retention-days: 7
+
+  build-npm:
+    name: Build npm @reeve-iot/workload-client
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: sdk/node-workload-client
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - run: npm ci
+      - name: Pack
+        run: |
+          set -euo pipefail
+          npm version "${GITHUB_REF_NAME#v}" --no-git-tag-version --allow-same-version
+          mkdir -p "$RUNNER_TEMP/npm"
+          npm pack --pack-destination "$RUNNER_TEMP/npm"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: npm
+          path: ${{ runner.temp }}/npm/*.tgz
+          if-no-files-found: error
+          retention-days: 7
+
+  build-wit:
+    name: Build WIT package
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Stage
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^package reeve:plugin@\([0-9][0-9.]*\).*/\1/p' wit/reeve-plugin.wit | head -n1)"
+          [ -n "$version" ] || { echo "could not parse the WIT package version from wit/reeve-plugin.wit"; exit 1; }
+          mkdir -p wit-package
+          printf '%s\n' "$version" > wit-package/version.txt
+          cp wit/reeve-plugin.wit wit/README.md wit-package/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wit
+          path: wit-package/
+          if-no-files-found: error
+          retention-days: 7
+
+  build-android:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      VERSION_CODE: ${{ github.run_number }}
+    steps:
+      - name: Check the signing secrets
+        run: |
+          for name in ANDROID_KEYSTORE_B64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            [ -n "${!name}" ] || { echo "the $name secret is not set"; exit 1; }
+          done
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Install the Android workload
+        run: dotnet workload install maui-android
+      - name: Install the Android SDK components
+        run: |
+          dotnet build mobile/Reeve.Mobile/Reeve.Mobile.csproj -t:InstallAndroidDependencies \
+            -p:AndroidSdkDirectory="$ANDROID_HOME" -p:AcceptAndroidSDKLicenses=True
+      - name: Build and sign
+        run: |
+          set -euo pipefail
+          csproj=mobile/Reeve.Mobile/Reeve.Mobile.csproj
+          display_version="${GITHUB_REF_NAME#v}"
+          keystore="$RUNNER_TEMP/reeve-release.keystore"
+          printf '%s' "$ANDROID_KEYSTORE_B64" | base64 -d > "$keystore"
+          dotnet build "$csproj" -c Release \
+            -p:ContinuousIntegrationBuild=true \
+            -p:ApplicationDisplayVersion="$display_version" \
+            -p:ApplicationVersion="$VERSION_CODE" \
+            -p:AndroidSdkDirectory="$ANDROID_HOME" \
+            -p:AndroidKeyStore=true \
+            -p:AndroidSigningKeyStore="$keystore" \
+            -p:AndroidSigningStorePass=env:ANDROID_KEYSTORE_PASSWORD \
+            -p:AndroidSigningKeyAlias="$ANDROID_KEY_ALIAS" \
+            -p:AndroidSigningKeyPass=env:ANDROID_KEY_PASSWORD
+          rm -f "$keystore"
+          mkdir -p dist
+          apk="$(find mobile/Reeve.Mobile/bin/Release -path '*-android/*' -name '*-Signed.apk' | head -n1)"
+          [ -n "$apk" ] || { echo "no signed APK was produced"; exit 1; }
+          cp "$apk" "dist/reeve-$display_version.apk"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android-apk
+          path: dist/*.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  build-notes:
+    name: Build release notes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Extract the CHANGELOG section
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          mkdir -p notes
+          awk -v heading="## [$version]" '
+            index($0, heading) == 1 { found = 1; next }
+            found && /^## \[/ { exit }
+            found && /^\[[^]]+\]: / { next }
+            found { print }
+          ' CHANGELOG.md > notes/notes.md
+          [ -n "$(tr -d '[:space:]' < notes/notes.md)" ] || { echo "CHANGELOG.md has no entry for $version"; exit 1; }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: notes
+          path: notes/notes.md
+          if-no-files-found: error
+          retention-days: 7
+
+  publish-images:
+    name: Publish images
+    needs: [build-images, build-chart, build-nuget, build-npm, build-wit, build-android, build-notes]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: image-*
+          path: images
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Load and push
+        run: |
+          set -euo pipefail
+          for dir in images/image-*; do
+            docker load --input "$dir/image.tar"
+            while read -r tag; do
+              [ -n "$tag" ] || continue
+              docker push "$tag"
+            done < "$dir/tags.txt"
+          done
+
+  publish-chart:
+    name: Publish Helm chart
+    needs: [build-images, build-chart, build-nuget, build-npm, build-wit, build-android, build-notes]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: chart
+          path: chart
+      - uses: azure/setup-helm@v5
+        with:
+          version: v4.3.2
+      - name: Push
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$REGISTRY_TOKEN" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          helm push chart/reeve-*.tgz oci://ghcr.io/reeve-iot/charts
+
+  publish-nuget:
+    name: Publish NuGet packages
+    needs: [build-images, build-chart, build-nuget, build-npm, build-wit, build-android, build-notes]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: nupkg
+          path: nupkg
+      - name: Log in to nuget.org
+        id: login
+        uses: NuGet/login@v1
+        with:
+          user: ${{ vars.NUGET_USER }}
+      - name: Push
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: |
+          dotnet nuget push "nupkg/*.nupkg" \
+            --api-key "$NUGET_API_KEY" \
+            --source https://api.nuget.org/v3/index.json \
+            --skip-duplicate
+
+  publish-npm:
+    name: Publish npm @reeve-iot/workload-client
+    needs: [build-images, build-chart, build-nuget, build-npm, build-wit, build-android, build-notes]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          registry-url: https://registry.npmjs.org
+      - name: Use an npm that supports trusted publishing
+        run: npm install -g "npm@^11.5.1"
+      - uses: actions/download-artifact@v8
+        with:
+          name: npm
+          path: npm
+      - name: Publish
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          status="$(curl -s -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/@reeve-iot%2Fworkload-client/$version")"
+          case "$status" in
+            200) echo "@reeve-iot/workload-client $version is already published"; exit 0 ;;
+            404) ;;
+            *) echo "the npm registry answered $status"; exit 1 ;;
+          esac
+          case "$version" in
+            *-*) tag=(--tag next) ;;
+            *) tag=() ;;
+          esac
+          npm publish npm/*.tgz --provenance --access public "${tag[@]}"
+
+  publish-wit:
+    name: Publish WIT package
+    needs: [build-images, build-chart, build-nuget, build-npm, build-wit, build-android, build-notes]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: wit
+          path: wit
+      - name: Install oras
+        run: |
+          set -euo pipefail
+          curl -fsSLo "$RUNNER_TEMP/oras.tar.gz" "https://github.com/oras-project/oras/releases/download/v${ORAS_VERSION}/oras_${ORAS_VERSION}_linux_amd64.tar.gz"
+          echo "$ORAS_SHA256  $RUNNER_TEMP/oras.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/oras.tar.gz" -C "$RUNNER_TEMP" oras
+      - name: Push
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          oras="$RUNNER_TEMP/oras"
+          version="$(cat wit/version.txt)"
+          printf '%s' "$REGISTRY_TOKEN" | "$oras" login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          if "$oras" manifest fetch "ghcr.io/reeve-iot/reeve-wit:$version" > /dev/null 2>&1; then
+            echo "reeve-wit:$version is already published"
+            exit 0
+          fi
+          cd wit
+          tags=("$version")
+          case "$GITHUB_REF_NAME" in *-*) ;; *) tags+=(latest) ;; esac
+          for tag in "${tags[@]}"; do
+            "$oras" push "ghcr.io/reeve-iot/reeve-wit:$tag" \
+              --artifact-type application/vnd.reeve.plugin.wit.world.v1 \
+              --annotation org.opencontainers.image.source=https://github.com/reeve-iot/reeve \
+              reeve-plugin.wit:application/vnd.reeve.plugin.wit+text \
+              README.md:text/markdown
+          done
+
+  release:
+    name: GitHub Release
+    needs: [publish-images, publish-chart, publish-nuget, publish-npm, publish-wit]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: android-apk
+          path: dist
+      - uses: actions/download-artifact@v8
+        with:
+          name: notes
+          path: notes
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/*.apk --clobber
+          else
+            flags=()
+            case "$version" in *-*) flags+=(--prerelease) ;; esac
+            gh release create "$GITHUB_REF_NAME" --verify-tag --title "Reeve $version" \
+              --notes-file notes/notes.md "${flags[@]}" dist/*.apk
+          fi

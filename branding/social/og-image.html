@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Reeve — social card</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Spectral:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 1200px; height: 630px; overflow: hidden; }
+  body {
+    background: #1B4332;
+    position: relative;
+    font-family: 'Inter', sans-serif;
+    color: #F8F4ED;
+  }
+  /* faint tally-rule motif, lower-right */
+  .motif { position: absolute; right: -40px; top: 0; bottom: 0; width: 520px; opacity: 0.06; }
+  .content { position: absolute; inset: 0; padding: 76px 80px; display: flex; flex-direction: column; justify-content: space-between; }
+
+  .preview-pill {
+    position: absolute; top: 60px; right: 80px;
+    font-family: 'JetBrains Mono', monospace; font-size: 17px; font-weight: 500;
+    color: #C9A267; border: 1.5px solid rgba(201,162,103,0.55);
+    padding: 7px 16px; border-radius: 999px; letter-spacing: 0.03em;
+  }
+
+  .lockup { display: flex; align-items: center; gap: 26px; }
+  .lockup svg { width: 92px; height: 92px; display: block; }
+  .wordmark { font-family: 'Spectral', serif; font-weight: 600; font-size: 84px; letter-spacing: -0.02em; color: #F8F4ED; line-height: 1; }
+
+  .headline { font-family: 'Spectral', serif; font-weight: 600; font-size: 60px; line-height: 1.12; letter-spacing: -0.015em; max-width: 940px; color: #F8F4ED; }
+  .headline .accent { color: #C9A267; }
+
+  .trust { font-family: 'JetBrains Mono', monospace; font-size: 23px; letter-spacing: 0.01em; color: #C9A267; }
+  .trust .dim { color: rgba(248,244,237,0.55); }
+</style>
+</head>
+<body>
+  <svg class="motif" viewBox="0 0 520 630" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <g stroke="#C9A267" stroke-width="10" stroke-linecap="round">
+      <line x1="120" y1="90" x2="120" y2="540"/>
+      <line x1="200" y1="90" x2="200" y2="540"/>
+      <line x1="280" y1="90" x2="280" y2="540"/>
+      <line x1="360" y1="90" x2="360" y2="540"/>
+      <line x1="70" y1="525" x2="410" y2="105"/>
+    </g>
+  </svg>
+
+  <div class="preview-pill">VERSION 1.0</div>
+
+  <div class="content">
+    <div class="lockup">
+      <svg viewBox="0 0 64 64" aria-hidden="true">
+        <g fill="none" stroke-linecap="round">
+          <g stroke="#F8F4ED" stroke-width="5">
+            <line x1="17" y1="14" x2="17" y2="50"/>
+            <line x1="27" y1="14" x2="27" y2="50"/>
+            <line x1="37" y1="14" x2="37" y2="50"/>
+            <line x1="47" y1="14" x2="47" y2="50"/>
+          </g>
+          <line x1="11" y1="48" x2="53" y2="16" stroke="#C9A267" stroke-width="5"/>
+        </g>
+      </svg>
+      <span class="wordmark">Reeve</span>
+    </div>
+
+    <h1 class="headline">Engineered home automation<br/>for <span class="accent">serious operators.</span></h1>
+
+    <div class="trust">MIT <span class="dim">·</span> Self-hosted <span class="dim">·</span> .NET 11 <span class="dim">·</span> Kubernetes-native</div>
+  </div>
+</body>
+</html>

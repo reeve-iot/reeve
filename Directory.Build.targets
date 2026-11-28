@@ -1,0 +1,30 @@
+<Project>
+  <Import Project="$(MSBuildThisFileDirectory)tools/third-party-notices/ThirdPartyNotices.targets"
+          Condition="'$(ReeveThirdPartyNotices)' != ''" />
+
+  <PropertyGroup>
+    <Features>$(Features);runtime-async=on</Features>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'Reeve.PluginAbstractions'">
+    <ReevePackageInternalsVisibleTo Include="Reeve.Infrastructure" />
+  </ItemGroup>
+
+  <Target Name="ReeveRefuseUndeclaredInternalsVisibleToInPackage"
+          BeforeTargets="GenerateNuspec"
+          Condition="'$(PackAsTool)' != 'true'">
+
+    <ItemGroup>
+      <_ReeveGrantAttribute Include="@(AssemblyAttribute)"
+                            Condition="'%(Identity)' == 'System.Runtime.CompilerServices.InternalsVisibleTo' or '%(Identity)' == 'System.Runtime.CompilerServices.InternalsVisibleToAttribute'" />
+      <_ReevePackageGrant Include="@(_ReeveGrantAttribute->'%(_Parameter1)')" />
+      <_ReevePackageGrant Include="@(InternalsVisibleTo)" />
+      <_ReevePackageUndeclaredGrant Include="@(_ReevePackageGrant)"
+                                    Exclude="@(ReevePackageInternalsVisibleTo)" />
+    </ItemGroup>
+
+    <Error Condition="'@(_ReevePackageUndeclaredGrant)' != ''"
+           Code="REEVE0006"
+           Text="Package violation: $(MSBuildProjectName) is packed for code outside this repository, and its assembly grants InternalsVisibleTo to @(_ReevePackageUndeclaredGrant->Distinct(), ', '), which is not in its declared set (@(ReevePackageInternalsVisibleTo, ', ')). Any assembly that takes one of those names reaches the package's internals, so a test assembly never belongs here: reach the member through the host's own internals, or make it public. Only a grant the host needs at run time is declared, in ReevePackageInternalsVisibleTo in Directory.Build.targets at the repository root." />
+  </Target>
+</Project>

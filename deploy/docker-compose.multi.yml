@@ -1,0 +1,177 @@
+services:
+  backend:
+    secrets: [postgres_password, jwt_signing_key, bootstrap_admin_password, oidc_state_signing_key]
+    environment:
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__PrimaryDatabase: Host=timescaledb;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=
+      Redis__ConnectionString: redis:6379,abortConnect=false
+      Authentication__WebAuthn__RpId: ${AUTHENTICATION__WEBAUTHN__RPID:-localhost}
+      Authentication__WebAuthn__RpName: Reeve
+      Authentication__WebAuthn__AllowedOrigins__0: ${AUTHENTICATION__WEBAUTHN__ORIGIN:-http://localhost:5173}
+      Authentication__WebAuthn__AllowedOrigins__1: ${AUTHENTICATION__WEBAUTHN__LOOPBACKORIGIN-http://127.0.0.1:5173}
+      Authentication__WebAuthn__AllowedOrigins__2: ${AUTHENTICATION__WEBAUTHN__ANDROIDOWNBUILDORIGIN:-}
+      Authentication__WebAuthn__AllowedOrigins__3: ${AUTHENTICATION__WEBAUTHN__ANDROIDDEBUGORIGIN:-}
+      AUTHENTICATION__OIDC__CALLBACKBASEURL: ${AUTHENTICATION__OIDC__CALLBACKBASEURL:-http://localhost:5173}
+      AUTHENTICATION__OIDC__ALLOWINSECUREMETADATA: ${AUTHENTICATION__OIDC__ALLOWINSECUREMETADATA:-false}
+      AUTHENTICATION__OIDC__ALLOWPRIVATEMETADATA: ${AUTHENTICATION__OIDC__ALLOWPRIVATEMETADATA:-false}
+      Bootstrap__DemoMode__Enabled: ${BOOTSTRAP__DEMOMODE__ENABLED:-false}
+      VIRTUAL_DEVICES_BASE_URL: ${VIRTUAL_DEVICES_BASE_URL:-}
+      OpenTelemetry__TracesEndpoint: ${OTEL_TRACES_ENDPOINT:-}
+      OpenTelemetry__MetricsEndpoint: ${OTEL_METRICS_ENDPOINT:-}
+      Metrics__PrometheusEnabled: ${METRICS_PROMETHEUS_ENABLED:-false}
+      Analytics__RawRetentionDays: ${ANALYTICS__RAWRETENTIONDAYS:-90}
+      Analytics__HourlyRetentionDays: ${ANALYTICS__HOURLYRETENTIONDAYS:-1825}
+      Analytics__RoutingThresholdDays: ${ANALYTICS__ROUTINGTHRESHOLDDAYS:-7}
+      CameraMotion__PtzQuietSeconds: ${CAMERAMOTION__PTZQUIETSECONDS:-10}
+      Database__Pool__MaxSize: ${DATABASE__POOL__MAXSIZE:-20}
+      Plugins__CustomPluginsDirectory: /var/lib/reeve/plugins
+      Coordination__Clustered: 'true'
+      REPLICA_ID: reeve-backend
+      Workloads__PluginRoll__FleetSize: ${WORKLOADS_PLUGINROLL_FLEETSIZE:-3}
+      Workloads__ObservationReplication__Enabled: ${WORKLOADS_OBSERVATION_ENABLED:-true}
+      ForwardedHeaders__Enabled: 'true'
+      ForwardedHeaders__ForwardLimit: ${FORWARDEDHEADERS__FORWARDLIMIT:-2}
+      ForwardedHeaders__TrustedNetworks: ${TRUST_SUBNETS:-}
+      ForwardedHeaders__ForwardedForHeaderName: ${FORWARDEDHEADERS__FORWARDEDFORHEADERNAME:-X-Forwarded-For}
+      Workloads__ObservationReplication__PollIntervalMilliseconds: ${WORKLOADS_OBSERVATION_POLL_MS:-100}
+      Workloads__ObservationReplication__CheckpointIntervalSeconds: ${WORKLOADS_OBSERVATION_CHECKPOINT_SECONDS:-5}
+  frontend:
+    links:
+    - balancer:backend
+    depends_on:
+      balancer:
+        condition: service_started
+  balancer:
+    image: nginx:alpine
+    restart: unless-stopped
+    volumes:
+    - ./balancer/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    deploy:
+      resources:
+        limits:
+          memory: 64M
+    depends_on:
+      backend:
+        condition: service_started
+      backend2:
+        condition: service_started
+      backend3:
+        condition: service_started
+  backend2:
+    secrets: [postgres_password, jwt_signing_key, bootstrap_admin_password, oidc_state_signing_key]
+    restart: unless-stopped
+    stop_grace_period: 214s
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+    environment:
+      REPLICA_ID: reeve-backend-2
+      ASPNETCORE_URLS: http://+:8080
+      Hosting__ShutdownTimeoutSeconds: "204"
+      Database__Password_FILE: /run/secrets/postgres_password
+      ConnectionStrings__PrimaryDatabase: Host=timescaledb;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=
+      Redis__ConnectionString: redis:6379,abortConnect=false
+      Authentication__Jwt__SigningKey_FILE: /run/secrets/jwt_signing_key
+      Authentication__WebAuthn__RpId: ${AUTHENTICATION__WEBAUTHN__RPID:-localhost}
+      Authentication__WebAuthn__RpName: Reeve
+      Authentication__WebAuthn__AllowedOrigins__0: ${AUTHENTICATION__WEBAUTHN__ORIGIN:-http://localhost:5173}
+      Authentication__WebAuthn__AllowedOrigins__1: ${AUTHENTICATION__WEBAUTHN__LOOPBACKORIGIN-http://127.0.0.1:5173}
+      Authentication__WebAuthn__AllowedOrigins__2: ${AUTHENTICATION__WEBAUTHN__ANDROIDOWNBUILDORIGIN:-}
+      Authentication__WebAuthn__AllowedOrigins__3: ${AUTHENTICATION__WEBAUTHN__ANDROIDDEBUGORIGIN:-}
+      Authentication__Oidc__StateSigningKey_FILE: /run/secrets/oidc_state_signing_key
+      AUTHENTICATION__OIDC__CALLBACKBASEURL: ${AUTHENTICATION__OIDC__CALLBACKBASEURL:-http://localhost:5173}
+      AUTHENTICATION__OIDC__ALLOWINSECUREMETADATA: ${AUTHENTICATION__OIDC__ALLOWINSECUREMETADATA:-false}
+      AUTHENTICATION__OIDC__ALLOWPRIVATEMETADATA: ${AUTHENTICATION__OIDC__ALLOWPRIVATEMETADATA:-false}
+      BootstrapAdmin__InitialPassword_FILE: /run/secrets/bootstrap_admin_password
+      Bootstrap__DemoMode__Enabled: ${BOOTSTRAP__DEMOMODE__ENABLED:-false}
+      VIRTUAL_DEVICES_BASE_URL: ${VIRTUAL_DEVICES_BASE_URL:-}
+      OpenTelemetry__TracesEndpoint: ${OTEL_TRACES_ENDPOINT:-}
+      OpenTelemetry__MetricsEndpoint: ${OTEL_METRICS_ENDPOINT:-}
+      Metrics__PrometheusEnabled: ${METRICS_PROMETHEUS_ENABLED:-false}
+      Analytics__RawRetentionDays: ${ANALYTICS__RAWRETENTIONDAYS:-90}
+      Analytics__HourlyRetentionDays: ${ANALYTICS__HOURLYRETENTIONDAYS:-1825}
+      Analytics__RoutingThresholdDays: ${ANALYTICS__ROUTINGTHRESHOLDDAYS:-7}
+      CameraMotion__PtzQuietSeconds: ${CAMERAMOTION__PTZQUIETSECONDS:-10}
+      Database__Pool__MaxSize: ${DATABASE__POOL__MAXSIZE:-20}
+      Plugins__CustomPluginsDirectory: /var/lib/reeve/plugins
+      Coordination__Clustered: 'true'
+      Workloads__ObservationReplication__Enabled: ${WORKLOADS_OBSERVATION_ENABLED:-true}
+      Workloads__ObservationReplication__ReaderMode: Polling
+      ForwardedHeaders__Enabled: "true"
+      ForwardedHeaders__ForwardLimit: ${FORWARDEDHEADERS__FORWARDLIMIT:-2}
+      ForwardedHeaders__TrustedNetworks: ${TRUST_SUBNETS:-}
+      ForwardedHeaders__ForwardedForHeaderName: ${FORWARDEDHEADERS__FORWARDEDFORHEADERNAME:-X-Forwarded-For}
+      Workloads__ObservationReplication__PollIntervalMilliseconds: ${WORKLOADS_OBSERVATION_FOLLOWER_POLL_MS:-100}
+      Workloads__ObservationReplication__CheckpointIntervalSeconds: ${WORKLOADS_OBSERVATION_CHECKPOINT_SECONDS:-5}
+    ports:
+    - 127.0.0.1:${BACKEND2_PORT:-8081}:8080
+    volumes:
+    - reeve-plugins-2:/var/lib/reeve/plugins
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    image: ${COMPOSE_PROJECT_NAME}-backend
+  backend3:
+    secrets: [postgres_password, jwt_signing_key, bootstrap_admin_password, oidc_state_signing_key]
+    restart: unless-stopped
+    stop_grace_period: 214s
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+    environment:
+      REPLICA_ID: reeve-backend-3
+      ASPNETCORE_URLS: http://+:8080
+      Hosting__ShutdownTimeoutSeconds: "204"
+      Database__Password_FILE: /run/secrets/postgres_password
+      ConnectionStrings__PrimaryDatabase: Host=timescaledb;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=
+      Redis__ConnectionString: redis:6379,abortConnect=false
+      Authentication__Jwt__SigningKey_FILE: /run/secrets/jwt_signing_key
+      Authentication__WebAuthn__RpId: ${AUTHENTICATION__WEBAUTHN__RPID:-localhost}
+      Authentication__WebAuthn__RpName: Reeve
+      Authentication__WebAuthn__AllowedOrigins__0: ${AUTHENTICATION__WEBAUTHN__ORIGIN:-http://localhost:5173}
+      Authentication__WebAuthn__AllowedOrigins__1: ${AUTHENTICATION__WEBAUTHN__LOOPBACKORIGIN-http://127.0.0.1:5173}
+      Authentication__WebAuthn__AllowedOrigins__2: ${AUTHENTICATION__WEBAUTHN__ANDROIDOWNBUILDORIGIN:-}
+      Authentication__WebAuthn__AllowedOrigins__3: ${AUTHENTICATION__WEBAUTHN__ANDROIDDEBUGORIGIN:-}
+      Authentication__Oidc__StateSigningKey_FILE: /run/secrets/oidc_state_signing_key
+      AUTHENTICATION__OIDC__CALLBACKBASEURL: ${AUTHENTICATION__OIDC__CALLBACKBASEURL:-http://localhost:5173}
+      AUTHENTICATION__OIDC__ALLOWINSECUREMETADATA: ${AUTHENTICATION__OIDC__ALLOWINSECUREMETADATA:-false}
+      AUTHENTICATION__OIDC__ALLOWPRIVATEMETADATA: ${AUTHENTICATION__OIDC__ALLOWPRIVATEMETADATA:-false}
+      BootstrapAdmin__InitialPassword_FILE: /run/secrets/bootstrap_admin_password
+      Bootstrap__DemoMode__Enabled: ${BOOTSTRAP__DEMOMODE__ENABLED:-false}
+      VIRTUAL_DEVICES_BASE_URL: ${VIRTUAL_DEVICES_BASE_URL:-}
+      OpenTelemetry__TracesEndpoint: ${OTEL_TRACES_ENDPOINT:-}
+      OpenTelemetry__MetricsEndpoint: ${OTEL_METRICS_ENDPOINT:-}
+      Metrics__PrometheusEnabled: ${METRICS_PROMETHEUS_ENABLED:-false}
+      Analytics__RawRetentionDays: ${ANALYTICS__RAWRETENTIONDAYS:-90}
+      Analytics__HourlyRetentionDays: ${ANALYTICS__HOURLYRETENTIONDAYS:-1825}
+      Analytics__RoutingThresholdDays: ${ANALYTICS__ROUTINGTHRESHOLDDAYS:-7}
+      CameraMotion__PtzQuietSeconds: ${CAMERAMOTION__PTZQUIETSECONDS:-10}
+      Database__Pool__MaxSize: ${DATABASE__POOL__MAXSIZE:-20}
+      Plugins__CustomPluginsDirectory: /var/lib/reeve/plugins
+      Coordination__Clustered: 'true'
+      Workloads__ObservationReplication__Enabled: ${WORKLOADS_OBSERVATION_ENABLED:-true}
+      Workloads__ObservationReplication__ReaderMode: Polling
+      ForwardedHeaders__Enabled: "true"
+      ForwardedHeaders__ForwardLimit: ${FORWARDEDHEADERS__FORWARDLIMIT:-2}
+      ForwardedHeaders__TrustedNetworks: ${TRUST_SUBNETS:-}
+      ForwardedHeaders__ForwardedForHeaderName: ${FORWARDEDHEADERS__FORWARDEDFORHEADERNAME:-X-Forwarded-For}
+      Workloads__ObservationReplication__PollIntervalMilliseconds: ${WORKLOADS_OBSERVATION_FOLLOWER_POLL_MS:-100}
+      Workloads__ObservationReplication__CheckpointIntervalSeconds: ${WORKLOADS_OBSERVATION_CHECKPOINT_SECONDS:-5}
+    ports:
+    - 127.0.0.1:${BACKEND3_PORT:-8082}:8080
+    volumes:
+    - reeve-plugins-3:/var/lib/reeve/plugins
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    image: ${COMPOSE_PROJECT_NAME}-backend
+
+volumes:
+  reeve-plugins-2:
+  reeve-plugins-3:

@@ -1,0 +1,54 @@
+{{- include "reeve.plugins.validateMode" . }}
+{{- include "reeve.redis.validateMode" . }}
+{{- include "reeve.errorReporting.validate" . }}
+{{- include "reeve.backend.validateShutdownBudget" . }}
+{{- include "reeve.managed.validate" . }}
+{{- if eq (include "reeve.plugins.mode" .) "perReplica" }}
+{{- /* perReplica mode: each backend replica gets its OWN persistent ReadWriteOnce PVC via
+       volumeClaimTemplates (mount name `plugins`). Mirrors the redis-builtin StatefulSet convention (serviceName + headless
+       Service + volumeClaimTemplates). The pod spec is shared with the Deployment via the
+       reeve.backend.podSpec define — that define OMITS the plugins volume in this mode so
+       the per-pod claim below provides it instead. */}}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "reeve.fullname" . }}-backend
+  labels:
+    {{- include "reeve.labels" . | nindent 4 }}
+    app.kubernetes.io/component: backend
+  {{- if .Values.argocd.enabled }}
+  annotations:
+    "argocd.argoproj.io/sync-wave": "0"
+  {{- end }}
+spec:
+  serviceName: {{ include "reeve.fullname" . }}-backend-headless
+  podManagementPolicy: Parallel
+  updateStrategy:
+    {{- /* OnDelete: a new image or chart replaces no pod by itself. The null clears a hand-set partition in a client-side apply. */}}
+    type: {{ if .Values.cluster.fullStopUpgrade }}OnDelete{{ else }}RollingUpdate{{ end }}
+    {{- if .Values.cluster.fullStopUpgrade }}
+    rollingUpdate: null
+    {{- else }}
+    rollingUpdate:
+      partition: {{ int .Values.cluster.rollingUpdate.partition }}
+      maxUnavailable: 1
+    {{- end }}
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "reeve.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: backend
+  {{- include "reeve.backend.podSpec" . | nindent 2 }}
+  volumeClaimTemplates:
+    - metadata:
+        name: plugins
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        {{- if .Values.persistence.plugins.storageClassName }}
+        storageClassName: {{ .Values.persistence.plugins.storageClassName }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.persistence.plugins.size }}
+{{- end }}

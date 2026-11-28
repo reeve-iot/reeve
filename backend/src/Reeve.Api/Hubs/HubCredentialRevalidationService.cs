@@ -1,0 +1,129 @@
+namespace Reeve.Api.Hubs;
+
+using Microsoft.Extensions.Options;
+using Reeve.Application.Authentication;
+
+public sealed class HubCredentialRevalidationOptions
+{
+    public TimeSpan Interval { get; set; } = TimeSpan.FromSeconds(60);
+}
+
+public sealed class HubCredentialRevalidationHostedService(
+    IServiceScopeFactory scopeFactory,
+    IOptions<HubCredentialRevalidationOptions> options,
+    TimeProvider timeProvider,
+    ILogger<HubCredentialRevalidationHostedService> logger) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            var tick = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var timer = timeProvider.CreateTimer(_ => tick.TrySetResult(), null, options.Value.Interval, Timeout.InfiniteTimeSpan);
+            using var cancellation = stoppingToken.Register(() => tick.TrySetCanceled(stoppingToken));
+            try { await tick.Task; }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
+            try
+            {
+                await using var scope = scopeFactory.CreateAsyncScope();
+                await scope.ServiceProvider.GetRequiredService<HubCredentialRevalidationService>().RunTickAsync(stoppingToken);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
+            catch (Exception exception) { logger.LogError("Hub credential revalidation scheduler tick failed ({ExceptionType}).", exception.GetType().Name); }
+        }
+    }
+}
+
+public enum CredentialAuthorityVerdict { Valid, Revoked, Unverified }
+
+public interface IHubCredentialStateSource
+{
+    Task<SessionReadResult> ReadSessionsAsync(IReadOnlyCollection<string> sessionIds, CancellationToken cancellationToken);
+    Task<IReadOnlyDictionary<string, CredentialAuthorityVerdict>> ReadDatabaseAsync(
+        IReadOnlyList<(string ConnectionId, HubCredential Credential)> connections,
+        CancellationToken cancellationToken);
+}
+
+public sealed class HubCredentialRevalidationService(
+    CredentialConnectionRegistry registry,
+    IHubCredentialStateSource source,
+    IOptions<HubCredentialRevalidationOptions> options,
+    TimeProvider timeProvider,
+    ILogger<HubCredentialRevalidationService> logger)
+{
+    public async Task RunTickAsync(CancellationToken cancellationToken = default)
+    {
+        var connections = registry.Snapshot();
+        if (connections.Count == 0) return;
+        var now = timeProvider.GetUtcNow();
+        SessionReadResult? sessions = null;
+        IReadOnlyDictionary<string, CredentialAuthorityVerdict>? database = null;
+        var sessionReadFailed = false;
+        var databaseReadFailed = false;
+        var sessionCredentials = connections.Where(x => x.Credential.Kind == HubCredentialKind.Session)
+            .Select(x => x.SessionStoreId).Where(id => id is not null).Select(id => id!).Distinct(StringComparer.Ordinal).ToArray();
+
+        if (sessionCredentials.Length != 0)
+        {
+            try { sessions = await source.ReadSessionsAsync(sessionCredentials, cancellationToken); }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+            catch (Exception exception)
+            {
+                sessionReadFailed = true;
+                logger.LogWarning("Session authority read failed during hub credential revalidation ({ExceptionType}).", exception.GetType().Name);
+            }
+        }
+        if (sessions?.UnreadableSessionIds.Count > 0)
+            logger.LogWarning("{Count} session record(s) were unreadable during hub credential revalidation.", sessions.UnreadableSessionIds.Count);
+
+        try { database = await source.ReadDatabaseAsync(connections.Select(x => (x.ConnectionId, x.Credential)).ToArray(), cancellationToken); }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception exception)
+        {
+            databaseReadFailed = true;
+            logger.LogWarning("Database authority read failed during hub credential revalidation ({ExceptionType}).", exception.GetType().Name);
+        }
+
+        var unverifiedAborts = 0;
+        var oldestUnverifiedAge = TimeSpan.Zero;
+        foreach (var (connectionId, credential, sessionStoreId) in connections)
+        {
+            var dbVerdict = databaseReadFailed ? CredentialAuthorityVerdict.Unverified
+                : database?.GetValueOrDefault(connectionId, CredentialAuthorityVerdict.Unverified) ?? CredentialAuthorityVerdict.Unverified;
+            var sessionVerdict = credential.Kind == HubCredentialKind.PersonalAccessToken
+                ? CredentialAuthorityVerdict.Valid
+                : sessionReadFailed ? CredentialAuthorityVerdict.Unverified
+                : sessionStoreId is null ? CredentialAuthorityVerdict.Unverified
+                : sessions!.UnreadableSessionIds.Contains(sessionStoreId) ? CredentialAuthorityVerdict.Unverified
+                : sessions.Sessions.TryGetValue(sessionStoreId, out var session) && session.UserId == credential.UserId
+                    ? CredentialAuthorityVerdict.Valid : CredentialAuthorityVerdict.Revoked;
+
+            if (credential.Kind == HubCredentialKind.PersonalAccessToken && dbVerdict == CredentialAuthorityVerdict.Revoked
+                || credential.Kind == HubCredentialKind.Session
+                   && (sessionVerdict == CredentialAuthorityVerdict.Revoked || dbVerdict == CredentialAuthorityVerdict.Revoked))
+            {
+                registry.AbortConnection(connectionId);
+                continue;
+            }
+
+            var authoritativeVerdict = credential.Kind == HubCredentialKind.Session ? sessionVerdict : dbVerdict;
+            if (authoritativeVerdict == CredentialAuthorityVerdict.Valid)
+            {
+                registry.MarkVerified(connectionId, now);
+                continue;
+            }
+
+            var lastVerified = registry.LastVerifiedAt(connectionId) ?? now;
+            var unverifiedAge = now - lastVerified;
+            if (unverifiedAge >= TimeSpan.FromTicks(options.Value.Interval.Ticks * 2))
+            {
+                registry.AbortConnection(connectionId);
+                unverifiedAborts++;
+                if (unverifiedAge > oldestUnverifiedAge) oldestUnverifiedAge = unverifiedAge;
+            }
+        }
+
+        if (unverifiedAborts != 0)
+            logger.LogWarning("Aborted {Count} hub connection(s) after an unverified credential grace period; oldest age was {Duration}.", unverifiedAborts, oldestUnverifiedAge);
+    }
+}

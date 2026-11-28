@@ -1,0 +1,483 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+COMPOSE=(docker compose -p deploy
+  -f "${REPO_ROOT}/deploy/docker-compose.yml"
+  -f "${REPO_ROOT}/deploy/docker-compose.multi.yml")
+
+REPLICAS=(backend backend2 backend3)
+PORTS=(8080 8081 8082)
+PLUGIN_TYPE_ID="observer-fixture"
+FIXTURE_REPOSITORY_ID="0b5e7c10-0b5e-4000-8000-000000000001"
+FIXTURE_VERSION="1.0.0"
+WORKLOAD_ID="observer-fixture-adapter"
+DEVICE_ID="kitchen"
+SECOND_DEVICE_ID="hallway"
+SECOND_DEVICE_VALUE=4242
+WORK_DIR="$(mktemp -d)"
+JAR="${WORK_DIR}/session.jar"
+ADAPTER_IN="${WORK_DIR}/adapter.in"
+ADAPTER_OUT="${WORK_DIR}/adapter.out"
+KEEP_UP="${OBS_E2E_KEEP_UP:-false}"
+OWN_STACK="${OBS_E2E_I_OWN_THIS_STACK:-false}"
+TEARDOWN=false
+CLEANED=false
+GENERATED_ENV=""
+GENERATED_SECRETS=()
+export WORKLOADS_OBSERVATION_FOLLOWER_POLL_MS="${OBS_E2E_FOLLOWER_POLL_MS:-10000}"
+
+fail() { echo "FAIL: $*" >&2; exit 1; }
+step() { echo; echo "==> $*"; }
+api()  { printf 'http://127.0.0.1:%s' "${PORTS[$1]}"; }
+
+dump_diagnostics() {
+  echo
+  echo "---- observation health on each replica ----"
+  for i in 0 1 2; do
+    echo "-- ${REPLICAS[$i]} $(api "$i")"
+    curl -sf -m 10 -b "${JAR}" "$(api "$i")/health/details" \
+      | jq -r '.checks[] | select(.name == "observation-replication") | "\(.status): \(.description)"' || echo "(unreachable)"
+  done
+
+  if [[ -n "${WORKLOAD_INSTANCE_ID:-}" ]]; then
+    local tag="${WORKLOAD_INSTANCE_ID//-/}"
+    echo "---- observation keys for {${tag}} ----"
+    "${COMPOSE[@]}" exec -T redis redis-cli --scan --pattern "reeve:workload:obs:{${tag}}*" 2>/dev/null || true
+    echo "---- observation chain as XRANGE sees it ----"
+    "${COMPOSE[@]}" exec -T redis redis-cli XRANGE "reeve:workload:obs:{${tag}}" - + 2>/dev/null || true
+    echo "---- the instance's cursor hash ----"
+    "${COMPOSE[@]}" exec -T redis redis-cli HGETALL "reeve:workload:obs:{${tag}}:cur" 2>/dev/null || true
+  fi
+
+  echo "---- adapter transcript ----"
+  cat "${ADAPTER_OUT}" 2>/dev/null || true
+}
+
+cleanup() {
+  local status="${1:-$?}"
+  set +e
+  if [[ "${CLEANED}" == "true" ]]; then exit "${status}"; fi
+  CLEANED=true
+  if [[ ${status} -ne 0 && "${TEARDOWN}" == "true" ]]; then dump_diagnostics; fi
+  if [[ -n "${ADAPTER_PID:-}" ]]; then
+    if [[ -n "${ADAPTER_FD:-}" ]]; then
+      ( trap '' PIPE; echo quit >&"${ADAPTER_FD}" ) >/dev/null 2>&1
+      exec {ADAPTER_FD}>&- 2>/dev/null
+    fi
+    ( sleep 10; kill -9 "${ADAPTER_PID}" ) >/dev/null 2>&1 &
+    local killer=$!
+    wait "${ADAPTER_PID}" >/dev/null 2>&1
+    kill "${killer}" >/dev/null 2>&1
+    wait "${killer}" >/dev/null 2>&1
+  fi
+  if [[ "${TEARDOWN}" != "true" ]]; then
+    echo "the deploy stack was never claimed by this run; leaving it exactly as it was."
+  elif [[ "${KEEP_UP}" == "true" ]]; then
+    echo "OBS_E2E_KEEP_UP=true: leaving the stack up."
+    if [[ ${#GENERATED_SECRETS[@]} -gt 0 ]]; then
+      echo "and leaving the generated files in ${REPO_ROOT}/deploy/secrets behind with it -- they hold this run's credentials; delete them when done."
+    fi
+  else
+    step "tearing the stack down"
+    "${COMPOSE[@]}" down -v --remove-orphans >/dev/null 2>&1
+    if [[ -n "${GENERATED_ENV}" ]]; then rm -f "${GENERATED_ENV}"; fi
+    if [[ ${#GENERATED_SECRETS[@]} -gt 0 ]]; then rm -f "${GENERATED_SECRETS[@]}"; fi
+  fi
+  rm -rf "${WORK_DIR}"
+  exit "${status}"
+}
+
+trap cleanup EXIT
+trap 'cleanup 130' INT
+trap 'cleanup 143' TERM
+
+BURST="${OBS_E2E_BURST:-200}"
+SETTLE="${OBS_E2E_SETTLE_SECONDS:-1}"
+ATTEMPTS="${OBS_E2E_SCENARIO1_ATTEMPTS:-4}"
+whole() { [[ "$2" =~ ^[0-9]+$ ]] || fail "$1=$2 is not a whole number"; }
+whole OBS_E2E_BURST "${BURST}"
+whole OBS_E2E_SCENARIO1_ATTEMPTS "${ATTEMPTS}"
+whole OBS_E2E_SETTLE_SECONDS "${SETTLE}"
+(( BURST >= 2 )) || fail "OBS_E2E_BURST=${BURST} leaves no window for a catch-up to close; it must be at least 2"
+(( ATTEMPTS >= 1 )) || fail "OBS_E2E_SCENARIO1_ATTEMPTS=${ATTEMPTS} would skip scenario 1 altogether; it must be at least 1"
+WINDOW="${OBS_E2E_MIN_WINDOW:-$((BURST / 2))}"
+whole OBS_E2E_MIN_WINDOW "${WINDOW}"
+(( WINDOW >= 1 )) || fail "OBS_E2E_MIN_WINDOW=${WINDOW} is a bar every catch-up clears; it must be at least 1"
+(( WINDOW <= BURST )) || fail "OBS_E2E_MIN_WINDOW=${WINDOW} is more than the ${BURST} frames a burst sends; no catch-up could reach it"
+PRIMED=$((BURST + 1))
+MARKER_BASE=$((BURST + 100))
+
+for tool in docker jq curl dotnet python3; do
+  command -v "${tool}" >/dev/null || fail "${tool} is required"
+done
+
+deploy_project_status() {
+  local listing
+  listing="$(docker compose ls -a --format json 2>/dev/null)" || return 1
+  jq -r 'first((if type == "array" then .[] else . end | select(.Name == "deploy") | .Status)) // ""' <<<"${listing}"
+}
+deploy_volumes() {
+  local labelled all
+  labelled="$(docker volume ls -q --filter label=com.docker.compose.project=deploy 2>/dev/null)" || return 1
+  all="$(docker volume ls -q 2>/dev/null)" || return 1
+  { printf '%s\n' "${labelled}"; grep -E '^deploy_' <<<"${all}" || true; } | sed '/^$/d' | sort -u | tr '\n' ' '
+}
+
+step "checking that no deploy stack of somebody else's is already here"
+PROJECT_STATUS="$(deploy_project_status)" \
+  || fail "docker could not be asked whether a compose project named 'deploy' exists; refusing to run, because this run ends in 'down -v' and an unanswered question is not an absence"
+EXISTING_VOLUMES="$(deploy_volumes)" \
+  || fail "docker could not be asked which 'deploy' volumes exist; refusing to run, because this run ends in 'down -v' and an unanswered question is not an absence"
+if [[ -n "${PROJECT_STATUS}" || -n "${EXISTING_VOLUMES// /}" ]]; then
+  if [[ "${OWN_STACK}" != "true" ]]; then
+    {
+      echo "a compose project named 'deploy' is already installed on this machine:"
+      if [[ -n "${PROJECT_STATUS}" ]]; then echo "  project: ${PROJECT_STATUS}"; fi
+      if [[ -n "${EXISTING_VOLUMES// /}" ]]; then echo "  volumes: ${EXISTING_VOLUMES}"; fi
+      echo "This run ends with 'docker compose -p deploy down -v', which DELETES those volumes: the Postgres,"
+      echo "Redis, plugin and broker state of an install made the way README.md describes."
+    } >&2
+    fail "refusing to run; set OBS_E2E_I_OWN_THIS_STACK=true only if that stack is yours to destroy"
+  fi
+  echo "    OBS_E2E_I_OWN_THIS_STACK=true: adopting the existing deploy stack, and destroying it at the end"
+else
+  echo "    nothing named deploy is here yet"
+fi
+TEARDOWN=true
+
+SECRET_DIR="${REPO_ROOT}/deploy/secrets"
+SECRETS_COMPLETE=true
+for name in postgres-password jwt-signing-key bootstrap-admin-password oidc-state-signing-key; do
+  [[ -f "${SECRET_DIR}/${name}" ]] || SECRETS_COMPLETE=false
+done
+if [[ "${SECRETS_COMPLETE}" == true ]]; then
+  echo "    deploy/secrets is already complete; leaving the secrets as they are"
+  echo "    (set E2E_ADMIN_PASSWORD to the content of deploy/secrets/bootstrap-admin-password)"
+else
+  step "writing deploy/secrets (missing or incomplete)"
+  for name in postgres-password jwt-signing-key bootstrap-admin-password oidc-state-signing-key; do
+    [[ -e "${SECRET_DIR}/${name}" ]] || GENERATED_SECRETS+=("${SECRET_DIR}/${name}")
+  done
+  bash "${REPO_ROOT}/deploy/scripts/bootstrap-secrets.sh" >/dev/null
+  E2E_ADMIN_PASSWORD="Obs$(python3 -c 'import secrets; print(secrets.token_urlsafe(18).replace("-", "x").replace("_", "y"))')!9"
+  printf '%s\n' "${E2E_ADMIN_PASSWORD}" >"${SECRET_DIR}/bootstrap-admin-password"
+  export E2E_ADMIN_PASSWORD
+  export E2E_BOOTSTRAP_NEW_PASSWORD="${E2E_ADMIN_PASSWORD}Z"
+fi
+if [[ ! -f "${REPO_ROOT}/deploy/.env" ]]; then
+  step "writing deploy/.env from .env.example (none present)"
+  cp "${REPO_ROOT}/deploy/.env.example" "${REPO_ROOT}/deploy/.env"
+  GENERATED_ENV="${REPO_ROOT}/deploy/.env"
+fi
+
+step "building the fixture plugin and the adapter"
+dotnet publish "${REPO_ROOT}/backend/tests/Fixtures/PluginWithObserver/PluginWithObserver.csproj" \
+  -c Release -o "${WORK_DIR}/plugin-build" -m:1 >"${WORK_DIR}/plugin-build.log" 2>&1 \
+  || { tail -30 "${WORK_DIR}/plugin-build.log"; fail "the fixture plugin did not build"; }
+dotnet publish "${REPO_ROOT}/tools/obs-e2e-adapter/Reeve.ObsE2eAdapter.csproj" \
+  -c Release -o "${WORK_DIR}/adapter" -m:1 >"${WORK_DIR}/adapter-build.log" 2>&1 \
+  || { tail -30 "${WORK_DIR}/adapter-build.log"; fail "the adapter did not build"; }
+
+FIXTURE_DIR="${WORK_DIR}/plugin/${FIXTURE_REPOSITORY_ID}/${FIXTURE_VERSION}"
+mkdir -p "${FIXTURE_DIR}"
+cp "${WORK_DIR}/plugin-build/PluginWithObserver.dll" "${FIXTURE_DIR}/"
+FIXTURE_SHA256="$(sha256sum "${FIXTURE_DIR}/PluginWithObserver.dll" | cut -d' ' -f1)"
+FIXTURE_MANIFEST="$(jq -nc --arg id "${PLUGIN_TYPE_ID}" --arg version "${FIXTURE_VERSION}" --arg sha "${FIXTURE_SHA256}" \
+  '{ pluginTypeId: $id, displayName: "Observer Fixture", version: $version, dllAssetName: "PluginWithObserver.dll", sha256: $sha }')"
+printf '%s\n' "${FIXTURE_MANIFEST}" >"${FIXTURE_DIR}/reeve-plugin.json"
+
+step "building the backend image"
+"${COMPOSE[@]}" build backend >"${WORK_DIR}/image-build.log" 2>&1 \
+  || { tail -40 "${WORK_DIR}/image-build.log"; fail "the backend image did not build"; }
+
+step "bringing the three replicas up"
+"${COMPOSE[@]}" up -d --wait timescaledb redis
+"${COMPOSE[@]}" up -d backend backend2 backend3
+for i in 0 1 2; do
+  PORTS[$i]="$("${COMPOSE[@]}" port "${REPLICAS[$i]}" 8080 | sed 's/.*://')"
+  [[ -n "${PORTS[$i]}" ]] || fail "${REPLICAS[$i]} publishes no port for 8080"
+done
+
+wait_ready() {
+  local name="$1" port="$2" started=${SECONDS} deadline=$((SECONDS + 300))
+  until curl -sf -o /dev/null -m 5 "http://127.0.0.1:${port}/health/ready"; do
+    (( SECONDS < deadline )) || fail "${name} never reported ready on ${port}"
+    sleep 3
+  done
+  echo "    ${name} ready on ${port} after $((SECONDS - started))s"
+}
+
+started_at() { docker inspect -f '{{.State.StartedAt}}' "$("${COMPOSE[@]}" ps -q "$1")" 2>/dev/null || true; }
+
+for i in 0 1 2; do wait_ready "${REPLICAS[$i]}" "${PORTS[$i]}"; done
+
+step "opening an admin session on replica 1"
+E2E_API_BASE_URL="$(api 0)" "${SCRIPT_DIR}/admin-session.sh" "${JAR}" >/dev/null
+
+step "configuring the manual provider and pointing its gateway at the local adapter"
+curl -sf -o /dev/null -b "${JAR}" -X PUT "$(api 0)/api/integrations/workload-orchestrator/providers/manual" \
+  -H 'Content-Type: application/json' \
+  -d '{"externalGatewayUrl":"ws://127.0.0.1:'"${PORTS[0]}"'"}' \
+  || fail "the manual provider entry was refused"
+
+step "pointing the orchestrator at the manual provider"
+curl -sf -o /dev/null -b "${JAR}" -X PUT "$(api 0)/api/integrations/workload-orchestrator/selection" \
+  -H 'Content-Type: application/json' \
+  -d '{"provider":"manual","mirrors":[]}' \
+  || fail "the provider selection was refused"
+
+step "recording the fixture's installation"
+"${COMPOSE[@]}" exec -T timescaledb sh -c 'psql -v ON_ERROR_STOP=1 -q -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<SQL \
+  || fail "the fixture's installation could not be recorded"
+INSERT INTO integration.plugin_repositories
+  ("Id", "Slug", "DisplayName", "Provider", "IsEnabled", "OwnerIndexAdopted", "CreatedByUserId", "CreatedAtUtc")
+VALUES ('${FIXTURE_REPOSITORY_ID}', 'obs-e2e-fixture', 'Observation fixture', 1, false, false,
+        '00000000-0000-0000-0000-000000000000', now());
+INSERT INTO integration.plugin_repository_releases
+  ("Id", "RepositoryId", "Version", "ReleasedAtUtc", "ManifestJson", "AssetDownloadUrl", "Sha256", "IsYanked", "CreatedAtUtc")
+VALUES (gen_random_uuid(), '${FIXTURE_REPOSITORY_ID}', '${FIXTURE_VERSION}', now(), '${FIXTURE_MANIFEST}'::jsonb,
+        'oci://obs-e2e.invalid/observer-fixture:${FIXTURE_VERSION}', '${FIXTURE_SHA256}', false, now());
+INSERT INTO integration.plugin_installations
+  ("Id", "RepositoryId", "PluginTypeId", "InstalledVersion", "InstalledByUserId", "InstalledUtc", "UpdatedAtUtc",
+   "SignatureStatus", "StagedSignatureStatus")
+VALUES (gen_random_uuid(), '${FIXTURE_REPOSITORY_ID}', '${PLUGIN_TYPE_ID}', '${FIXTURE_VERSION}',
+        '00000000-0000-0000-0000-000000000000', now(), now(), 0, 0);
+SQL
+
+step "installing the fixture into each replica's plugins volume"
+for service in "${REPLICAS[@]}"; do
+  "${COMPOSE[@]}" cp "${WORK_DIR}/plugin/${FIXTURE_REPOSITORY_ID}" "${service}:/var/lib/reeve/plugins/"
+done
+"${COMPOSE[@]}" restart backend backend2 backend3
+for i in 0 1 2; do wait_ready "${REPLICAS[$i]}" "${PORTS[$i]}"; done
+
+step "waiting for the workload instance the fixture declares"
+deadline=$((SECONDS + 180))
+while :; do
+  WORKLOAD_INSTANCE_ID="$(curl -sf -b "${JAR}" "$(api 0)/api/workloads" \
+    | jq -r --arg m "${PLUGIN_TYPE_ID}" --arg w "${WORKLOAD_ID}" \
+        'first(.instances[] | select(.pluginTypeId == $m and .workloadId == $w) | .id) // empty')"
+  [[ -n "${WORKLOAD_INSTANCE_ID}" ]] && break
+  (( SECONDS < deadline )) || fail "the fixture's workload instance never appeared"
+  sleep 3
+done
+echo "    workload instance ${WORKLOAD_INSTANCE_ID}"
+
+wait_fixture_running() {
+  for i in 0 1 2; do
+    local deadline=$((SECONDS + 180))
+    until curl -sf -o /dev/null -m 10 -b "${JAR}" "$(api "$i")/api/plugins/${PLUGIN_TYPE_ID}/state"; do
+      (( SECONDS < deadline )) || fail "the fixture never started on replica $((i + 1))"
+      sleep 3
+    done
+    echo "    ${REPLICAS[$i]} is running the fixture"
+  done
+}
+
+step "waiting for the fixture to be running on every replica"
+wait_fixture_running
+
+step "minting the gateway token"
+REEVE_WORKLOAD_TOKEN="$(curl -sf -b "${JAR}" -X POST \
+  "$(api 0)/api/workloads/${WORKLOAD_INSTANCE_ID}/rotate-token" | jq -r '.rawToken // empty')"
+[[ "${REEVE_WORKLOAD_TOKEN}" == rwt_* ]] || fail "no rwt_ token came back"
+
+step "starting the adapter against replica 1"
+mkfifo "${ADAPTER_IN}"
+export REEVE_GATEWAY_URL="ws://127.0.0.1:${PORTS[0]}/ws/workloads/${WORKLOAD_INSTANCE_ID}"
+export REEVE_WORKLOAD_TOKEN
+export REEVE_INSTANCE_ID="${WORKLOAD_INSTANCE_ID}"
+export REEVE_SPEC_HASH="obs-e2e"
+export REEVE_APP_VERSION="0.0.0-e2e"
+"${WORK_DIR}/adapter/obs-e2e-adapter" <"${ADAPTER_IN}" >"${ADAPTER_OUT}" 2>&1 &
+ADAPTER_PID=$!
+exec {ADAPTER_FD}>"${ADAPTER_IN}"
+
+adapter() {
+  ( trap '' PIPE; echo "$*" >&"${ADAPTER_FD}" ) 2>/dev/null \
+    || fail "the adapter is gone; could not send: $*"
+}
+
+await_adapter() {
+  local pattern="$1" want="${2:-1}" deadline=$((SECONDS + ${3:-60}))
+  until (( $(grep -cE "${pattern}" "${ADAPTER_OUT}") >= want )); do
+    (( SECONDS < deadline )) || { cat "${ADAPTER_OUT}"; fail "the adapter printed /${pattern}/ fewer than ${want} times"; }
+    sleep 1
+  done
+}
+await_adapter '^ok connect ' 1 60
+
+plugin_state() {
+  curl -sf -b "${JAR}" "$(api "$1")/api/plugins/${PLUGIN_TYPE_ID}/state"
+}
+
+translate_on() {
+  curl -sf -b "${JAR}" -X POST "$(api "$1")/api/plugins/${PLUGIN_TYPE_ID}/translate" \
+    -H 'Content-Type: application/json' \
+    -d "{\"externalId\":\"${DEVICE_ID}\",\"instanceId\":\"${WORKLOAD_INSTANCE_ID}\"}"
+}
+
+value_on() { plugin_state "$1" | jq -r --arg d "${DEVICE_ID}" '.sensors[$d] // empty'; }
+
+await_value() {
+  local replica="$1" want="$2" deadline=$((SECONDS + ${3:-60}))
+  until [[ "$(value_on "${replica}")" == "${want}" ]]; do
+    (( SECONDS < deadline )) || fail "replica $((replica + 1)) never reached ${DEVICE_ID}=${want} (has '$(value_on "${replica}")')"
+    sleep 1
+  done
+}
+
+observation_on() {
+  local source_id
+  source_id="$(curl -sf -b "${JAR}" "$(api "$1")/api/devices/sources" \
+    | jq -r --arg d "${DEVICE_ID}" 'first(.[] | select(.externalId == $d) | .deviceSourceId) // empty')"
+  [[ -n "${source_id}" ]] || return 0
+  curl -sf -b "${JAR}" "$(api "$1")/api/devices/sources/${source_id}" \
+    | jq -c --arg w "${WORKLOAD_INSTANCE_ID}" 'first(.workloadObservation[] | select(.workloadInstanceId == $w)) // empty'
+}
+
+await_complete() {
+  local replica="$1" deadline=$((SECONDS + ${2:-180}))
+  until [[ "$(observation_on "${replica}" | jq -r '.complete // empty')" == "true" ]]; do
+    (( SECONDS < deadline )) || fail "replica $((replica + 1)) never reported the instance complete"
+    sleep 2
+  done
+}
+
+step "priming the stream with a discovered device and state frames"
+adapter "discover ${DEVICE_ID}"
+await_adapter "^ok discover ${DEVICE_ID} enqueued 1$" 1 30
+adapter "emit ${DEVICE_ID} 5"
+await_adapter "^ok emit ${DEVICE_ID} 5 enqueued 5$" 1 30
+adapter "state ${DEVICE_ID} ${PRIMED}"
+await_adapter "^ok state ${DEVICE_ID} ${PRIMED} enqueued 1$" 1 30
+for i in 0 1 2; do await_value "$i" "${PRIMED}" 180; done
+for i in 0 1 2; do await_complete "$i" 240; done
+echo "    every replica holds ${DEVICE_ID}=${PRIMED} and reads the instance complete"
+
+step "SCENARIO 1: CatchUpAsync on a non-owner"
+attempt_scenario_one() {
+  local marker="$1" replica answer before held fetched translated deadline
+  CONCLUSIVE=true
+  WHY=""
+  adapter "emit ${DEVICE_ID} ${BURST}"
+  await_adapter "^ok emit ${DEVICE_ID} ${BURST} enqueued ${BURST}$" "${attempt}" 60
+  adapter "state ${DEVICE_ID} ${marker}"
+  await_adapter "^ok state ${DEVICE_ID} ${marker} enqueued 1$" 1 30
+  await_value 0 "${marker}" 180
+  sleep "${SETTLE}"
+  echo "    replica 1 (the owner) holds ${DEVICE_ID}=${marker}; commanding the non-owners now"
+
+  for replica in 1 2; do
+    answer="$(translate_on "${replica}")"
+    echo "    replica $((replica + 1)): ${answer}"
+    [[ "$(jq -r '.availability' <<<"${answer}")" == "Replicated" ]] \
+      || fail "replica $((replica + 1)) did not read its view as Replicated"
+    [[ "$(jq -r '.complete' <<<"${answer}")" == "true" ]] \
+      || fail "replica $((replica + 1)) read its view as incomplete"
+    [[ "$(jq -r '.outcome' <<<"${answer}")" == "Completed" ]] \
+      || fail "replica $((replica + 1)) did not get a correlated command response"
+    held="$(jq -r '.value' <<<"${answer}")"
+    translated="$(jq -r '.responsePayload | fromjson | .value' <<<"${answer}")"
+
+    before="$(jq -r '.valueBefore // "none"' <<<"${answer}")"
+    fetched=$(( $(jq -r '.applied' <<<"${answer}") - $(jq -r '.appliedBefore' <<<"${answer}") ))
+    if (( fetched >= WINDOW )); then
+      echo "    replica $((replica + 1)): CatchUpAsync fetched ${fetched} frames in one call, ${before} -> ${held}"
+      [[ "${translated}" =~ ^[0-9]+$ ]] \
+        || fail "replica $((replica + 1)) commanded with ${translated}, which is not a value at all"
+      [[ "${translated}" != "${before}" ]] \
+        || fail "replica $((replica + 1)) commanded with ${translated}, the value it already held before CatchUpAsync fetched ${fetched} frames"
+      if [[ "${translated}" != "${marker}" ]] && { (( translated < 1 )) || (( translated > BURST )); }; then
+        fail "replica $((replica + 1)) commanded with ${translated}, which the owner never emitted this attempt (1..${BURST}, or ${marker})"
+      fi
+    else
+      CONCLUSIVE=false
+      WHY="replica $((replica + 1)) had only ${fetched} frames left to fetch, under the ${WINDOW} a proof needs"
+    fi
+
+    deadline=$((SECONDS + 60))
+    while [[ "${held}" != "${marker}" ]]; do
+      (( SECONDS < deadline )) \
+        || fail "replica $((replica + 1)) never caught up to ${marker}, stopping at ${held}"
+      held="$(jq -r '.value' <<<"$(translate_on "${replica}")")"
+    done
+  done
+  [[ "${CONCLUSIVE}" == "true" ]]
+}
+
+attempt=0
+until (( attempt >= ATTEMPTS )); do
+  attempt=$((attempt + 1))
+  marker=$((MARKER_BASE + attempt))
+  if attempt_scenario_one "${marker}"; then
+    echo "    SCENARIO 1 PASSED: one call fetched at least ${WINDOW} frames on each non-owner, and both"
+    echo "    ended on the owner's ${marker}"
+    break
+  fi
+  (( attempt < ATTEMPTS )) \
+    || fail "no attempt of ${ATTEMPTS} left a catch-up ${WINDOW} frames to fetch; last: ${WHY}"
+  echo "    inconclusive: ${WHY}; retrying with a fresh burst"
+done
+
+step "SCENARIO 2: rolling restart"
+for i in 0 1 2; do
+  echo "    restarting ${REPLICAS[$i]}"
+  was="$(started_at "${REPLICAS[$i]}")"
+  "${COMPOSE[@]}" restart "${REPLICAS[$i]}"
+  [[ "$(started_at "${REPLICAS[$i]}")" != "${was}" ]] \
+    || fail "${REPLICAS[$i]} reports the same start time as before the restart"
+  wait_ready "${REPLICAS[$i]}" "${PORTS[$i]}"
+done
+
+await_adapter '^session established$' 2 180
+wait_fixture_running
+adapter "discover ${SECOND_DEVICE_ID}"
+await_adapter "^ok discover ${SECOND_DEVICE_ID} enqueued 1$" 1 30
+adapter "state ${SECOND_DEVICE_ID} ${SECOND_DEVICE_VALUE}"
+await_adapter "^ok state ${SECOND_DEVICE_ID} ${SECOND_DEVICE_VALUE} enqueued 1$" 1 30
+adapter "state ${DEVICE_ID} 77"
+await_adapter "^ok state ${DEVICE_ID} 77 enqueued 1$" 1 30
+for i in 0 1 2; do await_value "$i" 77 240; done
+for i in 0 1 2; do await_complete "$i" 240; done
+
+for i in 0 1 2; do
+  health="$(curl -sf "$(api "$i")/health/details" \
+    | jq -r '.checks[] | select(.name == "observation-replication") | .status')"
+  [[ "${health}" == "Healthy" ]] || fail "replica $((i + 1)) reports observation-replication ${health}"
+
+  observation="$(observation_on "$i")"
+  [[ -n "${observation}" ]] || fail "replica $((i + 1)) has no device source for ${DEVICE_ID}"
+  echo "    replica $((i + 1)): health=${health} ${observation}"
+  want="Replicated"
+  if (( i == 0 )); then want="Local"; fi
+  availability="$(jq -r '.availability' <<<"${observation}")"
+  [[ "${availability}" == "${want}" ]] \
+    || fail "replica $((i + 1)) reads its view of the instance ${availability}, not ${want}"
+  [[ "$(jq -r '.complete' <<<"${observation}")" == "true" ]] \
+    || fail "replica $((i + 1)) reports the instance incomplete after the rolling restart"
+done
+
+expected="$(jq -Scn --arg d "${DEVICE_ID}" --arg s "${SECOND_DEVICE_ID}" --argjson v "${SECOND_DEVICE_VALUE}" \
+  '{($d): 77, ($s): $v}')"
+reference=""
+for i in 0 1 2; do
+  sensors="$(plugin_state "$i" | jq -Sc '.sensors')"
+  echo "    replica $((i + 1)) sensors: ${sensors}"
+  if (( i == 0 )); then
+    [[ "${sensors}" == "${expected}" ]] \
+      || fail "the owner holds ${sensors}; the adapter emitted ${expected}"
+    reference="${sensors}"
+  fi
+  [[ "${sensors}" == "${reference}" ]] \
+    || fail "replica $((i + 1)) holds ${sensors}; replica 1 holds ${reference}"
+done
+echo "    SCENARIO 2 PASSED: every replica complete and holding ${expected}"
+
+echo
+echo "BOTH SCENARIOS PASSED"
+echo "  scenario 1: attempt ${attempt} of ${ATTEMPTS} proved it, each non-owner catch-up fetching at least"
+echo "              ${WINDOW} frames of a ${BURST}-frame burst and commanding on what it fetched"
+echo "  scenario 2: three replicas restarted one at a time, each complete, and agreeing on ${expected}"

@@ -1,0 +1,221 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<ContentView
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:shapes="clr-namespace:Microsoft.Maui.Controls.Shapes;assembly=Microsoft.Maui.Controls"
+    xmlns:vm="clr-namespace:Reeve.Mobile.Core.ViewModels;assembly=Reeve.Mobile.Core"
+    xmlns:controls="clr-namespace:Reeve.Mobile.Controls"
+    xmlns:devices="clr-namespace:Reeve.Mobile.Core.Devices;assembly=Reeve.Mobile.Core"
+    x:Class="Reeve.Mobile.Controls.ReadingSheetView"
+    x:Name="Root"
+    HorizontalOptions="Fill">
+
+    <VerticalStackLayout Padding="16,0,16,16" Spacing="16" HorizontalOptions="Fill">
+
+        <HorizontalStackLayout Spacing="4" HorizontalOptions="Center" VerticalOptions="Center">
+            <Label Text="{Binding HeroValue, Source={x:Reference Root}}"
+                   FontSize="76"
+                   FontAttributes="None"
+                   CharacterSpacing="-1"
+                   VerticalOptions="Center"
+                   TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}">
+                <Label.Triggers>
+                    <DataTrigger TargetType="Label"
+                                 Binding="{Binding HeroMoisture, Source={x:Reference Root}}"
+                                 Value="{x:Static devices:SoilMoistureLevel.Dry}">
+                        <Setter Property="TextColor"
+                                Value="{AppThemeBinding Light={StaticResource ErrTextLight}, Dark={StaticResource ErrTextDark}}" />
+                    </DataTrigger>
+                    <DataTrigger TargetType="Label"
+                                 Binding="{Binding HeroMoisture, Source={x:Reference Root}}"
+                                 Value="{x:Static devices:SoilMoistureLevel.Low}">
+                        <Setter Property="TextColor"
+                                Value="{AppThemeBinding Light={StaticResource WarnTextLight}, Dark={StaticResource WarnTextDark}}" />
+                    </DataTrigger>
+                    <DataTrigger TargetType="Label"
+                                 Binding="{Binding HeroMoisture, Source={x:Reference Root}}"
+                                 Value="{x:Static devices:SoilMoistureLevel.Wet}">
+                        <Setter Property="TextColor"
+                                Value="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                    </DataTrigger>
+                </Label.Triggers>
+            </Label>
+            <Label Text="{Binding HeroUnit, Source={x:Reference Root}}"
+                   FontSize="12"
+                   Margin="0,16,0,0"
+                   VerticalOptions="Start"
+                   TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+        </HorizontalStackLayout>
+
+        <FlexLayout BindableLayout.ItemsSource="{Binding MiniCells, Source={x:Reference Root}}"
+                    Wrap="Wrap"
+                    JustifyContent="Center"
+                    AlignItems="Center"
+                    HorizontalOptions="Fill">
+            <BindableLayout.ItemTemplate>
+                <DataTemplate>
+                    <VerticalStackLayout Spacing="2" Margin="14,4" HorizontalOptions="Center">
+                        <Label Text="{Binding Value}"
+                               FontSize="17"
+                               FontAttributes="Bold"
+                               HorizontalOptions="Center"
+                               TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                        <Label Text="{Binding Label}"
+                               FontSize="12"
+                               HorizontalOptions="Center"
+                               TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                    </VerticalStackLayout>
+                </DataTemplate>
+            </BindableLayout.ItemTemplate>
+        </FlexLayout>
+
+        <Label Text="{Binding MetaText, Source={x:Reference Root}}"
+               IsVisible="{Binding HasMeta, Source={x:Reference Root}}"
+               FontSize="13"
+               HorizontalOptions="Center"
+               TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+
+        <Border StrokeThickness="0"
+                Padding="4"
+                BackgroundColor="{AppThemeBinding Light={StaticResource Sur2Light}, Dark={StaticResource Sur2Dark}}"
+                HorizontalOptions="Fill">
+            <Border.StrokeShape>
+                <shapes:RoundRectangle CornerRadius="12" />
+            </Border.StrokeShape>
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="4">
+                <Border Grid.Column="0"
+                        StrokeThickness="0"
+                        MinimumHeightRequest="48"
+                        BackgroundColor="Transparent">
+                    <Border.StrokeShape>
+                        <shapes:RoundRectangle CornerRadius="8" />
+                    </Border.StrokeShape>
+                    <Border.GestureRecognizers>
+                        <TapGestureRecognizer Command="{Binding SelectSegmentCommand}"
+                                              CommandParameter="{x:Static vm:HistorySegment.Last24Hours}" />
+                    </Border.GestureRecognizers>
+                    <Border.Triggers>
+                        <DataTrigger TargetType="Border"
+                                     Binding="{Binding SelectedSegment}"
+                                     Value="{x:Static vm:HistorySegment.Last24Hours}">
+                            <Setter Property="BackgroundColor"
+                                    Value="{AppThemeBinding Light={StaticResource BrandLight}, Dark={StaticResource BrandDark}}" />
+                        </DataTrigger>
+                    </Border.Triggers>
+                    <Label Text="Last 24 hours"
+                           FontSize="14"
+                           HorizontalOptions="Center"
+                           VerticalOptions="Center"
+                           TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}">
+                        <Label.Triggers>
+                            <DataTrigger TargetType="Label"
+                                         Binding="{Binding SelectedSegment}"
+                                         Value="{x:Static vm:HistorySegment.Last24Hours}">
+                                <Setter Property="TextColor"
+                                        Value="{AppThemeBinding Light={StaticResource BrandInkLight}, Dark={StaticResource BrandInkDark}}" />
+                                <Setter Property="FontAttributes" Value="Bold" />
+                            </DataTrigger>
+                        </Label.Triggers>
+                    </Label>
+                </Border>
+
+                <Border Grid.Column="1"
+                        StrokeThickness="0"
+                        MinimumHeightRequest="48"
+                        BackgroundColor="Transparent">
+                    <Border.StrokeShape>
+                        <shapes:RoundRectangle CornerRadius="8" />
+                    </Border.StrokeShape>
+                    <Border.GestureRecognizers>
+                        <TapGestureRecognizer Command="{Binding SelectSegmentCommand}"
+                                              CommandParameter="{x:Static vm:HistorySegment.Last7Days}" />
+                    </Border.GestureRecognizers>
+                    <Border.Triggers>
+                        <DataTrigger TargetType="Border"
+                                     Binding="{Binding SelectedSegment}"
+                                     Value="{x:Static vm:HistorySegment.Last7Days}">
+                            <Setter Property="BackgroundColor"
+                                    Value="{AppThemeBinding Light={StaticResource BrandLight}, Dark={StaticResource BrandDark}}" />
+                        </DataTrigger>
+                    </Border.Triggers>
+                    <Label Text="Last 7 days"
+                           FontSize="14"
+                           HorizontalOptions="Center"
+                           VerticalOptions="Center"
+                           TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}">
+                        <Label.Triggers>
+                            <DataTrigger TargetType="Label"
+                                         Binding="{Binding SelectedSegment}"
+                                         Value="{x:Static vm:HistorySegment.Last7Days}">
+                                <Setter Property="TextColor"
+                                        Value="{AppThemeBinding Light={StaticResource BrandInkLight}, Dark={StaticResource BrandInkDark}}" />
+                                <Setter Property="FontAttributes" Value="Bold" />
+                            </DataTrigger>
+                        </Label.Triggers>
+                    </Label>
+                </Border>
+            </Grid>
+        </Border>
+
+        <GraphicsView x:Name="ChartView"
+                      HeightRequest="180"
+                      HorizontalOptions="Fill"
+                      StartInteraction="OnChartInteraction"
+                      DragInteraction="OnChartInteraction"
+                      EndInteraction="OnChartInteractionEnded"
+                      CancelInteraction="OnChartInteractionCancelled" />
+
+        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8"
+              MinimumHeightRequest="24">
+            <Label Grid.Column="0"
+                   Text="{Binding ChartReadoutValue, Source={x:Reference Root}}"
+                   FontSize="15"
+                   FontAttributes="Bold"
+                   TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+            <Label Grid.Column="1"
+                   Text="{Binding ChartReadoutTime, Source={x:Reference Root}}"
+                   FontSize="13"
+                   VerticalOptions="Center"
+                   TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+        </Grid>
+
+        <Grid x:Name="TimeAxisGrid" ColumnDefinitions="*,*,*,*">
+            <Label Grid.Column="0"
+                   Text="{Binding TimeLabel0, Source={x:Reference Root}}"
+                   FontSize="12"
+                   FontAutoScalingEnabled="False"
+                   HorizontalOptions="Start"
+                   TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+            <Label Grid.Column="1"
+                   Text="{Binding TimeLabel1, Source={x:Reference Root}}"
+                   FontSize="12"
+                   FontAutoScalingEnabled="False"
+                   HorizontalOptions="Center"
+                   TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+            <Label Grid.Column="2"
+                   Text="{Binding TimeLabel2, Source={x:Reference Root}}"
+                   FontSize="12"
+                   FontAutoScalingEnabled="False"
+                   HorizontalOptions="Center"
+                   TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+            <Label Grid.Column="3"
+                   Text="{Binding TimeLabel3, Source={x:Reference Root}}"
+                   FontSize="12"
+                   FontAutoScalingEnabled="False"
+                   HorizontalOptions="End"
+                   TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+        </Grid>
+
+        <Label Text="Humidity, same 24 hours"
+               FontSize="12"
+               Margin="0,4,0,0"
+               IsVisible="{Binding HasHumiditySeries}"
+               TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+        <GraphicsView x:Name="SparklineView"
+                      HeightRequest="48"
+                      IsVisible="{Binding HasHumiditySeries}"
+                      HorizontalOptions="Fill" />
+
+        <controls:SheetSettingsView />
+    </VerticalStackLayout>
+</ContentView>

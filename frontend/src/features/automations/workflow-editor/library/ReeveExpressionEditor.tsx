@@ -1,0 +1,64 @@
+import { useMemo } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { indexDraftAnalysis } from '@reeve-iot/workflow-core'
+import type { PortValueEditorContext } from '@reeve-iot/workflow-mui'
+import { ExpressionEditor, type ExpressionAutocompleteNode } from '../components/ExpressionEditor'
+import { useWorkflowEditorStore } from '../store/workflowEditorStore'
+import { expressionFindings, upstreamNodes, type UpstreamNode } from './upstreamOutputs'
+import { apiClient } from '../../../../lib/api'
+import { queryKeys } from '../../../../lib/queryKeys'
+
+function useUpstreamNodes(): readonly UpstreamNode[] | undefined {
+  const selectedNodeId = useWorkflowEditorStore((s) => s.selectedNodeId)
+  const nodes = useWorkflowEditorStore((s) => s.nodes)
+  const edges = useWorkflowEditorStore((s) => s.edges)
+  const blockTypes = useWorkflowEditorStore((s) => s.blockTypes)
+  const canvasStack = useWorkflowEditorStore((s) => s.canvasStack)
+  const workflowInputParams = useWorkflowEditorStore((s) => s.workflowInputParams)
+  const analysis = useWorkflowEditorStore((s) => s.analysis)
+  return useMemo(
+    () => (selectedNodeId === null
+      ? undefined
+      : upstreamNodes({
+        nodeId: selectedNodeId, nodes, edges, blockTypes, canvasStack, workflowInputParams,
+        analysis: indexDraftAnalysis(analysis),
+      })),
+    [selectedNodeId, nodes, edges, blockTypes, canvasStack, workflowInputParams, analysis],
+  )
+}
+
+function useCompileFindings(fieldName: string): readonly string[] | undefined {
+  const selectedNodeId = useWorkflowEditorStore((s) => s.selectedNodeId)
+  const canvasStack = useWorkflowEditorStore((s) => s.canvasStack)
+  const analysis = useWorkflowEditorStore((s) => s.analysis)
+  const revision = useWorkflowEditorStore((s) => s.revision)
+  return useMemo(
+    () => (selectedNodeId === null
+      ? undefined
+      : expressionFindings({ analysis, revision, canvasStack, nodeId: selectedNodeId, fieldName })),
+    [selectedNodeId, canvasStack, analysis, revision, fieldName],
+  )
+}
+
+export function ReeveExpressionEditor({
+  label, fieldName, expressionBody, onChange, contextScope,
+}: PortValueEditorContext & { expressionBody: string; contextScope: string }) {
+  const schemaQuery = useQuery({
+    queryKey: queryKeys.expressionContextSchema(contextScope),
+    queryFn: ({ signal }) => apiClient.expressions.getContextSchema(contextScope, signal),
+    staleTime: 60_000,
+  })
+  const upstream = useUpstreamNodes()
+  const compileFindings = useCompileFindings(fieldName)
+  return (
+    <ExpressionEditor
+      value={expressionBody}
+      onChange={(next) => { onChange(`expr:${next}`) }}
+      schema={schemaQuery.data?.namespaces as ExpressionAutocompleteNode[] | undefined}
+      contextScope={contextScope}
+      ariaLabel={`${label} expression`}
+      upstream={upstream}
+      compileFindings={compileFindings}
+    />
+  )
+}

@@ -1,0 +1,660 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { PageHeader } from '../../components/PageHeader'
+import { CAPABILITY_SWITCHED_OFF_TITLE, CapabilitySwitchedOffNotice } from '../../components/CapabilitySwitchedOffNotice'
+import Alert from '@mui/material/Alert'
+import Box from '@mui/material/Box'
+import Button from '@mui/material/Button'
+import Card from '@mui/material/Card'
+import CardContent from '@mui/material/CardContent'
+import Chip from '@mui/material/Chip'
+import Link from '@mui/material/Link'
+import Paper from '@mui/material/Paper'
+import Snackbar from '@mui/material/Snackbar'
+import Stack from '@mui/material/Stack'
+import MuiTab from '@mui/material/Tab'
+import Tabs from '@mui/material/Tabs'
+import Typography from '@mui/material/Typography'
+import { apiClient } from '../../lib/api'
+import { queryClient } from '../../lib/queryClient'
+import { queryKeys } from '../../lib/queryKeys'
+import { useIsCapabilityOn, usePermissions } from '../auth/authStore'
+import { toneToChipColor } from '../ui/statusTone'
+import type { ConfigFlowStep as ConfigFlowStepDtoForOptions } from '../../contracts/generated/configFlow'
+import type { PluginInstanceResponse, PluginTypeResponse } from '../../contracts/generated/plugins'
+import { PluginInstanceCard } from './PluginInstanceCard'
+import { PluginInstanceForm } from './PluginInstanceForm'
+import { PluginReloadModal } from './PluginReloadModal'
+import { PluginVerifiedBadge } from './PluginVerifiedBadge'
+import { PluginListFilter } from './PluginListFilter'
+import { startingRefetchDelay } from './startingInstancePoll'
+import {
+  PLUGIN_LIST_FILTER_DEFAULT,
+  pluginPassesFilter,
+  type PluginListFilterValue,
+} from './pluginListFilterUtils'
+import { ConfigFlowDialog } from './ConfigFlowDialog'
+import { PageTabs } from '../layout/PageTabs'
+import { PLUGIN_TABS } from '../layout/pageTabsConfig'
+import { workloadQueryKeys } from '../workloads/queryKeys'
+import { useWorkloadRealtimeSync } from '../workloads/useWorkloadRealtimeSync'
+import { unsettledWorkloadOf } from './pluginWorkloadHealth'
+import { formatTimestamp } from '../../lib/formatDate'
+
+function parseFilterFromQuery(params: URLSearchParams): PluginListFilterValue {
+  if (params.get('verified') === 'true') return 'verified'
+  return PLUGIN_LIST_FILTER_DEFAULT
+}
+
+type TabValue = 'types' | 'instances'
+
+type FormMode =
+  | { kind: 'create'; pluginType: PluginTypeResponse; initialConfigOverrides?: Record<string, string> }
+  | { kind: 'edit'; pluginType: PluginTypeResponse; instance: PluginInstanceResponse }
+  | null
+
+const RETAINED_DATA_HREF = '/app/admin/integrations/workload-orchestrator'
+
+function DeleteRetentionNotice({ instanceId }: { instanceId: string }) {
+  const { data } = useQuery({
+    queryKey: workloadQueryKeys.list(instanceId),
+    queryFn: ({ signal }) => apiClient.workloads.list(instanceId, signal),
+    throwOnError: false,
+  })
+
+  if (!data || data.instances.length === 0) return null
+
+  return (
+    <Typography variant="body2" sx={{ mt: 1 }} data-testid="delete-retention-notice">
+      This plugin&apos;s workload data volumes are <strong>retained</strong> (not deleted) when you delete it,
+      so nothing is lost. Find and manage the kept volumes under{' '}
+      <Link href={RETAINED_DATA_HREF} data-testid="delete-retained-data-link">
+        Integrations → Workloads → Retained data
+      </Link>
+      .
+    </Typography>
+  )
+}
+
+export function PluginsPage() {
+  const navigate = useNavigate()
+  const permissions = usePermissions()
+  const canManage = permissions.includes('integrations.manage')
+  const pluginInstallOn = useIsCapabilityOn('pluginInstall')
+
+  const typesQuery = useQuery({ queryKey: queryKeys.pluginTypes, queryFn: ({ signal }) => apiClient.plugins.getTypes(signal) })
+  const startingSince = useRef(new Map<string, number>())
+  const instancesQuery = useQuery({
+    queryKey: queryKeys.pluginInstances,
+    queryFn: ({ signal }) => apiClient.plugins.getInstances(signal),
+    refetchInterval: (query) => startingRefetchDelay(query.state.data, startingSince.current, Date.now()),
+  })
+
+  const workloadsQuery = useQuery({
+    queryKey: workloadQueryKeys.list(),
+    queryFn: ({ signal }) => apiClient.workloads.list(undefined, signal),
+    enabled: canManage,
+    throwOnError: false,
+  })
+  useWorkloadRealtimeSync()
+
+  const [activeTab, setActiveTab] = useState<TabValue>('instances')
+  const [formMode, setFormMode] = useState<FormMode>(null)
+  const [configFlowPlugin, setConfigFlowPlugin] = useState<PluginTypeResponse | null>(null)
+  const [optionsFlowState, setOptionsFlowState] = useState<
+    | { instance: PluginInstanceResponse; pluginType: PluginTypeResponse; flowId: string; step: ConfigFlowStepDtoForOptions }
+    | null
+  >(null)
+  const [optionsFlowError, setOptionsFlowError] = useState<string | null>(null)
+  const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null)
+  const [disableConfirm, setDisableConfirm] = useState<string | null>(null)
+  const [resyncFeedback, setResyncFeedback] = useState<Record<string, string>>({})
+  const [diagnosticsFeedback, setDiagnosticsFeedback] = useState<Record<string, { kind: 'error'; message: string } | null>>({})
+  const [reloadModalInstance, setReloadModalInstance] = useState<PluginInstanceResponse | null>(null)
+  const [reloadSnackbar, setReloadSnackbar] = useState<{ open: boolean; severity: 'success' | 'error' | 'warning'; message: string }>({
+    open: false, severity: 'success', message: '',
+  })
+
+  const createMutation = useMutation({
+    mutationFn: apiClient.plugins.createInstance,
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginInstances })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginTypes })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginNavigation })
+      setFormMode(null)
+    },
+  })
+
+  const updateMutation = useMutation({
+    mutationFn: ({ instanceId, payload }: { instanceId: string; payload: Parameters<typeof apiClient.plugins.updateInstance>[1] }) =>
+      apiClient.plugins.updateInstance(instanceId, payload),
+    onSuccess: () => {
+      startingSince.current.clear()
+      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginInstances })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginNavigation })
+      setFormMode(null)
+    },
+  })
+
+  function openForm(next: FormMode) {
+    createMutation.reset()
+    updateMutation.reset()
+    setFormMode(next)
+  }
+
+  const deleteMutation = useMutation({
+    mutationFn: apiClient.plugins.deleteInstance,
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginInstances })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginTypes })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginNavigation })
+      setDeleteConfirm(null)
+    },
+  })
+
+  const toggleEnabledMutation = useMutation({
+    mutationFn: ({ instanceId, isEnabled }: { instanceId: string; isEnabled: boolean }) =>
+      apiClient.plugins.setEnabled(instanceId, { isEnabled }),
+    onSuccess: (updated) => {
+      startingSince.current.clear()
+      queryClient.setQueryData<PluginInstanceResponse[]>(queryKeys.pluginInstances, (current) =>
+        current?.map((instance) => (instance.id === updated.id ? updated : instance)))
+      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginInstances })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginNavigation })
+      setDisableConfirm((open) => (open === updated.id ? null : open))
+    },
+  })
+
+  const startOptionsFlowMutation = useMutation({
+    mutationFn: (instance: PluginInstanceResponse) =>
+      apiClient.optionsFlow.start(instance.id).then((response) => ({ response, instance })),
+    onSuccess: ({ response, instance }) => {
+      const pluginType = (typesQuery.data ?? []).find((t) => t.pluginTypeId === instance.pluginTypeId)
+      if (!pluginType) {
+        setOptionsFlowError('Plugin type metadata not loaded; please refresh and try again.')
+        return
+      }
+      setOptionsFlowError(null)
+      setOptionsFlowState({ instance, pluginType, flowId: response.flowId, step: response.step })
+    },
+    onError: (error) => {
+      setOptionsFlowError(error instanceof Error ? error.message : 'Failed to start options flow.')
+    },
+  })
+
+  const resyncMutation = useMutation({
+    mutationFn: (instanceId: string) => apiClient.plugins.triggerResync(instanceId),
+    onSuccess: (response, instanceId) => {
+      const dateStr = response.acceptedAtUtc ?? new Date().toISOString()
+      setResyncFeedback((current) => ({
+        ...current,
+        [instanceId]: `Resync ${response.status.toLowerCase()} at ${formatTimestamp(dateStr, { variant: 'time' })}.`,
+      }))
+    },
+  })
+
+  const diagnosticsMutation = useMutation({
+    mutationFn: async (instanceId: string) => {
+      const { blob, filename } = await apiClient.plugins.downloadDiagnostics(instanceId)
+      const url = URL.createObjectURL(blob)
+      try {
+        const anchor = document.createElement('a')
+        anchor.href = url
+        anchor.download = filename
+        document.body.appendChild(anchor)
+        anchor.click()
+        document.body.removeChild(anchor)
+      } finally {
+        setTimeout(() => URL.revokeObjectURL(url), 0)
+      }
+      return { instanceId, filename }
+    },
+    onSuccess: (_, instanceId) => {
+      setDiagnosticsFeedback((current) => ({ ...current, [instanceId]: null }))
+    },
+    onError: (error, instanceId) => {
+      setDiagnosticsFeedback((current) => ({
+        ...current,
+        [instanceId]: { kind: 'error', message: error instanceof Error ? error.message : 'Diagnostics download failed.' },
+      }))
+    },
+  })
+
+  const types = useMemo(() => typesQuery.data ?? [], [typesQuery.data])
+  const instances = instancesQuery.data ?? []
+
+  const [searchParams, setSearchParams] = useSearchParams()
+  const filter = parseFilterFromQuery(searchParams)
+
+  function applyFilter(next: PluginListFilterValue) {
+    const params = new URLSearchParams(searchParams)
+    params.delete('verified')
+    if (next === 'verified') {
+      params.set('verified', 'true')
+    }
+    setSearchParams(params, { replace: true })
+  }
+
+  const filteredTypes = useMemo(() => types.filter((t) => pluginPassesFilter(t, filter)), [types, filter])
+
+  function findPluginType(pluginTypeId: string): PluginTypeResponse | undefined {
+    return types.find((t) => t.pluginTypeId === pluginTypeId)
+  }
+
+  const location = useLocation()
+  useEffect(() => {
+    const handoff = location.state as
+      | { configurePluginTypeId?: string; prefillConfig?: Record<string, string> | null }
+      | null
+    if (!handoff?.configurePluginTypeId || types.length === 0 || !pluginInstallOn) return
+    const pluginType = findPluginType(handoff.configurePluginTypeId)
+    if (pluginType) {
+      if (pluginType.supportsConfigFlow) {
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- one-shot sync of a navigation hand-off once plugin types have loaded (cf. SceneForm)
+        setConfigFlowPlugin(pluginType)
+      } else {
+        openForm({ kind: 'create', pluginType, initialConfigOverrides: handoff.prefillConfig ?? undefined })
+        setActiveTab('instances')
+      }
+    }
+    navigate(location.pathname + location.search, { replace: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- findPluginType/navigate are stable; re-run when state or loaded types change
+  }, [location.state, types, pluginInstallOn])
+
+  if (!canManage) {
+    return (
+      <Box sx={{ p: 3 }}>
+        <PageTabs tabs={PLUGIN_TABS} ariaLabel="Plugins sections" />
+        <Alert severity="warning" role="alert">
+          <Typography variant="body2" sx={{ fontWeight: 600 }}>Plugin management is restricted</Typography>
+          <Typography variant="body2" color="textSecondary">
+            The current role does not include integrations.manage permission.
+          </Typography>
+        </Alert>
+      </Box>
+    )
+  }
+
+  if (typesQuery.error) {
+    return (
+      <Box sx={{ p: 3 }}>
+        <PageTabs tabs={PLUGIN_TABS} ariaLabel="Plugins sections" />
+        <Alert severity="error" role="alert">
+          <Typography variant="body2" sx={{ fontWeight: 600 }}>Plugin types are unavailable</Typography>
+          <Typography variant="body2" color="textSecondary">{typesQuery.error.message}</Typography>
+        </Alert>
+      </Box>
+    )
+  }
+
+  return (
+    <Stack spacing={3} sx={{ p: 3 }}>
+      <PageTabs tabs={PLUGIN_TABS} ariaLabel="Plugins sections" />
+      <PageHeader
+        title="Plugins"
+        subtitle="Input and output plugin instances for your device integrations."
+        help="Each plugin type can have multiple configured instances — for example several Zigbee2MQTT bridges or MQTT brokers."
+      />
+      {pluginInstallOn ? null : <CapabilitySwitchedOffNotice />}
+
+      <Card elevation={1} sx={{ borderRadius: 2 }}>
+        <Tabs
+          value={activeTab}
+          onChange={(_, newValue: TabValue) => setActiveTab(newValue)}
+          sx={{ borderBottom: 1, borderColor: 'divider', px: 2 }}
+        >
+          <MuiTab label="Instances" value="instances" />
+          <MuiTab label="Available plugins" value="types" />
+        </Tabs>
+
+        {activeTab === 'types' ? (
+          <CardContent sx={{ p: 3 }}>
+            <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap', mb: 1 }}>
+              <Box>
+                <Typography variant="overline" color="primary" sx={{ fontWeight: 600, display: 'block' }}>
+                  Available plugins
+                </Typography>
+                <Typography variant="h6" sx={{ fontWeight: 600 }} gutterBottom>
+                  Plugin types discovered from the plugins directory.
+                </Typography>
+              </Box>
+              <PluginListFilter value={filter} onChange={applyFilter} />
+            </Box>
+            {types.length === 0 ? (
+              <Box sx={{ py: 3, textAlign: 'center' }}>
+                <Typography variant="body2" color="textSecondary" sx={{ fontWeight: 600 }}>No plugins discovered</Typography>
+                <Typography variant="body2" color="textSecondary">
+                  Place plugin assemblies in the configured plugins directory and restart the server.
+                </Typography>
+              </Box>
+            ) : filteredTypes.length === 0 ? (
+              <Box sx={{ py: 3, textAlign: 'center' }} data-testid="plugin-list-empty-filter">
+                <Typography variant="body2" color="textSecondary" sx={{ fontWeight: 600 }}>No plugins match this filter</Typography>
+                <Typography variant="body2" color="textSecondary">
+                  Clear the &quot;Verified only&quot; filter to see more results.
+                </Typography>
+              </Box>
+            ) : (
+              <Stack spacing={2}>
+                {filteredTypes.map((pluginType) => (
+                  <Paper
+                    key={pluginType.pluginTypeId}
+                    variant="outlined"
+                    role="group"
+                    aria-label={`Plugin type ${pluginType.displayName}`}
+                    sx={{ p: 2, borderRadius: 1.5 }}
+                  >
+                    <Stack spacing={1.5}>
+                      <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 1 }}>
+                        <Box sx={{ minWidth: 0 }}>
+                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                            <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>{pluginType.displayName}</Typography>
+                            {pluginType.verified ? <PluginVerifiedBadge /> : null}
+                          </Box>
+                          <Typography variant="caption" color="textSecondary">{pluginType.description}</Typography>
+                        </Box>
+                        <Stack direction="row" spacing={0.5}>
+                          <Chip
+                            label={pluginType.isLoaded ? 'Loaded' : 'Error'}
+                            color={toneToChipColor(pluginType.isLoaded ? 'success' : 'danger')}
+                            size="small"
+                          />
+                          <Chip label={pluginType.category} size="small" variant="outlined" />
+                        </Stack>
+                      </Box>
+                      <Stack direction="row" spacing={3}>
+                        <Box>
+                          <Typography variant="caption" color="textSecondary">Plugin type ID</Typography>
+                          <Typography variant="body2">{pluginType.pluginTypeId}</Typography>
+                        </Box>
+                        <Box>
+                          <Typography variant="caption" color="textSecondary">Instances</Typography>
+                          <Typography variant="body2">{pluginType.instanceCount}</Typography>
+                        </Box>
+                      </Stack>
+                      {pluginType.loadError ? (
+                        <Alert severity="error">{pluginType.loadError}</Alert>
+                      ) : null}
+                      <Button
+                        variant="contained"
+                        size="small"
+                        disabled={!pluginType.isLoaded || !pluginInstallOn}
+                        title={pluginInstallOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
+                        onClick={() => {
+                          if (pluginType.supportsConfigFlow) {
+                            setConfigFlowPlugin(pluginType)
+                          } else {
+                            openForm({ kind: 'create', pluginType })
+                            setActiveTab('instances')
+                          }
+                        }}
+                        sx={{ alignSelf: 'flex-start' }}
+                      >
+                        Add instance
+                      </Button>
+                    </Stack>
+                  </Paper>
+                ))}
+              </Stack>
+            )}
+          </CardContent>
+        ) : null}
+
+        {activeTab === 'instances' ? (
+          <CardContent sx={{ p: 3 }}>
+            {formMode ? (
+              <Paper variant="outlined" sx={{ p: 2, borderRadius: 1.5, mb: 3 }}>
+                <Typography variant="overline" color="primary" sx={{ fontWeight: 600, display: 'block' }}>
+                  {formMode.kind === 'create' ? 'New instance' : 'Edit instance'}
+                </Typography>
+                <Typography variant="h6" sx={{ fontWeight: 600 }} gutterBottom>
+                  {formMode.kind === 'create'
+                    ? `Configure a new ${formMode.pluginType.displayName} instance.`
+                    : `Update ${formMode.instance.displayName}.`}
+                </Typography>
+                <PluginInstanceForm
+                  key={formMode.kind === 'create' ? `create:${formMode.pluginType.pluginTypeId}` : `edit:${formMode.instance.id}`}
+                  pluginType={formMode.pluginType}
+                  existingInstance={formMode.kind === 'edit' ? formMode.instance : undefined}
+                  initialConfigOverrides={formMode.kind === 'create' ? formMode.initialConfigOverrides : undefined}
+                  isPending={createMutation.isPending || updateMutation.isPending}
+                  submitError={formMode.kind === 'create' ? createMutation.error : updateMutation.error}
+                  onCancel={() => openForm(null)}
+                  onSubmit={(data) => {
+                    if (formMode.kind === 'create') {
+                      createMutation.mutate({
+                        pluginTypeId: formMode.pluginType.pluginTypeId,
+                        ...data,
+                      })
+                    } else {
+                      updateMutation.mutate({ instanceId: formMode.instance.id, payload: data })
+                    }
+                  }}
+                />
+                {createMutation.error ? (
+                  <Alert severity="error" sx={{ mt: 2 }}>{createMutation.error.message}</Alert>
+                ) : null}
+                {updateMutation.error ? (
+                  <Alert severity="error" sx={{ mt: 2 }}>{updateMutation.error.message}</Alert>
+                ) : null}
+              </Paper>
+            ) : null}
+
+            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2 }}>
+              <Box>
+                <Typography variant="overline" color="primary" sx={{ fontWeight: 600, display: 'block' }}>
+                  Plugin instances
+                </Typography>
+                <Typography variant="h6" sx={{ fontWeight: 600 }}>
+                  Configured integrations and their current health.
+                </Typography>
+              </Box>
+              <Button
+                variant="contained"
+                onClick={() => setActiveTab('types')}
+                disabled={types.length === 0 || !pluginInstallOn}
+                title={pluginInstallOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
+              >
+                Add instance
+              </Button>
+            </Box>
+
+            {instancesQuery.error ? (
+              <Alert severity="error" sx={{ mb: 2 }}>{instancesQuery.error.message}</Alert>
+            ) : null}
+
+            {instances.length === 0 && !instancesQuery.error ? (
+              <Box sx={{ py: 3, textAlign: 'center' }}>
+                <Typography variant="body2" color="textSecondary" sx={{ fontWeight: 600 }}>No plugin instances configured</Typography>
+                <Typography variant="body2" color="textSecondary">
+                  Go to the Available plugins tab to add your first instance.
+                </Typography>
+              </Box>
+            ) : (
+              <Stack spacing={2}>
+                {instances.map((instance) => {
+                  const isDeleting = deleteConfirm === instance.id
+                  const isDisabling = disableConfirm === instance.id
+                  const feedback = resyncFeedback[instance.id]
+                  const pluginType = findPluginType(instance.pluginTypeId)
+                  return (
+                    <PluginInstanceCard
+                      key={instance.id}
+                      instance={instance}
+                      pluginType={pluginType}
+                      canManage={canManage}
+                      workloadHealth={unsettledWorkloadOf(instance.id, workloadsQuery.data)}
+                      onToggleEnabled={(isEnabled) => {
+                        if (isEnabled) toggleEnabledMutation.mutate({ instanceId: instance.id, isEnabled })
+                        else {
+                          toggleEnabledMutation.reset()
+                          setDisableConfirm(instance.id)
+                        }
+                      }}
+                      onEdit={() => { if (pluginType) openForm({ kind: 'edit', pluginType, instance }) }}
+                      onEditConfiguration={() => startOptionsFlowMutation.mutate(instance)}
+                      onResync={() => resyncMutation.mutate(instance.id)}
+                      onReload={() => setReloadModalInstance(instance)}
+                      onDiagnostics={() => navigate(`/app/admin/plugins/${instance.id}/diagnostics`)}
+                      onDownloadDiagnostics={() => diagnosticsMutation.mutate(instance.id)}
+                      onDeployment={() => navigate(`/app/admin/plugins/${instance.id}/deployment`)}
+                      onView={(viewId) => navigate(`/app/admin/plugins/${instance.id}/view/${viewId}`)}
+                      onDelete={() => setDeleteConfirm(instance.id)}
+                    >
+                      {feedback ? <Alert severity="info">{feedback}</Alert> : null}
+                      {diagnosticsFeedback[instance.id]?.kind === 'error' ? (
+                        <Alert severity="error">{diagnosticsFeedback[instance.id]!.message}</Alert>
+                      ) : null}
+                      {isDisabling ? (
+                        <Alert severity="warning" data-testid="plugin-disable-confirm">
+                          <Typography variant="body2" sx={{ fontWeight: 600 }}>Disable {instance.displayName}?</Typography>
+                          <Typography variant="body2">The plugin stops on every replica and its workloads are stopped until you enable it again. Devices that come only from this plugin stop updating and cannot be controlled, so scenes, automations and dashboards that use them stop working with them. Nothing is deleted: enabling the plugin again brings them back.</Typography>
+                          {toggleEnabledMutation.error && toggleEnabledMutation.variables?.instanceId === instance.id ? (
+                            <Typography variant="body2" sx={{ color: 'error.main', mt: 1 }}>{toggleEnabledMutation.error.message}</Typography>
+                          ) : null}
+                          <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
+                            <Button
+                              variant="contained"
+                              color="warning"
+                              size="small"
+                              onClick={() => toggleEnabledMutation.mutate({ instanceId: instance.id, isEnabled: false })}
+                              disabled={toggleEnabledMutation.isPending}
+                            >
+                              {toggleEnabledMutation.isPending ? 'Disabling…' : 'Disable'}
+                            </Button>
+                            <Button
+                              variant="outlined"
+                              size="small"
+                              onClick={() => { toggleEnabledMutation.reset(); setDisableConfirm(null) }}
+                              disabled={toggleEnabledMutation.isPending}
+                            >
+                              Cancel
+                            </Button>
+                          </Stack>
+                        </Alert>
+                      ) : null}
+                      {deleteMutation.error && isDeleting ? (
+                        <Alert severity="error">{deleteMutation.error.message}</Alert>
+                      ) : null}
+                      {isDeleting ? (
+                        <Alert severity="error">
+                          <Typography variant="body2" sx={{ fontWeight: 600 }}>Delete {instance.displayName}?</Typography>
+                          <Typography variant="body2">Devices that come only from this plugin will be deleted; a device another plugin also feeds is kept. Scenes, automations and dashboards that use a deleted device are kept and show it as removed. A device that feeds a utility meter blocks the delete until the meter is pointed at another device or deleted. This action cannot be undone.</Typography>
+                          <DeleteRetentionNotice instanceId={instance.id} />
+                          <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
+                            <Button
+                              variant="contained"
+                              color="error"
+                              size="small"
+                              onClick={() => deleteMutation.mutate(instance.id)}
+                              disabled={deleteMutation.isPending}
+                            >
+                              {deleteMutation.isPending ? 'Deleting…' : 'Confirm delete'}
+                            </Button>
+                            <Button
+                              variant="outlined"
+                              size="small"
+                              onClick={() => setDeleteConfirm(null)}
+                              disabled={deleteMutation.isPending}
+                            >
+                              Cancel
+                            </Button>
+                          </Stack>
+                        </Alert>
+                      ) : null}
+                    </PluginInstanceCard>
+                  )
+                })}
+              </Stack>
+            )}
+          </CardContent>
+        ) : null}
+      </Card>
+
+      {configFlowPlugin ? (
+        <ConfigFlowDialog
+          open={configFlowPlugin !== null}
+          pluginTypeId={configFlowPlugin.pluginTypeId}
+          pluginDisplayName={configFlowPlugin.displayName}
+          onClose={() => setConfigFlowPlugin(null)}
+          onComplete={() => {
+            setActiveTab('instances')
+          }}
+          consent={
+            configFlowPlugin.requiresConsent
+              ? {
+                  requestedPermissions: configFlowPlugin.requestedPermissions ?? [],
+                  requestedDeviceTypes: configFlowPlugin.requestedDeviceTypes ?? [],
+                  requestedHosts: configFlowPlugin.requestedHosts ?? [],
+                  configFields: configFlowPlugin.configurationSchema,
+                }
+              : null
+          }
+          hostTokens={configFlowPlugin.requestedHosts ?? []}
+        />
+      ) : null}
+
+      {optionsFlowState ? (
+        <ConfigFlowDialog
+          open={true}
+          pluginTypeId={optionsFlowState.pluginType.pluginTypeId}
+          pluginDisplayName={`${optionsFlowState.pluginType.displayName} (edit)`}
+          initialFlow={{ flowId: optionsFlowState.flowId, step: optionsFlowState.step }}
+          restartFlow={() => apiClient.optionsFlow.start(optionsFlowState.instance.id)}
+          editingExisting
+          onClose={() => setOptionsFlowState(null)}
+          onComplete={() => {
+            setOptionsFlowState(null)
+            void queryClient.invalidateQueries({ queryKey: queryKeys.pluginInstances })
+          }}
+          consent={null}
+          hostTokens={optionsFlowState.pluginType.requestedHosts ?? []}
+        />
+      ) : null}
+
+      {optionsFlowError ? (
+        <Snackbar
+          open={!!optionsFlowError}
+          autoHideDuration={6000}
+          onClose={() => setOptionsFlowError(null)}
+          message={optionsFlowError}
+        />
+      ) : null}
+
+      {reloadModalInstance ? (
+        <PluginReloadModal
+          open={reloadModalInstance !== null}
+          instance={reloadModalInstance}
+          onClose={() => setReloadModalInstance(null)}
+          onReloadSuccess={(message) => {
+            setReloadSnackbar({ open: true, severity: 'success', message })
+            setReloadModalInstance(null)
+          }}
+          onReloadFailure={(message) => {
+            setReloadSnackbar({ open: true, severity: 'error', message })
+            setReloadModalInstance(null)
+          }}
+          onReloadUnconfirmed={(message) => {
+            setReloadSnackbar({ open: true, severity: 'warning', message })
+            setReloadModalInstance(null)
+          }}
+        />
+      ) : null}
+
+      <Snackbar
+        open={reloadSnackbar.open}
+        autoHideDuration={6000}
+        onClose={() => setReloadSnackbar((s) => ({ ...s, open: false }))}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+      >
+        <Alert
+          severity={reloadSnackbar.severity}
+          onClose={() => setReloadSnackbar((s) => ({ ...s, open: false }))}
+        >
+          {reloadSnackbar.message}
+        </Alert>
+      </Snackbar>
+    </Stack>
+  )
+}

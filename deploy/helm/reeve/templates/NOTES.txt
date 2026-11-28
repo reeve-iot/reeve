@@ -1,0 +1,76 @@
+1. Get the application URL by running:
+{{- if .Values.ingress.enabled }}
+  {{- range .Values.ingress.hosts }}
+  http{{ if $.Values.ingress.tls }}s{{ end }}://{{ .host }}
+  {{- end }}
+{{- else }}
+  export POD_NAME=$(kubectl get pods --namespace {{ .Release.Namespace }} -l "app.kubernetes.io/name={{ include "reeve.name" . }},app.kubernetes.io/instance={{ .Release.Name }},app.kubernetes.io/component=frontend" -o jsonpath="{.items[0].metadata.name}")
+  export CONTAINER_PORT=$(kubectl get pod --namespace {{ .Release.Namespace }} $POD_NAME -o jsonpath="{.spec.containers[0].ports[0].containerPort}")
+  kubectl --namespace {{ .Release.Namespace }} port-forward $POD_NAME 8080:$CONTAINER_PORT
+  echo "Visit http://127.0.0.1:8080"
+{{- end }}
+
+2. Bootstrap admin credentials:
+  Username: {{ .Values.bootstrapAdmin.username }}
+  {{- $bootstrapSecret := include "reeve.secret.name" (dict "root" . "source" .Values.secrets.bootstrapAdminPassword "fallback" (printf "%s-bootstrap" (include "reeve.fullname" .)) "existingName" .Values.secrets.bootstrapAdminPassword.existingSecret) }}
+  {{- $bootstrapKey := include "reeve.secret.key" (dict "source" .Values.secrets.bootstrapAdminPassword "fallback" "password") }}
+  Initial Password: (check your secret "{{ $bootstrapSecret }}", key "{{ $bootstrapKey }}")
+
+  Retrieve the password with:
+  kubectl get secret --namespace {{ .Release.Namespace }} {{ $bootstrapSecret }} -o jsonpath="{.data.{{ $bootstrapKey }}}" | base64 -d
+
+⚠️  IMPORTANT: Change the admin password immediately after first login!
+
+3. For more information, visit the documentation:
+   https://github.com/reeve-iot/reeve
+
+4. Monitor the deployment:
+   kubectl rollout status {{ if eq (include "reeve.plugins.mode" .) "perReplica" }}statefulset{{ else }}deployment{{ end }}/{{ include "reeve.fullname" . }}-backend -n {{ .Release.Namespace }}
+   kubectl rollout status deployment/{{ include "reeve.fullname" . }}-frontend -n {{ .Release.Namespace }}
+
+5. View logs:
+   kubectl logs -f -l app.kubernetes.io/instance={{ .Release.Name }},app.kubernetes.io/component=backend -n {{ .Release.Namespace }}
+{{- if .Values.workloads.kubernetes.enabled }}
+
+6. Reeve Workloads orchestrator (ENABLED):
+   The backend can deploy/update/remove plugin adapter workloads in namespace
+   "{{ .Values.workloads.kubernetes.namespace | default .Release.Namespace }}"
+   via its ServiceAccount ({{ include "reeve.serviceAccountName" . }}).
+
+   ⚠️  This granted the backend a Role that can read AND DELETE every Secret in
+   that namespace (RBAC cannot name-scope create/list). With the default target
+   (the release namespace) those are Reeve's own secrets. If you share the
+   namespace with other apps, set workloads.kubernetes.namespace to a dedicated
+   namespace instead — AND set the same namespace under Integrations → Workloads.
+   The chart value only moves the RBAC; the backend reads its target namespace
+   from the settings row, so if the two disagree every API call 403s.
+  {{- if .Values.networkPolicy.enabled }}
+
+   NetworkPolicy is enforced: backend egress to the Kubernetes API server
+   (:443/:6443) was opened so in-cluster config can connect. Note that
+   orchestrated SIDECAR pods are NOT covered by this chart's NetworkPolicy — in a
+   default-deny cluster give each sidecar exactly one egress rule to the backend
+   Service (the workload gateway).
+  {{- end }}
+{{- end }}
+{{- if and .Values.networkPolicy.enabled (gt (len .Values.secretProviders) 0) }}
+
+Secret-provider egress: NetworkPolicy cannot target provider DNS names. Add the provider's resolved
+destination CIDR and port under networkPolicy.egressSecretProviders, then refresh it when DNS changes.
+In-cluster Services cannot be selected by ClusterIP with the chart's ipBlock-only provider rules; use
+a permitted pod-CIDR rule if your CNI applies ipBlock to pod traffic, or leave this policy disabled.
+{{- end }}
+{{- if eq (include "reeve.plugins.mode" .) "perReplica" }}
+{{- if .Values.cluster.fullStopUpgrade }}
+
+Next upgrade: the backend is a StatefulSet and cluster.fullStopUpgrade is on, so a new chart or image replaces no pod.
+For a full-stop release, scale it to 0 and wait until every backend pod is gone before upgrading, then scale back to replicaCount ({{ .Values.replicaCount }}).
+  kubectl scale statefulset/{{ include "reeve.fullname" . }}-backend --replicas=0 --namespace {{ .Release.Namespace }}
+  kubectl wait --for=delete pod --selector=app.kubernetes.io/instance={{ .Release.Name }},app.kubernetes.io/component=backend --timeout=240s --namespace {{ .Release.Namespace }}
+  kubectl scale statefulset/{{ include "reeve.fullname" . }}-backend --replicas={{ .Values.replicaCount }} --namespace {{ .Release.Namespace }}
+{{- else }}
+
+Next upgrade: the backend is a StatefulSet and rolls one pod at a time. A release inside this build's window needs no stop;
+a full-stop release, or a jump from below the window, needs cluster.fullStopUpgrade=true and the steps in docs/operations/upgrading.md.
+{{- end }}
+{{- end }}

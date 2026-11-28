@@ -1,0 +1,537 @@
+replicaCount: 1
+
+secretProviders: []
+
+frontend:
+  replicaCount: null
+  affinity: null
+
+persistence:
+  plugins:
+    enabled: false
+    mode: ""
+    size: 1Gi
+    storageClassName: ""
+    mountPath: /var/lib/reeve/plugins
+
+image:
+  backend:
+    repository: ghcr.io/reeve-iot/reeve-backend
+    tag: ""
+    digest: ""
+    pullPolicy: IfNotPresent
+  frontend:
+    repository: ghcr.io/reeve-iot/reeve-frontend
+    tag: ""
+    digest: ""
+    pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  annotations: {}
+  name: ""
+
+rbac:
+  create: false
+
+tls:
+  trustedCaCertificates: ""
+  trustedCaCertificatesFrom:
+    configMap: ""
+    key: ""
+
+workloads:
+  kubernetes:
+    enabled: false
+    namespace: ""
+    clusterRole:
+      enabled: false
+  defaultStorageClassName: ""
+  pluginRoll:
+    fleetSize: null
+  observationReplication:
+    enabled: null
+    perStreamBudgetBytes: 8388608
+    totalBudgetBytes: null
+    totalBudgetPercentOfMaxmemory: 20
+    handoverGraceMilliseconds: 5000
+    pollIntervalMilliseconds: 250
+    readerMode: null
+    idlePollIntervalMilliseconds: 5000
+    checkpointIntervalSeconds: 60
+    dormantAfterHours: 24
+    redisMaxmemoryBytes: null
+
+podAnnotations: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  fsGroup: 65532
+
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  seccompProfile:
+    type: RuntimeDefault
+  capabilities:
+    drop:
+      - ALL
+
+resources:
+  backend:
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+    requests:
+      cpu: 250m
+      memory: 512Mi
+  frontend:
+    limits:
+      cpu: 500m
+      memory: 256Mi
+    requests:
+      cpu: 100m
+      memory: 128Mi
+  adapters:
+    limits:
+      cpu: 500m
+      memory: 256Mi
+    requests:
+      cpu: 50m
+      memory: 64Mi
+
+coordination:
+  clustered: null
+
+cluster:
+  fullStopUpgrade: false
+  rollingUpdate:
+    partition: 0
+  leaseTtlSeconds: 30
+  safetyMarginSeconds: 3
+  stopBudgetSeconds: 5
+  renewTimeoutSeconds: 3
+  renewIntervalSeconds: 3
+  reconcileTimeoutSeconds: 15
+  proxyReadTimeoutSeconds: 120
+  actionTimeBudgetSeconds: 55
+  checkSynchronousReplication: true
+
+podDisruptionBudget:
+  enabled: null
+  minAvailable: 1
+
+nodeSelector: {}
+
+tolerations: []
+
+affinity: {}
+
+clusterDomain: cluster.local
+
+service:
+  backend:
+    type: ClusterIP
+    port: 80
+  frontend:
+    type: ClusterIP
+    port: 80
+
+ingress:
+  enabled: false
+  className: "nginx"
+  annotations: {}
+  hosts:
+    - host: reeve.local
+      paths:
+        - path: /
+          pathType: Prefix
+        - path: /api
+          pathType: Prefix
+        - path: /hubs
+          pathType: Prefix
+        - path: /ws/workloads
+          pathType: Prefix
+  tls: []
+
+livenessProbe:
+  enabled: true
+  initialDelaySeconds: 30
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 3
+  path: /health/live
+
+readinessProbe:
+  enabled: true
+  initialDelaySeconds: 15
+  periodSeconds: 5
+  timeoutSeconds: 3
+  failureThreshold: 3
+  path: /health/ready
+
+startupProbe:
+  enabled: true
+  initialDelaySeconds: 10
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 41
+  path: /health/ready
+
+backend:
+  secretReferenceTimeoutSeconds: 240
+  postgresStartupWaitSeconds: 90
+  extraEnv: []
+  extraVolumes: []
+  extraVolumeMounts: []
+
+  shutdown:
+    timeoutSeconds: 199
+    gracePeriodSeconds: 214
+    preStopSleepSeconds: 5
+
+cameras:
+
+  mediaPlane:
+    enabled: false
+    secretInitImage: busybox:1.38.0
+    extraVolumes: []
+    extraVolumeMounts: []
+    image:
+      repository: bluenviron/mediamtx
+      tag: "1.21.4"
+      pullPolicy: IfNotPresent
+    publicHost: ""
+    lanHost: ""
+    stunUrls: []
+    viewerStunUrls: []
+    stunGatherTimeout: "2s"
+    mediaPort: 8189
+    serviceType: LoadBalancer
+    loadBalancerIP: ""
+    externalTrafficPolicy: ""
+    serviceAnnotations: {}
+    networkAttachment: ""
+    signallingPort: 8889
+    controlPort: 9997
+    rtspPort: 8554
+    controlAllowedCidrs: []
+    auth:
+      username: reeve
+      password: ""
+      passwordSource: null
+      existingSecret: ""
+      existingSecretKey: password
+    trackGatherTimeout: "20s"
+    ingest:
+      enabled: false
+      secret: ""
+      secretSource: null
+      existingSecret: ""
+      existingSecretKey: ingest-secret
+    readTimeout: "14s"
+    logLevel: info
+    runAsUser: 1000
+    nodeSelector: {}
+    resources:
+      limits:
+        cpu: 1000m
+        memory: 512Mi
+      requests:
+        cpu: 100m
+        memory: 128Mi
+    remux:
+      enabled: true
+      image:
+        repository: alexxit/go2rtc
+        tag: "1.9.15"
+        pullPolicy: IfNotPresent
+      rtspPort: 8654
+      apiPort: 1984
+      gpu:
+        enabled: false
+        encoder: vaapi
+        ffmpeg: {}
+        devicePath: /dev/dri/renderD128
+        hostPath:
+          enabled: false
+          privileged: false
+          renderGroupId: 0
+      resources:
+        limits:
+          cpu: 1000m
+          memory: 512Mi
+        requests:
+          cpu: 50m
+          memory: 64Mi
+
+observability:
+  metrics:
+    endpoint: ""
+  traces:
+    endpoint: ""
+
+errorReporting:
+  environment: production
+  backend:
+    enabled: false
+    dsn: ""
+  frontend:
+    enabled: false
+    dsn: ""
+    tunnel: ""
+
+postgresql:
+  waitImage: busybox:1.38.0
+  external:
+    host: "reeve-db-rw"
+    port: 5432
+    username: "reeve"
+    database: "reeve"
+    existingSecret: "reeve-db-app"
+    existingSecretPasswordKey: password
+    useCnpgSecret: true
+    readReplica:
+      enabled: false
+      host: "reeve-db-ro"
+
+redis:
+  builtin:
+    enabled: false
+    image: "redis:8.12.0-alpine"
+    maxmemory: "256mb"
+    resources:
+      requests:
+        cpu: "100m"
+        memory: "256Mi"
+      limits:
+        cpu: "500m"
+        memory: "512Mi"
+    persistence:
+      size: "2Gi"
+      storageClassName: ""
+    passwordSource: null
+  external:
+    enabled: false
+    host: ""
+    port: 6379
+    password: ""
+    passwordSource: null
+    existingSecret: ""
+    existingSecretPasswordKey: password
+  waitImage: "redis:8.12.0-alpine"
+
+secrets:
+  jwtSigningKey:
+    ref: ""
+    file: ""
+    externalSecret: null
+    value: ""
+    existingSecret: ""
+    existingSecretKey: jwt-signing-key
+  bootstrapAdminPassword:
+    ref: ""
+    file: ""
+    externalSecret: null
+    value: ""
+    existingSecret: ""
+    existingSecretKey: bootstrap-admin-password
+  oidcStateSigningKey:
+    ref: ""
+    file: ""
+    externalSecret: null
+    value: ""
+    existingSecret: ""
+    existingSecretKey: oidc-state-signing-key
+
+dataProtection:
+  kek:
+    value: ""
+    existingSecret: ""
+    existingSecretKey: kek
+    externalSecret: null
+    file: ""
+    ref: ""
+  kekPrevious:
+    value: ""
+    existingSecret: ""
+    existingSecretKey: kek
+    externalSecret: null
+    file: ""
+    ref: ""
+
+externalSecrets:
+  refreshInterval: 1h
+
+forwardedHeaders:
+  enabled: true
+  trustedNetworks: []
+  forwardLimit: 1
+  forwardedForHeader: X-Forwarded-For
+
+analytics:
+  rawRetentionDays: 90
+  hourlyRetentionDays: 1825
+  routingThresholdDays: 7
+
+cameraMotion:
+  ptzQuietSeconds: 10
+
+automations:
+  durableSleep:
+    parkWhenAtLeastSeconds: 30
+
+  freshness:
+    presenceLabelTtlSeconds: 2700
+
+database:
+  password:
+    ref: ""
+    value: ""
+    existingSecret: ""
+    existingSecretKey: password
+    externalSecret: null
+    file: ""
+  pool:
+    maxSize: 20
+  objectStoragePool:
+    maxSize: 8
+
+bootstrapAdmin:
+  username: admin
+  displayName: Administrator
+  email: admin@reeve.local
+
+authentication:
+  oidc:
+    callbackBaseUrl: "http://reeve.local"
+    allowInsecureMetadata: false
+    allowPrivateMetadata: false
+  jwt:
+    accessTokenLifetimeMinutes: 15
+    refreshTokenLifetimeDays: 30
+  webAuthn:
+    rpId: ""
+    rpName: "Reeve"
+    allowedOrigins: []
+    residentKeyRequirement: "preferred"
+
+assetlinks:
+  packageName: "dev.reeve_iot.mobile"
+
+  releaseFingerprint: "CD:C9:0B:1A:BF:3E:1F:B6:6A:CF:77:B5:84:72:17:C1:42:FC:C8:C2:C8:7D:E8:43:F5:C6:9B:A6:04:48:E6:4A"
+
+  extraFingerprints: []
+
+  acknowledgeExtraSigningKeys: false
+
+cors:
+  allowedOrigins: []
+
+managed:
+  # Each name is a *.json file of the Managed object: Egress (the allowlist) and Capabilities
+  # (CSharpScripting: false removes the script block; read at start, so restart the pods after a change).
+  # WorkloadProviders and WorkloadOrchestrator declare the workload settings (applied as snapshots, off unless
+  # declared); a kubeconfig or registry token is Kubeconfig_FILE / Token_FILE from backend.extraVolumes, or *_REF.
+  directory: ""
+  existingConfigMap: ""
+  files: {}
+
+ssrfGuard:
+  connectTimeout: ""
+  requestTimeout: ""
+
+databaseMigration:
+  enabled: true
+  serviceAccountName: ""
+  createServiceAccount: true
+  backoffLimit: 3
+  restartPolicy: Never
+  runMigrationsOnStartup: false
+
+metrics:
+  prometheusEnabled: false
+  bearerToken: ""
+  bearerTokenSource: null
+
+adapters:
+
+  matterBridge:
+    enabled: false
+    image:
+      repository: ghcr.io/reeve-iot/reeve-matter-bridge
+      tag: ""
+      digest: ""
+      pullPolicy: IfNotPresent
+    nodeSelector: {}
+    networkAttachment: ""
+    hostNetwork: true
+    mediaPort: 5541
+    runAsUser: 2000
+    vendorId: "0xFFF1"
+    productId: "0x8001"
+    deviceName: "Reeve Bridge"
+    storagePath: /data/matter-bridge
+    networkInterface: ""
+    gatewayUrl: ""
+    specHash: ""
+    workloadTokenSecret: ""
+    workloadTokenSecretKey: "REEVE_WORKLOAD_TOKEN"
+    workloadTokenSource: null
+    dacKeySource: null
+    extraVolumes: []
+    extraVolumeMounts: []
+    backendUrl: ""
+    logLevel: notice
+    logFormat: plain
+    nodeOptions: "--max-old-space-size-percentage=35"
+    persistence:
+      enabled: true
+      size: 256Mi
+      storageClassName: ""
+    resources:
+      limits:
+        cpu: 1000m
+        memory: 512Mi
+      requests:
+        cpu: 100m
+        memory: 192Mi
+
+networkPolicy:
+  enabled: false
+  ingressNamespaceSelector:
+    matchLabels:
+      name: ingress-nginx
+  ingressPodSelector:
+    matchLabels:
+      app.kubernetes.io/name: ingress-nginx
+  egressAllowOidc: false
+  egressExternalServicesCidr: "0.0.0.0/0"
+  egressSecretProviders: []
+
+prometheus:
+  enabled: true
+  serviceMonitor:
+    enabled: false
+    interval: 30s
+    scrapeTimeout: 10s
+    labels: {}
+    honorLabels: false
+
+grafana:
+  dashboards:
+    enabled: false
+    label: grafana_dashboard
+    labelValue: "1"
+    annotations: {}
+
+argocd:
+  enabled: false

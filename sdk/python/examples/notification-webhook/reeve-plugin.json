@@ -1,0 +1,10 @@
+{
+  "pluginTypeId": "reeve.python.notification-webhook",
+  "displayName": "HTTP Webhook Notifier (Python WASM example)",
+  "version": "0.1.0",
+  "loader": "wasm",
+  "moduleAssetName": "notification-webhook.wasm",
+  "abiVersion": "1.0.0",
+  "permissions": ["http.outbound"],
+  "capabilities": []
+}

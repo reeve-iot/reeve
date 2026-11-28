@@ -1,0 +1,181 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:shapes="clr-namespace:Microsoft.Maui.Controls.Shapes;assembly=Microsoft.Maui.Controls"
+             xmlns:vm="clr-namespace:Reeve.Mobile.Core.ViewModels;assembly=Reeve.Mobile.Core"
+             x:Class="Reeve.Mobile.Pages.TwoFactorChallengePage"
+             x:DataType="vm:TwoFactorChallengeViewModel"
+             Title="Two-factor authentication"
+             BackgroundColor="{AppThemeBinding Light={StaticResource InkLight}, Dark={StaticResource InkDark}}">
+
+    <ScrollView>
+        <VerticalStackLayout Padding="24,32,24,32" Spacing="24">
+
+            <VerticalStackLayout Spacing="6">
+                <Label Text="{x:Static vm:TwoFactorChallengeViewModel.Headline}"
+                       Style="{StaticResource DisplayText}" />
+                <Label Text="{Binding Prompt}"
+                       Style="{StaticResource MetaText}"
+                       IsVisible="{Binding Prompt, Converter={StaticResource StringNotEmptyConverter}}" />
+            </VerticalStackLayout>
+
+            <VerticalStackLayout Spacing="12" IsVisible="{Binding ShowsMethodChooser}">
+                <Border StrokeThickness="0"
+                        AutomationId="TwoFactorChooseTotp"
+                        Padding="16,0"
+                        MinimumHeightRequest="56"
+                        HorizontalOptions="Fill"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}">
+                    <Border.StrokeShape>
+                        <shapes:RoundRectangle CornerRadius="16" />
+                    </Border.StrokeShape>
+                    <Border.GestureRecognizers>
+                        <TapGestureRecognizer Command="{Binding ChooseTotpCommand}" />
+                    </Border.GestureRecognizers>
+                    <Label Text="{x:Static vm:TwoFactorChallengeViewModel.TotpOptionLabel}"
+                           Style="{StaticResource BodyText}"
+                           VerticalOptions="Center" />
+                </Border>
+
+                <Border StrokeThickness="0"
+                        AutomationId="TwoFactorChooseBackupCode"
+                        Padding="16,0"
+                        MinimumHeightRequest="56"
+                        HorizontalOptions="Fill"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}">
+                    <Border.StrokeShape>
+                        <shapes:RoundRectangle CornerRadius="16" />
+                    </Border.StrokeShape>
+                    <Border.GestureRecognizers>
+                        <TapGestureRecognizer Command="{Binding ChooseBackupCodeCommand}" />
+                    </Border.GestureRecognizers>
+                    <Label Text="{x:Static vm:TwoFactorChallengeViewModel.BackupCodeOptionLabel}"
+                           Style="{StaticResource BodyText}"
+                           VerticalOptions="Center" />
+                </Border>
+            </VerticalStackLayout>
+
+            <Border StrokeThickness="0"
+                    Padding="16"
+                    IsVisible="{Binding ShowsCodeEntry}"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}">
+                <Border.StrokeShape>
+                    <shapes:RoundRectangle CornerRadius="20" />
+                </Border.StrokeShape>
+
+                <VerticalStackLayout Spacing="14">
+                    <VerticalStackLayout Spacing="4" IsVisible="{Binding ShowsTotpEntry}">
+                        <Label Text="{x:Static vm:TwoFactorChallengeViewModel.TotpFieldLabel}"
+                               Style="{StaticResource MicroText}" />
+                        <Entry Text="{Binding TotpCode}"
+                               AutomationId="TwoFactorTotpCode"
+                               Placeholder="{x:Static vm:TwoFactorChallengeViewModel.TotpPlaceholder}"
+                               Keyboard="Numeric"
+                               MaxLength="6"
+                               ReturnType="Go"
+                               ReturnCommand="{Binding SubmitCommand}"
+                               MinimumHeightRequest="48"
+                               TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}"
+                               PlaceholderColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                    </VerticalStackLayout>
+
+                    <VerticalStackLayout Spacing="4" IsVisible="{Binding ShowsBackupCodeEntry}">
+                        <Label Text="{x:Static vm:TwoFactorChallengeViewModel.BackupCodeFieldLabel}"
+                               Style="{StaticResource MicroText}" />
+                        <Entry Text="{Binding BackupCode}"
+                               AutomationId="TwoFactorBackupCode"
+                               Placeholder="{x:Static vm:TwoFactorChallengeViewModel.BackupCodePlaceholder}"
+                               MaxLength="11"
+                               ReturnType="Go"
+                               ReturnCommand="{Binding SubmitCommand}"
+                               MinimumHeightRequest="48"
+                               TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}"
+                               PlaceholderColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                    </VerticalStackLayout>
+                </VerticalStackLayout>
+            </Border>
+
+            <Border StrokeThickness="0"
+                    AutomationId="TwoFactorSubmit"
+                    IsVisible="{Binding ShowsCodeEntry}"
+                    Padding="16,0"
+                    MinimumHeightRequest="56"
+                    HorizontalOptions="Fill"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource BrandLight}, Dark={StaticResource BrandDark}}">
+                <Border.StrokeShape>
+                    <shapes:RoundRectangle CornerRadius="16" />
+                </Border.StrokeShape>
+                <Border.GestureRecognizers>
+                    <TapGestureRecognizer Command="{Binding SubmitCommand}" />
+                </Border.GestureRecognizers>
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10" HorizontalOptions="Center" VerticalOptions="Center">
+                    <ActivityIndicator Grid.Column="0"
+                                       IsVisible="{Binding IsBusy}"
+                                       IsRunning="{Binding IsBusy}"
+                                       WidthRequest="18"
+                                       HeightRequest="18"
+                                       VerticalOptions="Center"
+                                       Color="{AppThemeBinding Light={StaticResource BrandInkLight}, Dark={StaticResource BrandInkDark}}" />
+                    <Label Grid.Column="1"
+                           Text="{x:Static vm:TwoFactorChallengeViewModel.VerifyActionLabel}"
+                           Style="{StaticResource BodyText}"
+                           HorizontalOptions="Center"
+                           VerticalOptions="Center"
+                           TextColor="{AppThemeBinding Light={StaticResource BrandInkLight}, Dark={StaticResource BrandInkDark}}" />
+                </Grid>
+            </Border>
+
+            <Border StrokeThickness="0"
+                    AutomationId="TwoFactorUsePasskey"
+                    IsVisible="{Binding CanUsePasskey}"
+                    Padding="16,12"
+                    MinimumHeightRequest="56"
+                    HorizontalOptions="Fill"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}">
+                <Border.StrokeShape>
+                    <shapes:RoundRectangle CornerRadius="16" />
+                </Border.StrokeShape>
+                <Border.GestureRecognizers>
+                    <TapGestureRecognizer Command="{Binding UsePasskeyCommand}" />
+                </Border.GestureRecognizers>
+                <VerticalStackLayout Spacing="2" VerticalOptions="Center">
+                    <Label Text="{x:Static vm:TwoFactorChallengeViewModel.UsePasskeyActionLabel}"
+                           Style="{StaticResource BodyText}" />
+                    <Label Text="{x:Static vm:TwoFactorChallengeViewModel.UsePasskeyHint}"
+                           Style="{StaticResource MetaText}" />
+                </VerticalStackLayout>
+            </Border>
+
+            <Label Text="{Binding ErrorMessage}"
+                   AutomationId="TwoFactorMessage"
+                   Style="{StaticResource MetaText}"
+                   TextColor="{AppThemeBinding Light={StaticResource ErrTextLight}, Dark={StaticResource ErrTextDark}}"
+                   IsVisible="{Binding ErrorMessage, Converter={StaticResource StringNotEmptyConverter}}" />
+
+            <Grid AutomationId="TwoFactorSwitchMethod"
+                  IsVisible="{Binding ShowsMethodSwitch}"
+                  MinimumHeightRequest="48"
+                  BackgroundColor="Transparent"
+                  VerticalOptions="Center">
+                <Grid.GestureRecognizers>
+                    <TapGestureRecognizer Command="{Binding SwitchMethodCommand}" />
+                </Grid.GestureRecognizers>
+                <Label Text="{Binding MethodSwitchLabel}"
+                       Style="{StaticResource BodyText}"
+                       VerticalTextAlignment="Center" />
+            </Grid>
+
+            <Grid AutomationId="TwoFactorCancel"
+                  MinimumHeightRequest="48"
+                  BackgroundColor="Transparent"
+                  VerticalOptions="Center">
+                <Grid.GestureRecognizers>
+                    <TapGestureRecognizer Command="{Binding CancelCommand}" />
+                </Grid.GestureRecognizers>
+                <Label Text="{x:Static vm:TwoFactorChallengeViewModel.CancelActionLabel}"
+                       Style="{StaticResource MetaText}"
+                       VerticalTextAlignment="Center" />
+            </Grid>
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>

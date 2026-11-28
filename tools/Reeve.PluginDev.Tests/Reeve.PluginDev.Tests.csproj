@@ -1,0 +1,51 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>$(ReeveTargetFramework)</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);MSB3277</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="FluentAssertions" />
+    <PackageReference Include="Corvus.Text.Json.Validator" />
+    <PackageReference Include="JunitXml.TestLogger" />
+    <PackageReference Include="Microsoft.Build.Utilities.Core" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\third-party-notices\WriteThirdPartyNotices.cs" Link="ThirdPartyNotices\WriteThirdPartyNotices.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Reeve.PluginDev\Reeve.PluginDev.csproj" />
+    <ProjectReference Include="..\..\backend\tests\Fixtures\PluginWithObserver\PluginWithObserver.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\backend\tests\Fixtures\PluginWithObserverNoCheckpoint\PluginWithObserverNoCheckpoint.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\..\backend\tests\Reeve.Infrastructure.Tests\Plugins\Workloads\fixtures\*.json"
+          CopyToOutputDirectory="PreserveNewest"
+          Link="fixtures\%(Filename)%(Extension)" />
+    <None Include="..\..\schemas\deployment.schema.json"
+          CopyToOutputDirectory="PreserveNewest"
+          Link="deployment.schema.json" />
+  </ItemGroup>
+
+  <Target Name="ReeveDropCorvusAnalyzer" BeforeTargets="CoreCompile">
+    <ItemGroup>
+      <Analyzer Remove="@(Analyzer)" Condition="'%(Filename)' == 'Corvus.Text.Json.Analyzers'" />
+    </ItemGroup>
+  </Target>
+
+</Project>

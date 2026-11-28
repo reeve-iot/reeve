@@ -1,0 +1,37 @@
+{{- if and .Values.prometheus.enabled .Values.prometheus.serviceMonitor.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "reeve.fullname" . }}-backend
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "reeve.labels" . | nindent 4 }}
+    {{- with .Values.prometheus.serviceMonitor.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "reeve.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: backend
+  endpoints:
+  - port: http
+    path: /metrics
+    interval: {{ .Values.prometheus.serviceMonitor.interval }}
+    scrapeTimeout: {{ .Values.prometheus.serviceMonitor.scrapeTimeout }}
+    scheme: http
+    {{- if .Values.prometheus.serviceMonitor.honorLabels }}
+    honorLabels: true
+    {{- end }}
+    {{- /* The scraper sends the Secret the backend reads; a file source has no Secret the scraper could name. */}}
+    {{- $tokenMode := include "reeve.secret.mode" (dict "root" . "id" "metrics-token") }}
+    {{- if eq $tokenMode "file" }}
+    {{- fail "metrics.bearerTokenSource.file cannot be scraped by the ServiceMonitor: use value, existingSecret or externalSecret" }}
+    {{- else if $tokenMode }}
+    authorization:
+      type: Bearer
+      credentials:
+        name: {{ include "reeve.metrics.bearerTokenSecretName" . }}
+        key: {{ include "reeve.metrics.bearerTokenSecretKey" . }}
+    {{- end }}
+{{- end }}

@@ -1,0 +1,17 @@
+{{- if and .Values.managed.files (not .Values.managed.existingConfigMap) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "reeve.managed.configMapName" . }}
+  labels:
+    {{- include "reeve.labels" . | nindent 4 }}
+data:
+  {{- range $name, $content := .Values.managed.files }}
+  {{ $name }}: |
+    {{- if kindIs "string" $content }}
+    {{- $content | nindent 4 }}
+    {{- else }}
+    {{- $content | toPrettyJson | nindent 4 }}
+    {{- end }}
+  {{- end }}
+{{- end }}

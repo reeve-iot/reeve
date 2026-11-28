@@ -1,0 +1,131 @@
+<Project>
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.targets', '$(MSBuildThisFileDirectory)../'))" />
+
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'Reeve.Domain'">
+    <ReeveAllowedProjectReference Include="Reeve.Contracts" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'Reeve.Contracts'">
+    <ReeveAllowedProjectReference Include="__none__" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'Reeve.Application'">
+    <ReeveAllowedProjectReference Include="Reeve.Domain" />
+    <ReeveAllowedProjectReference Include="Reeve.Contracts" />
+    <ReeveAllowedProjectReference Include="Reeve.PluginAbstractions" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'Reeve.Domain'">
+    <ReeveAllowedCompileReference Include="Reeve.Contracts" />
+    <ReeveAllowedCompileReference Include="Reeve.Workloads.Abstractions" />
+    <ReeveAllowedCompileReference Include="Reeve.Pipeline" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'Reeve.Application'">
+    <ReeveAllowedCompileReference Include="Reeve.Domain" />
+    <ReeveAllowedCompileReference Include="Reeve.Contracts" />
+    <ReeveAllowedCompileReference Include="Reeve.PluginAbstractions" />
+    <ReeveAllowedCompileReference Include="Reeve.Adapters.Protocol" />
+    <ReeveAllowedCompileReference Include="Reeve.Workloads.Abstractions" />
+    <ReeveAllowedCompileReference Include="Reeve.Pipeline" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <ReeveLayerRulePage>docs/architecture/constraints.md, "Layering and dependencies"</ReeveLayerRulePage>
+    <ReeveIsPluginProject>$(MSBuildProjectName.StartsWith('Reeve.Plugins.'))</ReeveIsPluginProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ReeveDeclaredProjectReference Include="@(ProjectReference->'%(Filename)')" />
+  </ItemGroup>
+
+  <Target Name="ReeveEnforceDeclaredProjectReferences"
+          BeforeTargets="BeforeBuild"
+          Condition="'@(ReeveAllowedProjectReference)' != ''">
+
+    <ItemGroup>
+      <_ReeveUndeclaredReference Include="@(ReeveDeclaredProjectReference)"
+                                 Exclude="@(ReeveAllowedProjectReference)" />
+    </ItemGroup>
+
+    <Error Condition="'@(_ReeveUndeclaredReference)' != ''"
+           Code="REEVE0001"
+           Text="Layering violation: $(MSBuildProjectName) references @(_ReeveUndeclaredReference, ', '), which is not in its declared reference set (@(ReeveAllowedProjectReference, ', ')). Remove the reference, or — if the layering itself is changing — amend $(ReeveLayerRulePage) and the matching ReeveAllowedProjectReference list in backend/Directory.Build.targets." />
+  </Target>
+
+  <Target Name="ReeveEnforceSelfContainedPackage"
+          BeforeTargets="BeforeBuild"
+          Condition="'$(ReeveSelfContainedPackage)' == 'true'">
+
+    <ItemGroup>
+      <_ReeveForbiddenSelfContainedReference Include="@(ReeveDeclaredProjectReference)"
+                                             Exclude="@(ReeveAllowedSiblingProjectReference)" />
+    </ItemGroup>
+
+    <Error Condition="'@(_ReeveForbiddenSelfContainedReference)' != ''"
+           Code="REEVE0005"
+           Text="Closure violation: $(MSBuildProjectName) project-references @(_ReeveForbiddenSelfContainedReference, ', '). This package is published for authors outside this repository, so it must reach nothing in it — the reference has to become a package reference, or the type has to stay behind. A package published alongside this one may be named in ReeveAllowedSiblingProjectReference instead." />
+
+    <ItemGroup>
+      <_ReeveExtraFrameworkReference Include="@(FrameworkReference)" Exclude="Microsoft.NETCore.App" />
+      <_ReeveExtraFrameworkReference Remove="@(ReeveAllowedFrameworkReference)" />
+    </ItemGroup>
+
+    <Error Condition="'@(_ReeveExtraFrameworkReference)' != ''"
+           Code="REEVE0005"
+           Text="Closure violation: $(MSBuildProjectName) declares FrameworkReference @(_ReeveExtraFrameworkReference, ', '), which is not in its declared set (@(ReeveAllowedFrameworkReference, ', ')). A block author must not have to bring ASP.NET along to compile a block. Microsoft.NETCore.App is excluded because the SDK adds it to every project — it is the runtime, not a dependency anyone chose." />
+  </Target>
+
+  <Target Name="ReeveEnforceDeclaredPackageReferences"
+          BeforeTargets="BeforeBuild"
+          Condition="'@(ReeveAllowedPackageReference)' != ''">
+
+    <ItemGroup>
+      <_ReeveUndeclaredPackage Include="@(PackageReference->'%(Identity)')"
+                               Exclude="@(ReeveAllowedPackageReference)" />
+    </ItemGroup>
+
+    <Error Condition="'@(_ReeveUndeclaredPackage)' != ''"
+           Code="REEVE0004"
+           Text="Dependency violation: $(MSBuildProjectName) references the package @(_ReeveUndeclaredPackage, ', '), which is not in its declared set (@(ReeveAllowedPackageReference, ', ')). This package's whole reason to exist is that its dependency list stays this short; widening it needs an argument, made by editing the list in backend/Directory.Build.targets." />
+  </Target>
+
+  <Target Name="ReeveEnforceDeclaredCompileClosure"
+          BeforeTargets="CoreCompile"
+          Condition="'@(ReeveAllowedCompileReference)' != ''">
+
+    <ItemGroup>
+      <_ReeveResolvedReeveReference Include="@(ReferencePath->'%(Filename)')"
+                                    Condition="$([System.String]::Copy('%(Filename)').StartsWith('Reeve.'))" />
+      <_ReeveUndeclaredCompileReference Include="@(_ReeveResolvedReeveReference)"
+                                        Exclude="@(ReeveAllowedCompileReference)" />
+    </ItemGroup>
+
+    <Error Condition="'@(_ReeveUndeclaredCompileReference)' != ''"
+           Code="REEVE0002"
+           Text="Layering violation: $(MSBuildProjectName) compiles against @(_ReeveUndeclaredCompileReference, ', '), which is outside its declared closure (@(ReeveAllowedCompileReference, ', ')). This fires on a transitive edge too — find which reference drags the assembly in rather than widening the list. If the layering itself is changing, amend $(ReeveLayerRulePage) and the matching ReeveAllowedCompileReference list in backend/Directory.Build.targets." />
+  </Target>
+
+  <Target Name="ReeveForbidPluginReferences"
+          BeforeTargets="BeforeBuild"
+          Condition="'$(ReeveIsPluginProject)' != 'true'">
+
+    <ItemGroup>
+      <_ReeveCandidatePluginEdge Include="@(ReeveDeclaredProjectReference)" />
+      <_ReeveCandidatePluginEdge Include="@(PackageReference->'%(Identity)')" />
+      <_ReevePluginEdge Include="@(_ReeveCandidatePluginEdge)"
+                        Condition="$([System.String]::Copy('%(Identity)').StartsWith('Reeve.Plugins.'))" />
+    </ItemGroup>
+
+    <Error Condition="'@(_ReevePluginEdge)' != ''"
+           Code="REEVE0003"
+           Text="Layering violation: $(MSBuildProjectName) references the plugin @(_ReevePluginEdge, ', '). No backend project may take a compile-time edge to a plugin; plugins reach the host through the runtime plugin host. See $(ReeveLayerRulePage)." />
+  </Target>
+
+  <ItemGroup Condition="'$(IsTestProject)' == 'true'">
+    <Compile Include="$(MSBuildThisFileDirectory)tests/Shared/TestTempRoot.cs" Link="Shared/TestTempRoot.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)tests/Shared/TestBuildOutput.cs" Link="Shared/TestBuildOutput.cs" />
+    <AssemblyMetadata Include="ReeveSdkTargetFramework" Value="$(ReeveSdkTargetFramework)" />
+  </ItemGroup>
+
+</Project>

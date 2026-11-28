@@ -1,0 +1,84 @@
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Logging.Abstractions;
+using Reeve.Application.Devices;
+using Reeve.Contracts.Devices;
+using Reeve.Infrastructure.Devices;
+using Reeve.Infrastructure.Persistence;
+
+namespace Reeve.Infrastructure.IntegrationTests.Devices;
+
+[Collection("InfrastructureIntegration")]
+public sealed class PluginDeviceRuntimeServiceAnnounceRaceTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 11, 5, 9, 0, 0, TimeSpan.Zero);
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(3)]
+    public async Task Concurrent_announces_of_a_new_device_converge_on_one_row_and_every_caller_proceeds(int replicas)
+    {
+        var dbName = $"{nameof(Concurrent_announces_of_a_new_device_converge_on_one_row_and_every_caller_proceeds)}_{replicas}";
+        var instanceId = Guid.NewGuid();
+        using var seed = TestDbContextFactory.Create(dbName);
+        seed.SeedPluginInstance(instanceId);
+
+        var rendezvous = new Rendezvous(replicas);
+        var contexts = Enumerable.Range(0, replicas)
+            .Select(_ => TestDbContextFactory.Create(dbName, ensureFresh: false, interceptors: [new RendezvousBeforeFirstSave(rendezvous)]))
+            .ToList();
+        try
+        {
+            var results = await Task.WhenAll(contexts.Select(db => Task.Run(() => AnnounceAsync(db, instanceId, "lamp-1"))));
+
+            results.Select(result => result.LogicalDeviceId).Distinct().Should().ContainSingle();
+            results.Select(result => result.DeviceSourceId).Distinct().Should().ContainSingle();
+            results.Count(result => result.CreatedDeviceSource).Should().Be(1, "only the winning insert created the source");
+
+            using var fresh = TestDbContextFactory.Create(dbName, ensureFresh: false);
+            (await fresh.DeviceSources.AsNoTracking().CountAsync(s => s.PluginInstanceId == instanceId && s.ExternalId == "lamp-1"))
+                .Should().Be(1);
+            (await fresh.LogicalDevices.AsNoTracking().CountAsync()).Should().Be(1, "a losing insert must not leave an orphan device");
+        }
+        finally
+        {
+            foreach (var db in contexts) await db.DisposeAsync();
+        }
+    }
+
+    private static Task<PluginDeviceRuntimeResolution> AnnounceAsync(ReeveDbContext db, Guid instanceId, string externalId)
+    {
+        var clock = new TestClock(Now);
+        return new PluginDeviceRuntimeService(db, clock, new NoOpLogicalDeviceRealtimeNotifier(),
+                NullLogger<PluginDeviceRuntimeService>.Instance, IngestViewCaching.Standalone(clock))
+            .SyncDiscoveredDeviceAsync(
+                new PluginDeviceRuntimeDiscoveryRequest(instanceId, externalId, externalId, "Light", "Lamp", null),
+                Array.Empty<DeviceCapabilityDto>(),
+                SourceHealth.Online);
+    }
+
+    private sealed class Rendezvous(int parties)
+    {
+        private readonly TaskCompletionSource released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int arrived;
+
+        public Task ArriveAsync()
+        {
+            if (Interlocked.Increment(ref arrived) == parties) released.TrySetResult();
+            return released.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        }
+    }
+
+    private sealed class RendezvousBeforeFirstSave(Rendezvous rendezvous) : SaveChangesInterceptor
+    {
+        private int saves;
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData,
+            InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (Interlocked.Increment(ref saves) == 1) await rendezvous.ArriveAsync();
+            return result;
+        }
+    }
+}

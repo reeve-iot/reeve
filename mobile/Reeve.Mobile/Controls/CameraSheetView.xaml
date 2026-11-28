@@ -1,0 +1,457 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<ContentView
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:shapes="clr-namespace:Microsoft.Maui.Controls.Shapes;assembly=Microsoft.Maui.Controls"
+    xmlns:infra="clr-namespace:Reeve.Mobile.Infrastructure"
+    xmlns:rows="clr-namespace:Reeve.Mobile.Core.ViewModels.Controls;assembly=Reeve.Mobile.Core"
+    xmlns:controls="clr-namespace:Reeve.Mobile.Controls"
+    xmlns:conv="clr-namespace:Reeve.Mobile.Converters"
+    x:Class="Reeve.Mobile.Controls.CameraSheetView"
+    x:Name="Root"
+    HorizontalOptions="Fill">
+
+    <ContentView.Resources>
+
+        <conv:BytesToImageSourceConverter x:Key="BytesToImageSourceConverter" />
+
+        <DataTemplate x:Key="RowToggle" x:DataType="rows:ToggleControlRow">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" MinimumHeightRequest="56" Padding="0,4"
+                  BackgroundColor="Transparent"
+                  AutomationId="{Binding Key}">
+                <Grid.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="OnToggleRowTapped" />
+                </Grid.GestureRecognizers>
+                <Label Grid.Column="0"
+                       Text="{Binding Label}"
+                       FontSize="15"
+                       VerticalOptions="Center"
+                       TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                <controls:SwitchPill Grid.Column="1"
+                                     IsOn="{Binding IsOn, Mode=OneWay}"
+                                     InputTransparent="True"
+                                     VerticalOptions="Center" />
+            </Grid>
+        </DataTemplate>
+
+        <DataTemplate x:Key="RowNumber" x:DataType="rows:NumberControlRow">
+            <VerticalStackLayout Spacing="2" Padding="0,4">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                    <Label Grid.Column="0"
+                           Text="{Binding Label}"
+                           FontSize="15"
+                           VerticalOptions="Center"
+                           TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                    <Label Grid.Column="1"
+                           Text="{Binding ValueDisplay}"
+                           FontSize="15"
+                           VerticalOptions="Center"
+                           TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                </Grid>
+
+                <Slider IsVisible="{Binding HasRange}"
+                        Minimum="{Binding Minimum}"
+                        Maximum="{Binding Maximum}"
+                        Value="{Binding Value, Mode=TwoWay}"
+                        DragCompletedCommand="{Binding CommitCommand}"
+                        IsEnabled="{Binding IsControllable}"
+                        AutomationId="{Binding Key}"
+                        SemanticProperties.Description="{Binding Label}"
+                        MinimumTrackColor="{AppThemeBinding Light={StaticResource BrandLight}, Dark={StaticResource BrandDark}}"
+                        MaximumTrackColor="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}"
+                        ThumbColor="{AppThemeBinding Light={StaticResource BrandLight}, Dark={StaticResource BrandDark}}" />
+
+                <Entry IsVisible="{Binding ShowEntry}"
+                       Text="{Binding Draft, Mode=TwoWay}"
+                       Keyboard="Text"
+                       IsSpellCheckEnabled="False"
+                       IsTextPredictionEnabled="False"
+                       Placeholder="{Binding Label}"
+                       ReturnCommand="{Binding CommitDraftCommand}"
+                       IsEnabled="{Binding IsControllable}"
+                       SemanticProperties.Description="{Binding Label}"
+                       AutomationId="{Binding Key}" />
+
+                <Label IsVisible="{Binding DraftRejected}"
+                       Text="Not a number — nothing was sent."
+                       FontSize="12"
+                       TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+            </VerticalStackLayout>
+        </DataTemplate>
+
+        <DataTemplate x:Key="RowEnum" x:DataType="rows:EnumControlRow">
+            <VerticalStackLayout Spacing="6" Padding="0,4">
+                <Label Text="{Binding Label}"
+                       FontSize="15"
+                       TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                <Label Text="{Binding SelectedOption.Display, TargetNullValue='—', FallbackValue='—'}"
+                       FontSize="13"
+                       TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+
+                <FlexLayout BindableLayout.ItemsSource="{Binding Options}"
+                            Wrap="Wrap"
+                            JustifyContent="Start">
+                    <BindableLayout.ItemTemplate>
+                        <DataTemplate x:DataType="{x:Null}">
+                            <Border StrokeThickness="0"
+                                    Margin="0,0,8,8"
+                                    MinimumHeightRequest="48"
+                                    MinimumWidthRequest="56"
+                                    Padding="16,0"
+                                    BackgroundColor="{AppThemeBinding Light={StaticResource Sur2Light}, Dark={StaticResource Sur2Dark}}">
+                                <Border.StrokeShape>
+                                    <shapes:RoundRectangle CornerRadius="12" />
+                                </Border.StrokeShape>
+                                <Border.GestureRecognizers>
+                                    <TapGestureRecognizer Tapped="OnEnumOptionTapped" />
+                                </Border.GestureRecognizers>
+                                <SemanticProperties.Description>
+                                    <Binding Path="Display" />
+                                </SemanticProperties.Description>
+                                <Label Text="{Binding Display}"
+                                       FontSize="14"
+                                       HorizontalOptions="Center"
+                                       VerticalOptions="Center"
+                                       TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                            </Border>
+                        </DataTemplate>
+                    </BindableLayout.ItemTemplate>
+                </FlexLayout>
+            </VerticalStackLayout>
+        </DataTemplate>
+
+        <DataTemplate x:Key="RowText" x:DataType="rows:TextControlRow">
+            <VerticalStackLayout Spacing="4" Padding="0,4">
+                <Label Text="{Binding Label}"
+                       FontSize="15"
+                       TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                <Entry Text="{Binding Value, Mode=TwoWay}"
+                       ReturnCommand="{Binding CommitCommand}"
+                       IsEnabled="{Binding IsControllable}"
+                       AutomationId="{Binding Key}" />
+            </VerticalStackLayout>
+        </DataTemplate>
+
+        <DataTemplate x:Key="RowChannel" x:DataType="rows:ChannelControlRow">
+            <VerticalStackLayout Spacing="4" Padding="0,4"
+                                 BindableLayout.ItemsSource="{Binding Gangs}">
+                <BindableLayout.ItemTemplate>
+                    <DataTemplate x:DataType="rows:ToggleControlRow">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" MinimumHeightRequest="56"
+                              BackgroundColor="Transparent"
+                              AutomationId="{Binding Key}">
+                            <Grid.GestureRecognizers>
+                                <TapGestureRecognizer Tapped="OnToggleRowTapped" />
+                            </Grid.GestureRecognizers>
+                            <Label Grid.Column="0"
+                                   Text="{Binding Label}"
+                                   FontSize="15"
+                                   VerticalOptions="Center"
+                                   TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                            <controls:SwitchPill Grid.Column="1"
+                                                 IsOn="{Binding IsOn, Mode=OneWay}"
+                                                 InputTransparent="True"
+                                                 VerticalOptions="Center" />
+                        </Grid>
+                    </DataTemplate>
+                </BindableLayout.ItemTemplate>
+            </VerticalStackLayout>
+        </DataTemplate>
+
+        <DataTemplate x:Key="RowColor" x:DataType="rows:ColorControlRow">
+            <Grid ColumnDefinitions="*,32" ColumnSpacing="12" MinimumHeightRequest="48" Padding="0,4">
+                <Label Grid.Column="0"
+                       Text="{Binding Label}"
+                       FontSize="15"
+                       VerticalOptions="Center"
+                       TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                <Border Grid.Column="1"
+                        StrokeThickness="0"
+                        HeightRequest="32"
+                        WidthRequest="32"
+                        VerticalOptions="Center"
+                        BackgroundColor="{Binding Hex, Converter={StaticResource HexToColorConverter}}">
+                    <Border.StrokeShape>
+                        <shapes:RoundRectangle CornerRadius="16" />
+                    </Border.StrokeShape>
+                </Border>
+            </Grid>
+        </DataTemplate>
+
+        <DataTemplate x:Key="RowReading" x:DataType="rows:ReadingControlRow">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" MinimumHeightRequest="44" Padding="0,4">
+                <Label Grid.Column="0"
+                       Text="{Binding Label}"
+                       FontSize="15"
+                       VerticalOptions="Center"
+                       TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                <Label Grid.Column="1"
+                       Text="{Binding ValueDisplay}"
+                       FontSize="15"
+                       FontAttributes="Bold"
+                       VerticalOptions="Center"
+                       TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+            </Grid>
+        </DataTemplate>
+
+        <DataTemplate x:Key="RowPtzPad" x:DataType="rows:CameraPtzPadRow">
+            <controls:CameraPtzPadView />
+        </DataTemplate>
+
+        <infra:DeviceControlRowTemplateSelector x:Key="RowSelector"
+                                                PtzPadTemplate="{StaticResource RowPtzPad}"
+                                                ToggleTemplate="{StaticResource RowToggle}"
+                                                NumberTemplate="{StaticResource RowNumber}"
+                                                EnumTemplate="{StaticResource RowEnum}"
+                                                ChannelTemplate="{StaticResource RowChannel}"
+                                                TextTemplate="{StaticResource RowText}"
+                                                ColorTemplate="{StaticResource RowColor}"
+                                                ReadingTemplate="{StaticResource RowReading}" />
+    </ContentView.Resources>
+
+    <ScrollView x:Name="Scroller" HorizontalOptions="Fill" SafeAreaEdges="None">
+    <VerticalStackLayout x:Name="SheetLayout" HorizontalOptions="Fill" SafeAreaEdges="None">
+
+        <BoxView IsVisible="{Binding IsNotCameraFullScreen}"
+                 HeightRequest="4" WidthRequest="36" CornerRadius="2" Margin="0,8,0,12" HorizontalOptions="Center"
+                 Color="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}" />
+
+        <controls:SheetHeaderView IsVisible="{Binding IsNotCameraFullScreen}" />
+
+        <Grid x:Name="Top" RowDefinitions="Auto,Auto" Padding="16,0,16,8" HorizontalOptions="Fill" SafeAreaEdges="None">
+
+            <Border x:Name="PictureBox"
+                    StrokeThickness="0"
+                    BackgroundColor="Black"
+                    HorizontalOptions="Fill"
+                    HeightRequest="{Binding PictureHeight, Source={x:Reference Root}}">
+                <Border.StrokeShape>
+                    <RoundRectangle x:Name="PictureShape" CornerRadius="12" />
+                </Border.StrokeShape>
+
+                <Grid>
+                    <controls:ClaimingWebView x:Name="Picture"
+                                              AutomationId="CameraPicture"
+                                              BackgroundColor="Black"
+                                              Navigating="OnPictureNavigating"
+                                              Navigated="OnPictureNavigated"
+                                              HorizontalOptions="Fill"
+                                              VerticalOptions="Fill" />
+
+                    <Grid x:Name="PictureOverlay"
+                          IsVisible="{Binding Picture.ShowOverlay}"
+                          BackgroundColor="{StaticResource Sur2Dark}"
+                          AutomationId="CameraPictureState"
+                          SemanticProperties.Description="{Binding Picture.Description}">
+                        <Grid.GestureRecognizers>
+                            <TapGestureRecognizer Command="{Binding Picture.RetryCommand}" />
+                        </Grid.GestureRecognizers>
+
+                        <Path Data="{StaticResource IconCamera}"
+                              IsVisible="{Binding Picture.ShowPlaceholder}"
+                              Aspect="Uniform" StrokeThickness="1.6" StrokeLineCap="Round" StrokeLineJoin="Round"
+                              WidthRequest="44" HeightRequest="44"
+                              HorizontalOptions="Center" VerticalOptions="Center"
+                              Stroke="{StaticResource MutDark}" />
+
+                        <Image Source="{Binding Picture.StillBytes, Converter={StaticResource BytesToImageSourceConverter}}"
+                               IsVisible="{Binding Picture.ShowStill}"
+                               AutomationId="CameraStill"
+                               Aspect="AspectFill"
+                               HorizontalOptions="Fill" VerticalOptions="Fill" />
+
+                        <BoxView Color="Black" Opacity="0.35" IsVisible="{Binding Picture.ShowStill}" InputTransparent="True" />
+
+                        <Border StrokeThickness="0" Padding="16,10" BackgroundColor="#8C000000"
+                                HorizontalOptions="Center" VerticalOptions="Center" InputTransparent="True">
+                            <Border.StrokeShape>
+                                <shapes:RoundRectangle CornerRadius="12" />
+                            </Border.StrokeShape>
+                            <VerticalStackLayout Spacing="6" HorizontalOptions="Center">
+                                <ActivityIndicator IsRunning="{Binding Picture.ShowConnecting}"
+                                                   IsVisible="{Binding Picture.ShowConnecting}"
+                                                   HeightRequest="28" WidthRequest="28"
+                                                   Color="{StaticResource TxtDark}" />
+                                <Label Text="Connecting…"
+                                       IsVisible="{Binding Picture.ShowConnecting}"
+                                       FontSize="15" FontAttributes="Bold" HorizontalTextAlignment="Center"
+                                       TextColor="{StaticResource TxtDark}" />
+                                <Path Data="{StaticResource IconAlertCircle}"
+                                      IsVisible="{Binding Picture.ShowCantPlay}"
+                                      Aspect="Uniform" StrokeThickness="1.8" StrokeLineCap="Round" StrokeLineJoin="Round"
+                                      WidthRequest="20" HeightRequest="20" HorizontalOptions="Center"
+                                      Stroke="{StaticResource ErrTextDark}" />
+                                <Label Text="Can't play"
+                                       IsVisible="{Binding Picture.ShowCantPlay}"
+                                       FontSize="15" FontAttributes="Bold" HorizontalTextAlignment="Center"
+                                       TextColor="{StaticResource ErrTextDark}" />
+                                <Label Text="Picture hidden"
+                                       IsVisible="{Binding Picture.ShowHidden}"
+                                       AutomationId="CameraHidden"
+                                       FontSize="15" FontAttributes="Bold" HorizontalTextAlignment="Center"
+                                       TextColor="{StaticResource TxtDark}" />
+                                <Label Text="{Binding Picture.HiddenText}"
+                                       IsVisible="{Binding Picture.ShowHidden}"
+                                       FontSize="13" HorizontalTextAlignment="Center"
+                                       TextColor="{StaticResource TxtDark}" />
+                                <Label Text="{Binding Picture.HintText}"
+                                       IsVisible="{Binding Picture.ShowCantPlay}"
+                                       AutomationId="CameraRetry"
+                                       FontSize="13" HorizontalTextAlignment="Center"
+                                       TextColor="{StaticResource TxtDark}" />
+                            </VerticalStackLayout>
+                        </Border>
+
+                        <Border StrokeThickness="0" Padding="8,3" BackgroundColor="#8C000000"
+                                HorizontalOptions="Start" VerticalOptions="End" Margin="10"
+                                IsVisible="{Binding Picture.ShowStill}" InputTransparent="True">
+                            <Border.StrokeShape>
+                                <shapes:RoundRectangle CornerRadius="6" />
+                            </Border.StrokeShape>
+                            <Label Text="{Binding Picture.StillCaption}" FontSize="12" FontAttributes="Bold"
+                                   TextColor="{StaticResource TxtDark}" />
+                        </Border>
+                    </Grid>
+
+                    <Border StrokeThickness="0" Padding="8,3" BackgroundColor="#8C000000"
+                            HorizontalOptions="Start" VerticalOptions="End" Margin="10"
+                            IsVisible="{Binding Picture.IsLive}" InputTransparent="True"
+                            AutomationId="CameraLive">
+                        <Border.StrokeShape>
+                            <shapes:RoundRectangle CornerRadius="6" />
+                        </Border.StrokeShape>
+                        <HorizontalStackLayout Spacing="5">
+                            <Border WidthRequest="7" HeightRequest="7" StrokeThickness="0" VerticalOptions="Center"
+                                    BackgroundColor="{StaticResource OkDark}">
+                                <Border.StrokeShape>
+                                    <shapes:RoundRectangle CornerRadius="4" />
+                                </Border.StrokeShape>
+                            </Border>
+                            <Label Text="Live" FontSize="12" FontAttributes="Bold" TextColor="{StaticResource TxtDark}" />
+                        </HorizontalStackLayout>
+                    </Border>
+
+                    <Border HorizontalOptions="End" VerticalOptions="End" Margin="12"
+                            WidthRequest="44" HeightRequest="44"
+                            StrokeThickness="0" BackgroundColor="#99000000"
+                            AutomationId="CameraFullScreen"
+                            SemanticProperties.Description="{Binding CameraFullScreenLabel}"
+                            IsVisible="{Binding CanFullScreenCamera}">
+                        <Border.StrokeShape>
+                            <shapes:RoundRectangle CornerRadius="22" />
+                        </Border.StrokeShape>
+                        <Border.GestureRecognizers>
+                            <TapGestureRecognizer Command="{Binding ToggleCameraFullScreenCommand}" />
+                        </Border.GestureRecognizers>
+                        <Grid WidthRequest="22" HeightRequest="22" HorizontalOptions="Center" VerticalOptions="Center">
+                            <Path Data="{StaticResource IconFullScreenEnter}" Aspect="Uniform" Fill="White"
+                                  IsVisible="{Binding IsNotCameraFullScreen}" />
+                            <Path Data="{StaticResource IconFullScreenExit}" Aspect="Uniform" Fill="White"
+                                  IsVisible="{Binding IsCameraFullScreen}" />
+                        </Grid>
+                    </Border>
+                </Grid>
+            </Border>
+
+            <VerticalStackLayout Grid.Row="1" Spacing="8" Margin="0,8,0,0" HorizontalOptions="Fill"
+                                 IsVisible="{Binding IsNotCameraFullScreen}">
+
+            <Grid ColumnDefinitions="*,Auto"
+                  IsVisible="{Binding HasCameraStreamState}">
+                <Label Grid.Column="0"
+                       Text="{Binding CameraStreamState.Label}"
+                       FontSize="14"
+                       TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                <Label Grid.Column="1"
+                       Text="{Binding CameraStreamState.ValueDisplay}"
+                       FontSize="14"
+                       FontAttributes="Bold"
+                       AutomationId="CameraStreamState"
+                       TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+            </Grid>
+
+            <Label Text="{Binding StatusMessage}"
+                   FontSize="13"
+                   HorizontalTextAlignment="Center"
+                   AutomationId="CameraStatus"
+                   IsVisible="{Binding HasStatusMessage}"
+                   TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+
+            </VerticalStackLayout>
+        </Grid>
+
+            <VerticalStackLayout Padding="16,4,16,16" Spacing="12" HorizontalOptions="Fill"
+                                 IsVisible="{Binding IsNotCameraFullScreen}" SafeAreaEdges="None">
+
+                <VerticalStackLayout BindableLayout.ItemsSource="{Binding CameraGroups}"
+                                     Spacing="8"
+                                     HorizontalOptions="Fill">
+                    <BindableLayout.ItemTemplate>
+                        <DataTemplate x:DataType="rows:CapabilityGroup">
+                            <Border StrokeThickness="0"
+                                    Padding="16,4,16,8"
+                                    BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}"
+                                    HorizontalOptions="Fill">
+                                <Border.StrokeShape>
+                                    <shapes:RoundRectangle CornerRadius="16" />
+                                </Border.StrokeShape>
+
+                                <VerticalStackLayout Spacing="4">
+
+                                    <Grid ColumnDefinitions="*,20"
+                                          ColumnSpacing="12"
+                                          MinimumHeightRequest="56"
+                                          BackgroundColor="Transparent"
+                                          AutomationId="{Binding Slug}"
+                                          SemanticProperties.Description="{Binding AccessibleDescription}">
+                                        <Grid.GestureRecognizers>
+                                            <TapGestureRecognizer Command="{Binding ToggleCommand}" />
+                                        </Grid.GestureRecognizers>
+
+                                        <VerticalStackLayout Grid.Column="0" Spacing="0" VerticalOptions="Center">
+                                            <Label Text="{Binding Title}"
+                                                   FontSize="15"
+                                                   FontAttributes="Bold"
+                                                   TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                                            <Label Text="{Binding Summary}"
+                                                   FontSize="13"
+                                                   MaxLines="1" LineBreakMode="TailTruncation"
+                                                   TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}">
+                                                <Label.Triggers>
+                                                    <DataTrigger TargetType="Label" Binding="{Binding IsExpanded}" Value="True">
+                                                        <Setter Property="IsVisible" Value="False" />
+                                                    </DataTrigger>
+                                                </Label.Triggers>
+                                            </Label>
+                                        </VerticalStackLayout>
+
+                                        <Path Grid.Column="1"
+                                              Data="M10 6 L8.59 7.41 L13.17 12 L8.59 16.59 L10 18 L16 12 Z"
+                                              Aspect="Uniform"
+                                              HeightRequest="20"
+                                              WidthRequest="20"
+                                              VerticalOptions="Center"
+                                              Fill="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}">
+                                            <Path.Triggers>
+                                                <DataTrigger TargetType="Path" Binding="{Binding IsExpanded}" Value="True">
+                                                    <Setter Property="Rotation" Value="90" />
+                                                </DataTrigger>
+                                            </Path.Triggers>
+                                        </Path>
+                                    </Grid>
+
+                                    <VerticalStackLayout IsVisible="{Binding IsExpanded}"
+                                                         BindableLayout.ItemsSource="{Binding Rows}"
+                                                         BindableLayout.ItemTemplateSelector="{StaticResource RowSelector}"
+                                                         Spacing="4" />
+                                </VerticalStackLayout>
+                            </Border>
+                        </DataTemplate>
+                    </BindableLayout.ItemTemplate>
+                </VerticalStackLayout>
+
+                <controls:SheetSettingsView />
+            </VerticalStackLayout>
+    </VerticalStackLayout>
+    </ScrollView>
+</ContentView>

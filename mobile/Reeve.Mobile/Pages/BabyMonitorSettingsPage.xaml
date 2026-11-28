@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:Reeve.Mobile.Core.ViewModels.BabyMonitor;assembly=Reeve.Mobile.Core"
+             x:Class="Reeve.Mobile.Pages.BabyMonitorSettingsPage"
+             x:DataType="vm:BabyMonitorSettingsViewModel"
+             Title="Baby monitor settings"
+             BackgroundColor="{AppThemeBinding Light={StaticResource InkLight}, Dark={StaticResource InkDark}}">
+
+    <ScrollView>
+        <VerticalStackLayout Padding="16,24" Spacing="16">
+
+            <Grid ColumnDefinitions="*,Auto">
+                <Label Grid.Column="0" Text="Alarm settings" Style="{StaticResource DisplayText}" />
+                <Label Grid.Column="1" Text="Close" Style="{StaticResource BodyText}" VerticalOptions="Center"
+                       AutomationId="BabyMonitorSettingsClose" Padding="8,12">
+                    <Label.GestureRecognizers>
+                        <TapGestureRecognizer Tapped="OnCloseTapped" />
+                    </Label.GestureRecognizers>
+                </Label>
+            </Grid>
+
+            <Grid ColumnDefinitions="*,Auto">
+                <Label Grid.Column="0" Text="Sound with vibration" Style="{StaticResource BodyText}" VerticalOptions="Center" />
+                <Switch Grid.Column="1" IsToggled="{Binding SoundEnabled, Mode=TwoWay}" AutomationId="BabyMonitorSoundAndVibration"
+                        SemanticProperties.Description="Sound with vibration. Off means vibration only." />
+            </Grid>
+
+            <VerticalStackLayout Spacing="8" IsVisible="{Binding SoundEnabled}">
+                <Label Text="Sound" Style="{StaticResource BodyText}" />
+                <Picker ItemsSource="{x:Static vm:BabyMonitorSettingsViewModel.SoundChoices}"
+                        SelectedIndex="{Binding SoundIndex, Mode=TwoWay}" AutomationId="BabyMonitorSoundPicker"
+                        TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                <Grid ColumnDefinitions="*,Auto">
+                    <Label Grid.Column="0" Text="Volume" Style="{StaticResource BodyText}" />
+                    <Label Grid.Column="1" Text="{Binding VolumeText}" Style="{StaticResource BodyText}" />
+                </Grid>
+                <Grid ColumnDefinitions="*,72" ColumnSpacing="12">
+                    <Slider Grid.Column="0" Maximum="40" Value="{Binding VolumeSlider, Mode=TwoWay}" AutomationId="BabyMonitorVolume"
+                            VerticalOptions="Center"
+                            DragStartedCommand="{Binding VolumeDragStartedCommand}" DragCompletedCommand="{Binding VolumeDragCompletedCommand}"
+                            MinimumTrackColor="{AppThemeBinding Light={StaticResource BrandLight}, Dark={StaticResource BrandDark}}"
+                            MaximumTrackColor="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}"
+                            ThumbColor="{AppThemeBinding Light={StaticResource BrandLight}, Dark={StaticResource BrandDark}}"
+                            SemanticProperties.Description="Alarm volume. Plays at this level, whatever the system alarm volume above it." />
+                    <Entry Grid.Column="1" Text="{Binding VolumeEntry, Mode=TwoWay}" Keyboard="Numeric" MaxLength="3"
+                           HorizontalTextAlignment="End" AutomationId="BabyMonitorVolumeValue" Completed="OnVolumeEntryCommit" Unfocused="OnVolumeEntryCommit"
+                           TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}"
+                           SemanticProperties.Description="Alarm volume in percent, 0 to 100." />
+                </Grid>
+            </VerticalStackLayout>
+
+            <Button Text="Preview" Command="{Binding PreviewCommand}" AutomationId="BabyMonitorPreview"
+                    HorizontalOptions="Start"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource Sur2Dark}}"
+                    TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+
+            <Grid ColumnDefinitions="*,Auto">
+                <Label Grid.Column="0" Text="Stop automatically at" Style="{StaticResource BodyText}" VerticalOptions="Center" />
+                <Switch Grid.Column="1" IsToggled="{Binding AutoStopEnabled, Mode=TwoWay}" AutomationId="BabyMonitorAutoStop" />
+            </Grid>
+
+            <TimePicker Time="{Binding AutoStopTime, Mode=TwoWay}" IsVisible="{Binding AutoStopEnabled}"
+                        AutomationId="BabyMonitorAutoStopTime"
+                        TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>

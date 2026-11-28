@@ -1,0 +1,1119 @@
+using System.Text.Json;
+using FluentAssertions;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
+using Reeve.Application.Abstractions;
+using Reeve.Application.Authorization;
+using Reeve.Application.Integrations;
+using Reeve.Contracts;
+using Reeve.Contracts.Devices.Canonical;
+using Reeve.Domain.Entities;
+using Reeve.Cluster;
+using Reeve.Infrastructure.Cluster;
+using Reeve.Infrastructure.Cluster.OwnedUnits;
+using Reeve.Infrastructure.Integrations;
+using Reeve.Infrastructure.Integrations.MatterBridge;
+using Reeve.Infrastructure.Persistence;
+using Reeve.MatterBridge.Protocol;
+using Reeve.PluginAbstractions.Devices;
+using Xunit;
+
+namespace Reeve.Infrastructure.Tests.Integrations.MatterBridge;
+
+public sealed class MatterBridgeIntegrationServiceTests
+{
+    private readonly Guid actorUserId = Guid.NewGuid();
+
+    private static ReeveDbContext NewDbContext() =>
+        new(new DbContextOptionsBuilder<ReeveDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .Options);
+
+    private static ReeveDbContext NewCancellationHonouringDbContext() =>
+        new CancellationHonouringDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .Options);
+
+    private sealed class CancellationHonouringDbContext(DbContextOptions<ReeveDbContext> options)
+        : ReeveDbContext(options)
+    {
+        public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        }
+    }
+
+    private static IntegrationSettingsStore NewSettingsStore(ReeveDbContext db) =>
+        Reeve.Infrastructure.Tests.IntegrationSettingsStoreTestFactory.Create(
+            db, new EphemeralDataProtectionProvider(), NullLogger<IntegrationSettingsStore>.Instance);
+
+    private sealed record Harness(
+        MatterBridgeIntegrationService Service,
+        ReeveDbContext Db,
+        IntegrationSettingsStore Store,
+        IAuthorizationService Authz,
+        IMatterBridgeIntegrationHost Host,
+        IMatterBridgeLinkGate Gate,
+        IDeviceService DeviceService,
+        IMatterBridgeLinkClient LinkClient,
+        RecordingConfigChangeWriter ConfigChanges);
+
+    private sealed class RecordingConfigChangeWriter : IConfigChangeWriter
+    {
+        public List<ChangeEntry> Entries { get; } = [];
+
+        public Task WriteAsync(IReadOnlyCollection<ChangeEntry> entries, Func<Task> write, CancellationToken cancellationToken)
+        {
+            Entries.AddRange(entries);
+            return write();
+        }
+    }
+
+    private static Harness Build(bool seedStatusRow = true) => Build(NewDbContext(), seedStatusRow);
+
+    private static Harness Build(ReeveDbContext db, bool seedStatusRow = true)
+    {
+        if (seedStatusRow)
+        {
+            db.IntegrationStatuses.Add(new IntegrationStatus(Guid.NewGuid(), IntegrationKind.MatterBridge, IntegrationHealthStatus.NotConfigured, null, "Not configured"));
+            db.SaveChanges();
+        }
+
+        var store = NewSettingsStore(db);
+        var authz = Substitute.For<IAuthorizationService>();
+        var clock = Substitute.For<ISystemClock>();
+        clock.UtcNow.Returns(DateTimeOffset.UtcNow);
+        var host = Substitute.For<IMatterBridgeIntegrationHost>();
+        var gate = Substitute.For<IMatterBridgeLinkGate>();
+        var deviceService = Substitute.For<IDeviceService>();
+        var linkClient = Substitute.For<IMatterBridgeLinkClient>();
+        linkClient.FindHolderAsync(Arg.Any<CancellationToken>()).Returns(MatterBridgeLinkHolder.None);
+        var configChanges = new RecordingConfigChangeWriter();
+        gate.IsOwner.Returns(true);
+
+        var service = new MatterBridgeIntegrationService(
+            db, store, authz, clock, host, gate, deviceService,
+            new Reeve.Infrastructure.Tests.Fakes.InMemoryDeviceExposureMetadataStore(db),
+            linkClient,
+            configChanges,
+            NullLogger<MatterBridgeIntegrationService>.Instance);
+        return new Harness(service, db, store, authz, host, gate, deviceService,
+            linkClient, configChanges);
+    }
+
+    private static void DenyPermission(IAuthorizationService authz, Guid userId) =>
+        authz.EnsurePermissionAsync(userId, Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new UnauthorizedAccessException("denied")));
+
+    private static User SeedAdmin(ReeveDbContext db, string userName = "admin")
+    {
+        var user = new User(Guid.NewGuid(), userName, "Administrator", null, UserStatus.Active, isBuiltInAdministrator: true);
+        db.Users.Add(user);
+        db.SaveChanges();
+        return user;
+    }
+
+    private static TypedDeviceSummaryResponse Summary(Guid id, string name, DeviceType type, string? room = null) =>
+        new(
+            id, "src-" + id.ToString("N")[..6], name, type.ToString(), "Online",
+            null, room, null, null, null, null, null, "Fresh", true,
+            new EffectiveDeviceAccessResponse(Guid.Empty, true, true, "default", null),
+            []);
+
+    private static LogicalDevice SeedDevice(ReeveDbContext db, Guid id, string name, DeviceType type)
+    {
+        var pluginInstanceId = Guid.NewGuid();
+        db.PluginInstances.Add(new PluginInstance(pluginInstanceId, "virtual-devices", "Owner", true, DateTimeOffset.UtcNow));
+        var source = new DeviceSource(pluginInstanceId, "ext-" + id.ToString("N")[..6], type.ToString(), null, DateTimeOffset.UtcNow);
+        var device = new LogicalDevice(id, type.ToString(), name, null, source, DateTimeOffset.UtcNow);
+        db.LogicalDevices.Add(device);
+        db.SaveChanges();
+        return device;
+    }
+
+    [Fact]
+    public async Task Every_endpoint_requires_integrations_manage()
+    {
+        var h = Build();
+        DenyPermission(h.Authz, actorUserId);
+
+        await FluentActions.Awaiting(() => h.Service.GetStatusAsync(actorUserId)).Should().ThrowAsync<UnauthorizedAccessException>();
+        await FluentActions.Awaiting(() => h.Service.UpdateConfigAsync(actorUserId, new UpdateMatterBridgeConfigRequest(false, null, null, null, null, null, false, null))).Should().ThrowAsync<UnauthorizedAccessException>();
+        await FluentActions.Awaiting(() => h.Service.GetIdentityAsync(actorUserId)).Should().ThrowAsync<UnauthorizedAccessException>();
+        await FluentActions.Awaiting(() => h.Service.UpdateIdentityAsync(actorUserId, new UpdateMatterBridgeIdentityRequest(Guid.NewGuid()))).Should().ThrowAsync<UnauthorizedAccessException>();
+        await FluentActions.Awaiting(() => h.Service.GetDevicesAsync(actorUserId)).Should().ThrowAsync<UnauthorizedAccessException>();
+        await FluentActions.Awaiting(() => h.Service.SetDeviceExposureAsync(actorUserId, Guid.NewGuid(), new UpdateMatterBridgeDeviceExposureRequest(true))).Should().ThrowAsync<UnauthorizedAccessException>();
+        await FluentActions.Awaiting(() => h.Service.SetDeviceNameAsync(actorUserId, Guid.NewGuid(), new UpdateMatterBridgeDeviceNameRequest("Name"))).Should().ThrowAsync<UnauthorizedAccessException>();
+        await FluentActions.Awaiting(() => h.Service.SetDeviceOnOffKindAsync(actorUserId, Guid.NewGuid(), new UpdateMatterBridgeDeviceOnOffKindRequest("light"))).Should().ThrowAsync<UnauthorizedAccessException>();
+        await FluentActions.Awaiting(() => h.Service.GetScenesAsync(actorUserId)).Should().ThrowAsync<UnauthorizedAccessException>();
+        await FluentActions.Awaiting(() => h.Service.SetSceneExposureAsync(actorUserId, Guid.NewGuid(), new UpdateMatterBridgeSceneExposureRequest(true))).Should().ThrowAsync<UnauthorizedAccessException>();
+        await FluentActions.Awaiting(() => h.Service.ResyncExposureAsync(actorUserId)).Should().ThrowAsync<UnauthorizedAccessException>();
+        await FluentActions.Awaiting(() => h.Service.OpenCommissioningWindowAsync(actorUserId)).Should().ThrowAsync<UnauthorizedAccessException>();
+        await FluentActions.Awaiting(() => h.Service.RemoveFabricAsync(actorUserId, 2)).Should().ThrowAsync<UnauthorizedAccessException>();
+        await FluentActions.Awaiting(() => h.Service.RotatePairingCodeAsync(actorUserId)).Should().ThrowAsync<UnauthorizedAccessException>();
+
+        await h.Host.DidNotReceiveWithAnyArgs().RemoveFabricAsync(default, default);
+        await h.Host.DidNotReceiveWithAnyArgs().OpenCommissioningWindowAsync(default);
+        await h.Host.DidNotReceiveWithAnyArgs().RotatePairingCodeAsync(default);
+        await h.Host.DidNotReceiveWithAnyArgs().ReloadAsync(default);
+    }
+
+    [Fact]
+    public async Task Enable_without_an_identity_falls_back_to_the_primary_admin_and_notifies_every_replica()
+    {
+        var h = Build();
+        var admin = SeedAdmin(h.Db);
+
+        var status = await h.Service.UpdateConfigAsync(actorUserId, new UpdateMatterBridgeConfigRequest(
+            Enabled: true, InstanceId: "bridge-x", BridgeIdentityId: null, VendorId: 0xFFF2, ProductId: 0x8002,
+            FabricLabel: "Home", ExposeCoordinators: false, CommandTimeoutMs: 5000));
+
+        status.Config.Enabled.Should().BeTrue();
+        status.Config.BridgeIdentityId.Should().Be(admin.Id, "enabling with no identity defaults to the primary admin");
+        status.Config.InstanceId.Should().Be("bridge-x");
+        status.Config.VendorId.Should().Be(0xFFF2);
+
+        var row = await h.Db.IntegrationStatuses.SingleAsync(s => s.Kind == IntegrationKind.MatterBridge);
+        row.HealthStatus.Should().Be(IntegrationHealthStatus.ConfiguredNotChecked);
+        h.Db.AuditEntries.Should().ContainSingle(a => a.EventType == "integrations.matter-bridge.updated");
+        await h.Host.DidNotReceive().ReloadAsync(Arg.Any<CancellationToken>());
+        h.ConfigChanges.Entries.Should().Contain(new ChangeEntry("matter_bridge"));
+    }
+
+    [Fact]
+    public async Task A_save_is_recorded_in_the_audit_log_and_never_read_back_as_the_bridges_health()
+    {
+        var h = Build();
+        var admin = SeedAdmin(h.Db);
+
+        await h.Service.UpdateConfigAsync(actorUserId, new UpdateMatterBridgeConfigRequest(
+            true, null, null, null, null, null, false, null));
+        await h.Service.UpdateIdentityAsync(actorUserId, new UpdateMatterBridgeIdentityRequest(admin.Id));
+        var status = await h.Service.GetStatusAsync(actorUserId);
+
+        status.HealthStatus.Should().Be(nameof(IntegrationHealthStatus.ConfiguredNotChecked));
+        status.HealthMessage.Should().BeNull("the page shows the health message on every load, long after the save");
+        h.Db.AuditEntries.Select(a => a.EventType).Should().BeEquivalentTo(
+            ["integrations.matter-bridge.updated", "integrations.matter-bridge.identity-updated"]);
+    }
+
+    [Fact]
+    public async Task Enabling_reports_configured_not_checked_with_no_last_check_time_because_nothing_checks_the_bridge()
+    {
+        var db = NewDbContext();
+        db.IntegrationStatuses.Add(new IntegrationStatus(Guid.NewGuid(), IntegrationKind.MatterBridge, IntegrationHealthStatus.Healthy, DateTimeOffset.UtcNow.AddDays(-1), null));
+        db.SaveChanges();
+        var h = Build(db, seedStatusRow: false);
+        SeedAdmin(h.Db);
+
+        var saved = await h.Service.UpdateConfigAsync(actorUserId, new UpdateMatterBridgeConfigRequest(
+            true, null, null, null, null, null, false, null));
+        var read = await h.Service.GetStatusAsync(actorUserId);
+
+        foreach (var status in new[] { saved, read })
+        {
+            status.HealthStatus.Should().Be(nameof(IntegrationHealthStatus.ConfiguredNotChecked));
+            status.LastSuccessfulCheckAtUtc.Should().BeNull();
+        }
+    }
+
+    [Fact]
+    public async Task Disabling_reports_not_configured()
+    {
+        var h = Build();
+        SeedAdmin(h.Db);
+        await h.Service.UpdateConfigAsync(actorUserId, new UpdateMatterBridgeConfigRequest(
+            true, null, null, null, null, null, false, null));
+
+        var status = await h.Service.UpdateConfigAsync(actorUserId, new UpdateMatterBridgeConfigRequest(
+            false, null, null, null, null, null, false, null));
+
+        status.HealthStatus.Should().Be(nameof(IntegrationHealthStatus.NotConfigured));
+        status.LastSuccessfulCheckAtUtc.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Enable_with_no_users_at_all_is_rejected()
+    {
+        var h = Build();
+
+        var act = () => h.Service.UpdateConfigAsync(actorUserId, new UpdateMatterBridgeConfigRequest(
+            true, null, null, null, null, null, false, null));
+
+        await act.Should().ThrowAsync<IntegrationConfigurationException>().WithMessage("*identity*");
+        await h.Host.DidNotReceiveWithAnyArgs().ReloadAsync(default);
+    }
+
+    [Fact]
+    public async Task Identity_get_defaults_to_the_primary_admin_and_surfaces_the_security_consequence()
+    {
+        var h = Build();
+        var admin = SeedAdmin(h.Db, "owner");
+        var other = new User(Guid.NewGuid(), "guest", "Guest", null, UserStatus.Active, false);
+        h.Db.Users.Add(other);
+        h.Db.SaveChanges();
+
+        var response = await h.Service.GetIdentityAsync(actorUserId);
+
+        response.SelectedBridgeIdentityId.Should().BeNull("nothing selected yet");
+        response.DefaultBridgeIdentityId.Should().Be(admin.Id);
+        response.SecurityConsequence.Should().Contain("EVERY device");
+        response.Candidates.Should().HaveCount(2);
+        response.Candidates.First().IsBuiltInAdministrator.Should().BeTrue("the admin sorts first");
+    }
+
+    [Fact]
+    public async Task Identity_put_persists_the_selection_and_notifies_every_replica()
+    {
+        var h = Build();
+        SeedAdmin(h.Db);
+        var chosen = new User(Guid.NewGuid(), "chosen", "Chosen", null, UserStatus.Active, false);
+        h.Db.Users.Add(chosen);
+        h.Db.SaveChanges();
+
+        var response = await h.Service.UpdateIdentityAsync(actorUserId, new UpdateMatterBridgeIdentityRequest(chosen.Id));
+
+        response.SelectedBridgeIdentityId.Should().Be(chosen.Id);
+        var stored = await h.Store.GetValueAsync<MatterBridgeOptions>(MatterBridgeWellKnownIds.SettingsKey, "config", CancellationToken.None);
+        stored!.BridgeIdentityId.Should().Be(chosen.Id);
+        await h.Host.DidNotReceive().ReloadAsync(Arg.Any<CancellationToken>());
+        h.ConfigChanges.Entries.Should().Contain(new ChangeEntry("matter_bridge"));
+    }
+
+    [Fact]
+    public async Task Identity_put_for_an_unknown_user_is_rejected()
+    {
+        var h = Build();
+        var act = () => h.Service.UpdateIdentityAsync(actorUserId, new UpdateMatterBridgeIdentityRequest(Guid.NewGuid()));
+        await act.Should().ThrowAsync<IntegrationConfigurationException>().WithMessage("*not a known user*");
+    }
+
+    [Fact]
+    public async Task Devices_get_lists_only_devices_visible_to_the_bridge_identity_with_their_exposed_flag()
+    {
+        var h = Build();
+        var admin = SeedAdmin(h.Db);
+
+        var lightId = Guid.NewGuid();
+        var lockId = Guid.NewGuid();
+        h.DeviceService.GetTypedDevicesAsync(admin.Id, Arg.Any<CancellationToken>())
+            .Returns(new[] { Summary(lightId, "Lamp", DeviceType.Light, "Den"), Summary(lockId, "Door", DeviceType.Lock) });
+
+        SeedExposure(h.Db, lightId, isExposed: true);
+
+        await h.Service.UpdateIdentityAsync(actorUserId, new UpdateMatterBridgeIdentityRequest(admin.Id));
+
+        var response = await h.Service.GetDevicesAsync(actorUserId);
+
+        response.Devices.Should().HaveCount(2);
+        response.Devices.Single(d => d.LogicalDeviceId == lightId).IsExposed.Should().BeTrue();
+        response.Devices.Single(d => d.LogicalDeviceId == lightId).RoomName.Should().Be("Den");
+        response.Devices.Single(d => d.LogicalDeviceId == lockId).IsExposed.Should().BeFalse();
+        await h.DeviceService.Received().GetTypedDevicesAsync(admin.Id, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Devices_get_reports_what_auto_gives_and_what_a_resync_would_change()
+    {
+        var h = Build();
+        var admin = SeedAdmin(h.Db);
+        var plain = Guid.NewGuid();
+        var movedToLight = Guid.NewGuid();
+        var applied = Guid.NewGuid();
+        var overridden = Guid.NewGuid();
+        var fan = Guid.NewGuid();
+        TypedDeviceSummaryResponse ShownAs(TypedDeviceSummaryResponse device, Reeve.Contracts.Devices.BasicTilePresentation presentsAs) =>
+            device with { BasicTilePreferences = new Reeve.Contracts.Devices.BasicTilePreferencesDto("auto", Reeve.Contracts.Devices.BasicTileStateLineDto.Auto, Reeve.Contracts.Devices.BasicTileVisibility.Auto) { PresentsAs = presentsAs } };
+        h.DeviceService.GetTypedDevicesAsync(admin.Id, Arg.Any<CancellationToken>()).Returns(new[]
+        {
+            Summary(plain, "Wall", DeviceType.Switch),
+            ShownAs(Summary(movedToLight, "Lamp socket", DeviceType.Switch), Reeve.Contracts.Devices.BasicTilePresentation.Light),
+            ShownAs(Summary(applied, "Pump", DeviceType.Switch), Reeve.Contracts.Devices.BasicTilePresentation.Outlet),
+            ShownAs(Summary(overridden, "Heater", DeviceType.Outlet), Reeve.Contracts.Devices.BasicTilePresentation.Light),
+            Summary(fan, "Fan", DeviceType.Fan),
+        });
+        SeedExposure(h.Db, applied, isExposed: true, appliedAutoKind: "plug");
+        SeedExposure(h.Db, overridden, isExposed: true, onOffKind: "plug");
+        await h.Service.UpdateIdentityAsync(actorUserId, new UpdateMatterBridgeIdentityRequest(admin.Id));
+
+        var response = await h.Service.GetDevicesAsync(actorUserId);
+
+        var byId = response.Devices.ToDictionary(d => d.LogicalDeviceId);
+        (byId[plain].AutoOnOffKind, byId[plain].AutoFollowsShowsAs, byId[plain].PendingAutoOnOffKind, byId[plain].OnOffKind).Should().Be(("switch", false, null, null));
+        (byId[movedToLight].AutoOnOffKind, byId[movedToLight].AutoFollowsShowsAs, byId[movedToLight].PendingAutoOnOffKind).Should().Be(("switch", false, "light"));
+        (byId[applied].AutoOnOffKind, byId[applied].AutoFollowsShowsAs, byId[applied].PendingAutoOnOffKind).Should().Be(("plug", true, null));
+        (byId[overridden].AutoOnOffKind, byId[overridden].PendingAutoOnOffKind, byId[overridden].OnOffKind).Should().Be(("plug", null, "plug"));
+        (byId[fan].AutoOnOffKind, byId[fan].AutoFollowsShowsAs, byId[fan].PendingAutoOnOffKind).Should().Be((null, false, null));
+    }
+
+    private static string? AppliedAutoKindOf(ReeveDbContext db, Guid deviceId) =>
+        MatterBridgeProjection.ReadAppliedAutoKind(db.DeviceCloudExposures.AsNoTracking().SingleOrDefault(row => row.LogicalDeviceId == deviceId)?.MetadataJson);
+
+    private static string? OverrideOf(ReeveDbContext db, Guid deviceId) =>
+        MatterBridgeProjection.ReadOnOffKind(db.DeviceCloudExposures.AsNoTracking().SingleOrDefault(row => row.LogicalDeviceId == deviceId)?.MetadataJson);
+
+    private static LogicalDevice SeedShownAs(ReeveDbContext db, string name, DeviceType type, BasicTilePresentation showsAs)
+    {
+        var device = SeedDevice(db, Guid.NewGuid(), name, type);
+        device.SetBasicTilePreferences(new BasicTilePreferences(presentsAs: showsAs), DateTimeOffset.UtcNow);
+        db.SaveChanges();
+        return device;
+    }
+
+    [Fact]
+    public async Task Resync_applies_what_shows_as_asks_for_to_every_auto_switch_and_outlet_and_then_rebuilds()
+    {
+        var h = Build();
+        var asLight = SeedShownAs(h.Db, "Lamp socket", DeviceType.Switch, BasicTilePresentation.Light);
+        var asOutlet = SeedShownAs(h.Db, "Pump", DeviceType.Switch, BasicTilePresentation.Outlet);
+        var overridden = SeedShownAs(h.Db, "Heater", DeviceType.Outlet, BasicTilePresentation.Light);
+        var plain = SeedDevice(h.Db, Guid.NewGuid(), "Wall", DeviceType.Switch);
+        var notApplicable = SeedDevice(h.Db, Guid.NewGuid(), "Fan", DeviceType.Fan);
+        notApplicable.SetBasicTilePreferences(new BasicTilePreferences(presentsAs: BasicTilePresentation.Light), DateTimeOffset.UtcNow);
+        h.Db.SaveChanges();
+        SeedExposure(h.Db, overridden.Id, isExposed: true, onOffKind: "plug");
+
+        await h.Service.ResyncExposureAsync(actorUserId);
+
+        AppliedAutoKindOf(h.Db, asLight.Id).Should().Be("light");
+        AppliedAutoKindOf(h.Db, asOutlet.Id).Should().Be("plug");
+        AppliedAutoKindOf(h.Db, overridden.Id).Should().BeNull("an override is the operator's choice and Resync leaves it");
+        OverrideOf(h.Db, overridden.Id).Should().Be("plug");
+        AppliedAutoKindOf(h.Db, plain.Id).Should().BeNull();
+        AppliedAutoKindOf(h.Db, notApplicable.Id).Should().BeNull();
+        await h.Host.Received(1).ResyncExposureAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Resync_follows_shows_as_back_to_the_types_default()
+    {
+        var h = Build();
+        var device = SeedShownAs(h.Db, "Lamp socket", DeviceType.Switch, BasicTilePresentation.Light);
+        await h.Service.ResyncExposureAsync(actorUserId);
+        device.SetBasicTilePreferences(null, DateTimeOffset.UtcNow);
+        h.Db.SaveChanges();
+
+        await h.Service.ResyncExposureAsync(actorUserId);
+
+        AppliedAutoKindOf(h.Db, device.Id).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Choosing_auto_applies_the_kind_shows_as_asks_for_now_and_drops_the_override()
+    {
+        var h = Build();
+        var device = SeedShownAs(h.Db, "Gniazdko", DeviceType.Switch, BasicTilePresentation.Outlet);
+        await h.Service.SetDeviceOnOffKindAsync(actorUserId, device.Id, new UpdateMatterBridgeDeviceOnOffKindRequest("light"));
+
+        var auto = await h.Service.SetDeviceOnOffKindAsync(actorUserId, device.Id, new UpdateMatterBridgeDeviceOnOffKindRequest(null));
+
+        AppliedAutoKindOf(h.Db, device.Id).Should().Be("plug");
+        OverrideOf(h.Db, device.Id).Should().BeNull();
+        (auto.OnOffKind, auto.AutoOnOffKind, auto.AutoFollowsShowsAs, auto.PendingAutoOnOffKind).Should().Be((null, "plug", true, null));
+    }
+
+    [Fact]
+    public async Task Choosing_an_override_leaves_the_applied_kind_alone()
+    {
+        var h = Build();
+        var device = SeedShownAs(h.Db, "Lamp socket", DeviceType.Switch, BasicTilePresentation.Light);
+        SeedExposure(h.Db, device.Id, isExposed: true, appliedAutoKind: "plug");
+
+        var chosen = await h.Service.SetDeviceOnOffKindAsync(actorUserId, device.Id, new UpdateMatterBridgeDeviceOnOffKindRequest("switch"));
+
+        AppliedAutoKindOf(h.Db, device.Id).Should().Be("plug");
+        (chosen.OnOffKind, chosen.AutoOnOffKind, chosen.PendingAutoOnOffKind).Should().Be(("switch", "plug", null));
+    }
+
+    [Fact]
+    public async Task A_device_nobody_applied_anything_to_reports_the_types_default_whatever_its_shows_as_says()
+    {
+        var h = Build();
+        var device = SeedShownAs(h.Db, "Lamp socket", DeviceType.Switch, BasicTilePresentation.Light);
+
+        var shown = await h.Service.SetDeviceExposureAsync(actorUserId, device.Id, new UpdateMatterBridgeDeviceExposureRequest(true));
+
+        (shown.AutoOnOffKind, shown.AutoFollowsShowsAs, shown.PendingAutoOnOffKind).Should().Be(("switch", false, "light"));
+    }
+
+    [Fact]
+    public async Task Devices_get_excludes_unknown_type_but_includes_coordinator_for_per_device_opt_in()
+    {
+        var h = Build();
+        var admin = SeedAdmin(h.Db);
+        var coordId = Guid.NewGuid();
+        var unknownId = Guid.NewGuid();
+        h.DeviceService.GetTypedDevicesAsync(admin.Id, Arg.Any<CancellationToken>())
+            .Returns(new[] { Summary(coordId, "Hub", DeviceType.Coordinator), Summary(unknownId, "Mystery", DeviceType.Unknown) });
+        await h.Service.UpdateIdentityAsync(actorUserId, new UpdateMatterBridgeIdentityRequest(admin.Id));
+
+        var response = await h.Service.GetDevicesAsync(actorUserId);
+
+        response.Devices.Should().ContainSingle(d => d.LogicalDeviceId == coordId && d.IsCoordinator);
+        response.Devices.Should().NotContain(d => d.LogicalDeviceId == unknownId);
+    }
+
+    [Fact]
+    public async Task Set_device_exposure_round_trips_through_the_shared_isExposed_jsonb_key()
+    {
+        var h = Build();
+        var deviceId = Guid.NewGuid();
+        SeedDevice(h.Db, deviceId, "Lamp", DeviceType.Light);
+
+        var result = await h.Service.SetDeviceExposureAsync(actorUserId, deviceId, new UpdateMatterBridgeDeviceExposureRequest(true));
+
+        result.IsExposed.Should().BeTrue();
+        var row = await h.Db.DeviceCloudExposures.SingleAsync(m => m.LogicalDeviceId == deviceId);
+        row.MetadataJson!.RootElement.GetProperty("isExposed").GetBoolean().Should().BeTrue();
+
+        await h.Service.SetDeviceExposureAsync(actorUserId, deviceId, new UpdateMatterBridgeDeviceExposureRequest(false));
+        var after = await h.Db.DeviceCloudExposures.SingleAsync(m => m.LogicalDeviceId == deviceId);
+        after.MetadataJson!.RootElement.GetProperty("isExposed").GetBoolean().Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Set_device_exposure_preserves_other_keys_other_integrations_stored()
+    {
+        var h = Build();
+        var deviceId = Guid.NewGuid();
+        var device = SeedDevice(h.Db, deviceId, "Lamp", DeviceType.Light);
+        var existing = JsonDocument.Parse("{\"isExposed\":false,\"googleRoomHint\":\"kitchen\"}");
+        h.Db.DeviceCloudExposures.Add(new DeviceCloudExposure(deviceId, device.PluginInstanceId!.Value, existing, DateTimeOffset.UtcNow));
+        h.Db.SaveChanges();
+
+        await h.Service.SetDeviceExposureAsync(actorUserId, deviceId, new UpdateMatterBridgeDeviceExposureRequest(true));
+
+        var row = await h.Db.DeviceCloudExposures.SingleAsync(m => m.LogicalDeviceId == deviceId);
+        row.MetadataJson!.RootElement.GetProperty("isExposed").GetBoolean().Should().BeTrue();
+        row.MetadataJson!.RootElement.GetProperty("googleRoomHint").GetString().Should().Be("kitchen", "the Matter toggle must not clobber the cloud key");
+    }
+
+    private static Scene SeedScene(ReeveDbContext db, string name, bool isEnabled = true)
+    {
+        var scene = new Scene(Guid.NewGuid(), name, null, null, null, isEnabled, Guid.NewGuid(), DateTimeOffset.UtcNow);
+        db.Scenes.Add(scene);
+        db.SaveChanges();
+        return scene;
+    }
+
+    [Fact]
+    public async Task Scenes_default_to_not_exported_and_list_enabled_state()
+    {
+        var h = Build();
+        SeedScene(h.Db, "Movie Night");
+        SeedScene(h.Db, "Away", isEnabled: false);
+
+        var response = await h.Service.GetScenesAsync(actorUserId);
+
+        response.Scenes.Should().HaveCount(2);
+        response.Scenes.Should().OnlyContain(scene => !scene.IsExposed);
+        response.Scenes.Single(scene => scene.Name == "Away").IsEnabled.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Set_scene_exposure_for_an_unknown_scene_is_not_found()
+    {
+        var h = Build();
+
+        await FluentActions.Awaiting(() => h.Service.SetSceneExposureAsync(actorUserId, Guid.NewGuid(), new UpdateMatterBridgeSceneExposureRequest(true)))
+            .Should().ThrowAsync<Reeve.Application.Scenes.SceneNotFoundException>();
+    }
+
+    [Fact]
+    public async Task Set_device_name_round_trips()
+    {
+        var h = Build();
+        var deviceId = Guid.NewGuid();
+        SeedDevice(h.Db, deviceId, "Światło Korytarz", DeviceType.Switch);
+
+        var result = await h.Service.SetDeviceNameAsync(actorUserId, deviceId, new UpdateMatterBridgeDeviceNameRequest("Korytarz"));
+
+        result.ExportedName.Should().Be("Korytarz");
+        var row = await h.Db.DeviceCloudExposures.SingleAsync(m => m.LogicalDeviceId == deviceId);
+        row.MetadataJson!.RootElement.GetProperty("matterBridgeName").GetString().Should().Be("Korytarz");
+    }
+
+    [Fact]
+    public async Task Blank_device_name_clears_the_override_back_to_the_reeve_name()
+    {
+        var h = Build();
+        var deviceId = Guid.NewGuid();
+        SeedDevice(h.Db, deviceId, "Światło Korytarz", DeviceType.Switch);
+        await h.Service.SetDeviceNameAsync(actorUserId, deviceId, new UpdateMatterBridgeDeviceNameRequest("Korytarz"));
+
+        var result = await h.Service.SetDeviceNameAsync(actorUserId, deviceId, new UpdateMatterBridgeDeviceNameRequest("   "));
+
+        result.ExportedName.Should().BeNull();
+        var row = await h.Db.DeviceCloudExposures.SingleAsync(m => m.LogicalDeviceId == deviceId);
+        row.MetadataJson!.RootElement.TryGetProperty("matterBridgeName", out _).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("light", "light")]
+    [InlineData(" Plug ", "plug")]
+    [InlineData(" Switch ", "switch")]
+    public async Task Set_on_off_kind_persists_next_to_the_name(string submitted, string stored)
+    {
+        var h = Build();
+        var deviceId = Guid.NewGuid();
+        SeedDevice(h.Db, deviceId, "Światło Korytarz", DeviceType.Switch);
+        await h.Service.SetDeviceNameAsync(actorUserId, deviceId, new UpdateMatterBridgeDeviceNameRequest("Korytarz"));
+
+        var result = await h.Service.SetDeviceOnOffKindAsync(actorUserId, deviceId, new UpdateMatterBridgeDeviceOnOffKindRequest(submitted));
+
+        result.OnOffKind.Should().Be(stored);
+        result.ExportedName.Should().Be("Korytarz");
+        (await h.Service.SetDeviceExposureAsync(actorUserId, deviceId, new UpdateMatterBridgeDeviceExposureRequest(true))).OnOffKind.Should().Be(stored);
+    }
+
+    [Fact]
+    public async Task The_switch_on_off_kind_is_accepted_for_an_outlet_too()
+    {
+        var h = Build();
+        var deviceId = Guid.NewGuid();
+        SeedDevice(h.Db, deviceId, "Gniazdko", DeviceType.Outlet);
+
+        var result = await h.Service.SetDeviceOnOffKindAsync(actorUserId, deviceId, new UpdateMatterBridgeDeviceOnOffKindRequest("switch"));
+
+        result.OnOffKind.Should().Be("switch");
+    }
+
+    [Fact]
+    public async Task Blank_on_off_kind_clears_the_override_back_to_the_type_default()
+    {
+        var h = Build();
+        var deviceId = Guid.NewGuid();
+        SeedDevice(h.Db, deviceId, "Gniazdko", DeviceType.Outlet);
+        await h.Service.SetDeviceOnOffKindAsync(actorUserId, deviceId, new UpdateMatterBridgeDeviceOnOffKindRequest("light"));
+
+        var result = await h.Service.SetDeviceOnOffKindAsync(actorUserId, deviceId, new UpdateMatterBridgeDeviceOnOffKindRequest(null));
+
+        result.OnOffKind.Should().BeNull();
+        (await h.Service.SetDeviceExposureAsync(actorUserId, deviceId, new UpdateMatterBridgeDeviceExposureRequest(true))).OnOffKind.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(DeviceType.Switch, "dimmer")]
+    [InlineData(DeviceType.Sensor, "light")]
+    [InlineData(DeviceType.Light, "plug")]
+    [InlineData(DeviceType.Light, "switch")]
+    [InlineData(DeviceType.Outlet, "wall")]
+    public async Task Set_on_off_kind_with_an_invalid_value_or_device_type_is_refused(DeviceType type, string kind)
+    {
+        var h = Build();
+        var deviceId = Guid.NewGuid();
+        SeedDevice(h.Db, deviceId, "Urządzenie", type);
+
+        await FluentActions.Awaiting(() => h.Service.SetDeviceOnOffKindAsync(actorUserId, deviceId, new UpdateMatterBridgeDeviceOnOffKindRequest(kind)))
+            .Should().ThrowAsync<IntegrationConfigurationException>();
+
+        (await h.Db.DeviceCloudExposures.AnyAsync(m => m.LogicalDeviceId == deviceId)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Set_on_off_kind_for_a_missing_device_is_not_found_like_a_missing_scene()
+    {
+        var h = Build();
+
+        await FluentActions.Awaiting(() => h.Service.SetDeviceOnOffKindAsync(actorUserId, Guid.NewGuid(), new UpdateMatterBridgeDeviceOnOffKindRequest("light")))
+            .Should().ThrowAsync<Reeve.Application.Devices.LogicalDeviceNotFoundException>();
+    }
+
+    [Fact]
+    public async Task Toggling_exposure_does_not_wipe_the_on_off_kind()
+    {
+        var h = Build();
+        var deviceId = Guid.NewGuid();
+        SeedDevice(h.Db, deviceId, "Światło Korytarz", DeviceType.Switch);
+        await h.Service.SetDeviceOnOffKindAsync(actorUserId, deviceId, new UpdateMatterBridgeDeviceOnOffKindRequest("plug"));
+
+        var toggled = await h.Service.SetDeviceExposureAsync(actorUserId, deviceId, new UpdateMatterBridgeDeviceExposureRequest(true));
+
+        toggled.OnOffKind.Should().Be("plug");
+    }
+
+    [Fact]
+    public async Task Toggling_exposure_does_not_wipe_the_exported_name()
+    {
+        var h = Build();
+        var deviceId = Guid.NewGuid();
+        SeedDevice(h.Db, deviceId, "Światło Korytarz", DeviceType.Switch);
+        await h.Service.SetDeviceNameAsync(actorUserId, deviceId, new UpdateMatterBridgeDeviceNameRequest("Korytarz"));
+
+        var toggled = await h.Service.SetDeviceExposureAsync(actorUserId, deviceId, new UpdateMatterBridgeDeviceExposureRequest(true));
+
+        toggled.ExportedName.Should().Be("Korytarz");
+        var row = await h.Db.DeviceCloudExposures.SingleAsync(m => m.LogicalDeviceId == deviceId);
+        row.MetadataJson!.RootElement.GetProperty("matterBridgeName").GetString().Should().Be("Korytarz");
+        row.MetadataJson!.RootElement.GetProperty("isExposed").GetBoolean().Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Devices_get_surfaces_the_exported_name_alongside_the_reeve_name()
+    {
+        var h = Build();
+        var admin = SeedAdmin(h.Db);
+        var deviceId = Guid.NewGuid();
+        SeedDevice(h.Db, deviceId, "Światło Korytarz", DeviceType.Switch);
+        h.DeviceService.GetTypedDevicesAsync(admin.Id, Arg.Any<CancellationToken>())
+            .Returns(new[] { Summary(deviceId, "Światło Korytarz", DeviceType.Switch) });
+        await h.Service.UpdateIdentityAsync(actorUserId, new UpdateMatterBridgeIdentityRequest(admin.Id));
+        await h.Service.SetDeviceNameAsync(actorUserId, deviceId, new UpdateMatterBridgeDeviceNameRequest("Korytarz"));
+
+        var response = await h.Service.GetDevicesAsync(actorUserId);
+
+        var row = response.Devices.Single(d => d.LogicalDeviceId == deviceId);
+        row.FriendlyName.Should().Be("Światło Korytarz");
+        row.ExportedName.Should().Be("Korytarz");
+    }
+
+    [Fact]
+    public async Task Open_window_awaits_the_host_and_returns_the_FRESH_window_state_not_the_stale_cache()
+    {
+        var h = Build();
+        var fresh = new MatterBridgeCommissioningState(
+            Commissioned: false, WindowOpen: true, VendorId: 0xFFF1, ProductId: 0x8001,
+            WindowKind: "enhanced", QrCodePayload: "MT:FRESH", ManualPairingCode: "1234-567-8901",
+            WindowExpiresAtUtc: "2026-01-01T00:10:00Z");
+        h.Host.OpenCommissioningWindowAsync(Arg.Any<CancellationToken>()).Returns(fresh);
+        h.Host.LastCommissioningState.Returns(new MatterBridgeCommissioningState(
+            Commissioned: false, WindowOpen: false, VendorId: 0xFFF1, ProductId: 0x8001));
+
+        var response = await h.Service.OpenCommissioningWindowAsync(actorUserId);
+
+        response!.WindowOpen.Should().BeTrue();
+        response.QrCodePayload.Should().Be("MT:FRESH");
+        response.ManualPairingCode.Should().Be("1234-567-8901");
+        await h.Host.Received(1).OpenCommissioningWindowAsync(Arg.Any<CancellationToken>());
+        await h.Host.DidNotReceiveWithAnyArgs().RemoveFabricAsync(default, default);
+    }
+
+    [Fact]
+    public async Task Remove_fabric_asks_the_host_to_remove_that_index()
+    {
+        var h = Build();
+        await h.Service.RemoveFabricAsync(actorUserId, fabricIndex: 3);
+
+        await h.Host.Received(1).RemoveFabricAsync(3, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Rotate_awaits_the_host_and_returns_the_NEW_rotated_code_not_the_stale_one()
+    {
+        var h = Build();
+        var rotated = new MatterBridgeCommissioningState(
+            Commissioned: false, WindowOpen: true, VendorId: 0xFFF1, ProductId: 0x8001,
+            WindowKind: "enhanced", QrCodePayload: "MT:ROTATED", ManualPairingCode: "9999-888-7777",
+            WindowExpiresAtUtc: "2026-01-01T00:10:00Z");
+        h.Host.RotatePairingCodeAsync(Arg.Any<CancellationToken>()).Returns(rotated);
+
+        var response = await h.Service.RotatePairingCodeAsync(actorUserId);
+
+        response!.WindowOpen.Should().BeTrue();
+        response.QrCodePayload.Should().Be("MT:ROTATED");
+        response.ManualPairingCode.Should().Be("9999-888-7777");
+        await h.Host.Received(1).RotatePairingCodeAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task An_unconfirmed_open_is_audited_as_unconfirmed_and_never_answered_from_the_last_known_state()
+    {
+        var h = Build();
+        h.Host.OpenCommissioningWindowAsync(Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<MatterBridgeCommissioningState?>(
+                new MatterBridgeCommandUnconfirmedException("The Matter bridge did not confirm 'open-window'.")));
+
+        await FluentActions
+            .Awaiting(() => h.Service.OpenCommissioningWindowAsync(actorUserId))
+            .Should().ThrowAsync<MatterBridgeCommandUnconfirmedException>();
+
+        var audit = h.Db.AuditEntries.Should()
+            .ContainSingle(a => a.EventType == "integrations.matter-bridge.window-opened").Subject;
+        using var metadata = JsonDocument.Parse(audit.MetadataJson!);
+        metadata.RootElement.TryGetProperty("Confirmed", out var confirmed).Should().BeTrue(
+            "the audit must carry an explicit outcome, not just an event name");
+        confirmed.GetBoolean().Should().BeFalse(
+            "the audit records that the bridge did not confirm the window");
+    }
+
+    [Fact]
+    public async Task A_tenure_lost_inside_a_local_verb_is_unconfirmed_and_not_a_missing_link()
+    {
+        var h = Build();
+        h.Host.OpenCommissioningWindowAsync(Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<MatterBridgeCommissioningState?>(new OwnershipLostException()));
+
+        await FluentActions
+            .Awaiting(() => h.Service.OpenCommissioningWindowAsync(actorUserId))
+            .Should().ThrowAsync<MatterBridgeCommandUnconfirmedException>();
+    }
+
+    [Fact]
+    public async Task An_unconfirmed_remove_is_audited_with_its_index_and_no_confirmation()
+    {
+        var h = Build();
+        h.Host.RemoveFabricAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new MatterBridgeCommandUnconfirmedException("The Matter bridge did not confirm 'remove-fabric'.")));
+
+        await FluentActions
+            .Awaiting(() => h.Service.RemoveFabricAsync(actorUserId, fabricIndex: 3))
+            .Should().ThrowAsync<MatterBridgeCommandUnconfirmedException>();
+
+        var audit = h.Db.AuditEntries.Should()
+            .ContainSingle(a => a.EventType == "integrations.matter-bridge.fabric-removed").Subject;
+        using var metadata = JsonDocument.Parse(audit.MetadataJson!);
+        metadata.RootElement.GetProperty("FabricIndex").GetInt32().Should().Be(3);
+        metadata.RootElement.GetProperty("Confirmed").GetBoolean().Should().BeFalse(
+            "the audit records that the bridge did not confirm the removal");
+    }
+
+    [Fact]
+    public async Task A_caller_cancelled_during_the_wait_is_audited_with_a_token_that_still_works()
+    {
+        var h = Build(NewCancellationHonouringDbContext());
+        using var callerGaveUp = new CancellationTokenSource();
+        h.Host.OpenCommissioningWindowAsync(Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                callerGaveUp.Cancel();
+                return Task.FromException<MatterBridgeCommissioningState?>(new OperationCanceledException(callerGaveUp.Token));
+            });
+
+        await FluentActions
+            .Awaiting(() => h.Service.OpenCommissioningWindowAsync(actorUserId, callerGaveUp.Token))
+            .Should().ThrowAsync<OperationCanceledException>();
+
+        var audit = h.Db.AuditEntries.Should()
+            .ContainSingle(a => a.EventType == "integrations.matter-bridge.window-opened").Subject;
+        using var metadata = JsonDocument.Parse(audit.MetadataJson!);
+        metadata.RootElement.GetProperty("Confirmed").GetBoolean().Should().BeFalse(
+            "the caller's cancel leaves the outcome unknown, which is what the audit has to say");
+    }
+
+    [Fact]
+    public async Task A_verb_that_never_ran_writes_no_audit_row()
+    {
+        var h = Build();
+        h.Host.OpenCommissioningWindowAsync(Arg.Any<CancellationToken>())
+            .Returns<MatterBridgeCommissioningState?>(_ => throw new InvalidOperationException("not started"));
+        h.Host.RemoveFabricAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new InvalidOperationException("not started")));
+        h.Host.RotatePairingCodeAsync(Arg.Any<CancellationToken>())
+            .Returns<MatterBridgeCommissioningState?>(_ => throw new InvalidOperationException("not started"));
+
+        await FluentActions.Awaiting(() => h.Service.OpenCommissioningWindowAsync(actorUserId))
+            .Should().ThrowAsync<IntegrationConfigurationException>();
+        await FluentActions.Awaiting(() => h.Service.RemoveFabricAsync(actorUserId, 1))
+            .Should().ThrowAsync<IntegrationConfigurationException>();
+        await FluentActions.Awaiting(() => h.Service.RotatePairingCodeAsync(actorUserId))
+            .Should().ThrowAsync<IntegrationConfigurationException>();
+
+        h.Db.AuditEntries.Should().BeEmpty("a verb that never reached the bridge has no outcome to record");
+    }
+
+    [Fact]
+    public async Task Open_window_maps_a_not_started_host_to_a_clear_400()
+    {
+        var h = Build();
+        h.Host.OpenCommissioningWindowAsync(Arg.Any<CancellationToken>())
+            .Returns<MatterBridgeCommissioningState?>(_ => throw new InvalidOperationException("not started"));
+
+        var act = () => h.Service.OpenCommissioningWindowAsync(actorUserId);
+        await act.Should().ThrowAsync<IntegrationConfigurationException>().WithMessage("*not connected*");
+    }
+
+    [Fact]
+    public async Task Commissioning_codes_are_surfaced_only_while_a_window_is_open()
+    {
+        var h = Build();
+        SeedAdmin(h.Db);
+
+        h.Host.LastCommissioningState.Returns(new MatterBridgeCommissioningState(
+            Commissioned: true, WindowOpen: false, VendorId: 0xFFF1, ProductId: 0x8001,
+            WindowKind: "enhanced", QrCodePayload: "MT:STALE", ManualPairingCode: "1111-111-1111", WindowExpiresAtUtc: "2026-01-01T00:00:00Z"));
+
+        var closed = await h.Service.GetStatusAsync(actorUserId);
+        closed.Commissioning!.WindowOpen.Should().BeFalse();
+        closed.Commissioning!.QrCodePayload.Should().BeNull();
+        closed.Commissioning!.ManualPairingCode.Should().BeNull();
+        closed.Commissioning!.Commissioned.Should().BeTrue();
+
+        h.Host.LastCommissioningState.Returns(new MatterBridgeCommissioningState(
+            Commissioned: false, WindowOpen: true, VendorId: 0xFFF1, ProductId: 0x8001,
+            WindowKind: "enhanced", QrCodePayload: "MT:LIVE", ManualPairingCode: "2222-222-2222", WindowExpiresAtUtc: "2026-01-01T00:10:00Z"));
+
+        var open = await h.Service.GetStatusAsync(actorUserId);
+        open.Commissioning!.WindowOpen.Should().BeTrue();
+        open.Commissioning!.QrCodePayload.Should().Be("MT:LIVE");
+        open.Commissioning!.ManualPairingCode.Should().Be("2222-222-2222");
+    }
+
+    [Fact]
+    public async Task Status_maps_the_fabric_list_with_ecosystem_labels()
+    {
+        var h = Build();
+        SeedAdmin(h.Db);
+        h.Host.LastFabricList.Returns(new MatterBridgeFabricList(new[]
+        {
+            new MatterBridgeFabricDescriptor(1, 0x1349, "1", "iPhone"),
+            new MatterBridgeFabricDescriptor(2, 0xABCD, "2", null),
+        }));
+
+        var status = await h.Service.GetStatusAsync(actorUserId);
+
+        status.Fabrics.Should().HaveCount(2);
+        status.Fabrics.Single(f => f.FabricIndex == 1).EcosystemName.Should().Be("Apple Home");
+        status.Fabrics.Single(f => f.FabricIndex == 2).EcosystemName.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Status_preflight_identity_check_passes_on_the_default_admin_even_with_nothing_explicitly_selected()
+    {
+        var h = Build();
+        SeedAdmin(h.Db);
+
+        var status = await h.Service.GetStatusAsync(actorUserId);
+
+        var identity = status.Preflight.Single(p => p.Key == "bridge-identity");
+        identity.Status.Should().Be("pass", "the default primary admin is a valid effective identity");
+        identity.Category.Should().Be("check");
+        identity.Detail.Should().Contain("default");
+    }
+
+    [Fact]
+    public async Task Status_preflight_identity_check_fails_only_when_no_user_can_be_resolved()
+    {
+        var h = Build();
+
+        var status = await h.Service.GetStatusAsync(actorUserId);
+
+        status.Preflight.Single(p => p.Key == "bridge-identity").Status.Should().Be("fail");
+    }
+
+    [Fact]
+    public async Task Status_preflight_never_false_fails_ipv6_and_categorises_deployment_guidance()
+    {
+        var h = Build();
+        SeedAdmin(h.Db);
+
+        var status = await h.Service.GetStatusAsync(actorUserId);
+
+        var ipv6 = status.Preflight.Single(p => p.Key == "ipv6");
+        ipv6.Status.Should().Be("manual", "the backend can't observe the bridge host's IPv6, only guide the operator");
+        ipv6.Category.Should().Be("deployment");
+
+        status.Preflight.Should().Contain(p => p.Key == "firewall" && p.Category == "deployment" && p.Status == "manual");
+        status.Preflight.Should().Contain(p => p.Key == "lan-reachable-host" && p.Category == "deployment");
+        status.Preflight.Should().NotContain(p => p.Key == "single-node-label");
+    }
+
+    [Fact]
+    public async Task Status_preflight_ipv6_stays_manual_even_when_enabled()
+    {
+        var h = Build();
+        var admin = SeedAdmin(h.Db);
+        await h.Service.UpdateConfigAsync(actorUserId, new UpdateMatterBridgeConfigRequest(
+            Enabled: true, InstanceId: "bridge-x", BridgeIdentityId: admin.Id, VendorId: null, ProductId: null,
+            FabricLabel: null, ExposeCoordinators: false, CommandTimeoutMs: null));
+
+        var status = await h.Service.GetStatusAsync(actorUserId);
+
+        status.Preflight.Single(p => p.Key == "ipv6").Status.Should().Be("manual");
+    }
+
+    private static void SeedExposure(ReeveDbContext db, Guid logicalDeviceId, bool isExposed, string? onOffKind = null, string? appliedAutoKind = null)
+    {
+        var pluginInstanceId = Guid.NewGuid();
+        db.PluginInstances.Add(new PluginInstance(pluginInstanceId, "virtual-devices", "Owner", true, DateTimeOffset.UtcNow));
+        var doc = JsonDocument.Parse(JsonSerializer.Serialize(new Dictionary<string, object?>
+        {
+            ["isExposed"] = isExposed,
+            [MatterBridgeWellKnownIds.OnOffKindKey] = onOffKind,
+            [MatterBridgeWellKnownIds.AppliedAutoOnOffKindKey] = appliedAutoKind,
+        }));
+        db.DeviceCloudExposures.Add(new DeviceCloudExposure(logicalDeviceId, pluginInstanceId, doc, DateTimeOffset.UtcNow));
+        db.SaveChanges();
+    }
+
+    [Fact]
+    public async Task Link_owner_passes_on_a_non_owner_replica_when_a_peer_advertises_the_link()
+    {
+        var h = Build();
+        var admin = SeedAdmin(h.Db);
+
+        h.Gate.IsOwner.Returns(false);
+        h.LinkClient.FindHolderAsync(Arg.Any<CancellationToken>())
+            .Returns(new MatterBridgeLinkHolder(MatterBridgeHolderKind.Elsewhere, "reeve-backend-0"));
+
+        await h.Service.UpdateConfigAsync(actorUserId, new UpdateMatterBridgeConfigRequest(
+            Enabled: true, InstanceId: "b1", BridgeIdentityId: admin.Id, VendorId: null, ProductId: null,
+            FabricLabel: null, ExposeCoordinators: false, CommandTimeoutMs: null));
+
+        var status = await h.Service.GetStatusAsync(actorUserId);
+        var item = status.Preflight.Single(p => p.Key == "link-owner");
+
+        item.Status.Should().Be("pass", "a peer replica advertises the link");
+        item.Detail.Should().Contain("reeve-backend-0");
+    }
+
+    [Fact]
+    public async Task Link_owner_fails_on_a_non_owner_replica_when_no_replica_advertises_the_link()
+    {
+        var h = Build();
+        var admin = SeedAdmin(h.Db);
+
+        h.Gate.IsOwner.Returns(false);
+        h.LinkClient.FindHolderAsync(Arg.Any<CancellationToken>()).Returns(MatterBridgeLinkHolder.None);
+
+        await h.Service.UpdateConfigAsync(actorUserId, new UpdateMatterBridgeConfigRequest(
+            Enabled: true, InstanceId: "b1", BridgeIdentityId: admin.Id, VendorId: null, ProductId: null,
+            FabricLabel: null, ExposeCoordinators: false, CommandTimeoutMs: null));
+
+        var status = await h.Service.GetStatusAsync(actorUserId);
+        status.Preflight.Single(p => p.Key == "link-owner").Status.Should().Be("fail");
+    }
+
+    [Fact]
+    public async Task Link_owner_is_undetermined_not_failed_when_the_holder_question_is_not_answered()
+    {
+        var h = Build();
+        var admin = SeedAdmin(h.Db);
+
+        h.Gate.IsOwner.Returns(false);
+        h.LinkClient.FindHolderAsync(Arg.Any<CancellationToken>()).Returns(MatterBridgeLinkHolder.Undetermined);
+
+        await h.Service.UpdateConfigAsync(actorUserId, new UpdateMatterBridgeConfigRequest(
+            Enabled: true, InstanceId: "b1", BridgeIdentityId: admin.Id, VendorId: null, ProductId: null,
+            FabricLabel: null, ExposeCoordinators: false, CommandTimeoutMs: null));
+
+        var status = await h.Service.GetStatusAsync(actorUserId);
+        var item = status.Preflight.Single(p => p.Key == "link-owner");
+
+        item.Status.Should().Be("manual", "\"we could not check\" must never be reported as \"nobody owns it\"");
+        item.Detail.Should().Contain("unknown");
+    }
+
+    [Fact]
+    public async Task Link_owner_fails_on_the_unit_holder_when_its_link_is_not_running()
+    {
+        var h = Build();
+        var admin = SeedAdmin(h.Db);
+
+        h.Gate.IsOwner.Returns(true);
+        h.LinkClient.FindHolderAsync(Arg.Any<CancellationToken>()).Returns(MatterBridgeLinkHolder.None);
+
+        await h.Service.UpdateConfigAsync(actorUserId, new UpdateMatterBridgeConfigRequest(
+            Enabled: true, InstanceId: "b1", BridgeIdentityId: admin.Id, VendorId: null, ProductId: null,
+            FabricLabel: null, ExposeCoordinators: false, CommandTimeoutMs: null));
+
+        var status = await h.Service.GetStatusAsync(actorUserId);
+
+        status.Preflight.Single(p => p.Key == "link-owner").Status.Should().Be("fail",
+            "the holder answers as a peer does: no advertised link is no link");
+    }
+
+    [Fact]
+    public async Task Link_owner_passes_on_the_replica_whose_running_link_the_holder_answer_names()
+    {
+        var h = Build();
+        var admin = SeedAdmin(h.Db);
+
+        h.LinkClient.FindHolderAsync(Arg.Any<CancellationToken>()).Returns(MatterBridgeLinkHolder.Here);
+
+        await h.Service.UpdateConfigAsync(actorUserId, new UpdateMatterBridgeConfigRequest(
+            Enabled: true, InstanceId: "b1", BridgeIdentityId: admin.Id, VendorId: null, ProductId: null,
+            FabricLabel: null, ExposeCoordinators: false, CommandTimeoutMs: null));
+
+        var status = await h.Service.GetStatusAsync(actorUserId);
+        var item = status.Preflight.Single(p => p.Key == "link-owner");
+
+        item.Status.Should().Be("pass");
+        item.Detail.Should().BeNull("the link runs here, so no peer is named");
+    }
+
+    [Fact]
+    public async Task Saving_the_config_does_not_reload_only_this_replicas_host()
+    {
+        var h = Build();
+        var admin = SeedAdmin(h.Db);
+
+        await h.Service.UpdateConfigAsync(actorUserId, new UpdateMatterBridgeConfigRequest(
+            Enabled: true, InstanceId: "b1", BridgeIdentityId: admin.Id, VendorId: null, ProductId: null,
+            FabricLabel: null, ExposeCoordinators: false, CommandTimeoutMs: null));
+
+        await h.Host.DidNotReceive().ReloadAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Saving_the_identity_does_not_reload_only_this_replicas_host()
+    {
+        var h = Build();
+        var admin = SeedAdmin(h.Db);
+
+        await h.Service.UpdateIdentityAsync(actorUserId, new UpdateMatterBridgeIdentityRequest(admin.Id));
+
+        await h.Host.DidNotReceive().ReloadAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Status_falls_back_to_the_cached_commissioning_projection_when_this_replica_has_no_link()
+    {
+        var h = Build();
+        SeedAdmin(h.Db);
+
+        h.Host.LastCommissioningState.Returns((MatterBridgeCommissioningState?)null);
+        h.Host.LastFabricList.Returns((MatterBridgeFabricList?)null);
+
+        await h.Store.SaveValueAsync(
+            MatterBridgeWellKnownIds.SettingsKey,
+            MatterBridgeIntegrationHost.RunningLink.CommissioningProjectionKey,
+            new MatterBridgeCommissioningState(
+                Commissioned: false, WindowOpen: true, VendorId: 0xFFF1, ProductId: 0x8001),
+            DateTimeOffset.UtcNow,
+            CancellationToken.None);
+
+        var status = await h.Service.GetStatusAsync(actorUserId);
+
+        status.Commissioning.Should().NotBeNull("a non-owner must still be able to answer");
+        status.Commissioning!.WindowOpen.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Status_prefers_the_live_link_over_the_cached_projection()
+    {
+        var h = Build();
+        SeedAdmin(h.Db);
+
+        await h.Store.SaveValueAsync(
+            MatterBridgeWellKnownIds.SettingsKey,
+            MatterBridgeIntegrationHost.RunningLink.CommissioningProjectionKey,
+            new MatterBridgeCommissioningState(
+                Commissioned: false, WindowOpen: false, VendorId: 0xFFF1, ProductId: 0x8001),
+            DateTimeOffset.UtcNow,
+            CancellationToken.None);
+
+        h.Host.LastCommissioningState.Returns(new MatterBridgeCommissioningState(
+            Commissioned: true, WindowOpen: false, VendorId: 0xFFF1, ProductId: 0x8001));
+
+        var status = await h.Service.GetStatusAsync(actorUserId);
+
+        status.Commissioning!.Commissioned.Should().BeTrue("the live link is fresher than any cache");
+    }
+
+    [Fact]
+    public async Task Status_reports_no_commissioning_when_neither_the_link_nor_the_cache_has_one()
+    {
+        var h = Build();
+        SeedAdmin(h.Db);
+
+        h.Host.LastCommissioningState.Returns((MatterBridgeCommissioningState?)null);
+        h.Host.LastFabricList.Returns((MatterBridgeFabricList?)null);
+
+        var status = await h.Service.GetStatusAsync(actorUserId);
+
+        status.Commissioning.Should().BeNull("nothing has been reported yet — that is honest, not an error");
+    }
+}

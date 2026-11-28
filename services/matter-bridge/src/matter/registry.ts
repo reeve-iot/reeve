@@ -1,0 +1,48 @@
+import { DeviceMapperRegistry } from "./DeviceMapper.js";
+import { lightMapper } from "./clusters/lightMapper.js";
+import { switchMapper } from "./clusters/switchMapper.js";
+import { outletMapper } from "./clusters/outletMapper.js";
+import { sensorMapper } from "./clusters/sensorMapper.js";
+import { climateMapper } from "./clusters/climateMapper.js";
+import { coverMapper } from "./clusters/coverMapper.js";
+import { lockMapper } from "./clusters/lockMapper.js";
+import { fanMapper } from "./clusters/fanMapper.js";
+import { smokeCoMapper } from "./clusters/smokeCoMapper.js";
+import { gasMapper } from "./clusters/gasMapper.js";
+import { valveMapper } from "./clusters/valveMapper.js";
+import { coordinatorMapper } from "./clusters/coordinatorMapper.js";
+import { sirenMapper } from "./clusters/sirenMapper.js";
+import { humidifierMapper } from "./clusters/humidifierMapper.js";
+import { waterHeaterMapper } from "./clusters/waterHeaterMapper.js";
+import { vacuumMapper } from "./clusters/vacuumMapper.js";
+import { mediaPlayerMapper } from "./clusters/mediaPlayerMapper.js";
+import { alarmControlPanelMapper } from "./clusters/alarmControlPanelMapper.js";
+import { sceneControllerMapper } from "./clusters/sceneControllerMapper.js";
+import { cameraMapper } from "./clusters/cameraMapper.js";
+import { unknownMapper } from "./clusters/unknownMapper.js";
+
+export function createDefaultMapperRegistry(): DeviceMapperRegistry {
+  const registry = new DeviceMapperRegistry();
+  registry.register(switchMapper);
+  registry.register(lightMapper);
+  registry.register(outletMapper);
+  registry.register(sensorMapper);
+  registry.register(climateMapper);
+  registry.register(coverMapper);
+  registry.register(lockMapper);
+  registry.register(fanMapper);
+  registry.register(smokeCoMapper);
+  registry.register(gasMapper);
+  registry.register(valveMapper);
+  registry.register(coordinatorMapper);
+  registry.register(sirenMapper);
+  registry.register(humidifierMapper);
+  registry.register(waterHeaterMapper);
+  registry.register(vacuumMapper);
+  registry.register(mediaPlayerMapper);
+  registry.register(alarmControlPanelMapper);
+  registry.register(sceneControllerMapper);
+  registry.register(cameraMapper);
+  registry.register(unknownMapper);
+  return registry;
+}

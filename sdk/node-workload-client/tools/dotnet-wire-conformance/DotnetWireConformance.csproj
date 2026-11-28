@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>$(ReeveSdkTargetFramework)</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <AssemblyName>DotnetWireConformance</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\..\services\adapter-protocol\Reeve.Adapters.Protocol\Reeve.Adapters.Protocol.csproj" />
+    <ProjectReference Include="..\..\..\..\services\adapter-protocol\Reeve.Adapters.Protocol.MockGateway\Reeve.Adapters.Protocol.MockGateway.csproj" />
+  </ItemGroup>
+
+</Project>

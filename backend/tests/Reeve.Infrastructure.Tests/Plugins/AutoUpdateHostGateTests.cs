@@ -1,0 +1,138 @@
+using FluentAssertions;
+using Microsoft.Extensions.Options;
+using Reeve.Application.Versioning;
+using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Versioning;
+using Xunit;
+
+namespace Reeve.Infrastructure.Tests.Plugins;
+
+public sealed class AutoUpdateHostGateTests
+{
+    private const string Hash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    private const string HostVersion = "8.4.1";
+    private const string Baseline = "7.16.0";
+
+    private sealed class FakeAppVersion(SemVer version) : IAppVersionProvider
+    {
+        public string InformationalVersion => version.ToString();
+        public SemVer Version => version;
+    }
+
+    private static (IHostRuntimeVersion Host, ICompatibilityEnforcer Enforcer) Host(
+        CompatibilityEnforcementMode mode, int runtime = 10)
+    {
+        SemVer.TryParse(HostVersion, out var version);
+        var enforcer = new CompatibilityEnforcer(
+            new FakeAppVersion(version), Options.Create(new CompatibilityOptions { CompatibilityEnforcement = mode }));
+        return (new HostRuntimeVersion(runtime, version, WarnOnFloor: mode == CompatibilityEnforcementMode.Warn), enforcer);
+    }
+
+    private static string Build(int framework, string floor) =>
+        $$"""{"targetFramework":"net{{framework}}.0","sha256":"{{Hash}}","minBackendVersion":"{{floor}}"}""";
+
+    private static string DualBuild(string version, string floor) =>
+        $$"""{"pluginTypeId":"matter","version":"{{version}}","dllAssetName":"Reeve.Plugins.Matter.dll","builds":[{{Build(10, floor)}},{{Build(11, floor)}}]}""";
+
+    private static string Flat(string version, string floor) =>
+        $$"""{"pluginTypeId":"matter","version":"{{version}}","dllAssetName":"Reeve.Plugins.Matter.dll","sha256":"{{Hash}}","minBackendVersion":"{{floor}}"}""";
+
+    private static PluginRepositoryRelease Release(string version, string manifest) => new(
+        Guid.NewGuid(), Guid.NewGuid(), version, DateTimeOffset.UnixEpoch, manifest, $"oci://x:{version}", Hash,
+        isYanked: false, DateTimeOffset.UnixEpoch);
+
+    private static AutoUpdateHostPick Pick(CompatibilityEnforcementMode mode, params PluginRepositoryRelease[] releases)
+    {
+        var (host, enforcer) = Host(mode);
+        return AutoUpdateHostGate.Pick(PluginAutoUpdateMode.FollowLatestMinor, Baseline, releases, "matter", host, enforcer);
+    }
+
+    [Theory]
+    [InlineData(CompatibilityEnforcementMode.Enforce)]
+    [InlineData(CompatibilityEnforcementMode.Warn)]
+    public void A_newest_release_above_the_host_floor_gives_way_to_the_newest_one_the_host_can_load(CompatibilityEnforcementMode mode)
+    {
+        var pick = Pick(mode,
+            Release("7.16.2", DualBuild("7.16.2", "8.4.0")),
+            Release("7.17.0", DualBuild("7.17.0", "8.5.0")));
+
+        pick.Candidate.Should().Be("7.16.2");
+        pick.HeldVersion.Should().Be("7.17.0");
+        pick.HeldBy!.Value.Reason.Should().Be("incompatible_host_version");
+        pick.HeldBy.Value.Detail.Should().Contain("8.5.0").And.Contain(HostVersion);
+    }
+
+    [Theory]
+    [InlineData(CompatibilityEnforcementMode.Enforce)]
+    [InlineData(CompatibilityEnforcementMode.Warn)]
+    public void With_no_release_the_host_can_load_nothing_is_picked_and_the_newest_is_held(CompatibilityEnforcementMode mode)
+    {
+        var pick = Pick(mode, Release("7.17.0", DualBuild("7.17.0", "8.5.0")));
+
+        pick.Candidate.Should().BeNull();
+        pick.HeldVersion.Should().Be("7.17.0");
+        pick.HeldBy!.Value.Reason.Should().Be("incompatible_host_version");
+    }
+
+    [Theory]
+    [InlineData(CompatibilityEnforcementMode.Enforce)]
+    [InlineData(CompatibilityEnforcementMode.Warn)]
+    public void A_flat_manifest_floor_above_the_host_is_held_too(CompatibilityEnforcementMode mode)
+    {
+        var pick = Pick(mode, Release("7.17.0", Flat("7.17.0", "8.5.0")));
+
+        pick.Candidate.Should().BeNull();
+        pick.HeldBy!.Value.Reason.Should().Be("incompatible_host_version");
+    }
+
+    [Theory]
+    [InlineData(CompatibilityEnforcementMode.Enforce)]
+    [InlineData(CompatibilityEnforcementMode.Warn)]
+    public void A_release_built_only_for_a_newer_runtime_is_held_for_the_runtime(CompatibilityEnforcementMode mode)
+    {
+        var netElevenOnly = $$"""{"pluginTypeId":"matter","version":"7.17.0","dllAssetName":"Reeve.Plugins.Matter.dll","builds":[{{Build(11, "8.0.0")}}]}""";
+
+        var pick = Pick(mode, Release("7.17.0", netElevenOnly));
+
+        pick.Candidate.Should().BeNull();
+        pick.HeldBy!.Value.Reason.Should().Be("target_framework_unsupported");
+    }
+
+    [Theory]
+    [InlineData(CompatibilityEnforcementMode.Enforce)]
+    [InlineData(CompatibilityEnforcementMode.Warn)]
+    public void A_newest_release_the_host_satisfies_is_taken_with_no_hold(CompatibilityEnforcementMode mode)
+    {
+        var pick = Pick(mode,
+            Release("7.16.2", DualBuild("7.16.2", "8.4.0")),
+            Release("7.17.0", DualBuild("7.17.0", "8.4.1")));
+
+        pick.Should().Be(new AutoUpdateHostPick("7.17.0", null, null));
+    }
+
+    [Fact]
+    public void Warn_still_lets_an_operator_install_the_release_auto_update_holds()
+    {
+        var (host, enforcer) = Host(CompatibilityEnforcementMode.Warn);
+        var manifest = DualBuild("7.17.0", "8.5.0");
+
+        PluginRepositoryService.HostRefusal(manifest, "matter", "7.17.0", host, enforcer, unattended: false).Should().BeNull();
+        PluginRepositoryService.HostRefusal(manifest, "matter", "7.17.0", host, enforcer, unattended: true).Should().NotBeNull();
+    }
+
+    [Fact]
+    public void Only_a_park_made_of_host_refusals_reads_as_a_host_hold()
+    {
+        var held = new PluginAutoUpdateSubscription(
+            Guid.NewGuid(), "matter", Guid.NewGuid(), Baseline, PluginAutoUpdateMode.FollowLatestMinor, DateTimeOffset.UnixEpoch);
+        held.SetPendingApproval("7.17.0", AutoUpdateHostGate.HoldAnomaliesJson("incompatible_host_version"), DateTimeOffset.UnixEpoch);
+        var anomalous = new PluginAutoUpdateSubscription(
+            Guid.NewGuid(), "matter", Guid.NewGuid(), Baseline, PluginAutoUpdateMode.FollowLatestMinor, DateTimeOffset.UnixEpoch);
+        anomalous.SetPendingApproval("7.17.0",
+            """[{"Code":"incompatible_host_version"},{"Code":"signing_key_changed"}]""", DateTimeOffset.UnixEpoch);
+
+        AutoUpdateHostGate.IsHostHold(held).Should().BeTrue();
+        AutoUpdateHostGate.IsHostHold(anomalous).Should().BeFalse();
+    }
+}

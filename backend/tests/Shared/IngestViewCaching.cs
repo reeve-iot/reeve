@@ -1,0 +1,83 @@
+using System.Collections.Concurrent;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Reeve.Application.Abstractions;
+using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Devices.Reconciling;
+using Reeve.Infrastructure.Tests.Cluster;
+using Reeve.Infrastructure.Utility;
+using NSubstitute;
+
+namespace Reeve.Tests.Shared;
+
+internal sealed class IngestViewReads
+{
+    private readonly ConcurrentQueue<Guid> ids = new();
+
+    public Guid[] Ids => ids.ToArray();
+
+    public int Of(Guid logicalDeviceId) => ids.Count(id => id == logicalDeviceId);
+
+    internal void Add(Guid logicalDeviceId) => ids.Enqueue(logicalDeviceId);
+}
+
+internal static class IngestViewCaching
+{
+    public static IServiceCollection AddIngestViewCaching(this IServiceCollection services)
+    {
+        services.TryAddSingleton<FakeClusterBus>();
+        services.TryAddSingleton<IClusterBus>(sp => sp.GetRequiredService<FakeClusterBus>());
+        services.TryAddSingleton<InstalledDeviceState>();
+        services.TryAddSingleton<DeltaUsageMeterIndex>();
+        services.AddSingleton<IngestViewReads>();
+        services.AddSingleton<DeviceIngestViewPending>();
+        services.AddSingleton(sp =>
+        {
+            var reads = sp.GetRequiredService<IngestViewReads>();
+            var scopes = sp.GetRequiredService<IServiceScopeFactory>();
+            return new DeviceIngestViewCache(
+                async (id, ct) =>
+                {
+                    reads.Add(id);
+                    await using var scope = scopes.CreateAsyncScope();
+                    return await DeviceIngestView.LoadAsync(
+                        scope.ServiceProvider.GetRequiredService<ReeveDbContext>(), id, ct);
+                },
+                sp.GetRequiredService<ISystemClock>(),
+                sp.GetRequiredService<IClusterBus>(),
+                sp.GetRequiredService<DeviceIngestViewPending>(),
+                sp.GetRequiredService<InstalledDeviceState>());
+        });
+        services.AddSingleton(sp => new DeviceIngestViewInvalidationInterceptor(
+            sp.GetRequiredService<DeviceIngestViewPending>(),
+            () => sp.GetRequiredService<DeviceIngestViewCache>()));
+        return services;
+    }
+
+    public static DbContextOptionsBuilder<ReeveDbContext> WithIngestViewCaching(
+        this DbContextOptionsBuilder<ReeveDbContext> options, IServiceProvider services) =>
+        options.AddInterceptors(services.GetRequiredService<DeviceIngestViewInvalidationInterceptor>());
+
+    public static DbContextOptionsBuilder WithIngestViewCaching(
+        this DbContextOptionsBuilder options, IServiceProvider services) =>
+        options.AddInterceptors(services.GetRequiredService<DeviceIngestViewInvalidationInterceptor>());
+
+    public static DeviceIngestViewCache Standalone(ISystemClock clock) => new(
+        (_, _) => Task.FromResult<DeviceIngestView?>(null), clock, new FakeClusterBus(), new DeviceIngestViewPending(),
+        new InstalledDeviceState());
+
+    public static IServiceScopeFactory SinkScopeFactory(ISystemClock clock)
+    {
+        var provider = Substitute.For<IServiceProvider>();
+        provider.GetService(typeof(DeviceIngestViewCache)).Returns(Standalone(clock));
+        provider.GetService(typeof(Reeve.Application.Devices.ModelChanges.IDeviceModelGate))
+            .Returns(Substitute.For<Reeve.Application.Devices.ModelChanges.IDeviceModelGate>());
+        var scope = Substitute.For<IServiceScope>();
+        scope.ServiceProvider.Returns(provider);
+        var scopeFactory = Substitute.For<IServiceScopeFactory>();
+        scopeFactory.CreateScope().Returns(scope);
+        return scopeFactory;
+    }
+}

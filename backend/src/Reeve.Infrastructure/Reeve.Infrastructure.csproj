@@ -1,0 +1,114 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Reeve.Application\Reeve.Application.csproj" />
+    <PackageReference Include="ReeveWorkflow.Blocks" />
+    <PackageReference Include="ReeveWorkflow.Core" />
+    <PackageReference Include="ReeveWorkflow.Editor" />
+    <PackageReference Include="ReeveWorkflow.EntityFrameworkCore" />
+    <PackageReference Include="ReeveWorkflow.History" />
+    <PackageReference Include="ReeveWorkflow.Debug" />
+    <PackageReference Include="ReeveWorkflow.EntityFrameworkCore.PostgreSql" />
+    <PackageReference Include="ReeveWorkflow.Redis" />
+    <ProjectReference Include="..\Reeve.Domain\Reeve.Domain.csproj" />
+    <ProjectReference Include="..\Reeve.Contracts\Reeve.Contracts.csproj" />
+    <ProjectReference Include="..\Reeve.PluginAbstractions\Reeve.PluginAbstractions.csproj" />
+    <ProjectReference Include="..\Reeve.PluginAuthoring\Reeve.PluginAuthoring.csproj" />
+    <ProjectReference Include="..\Reeve.Discovery.Contracts\Reeve.Discovery.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\services\adapter-protocol\Reeve.Adapters.Protocol\Reeve.Adapters.Protocol.csproj" />
+    <ProjectReference Include="..\..\..\services\adapter-protocol\Reeve.MatterBridge.Protocol\Reeve.MatterBridge.Protocol.csproj" />
+    <PackageReference Include="Reeve.EntityFrameworkCore.AdvisoryLocks" />
+    <PackageReference Include="Reeve.Cluster" />
+    <PackageReference Include="Reeve.Cluster.EntityFrameworkCore" />
+    <PackageReference Include="Reeve.Cluster.Redis" />
+    <PackageReference Include="Reeve.Workloads.Abstractions" />
+    <PackageReference Include="Reeve.Workloads.Manifest" />
+    <PackageReference Include="Reeve.Workloads.Core" />
+    <PackageReference Include="Reeve.Workloads.Providers.Docker" />
+    <PackageReference Include="Reeve.Workloads.Providers.Kubernetes" />
+    <PackageReference Include="Reeve.Workloads.EntityFrameworkCore" />
+    <PackageReference Include="Reeve.Workloads.EntityFrameworkCore.PostgreSql" />
+    <PackageReference Include="Reeve.Workloads.Providers.Manual" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="AWSSDK.Core" />
+    <PackageReference Include="AWSSDK.S3" />
+    <PackageReference Include="Konscious.Security.Cryptography.Argon2" />
+    <PackageReference Include="KubernetesClient" />
+    <PackageReference Include="Docker.DotNet.Enhanced" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" />
+    <PackageReference Include="Microsoft.CodeAnalysis.Workspaces.MSBuild" />
+    <PackageReference Include="CmdScale.EntityFrameworkCore.TimescaleDB" />
+    <PackageReference Include="CmdScale.EntityFrameworkCore.TimescaleDB.Design" />
+    <PackageReference Include="Cronos" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
+    <PackageReference Include="Microsoft.AspNetCore.DataProtection.EntityFrameworkCore" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Scripting" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="Microsoft.Extensions.Options.DataAnnotations" />
+    <PackageReference Include="Otp.NET" />
+    <PackageReference Include="Fido2" />
+    <PackageReference Include="Fido2.Models" />
+    <PackageReference Include="Fido2.AspNet" />
+    <PackageReference Include="Extism.Sdk" />
+    <PackageReference Include="Extism.runtime.linux-x64" />
+    <PackageReference Include="NSec.Cryptography" />
+    <PackageReference Include="Polly" />
+    <PackageReference Include="StackExchange.Redis" />
+    <PackageReference Include="System.Reflection.MetadataLoadContext" />
+    <PackageReference Include="OpenTelemetry" />
+
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <PackageReference Include="Serilog.AspNetCore" />
+    <PackageReference Include="Serilog.Settings.Configuration" />
+    <PackageReference Include="Makaretu.Dns" />
+    <PackageReference Include="Makaretu.Dns.Multicast" />
+    <PackageReference Include="MQTTnet" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Folder Include="Migrations\" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <TargetFramework>$(ReeveTargetFramework)</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+      <_Parameter1>Reeve.Infrastructure.Tests</_Parameter1>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+      <_Parameter1>Reeve.Infrastructure.IntegrationTests</_Parameter1>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+      <_Parameter1>Reeve.Infrastructure.IntegrationTests.Docker</_Parameter1>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+      <_Parameter1>DynamicProxyGenAssembly2</_Parameter1>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+      <_Parameter1>Reeve.Api.IntegrationTests</_Parameter1>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+      <_Parameter1>Reeve.ObservationLoad</_Parameter1>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+      <_Parameter1>reeve-plugindev</_Parameter1>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+      <_Parameter1>Reeve.PluginDev.Tests</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+</Project>

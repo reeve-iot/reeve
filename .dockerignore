@@ -1,0 +1,12 @@
+**/bin
+**/obj
+**/node_modules
+**/dist
+**/.git
+mobile/
+**/*.user
+**/.vs
+playwright-report/
+e2e-results.json
+frontend/dist/
+frontend/node_modules/

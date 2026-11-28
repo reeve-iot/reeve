@@ -1,0 +1,10 @@
+api:
+  listen: ":1984"
+rtsp:
+  listen: ""
+webrtc:
+  listen: ""
+srtp:
+  listen: ""
+hls:
+  listen: ""

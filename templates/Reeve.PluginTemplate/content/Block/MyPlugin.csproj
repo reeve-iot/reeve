@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>net11.0</TargetFrameworks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Features>$(Features);runtime-async=on</Features>
+    <RootNamespace>Acme.MyPlugin</RootNamespace>
+    <AssemblyName>Reeve.Plugins.MyPlugin</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Remove="tests/**" />
+    <None Remove="tests/**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="ReeveWorkflow.Abstractions" Version="1.1.1" />
+    <PackageReference Include="Reeve.PluginAbstractions" Version="1.0.0" />
+  </ItemGroup>
+
+</Project>

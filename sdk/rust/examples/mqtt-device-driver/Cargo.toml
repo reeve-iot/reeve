@@ -1,0 +1,20 @@
+[package]
+name = "reeve-example-mqtt-device-driver"
+version = "1.0.0"
+edition = "2021"
+description = "Example Reeve WASM device-driver (Rust) — host-managed inbound MQTT pushed to on_event (emits a canonical device + state via the raw discovery escape hatch), and canonical outbound commands routed through execute to mqtt_publish."
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+reeve-plugin-sdk = { path = "../.." }
+extism-pdk = "1"
+serde_json = "1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true

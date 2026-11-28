@@ -1,0 +1,468 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<ContentView
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:shapes="clr-namespace:Microsoft.Maui.Controls.Shapes;assembly=Microsoft.Maui.Controls"
+    xmlns:controls="clr-namespace:Reeve.Mobile.Controls"
+    xmlns:conv="clr-namespace:Reeve.Mobile.Converters"
+    x:Class="Reeve.Mobile.Controls.VacuumSheetView"
+    x:Name="Root"
+    HorizontalOptions="Fill">
+
+    <ContentView.Resources>
+        <conv:ShownToStarWidthConverter x:Key="ShownWidth" />
+    </ContentView.Resources>
+
+    <VerticalStackLayout Padding="16,0,16,16" Spacing="12" HorizontalOptions="Fill">
+
+        <Border StrokeThickness="0"
+                Padding="18"
+                BackgroundColor="{AppThemeBinding Light={StaticResource Sur2Light}, Dark={StaticResource Sur2Dark}}">
+            <Border.StrokeShape>
+                <shapes:RoundRectangle CornerRadius="20" />
+            </Border.StrokeShape>
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16">
+                <Border Grid.Column="0"
+                        WidthRequest="72"
+                        HeightRequest="72"
+                        StrokeThickness="0"
+                        VerticalOptions="Center"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}">
+                    <Border.StrokeShape>
+                        <shapes:RoundRectangle CornerRadius="36" />
+                    </Border.StrokeShape>
+                    <Path Data="{StaticResource IconVacuum}"
+                          Aspect="Uniform"
+                          WidthRequest="40"
+                          HeightRequest="40"
+                          StrokeThickness="1.8"
+                          StrokeLineCap="Round"
+                          StrokeLineJoin="Round"
+                          HorizontalOptions="Center"
+                          VerticalOptions="Center"
+                          Stroke="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                </Border>
+                <VerticalStackLayout Grid.Column="1" Spacing="4" VerticalOptions="Center">
+                    <Label Text="{Binding Vacuum.Sheet.StatusText}"
+                           FontSize="24"
+                           FontAttributes="Bold"
+                           MaxLines="2"
+                           LineBreakMode="TailTruncation"
+                           TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}">
+                        <Label.Triggers>
+                            <DataTrigger TargetType="Label" Binding="{Binding Vacuum.Sheet.IsError}" Value="True">
+                                <Setter Property="TextColor"
+                                        Value="{AppThemeBinding Light={StaticResource ErrTextLight}, Dark={StaticResource ErrTextDark}}" />
+                            </DataTrigger>
+                        </Label.Triggers>
+                    </Label>
+                    <HorizontalStackLayout Spacing="6" IsVisible="{Binding Vacuum.HasBattery}">
+                        <Path Data="{StaticResource IconBattery}"
+                              Aspect="Uniform"
+                              WidthRequest="20"
+                              HeightRequest="20"
+                              StrokeThickness="1.8"
+                              StrokeLineCap="Round"
+                              StrokeLineJoin="Round"
+                              VerticalOptions="Center"
+                              Stroke="{AppThemeBinding Light={StaticResource OkTextLight}, Dark={StaticResource OkTextDark}}">
+                            <Path.Triggers>
+                                <DataTrigger TargetType="Path" Binding="{Binding Vacuum.Sheet.BatteryLow}" Value="True">
+                                    <Setter Property="Stroke"
+                                            Value="{AppThemeBinding Light={StaticResource WarnTextLight}, Dark={StaticResource WarnTextDark}}" />
+                                </DataTrigger>
+                            </Path.Triggers>
+                        </Path>
+                        <Label Text="{Binding Vacuum.Sheet.BatteryText}"
+                               FontSize="14"
+                               FontAttributes="Bold"
+                               VerticalOptions="Center"
+                               TextColor="{AppThemeBinding Light={StaticResource OkTextLight}, Dark={StaticResource OkTextDark}}">
+                            <Label.Triggers>
+                                <DataTrigger TargetType="Label" Binding="{Binding Vacuum.Sheet.BatteryLow}" Value="True">
+                                    <Setter Property="TextColor"
+                                            Value="{AppThemeBinding Light={StaticResource WarnTextLight}, Dark={StaticResource WarnTextDark}}" />
+                                </DataTrigger>
+                            </Label.Triggers>
+                        </Label>
+                    </HorizontalStackLayout>
+                    <Label Text="{Binding Vacuum.Sheet.CurrentAreaText}"
+                           IsVisible="{Binding Vacuum.HasCurrentArea}"
+                           FontSize="14"
+                           MaxLines="1"
+                           LineBreakMode="TailTruncation"
+                           TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                </VerticalStackLayout>
+            </Grid>
+        </Border>
+
+        <VerticalStackLayout Spacing="8" Margin="0,8,0,0" IsVisible="{Binding Vacuum.HasAreas}">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <Label Grid.Column="0"
+                       Text="{Binding Vacuum.AreasHeading}"
+                       FontSize="13"
+                       FontAttributes="Bold"
+                       TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                <Label Grid.Column="1"
+                       Text="{Binding Vacuum.SelectedText}"
+                       FontSize="13"
+                       FontAttributes="Bold"
+                       TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+            </Grid>
+            <FlexLayout BindableLayout.ItemsSource="{Binding Vacuum.AreaChips}"
+                        Wrap="Wrap"
+                        HorizontalOptions="Fill">
+                <BindableLayout.ItemTemplate>
+                    <DataTemplate>
+                        <Border Margin="0,0,8,8"
+                                MinimumHeightRequest="48"
+                                Padding="0"
+                                StrokeThickness="1"
+                                BackgroundColor="Transparent"
+                                Stroke="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}">
+                            <Border.StrokeShape>
+                                <shapes:RoundRectangle CornerRadius="24" />
+                            </Border.StrokeShape>
+                            <Border.GestureRecognizers>
+                                <TapGestureRecognizer Command="{Binding BindingContext.Vacuum.ToggleAreaCommand, Source={x:Reference Root}}"
+                                                      CommandParameter="{Binding .}" />
+                            </Border.GestureRecognizers>
+                            <Border.Triggers>
+                                <DataTrigger TargetType="Border" Binding="{Binding IsSelected}" Value="True">
+                                    <Setter Property="StrokeThickness" Value="2" />
+                                    <Setter Property="Stroke"
+                                            Value="{AppThemeBinding Light={StaticResource BrandLight}, Dark={StaticResource BrandDark}}" />
+                                </DataTrigger>
+                                <DataTrigger TargetType="Border"
+                                             Binding="{Binding BindingContext.Vacuum.AreasEnabled, Source={x:Reference Root}}"
+                                             Value="False">
+                                    <Setter Property="Opacity" Value="0.64" />
+                                </DataTrigger>
+                            </Border.Triggers>
+                            <Grid>
+                            <BoxView IsVisible="{Binding IsSelected}"
+                                     Opacity="0.22"
+                                     Color="{AppThemeBinding Light={StaticResource BrandLight}, Dark={StaticResource BrandDark}}" />
+                            <HorizontalStackLayout Spacing="6" Margin="14,0" VerticalOptions="Center">
+                                <Path Data="{StaticResource IconCheck}"
+                                      Aspect="Uniform"
+                                      WidthRequest="16"
+                                      HeightRequest="16"
+                                      IsVisible="{Binding IsSelected}"
+                                      VerticalOptions="Center"
+                                      Fill="{AppThemeBinding Light={StaticResource BrandLight}, Dark={StaticResource BrandDark}}" />
+                                <Label Text="{Binding Name}"
+                                       FontSize="14"
+                                       FontAttributes="Bold"
+                                       LineBreakMode="TailTruncation"
+                                       MaxLines="1"
+                                       VerticalOptions="Center"
+                                       TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}">
+                                    <Label.Triggers>
+                                        <DataTrigger TargetType="Label" Binding="{Binding IsUnnamed}" Value="True">
+                                            <Setter Property="FontAttributes" Value="Italic" />
+                                            <Setter Property="TextColor"
+                                                    Value="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                                        </DataTrigger>
+                                        <DataTrigger TargetType="Label" Binding="{Binding IsSelected}" Value="False">
+                                            <Setter Property="FontAttributes" Value="None" />
+                                        </DataTrigger>
+                                    </Label.Triggers>
+                                </Label>
+                            </HorizontalStackLayout>
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </BindableLayout.ItemTemplate>
+            </FlexLayout>
+        </VerticalStackLayout>
+
+        <Border MinimumHeightRequest="52"
+                Padding="18,0"
+                StrokeThickness="0"
+                IsVisible="{Binding Vacuum.ShowPrimary}"
+                HorizontalOptions="Fill"
+                BackgroundColor="{AppThemeBinding Light={StaticResource BrandLight}, Dark={StaticResource BrandDark}}">
+            <Border.StrokeShape>
+                <shapes:RoundRectangle CornerRadius="8" />
+            </Border.StrokeShape>
+            <Border.GestureRecognizers>
+                <TapGestureRecognizer Command="{Binding Vacuum.CleanCommand}" />
+            </Border.GestureRecognizers>
+            <Border.Triggers>
+                <DataTrigger TargetType="Border" Binding="{Binding Vacuum.PrimaryEnabled}" Value="False">
+                    <Setter Property="Opacity" Value="0.48" />
+                </DataTrigger>
+            </Border.Triggers>
+            <HorizontalStackLayout Spacing="8" HorizontalOptions="Center" VerticalOptions="Center">
+                <Path Data="{StaticResource IconPlay}"
+                      Aspect="Uniform"
+                      WidthRequest="20"
+                      HeightRequest="20"
+                      StrokeThickness="1.8"
+                      StrokeLineCap="Round"
+                      StrokeLineJoin="Round"
+                      VerticalOptions="Center"
+                      Stroke="{AppThemeBinding Light={StaticResource BrandInkLight}, Dark={StaticResource BrandInkDark}}"
+                      Fill="{AppThemeBinding Light={StaticResource BrandInkLight}, Dark={StaticResource BrandInkDark}}" />
+                <Label Text="{Binding Vacuum.PrimaryText}"
+                       FontSize="16"
+                       FontAttributes="Bold"
+                       VerticalOptions="Center"
+                       TextColor="{AppThemeBinding Light={StaticResource BrandInkLight}, Dark={StaticResource BrandInkDark}}" />
+            </HorizontalStackLayout>
+        </Border>
+
+        <Grid Margin="-4,0" HorizontalOptions="Fill" IsVisible="{Binding Vacuum.HasSecondary}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="{Binding BindingContext.Vacuum.ShowPause, Source={x:Reference Root}, Converter={StaticResource ShownWidth}}" />
+                <ColumnDefinition Width="{Binding BindingContext.Vacuum.ShowStop, Source={x:Reference Root}, Converter={StaticResource ShownWidth}}" />
+                <ColumnDefinition Width="{Binding BindingContext.Vacuum.ShowDock, Source={x:Reference Root}, Converter={StaticResource ShownWidth}}" />
+                <ColumnDefinition Width="{Binding BindingContext.Vacuum.ShowLocate, Source={x:Reference Root}, Converter={StaticResource ShownWidth}}" />
+            </Grid.ColumnDefinitions>
+            <Border Grid.Column="0"
+                    Margin="4,0"
+                    MinimumHeightRequest="64"
+                    Padding="4,6"
+                    StrokeThickness="1"
+                    BackgroundColor="Transparent"
+                    IsVisible="{Binding Vacuum.ShowPause}"
+                    Stroke="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}">
+                <Border.StrokeShape>
+                    <shapes:RoundRectangle CornerRadius="12" />
+                </Border.StrokeShape>
+                <Border.GestureRecognizers>
+                    <TapGestureRecognizer Command="{Binding Vacuum.PauseCommand}" />
+                </Border.GestureRecognizers>
+                <Border.Triggers>
+                    <DataTrigger TargetType="Border" Binding="{Binding Vacuum.PauseEnabled}" Value="False">
+                        <Setter Property="Opacity" Value="0.48" />
+                    </DataTrigger>
+                </Border.Triggers>
+                <VerticalStackLayout Spacing="4" HorizontalOptions="Fill" VerticalOptions="Center">
+                    <Path Data="{StaticResource IconPause}"
+                          Aspect="Uniform"
+                          WidthRequest="22"
+                          HeightRequest="22"
+                          HorizontalOptions="Center"
+                          Fill="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                    <Label Text="Pause"
+                           FontSize="13"
+                           FontAttributes="Bold"
+                           LineBreakMode="WordWrap"
+                           HorizontalTextAlignment="Center"
+                           HorizontalOptions="Fill"
+                           TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                </VerticalStackLayout>
+            </Border>
+
+            <Border Grid.Column="1"
+                    Margin="4,0"
+                    MinimumHeightRequest="64"
+                    Padding="4,6"
+                    StrokeThickness="1"
+                    BackgroundColor="Transparent"
+                    IsVisible="{Binding Vacuum.ShowStop}"
+                    Stroke="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}">
+                <Border.StrokeShape>
+                    <shapes:RoundRectangle CornerRadius="12" />
+                </Border.StrokeShape>
+                <Border.GestureRecognizers>
+                    <TapGestureRecognizer Command="{Binding Vacuum.StopCommand}" />
+                </Border.GestureRecognizers>
+                <Border.Triggers>
+                    <DataTrigger TargetType="Border" Binding="{Binding Vacuum.StopEnabled}" Value="False">
+                        <Setter Property="Opacity" Value="0.48" />
+                    </DataTrigger>
+                </Border.Triggers>
+                <VerticalStackLayout Spacing="4" HorizontalOptions="Fill" VerticalOptions="Center">
+                    <Path Data="{StaticResource IconStop}"
+                          Aspect="Uniform"
+                          WidthRequest="22"
+                          HeightRequest="22"
+                          HorizontalOptions="Center"
+                          Fill="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                    <Label Text="Stop"
+                           FontSize="13"
+                           FontAttributes="Bold"
+                           LineBreakMode="WordWrap"
+                           HorizontalTextAlignment="Center"
+                           HorizontalOptions="Fill"
+                           TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                </VerticalStackLayout>
+            </Border>
+
+            <Border Grid.Column="2"
+                    Margin="4,0"
+                    MinimumHeightRequest="64"
+                    Padding="4,6"
+                    StrokeThickness="1"
+                    BackgroundColor="Transparent"
+                    IsVisible="{Binding Vacuum.ShowDock}"
+                    Stroke="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}">
+                <Border.StrokeShape>
+                    <shapes:RoundRectangle CornerRadius="12" />
+                </Border.StrokeShape>
+                <Border.GestureRecognizers>
+                    <TapGestureRecognizer Command="{Binding Vacuum.DockCommand}" />
+                </Border.GestureRecognizers>
+                <Border.Triggers>
+                    <DataTrigger TargetType="Border" Binding="{Binding Vacuum.DockEnabled}" Value="False">
+                        <Setter Property="Opacity" Value="0.48" />
+                    </DataTrigger>
+                </Border.Triggers>
+                <VerticalStackLayout Spacing="4" HorizontalOptions="Fill" VerticalOptions="Center">
+                    <Path Data="{StaticResource IconHome}"
+                          Aspect="Uniform"
+                          WidthRequest="22"
+                          HeightRequest="22"
+                          HorizontalOptions="Center"
+                          Fill="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                    <Label Text="Return to base"
+                           FontSize="13"
+                           FontAttributes="Bold"
+                           LineBreakMode="WordWrap"
+                           HorizontalTextAlignment="Center"
+                           HorizontalOptions="Fill"
+                           TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                </VerticalStackLayout>
+            </Border>
+
+            <Border Grid.Column="3"
+                    Margin="4,0"
+                    MinimumHeightRequest="64"
+                    Padding="4,6"
+                    StrokeThickness="1"
+                    BackgroundColor="Transparent"
+                    IsVisible="{Binding Vacuum.ShowLocate}"
+                    Stroke="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}">
+                <Border.StrokeShape>
+                    <shapes:RoundRectangle CornerRadius="12" />
+                </Border.StrokeShape>
+                <Border.GestureRecognizers>
+                    <TapGestureRecognizer Command="{Binding Vacuum.LocateCommand}" />
+                </Border.GestureRecognizers>
+                <Border.Triggers>
+                    <DataTrigger TargetType="Border" Binding="{Binding Vacuum.LocateEnabled}" Value="False">
+                        <Setter Property="Opacity" Value="0.48" />
+                    </DataTrigger>
+                </Border.Triggers>
+                <VerticalStackLayout Spacing="4" HorizontalOptions="Fill" VerticalOptions="Center">
+                    <Path Data="{StaticResource IconLocate}"
+                          Aspect="Uniform"
+                          WidthRequest="22"
+                          HeightRequest="22"
+                          StrokeThickness="1.8"
+                          StrokeLineCap="Round"
+                          StrokeLineJoin="Round"
+                          HorizontalOptions="Center"
+                          Stroke="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                    <Label Text="Locate"
+                           FontSize="13"
+                           FontAttributes="Bold"
+                           LineBreakMode="WordWrap"
+                           HorizontalTextAlignment="Center"
+                           HorizontalOptions="Fill"
+                           TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                </VerticalStackLayout>
+            </Border>
+        </Grid>
+
+        <VerticalStackLayout Spacing="8" Margin="0,8,0,0" IsVisible="{Binding Vacuum.HasChoices}">
+            <Label Text="{Binding Vacuum.Sheet.ChoiceLabel}"
+                   FontSize="13"
+                   FontAttributes="Bold"
+                   TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+            <Border StrokeThickness="0"
+                    Padding="4"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource Sur2Light}, Dark={StaticResource Sur2Dark}}">
+                <Border.StrokeShape>
+                    <shapes:RoundRectangle CornerRadius="12" />
+                </Border.StrokeShape>
+                <Border.Triggers>
+                    <DataTrigger TargetType="Border" Binding="{Binding Vacuum.ChoicesEnabled}" Value="False">
+                        <Setter Property="Opacity" Value="0.64" />
+                    </DataTrigger>
+                </Border.Triggers>
+                <FlexLayout BindableLayout.ItemsSource="{Binding Vacuum.ChoiceChips}"
+                            Wrap="Wrap"
+                            HorizontalOptions="Fill">
+                    <BindableLayout.ItemTemplate>
+                        <DataTemplate>
+                            <Border FlexLayout.Grow="1"
+                                    MinimumWidthRequest="80"
+                                    MinimumHeightRequest="48"
+                                    Padding="12,0"
+                                    StrokeThickness="0"
+                                    BackgroundColor="Transparent">
+                                <Border.StrokeShape>
+                                    <shapes:RoundRectangle CornerRadius="8" />
+                                </Border.StrokeShape>
+                                <Border.GestureRecognizers>
+                                    <TapGestureRecognizer Command="{Binding BindingContext.Vacuum.ChooseCommand, Source={x:Reference Root}}"
+                                                          CommandParameter="{Binding .}" />
+                                </Border.GestureRecognizers>
+                                <Border.Triggers>
+                                    <DataTrigger TargetType="Border" Binding="{Binding IsSelected}" Value="True">
+                                        <Setter Property="BackgroundColor"
+                                                Value="{AppThemeBinding Light={StaticResource BrandLight}, Dark={StaticResource BrandDark}}" />
+                                    </DataTrigger>
+                                </Border.Triggers>
+                                <Label Text="{Binding Display}"
+                                       FontSize="14"
+                                       MaxLines="1"
+                                       LineBreakMode="TailTruncation"
+                                       HorizontalOptions="Center"
+                                       VerticalOptions="Center"
+                                       TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}">
+                                    <Label.Triggers>
+                                        <DataTrigger TargetType="Label" Binding="{Binding IsSelected}" Value="True">
+                                            <Setter Property="FontAttributes" Value="Bold" />
+                                            <Setter Property="TextColor"
+                                                    Value="{AppThemeBinding Light={StaticResource BrandInkLight}, Dark={StaticResource BrandInkDark}}" />
+                                        </DataTrigger>
+                                    </Label.Triggers>
+                                </Label>
+                            </Border>
+                        </DataTemplate>
+                    </BindableLayout.ItemTemplate>
+                </FlexLayout>
+            </Border>
+        </VerticalStackLayout>
+
+        <Label Text="{Binding StatusMessage}"
+               IsVisible="{Binding HasStatusMessage}"
+               FontSize="13"
+               HorizontalOptions="Center"
+               TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+
+        <VerticalStackLayout Spacing="4" Margin="0,8,0,0" IsVisible="{Binding Vacuum.HasExtras}">
+            <Label Text="Details"
+                   FontSize="13"
+                   FontAttributes="Bold"
+                   TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+            <VerticalStackLayout BindableLayout.ItemsSource="{Binding Vacuum.Sheet.Extras}" Spacing="4">
+                <BindableLayout.ItemTemplate>
+                    <DataTemplate>
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" MinimumHeightRequest="32">
+                            <Label Grid.Column="0"
+                                   Text="{Binding Label}"
+                                   FontSize="14"
+                                   VerticalOptions="Center"
+                                   TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                            <Label Grid.Column="1"
+                                   Text="{Binding Value}"
+                                   FontSize="14"
+                                   MaxLines="1"
+                                   LineBreakMode="TailTruncation"
+                                   VerticalOptions="Center"
+                                   TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                        </Grid>
+                    </DataTemplate>
+                </BindableLayout.ItemTemplate>
+            </VerticalStackLayout>
+        </VerticalStackLayout>
+
+        <controls:SheetSettingsView />
+    </VerticalStackLayout>
+</ContentView>

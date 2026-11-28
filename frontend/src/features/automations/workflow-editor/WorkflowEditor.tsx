@@ -1,0 +1,1260 @@
+import React, { useEffect, useRef, useState } from 'react'
+import {
+  Box,
+  Paper,
+  IconButton,
+  Tooltip,
+  Alert,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
+  Button,
+  CircularProgress,
+  Typography,
+  Link,
+} from '@mui/material'
+import { readStoredDefinitionText } from '@reeve-iot/workflow-core'
+import type { CanvasPathSegment, DraftAnalysis } from '@reeve-iot/workflow-core'
+import SaveIcon from '@mui/icons-material/Save'
+import SaveAsIcon from '@mui/icons-material/SaveAs'
+import PublishIcon from '@mui/icons-material/Publish'
+import CloseIcon from '@mui/icons-material/Close'
+import SettingsIcon from '@mui/icons-material/Settings'
+import { useUnsavedChanges } from '../../../lib/useUnsavedChanges.tsx'
+import { ConfirmDialog as AppConfirmDialog } from '../../ui/ConfirmDialog'
+import { useShallow } from 'zustand/react/shallow'
+import {
+  setAnalysedWorkflowId, useNodesIgnoringPositions, useWorkflowEditorFindings, useWorkflowEditorStore,
+} from './store/workflowEditorStore'
+import { WorkflowCanvas } from './components/WorkflowCanvas'
+import { BlockPalette } from './components/BlockPalette'
+import { NodeConfigPanel } from './components/NodeConfigPanel'
+import { SubCanvasBreadcrumb } from './components/SubCanvasBreadcrumb'
+import {
+  folderIdOfMetadata,
+  type UpdateWorkflowResponse,
+  type WorkflowResponse,
+} from '../../../contracts/automationContracts'
+import type {
+  CompilationDiagnosticResponse,
+  WorkflowBlockTypeResponse,
+  WorkflowSaveOutcome,
+} from '../../../contracts/generated/automations'
+import { MappingDialog } from './components/MappingDialog'
+import { ParameterDeclarationDialog } from './components/ParameterDeclarationDialog'
+import type { ConcurrencySectionValue } from './ConcurrencySection'
+import type { WorkflowParameter } from './types/workflow'
+import { buildValidationSummary, validationMessage } from './utils/validationSummary'
+import { WORKFLOW_INPUT_NODE_ID, WORKFLOW_OUTPUT_NODE_ID } from './store/workflowEditorStore'
+import { CompileProblemPanel } from './components/CompileProblemPanel'
+import type { CompileProblem } from './components/CompileProblemPanel'
+import { describeNodePort, describeWorkflowParameter } from './utils/problemPortLabel'
+import { LoadedDocumentFaultNotice } from './components/LoadedDocumentFaultNotice'
+import {
+  canvasNodesAt,
+  canvasOpening,
+  openCanvasPath,
+  rootCanvasNodes,
+  sameCanvasPath,
+  storedBlockTypeId,
+} from './utils/findingCanvas'
+import { groupModelFindingsByBlock } from './utils/modelFindingGroups'
+import { useModelFindings } from '../../alerts/useModelFindings'
+import { readWorkflowSaveOutcome, readWorkflowSaveRefusal } from '../workflowSaveAnswer'
+import { definitionHoldsScriptBlock, describeUnavailableScriptBlock, nodesHoldScriptBlock, SCRIPTING_ON_REMEDY, scriptHolderNotice } from '../scriptingSwitch'
+import { useIsCapabilityOn } from '../../auth/authStore'
+import type { WorkflowSaveOutcomeReading, WorkflowSaveRefusal } from '../workflowSaveAnswer'
+import { requestToRepeat, sameDocument, sameSettings } from '../workflowRequest'
+import type { WorkflowDocument, WorkflowRequest, WorkflowSettings } from '../workflowRequest'
+
+import HistoryIcon from '@mui/icons-material/History'
+import { WorkflowVersionHistoryDrawer } from './components/WorkflowVersionHistoryDrawer'
+import { WorkflowDiffView } from './components/WorkflowDiffView'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { api } from '../../../lib/api'
+import { ApiError } from '../../../lib/http'
+import { queryKeys } from '../../../lib/queryKeys'
+
+import { DebugToolbarButton } from './components/DebugToolbarButton'
+import { DebugPanel } from './components/DebugPanel'
+import { DebugStartDialog } from './components/DebugStartDialog'
+import { declaresNoInputs, readDebugStartRefusal, type DebugStartRefusal } from './debugStartRefusal'
+import { useWorkflowDebugSession } from './hooks/useWorkflowDebugSession'
+import { PortTypeVocabularyGate } from './library/PortTypeVocabularyGate'
+
+interface WorkflowEditorProps {
+  workflow?: WorkflowResponse
+  blockTypes: WorkflowBlockTypeResponse[]
+  onSave: (
+    definition: string,
+    inputParams: string,
+    outputParams: string,
+    name: string,
+    description: string | null,
+    folderId: string | null,
+    concurrency: ConcurrencySectionValue,
+    executionTimeoutSeconds: number | null,
+    retryPolicyJson: string | null,
+    checkpointPolicyJson: string | null,
+    changeMessage: string | null,
+    autoPublish: boolean,
+  ) => Promise<UpdateWorkflowResponse>
+  onClose: () => void
+}
+
+type SaveReport =
+  | { kind: 'answered'; outcome: WorkflowSaveOutcome; reading: WorkflowSaveOutcomeReading; laterEdits: boolean }
+  | { kind: 'refused'; refusal: WorkflowSaveRefusal; repeat: WorkflowRequest | null; base: WorkflowDocument | null; retryInSeconds: number | null }
+
+interface SentAnswer {
+  outcome: WorkflowSaveOutcome
+  versionNumber: number | null
+  diagnostics: CompilationDiagnosticResponse[]
+  disabledAutomations: number
+}
+
+const ROOT_CANVAS: readonly CanvasPathSegment[] = []
+
+const findingKey = (nodeId: string | null, canvasPath: readonly CanvasPathSegment[]) =>
+  `${canvasPath.map((step) => `${step.nodeId}/${step.branchName}`).join('>')}#${nodeId ?? 'general'}`
+
+const DEFAULT_CONCURRENCY: ConcurrencySectionValue = {
+  mode: 'Single',
+  maxConcurrentRuns: 1,
+  maxQueuedRuns: 10,
+  overflowBehavior: 'Drop',
+}
+
+function readParameters(json: string | null | undefined): WorkflowParameter[] {
+  try {
+    return JSON.parse(json || '[]')
+  } catch {
+    return []
+  }
+}
+
+function settingsOf(document: WorkflowSettings): WorkflowSettings {
+  return {
+    inputs: document.inputs,
+    outputs: document.outputs,
+    name: document.name,
+    description: document.description,
+    folderId: document.folderId,
+    concurrency: document.concurrency,
+    executionTimeoutSeconds: document.executionTimeoutSeconds,
+    retryPolicyJson: document.retryPolicyJson,
+    checkpointPolicyJson: document.checkpointPolicyJson,
+  }
+}
+
+function storedSettingsOf(workflow?: WorkflowResponse): Omit<WorkflowSettings, 'inputs' | 'outputs'> {
+  return {
+    name: workflow?.name ?? '',
+    description: workflow?.description ?? null,
+    folderId: folderIdOfMetadata(workflow?.hostMetadata),
+    concurrency: readConcurrencyFromWorkflow(workflow),
+    executionTimeoutSeconds: workflow?.executionTimeoutSeconds ?? null,
+    retryPolicyJson: workflow?.retryPolicyJson ?? null,
+    checkpointPolicyJson: workflow?.checkpointPolicyJson ?? null,
+  }
+}
+
+function readConcurrencyFromWorkflow(workflow?: WorkflowResponse): ConcurrencySectionValue {
+  if (!workflow) return DEFAULT_CONCURRENCY
+  return {
+    mode: (workflow.mode ?? 'Single') as ConcurrencySectionValue['mode'],
+    maxConcurrentRuns: workflow.maxConcurrentRuns ?? 1,
+    maxQueuedRuns: workflow.maxQueuedRuns ?? 10,
+    overflowBehavior: (workflow.overflowBehavior ?? 'Drop') as ConcurrencySectionValue['overflowBehavior'],
+  }
+}
+
+export const WorkflowEditor: React.FC<WorkflowEditorProps> = (props) => (
+  <PortTypeVocabularyGate onClose={props.onClose}>
+    <WorkflowEditorBody {...props} />
+  </PortTypeVocabularyGate>
+)
+
+const WorkflowEditorBody: React.FC<WorkflowEditorProps> = ({
+  workflow,
+  blockTypes,
+  onSave,
+  onClose
+}) => {
+  const {
+    loadStoredWorkflow,
+    setBlockTypes,
+    setWorkflowParams,
+    selectedEdgeId,
+    setSelectedEdge,
+    setSelectedNode,
+    flashNode,
+    getWorkflowDefinition,
+    edges,
+    isDirty: canvasDirty,
+    markSaved,
+    canvasStack,
+    exitToLevel,
+    enterSubCanvas,
+    removeEdge,
+    loadedDocumentFault,
+    blockTypes: catalogue,
+    analysis,
+    analysisError,
+    revision,
+  } = useWorkflowEditorStore(useShallow((state) => ({
+    loadStoredWorkflow: state.loadStoredWorkflow,
+    setBlockTypes: state.setBlockTypes,
+    setWorkflowParams: state.setWorkflowParams,
+    selectedEdgeId: state.selectedEdgeId,
+    setSelectedEdge: state.setSelectedEdge,
+    setSelectedNode: state.setSelectedNode,
+    flashNode: state.flashNode,
+    getWorkflowDefinition: state.getWorkflowDefinition,
+    edges: state.edges,
+    isDirty: state.isDirty,
+    markSaved: state.markSaved,
+    canvasStack: state.canvasStack,
+    exitToLevel: state.exitToLevel,
+    enterSubCanvas: state.enterSubCanvas,
+    removeEdge: state.removeEdge,
+    loadedDocumentFault: state.loadedDocumentFault,
+    blockTypes: state.blockTypes,
+    analysis: state.analysis,
+    analysisError: state.analysisError,
+    revision: state.revision,
+  })))
+  const nodes = useNodesIgnoringPositions()
+  const {
+    structure: structuralFindings,
+    errors: validationErrorFindings,
+    warnings: validationWarningFindings,
+  } = useWorkflowEditorFindings()
+
+  const isInSubCanvas = canvasStack.length > 0
+
+  const analysedWorkflowId = workflow?.id ?? null
+  useEffect(() => {
+    setAnalysedWorkflowId(analysedWorkflowId)
+    return () => { setAnalysedWorkflowId(null) }
+  }, [analysedWorkflowId])
+
+  const [isCloseConfirmOpen, setIsCloseConfirmOpen] = useState(false)
+  const [rollbackConfirm, setRollbackConfirm] = useState<number | null>(null)
+
+  const [isParamsDialogOpen, setIsParamsDialogOpen] = useState(false)
+  const [isSaveWarningOpen, setIsSaveWarningOpen] = useState(false)
+  const [pendingAutoPublish, setPendingAutoPublish] = useState(false)
+  const [isStructuralBlockOpen, setIsStructuralBlockOpen] = useState(false)
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false)
+  const [diffTarget, setDiffTarget] = useState<number | null>(null)
+
+  const [debugSessionId, setDebugSessionId] = useState<string | null>(null)
+  const [isDebugPanelOpen, setIsDebugPanelOpen] = useState(false)
+  const [isDebugLoading, setIsDebugLoading] = useState(false)
+  const [isDebugStartDialogOpen, setIsDebugStartDialogOpen] = useState(false)
+  const [debugStartRefusal, setDebugStartRefusal] = useState<DebugStartRefusal | null>(null)
+  const [changeMessage, setChangeMessage] = useState('')
+
+  const [initialSettings] = useState(() => storedSettingsOf(workflow))
+  const [workflowName, setWorkflowName] = useState(initialSettings.name)
+  const [workflowDescription, setWorkflowDescription] = useState(initialSettings.description)
+  const [workflowFolderId, setWorkflowFolderId] = useState(initialSettings.folderId)
+  const [concurrency, setConcurrency] = useState(initialSettings.concurrency)
+  const [executionTimeoutSeconds, setExecutionTimeoutSeconds] = useState(initialSettings.executionTimeoutSeconds)
+  const [retryPolicyJson, setRetryPolicyJson] = useState(initialSettings.retryPolicyJson)
+  const [checkpointPolicyJson, setCheckpointPolicyJson] = useState(initialSettings.checkpointPolicyJson)
+  const [inputParameters, setInputParameters] = useState<WorkflowParameter[]>(() => readParameters(workflow?.inputParametersJson))
+  const [outputParameters, setOutputParameters] = useState<WorkflowParameter[]>(() => readParameters(workflow?.outputParametersJson))
+
+  const readSettings = (): WorkflowSettings => ({
+    inputs: JSON.stringify(inputParameters),
+    outputs: JSON.stringify(outputParameters),
+    name: workflowName,
+    description: workflowDescription,
+    folderId: workflowFolderId,
+    concurrency,
+    executionTimeoutSeconds,
+    retryPolicyJson,
+    checkpointPolicyJson,
+  })
+  const [loadedSettings, setLoadedSettings] = useState<WorkflowSettings>(readSettings)
+  const settingsDirty = !sameSettings(readSettings(), loadedSettings)
+
+  const loadParameters = (inputsJson: string | null | undefined, outputsJson: string | null | undefined) => {
+    const inputs = readParameters(inputsJson)
+    const outputs = readParameters(outputsJson)
+    setInputParameters(inputs)
+    setOutputParameters(outputs)
+    setLoadedSettings((current) => ({ ...current, inputs: JSON.stringify(inputs), outputs: JSON.stringify(outputs) }))
+  }
+
+  const draftVersionNumber = workflow?.draftVersionId ? workflow.draftVersionNumber ?? null : null
+  const draftVersionQuery = useQuery({
+    queryKey: queryKeys.workflowVersion(workflow?.id ?? '', draftVersionNumber ?? 0),
+    queryFn: ({ signal }) => api.workflows.getVersion(workflow!.id, draftVersionNumber!, signal),
+    enabled: !!workflow?.id && draftVersionNumber !== null,
+    staleTime: Infinity,
+  })
+  const draftVersionData = draftVersionQuery.data
+
+  const [lastSyncedWorkflow, setLastSyncedWorkflow] = useState<WorkflowResponse | undefined>(undefined)
+  const [lastSyncedDraftVersionId, setLastSyncedDraftVersionId] = useState<string | null | undefined>(undefined)
+
+  const [loadedWorkflowId, setLoadedWorkflowId] = useState<string | null>(null)
+  const [reloadAccepted, setReloadAccepted] = useState(false)
+  const graphIsThisWorkflows = workflow === undefined || loadedWorkflowId === workflow.id
+  const isDirty = graphIsThisWorkflows && (canvasDirty || settingsDirty)
+  const keepsEdits = workflow !== undefined && loadedWorkflowId === workflow.id && isDirty && !reloadAccepted
+
+  const savable = graphIsThisWorkflows && loadedDocumentFault === null
+
+  const { ConfirmDialog } = useUnsavedChanges(isDirty, { context: 'workflow' })
+  const closeOnceClean = useRef(false)
+  useEffect(() => {
+    if (!closeOnceClean.current || isDirty) return
+    closeOnceClean.current = false
+    onClose()
+  })
+
+  if (workflow !== lastSyncedWorkflow) {
+    setLastSyncedWorkflow(workflow)
+    setLastSyncedDraftVersionId(undefined)
+    if (!keepsEdits) {
+      const stored = storedSettingsOf(workflow)
+      setWorkflowName(stored.name)
+      setWorkflowDescription(stored.description)
+      setWorkflowFolderId(stored.folderId)
+      setConcurrency(stored.concurrency)
+      setExecutionTimeoutSeconds(stored.executionTimeoutSeconds)
+      setRetryPolicyJson(stored.retryPolicyJson)
+      setCheckpointPolicyJson(stored.checkpointPolicyJson)
+      setLoadedSettings((current) => ({ ...current, ...stored }))
+
+      if (!workflow?.draftVersionId) {
+        loadParameters(workflow?.inputParametersJson, workflow?.outputParametersJson)
+        if (workflow) {
+          loadStoredWorkflow(readStoredDefinitionText(workflow.definitionJson))
+          setLoadedWorkflowId(workflow.id)
+          setReloadAccepted(false)
+        }
+      }
+    }
+  }
+
+  if (draftVersionData && draftVersionData.id !== lastSyncedDraftVersionId) {
+    setLastSyncedDraftVersionId(draftVersionData.id)
+    if (!keepsEdits) {
+      loadStoredWorkflow(readStoredDefinitionText(draftVersionData.definitionJson))
+      loadParameters(draftVersionData.inputParametersJson, draftVersionData.outputParametersJson)
+      markSaved()
+      setLoadedWorkflowId(workflow?.id ?? null)
+      setReloadAccepted(false)
+    }
+  }
+
+  const rootNodes = rootCanvasNodes(nodes, edges, canvasStack)
+  const scriptingSwitchedOn = useIsCapabilityOn('cSharpScripting')
+  const scriptHolderBanner = scriptingSwitchedOn
+    ? null
+    : scriptHolderNotice({
+        published: !!workflow?.currentVersionId && definitionHoldsScriptBlock(workflow.definitionJson),
+        draft: graphIsThisWorkflows && nodesHoldScriptBlock(rootNodes),
+        hasPublishedVersion: !!workflow?.currentVersionId,
+      })
+  const describeCanvas = (canvasPath: readonly CanvasPathSegment[]): string =>
+    canvasPath.length === 0
+      ? ''
+      : ` in ${canvasPath.map((step, i) => `${step.branchName} of ${resolveValidationLabel(step.nodeId, canvasPath.slice(0, i))}`).join(' → ')}`
+
+  function resolveValidationLabel(nodeId: string | null, canvasPath: readonly CanvasPathSegment[]): string {
+    if (nodeId === null) return 'General'
+    if (nodeId === WORKFLOW_OUTPUT_NODE_ID) return 'Workflow output'
+    if (nodeId === WORKFLOW_INPUT_NODE_ID) return 'Workflow input'
+    const canvasNodes = canvasNodesAt(rootNodes, canvasPath) ?? []
+    const node = canvasNodes.find((n) => n.id === nodeId)
+    if (!node) return 'Unknown block'
+    const typeName = blockTypes.find((b) => b.blockTypeId === node.blockTypeId)?.displayName ?? node.blockTypeId
+    const sameType = canvasNodes.filter((n) => n.blockTypeId === node.blockTypeId)
+    if (sameType.length <= 1) return typeName
+    const ordinal = sameType.findIndex((n) => n.id === nodeId) + 1
+    return `${typeName} (${ordinal} of ${sameType.length})`
+  }
+  const labelOnCanvas = (nodeId: string | null, canvasPath: readonly CanvasPathSegment[]) =>
+    `${resolveValidationLabel(nodeId, canvasPath)}${describeCanvas(canvasPath)}`
+  const labelProblemOnCanvas = (problem: CompileProblem) => {
+    const { ruleId, nodeId, canvasPath } = problem
+    const portName = problem.portName ?? null
+    if (portName === null) return labelOnCanvas(nodeId, canvasPath)
+    if (nodeId === null) return `${describeWorkflowParameter(portName, inputParameters, outputParameters)}${describeCanvas(canvasPath)}`
+    const node = (canvasNodesAt(rootNodes, canvasPath) ?? []).find((n) => n.id === nodeId)
+    const type = node === undefined ? undefined : blockTypes.find((b) => b.blockTypeId === node.blockTypeId)
+    return `${resolveValidationLabel(nodeId, canvasPath)}, ${describeNodePort(ruleId, portName, node, type)}${describeCanvas(canvasPath)}`
+  }
+
+  const validationSummary = buildValidationSummary(
+    validationErrorFindings,
+    validationWarningFindings,
+    labelOnCanvas,
+  )
+
+  const modelFindings = useModelFindings({ objectType: 'workflow', objectId: workflow?.id ?? '' })
+  const modelFindingGroups = groupModelFindingsByBlock(modelFindings.data ?? [], rootNodes)
+  const absentBlockLabel = (blockId: string) => {
+    const typeId = storedBlockTypeId(workflow?.definitionJson, blockId)
+    const typeName = typeId === null ? null : blockTypes.find((type) => type.blockTypeId === typeId)?.displayName ?? typeId
+    return typeName === null ? `Block '${blockId}'` : `${typeName} block`
+  }
+
+  useEffect(() => {
+    setBlockTypes(blockTypes)
+  }, [blockTypes, setBlockTypes])
+
+  useEffect(() => {
+    setWorkflowParams(inputParameters, outputParameters)
+  }, [inputParameters, outputParameters, setWorkflowParams])
+
+  const queryClient = useQueryClient()
+  const [saveReport, setSaveReport] = useState<SaveReport | null>(null)
+  const [isSaving, setIsSaving] = useState(false)
+  const [lastSave, setLastSave] = useState<{ diagnostics: CompilationDiagnosticResponse[]; validatorFindings: boolean }>({
+    diagnostics: [],
+    validatorFindings: false,
+  })
+  const [problemsOpen, setProblemsOpen] = useState(false)
+  const [liveAnswer, setLiveAnswer] = useState<DraftAnalysis | null>(null)
+  if (analysis !== null && analysis.revision === revision && analysis !== liveAnswer) setLiveAnswer(analysis)
+  const liveKnown = liveAnswer !== null && analysisError === null
+  const checking = liveKnown && liveAnswer.revision !== revision
+  const liveAnswerIsClean = () => {
+    const state = useWorkflowEditorStore.getState()
+    return state.analysisError === null && state.analysis !== null && state.analysis.revision === state.revision
+      && state.analysis.diagnostics.length === 0
+  }
+  const setSavedProblems = (diagnostics: CompilationDiagnosticResponse[], compiledClean: boolean) => {
+    setLastSave({ diagnostics, validatorFindings: compiledClean })
+    if (diagnostics.length > 0) setProblemsOpen(true)
+  }
+  const reportedByClientCheck = (problem: { ruleId: string; nodeId: string | null; portName?: string | null; canvasPath: readonly CanvasPathSegment[] }) =>
+    validationErrorFindings.some((finding) =>
+      finding.ruleId === problem.ruleId && (finding.portName ?? null) === (problem.portName ?? null)
+      && findingKey(finding.nodeId, finding.canvasPath ?? ROOT_CANVAS) === findingKey(problem.nodeId, problem.canvasPath))
+  const compileProblems = liveKnown ? liveAnswer.diagnostics.filter((problem) => !reportedByClientCheck(problem)) : []
+  const savedProblems = lastSave.validatorFindings || !liveKnown ? lastSave.diagnostics : []
+  const problemCount = compileProblems.length + savedProblems.length
+  const checkFailure = analysisError === null ? null : analysisError instanceof Error ? analysisError.message : String(analysisError)
+  const [navigationNotice, setNavigationNotice] = useState<string | null>(null)
+  const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => {
+    if (retryTimer.current !== null) clearTimeout(retryTimer.current)
+  }, [])
+
+  const readDocument = (): WorkflowDocument => ({
+    definition: JSON.stringify(getWorkflowDefinition()),
+    ...readSettings(),
+  })
+  const latestDocument = useRef(readDocument)
+  const dirtyNow = useRef(isDirty)
+  useEffect(() => {
+    latestDocument.current = readDocument
+    dirtyNow.current = isDirty
+  })
+
+  const unchangedSince = (base: WorkflowDocument | null): boolean =>
+    base === null || useWorkflowEditorStore.getState().loadedDocumentFault !== null || sameDocument(latestDocument.current(), base)
+
+  const refreshWorkflowList = () => {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.workflows, exact: true })
+    void queryClient.invalidateQueries({ queryKey: queryKeys.workflowScriptHolders })
+  }
+
+  const sendRequest = async (request: WorkflowRequest, base: WorkflowDocument | null): Promise<SentAnswer> => {
+    switch (request.door) {
+      case 'update': {
+        const body = request.body
+        const answer = await onSave(
+          body.definition, body.inputs, body.outputs, body.name, body.description, body.folderId,
+          body.concurrency, body.executionTimeoutSeconds, body.retryPolicyJson, body.checkpointPolicyJson,
+          body.changeMessage, body.autoPublish,
+        )
+        return {
+          outcome: answer.outcome,
+          versionNumber: answer.versionNumber,
+          diagnostics: answer.diagnostics,
+          disabledAutomations: answer.cascade?.disabledAutomations.length ?? 0,
+        }
+      }
+      case 'publish': {
+        const published = await api.workflows.publish(request.workflowId)
+        void queryClient.invalidateQueries({ queryKey: queryKeys.workflow(request.workflowId) })
+        void queryClient.invalidateQueries({ queryKey: queryKeys.workflowVersions(request.workflowId) })
+        refreshWorkflowList()
+        setIsHistoryOpen(false)
+        return { outcome: 'Published', versionNumber: published.currentVersionNumber ?? null, diagnostics: [], disabledAutomations: 0 }
+      }
+      case 'rollback': {
+        const current = await api.workflows.rollback(request.workflowId, request.versionNumber)
+        setReloadAccepted(unchangedSince(base))
+        queryClient.setQueryData(queryKeys.workflow(request.workflowId), current)
+        void queryClient.invalidateQueries({ queryKey: queryKeys.workflowVersions(request.workflowId) })
+        refreshWorkflowList()
+        setIsHistoryOpen(false)
+        return { outcome: 'Published', versionNumber: current.currentVersionNumber ?? null, diagnostics: [], disabledAutomations: 0 }
+      }
+    }
+  }
+
+  const discardEditsAndClose = () => {
+    markSaved()
+    setLoadedSettings(readSettings())
+    closeOnceClean.current = true
+  }
+
+  const markSentSaved = (sent: WorkflowSettings) => {
+    markSaved()
+    setLoadedSettings(settingsOf(sent))
+  }
+
+  const submit = async (request: WorkflowRequest, base: WorkflowDocument | null, automaticRetries: number): Promise<void> => {
+    if (retryTimer.current !== null) clearTimeout(retryTimer.current)
+    retryTimer.current = null
+    setIsSaving(true)
+    const sentClean = unchangedSince(base) && liveAnswerIsClean()
+    const compiledCleanAtSend = request.door === 'publish' ? sentClean || dirtyNow.current : sentClean
+    const saved = request.door === 'update' ? request.body : null
+    try {
+      const answer = await sendRequest(request, base)
+      const reading = readWorkflowSaveOutcome(answer.outcome, answer.versionNumber)
+      if (reading.markers === 'set') setSavedProblems(answer.diagnostics, compiledCleanAtSend)
+      if (reading.markers === 'clear') setLastSave({ diagnostics: [], validatorFindings: false })
+      const settled = unchangedSince(base)
+      if (saved !== null && settled) markSentSaved(saved)
+      if (saved !== null) setChangeMessage((current) => (current === (saved.changeMessage ?? '') ? '' : current))
+      setSaveReport({ kind: 'answered', outcome: answer.outcome, reading, laterEdits: !settled })
+    } catch (error) {
+      const refusal = readWorkflowSaveRefusal(error)
+      if (refusal.kind === 'doesNotCompile') setSavedProblems(refusal.diagnostics, compiledCleanAtSend)
+      if (refusal.kind === 'publishOwed' && saved !== null && unchangedSince(base)) markSentSaved(saved)
+      const repeat = requestToRepeat(request, refusal)
+      const retryAfter = repeat !== null && automaticRetries > 0 && 'retryAfterSeconds' in refusal ? refusal.retryAfterSeconds : null
+      setSaveReport({ kind: 'refused', refusal, repeat, base, retryInSeconds: retryAfter })
+      if (repeat !== null && retryAfter !== null) {
+        retryTimer.current = setTimeout(() => void submit(repeat, base, automaticRetries - 1), retryAfter * 1000)
+      }
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  const performSave = (autoPublish: boolean) => {
+    if (!savable) return
+    const base = readDocument()
+    void submit({ door: 'update', body: { ...base, changeMessage: changeMessage || null, autoPublish } }, base, 1)
+  }
+
+  const handleSave = (autoPublish: boolean) => {
+    if (!savable) return
+    if (structuralFindings.length > 0) {
+      setIsStructuralBlockOpen(true)
+      return
+    }
+    if (validationErrorFindings.length > 0) {
+      setPendingAutoPublish(autoPublish)
+      setIsSaveWarningOpen(true)
+      return
+    }
+
+    performSave(autoPublish)
+  }
+
+  const focusFinding = (nodeId: string | null, canvasPath: readonly CanvasPathSegment[] = ROOT_CANVAS) => {
+    setNavigationNotice(null)
+    if (!sameCanvasPath(openCanvasPath(canvasStack), canvasPath)) {
+      const opening = canvasOpening(rootNodes, canvasPath, catalogue)
+      if (!opening.opens) {
+        setNavigationNotice(`This finding is on a canvas the editor cannot open: ${opening.reason}.`)
+        return
+      }
+      exitToLevel(0)
+      for (const step of canvasPath) enterSubCanvas(step.nodeId, step.branchName)
+    }
+    if (nodeId === null) return
+    setSelectedNode(nodeId)
+    flashNode(nodeId)
+  }
+
+  const handleCanvasClick = () => {
+    setSelectedNode(null)
+    setSelectedEdge(null)
+  }
+
+  const reloadWorkflow = () => {
+    setSaveReport(null)
+    setReloadAccepted(true)
+    if (workflow) void queryClient.invalidateQueries({ queryKey: queryKeys.workflow(workflow.id) })
+  }
+
+  const debugSession = useWorkflowDebugSession({
+    workflowId: workflow?.id ?? '',
+    sessionId: debugSessionId,
+    enabled: !!workflow && isDebugPanelOpen,
+  })
+
+  const handleDebugStart = async (inputParametersJson: string) => {
+    if (!workflow) return
+    setIsDebugStartDialogOpen(false)
+    setIsDebugLoading(true)
+    setDebugStartRefusal(null)
+    let sessionId: string | null = null
+    try {
+      const session = await debugSession.createSession()
+      sessionId = session.id
+      setDebugSessionId(session.id)
+      setIsDebugPanelOpen(true)
+      await debugSession.startExecution(session.id, inputParametersJson)
+    } catch (err) {
+      setIsDebugPanelOpen(true)
+      setDebugStartRefusal(readDebugStartRefusal(err))
+      if (sessionId && err instanceof ApiError && err.status === 400) {
+        setDebugSessionId(null)
+        await api.workflowDebug.deleteSession(sessionId).catch(() => undefined)
+      }
+    } finally {
+      setIsDebugLoading(false)
+    }
+  }
+
+  const handleDebugStop = async () => {
+    try {
+      await debugSession.kill()
+      await debugSession.deleteSession()
+    } catch {
+    }
+    setDebugSessionId(null)
+    setDebugStartRefusal(null)
+    setIsDebugPanelOpen(false)
+  }
+
+  return (
+    <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
+      {graphIsThisWorkflows && <SubCanvasBreadcrumb />}
+
+      {workflow?.draftVersionId && (
+        <Alert
+          severity="warning"
+          data-testid="workflow-unpublished-banner"
+          sx={{ borderRadius: 0, flexShrink: 0 }}
+          action={
+            <Button
+              color="inherit"
+              size="small"
+              startIcon={<PublishIcon fontSize="small" />}
+              onClick={() => handleSave(true)}
+              disabled={!savable || isSaving}
+              data-testid="workflow-unpublished-banner-publish"
+            >
+              Publish
+            </Button>
+          }
+        >
+          This workflow has unpublished changes. Automations currently run the published
+          version{workflow.currentVersionNumber != null ? ` (v${workflow.currentVersionNumber})` : ''}
+          {' '}— publish to make these edits take effect.
+        </Alert>
+      )}
+
+      {scriptHolderBanner && (
+        <Alert
+          severity="warning"
+          data-testid="workflow-scripting-switched-off-banner"
+          sx={{ borderRadius: 0, flexShrink: 0 }}
+        >
+          {scriptHolderBanner} {SCRIPTING_ON_REMEDY}
+        </Alert>
+      )}
+
+      {graphIsThisWorkflows && <LoadedDocumentFaultNotice />}
+
+      {saveReport && (
+        <SaveReportAlert
+          report={saveReport}
+          onPublish={() => handleSave(true)}
+          onReload={reloadWorkflow}
+          onRetry={(repeat, base) => {
+            setSaveReport(null)
+            void submit(repeat, base, 0)
+          }}
+          onDismiss={() => setSaveReport(null)}
+        />
+      )}
+
+      {navigationNotice && (
+        <Alert
+          severity="warning"
+          data-testid="finding-navigation-notice"
+          onClose={() => setNavigationNotice(null)}
+          sx={{ borderRadius: 0, flexShrink: 0 }}
+        >
+          {navigationNotice}
+        </Alert>
+      )}
+
+      <Box sx={{ display: 'flex', flexGrow: 1, overflow: 'hidden', position: 'relative' }}>
+        {graphIsThisWorkflows && <BlockPalette />}
+
+        <Box sx={{ flexGrow: 1, position: 'relative', bgcolor: 'background.default', overflow: 'hidden', minWidth: 0 }}>
+          {graphIsThisWorkflows ? (
+            <WorkflowCanvas
+              onCanvasClick={handleCanvasClick}
+              describeUnavailableBlock={describeUnavailableScriptBlock}
+              debugBreakpoints={isDebugPanelOpen ? debugSession.breakpoints : undefined}
+              debugPausedNodeId={isDebugPanelOpen ? debugSession.currentPauseNodeId : undefined}
+            />
+          ) : (
+            <DraftReadState failed={draftVersionQuery.isError && !draftVersionQuery.isFetching} onRetry={() => void draftVersionQuery.refetch()} />
+          )}
+
+          <Paper
+            elevation={3}
+            sx={{
+              position: 'absolute',
+              top: 16,
+              left: 16,
+              p: 1,
+              display: 'flex',
+              gap: 1,
+              zIndex: 10
+            }}
+          >
+            <Tooltip title={loadedDocumentFault ? 'This workflow cannot be opened in the editor, so it cannot be saved from here' : !graphIsThisWorkflows ? 'The unpublished draft is still being read' : 'Save & publish (automations run this version)'}>
+              <span>
+                <IconButton
+                  color="primary"
+                  onClick={() => handleSave(true)}
+                  disabled={!savable || isSaving}
+                  aria-label="Save and publish workflow"
+                  data-testid="workflow-editor-save-button"
+                >
+                  <SaveIcon />
+                </IconButton>
+              </span>
+            </Tooltip>
+            <Tooltip title="Save as draft (does not publish — automations keep running the published version)">
+              <span>
+                <IconButton
+                  onClick={() => handleSave(false)}
+                  disabled={!savable || isSaving}
+                  aria-label="Save as draft"
+                  data-testid="workflow-editor-save-draft-button"
+                >
+                  <SaveAsIcon />
+                </IconButton>
+              </span>
+            </Tooltip>
+            {workflow && (
+              <Tooltip title="Version history">
+                <IconButton onClick={() => setIsHistoryOpen(true)} aria-label="Version history" data-testid="workflow-editor-history-button">
+                  {workflow.draftVersionId ? <HistoryIcon color="warning" /> : <HistoryIcon />}
+                </IconButton>
+              </Tooltip>
+            )}
+            <Tooltip
+              title={
+                isInSubCanvas
+                  ? "Workflow parameters belong to the main workflow — go back to it to edit them. A branch's outputs are declared on the block that owns it, under Declared Outputs."
+                  : 'Workflow parameters'
+              }
+            >
+              <span>
+                <IconButton
+                  onClick={() => setIsParamsDialogOpen(true)}
+                  disabled={isInSubCanvas || !graphIsThisWorkflows}
+                  aria-label="Workflow parameters"
+                  data-testid="workflow-editor-params-button"
+                >
+                  <SettingsIcon />
+                </IconButton>
+              </span>
+            </Tooltip>
+            <Tooltip title="Close editor">
+              <IconButton
+                onClick={() => {
+                  if (isDirty) {
+                    setIsCloseConfirmOpen(true)
+                  } else {
+                    onClose()
+                  }
+                }}
+                aria-label="Close editor"
+                data-testid="workflow-editor-close-button"
+              >
+                <CloseIcon />
+              </IconButton>
+            </Tooltip>
+            {workflow && (
+              <DebugToolbarButton
+                isActive={isDebugPanelOpen && (debugSession.session?.status === 'Running' || debugSession.session?.status === 'Paused')}
+                isLoading={isDebugLoading}
+                onStart={() => (declaresNoInputs(workflow.inputParametersJson) ? void handleDebugStart('{}') : setIsDebugStartDialogOpen(true))}
+                onStop={handleDebugStop}
+              />
+            )}
+          </Paper>
+
+          {graphIsThisWorkflows && (validationSummary.uniqueErrorCount > 0 || validationSummary.uniqueWarningCount > 0 || problemCount > 0 || checkFailure !== null || modelFindingGroups.length > 0) && (
+            <Box
+              sx={{
+                position: 'absolute',
+                bottom: 16,
+                right: 16,
+                maxWidth: 'min(480px, calc(100% - 32px))',
+                maxHeight: 'calc(100% - 32px)',
+                overflowY: 'auto',
+                zIndex: 10,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 1
+              }}
+            >
+              {(problemCount > 0 || checkFailure !== null) && (
+                <CompileProblemPanel
+                  compile={compileProblems}
+                  saved={savedProblems}
+                  checking={checking}
+                  checkFailure={checkFailure}
+                  open={problemsOpen}
+                  onToggle={() => setProblemsOpen((open) => !open)}
+                  labelProblem={labelProblemOnCanvas}
+                  onFocus={focusFinding}
+                />
+              )}
+
+              {modelFindingGroups.length > 0 && (
+                <Box data-testid="workflow-model-findings" sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                  {workflow?.draftVersionId && (
+                    <Alert severity="info" variant="outlined" data-testid="workflow-model-findings-draft-note" sx={{ boxShadow: 1 }}>
+                      These findings were raised on the published version. The canvas shows an unpublished draft, so a block
+                      a finding names may have moved or be gone.
+                    </Alert>
+                  )}
+                  {modelFindingGroups.map((group) => {
+                    const clickable = group.blockId !== null && group.canvasPath !== null
+                    return (
+                      <Alert
+                        key={group.blockId ?? 'general'}
+                        severity={group.findings.some((finding) => finding.severity === 'Error') ? 'error' : 'warning'}
+                        variant="outlined"
+                        onClick={clickable ? () => focusFinding(group.blockId, group.canvasPath ?? ROOT_CANVAS) : undefined}
+                        sx={{ boxShadow: 1, cursor: clickable ? 'pointer' : 'default' }}
+                      >
+                        {group.blockId === null || !clickable
+                          ? <strong>{group.blockId === null ? 'Device model' : `${absentBlockLabel(group.blockId)} (not on the canvas)`}</strong>
+                          : (
+                            <Link
+                              component="button"
+                              type="button"
+                              underline="always"
+                              sx={{ fontWeight: 700 }}
+                              onClick={(event: React.MouseEvent) => { event.stopPropagation(); focusFinding(group.blockId, group.canvasPath ?? ROOT_CANVAS) }}
+                            >
+                              {labelOnCanvas(group.blockId, group.canvasPath ?? ROOT_CANVAS)}
+                            </Link>
+                          )}
+                        <Box component="ul" sx={{ m: 0, mt: 0.5, pl: 2.5 }}>
+                          {group.findings.map((finding) => (
+                            <Typography key={finding.id} component="li" variant="body2">{finding.message}</Typography>
+                          ))}
+                        </Box>
+                      </Alert>
+                    )
+                  })}
+                </Box>
+              )}
+
+              {validationSummary.uniqueWarningCount > 0 && (
+                <>
+                  <Alert severity="warning" variant="filled" sx={{ boxShadow: 2 }}>
+                    {validationSummary.uniqueWarningCount} output warning(s) — save is still allowed
+                  </Alert>
+
+                  {validationSummary.groupedWarningsByNode.slice(0, 5).map((group) => (
+                    <Alert
+                      key={findingKey(group.nodeId, group.canvasPath)}
+                      severity="warning"
+                      variant="outlined"
+                      onClick={() => focusFinding(group.nodeId, group.canvasPath)}
+                      sx={{ boxShadow: 1, cursor: group.nodeId ? 'pointer' : 'default' }}
+                    >
+                      <strong>{group.nodeLabel}</strong>
+                      <Box component="ul" sx={{ m: 0, mt: 0.5, pl: 2.5 }}>
+                        {group.findings.map((finding, i) => (
+                          <Typography key={i} component="li" variant="body2">
+                            {validationMessage(finding)}
+                          </Typography>
+                        ))}
+                      </Box>
+                    </Alert>
+                  ))}
+
+                  {validationSummary.groupedWarningsByNode.length > 5 && (
+                    <Alert severity="warning" variant="outlined" sx={{ boxShadow: 1 }}>
+                      +{validationSummary.groupedWarningsByNode.length - 5} more group(s)
+                    </Alert>
+                  )}
+                </>
+              )}
+
+              {validationSummary.uniqueErrorCount > 0 && (
+                <>
+                  <Alert severity="error" variant="filled" sx={{ boxShadow: 2 }}>
+                    {validationSummary.totalErrorCount} validation issue(s), {validationSummary.uniqueErrorCount} unique
+                  </Alert>
+
+                  {validationSummary.groupedByNode.slice(0, 5).map((group) => (
+                    <Alert
+                      key={findingKey(group.nodeId, group.canvasPath)}
+                      severity="error"
+                      variant="outlined"
+                      onClick={() => focusFinding(group.nodeId, group.canvasPath)}
+                      sx={{ boxShadow: 1, cursor: group.nodeId ? 'pointer' : 'default' }}
+                    >
+                      <strong>{group.nodeLabel}</strong>
+                      <Box component="ul" sx={{ m: 0, mt: 0.5, pl: 2.5 }}>
+                        {group.findings.map((finding, i) => (
+                          <Typography key={i} component="li" variant="body2">
+                            {validationMessage(finding)}
+                          </Typography>
+                        ))}
+                      </Box>
+                    </Alert>
+                  ))}
+
+                  {validationSummary.groupedByNode.length > 5 && (
+                    <Alert severity="error" variant="outlined" sx={{ boxShadow: 1 }}>
+                      +{validationSummary.groupedByNode.length - 5} more group(s)
+                    </Alert>
+                  )}
+                </>
+              )}
+            </Box>
+          )}
+        </Box>
+
+        {graphIsThisWorkflows && <NodeConfigPanel workflowId={workflow?.id} />}
+      </Box>
+
+      {graphIsThisWorkflows && selectedEdgeId && (
+        <MappingDialog
+          edgeId={selectedEdgeId}
+          onClose={() => setSelectedEdge(null)}
+        />
+      )}
+
+      <ParameterDeclarationDialog
+        isOpen={isParamsDialogOpen}
+        onClose={() => setIsParamsDialogOpen(false)}
+        inputParameters={inputParameters}
+        setInputParameters={setInputParameters}
+        outputParameters={outputParameters}
+        setOutputParameters={setOutputParameters}
+        name={workflowName}
+        setName={setWorkflowName}
+        description={workflowDescription}
+        setDescription={setWorkflowDescription}
+        folderId={workflowFolderId}
+        setFolderId={setWorkflowFolderId}
+        concurrency={concurrency}
+        setConcurrency={setConcurrency}
+        executionTimeoutSeconds={executionTimeoutSeconds}
+        setExecutionTimeoutSeconds={setExecutionTimeoutSeconds}
+        retryPolicyJson={retryPolicyJson}
+        setRetryPolicyJson={setRetryPolicyJson}
+        checkpointPolicyJson={checkpointPolicyJson}
+        setCheckpointPolicyJson={setCheckpointPolicyJson}
+      />
+
+      <Dialog
+        open={isCloseConfirmOpen}
+        onClose={() => setIsCloseConfirmOpen(false)}
+        maxWidth="xs"
+        fullWidth
+        data-testid="close-unsaved-changes-dialog"
+      >
+        <DialogTitle>Unsaved changes</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2" color="textSecondary">
+            You have unsaved changes in the workflow. If you close now, your changes will be lost.
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setIsCloseConfirmOpen(false)} variant="contained" autoFocus>
+            Stay
+          </Button>
+          <Button
+            color="warning"
+            onClick={() => {
+              setIsCloseConfirmOpen(false)
+              discardEditsAndClose()
+            }}
+            data-testid="close-unsaved-changes-confirm"
+          >
+            Leave anyway
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={isSaveWarningOpen} onClose={() => setIsSaveWarningOpen(false)} maxWidth="sm" fullWidth>
+        <DialogTitle>Save workflow with validation issues?</DialogTitle>
+        <DialogContent dividers>
+          <Typography variant="body2" color="textSecondary">
+            {validationSummary.totalErrorCount} issue(s) detected across {validationSummary.groupedByNode.length} group(s).
+            Saving now may produce a workflow that cannot execute successfully.
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setIsSaveWarningOpen(false)}>Cancel</Button>
+          <Button
+            color="warning"
+            variant="contained"
+            onClick={() => {
+              setIsSaveWarningOpen(false)
+              performSave(pendingAutoPublish)
+            }}
+          >
+            Save anyway
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={isStructuralBlockOpen} onClose={() => setIsStructuralBlockOpen(false)} maxWidth="sm" fullWidth>
+        <DialogTitle>Cannot save — fix the workflow structure</DialogTitle>
+        <DialogContent dividers>
+          <Typography variant="body2" color="textSecondary" sx={{ mb: 1 }}>
+            A workflow must have a single start point (the Workflow Input node) and every node must be reachable from it. Fix the following before saving:
+          </Typography>
+          <ul>
+            {structuralFindings.map((finding, i) => (
+              <li key={`${findingKey(finding.nodeId, finding.canvasPath ?? ROOT_CANVAS)}:${finding.edgeId ?? ''}:${i}`}>
+                <Typography variant="body2">{finding.message}</Typography>
+                {finding.nodeId !== null && (
+                  <Button
+                    size="small"
+                    onClick={() => {
+                      setIsStructuralBlockOpen(false)
+                      focusFinding(finding.nodeId, finding.canvasPath ?? ROOT_CANVAS)
+                    }}
+                  >
+                    Show
+                  </Button>
+                )}
+                {finding.edgeId !== undefined && (
+                  <Button
+                    size="small"
+                    color="warning"
+                    data-testid="structural-finding-remove-wire"
+                    onClick={() => removeEdge(finding.edgeId!, finding.canvasPath ?? ROOT_CANVAS)}
+                  >
+                    Remove wire
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setIsStructuralBlockOpen(false)}>Close</Button>
+        </DialogActions>
+      </Dialog>
+
+      {workflow && (
+        <>
+          <WorkflowVersionHistoryDrawer
+            workflowId={workflow.id}
+            currentVersionNumber={workflow.currentVersionNumber}
+            isOpen={isHistoryOpen}
+            onClose={() => setIsHistoryOpen(false)}
+            onDiff={(v) => {
+              setDiffTarget(v)
+            }}
+            onRollback={(v) => {
+              setRollbackConfirm(v)
+            }}
+            onPublish={() => void submit({ door: 'publish', workflowId: workflow.id }, savable ? readDocument() : null, 1)}
+            isPublishing={isSaving}
+            hasUnpublishedChanges={!!workflow.draftVersionId}
+          />
+
+          {diffTarget && workflow.currentVersionNumber && (
+            <WorkflowDiffView
+              workflowId={workflow.id}
+              versionA={diffTarget}
+              versionB={workflow.currentVersionNumber}
+              blockTypes={blockTypes}
+              isOpen={!!diffTarget}
+              onClose={() => setDiffTarget(null)}
+            />
+          )}
+        </>
+      )}
+
+      <DebugPanel
+        open={isDebugPanelOpen}
+        onClose={() => setIsDebugPanelOpen(false)}
+        session={debugSession.session}
+        snapshots={debugSession.snapshots}
+        latestSnapshot={debugSession.latestSnapshot}
+        isPaused={debugSession.isPaused}
+        currentPauseNodeId={debugSession.currentPauseNodeId}
+        breakpoints={debugSession.breakpoints}
+        isConnected={debugSession.isConnected}
+        commandError={debugSession.commandError}
+        commandPending={debugSession.isCommandPending}
+        startRefusal={debugStartRefusal}
+        onStep={debugSession.step}
+        onStepInto={debugSession.stepInto}
+        onStepOver={debugSession.stepOver}
+        onResume={debugSession.resume}
+        onKill={handleDebugStop}
+        onSetBreakpoints={debugSession.setBreakpoints}
+        onFocusNode={(nodeId) => setSelectedNode(nodeId)}
+      />
+
+      {workflow && (
+        <DebugStartDialog
+          key={`${workflow.id}:${workflow.inputParametersJson}`}
+          open={isDebugStartDialogOpen}
+          workflowId={workflow.id}
+          onStart={handleDebugStart}
+          onCancel={() => setIsDebugStartDialogOpen(false)}
+        />
+      )}
+
+      <ConfirmDialog />
+
+      <AppConfirmDialog
+        open={rollbackConfirm !== null}
+        title={`Rollback to version ${rollbackConfirm ?? ''}`}
+        message={`Are you sure you want to rollback to version ${rollbackConfirm ?? ''}? This will create a new version based on version ${rollbackConfirm ?? ''}.`}
+        confirmLabel="Rollback"
+        onConfirm={() => {
+          if (rollbackConfirm !== null && workflow) {
+            void submit({ door: 'rollback', workflowId: workflow.id, versionNumber: rollbackConfirm }, savable ? readDocument() : null, 1)
+          }
+          setRollbackConfirm(null)
+        }}
+        onCancel={() => setRollbackConfirm(null)}
+      />
+    </Box>
+  )
+}
+
+function DraftReadState({ failed, onRetry }: { failed: boolean; onRetry: () => void }) {
+  return (
+    <Box sx={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', p: 2 }}>
+      {failed ? (
+        <Alert
+          severity="error"
+          data-testid="workflow-draft-read-failed"
+          action={
+            <Button color="inherit" size="small" onClick={onRetry} data-testid="workflow-draft-read-retry">
+              Retry
+            </Button>
+          }
+        >
+          The unpublished draft of this workflow could not be read, so the editor cannot show it or save over it.
+        </Alert>
+      ) : (
+        <Box data-testid="workflow-draft-reading" sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+          <CircularProgress size={20} />
+          <Typography variant="body2" color="textSecondary">Reading the unpublished draft…</Typography>
+        </Box>
+      )}
+    </Box>
+  )
+}
+
+function SaveReportAlert({
+  report,
+  onPublish,
+  onReload,
+  onRetry,
+  onDismiss,
+}: {
+  report: SaveReport
+  onPublish: () => void
+  onReload: () => void
+  onRetry: (repeat: WorkflowRequest, base: WorkflowDocument | null) => void
+  onDismiss: () => void
+}) {
+  if (report.kind === 'answered') {
+    const { reading, outcome, laterEdits } = report
+    return (
+      <Alert
+        severity={outcome === 'DraftDoesNotCompile' ? 'error' : reading.published ? 'success' : 'info'}
+        data-testid="workflow-save-outcome"
+        data-outcome={outcome}
+        onClose={onDismiss}
+        sx={{ borderRadius: 0, flexShrink: 0 }}
+        action={reading.offersPublish ? (
+          <Button color="inherit" size="small" onClick={onPublish} data-testid="workflow-save-outcome-publish">
+            Publish
+          </Button>
+        ) : undefined}
+      >
+        {reading.summary}
+        {laterEdits ? ' Edits made after it was sent are not saved yet.' : ''}
+      </Alert>
+    )
+  }
+  const { refusal, repeat, base, retryInSeconds } = report
+  switch (refusal.kind) {
+    case 'changedByAnotherWrite':
+      return (
+        <Alert
+          severity="warning"
+          data-testid="workflow-save-refusal"
+          data-refusal={refusal.kind}
+          sx={{ borderRadius: 0, flexShrink: 0 }}
+          action={
+            <Button color="inherit" size="small" onClick={onReload} data-testid="workflow-save-reload">
+              Reload
+            </Button>
+          }
+        >
+          {refusal.detail} Reloading replaces the canvas with what is stored.
+        </Alert>
+      )
+    case 'publishOwed':
+    case 'compileUnanswered':
+      return (
+        <Alert
+          severity="warning"
+          data-testid="workflow-save-refusal"
+          data-refusal={refusal.kind}
+          sx={{ borderRadius: 0, flexShrink: 0 }}
+          action={repeat ? (
+            <Button color="inherit" size="small" onClick={() => onRetry(repeat, base)} data-testid="workflow-save-retry">
+              Retry now
+            </Button>
+          ) : undefined}
+        >
+          {refusal.detail}
+          {retryInSeconds !== null ? ` Trying again in ${retryInSeconds} s.` : ''}
+        </Alert>
+      )
+    case 'doesNotCompile':
+    case 'refused':
+      return (
+        <Alert
+          severity="error"
+          data-testid="workflow-save-refusal"
+          data-refusal={refusal.kind}
+          onClose={onDismiss}
+          sx={{ borderRadius: 0, flexShrink: 0 }}
+        >
+          {refusal.detail}
+        </Alert>
+      )
+  }
+}

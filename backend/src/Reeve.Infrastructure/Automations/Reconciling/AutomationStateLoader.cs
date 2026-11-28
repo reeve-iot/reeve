@@ -1,0 +1,20 @@
+using Microsoft.EntityFrameworkCore;
+using Reeve.Infrastructure.Persistence;
+
+namespace Reeve.Infrastructure.Automations.Reconciling;
+
+internal static class AutomationStateLoader
+{
+    internal static async Task<(List<AutomationRow> Automations, List<TriggerRow> Triggers)> LoadAsync(
+        ReeveDbContext db, CancellationToken cancellationToken)
+    {
+        var automations = await db.Automations.AsNoTracking()
+            .Select(row => new AutomationRow(
+                row.Id, row.IsEnabled, row.WorkflowId, row.InputParametersJson, row.IsDebugMode, row.CreatedByUserId))
+            .ToListAsync(cancellationToken);
+        var triggers = await db.AutomationTriggers.AsNoTracking()
+            .Select(row => new TriggerRow(row.Id, row.AutomationId, row.TriggerTypeId, row.ConfigurationJson, row.IsEnabled))
+            .ToListAsync(cancellationToken);
+        return (automations, triggers);
+    }
+}

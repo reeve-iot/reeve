@@ -1,0 +1,778 @@
+import { useEffect } from 'react'
+import type { QueryKey } from '@tanstack/react-query'
+import { HubConnectionState, LogLevel } from '@microsoft/signalr'
+import type { DeviceStateChangedEvent } from '../../contracts/deviceContracts'
+import type {
+  DeviceAvailabilityChangedEvent,
+  DeviceCommandLogResponse,
+  DeviceCommandStatusChangedEvent,
+} from '../../contracts/generated/devices'
+import type { DeviceEventOccurredEvent } from '../../contracts/generated/devices'
+import type { TypedDeviceDetail, TypedDeviceSummary } from '../../contracts/typedDeviceContracts'
+import type {
+  LogicalDeviceChangedEvent,
+  LogicalDeviceActiveSourceChangedEvent,
+  LogicalDeviceRemovedEvent,
+} from '../../contracts/generated/devices'
+import type { LogicalDevice } from '../../contracts/generated/devices'
+import type { PhysicalDeviceDetailResponse, PhysicalDeviceSummaryResponse } from '../../contracts/physicalDevices'
+import type { PhysicalDeviceRemovedEvent } from '../../contracts/generated/devices'
+import { queryClient } from '../../lib/queryClient'
+import { queryKeys } from '../../lib/queryKeys'
+import {
+  createRestartLoop,
+  hubConnectionBuilder,
+} from '../../lib/hubConnection'
+import { relayDeviceHubConnected, relayDeviceModelFindingsChanged } from '../../lib/deviceFindingsEvents'
+import { useAuthStore } from '../auth/authStore'
+import { noteDevicePush } from './devicePushEpoch'
+import { api } from '../../lib/http'
+import type { AutomationNotificationEvent } from '../../contracts/generated/automations'
+
+async function probeSession(): Promise<void> {
+  try {
+    await api.get('/api/auth/me')
+  } catch {
+  }
+}
+
+export type AutomationNotification = AutomationNotificationEvent
+
+type SignalRDiagnosticWindow = Window & {
+  signalrConnected?: boolean
+  __signalrDiag?: Record<string, unknown>
+  __reeve_test_signalr_received__?: Record<string, number>
+}
+
+function updateSignalRDiagnostics(patch: Record<string, unknown>) {
+  if (typeof window === 'undefined') return
+
+  const diagnosticsWindow = window as SignalRDiagnosticWindow
+  const current = diagnosticsWindow.__signalrDiag ?? {}
+  diagnosticsWindow.__signalrDiag = {
+    ...current,
+    ...patch,
+    updatedAtUtc: new Date().toISOString(),
+  }
+}
+
+function recordTestSignalREvent(deviceId: string) {
+  if (typeof window === 'undefined') return
+
+  const w = window as SignalRDiagnosticWindow
+  const counters = w.__reeve_test_signalr_received__ ?? {}
+  counters[deviceId] = (counters[deviceId] ?? 0) + 1
+  w.__reeve_test_signalr_received__ = counters
+}
+
+const reapplyQueues = new WeakMap<object, Array<() => void>>()
+const maxQueuedReplaysPerQuery = 256
+
+function patchCache<T>(queryKey: QueryKey, updater: (current: T | undefined) => T | undefined) {
+  queryClient.setQueryData<T>(queryKey, updater)
+  const query = queryClient.getQueryCache().find({ queryKey, exact: true })
+  if (!query || query.state.fetchStatus !== 'fetching') return
+
+  const reapply = () => {
+    queryClient.setQueryData<T>(queryKey, updater)
+  }
+  const queued = reapplyQueues.get(query)
+  if (queued) {
+    if (queued.length >= maxQueuedReplaysPerQuery) queued.shift()
+    queued.push(reapply)
+    return
+  }
+
+  const inFlight = query.promise
+  if (!inFlight) return
+  const queue = [reapply]
+  reapplyQueues.set(query, queue)
+  const settled = () => {
+    reapplyQueues.delete(query)
+    for (const apply of queue) apply()
+  }
+  void inFlight.then(settled, settled)
+}
+
+function noteAcceptedDevicePushForDetail(
+  deviceId: string,
+  eventTimestamp?: string | null,
+  acceptedByList = false,
+): void {
+  const key = queryKeys.typedDevice(deviceId)
+  const current = queryClient.getQueryData<TypedDeviceDetail>(key)
+  if (!current) {
+    if (acceptedByList && queryClient.getQueryState(key)?.fetchStatus === 'fetching') {
+      noteDevicePush(deviceId)
+    }
+    return
+  }
+
+  if (
+    acceptedByList &&
+    eventTimestamp &&
+    current.capturedAtUtc &&
+    new Date(eventTimestamp) < new Date(current.capturedAtUtc)
+  ) {
+    return
+  }
+
+  if (acceptedByList) noteDevicePush(deviceId)
+}
+
+function updateDeviceList(
+  deviceId: string,
+  update: (device: TypedDeviceSummary) => TypedDeviceSummary,
+  eventTimestamp?: string | null,
+): boolean {
+  let accepted = false
+  patchCache<TypedDeviceSummary[]>(queryKeys.typedDevices, (current) => {
+    if (!current) return current
+    const index = current.findIndex((device) => device.id === deviceId)
+    if (index === -1) return current
+
+    const device = current[index]
+    if (
+      eventTimestamp &&
+      device.capturedAtUtc &&
+      new Date(eventTimestamp) < new Date(device.capturedAtUtc)
+    ) {
+      return current
+    }
+
+    accepted = true
+    const next = [...current]
+    next[index] = update(device)
+    return next
+  })
+  return accepted
+}
+
+function updatePhysicalDeviceList(
+  deviceSourceId: string,
+  update: (source: PhysicalDeviceSummaryResponse) => PhysicalDeviceSummaryResponse,
+  eventTimestamp?: string | null,
+) {
+  patchCache<PhysicalDeviceSummaryResponse[]>(queryKeys.physicalDevices, (current) => {
+    if (!current) return current
+    const index = current.findIndex((source) => source.deviceSourceId === deviceSourceId)
+    if (index === -1) return current
+
+    const source = current[index]
+    if (
+      eventTimestamp &&
+      source.capturedAtUtc &&
+      new Date(eventTimestamp) < new Date(source.capturedAtUtc)
+    ) {
+      return current
+    }
+
+    const next = [...current]
+    next[index] = update(source)
+    return next
+  })
+}
+
+function readCachedPhysicalDetails(): Array<{ deviceSourceId: string; data: PhysicalDeviceDetailResponse | undefined }> {
+  const entries: Array<{ deviceSourceId: string; data: PhysicalDeviceDetailResponse | undefined }> = []
+  const queries = queryClient.getQueryCache().findAll({ queryKey: queryKeys.physicalDevices })
+  for (const query of queries) {
+    const key = query.queryKey
+    if (!Array.isArray(key) || key.length !== 2) continue
+    const deviceSourceId = key[1]
+    if (typeof deviceSourceId !== 'string' || deviceSourceId.length === 0) continue
+    entries.push({
+      deviceSourceId,
+      data: query.state.data as PhysicalDeviceDetailResponse | undefined,
+    })
+  }
+  return entries
+}
+
+function mergeLogicalSnapshot(current: LogicalDevice, snapshot: LogicalDevice): LogicalDevice {
+  const cached = new Map(current.sources.map((source) => [source.id, source]))
+  return {
+    ...snapshot,
+    sources: snapshot.sources.map((source) => {
+      const previous = cached.get(source.id)
+      if (!previous) return source
+      return {
+        ...source,
+        pluginTypeId: source.pluginTypeId ?? previous.pluginTypeId,
+        pluginDisplayName: source.pluginDisplayName ?? previous.pluginDisplayName,
+      }
+    }),
+  }
+}
+
+function patchHouseholdSettings(event: LogicalDeviceChangedEvent) {
+  const preferences = event.snapshot.basicTilePreferences ?? null
+  const serialized = JSON.stringify(preferences)
+  const exclude = event.snapshot.excludeFromAverageTemperature === true
+  const apply = <T extends { basicTilePreferences?: unknown; excludeFromAverageTemperature?: boolean }>(device: T): T =>
+    JSON.stringify(device.basicTilePreferences ?? null) === serialized && (device.excludeFromAverageTemperature === true) === exclude
+      ? device
+      : { ...device, basicTilePreferences: preferences, excludeFromAverageTemperature: exclude }
+  patchCache<TypedDeviceSummary[]>(queryKeys.typedDevices, (current) => {
+    if (!current?.some((device) => device.id === event.logicalDeviceId)) return current
+    const next = current.map((device) => (device.id === event.logicalDeviceId ? apply(device) : device))
+    return next.every((device, index) => device === current[index]) ? current : next
+  })
+  patchCache<TypedDeviceDetail>(queryKeys.typedDevice(event.logicalDeviceId), (current) =>
+    current ? apply(current) : current,
+  )
+}
+
+const LIST_REFRESH_SPREAD_MS = 5_000
+
+function invalidateLogicalDeviceLists() {
+  const queries = queryClient.getQueryCache().findAll({ queryKey: ['logical-devices'] })
+  for (const query of queries) {
+    const key = query.queryKey
+    if (!Array.isArray(key) || key.length !== 2 || typeof key[1] === 'string') continue
+    queryClient.invalidateQueries({ queryKey: key, exact: true })
+  }
+}
+
+function invalidateDeviceLists() {
+  void queryClient.invalidateQueries({ queryKey: queryKeys.typedDevices, exact: true })
+  void queryClient.invalidateQueries({ queryKey: queryKeys.typedDevicesBulk([]) })
+  void queryClient.invalidateQueries({ queryKey: queryKeys.physicalDevices, exact: true })
+  invalidateLogicalDeviceLists()
+}
+
+function patchPhysicalLayerFromSnapshot(snapshot: LogicalDevice) {
+  const sourcesById = new Map(snapshot.sources.map((source) => [source.id, source]))
+  if (sourcesById.size === 0) return
+
+  const patchFor = (entry: PhysicalDeviceSummaryResponse) => {
+    const source = sourcesById.get(entry.deviceSourceId)
+    if (!source) return null
+    return {
+      health: source.health,
+      freshness: source.health === 'Offline' ? 'offline' : entry.freshness,
+      priority: source.priority,
+      isActiveSource: snapshot.activeSourceId === source.id,
+      lastSeenAtUtc: source.lastSeenAtUtc ?? entry.lastSeenAtUtc,
+      lastHeardAtUtc: source.lastHeardAtUtc ?? entry.lastHeardAtUtc,
+      logicalDeviceDisplayName: snapshot.friendlyName,
+      displayName: source.displayName,
+      reportedName: source.reportedName ?? null,
+      friendlyName: source.friendlyName ?? null,
+      deviceType: source.deviceType,
+    }
+  }
+
+  patchCache<PhysicalDeviceSummaryResponse[]>(queryKeys.physicalDevices, (current) => {
+    if (!current) return current
+    let changed = false
+    const next = current.map((entry) => {
+      const patch = patchFor(entry)
+      if (!patch) return entry
+      changed = true
+      return { ...entry, ...patch }
+    })
+    return changed ? next : current
+  })
+
+  for (const entry of readCachedPhysicalDetails()) {
+    if (!sourcesById.has(entry.deviceSourceId)) continue
+    patchCache<PhysicalDeviceDetailResponse>(
+      queryKeys.physicalDevice(entry.deviceSourceId),
+      (current) => {
+        if (!current) return current
+        const patch = patchFor(current)
+        return patch ? { ...current, ...patch } : current
+      },
+    )
+  }
+}
+
+const PHYSICAL_LIST_REFETCH_WINDOW_MS = 2_000
+
+function physicalListNeedsRefetch(snapshot: LogicalDevice) {
+  const list = queryClient.getQueryData<PhysicalDeviceSummaryResponse[]>(queryKeys.physicalDevices)
+  if (!list) return false
+  const named = new Map(snapshot.sources.map((source) => [source.id, source]))
+  const listed = new Set<string>()
+  for (const entry of list) {
+    const ownedHere = entry.logicalDeviceId === snapshot.id
+    const source = named.get(entry.deviceSourceId)
+    if (source) {
+      if (!ownedHere || (entry.roomId ?? null) !== (snapshot.roomId ?? null)) return true
+      if (entry.health === 'Offline' && source.health !== 'Offline') return true
+      listed.add(entry.deviceSourceId)
+    } else if (ownedHere) {
+      return true
+    }
+  }
+  return listed.size !== named.size
+}
+
+function patchLogicalSourceLastSeen(logicalDeviceId: string, deviceSourceId: string, seen: string | null) {
+  if (!seen) return
+  const key = queryKeys.logicalDevices.detail(logicalDeviceId)
+  const cached = queryClient.getQueryData<LogicalDevice>(key)
+  const target = cached?.sources.find((source) => source.id === deviceSourceId)
+  if (!target) return
+  if (target.health !== 'Online') {
+    queryClient.invalidateQueries({ queryKey: key, exact: true })
+    return
+  }
+  patchCache<LogicalDevice>(key, (current) => {
+    if (!current) return current
+    const stale = (source: LogicalDevice['sources'][number]) =>
+      source.id !== deviceSourceId || (source.lastSeenAtUtc != null && new Date(seen) <= new Date(source.lastSeenAtUtc))
+    if (current.sources.every(stale)) return current
+    return {
+      ...current,
+      sources: current.sources.map((source) => (stale(source) ? source : { ...source, lastSeenAtUtc: seen, lastHeardAtUtc: seen })),
+    }
+  })
+}
+
+function prependOrReplaceCommand(commands: DeviceCommandLogResponse[], event: DeviceCommandStatusChangedEvent) {
+  const nextCommand: DeviceCommandLogResponse = {
+    id: event.commandLogId,
+    commandName: event.commandName,
+    status: event.status,
+    payloadJson: null,
+    failureReason: event.failureReason,
+    createdAtUtc: event.createdAtUtc,
+    completedAtUtc: event.completedAtUtc,
+  }
+
+  const existing = commands.find((command) => command.id === event.commandLogId)
+  if (existing) {
+    return commands.map((command) => (command.id === event.commandLogId ? nextCommand : command))
+  }
+
+  return [nextCommand, ...commands].slice(0, 8)
+}
+
+function readVisibleDeviceIds(): Set<string> {
+  const ids = new Set<string>()
+
+  const list = queryClient.getQueryData<TypedDeviceSummary[]>(queryKeys.typedDevices)
+  if (list) {
+    for (const device of list) {
+      ids.add(device.id)
+    }
+  }
+
+  const listKeyHead = queryKeys.typedDevices[0]
+  const queries = queryClient.getQueryCache().findAll({ queryKey: [listKeyHead] })
+  for (const query of queries) {
+    const key = query.queryKey
+    if (!Array.isArray(key) || key.length !== 2) continue
+    const second = key[1]
+    if (typeof second !== 'string') continue
+    if (second === 'bulk') continue
+    const detail = query.state.data as TypedDeviceDetail | undefined
+    const detailId = detail?.id ?? second
+    if (typeof detailId === 'string' && detailId.length > 0) {
+      ids.add(detailId)
+    }
+  }
+
+  const physicalList = queryClient.getQueryData<PhysicalDeviceSummaryResponse[]>(queryKeys.physicalDevices)
+  if (physicalList) {
+    for (const source of physicalList) {
+      if (typeof source.logicalDeviceId === 'string' && source.logicalDeviceId.length > 0) {
+        ids.add(source.logicalDeviceId)
+      }
+    }
+  }
+  for (const entry of readCachedPhysicalDetails()) {
+    const logicalDeviceId = entry.data?.logicalDeviceId
+    if (typeof logicalDeviceId === 'string' && logicalDeviceId.length > 0) {
+      ids.add(logicalDeviceId)
+    }
+  }
+
+  return ids
+}
+
+export function useDeviceRealtimeSync() {
+  const user = useAuthStore((state) => state.user)
+
+  useEffect(() => {
+    if (!user) {
+      return undefined
+    }
+
+    const connection = hubConnectionBuilder('/hubs/devices')
+      .withAutomaticReconnect([0, 1000, 2000, 5000, 10000])
+      .configureLogging(LogLevel.Information)
+      .build()
+
+    const availabilityAppliedAt = new Map<string, number>()
+    let physicalListWindow: ReturnType<typeof setTimeout> | null = null
+    let physicalListOwed = false
+
+    const refetchPhysicalListThrottled = () => {
+      if (physicalListWindow !== null) {
+        physicalListOwed = true
+        return
+      }
+      void queryClient.invalidateQueries({ queryKey: queryKeys.physicalDevices, exact: true })
+      physicalListWindow = setTimeout(() => {
+        physicalListWindow = null
+        if (physicalListOwed) {
+          physicalListOwed = false
+          refetchPhysicalListThrottled()
+        }
+      }, PHYSICAL_LIST_REFETCH_WINDOW_MS)
+    }
+
+    connection.on('deviceStateChanged', (event: DeviceStateChangedEvent) => {
+      updateSignalRDiagnostics({
+        lastEventName: 'deviceStateChanged',
+        lastEventDeviceId: event.deviceId,
+        lastEventAtUtc: event.capturedAtUtc ?? new Date().toISOString(),
+      })
+      recordTestSignalREvent(event.deviceId)
+      const acceptedByList = updateDeviceList(
+        event.deviceId,
+        (device) => ({
+          ...device,
+          capturedAtUtc: event.capturedAtUtc,
+          lastSeenAtUtc: event.lastSeenAtUtc,
+          freshness: event.freshness,
+          silent: event.silent ?? device.silent,
+          deviceType: event.deviceType ?? device.deviceType,
+          availabilityDescriptor: event.availabilityDescriptor ?? device.availabilityDescriptor,
+          canonicalState: event.canonicalState ?? device.canonicalState,
+        }),
+        event.capturedAtUtc,
+      )
+      noteAcceptedDevicePushForDetail(event.deviceId, event.capturedAtUtc, acceptedByList)
+
+      patchCache<TypedDeviceDetail>(queryKeys.typedDevice(event.deviceId), (current) => {
+        if (!current) {
+          return current
+        }
+
+        if (
+          event.capturedAtUtc &&
+          current.capturedAtUtc &&
+          new Date(event.capturedAtUtc) < new Date(current.capturedAtUtc)
+        ) {
+          return current
+        }
+
+        const next = {
+          ...current,
+          state: event.state,
+          capturedAtUtc: event.capturedAtUtc,
+          lastSeenAtUtc: event.lastSeenAtUtc,
+          freshness: event.freshness,
+          deviceType: event.deviceType ?? current.deviceType,
+          availabilityDescriptor: event.availabilityDescriptor ?? current.availabilityDescriptor,
+          canonicalState: event.canonicalState ?? current.canonicalState,
+        }
+        return next
+      })
+
+      const deviceSourceId = event.deviceSourceId
+      if (deviceSourceId) {
+        patchLogicalSourceLastSeen(event.deviceId, deviceSourceId, event.lastSeenAtUtc)
+
+        updatePhysicalDeviceList(
+          deviceSourceId,
+          (source) => ({
+            ...source,
+            capturedAtUtc: event.capturedAtUtc,
+            lastSeenAtUtc: event.lastSeenAtUtc ?? source.lastSeenAtUtc,
+            freshness: event.freshness,
+            deviceType: event.deviceType ?? source.deviceType,
+            availabilityDescriptor:
+              event.sourceAvailabilityDescriptor ?? source.availabilityDescriptor,
+            canonicalState: event.sourceCanonicalState ?? source.canonicalState,
+          }),
+          event.capturedAtUtc,
+        )
+
+        patchCache<PhysicalDeviceDetailResponse>(
+          queryKeys.physicalDevice(deviceSourceId),
+          (current) => {
+            if (!current) return current
+
+            if (
+              event.capturedAtUtc &&
+              current.capturedAtUtc &&
+              new Date(event.capturedAtUtc) < new Date(current.capturedAtUtc)
+            ) {
+              return current
+            }
+
+            return {
+              ...current,
+              state: event.sourceState ?? current.state,
+              capturedAtUtc: event.capturedAtUtc,
+              lastSeenAtUtc: event.lastSeenAtUtc ?? current.lastSeenAtUtc,
+              freshness: event.freshness,
+              deviceType: event.deviceType ?? current.deviceType,
+              availabilityDescriptor:
+                event.sourceAvailabilityDescriptor ?? current.availabilityDescriptor,
+              canonicalState: event.sourceCanonicalState ?? current.canonicalState,
+            }
+          },
+        )
+      }
+    })
+
+    connection.on('deviceAvailabilityChanged', (event: DeviceAvailabilityChangedEvent) => {
+      const pushedAt = Date.parse(event.updatedAtUtc)
+      if (!Number.isNaN(pushedAt)) {
+        const lastApplied = availabilityAppliedAt.get(event.deviceId)
+        if (lastApplied !== undefined && pushedAt < lastApplied) return
+        availabilityAppliedAt.set(event.deviceId, pushedAt)
+      }
+      const acceptedByList = updateDeviceList(
+        event.deviceId,
+        (device) => ({
+          ...device,
+          availability: event.availability,
+        }),
+        event.updatedAtUtc,
+      )
+      noteAcceptedDevicePushForDetail(event.deviceId, event.updatedAtUtc, acceptedByList)
+
+      patchCache<TypedDeviceDetail>(queryKeys.typedDevice(event.deviceId), (current) => {
+        if (!current) return current
+
+        if (
+          event.updatedAtUtc &&
+          current.capturedAtUtc &&
+          new Date(event.updatedAtUtc) < new Date(current.capturedAtUtc)
+        ) {
+          return current
+        }
+
+        return {
+          ...current,
+          availability: event.availability,
+        }
+      })
+    })
+
+    connection.on('deviceCommandStatusChanged', (event: DeviceCommandStatusChangedEvent) => {
+      patchCache<TypedDeviceDetail>(queryKeys.typedDevice(event.deviceId), (current) =>
+        current
+          ? {
+              ...current,
+              recentCommands: prependOrReplaceCommand(current.recentCommands, event),
+            }
+          : current,
+      )
+
+      for (const entry of readCachedPhysicalDetails()) {
+        if (entry.data?.logicalDeviceId !== event.deviceId) continue
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.physicalDevice(entry.deviceSourceId),
+          exact: true,
+        })
+      }
+    })
+
+    connection.on('logicalDeviceChanged', (event: LogicalDeviceChangedEvent) => {
+      patchCache<LogicalDevice>(
+        queryKeys.logicalDevices.detail(event.logicalDeviceId),
+        (current) => (current ? mergeLogicalSnapshot(current, event.snapshot) : current),
+      )
+      patchCache<string | null>(
+        queryKeys.logicalDevices.activeSource(event.logicalDeviceId),
+        () => event.snapshot.activeSourceId ?? null,
+      )
+      invalidateLogicalDeviceLists()
+      patchHouseholdSettings(event)
+
+      const physicalListStale = physicalListNeedsRefetch(event.snapshot)
+      patchPhysicalLayerFromSnapshot(event.snapshot)
+      if (physicalListStale) refetchPhysicalListThrottled()
+      const named = new Set(event.snapshot.sources.map((source) => source.id))
+      for (const entry of readCachedPhysicalDetails()) {
+        if (!named.has(entry.deviceSourceId) && entry.data?.logicalDeviceId !== event.logicalDeviceId) {
+          continue
+        }
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.physicalDevice(entry.deviceSourceId),
+          exact: true,
+        })
+      }
+    })
+
+    connection.on('logicalDeviceActiveSourceChanged', (event: LogicalDeviceActiveSourceChangedEvent) => {
+      patchCache<LogicalDevice>(
+        queryKeys.logicalDevices.detail(event.logicalDeviceId),
+        (current) => {
+          if (!current) return current
+          return { ...current, activeSourceId: event.activeSourceId }
+        },
+      )
+      patchCache<string | null>(
+        queryKeys.logicalDevices.activeSource(event.logicalDeviceId),
+        () => event.activeSourceId,
+      )
+    })
+
+    connection.on('logicalDeviceRemoved', (event: LogicalDeviceRemovedEvent) => {
+      queryClient.removeQueries({ queryKey: queryKeys.typedDevice(event.logicalDeviceId), exact: true })
+      for (const entry of readCachedPhysicalDetails()) {
+        if (entry.data?.logicalDeviceId !== event.logicalDeviceId) continue
+        queryClient.removeQueries({
+          queryKey: queryKeys.physicalDevice(entry.deviceSourceId),
+          exact: true,
+        })
+      }
+
+      queryClient.invalidateQueries({ queryKey: queryKeys.typedDevices })
+      queryClient.invalidateQueries({ queryKey: queryKeys.physicalDevices })
+      queryClient.invalidateQueries({ queryKey: ['logical-devices'] })
+    })
+
+    connection.on('physicalDeviceRemoved', (event: PhysicalDeviceRemovedEvent) => {
+      queryClient.removeQueries({ queryKey: queryKeys.physicalDevice(event.deviceSourceId), exact: true })
+      queryClient.invalidateQueries({ queryKey: queryKeys.physicalDevices })
+      queryClient.invalidateQueries({ queryKey: queryKeys.typedDevices })
+      if (event.logicalDeviceRemoved) {
+        queryClient.invalidateQueries({ queryKey: ['logical-devices'] })
+      } else {
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.logicalDevices.detail(event.logicalDeviceId),
+        })
+      }
+    })
+
+    connection.on('deviceEventOccurred', (event: DeviceEventOccurredEvent) => {
+      const domEvent = new CustomEvent<DeviceEventOccurredEvent>(`reeve:deviceEvent:${event.deviceId}`, {
+        detail: event,
+      })
+      window.dispatchEvent(domEvent)
+    })
+
+    connection.on('notification', (event: AutomationNotification) => {
+      const domEvent = new CustomEvent<AutomationNotification>('reeve:notification', { detail: event })
+      window.dispatchEvent(domEvent)
+    })
+
+    connection.on('deviceModelFindingsChanged', relayDeviceModelFindingsChanged)
+
+    let disposed = false
+    let connectedBefore = false
+    let listRefreshTimer: ReturnType<typeof setTimeout> | null = null
+
+    const scheduleListRefreshAfterGap = () => {
+      if (listRefreshTimer !== null || disposed) return
+      listRefreshTimer = setTimeout(() => {
+        listRefreshTimer = null
+        if (!disposed) invalidateDeviceLists()
+      }, Math.random() * LIST_REFRESH_SPREAD_MS)
+    }
+
+    const restartLoop = createRestartLoop(() => {
+      void startConnection({ probeFirst: true })
+    })
+    const scheduleRestart = () => {
+      if (!disposed) {
+        restartLoop.schedule()
+      }
+    }
+
+    const startConnection = async ({ probeFirst }: { probeFirst: boolean }) => {
+      updateSignalRDiagnostics({ phase: 'starting' })
+      if (probeFirst) {
+        await probeSession()
+        if (disposed) {
+          return
+        }
+      }
+      try {
+        await connection.start()
+        restartLoop.reset()
+        if (typeof window !== 'undefined') {
+          ;(window as SignalRDiagnosticWindow).signalrConnected = true
+        }
+        updateSignalRDiagnostics({
+          phase: 'connected',
+          lastError: null,
+        })
+        if (disposed && connection.state !== HubConnectionState.Disconnected) {
+          await connection.stop()
+          return
+        }
+        availabilityAppliedAt.clear()
+        relayDeviceHubConnected()
+        for (const deviceId of readVisibleDeviceIds()) {
+          void queryClient.invalidateQueries({ queryKey: queryKeys.typedDevice(deviceId) })
+        }
+        if (connectedBefore) scheduleListRefreshAfterGap()
+        connectedBefore = true
+      } catch (error) {
+        if (disposed) {
+          return
+        }
+
+        const message = error instanceof Error ? error.message : String(error)
+        console.error('SignalR connection error:', message)
+        updateSignalRDiagnostics({ phase: 'start-failed', lastError: message })
+        scheduleRestart()
+      }
+    }
+
+    connection.onreconnecting((error) => {
+      console.warn('SignalR reconnecting:', error?.message)
+      void probeSession()
+      if (typeof window !== 'undefined') {
+        ;(window as SignalRDiagnosticWindow).signalrConnected = false
+      }
+      updateSignalRDiagnostics({
+        phase: 'reconnecting',
+        lastError: error?.message ?? null,
+      })
+    })
+
+    connection.onreconnected(() => {
+      if (typeof window !== 'undefined') {
+        ;(window as SignalRDiagnosticWindow).signalrConnected = true
+      }
+      updateSignalRDiagnostics({
+        phase: 'reconnected',
+        lastError: null,
+      })
+      availabilityAppliedAt.clear()
+      relayDeviceHubConnected()
+      for (const deviceId of readVisibleDeviceIds()) {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.typedDevice(deviceId) })
+      }
+      scheduleListRefreshAfterGap()
+    })
+
+    connection.onclose((error) => {
+      if (typeof window !== 'undefined') {
+        ;(window as SignalRDiagnosticWindow).signalrConnected = false
+      }
+      updateSignalRDiagnostics({
+        phase: 'closed',
+        lastError: error?.message ?? null,
+      })
+      if (error) {
+        console.error('SignalR connection closed with error:', error.message)
+      }
+      scheduleRestart()
+    })
+
+    void startConnection({ probeFirst: false })
+
+    return () => {
+      disposed = true
+      restartLoop.cancel()
+      if (listRefreshTimer !== null) clearTimeout(listRefreshTimer)
+      if (physicalListWindow !== null) clearTimeout(physicalListWindow)
+      if (connection.state !== HubConnectionState.Disconnected) {
+        void connection.stop().catch(() => undefined)
+      }
+    }
+  }, [user])
+}

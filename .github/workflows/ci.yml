@@ -1,0 +1,473 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_VERSION: 11.0.x
+  NODE_VERSION: "26"
+
+jobs:
+  build:
+    name: Build solution
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - run: dotnet build Reeve.slnx
+
+  backend-unit:
+    name: Backend unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - name: Test
+        run: |
+          set -euo pipefail
+          mapfile -t projects < <(find backend/tests tools examples -name '*.Tests.csproj' ! -name '*IntegrationTests*' | sort)
+          dotnet new sln -n unit-tests --format slnx
+          dotnet sln unit-tests.slnx add --in-root --include-references false "${projects[@]}"
+          dotnet test unit-tests.slnx --verbosity=minimal
+
+  mobile-unit:
+    name: Mobile unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - run: dotnet test mobile/Reeve.Mobile.Tests/Reeve.Mobile.Tests.csproj --verbosity=minimal
+
+  matter-bridge-protocol:
+    name: Protocol package tests (C#)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - name: Test
+        run: |
+          set -euo pipefail
+          dotnet test services/adapter-protocol/Reeve.MatterBridge.Protocol.Tests/Reeve.MatterBridge.Protocol.Tests.csproj --verbosity=minimal
+          dotnet test services/adapter-protocol/Reeve.Adapters.Protocol.Tests/Reeve.Adapters.Protocol.Tests.csproj --verbosity=minimal
+
+  frontend:
+    name: Frontend tests, lint, typecheck, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npx eslint . --max-warnings=0
+      - run: npm run typecheck
+      - run: npm run typecheck:tests
+      - run: npm run build
+
+  matter-bridge-node:
+    name: Matter bridge typecheck and tests (Node)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            sdk/node-workload-client/package-lock.json
+            services/matter-bridge/package-lock.json
+      - name: Build the workload client
+        working-directory: sdk/node-workload-client
+        run: |
+          npm ci
+          npm run build
+      - name: Install
+        working-directory: services/matter-bridge
+        run: npm ci
+      - name: Typecheck
+        working-directory: services/matter-bridge
+        run: npm run typecheck
+      - name: Test
+        working-directory: services/matter-bridge
+        run: npm test
+
+  integration:
+    name: Integration tests (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ matrix.timeout }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: backend API
+            suite: api
+            project: backend/tests/Reeve.Api.IntegrationTests/Reeve.Api.IntegrationTests.csproj
+            report: backend-api-integration.xml
+            timeout: 180
+          - name: backend infrastructure
+            suite: infrastructure
+            project: backend/tests/Reeve.Infrastructure.IntegrationTests/Reeve.Infrastructure.IntegrationTests.csproj
+            report: backend-infrastructure-integration.xml
+            timeout: 90
+          - name: PluginDev
+            suite: plugindev
+            project: tools/Reeve.PluginDev.IntegrationTests/Reeve.PluginDev.IntegrationTests.csproj
+            report: plugindev-integration.xml
+            timeout: 30
+    env:
+      SUITE: ${{ matrix.suite }}
+      PROJECT: ${{ matrix.project }}
+      REPORT: ${{ matrix.report }}
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: postgres
+      CI_POSTGRES_HOST: 127.0.0.1
+      CI_REDIS_HOST: 127.0.0.1
+      CI_MQTT_HOST: 127.0.0.1
+      CI_PLAIN_POSTGRES_HOST: 127.0.0.2
+      REEVE_TEST_REDIS: 127.0.0.1:6379
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - name: Start Redis
+        run: |
+          set -euo pipefail
+          docker run -d --name redis-ci -p 127.0.0.1:6379:6379 redis:8.12.0-alpine \
+            redis-server --bind 0.0.0.0 --protected-mode no
+          for _ in $(seq 1 60); do
+            docker exec redis-ci redis-cli ping >/dev/null 2>&1 && exit 0
+            sleep 1
+          done
+          echo "redis did not come up" >&2
+          docker logs redis-ci >&2
+          exit 1
+      - name: Start TimescaleDB
+        if: matrix.suite != 'plugindev'
+        run: |
+          set -euo pipefail
+          args=(-c max_connections=500 -c fsync=off -c full_page_writes=off -c synchronous_commit=off)
+          if [ "$SUITE" = infrastructure ]; then
+            args+=(-c wal_level=minimal -c max_wal_senders=0)
+          fi
+          docker run -d --name postgres-ci -p 127.0.0.1:5432:5432 \
+            -e POSTGRES_USER -e POSTGRES_PASSWORD -e POSTGRES_DB \
+            timescale/timescaledb:2.32.1-pg18 postgres "${args[@]}"
+          for _ in $(seq 1 90); do
+            docker exec postgres-ci pg_isready -h 127.0.0.1 -U "$POSTGRES_USER" >/dev/null 2>&1 && exit 0
+            sleep 1
+          done
+          echo "timescaledb did not come up" >&2
+          docker logs postgres-ci >&2
+          exit 1
+      - name: Start PostgreSQL without TimescaleDB
+        if: matrix.suite == 'infrastructure'
+        run: |
+          set -euo pipefail
+          docker run -d --name plain-postgres-ci -p 127.0.0.2:5432:5432 \
+            -e POSTGRES_USER -e POSTGRES_PASSWORD -e POSTGRES_DB \
+            postgres:18-alpine
+          for _ in $(seq 1 90); do
+            docker exec plain-postgres-ci pg_isready -h 127.0.0.1 -U "$POSTGRES_USER" >/dev/null 2>&1 && exit 0
+            sleep 1
+          done
+          echo "postgres did not come up" >&2
+          docker logs plain-postgres-ci >&2
+          exit 1
+      - name: Start the MQTT broker
+        if: matrix.suite == 'api'
+        run: |
+          set -euo pipefail
+          conf="$RUNNER_TEMP/mosquitto.conf"
+          printf 'listener 1883\nallow_anonymous true\n' > "$conf"
+          chmod 644 "$conf"
+          docker run -d --name mqtt-ci -p 127.0.0.1:1883:1883 \
+            -v "$conf:/mosquitto/config/mosquitto.conf:ro" eclipse-mosquitto:2
+          for _ in $(seq 1 60); do
+            (exec 3<>/dev/tcp/127.0.0.1/1883) 2>/dev/null && exit 0
+            sleep 1
+          done
+          echo "mosquitto did not come up" >&2
+          docker logs mqtt-ci >&2
+          exit 1
+      - name: Test
+        run: |
+          set -euo pipefail
+          mkdir -p test-results
+          dotnet test "$PROJECT" --verbosity=minimal \
+            --blame-hang-timeout 300s --blame-hang-dump-type none \
+            --results-directory "$GITHUB_WORKSPACE/test-results" \
+            --logger "junit;LogFileName=$GITHUB_WORKSPACE/test-results/$REPORT"
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results-${{ matrix.suite }}
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  plugin-template:
+    name: Plugin template (5 kinds, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - name: Pack the SDK packages into a local feed
+        run: |
+          set -euo pipefail
+          feed="$RUNNER_TEMP/local-feed"
+          mkdir -p "$feed"
+          for proj in \
+            backend/src/Reeve.Contracts/Reeve.Contracts.csproj \
+            backend/src/Reeve.PluginAbstractions/Reeve.PluginAbstractions.csproj \
+            backend/src/Reeve.PluginAuthoring/Reeve.PluginAuthoring.csproj \
+            backend/src/Reeve.Discovery.Contracts/Reeve.Discovery.Contracts.csproj \
+            backend/src/Reeve.Ble.Decoding/Reeve.Ble.Decoding.csproj \
+            services/adapter-protocol/Reeve.Adapters.Protocol/Reeve.Adapters.Protocol.csproj \
+            services/adapter-protocol/Reeve.MatterBridge.Protocol/Reeve.MatterBridge.Protocol.csproj \
+            services/adapter-protocol/Reeve.Adapters.Protocol.MockGateway/Reeve.Adapters.Protocol.MockGateway.csproj
+          do
+            echo "--- Packing $proj ---"
+            dotnet pack "$proj" -c Release -o "$feed" -p:Version=1.0.0 -p:ContinuousIntegrationBuild=true
+          done
+          ls -l "$feed"
+      - name: Write the NuGet configuration for the generated projects
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/plugin-test"
+          cat > "$RUNNER_TEMP/plugin-test/nuget.config" <<EOF
+          <?xml version="1.0" encoding="utf-8"?>
+          <configuration>
+            <packageSources>
+              <clear />
+              <add key="local" value="$RUNNER_TEMP/local-feed" />
+              <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
+            </packageSources>
+            <packageSourceMapping>
+              <packageSource key="local">
+                <package pattern="Reeve.Contracts" />
+                <package pattern="Reeve.PluginAbstractions" />
+                <package pattern="Reeve.PluginAuthoring" />
+                <package pattern="Reeve.Discovery.Contracts" />
+                <package pattern="Reeve.Ble.Decoding" />
+                <package pattern="Reeve.Adapters.Protocol" />
+                <package pattern="Reeve.Adapters.Protocol.MockGateway" />
+                <package pattern="Reeve.MatterBridge.Protocol" />
+              </packageSource>
+              <packageSource key="nuget.org">
+                <package pattern="*" />
+              </packageSource>
+            </packageSourceMapping>
+          </configuration>
+          EOF
+      - name: Generate and build every kind
+        run: |
+          set -euo pipefail
+          dotnet new install --force ./templates/Reeve.PluginTemplate
+          cd "$RUNNER_TEMP/plugin-test"
+          for kind in Input Output Trigger Block Notification; do
+            echo "--- Building kind=$kind ---"
+            rm -rf "TestPlugin_$kind"
+            dotnet new reeve-plugin -n "TestPlugin_$kind" --kind="$kind"
+            dotnet build "TestPlugin_$kind/TestPlugin_$kind.csproj" -c Release
+          done
+
+  contracts-codegen:
+    name: Contracts codegen
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - name: Restore
+        run: dotnet restore backend/contracts-codegen.Tests/ContractsCodegen.Tests.csproj
+      - name: Test
+        run: dotnet test backend/contracts-codegen.Tests/ContractsCodegen.Tests.csproj --no-restore --verbosity=minimal
+      - name: Generated contracts are up to date
+        run: dotnet run --project backend/contracts-codegen --no-restore -- check
+
+  helm:
+    name: Helm lint and render
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v5
+        with:
+          version: v4.3.2
+      - name: Lint and render
+        run: |
+          set -euo pipefail
+          chart=deploy/helm/reeve
+          secrets=(
+            --set secrets.jwtSigningKey.value=ci-jwt-signing-key-placeholder-32chars
+            --set secrets.bootstrapAdminPassword.value=ci-bootstrap-password
+            --set secrets.oidcStateSigningKey.value=ci-oidc-state-signing-key-32chars
+          )
+          assetlinks=(--set assetlinks.releaseFingerprint=00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF)
+          redis=(--set redis.builtin.enabled=true)
+          external=(--set secrets.jwtSigningKey.externalSecret.storeRef.name=default --set secrets.jwtSigningKey.externalSecret.remoteRef.key=reeve/jwt --set secrets.bootstrapAdminPassword.externalSecret.storeRef.name=default --set secrets.bootstrapAdminPassword.externalSecret.remoteRef.key=reeve/bootstrap --set secrets.oidcStateSigningKey.externalSecret.storeRef.name=default --set secrets.oidcStateSigningKey.externalSecret.remoteRef.key=reeve/state)
+
+          helm lint "$chart" "${secrets[@]}" "${assetlinks[@]}" "${redis[@]}"
+          helm template "$chart" "${secrets[@]}" "${assetlinks[@]}" "${redis[@]}" > /dev/null
+          helm template "$chart" "${secrets[@]}" "${assetlinks[@]}" "${redis[@]}" --set networkPolicy.enabled=true > /dev/null
+          helm template "$chart" "${assetlinks[@]}" "${redis[@]}" "${external[@]}" > /dev/null
+          helm template "$chart" "${assetlinks[@]}" "${redis[@]}" "${external[@]}" --set networkPolicy.enabled=true > /dev/null
+          helm template "$chart" "${secrets[@]}" "${assetlinks[@]}" "${redis[@]}" --set secrets.jwtSigningKey.value= --set secrets.jwtSigningKey.existingSecret=my-secret > /dev/null
+          helm template "$chart" "${secrets[@]}" "${assetlinks[@]}" "${redis[@]}" --set adapters.matterBridge.enabled=true --set adapters.matterBridge.persistence.enabled=true > /dev/null
+          helm template "$chart" "${secrets[@]}" "${assetlinks[@]}" "${redis[@]}" --set ingress.enabled=true > /dev/null
+          bash deploy/helm/reeve/render-modes.sh
+
+  changes:
+    name: Detect SDK changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      sdk: ${{ steps.filter.outputs.sdk }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dorny/paths-filter@v4
+        id: filter
+        with:
+          filters: |
+            sdk:
+              - 'sdk/**'
+              - 'wit/**'
+              - 'tools/wasm-export-check.pl'
+              - '.github/workflows/ci.yml'
+
+  sdk-rust:
+    name: SDK Rust
+    needs: changes
+    if: needs.changes.outputs.sdk == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Build and test the SDK
+        run: |
+          set -euo pipefail
+          cargo build --manifest-path sdk/rust/Cargo.toml --release
+          cargo test --manifest-path sdk/rust/Cargo.toml
+      - name: Build the examples and check their exports
+        run: |
+          set -euo pipefail
+          for example in sdk/rust/examples/*/; do
+            cargo build --manifest-path "$example/Cargo.toml" --release --target wasm32-unknown-unknown
+            perl tools/wasm-export-check.pl "$example" "$example"target/wasm32-unknown-unknown/release/*.wasm
+          done
+
+  sdk-go:
+    name: SDK Go
+    needs: changes
+    if: needs.changes.outputs.sdk == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Test and build the examples with TinyGo
+        run: |
+          set -euo pipefail
+          docker run --rm --user root -v "$PWD:/work" -w /work -e GOFLAGS=-buildvcs=false tinygo/tinygo:0.44.0 bash -euc '
+            cd sdk/go
+            go mod tidy
+            go test ./reeve/...
+            for example in examples/*/; do
+              name="$(basename "$example")"
+              (cd "$example" && go mod tidy && tinygo build -o "$name.wasm" -target=wasip1 -buildmode=c-shared -no-debug .)
+              perl ../../tools/wasm-export-check.pl "$example" "$example/$name.wasm"
+            done
+          '
+
+  sdk-python:
+    name: SDK Python
+    needs: changes
+    if: needs.changes.outputs.sdk == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the extism-py image
+        run: docker build -t reeve-python-wasm -f sdk/python/tools/Dockerfile.extism-py sdk/python/tools
+      - name: Test and build the examples
+        run: |
+          set -euo pipefail
+          docker run --rm -v "$PWD:/work" -w /work reeve-python-wasm bash -euc '
+            wasm-opt --version
+            extism-py --version
+            (cd sdk/python && PYTHONPATH=src python3 -m pytest -q)
+            for example in sdk/python/examples/*/; do
+              name="$(basename "$example")"
+              PYTHONPATH=sdk/python/src extism-py "$example/plugin.py" -o "$example/$name.wasm"
+              perl tools/wasm-export-check.pl "$example" "$example/$name.wasm"
+            done
+            PYTHONPATH=sdk/python/src extism-py sdk/python/tools/probe/plugin.py -o /tmp/python-cache-probe.wasm
+            perl tools/wasm-export-check.pl sdk/python/tools/probe /tmp/python-cache-probe.wasm
+          '
+
+  sdk-node-workload-client:
+    name: SDK node-workload-client
+    needs: changes
+    if: needs.changes.outputs.sdk == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: sdk/node-workload-client
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: sdk/node-workload-client/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+      - run: npm test
+      - run: npm pack --dry-run

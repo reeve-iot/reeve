@@ -1,0 +1,82 @@
+using Microsoft.Extensions.Logging;
+using Reeve.Application.Abstractions;
+using Reeve.Application.Workloads;
+using Reeve.Workloads.Abstractions;
+
+namespace Reeve.Infrastructure.Workloads.Gateway.Cluster;
+
+public sealed class WorkloadPresenceSweeper(
+    IWorkloadPresenceStore presence,
+    IWorkloadPresenceNotifier notifier,
+    IWorkloadClock clock,
+    ILogger<WorkloadPresenceSweeper> logger)
+{
+    private bool _storeFaulted;
+    private DateTimeOffset _answeringSince = DateTimeOffset.MinValue;
+
+    public async Task<int> SweepAsync(CancellationToken cancellationToken = default)
+    {
+        var now = clock.UtcNow;
+        IReadOnlyList<WorkloadPresenceEntry> entries;
+        try
+        {
+            entries = await presence.GetAllAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            _storeFaulted = true;
+            logger.LogWarning(ex, "Workload presence could not be read; no session is evicted for missed heartbeats until it has answered for a whole liveness window.");
+            return 0;
+        }
+
+        if (_storeFaulted)
+        {
+            _storeFaulted = false;
+            _answeringSince = now;
+        }
+
+        var evicted = 0;
+
+        foreach (var entry in entries)
+        {
+            var heardFrom = entry.LastHeartbeatUtc > _answeringSince ? entry.LastHeartbeatUtc : _answeringSince;
+            var missedHeartbeats = HeartbeatPolicy.IsTimedOut(heardFrom, now, entry.HeartbeatSeconds);
+            var tokenExpired = entry.TokenExpiresAtUtc is { } expiry && now >= expiry;
+            if (!missedHeartbeats && !tokenExpired)
+            {
+                continue;
+            }
+
+            try
+            {
+                var removed = await presence.RemoveIfSessionAsync(entry.InstanceId, entry.SessionId, cancellationToken).ConfigureAwait(false);
+                if (!removed)
+                {
+                    continue;
+                }
+
+                evicted++;
+                logger.LogInformation(
+                    "Server-owned Offline: workload instance {InstanceId} (session {SessionId} on replica {ReplicaId}) evicted ({Reason}); marked Offline.",
+                    entry.InstanceId, entry.SessionId, entry.ReplicaId, tokenExpired ? "token expired" : $"missed heartbeats since {entry.LastHeartbeatUtc:o}");
+
+                await notifier.EmitAsync(
+                    new WorkloadPresenceEvent(
+                        WorkloadPresenceEventKind.HeartbeatTimeout,
+                        entry.InstanceId,
+                        entry.SessionId,
+                        entry.ReplicaId,
+                        entry.SpecHash,
+                        entry.AppVersion,
+                        now),
+                    cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Failed to evict stale workload presence for instance {InstanceId}; will retry next sweep.", entry.InstanceId);
+            }
+        }
+
+        return evicted;
+    }
+}

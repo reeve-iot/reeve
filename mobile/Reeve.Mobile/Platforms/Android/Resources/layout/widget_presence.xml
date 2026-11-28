@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_background"
+    android:padding="@dimen/widget_padding">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:baselineAligned="false">
+
+            <TextView
+                android:id="@+id/widget_presence_title"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:maxLines="1"
+                android:text="Who's home"
+                android:textColor="@color/reeve_txt"
+                android:textSize="@dimen/widget_text_body" />
+
+            <TextView
+                android:id="@+id/widget_presence_updated"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/widget_gap"
+                android:maxLines="1"
+                android:textColor="@color/reeve_mut"
+                android:textSize="@dimen/widget_text_micro" />
+        </LinearLayout>
+
+        <ListView
+            android:id="@+id/widget_presence_list"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="@dimen/widget_gutter"
+            android:layout_weight="1"
+            android:divider="@color/reeve_line"
+            android:dividerHeight="1dp" />
+
+        <TextView
+            android:id="@+id/widget_presence_list_empty"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="@dimen/widget_gutter"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="Nobody is sharing location yet"
+            android:textColor="@color/reeve_mut"
+            android:textSize="@dimen/widget_text_meta" />
+    </LinearLayout>
+</FrameLayout>

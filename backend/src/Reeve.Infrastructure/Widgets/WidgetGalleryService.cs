@@ -1,0 +1,320 @@
+using System.Text;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using Reeve.Application.Configuration;
+using Reeve.Application.Common;
+using Reeve.Application.Versioning;
+using Reeve.Application.Widgets;
+using Reeve.Contracts;
+using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Configuration;
+using Reeve.Infrastructure.ObjectStorage;
+using Reeve.Infrastructure.Persistence;
+using Reeve.PluginAbstractions.ObjectStorage;
+
+namespace Reeve.Infrastructure.Widgets;
+
+internal sealed class WidgetGalleryService(
+    ReeveDbContext db,
+    IOptions<WidgetGalleryOptions> options,
+    IObjectStorageProvider objectStorageProvider,
+    IAppVersionProvider appVersion,
+    IFeatureConfig<IndexesConfig> indexes) : IWidgetGalleryService
+{
+    private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
+
+    private IObjectStorage WidgetStorage => objectStorageProvider.ForCore("widgets");
+
+    public async Task<WidgetGalleryPageDto> ListAsync(WidgetGalleryFilterDto filter, CancellationToken cancellationToken = default)
+    {
+        var query = db.WidgetCacheEntries
+            .AsNoTracking()
+            .Include(e => e.Repository)
+            .Where(e => e.Repository.Enabled)
+            .AsQueryable();
+
+        if (filter.RepositoryId.HasValue)
+            query = query.Where(e => e.RepositoryId == filter.RepositoryId.Value);
+
+        var entries = await query.ToListAsync(cancellationToken);
+
+        var allInstallKeys = await db.WidgetInstallations
+            .AsNoTracking()
+            .Select(i => new { i.RepositoryId, i.WidgetId })
+            .ToListAsync(cancellationToken);
+
+        var aggregator = WidgetInstallationCountAggregator.From(
+            allInstallKeys.Select(i => (i.RepositoryId, i.WidgetId)));
+
+        var result = new List<WidgetGalleryItemDto>();
+
+        foreach (var entry in entries)
+        {
+            var manifestJson = await ReadBlobAsync(entry.ManifestKey, cancellationToken);
+            if (manifestJson == null) continue;
+
+            WidgetManifestEntry? manifestEntry = ParseManifest(manifestJson);
+            if (manifestEntry == null)
+                continue;
+
+            var contentJson = await ReadBlobAsync(entry.ContentKey, cancellationToken);
+            var extendedManifest = contentJson != null ? ParseExtended(contentJson) : null;
+            var category = extendedManifest?.Category;
+            var screenshotUrl = extendedManifest?.Screenshots?.FirstOrDefault();
+
+            if (!string.IsNullOrWhiteSpace(filter.Category) &&
+                !string.Equals(category, filter.Category, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            if (!string.IsNullOrWhiteSpace(filter.Category) && category == null)
+            {
+                if (manifestEntry.Tags == null || !manifestEntry.Tags.Contains(filter.Category, StringComparer.OrdinalIgnoreCase))
+                    continue;
+            }
+
+            if (!string.IsNullOrWhiteSpace(filter.Search))
+            {
+                var searchLower = filter.Search.ToLowerInvariant();
+                var nameMatch = manifestEntry.Name.ToLowerInvariant().Contains(searchLower);
+                var descMatch = manifestEntry.Description?.ToLowerInvariant().Contains(searchLower) ?? false;
+                var tagMatch = manifestEntry.Tags?.Any(t => t.ToLowerInvariant().Contains(searchLower)) ?? false;
+                if (!nameMatch && !descMatch && !tagMatch)
+                    continue;
+            }
+
+            var latestInstall = await db.WidgetInstallations
+                .AsNoTracking()
+                .Where(i => i.RepositoryId == entry.RepositoryId && i.WidgetId == entry.WidgetId)
+                .OrderByDescending(i => i.InstalledUtc)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            var installedVersion = latestInstall?.InstalledVersion;
+            var updateAvailable = installedVersion != null && installedVersion != entry.Version;
+
+            if (!string.IsNullOrWhiteSpace(filter.CompatibilityStatus))
+            {
+                var compat = ComputeCompatibilityStatus(extendedManifest);
+                if (!string.Equals(compat, filter.CompatibilityStatus, StringComparison.OrdinalIgnoreCase))
+                    continue;
+            }
+
+            var installCount = aggregator.GetCount(entry.RepositoryId, entry.WidgetId);
+
+            result.Add(new WidgetGalleryItemDto(
+                entry.WidgetId,
+                entry.RepositoryId,
+                entry.Repository.Name,
+                entry.Repository.TrustLevel.ToString(),
+                manifestEntry.Name,
+                entry.Version,
+                manifestEntry.Tags ?? [],
+                manifestEntry.Author,
+                manifestEntry.Description,
+                entry.IsTampered,
+                installedVersion,
+                updateAvailable,
+                category,
+                screenshotUrl,
+                installCount,
+                entry.FetchedUtc));
+        }
+
+        var precedence = await Reeve.Infrastructure.Repositories.MarketplaceIndexPrecedence.ResolveAsync(
+            db, indexes, "widget", result.Select(r => (r.WidgetId, (string?)r.Version)), cancellationToken);
+        result = result
+            .Select(r => precedence.TryGetValue(r.WidgetId, out var p) ? r with { Origin = p.Origin, Yanked = p.Yanked } : r)
+            .ToList();
+
+        var totalCount = result.Count;
+        var maxPageSize = Math.Max(100, options.Value.GalleryPageSize);
+        var (page, pageSize) = Paging.ClampPage(
+            filter.Page,
+            filter.PageSize > 0 ? filter.PageSize : options.Value.GalleryPageSize,
+            maxPageSize);
+        var items = result
+            .ApplyPage(page, pageSize, maxPageSize)
+            .ToList();
+
+        return new WidgetGalleryPageDto(items, totalCount, page, pageSize);
+    }
+
+    public async Task<WidgetGalleryDetailDto> GetDetailAsync(Guid repoId, string widgetId, CancellationToken cancellationToken = default)
+    {
+        var entry = await db.WidgetCacheEntries
+            .AsNoTracking()
+            .Include(e => e.Repository)
+            .FirstOrDefaultAsync(e => e.RepositoryId == repoId && e.WidgetId == widgetId, cancellationToken)
+            ?? throw new WidgetNotFoundException(widgetId);
+
+        var manifestJson = await ReadBlobAsync(entry.ManifestKey, cancellationToken);
+        WidgetManifestEntry? manifestEntry = manifestJson != null ? ParseManifest(manifestJson) : null;
+        manifestEntry = manifestEntry ?? throw new WidgetNotFoundException(widgetId);
+
+        var contentJson = await ReadBlobAsync(entry.ContentKey, cancellationToken);
+        var extendedManifest = contentJson != null ? ParseExtended(contentJson) : null;
+        var category = extendedManifest?.Category;
+        var screenshotUrl = extendedManifest?.Screenshots?.FirstOrDefault();
+
+        var installCountQuery = db.WidgetInstallations
+            .AsNoTracking()
+            .Where(i => i.RepositoryId == repoId && i.WidgetId == widgetId);
+        var installCount = await installCountQuery.CountAsync(cancellationToken);
+
+        var latestInstall = await db.WidgetInstallations
+            .AsNoTracking()
+            .Where(i => i.RepositoryId == repoId && i.WidgetId == widgetId)
+            .OrderByDescending(i => i.InstalledUtc)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        var installedVersion = latestInstall?.InstalledVersion;
+        var updateAvailable = installedVersion != null && installedVersion != entry.Version;
+
+        string? sourceUrl = null;
+        if (!string.IsNullOrWhiteSpace(entry.Repository.Url))
+        {
+            sourceUrl = $"{entry.Repository.Url.TrimEnd('/')}/blob/{entry.Repository.Branch}/{manifestEntry.ManifestFile}";
+        }
+
+        return new WidgetGalleryDetailDto(
+            entry.WidgetId,
+            entry.RepositoryId,
+            entry.Repository.Name,
+            entry.Repository.TrustLevel.ToString(),
+            manifestEntry.Name,
+            entry.Version,
+            manifestEntry.Tags ?? [],
+            manifestEntry.Author,
+            manifestEntry.Description,
+            entry.IsTampered,
+            installedVersion,
+            updateAvailable,
+            contentJson ?? "{}",
+            category,
+            screenshotUrl,
+            installCount,
+            entry.FetchedUtc,
+            extendedManifest?.MinBackendVersion,
+            extendedManifest?.ChangelogUrl,
+            sourceUrl);
+    }
+
+    public async Task<IReadOnlyCollection<WidgetGalleryInstalledDto>> GetInstalledAsync(CancellationToken cancellationToken = default)
+    {
+        var installations = await db.WidgetInstallations
+            .AsNoTracking()
+            .Include(i => i.Repository)
+            .OrderByDescending(i => i.InstalledUtc)
+            .ToListAsync(cancellationToken);
+
+        var result = new List<WidgetGalleryInstalledDto>();
+        foreach (var inst in installations)
+        {
+            result.Add(new WidgetGalleryInstalledDto(
+                inst.Id,
+                inst.RepositoryId,
+                inst.Repository.Name,
+                inst.WidgetId,
+                inst.InstalledVersion,
+                inst.InstalledUtc,
+                0));
+        }
+
+        return result;
+    }
+
+    public async Task<IReadOnlyCollection<InstalledWidgetChoiceDto>> GetInstalledChoicesAsync(CancellationToken cancellationToken = default)
+    {
+        var installations = await db.WidgetInstallations
+            .AsNoTracking()
+            .OrderByDescending(i => i.InstalledUtc)
+            .Select(i => new
+            {
+                i.Id,
+                i.RepositoryId,
+                i.WidgetId,
+                i.InstalledVersion,
+            })
+            .ToListAsync(cancellationToken);
+
+        var result = new List<InstalledWidgetChoiceDto>(installations.Count);
+        foreach (var installation in installations)
+        {
+            var manifestJson = await ReadBlobAsync(WidgetInstallation.InstallationManifestKey(installation.Id), cancellationToken);
+            var name = manifestJson == null ? null : ParseManifest(manifestJson)?.Name;
+            result.Add(new InstalledWidgetChoiceDto(
+                installation.Id,
+                installation.RepositoryId,
+                installation.WidgetId,
+                string.IsNullOrWhiteSpace(name) ? installation.WidgetId : name,
+                installation.InstalledVersion));
+        }
+
+        return result;
+    }
+
+    public async Task<WidgetGalleryUpdateCheckDto> CheckForUpdatesAsync(Guid installationId, CancellationToken cancellationToken = default)
+    {
+        var installation = await db.WidgetInstallations
+            .AsNoTracking()
+            .FirstOrDefaultAsync(i => i.Id == installationId, cancellationToken)
+            ?? throw new WidgetInstallationNotFoundException(installationId);
+
+        var latest = await db.WidgetCacheEntries
+            .AsNoTracking()
+            .Where(e => e.RepositoryId == installation.RepositoryId && e.WidgetId == installation.WidgetId)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        var latestVersion = latest?.Version ?? installation.InstalledVersion;
+        var hasUpdate = latest != null && latestVersion != installation.InstalledVersion;
+
+        return new WidgetGalleryUpdateCheckDto(hasUpdate, installation.InstalledVersion, latestVersion);
+    }
+
+    private async Task<string?> ReadBlobAsync(string key, CancellationToken ct)
+    {
+        var bytes = await WidgetStorage.GetBytesAsync(key, ct);
+        return bytes == null ? null : Encoding.UTF8.GetString(bytes);
+    }
+
+    private static WidgetManifestEntry? ParseManifest(string json)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<WidgetManifestEntry>(json, JsonOptions);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static WidgetExtendedManifest? ParseExtended(string json)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<WidgetExtendedManifest>(json, JsonOptions);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private string ComputeCompatibilityStatus(WidgetExtendedManifest? manifest)
+    {
+        if (manifest == null) return "compatible";
+        var range = CompatibilityRange.Parse(manifest.MinBackendVersion, manifest.MaxBackendVersion);
+        if (!range.IsConstrained) return "compatible";
+        return range.Includes(appVersion.Version) ? "compatible" : "needs-update";
+    }
+
+    private sealed class WidgetExtendedManifest
+    {
+        public string? Category { get; set; }
+        public string[]? Screenshots { get; set; }
+        public string? MinBackendVersion { get; set; }
+        public string? MaxBackendVersion { get; set; }
+        public string? ChangelogUrl { get; set; }
+    }
+}

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_add_device_short_label">Add a device</string>
+
+    <string name="shortcut_add_device_long_label">Add a device to Reeve</string>
+</resources>

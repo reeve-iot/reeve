@@ -1,0 +1,64 @@
+using System.Net;
+using System.Net.Http.Json;
+using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Reeve.Contracts;
+using Reeve.Domain.Entities;
+using Reeve.Domain.Permissions;
+using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Persistence.SeedData;
+
+namespace Reeve.Api.IntegrationTests;
+
+[Collection("IntegrationTests")]
+public sealed class UtilityMainMeterDevicesApiTests : IDisposable
+{
+    private readonly ReeveApiFactory factory;
+    private readonly HttpClient client;
+    private readonly Guid defaultUserId = TestAuthHandler.UserId;
+    private readonly string defaultUserName = TestAuthHandler.UserName;
+
+    public UtilityMainMeterDevicesApiTests(ReeveApiFactory factory)
+    {
+        this.factory = factory;
+        client = factory.CreateClient();
+        factory.ResetDatabaseAsync().GetAwaiter().GetResult();
+    }
+
+    public void Dispose()
+    {
+        TestAuthHandler.UserId = defaultUserId;
+        TestAuthHandler.UserName = defaultUserName;
+        TestAuthHandler.ExcludedPermissions.Clear();
+    }
+
+    private async Task<Guid> SeedMainsWithAPlugBehindAsync()
+    {
+        using var scope = factory.Services.CreateScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        var now = DateTimeOffset.UtcNow;
+        var mainsDeviceId = Guid.NewGuid();
+        var plugDeviceId = Guid.NewGuid();
+        dbContext.LogicalDevices.Add(new LogicalDevice(mainsDeviceId, "Sensor", "Mains", null, new DeviceSource(Guid.NewGuid(), "mains-ext", "Sensor", "v1", now), now));
+        dbContext.LogicalDevices.Add(new LogicalDevice(plugDeviceId, "Outlet", "Plug", null, new DeviceSource(Guid.NewGuid(), "plug-ext", "Outlet", "v1", now), now));
+        var mains = new UtilityMeter(Guid.NewGuid(), "Mains", Reeve.Domain.Entities.UtilityType.Electricity, mainsDeviceId, "energy", "kWh", Reeve.Domain.Entities.MeasurementKind.CumulativeCounter, null, null, true, null, now);
+        dbContext.UtilityMeters.Add(mains);
+        dbContext.UtilityMeters.Add(new UtilityMeter(Guid.NewGuid(), "Plug", Reeve.Domain.Entities.UtilityType.Electricity, plugDeviceId, "energy", "kWh", Reeve.Domain.Entities.MeasurementKind.CumulativeCounter, null, mains.Id, true, null, now));
+        await dbContext.SaveChangesAsync();
+        return mainsDeviceId;
+    }
+
+    [Fact]
+    public async Task A_family_member_without_utility_view_learns_the_main_meter_device_but_not_the_meters()
+    {
+        var mainsDeviceId = await SeedMainsWithAPlugBehindAsync();
+        TestAuthHandler.UserId = await factory.CreateUserAsync("main-meter-family", SeedIds.FamilyMemberRoleId);
+        TestAuthHandler.ExcludedPermissions.Add(PermissionCodes.UtilityView);
+
+        var mainDevices = await client.GetFromJsonAsync<MainMeterDevicesResponse>("/api/utility/meters/main-devices");
+        var meters = await client.GetAsync("/api/utility/meters");
+
+        mainDevices!.Mains.Should().ContainSingle().Which.DeviceId.Should().Be(mainsDeviceId);
+        meters.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+}

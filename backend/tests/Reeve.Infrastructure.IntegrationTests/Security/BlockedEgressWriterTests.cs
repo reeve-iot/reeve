@@ -1,0 +1,138 @@
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using NSubstitute;
+using Reeve.Infrastructure.Configuration;
+using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Security;
+using Xunit;
+
+namespace Reeve.Infrastructure.IntegrationTests.Security;
+
+[Collection("InfrastructureIntegration")]
+public sealed class BlockedEgressWriterTests
+{
+    private static (BlockedEgressWriter Writer, BlockedEgressRecorder Recorder) Build(
+        ReeveDbContext dbContext, EgressLogOptions options)
+    {
+        var recorder = new BlockedEgressRecorder(Options.Create(options));
+
+        var services = new ServiceCollection();
+        services.AddSingleton(dbContext);
+        services.AddKeyedSingleton(Reeve.Infrastructure.Alerts.CoalescingAlertRegistry.StoreKey,
+            Substitute.For<Reeve.Application.Alerts.IAlertRegistry>());
+        var scopeFactory = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
+
+        var writer = new BlockedEgressWriter(
+            recorder, scopeFactory, Options.Create(options), new TestClock(DateTimeOffset.UtcNow),
+            NullLogger<BlockedEgressWriter>.Instance, new OpenEgressAlerts());
+
+        return (writer, recorder);
+    }
+
+    private static BlockedEgressSignal Signal(
+        string host = "evil.example", string reason = "BlockedPrivateIp", int? port = 443) =>
+        new(host, port, "https", "10.0.0.1", reason, "core:webhook", null, null, null, null);
+
+    [Fact]
+    public async Task Identical_signals_coalesce_into_one_row_with_OccurrenceCount_N_and_ordered_bounds()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        var (writer, recorder) = Build(db, new EgressLogOptions { FlushBatchSize = 100, PerHostPerWindowCap = 50 });
+
+        const int n = 7;
+        for (var i = 0; i < n; i++) recorder.Record(Signal());
+
+        var written = await writer.FlushOnceAsync(CancellationToken.None);
+
+        written.Should().Be(n, "it counts the signals read, not the rows written");
+        var rows = await db.BlockedEgressEvents.AsNoTracking().ToListAsync();
+        rows.Should().ContainSingle();
+        rows[0].OccurrenceCount.Should().Be(n);
+        rows[0].Host.Should().Be("evil.example");
+        rows[0].FirstSeenUtc.Should().BeOnOrBefore(rows[0].LastSeenUtc);
+    }
+
+    [Fact]
+    public async Task Distinct_keys_produce_distinct_rows()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        var (writer, recorder) = Build(db, new EgressLogOptions { FlushBatchSize = 100, PerHostPerWindowCap = 50 });
+
+        recorder.Record(Signal(host: "a.example", reason: "BlockedPrivateIp"));
+        recorder.Record(Signal(host: "b.example", reason: "BlockedPrivateIp"));
+        recorder.Record(Signal(host: "a.example", reason: "HostNotAllowlisted"));
+
+        var written = await writer.FlushOnceAsync(CancellationToken.None);
+
+        written.Should().Be(3);
+        (await db.BlockedEgressEvents.AsNoTracking().CountAsync()).Should().Be(3);
+    }
+
+    [Fact]
+    public async Task Per_host_cap_sheds_excess_distinct_rows()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        var (writer, recorder) = Build(db, new EgressLogOptions { FlushBatchSize = 100, PerHostPerWindowCap = 2 });
+
+        recorder.Record(Signal(host: "noisy.example", reason: "R1"));
+        recorder.Record(Signal(host: "noisy.example", reason: "R2"));
+        recorder.Record(Signal(host: "noisy.example", reason: "R3"));
+
+        var written = await writer.FlushOnceAsync(CancellationToken.None);
+
+        written.Should().Be(3, "a shed signal was still read");
+        writer.SheddedCount.Should().Be(1);
+        (await db.BlockedEgressEvents.AsNoTracking().CountAsync()).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task A_host_longer_than_the_column_is_truncated_so_it_cannot_fail_the_window()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        var (writer, recorder) = Build(db, new EgressLogOptions { FlushBatchSize = 100, PerHostPerWindowCap = 50 });
+        recorder.Record(Signal(host: new string('a', 300) + ".example"));
+        recorder.Record(Signal(host: "fine.example"));
+
+        await writer.FlushOnceAsync(CancellationToken.None);
+
+        var hosts = await db.BlockedEgressEvents.AsNoTracking().Select(e => e.Host).ToListAsync();
+        hosts.Should().HaveCount(2);
+        hosts.Should().OnlyContain(host => host.Length <= 255);
+        hosts.Should().Contain("fine.example");
+    }
+
+    [Fact]
+    public async Task Over_long_scheme_address_and_plugin_fields_are_truncated_so_they_cannot_fail_the_window()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        var (writer, recorder) = Build(db, new EgressLogOptions { FlushBatchSize = 100, PerHostPerWindowCap = 50 });
+        recorder.Record(Signal(host: "long-scheme.example", reason: "NonHttpScheme") with
+        {
+            Scheme = new string('s', 40),
+            ResolvedIp = "fe80::1%" + new string('i', 100),
+            PluginTypeId = new string('p', 300),
+        });
+        recorder.Record(Signal(host: "fine.example"));
+
+        await writer.FlushOnceAsync(CancellationToken.None);
+
+        var rows = await db.BlockedEgressEvents.AsNoTracking().ToListAsync();
+        rows.Select(e => e.Host).Should().BeEquivalentTo("long-scheme.example", "fine.example");
+        rows.Single(e => e.Host == "long-scheme.example").Scheme.Should().StartWith("sss");
+    }
+
+    [Fact]
+    public async Task A_denial_with_no_host_keeps_a_none_row()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        var (writer, recorder) = Build(db, new EgressLogOptions { FlushBatchSize = 100, PerHostPerWindowCap = 50 });
+        recorder.Record(Signal(host: string.Empty, reason: "NotAbsoluteUri"));
+
+        await writer.FlushOnceAsync(CancellationToken.None);
+
+        (await db.BlockedEgressEvents.AsNoTracking().Select(e => e.Host).ToListAsync()).Should().Equal("(none)");
+    }
+}

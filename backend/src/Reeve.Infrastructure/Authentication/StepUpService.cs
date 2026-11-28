@@ -1,0 +1,390 @@
+using Reeve.Application.Authentication;
+using AppAuditEntry = Reeve.Application.Auditing.AuditEntry;
+using IAuditWriter = Reeve.Application.Auditing.IAuditWriter;
+
+namespace Reeve.Infrastructure.Authentication;
+
+public sealed class StepUpService(
+    ITotpChallengeStore challengeStore,
+    IStepUpTokenStore tokenStore,
+    ITotpService totpService,
+    IBackupCodeService backupCodeService,
+    IWebAuthnService webAuthnService,
+    IAuditWriter auditWriter,
+    ISignInMethodReader signInMethodReader,
+    IPasswordVerifier passwordVerifier,
+    IAuthService authService) : IStepUpService
+{
+    private const string PurposePrefix = StepUpChallengeMarker.PrimaryMethodPrefix;
+
+    private readonly ITotpChallengeStore challengeStore = challengeStore;
+    private readonly IStepUpTokenStore tokenStore = tokenStore;
+    private readonly ITotpService totpService = totpService;
+    private readonly IBackupCodeService backupCodeService = backupCodeService;
+    private readonly IWebAuthnService webAuthnService = webAuthnService;
+    private readonly IAuditWriter auditWriter = auditWriter;
+    private readonly ISignInMethodReader signInMethodReader = signInMethodReader;
+    private readonly IPasswordVerifier passwordVerifier = passwordVerifier;
+    private readonly IAuthService authService = authService;
+
+    public async Task<StepUpChallenge> BeginAsync(Guid userId, StepUpPurpose purpose, string? bindingVerifier, CancellationToken cancellationToken = default)
+    {
+        var available = await ReadSecondFactorAvailabilityAsync(userId, cancellationToken);
+
+        var token = challengeStore.CreateChallenge(
+            userId,
+            FormatPurpose(purpose),
+            string.IsNullOrWhiteSpace(bindingVerifier) ? null : ChallengeBinding.Compute(bindingVerifier));
+
+        var methods = new List<string>(3);
+        if (available.TotpConfirmed) { methods.Add("totp"); }
+        if (available.WebAuthnActive) { methods.Add("webauthn"); }
+        if (available.BackupAvailable) { methods.Add("backup_code"); }
+
+        var ownsAFactor = await HasAnySecondFactorAsync(userId, cancellationToken);
+
+        if (!ownsAFactor)
+        {
+            var signInMethods = await signInMethodReader.ReadAsync(userId, cancellationToken);
+            if (signInMethods.HasPassword) { methods.Add("password"); }
+
+            foreach (var link in signInMethods.Providers)
+            {
+                if (await authService.CanForceReauthenticationAsync(link.ProviderId, cancellationToken))
+                {
+                    methods.Add("provider");
+                    break;
+                }
+            }
+        }
+
+        return new StepUpChallenge(
+            token,
+            methods,
+            methods.Count > 0
+                ? null
+                : ownsAFactor
+                    ? StepUpNoMethodsReason.FactorNotVerifiableHere
+                    : StepUpNoMethodsReason.NoSignInMethod);
+    }
+
+    public async Task<string?> VerifyTotpAsync(Guid userId, string challengeToken, string? bindingVerifier, string totp, CancellationToken cancellationToken = default)
+    {
+        var purpose = await ResolvePurposeAsync(challengeToken, userId, bindingVerifier, cancellationToken);
+        if (purpose is null)
+        {
+            return null;
+        }
+
+        if (!await totpService.VerifyCodeAsync(userId, totp, cancellationToken))
+        {
+            await auditWriter.WriteAsync(
+                new AppAuditEntry(userId, "auth.step_up.failure", "User", userId,
+                    new { method = "totp" }), cancellationToken);
+            return null;
+        }
+
+        if (!challengeStore.Invalidate(challengeToken))
+        {
+            return null;
+        }
+
+        await auditWriter.WriteAsync(
+            new AppAuditEntry(userId, "auth.step_up.success", "User", userId,
+                new { method = "totp", purpose = purpose.ToString() }), cancellationToken);
+
+        return tokenStore.Mint(userId, purpose.Value);
+    }
+
+    public async Task<string?> VerifyBackupCodeAsync(Guid userId, string challengeToken, string? bindingVerifier, string backupCode, CancellationToken cancellationToken = default)
+    {
+        var purpose = await ResolvePurposeAsync(challengeToken, userId, bindingVerifier, cancellationToken);
+        if (purpose is null)
+        {
+            return null;
+        }
+
+        if (!await backupCodeService.TryConsumeAsync(userId, backupCode, cancellationToken))
+        {
+            await auditWriter.WriteAsync(
+                new AppAuditEntry(userId, "auth.step_up.failure", "User", userId,
+                    new { method = "backup_code" }), cancellationToken);
+            return null;
+        }
+
+        if (!challengeStore.Invalidate(challengeToken))
+        {
+            return null;
+        }
+
+        await auditWriter.WriteAsync(
+            new AppAuditEntry(userId, "auth.step_up.success", "User", userId,
+                new { method = "backup_code", purpose = purpose.ToString() }), cancellationToken);
+
+        return tokenStore.Mint(userId, purpose.Value);
+    }
+
+    public async Task<string?> VerifyPasswordAsync(Guid userId, string challengeToken, string? bindingVerifier, string password, CancellationToken cancellationToken = default)
+    {
+        var purpose = await ResolvePurposeAsync(challengeToken, userId, bindingVerifier, cancellationToken);
+        if (purpose is null)
+        {
+            return null;
+        }
+
+        if (await HasAnySecondFactorAsync(userId, cancellationToken))
+        {
+            await auditWriter.WriteAsync(
+                new AppAuditEntry(userId, "auth.step_up.failure", "User", userId,
+                    new { method = "password", reason = "second_factor_available" }), cancellationToken);
+            return null;
+        }
+
+        if (!await passwordVerifier.VerifyAsync(userId, password, cancellationToken))
+        {
+            await auditWriter.WriteAsync(
+                new AppAuditEntry(userId, "auth.step_up.failure", "User", userId,
+                    new { method = "password" }), cancellationToken);
+            return null;
+        }
+
+        if (!challengeStore.Invalidate(challengeToken))
+        {
+            return null;
+        }
+
+        await auditWriter.WriteAsync(
+            new AppAuditEntry(userId, "auth.step_up.success", "User", userId,
+                new { method = "password", purpose = purpose.ToString() }), cancellationToken);
+
+        return tokenStore.Mint(userId, purpose.Value);
+    }
+
+    public async Task<StepUpProviderChallenge?> BeginProviderAsync(
+        Guid userId, string challengeToken, string? bindingVerifier, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(challengeToken))
+        {
+            return null;
+        }
+
+        var bound = challengeStore.Peek(challengeToken);
+        if (bound is null || bound.UserId != userId)
+        {
+            return null;
+        }
+
+        if (!ChallengeBinding.Matches(bindingVerifier, bound.BindingChallenge))
+        {
+            await auditWriter.WriteAsync(
+                new AppAuditEntry(bound.UserId, "auth.step_up.failure", "User", bound.UserId,
+                    new
+                    {
+                        method = "provider",
+                        reason = string.IsNullOrEmpty(bindingVerifier) ? "binding_missing" : "binding_mismatch",
+                    }),
+                cancellationToken);
+            return null;
+        }
+
+        var purpose = ParsePurpose(bound.PrimaryMethod);
+        if (purpose is null)
+        {
+            return null;
+        }
+
+        var signInMethods = await signInMethodReader.ReadAsync(userId, cancellationToken);
+
+        foreach (var link in signInMethods.Providers)
+        {
+            if (!await authService.CanForceReauthenticationAsync(link.ProviderId, cancellationToken))
+            {
+                continue;
+            }
+
+            var challenge = await authService.CreateStepUpOidcChallengeAsync(
+                link.ProviderId, userId, purpose.Value, challengeToken, cancellationToken);
+
+            return new StepUpProviderChallenge(challenge.AuthorizationUrl, challenge.SignedPkcePayload);
+        }
+
+        await auditWriter.WriteAsync(
+            new AppAuditEntry(userId, "auth.step_up.failure", "User", userId,
+                new { method = "provider", reason = "no_forceable_provider" }), cancellationToken);
+        return null;
+    }
+
+    public async Task<string?> MintAfterProviderProofAsync(
+        Guid userId,
+        string sealedPurposeName,
+        string challengeToken,
+        string? bindingVerifier,
+        CancellationToken cancellationToken = default)
+    {
+        var purpose = await ResolvePurposeAsync(challengeToken, userId, bindingVerifier, cancellationToken);
+        if (purpose is null)
+        {
+            return null;
+        }
+
+        if (!string.Equals(purpose.Value.ToString(), sealedPurposeName, StringComparison.Ordinal))
+        {
+            await auditWriter.WriteAsync(
+                new AppAuditEntry(userId, "auth.step_up.failure", "User", userId,
+                    new { method = "provider", reason = "purpose_mismatch" }), cancellationToken);
+            return null;
+        }
+
+        if (!challengeStore.Invalidate(challengeToken))
+        {
+            return null;
+        }
+
+        await auditWriter.WriteAsync(
+            new AppAuditEntry(userId, "auth.step_up.success", "User", userId,
+                new { method = "provider", purpose = purpose.ToString() }), cancellationToken);
+
+        return tokenStore.Mint(userId, purpose.Value);
+    }
+
+    public async Task<string?> BeginWebAuthnAsync(Guid userId, string challengeToken, string? bindingVerifier, CancellationToken cancellationToken = default)
+    {
+        if (PeekPurpose(challengeToken, userId) is null)
+        {
+            return null;
+        }
+
+        var result = await webAuthnService.BeginAssertionAsync(
+            challengeToken,
+            bindingVerifier,
+            requireUserVerification: true,
+            cancellationToken);
+        return result.OptionsJson;
+    }
+
+    public async Task<string?> VerifyWebAuthnAsync(Guid userId, string challengeToken, string? bindingVerifier, string assertionResponseJson, CancellationToken cancellationToken = default)
+    {
+        var purpose = PeekPurpose(challengeToken, userId);
+        if (purpose is null)
+        {
+            return null;
+        }
+
+        WebAuthnVerifyAssertionResult verified;
+        try
+        {
+            verified = await webAuthnService.VerifyAssertionAsync(
+                challengeToken,
+                bindingVerifier,
+                assertionResponseJson,
+                allowStepUpChallenge: true,
+                cancellationToken: cancellationToken);
+        }
+        catch (WebAuthnVerificationException ex)
+            when (ex.Reason == WebAuthnVerificationException.UserVerificationRequiredReason)
+        {
+            await auditWriter.WriteAsync(
+                new AppAuditEntry(userId, "auth.step_up.failure", "User", userId,
+                    new { method = "webauthn", reason = ex.Reason }), cancellationToken);
+            throw;
+        }
+        catch (WebAuthnVerificationException)
+        {
+            await auditWriter.WriteAsync(
+                new AppAuditEntry(userId, "auth.step_up.failure", "User", userId,
+                    new { method = "webauthn" }), cancellationToken);
+            return null;
+        }
+
+        if (verified.UserId != userId)
+        {
+            await auditWriter.WriteAsync(
+                new AppAuditEntry(userId, "auth.step_up.failure", "User", userId,
+                    new { method = "webauthn", reason = "identity_mismatch" }), cancellationToken);
+            return null;
+        }
+
+        await auditWriter.WriteAsync(
+            new AppAuditEntry(userId, "auth.step_up.success", "User", userId,
+                new { method = "webauthn", purpose = purpose.ToString() }), cancellationToken);
+
+        return tokenStore.Mint(userId, purpose.Value);
+    }
+
+    public bool TryPeek(string stepUpToken, Guid userId, StepUpPurpose purpose)
+        => tokenStore.TryPeek(stepUpToken, userId, purpose);
+
+    public bool TryRedeem(string stepUpToken, Guid userId, StepUpPurpose purpose)
+        => tokenStore.TryRedeem(stepUpToken, userId, purpose);
+
+    private readonly record struct SecondFactorAvailability(bool TotpConfirmed, bool WebAuthnActive, bool BackupAvailable);
+
+    private async Task<SecondFactorAvailability> ReadSecondFactorAvailabilityAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        var totpConfirmed = await totpService.HasConfirmedEnrollmentAsync(userId, cancellationToken);
+
+        var webAuthnActive = await webAuthnService.HasActiveCredentialsAsync(userId, cancellationToken);
+        var backupAvailable = await backupCodeService.HasUnusedCodesAsync(userId, cancellationToken);
+
+        return new SecondFactorAvailability(totpConfirmed, webAuthnActive, backupAvailable);
+    }
+
+    private Task<bool> HasAnySecondFactorAsync(Guid userId, CancellationToken cancellationToken) =>
+        backupCodeService.HasConfirmedFactorAsync(userId, cancellationToken);
+
+    private static string FormatPurpose(StepUpPurpose purpose) => PurposePrefix + purpose.ToString();
+
+    private async Task<StepUpPurpose?> ResolvePurposeAsync(
+        string challengeToken,
+        Guid userId,
+        string? bindingVerifier,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(challengeToken))
+        {
+            return null;
+        }
+
+        var bound = challengeStore.Peek(challengeToken);
+        if (bound is null || bound.UserId != userId) { return null; }
+
+        if (!ChallengeBinding.Matches(bindingVerifier, bound.BindingChallenge))
+        {
+            await auditWriter.WriteAsync(
+                new AppAuditEntry(bound.UserId, "auth.step_up.failure", "User", bound.UserId,
+                    new { reason = string.IsNullOrEmpty(bindingVerifier) ? "binding_missing" : "binding_mismatch" }),
+                cancellationToken);
+            return null;
+        }
+
+        var resolution = challengeStore.Resolve(challengeToken);
+        if (resolution is null || resolution.UserId != userId || resolution.RateLimitExceeded) { return null; }
+
+        return ParsePurpose(resolution.PrimaryMethod);
+    }
+
+    private StepUpPurpose? PeekPurpose(string challengeToken, Guid userId)
+    {
+        if (string.IsNullOrWhiteSpace(challengeToken))
+        {
+            return null;
+        }
+
+        var resolution = challengeStore.Peek(challengeToken);
+        if (resolution is null || resolution.UserId != userId) { return null; }
+
+        return ParsePurpose(resolution.PrimaryMethod);
+    }
+
+    private static StepUpPurpose? ParsePurpose(string primaryMethod)
+    {
+        if (!primaryMethod.StartsWith(PurposePrefix, StringComparison.Ordinal)) { return null; }
+
+        if (!Enum.TryParse<StepUpPurpose>(primaryMethod[PurposePrefix.Length..], ignoreCase: false, out var parsed))
+        {
+            return null;
+        }
+
+        return Enum.IsDefined(parsed) ? parsed : null;
+    }
+}

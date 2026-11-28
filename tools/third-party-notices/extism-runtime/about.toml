@@ -1,0 +1,95 @@
+accepted = [
+  "Apache-2.0 WITH LLVM-exception",
+  "Apache-2.0",
+  "MIT",
+  "BSD-3-Clause",
+  "BSD-2-Clause",
+  "ISC",
+  "Unicode-3.0",
+  "Zlib",
+  "BSL-1.0",
+  "CDLA-Permissive-2.0",
+  "Unlicense",
+  "0BSD",
+]
+targets = ["x86_64-unknown-linux-gnu"]
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+workarounds = ["ring", "rustls", "wasmtime"]
+
+[zstd-sys.clarify]
+license = "(MIT OR Apache-2.0) AND BSD-3-Clause"
+
+[[zstd-sys.clarify.files]]
+path = "LICENSE.Apache-2.0"
+license = "Apache-2.0"
+checksum = "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594"
+
+[[zstd-sys.clarify.files]]
+path = "zstd/LICENSE"
+license = "BSD-3-Clause"
+checksum = "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8"
+
+[ittapi-sys.clarify]
+license = "BSD-3-Clause"
+
+[[ittapi-sys.clarify.files]]
+path = "LICENSES/BSD-3-Clause.txt"
+license = "BSD-3-Clause"
+checksum = "cf48cdd9ed87c2031b68fb1b9f4cfb55d00dcf815b21a30bf8304aa1e5e6f76a"
+
+[extism.clarify]
+license = "BSD-3-Clause"
+
+[[extism.clarify.files]]
+path = "../LICENSE"
+license = "BSD-3-Clause"
+checksum = "d01e60805075b591cbecc63b8582788e54e190f699037f1af19fb5294b7a47ab"
+
+[extism-convert.clarify]
+license = "BSD-3-Clause"
+
+[[extism-convert.clarify.files]]
+path = "../LICENSE"
+license = "BSD-3-Clause"
+checksum = "d01e60805075b591cbecc63b8582788e54e190f699037f1af19fb5294b7a47ab"
+
+[extism-convert-macros.clarify]
+license = "BSD-3-Clause"
+
+[[extism-convert-macros.clarify.files]]
+path = "../LICENSE"
+license = "BSD-3-Clause"
+checksum = "d01e60805075b591cbecc63b8582788e54e190f699037f1af19fb5294b7a47ab"
+
+[extism-manifest.clarify]
+license = "BSD-3-Clause"
+
+[[extism-manifest.clarify.files]]
+path = "../LICENSE"
+license = "BSD-3-Clause"
+checksum = "d01e60805075b591cbecc63b8582788e54e190f699037f1af19fb5294b7a47ab"
+
+[libextism.clarify]
+license = "BSD-3-Clause"
+
+[[libextism.clarify.files]]
+path = "../LICENSE"
+license = "BSD-3-Clause"
+checksum = "d01e60805075b591cbecc63b8582788e54e190f699037f1af19fb5294b7a47ab"
+
+[ittapi.clarify]
+license = "BSD-3-Clause"
+
+[[ittapi.clarify.git]]
+path = "LICENSES/BSD-3-Clause.txt"
+license = "BSD-3-Clause"
+checksum = "cf48cdd9ed87c2031b68fb1b9f4cfb55d00dcf815b21a30bf8304aa1e5e6f76a"
+
+[libm.clarify]
+license = "MIT"
+
+[[libm.clarify.files]]
+path = "LICENSE.txt"
+license = "MIT"
+checksum = "3823dda7cf046602f4b4e77ec8e227863dc4736037cc85bb33d9f19febe16bb7"

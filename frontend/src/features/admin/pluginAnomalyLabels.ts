@@ -1,0 +1,40 @@
+import type { PluginConfigFieldResponse } from '../../contracts/generated/plugins'
+import { hostsAnomalyText } from './pluginConfigHosts'
+
+export const ANOMALY_CODE_LABELS: Record<string, string> = {
+  signing_key_changed: 'Signing key changed',
+  signature_dropped: 'Signature dropped',
+  plugin_type_id_changed: 'Plugin type ID changed',
+  signed_by_changed: 'Signer changed',
+  dll_name_changed: 'DLL file name changed',
+  capability_broadened: 'Permissions broadened',
+  hosts_changed: 'Asks for new network hosts',
+  device_types_need_choice: 'Device types need your choice',
+  required_permissions_missing: 'Needs a permission not granted',
+  unsigned_install: 'Unsigned plugin install',
+  code_changed_same_version: 'Code changed without a version bump',
+  source_repository_changed: 'Installed from another repository',
+  update_rolled_back: 'Update rolled back repeatedly',
+  update_rollback_failed: 'Update rollback failed',
+  incompatible_host_version: 'Needs a newer Reeve backend',
+  target_framework_unsupported: 'Needs a newer .NET runtime',
+}
+
+const HOST_HOLD_CODES = new Set(['incompatible_host_version', 'target_framework_unsupported'])
+
+export function isHostHold(anomalies: readonly { code: string }[]): boolean {
+  return anomalies.length > 0 && anomalies.every((a) => HOST_HOLD_CODES.has(a.code))
+}
+
+export function deviceTypeChoiceText(anomalies: readonly { code: string; previous?: string | null }[]): string | null {
+  const hold = anomalies.find((a) => a.code === 'device_types_need_choice')
+  if (!hold) return null
+  return hold.previous == null
+    ? 'The installed version’s requested device types cannot be read, so this version cannot be approved. Update the plugin manually and choose its device types.'
+    : 'This version cannot keep the device types the installed version was granted, so it cannot be approved. Update the plugin manually and choose its device types, or grant one of the installed version’s device types and the next check applies it.'
+}
+
+export function anomalyValueText(code: string, value: string | null | undefined, configFields?: readonly PluginConfigFieldResponse[]): string {
+  if (value == null) return '—'
+  return code === 'hosts_changed' ? hostsAnomalyText(value, configFields) : value
+}

@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<ContentView
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    x:Class="Reeve.Mobile.Controls.SheetSettingsView"
+    HorizontalOptions="Fill">
+
+    <VerticalStackLayout Spacing="0" HorizontalOptions="Fill">
+
+        <Label Text="Settings"
+               FontSize="13"
+               FontAttributes="Bold"
+               Margin="0,24,0,4"
+               TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+
+        <Grid ColumnDefinitions="*,Auto,20" ColumnSpacing="12" MinimumHeightRequest="56" BackgroundColor="Transparent">
+            <Grid.GestureRecognizers>
+                <TapGestureRecognizer Command="{Binding MoveToRoomCommand}" />
+            </Grid.GestureRecognizers>
+            <Label Grid.Column="0"
+                   Text="Room"
+                   FontSize="15"
+                   VerticalOptions="Center"
+                   TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+            <Label Grid.Column="1"
+                   Text="{Binding Header.RoomValue}"
+                   FontSize="15"
+                   MaxLines="1"
+                   LineBreakMode="TailTruncation"
+                   VerticalOptions="Center"
+                   TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+            <Path Grid.Column="2"
+                  Data="{StaticResource IconChevron}"
+                  Aspect="Uniform"
+                  WidthRequest="20"
+                  HeightRequest="20"
+                  VerticalOptions="Center"
+                  Fill="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+        </Grid>
+
+        <Grid IsVisible="{Binding Header.HasRoom}" RowDefinitions="1,Auto">
+            <BoxView Grid.Row="0"
+                     HeightRequest="1"
+                     Color="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}" />
+            <Grid Grid.Row="1"
+                  ColumnDefinitions="*,20"
+                  ColumnSpacing="12"
+                  MinimumHeightRequest="56"
+                  BackgroundColor="Transparent">
+                <Grid.GestureRecognizers>
+                    <TapGestureRecognizer Command="{Binding OpenRoomCommand}" />
+                </Grid.GestureRecognizers>
+                <Label Grid.Column="0"
+                       Text="{Binding Header.RestOfRoomText}"
+                       FontSize="15"
+                       MaxLines="1"
+                       LineBreakMode="TailTruncation"
+                       VerticalOptions="Center"
+                       TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                <Path Grid.Column="1"
+                      Data="{StaticResource IconChevron}"
+                      Aspect="Uniform"
+                      WidthRequest="20"
+                      HeightRequest="20"
+                      VerticalOptions="Center"
+                      Fill="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+            </Grid>
+        </Grid>
+    </VerticalStackLayout>
+</ContentView>

@@ -1,0 +1,138 @@
+{{- /*
+  Orchestrator RBAC, gated on serviceAccount.create AND workloads.kubernetes.enabled. Targets the
+  release namespace unless workloads.kubernetes.namespace is set; create/list are not name-scopable.
+*/}}
+{{- if .Values.workloads.kubernetes.enabled }}
+{{- if and (not .Values.serviceAccount.create) (not .Values.serviceAccount.name) }}
+{{- fail "workloads.kubernetes.enabled=true requires a bindable ServiceAccount: set serviceAccount.create=true, or provide serviceAccount.name for an existing (BYO) ServiceAccount so the workloads Role/RoleBinding can bind to it. Otherwise the backend would run under the namespace default SA with no workloads RBAC and every API-server call would 403." }}
+{{- end }}
+{{- $workloadsNs := .Values.workloads.kubernetes.namespace | default .Release.Namespace }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "reeve.fullname" . }}-workloads
+  namespace: {{ $workloadsNs }}
+  labels:
+    {{- include "reeve.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments", "daemonsets"]
+    verbs: ["get", "list", "watch", "create", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["get", "list", "watch", "create", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["services"]
+    verbs: ["get", "list", "create", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "list", "create", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    verbs: ["get", "list", "create", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["resourcequotas"]
+    verbs: ["get", "list"]
+  - apiGroups: ["k8s.cni.cncf.io"]
+    resources: ["network-attachment-definitions"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "reeve.fullname" . }}-workloads
+  namespace: {{ $workloadsNs }}
+  labels:
+    {{- include "reeve.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "reeve.fullname" . }}-workloads
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "reeve.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}
+{{- if .Values.workloads.kubernetes.clusterRole.enabled }}
+---
+{{- /*
+  Optional read-only ClusterRole. Cluster-scoped resources cannot be granted from a namespaced Role,
+  so the "test connection" capability probe needs this. Strictly read-only. Off by default.
+*/}}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "reeve.fullname" . }}-workloads
+  labels:
+    {{- include "reeve.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["get", "list"]
+  - apiGroups: ["storage.k8s.io"]
+    resources: ["storageclasses"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["persistentvolumes"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "reeve.fullname" . }}-workloads
+  labels:
+    {{- include "reeve.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "reeve.fullname" . }}-workloads
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "reeve.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}
+---
+{{- /*
+  ALWAYS-ON cluster-scoped `nodes` grant: scan-per-node enumerates Ready nodes, so this must render
+  whenever workloads.kubernetes.enabled=true, NOT only under the opt-in clusterRole.enabled probe.
+*/}}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "reeve.fullname" . }}-workloads-nodes
+  labels:
+    {{- include "reeve.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "reeve.fullname" . }}-workloads-nodes
+  labels:
+    {{- include "reeve.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "reeve.fullname" . }}-workloads-nodes
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "reeve.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}

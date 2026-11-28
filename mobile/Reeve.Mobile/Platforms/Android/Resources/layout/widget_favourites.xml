@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_background"
+    android:padding="@dimen/widget_padding">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:baselineAligned="false">
+
+            <TextView
+                android:id="@+id/widget_favourites_title"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:maxLines="1"
+                android:text="Favourites"
+                android:textColor="@color/reeve_txt"
+                android:textSize="@dimen/widget_text_body" />
+
+            <TextView
+                android:id="@+id/widget_favourites_updated"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/widget_gap"
+                android:maxLines="1"
+                android:textColor="@color/reeve_mut"
+                android:textSize="@dimen/widget_text_micro" />
+        </LinearLayout>
+
+        <GridView
+            android:id="@+id/widget_favourites_grid"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="@dimen/widget_gutter"
+            android:layout_weight="1"
+            android:columnWidth="140dp"
+            android:horizontalSpacing="@dimen/widget_gutter"
+            android:numColumns="auto_fit"
+            android:stretchMode="columnWidth"
+            android:verticalSpacing="@dimen/widget_gutter" />
+
+        <TextView
+            android:id="@+id/widget_favourites_grid_empty"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="@dimen/widget_gutter"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="No favourites yet"
+            android:textColor="@color/reeve_mut"
+            android:textSize="@dimen/widget_text_meta" />
+    </LinearLayout>
+</FrameLayout>

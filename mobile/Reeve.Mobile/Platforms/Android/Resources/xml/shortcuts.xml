@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:shortcutId="add-device"
+        android:shortcutLongLabel="@string/shortcut_add_device_long_label"
+        android:shortcutShortLabel="@string/shortcut_add_device_short_label">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="dev.reeve_iot.mobile.MainActivity"
+            android:targetPackage="dev.reeve_iot.mobile">
+            <extra
+                android:name="onboardingTarget"
+                android:value="pairing" />
+        </intent>
+    </shortcut>
+</shortcuts>

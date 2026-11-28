@@ -1,0 +1,17 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\Reeve.Domain\Reeve.Domain.csproj" />
+    <PackageReference Include="ReeveWorkflow.Core" />
+    <ProjectReference Include="..\Reeve.Contracts\Reeve.Contracts.csproj" />
+    <ProjectReference Include="..\Reeve.PluginAbstractions\Reeve.PluginAbstractions.csproj" />
+    <PackageReference Include="Reeve.Workloads.Abstractions" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <TargetFramework>$(ReeveTargetFramework)</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+</Project>

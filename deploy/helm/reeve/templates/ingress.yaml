@@ -1,0 +1,92 @@
+{{- if .Values.ingress.enabled }}
+{{- /* Two objects, because ingress-nginx reads its timeouts per Ingress: the hub and WebSocket paths stay open
+       for hours. The operator's ingress.annotations win on both; see docs/operations/helm-values.md. */}}
+{{- $readKey := "nginx.ingress.kubernetes.io/proxy-read-timeout" }}
+{{- $proxy := include "reeve.cluster.seconds" (dict "root" . "key" "proxyReadTimeoutSeconds") | int }}
+{{- $ordinary := dict "nginx.ingress.kubernetes.io/proxy-next-upstream" "error http_503" "nginx.ingress.kubernetes.io/proxy-next-upstream-tries" "3" $readKey (toString $proxy) }}
+{{- $long := dict "nginx.ingress.kubernetes.io/proxy-next-upstream" "error http_503" "nginx.ingress.kubernetes.io/proxy-next-upstream-tries" "3" $readKey "3600" "nginx.ingress.kubernetes.io/proxy-send-timeout" "3600" }}
+{{- $user := .Values.ingress.annotations | default dict }}
+{{- if and (hasKey $user $readKey) (lt (int (toString (get $user $readKey))) $proxy) }}
+{{- fail (printf "ingress.annotations %s (%v) must be a whole number of seconds of at least cluster.proxyReadTimeoutSeconds (%d): the cluster library sizes its budgets inside that read timeout. Raise the annotation, or lower cluster.proxyReadTimeoutSeconds to the real shortest hop." $readKey (get $user $readKey) $proxy) }}
+{{- end }}
+{{- range $isLong := list false true }}
+{{- $count := dict "n" 0 }}
+{{- range $.Values.ingress.hosts }}
+{{- range .paths }}
+{{- if eq $isLong (or (hasPrefix "/hubs" .path) (hasPrefix "/ws/workloads" .path)) }}
+{{- $_ := set $count "n" (add (get $count "n") 1) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if gt (int (get $count "n")) 0 }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "reeve.fullname" $ }}{{ if $isLong }}-long{{ end }}
+  labels:
+    {{- include "reeve.labels" $ | nindent 4 }}
+  annotations:
+    {{- if $.Values.argocd.enabled }}
+    "argocd.argoproj.io/sync-wave": "5"
+    {{- end }}
+    {{- range $key, $value := merge (deepCopy $user) (deepCopy (ternary $long $ordinary $isLong)) }}
+    {{ $key | quote }}: {{ toString $value | quote }}
+    {{- end }}
+spec:
+  {{- if $.Values.ingress.className }}
+  ingressClassName: {{ $.Values.ingress.className }}
+  {{- end }}
+  {{- if $.Values.ingress.tls }}
+  tls:
+    {{- range $.Values.ingress.tls }}
+    - hosts:
+        {{- range .hosts }}
+        - {{ . | quote }}
+        {{- end }}
+      secretName: {{ .secretName }}
+    {{- end }}
+  {{- end }}
+  rules:
+    {{- range $.Values.ingress.hosts }}
+    {{- $mine := list }}
+    {{- range .paths }}
+    {{- if eq $isLong (or (hasPrefix "/hubs" .path) (hasPrefix "/ws/workloads" .path)) }}
+    {{- $mine = append $mine . }}
+    {{- end }}
+    {{- end }}
+    {{- if $mine }}
+    - host: {{ .host | quote }}
+      http:
+        paths:
+          {{- range $mine }}
+          {{- /* No `.service` sends a backend-owned prefix (`/api`, `/hubs`, `/ws/workloads`) to the backend
+                 Service and anything else to the frontend. */}}
+          {{- $isBackend := or (hasPrefix "/api" .path) (hasPrefix "/ws/workloads" .path) (hasPrefix "/hubs" .path) }}
+          - path: {{ .path }}
+            {{- if and .pathType }}
+            pathType: {{ .pathType }}
+            {{- end }}
+            backend:
+              service:
+                {{- if .service }}
+                name: {{ .service.name }}
+                {{- else if $isBackend }}
+                name: {{ include "reeve.backend.serviceName" $ }}
+                {{- else }}
+                name: {{ include "reeve.fullname" $ }}-frontend
+                {{- end }}
+                port:
+                  {{- if .service }}
+                  number: {{ .service.port }}
+                  {{- else if $isBackend }}
+                  number: {{ $.Values.service.backend.port }}
+                  {{- else }}
+                  number: {{ $.Values.service.frontend.port }}
+                  {{- end }}
+          {{- end }}
+    {{- end }}
+    {{- end }}
+{{- end }}
+{{- end }}
+{{- end }}

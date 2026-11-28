@@ -1,0 +1,36 @@
+# Reeve documentation
+
+Reeve is a self-hosted home-automation platform: a .NET backend, a React web app, a .NET MAUI mobile companion and
+a plugin host that runs integrations either as native .NET plugins, which are trusted in-process code, or as
+WebAssembly modules written in any language that compiles to it, which run sandboxed. The operator can require
+plugin signatures. This tree describes the code in this repository.
+
+## Where to start
+
+| You want to | Read |
+|---|---|
+| Decide whether Reeve fits your home | [When to choose Reeve](reference/when-to-choose.md), [What Reeve does](reference/requirements.md) |
+| Install and run it | [Requirements](operations/requirements.md), [Deployment](operations/deployment.md) |
+| Configure or upgrade a running install | [Configuration](operations/configuration.md), [Helm chart settings](operations/helm-values.md), [Upgrading](operations/upgrading.md) |
+| Fix something that is not working | [Troubleshooting](operations/troubleshooting.md), [FAQ](faq.md) |
+| Understand how it is built | [Architecture](architecture/README.md) |
+| Build, test or change the code | [Getting started](development/getting-started.md) |
+| Run or understand a sidecar | Matter bridge: [how it works](reference/matter-bridge.md), [running it](operations/matter-bridge.md). Matter controller: [how it works](reference/matter-controller.md). Camera media plane: [how it works](reference/media-plane.md), [running it](operations/media-plane.md) |
+| Write a plugin | [Your first plugin in 15 minutes](development/plugin-contribution-kit.md), [Plugin authoring guide](development/plugin-authoring.md) |
+
+## The tree
+
+- [architecture/](architecture/README.md): how the system is put together, the constraints every change keeps,
+  and [security](architecture/security/authentication.md) (authentication, authorization, plugin trust,
+  network egress, secrets and audit, known limitations).
+- [operations/](operations/README.md): requirements, deployment, configuration, upgrading, backup and restore,
+  secrets, observability, running more than one replica, the Matter bridge, the camera media plane and
+  troubleshooting.
+- [reference/](reference/README.md): what each feature does and the rules it follows, for users, operators and
+  plugin authors, including the sidecars: the Matter bridge, the Matter controller and the camera media plane.
+- [development/](development/README.md): working on the code: the backend projects, the frontend, mobile, tests,
+  image builds and the plugin toolchain.
+- [faq.md](faq.md): short answers to the questions people ask most.
+- [assets/](assets/): images the pages above use.
+
+The [changelog](../CHANGELOG.md) lists what changed in each release.

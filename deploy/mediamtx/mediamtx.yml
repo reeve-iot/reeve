@@ -1,0 +1,29 @@
+logLevel: info
+logDestinations: [stdout]
+api: yes
+apiAddress: :9997
+rtsp: yes
+rtspAddress: 127.0.0.1:8554
+rtspTransports: [tcp]
+rtmp: no
+hls: no
+srt: no
+moq: no
+playback: no
+metrics: no
+webrtc: yes
+webrtcAddress: :8889
+webrtcLocalUDPAddress: :8189
+webrtcLocalTCPAddress: :8189
+webrtcIPsFromInterfaces: yes
+webrtcAdditionalHosts: []
+webrtcTrackGatherTimeout: "20s"
+authInternalUsers:
+  - user: reeve
+    pass: replaced-from-the-environment
+    ips: []
+    permissions: [{action: publish}, {action: read}, {action: api}]
+  - user: any
+    ips: [127.0.0.1/32]
+    permissions: [{action: read}]
+paths: {}

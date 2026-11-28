@@ -1,0 +1,412 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/reeve-iot/reeve/main/schemas/managed.schema.json",
+  "title": "Managed configuration file (v1)",
+  "description": "A JSON file in the directory named by Managed:Directory. Each member of `Managed` is a feature whose configuration comes from the deployment: while the section is present at start the feature is read-only in the panel and the API, and its content reloads while the process runs (except Capabilities, which is read once at start). Comments and trailing commas are accepted. A key may carry a secret in the three forms X, X_FILE and X_REF.",
+  "type": "object",
+  "properties": {
+    "$schema": { "type": "string" },
+    "Managed": {
+      "type": "object",
+      "properties": {
+        "Directory": { "type": "string" },
+        "Capabilities": { "$ref": "#/$defs/capabilities" },
+        "Egress": { "$ref": "#/$defs/egress" },
+        "Indexes": { "$ref": "#/$defs/indexes" },
+        "Oidc": { "$ref": "#/$defs/oidc" },
+        "Home": { "$ref": "#/$defs/home" },
+        "ObjectStorage": { "$ref": "#/$defs/objectStorage" },
+        "TrustedKeys": { "$ref": "#/$defs/trustedKeys" },
+        "MediaPlane": { "$ref": "#/$defs/mediaPlane" },
+        "WorkloadProviders": { "$ref": "#/$defs/workloadProviders" },
+        "WorkloadOrchestrator": { "$ref": "#/$defs/workloadOrchestrator" }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "capabilities": {
+      "title": "Capability switches",
+      "description": "Switches the deployment sets for the whole installation. Deployment-only: there is no panel page and no database source. Read once when the host starts, so a change needs a restart.",
+      "type": "object",
+      "properties": {
+        "CSharpScripting": {
+          "description": "false removes the C# script block: it is not registered, a workflow or blueprint that holds it cannot be saved, imported, published or installed, and an existing workflow that holds it is not started. Default true.",
+          "type": "boolean",
+          "default": true
+        },
+        "PrivilegedInstall": {
+          "description": "false refuses a user's consent to a workload spec that widens beyond the baseline (privileged, Linux capabilities, host network, devices, host paths, network attachments) on an install, an auto-update approval and a workload parameter edit, and refuses force adoption and running device discovery (the disclosure stays open). The consent preview stays open, consent already given stays, and the demo-content seeder is not refused. Default true.",
+          "type": "boolean",
+          "default": true
+        },
+        "CustomRepositories": {
+          "description": "false refuses a user adding, editing, removing and syncing plugin, widget and blueprint repositories that do not come from a resource index, setting or clearing the signing key of any repository (index repositories included) and writing repository credentials. Lists and details stay available, index repositories keep syncing (the background and index-triggered sync, and a user's manual sync of an index repository). Keeps widget and blueprint installs to the official indexes only when Managed:Indexes is declared. Default true.",
+          "type": "boolean",
+          "default": true
+        },
+        "AccountSelfService": {
+          "description": "false refuses a signed-in user changing how their own account signs in: creating or changing the password, enrolling and removing two-factor authentication, regenerating backup codes, enrolling, renaming and removing a passkey, and signing out every session. Sign-in, signing out one session, two-factor verification of an existing method and the account and security pages stay available; what an administrator does to another account is governed by the user management switch, not this one. Default true.",
+          "type": "boolean",
+          "default": true
+        },
+        "PersonalAccessTokens": {
+          "description": "false refuses a user creating a personal access token. Listing and revoking tokens stay available, and tokens that already exist keep working until they expire or are revoked. Default true.",
+          "type": "boolean",
+          "default": true
+        },
+        "UserManagement": {
+          "description": "false refuses an administrator creating, editing or deleting users and roles, assigning roles, linking or unlinking external identities, changing device and scene access grants, clearing another user's two-factor methods, passkeys and personal access tokens, and issuing two-factor reset links, on every account including the administrator's own. Lists and details stay available. Default true.",
+          "type": "boolean",
+          "default": true
+        },
+        "SecretReveal": {
+          "description": "false refuses revealing a stored secret value and browsing a secret provider's paths and versions. Binding a reference, the masked listings, the provider list and status, and the reference test stay available. Default true.",
+          "type": "boolean",
+          "default": true
+        },
+        "DiagnosticLogs": {
+          "description": "false refuses a user reading the host log: the replica log of the system Cluster tab and the diagnostics log of the admin API. The audit log and workload logs stay available. Default true.",
+          "type": "boolean",
+          "default": true
+        },
+        "HostOperations": {
+          "description": "false refuses a user restarting a replica (the Restart button of the system Cluster tab) and switching or purging the object storage backend. The recovery and storage pages stay available, and what GitOps applies is not refused. Default true.",
+          "type": "boolean",
+          "default": true
+        },
+        "WorkloadOperations": {
+          "description": "false refuses a user's day-2 workload commands that change resources, data or reconciliation: resources, volume size, parameters, relocate, orphan and retained-volume purge, switch to manual, observe-only, secret-reference approval, workload token rotate and revoke, the artifact download that reveals the live token, and the global reconciliation pause. Lists, logs, restart, pause, resume, scan and redeploy stay available, and what GitOps applies and the host does itself is not refused. Default true.",
+          "type": "boolean",
+          "default": true
+        },
+        "PluginInstall": {
+          "description": "false refuses a user's plugin lifecycle operations: installing, updating and uninstalling a plugin type, creating, deleting and enabling an instance, changing the permissions granted to a type, choosing, approving and rejecting auto-update, and abandoning, retrying or giving up a workload update. Lists, details, configuration edits, reload and resync stay available, and the demo-content seeder and the background auto-update are not refused. Default true.",
+          "type": "boolean",
+          "default": true
+        }
+      },
+      "additionalProperties": false
+    },
+    "oidc": {
+      "title": "OpenID Connect sign-in",
+      "description": "The OIDC providers and the two sign-in switches. When this section is present the OIDC settings come from here only; stored settings are ignored, the panel shows them read-only and PUT api/integrations/oidc answers 409. A provider's ClientSecret may be given as ClientSecret, ClientSecret_FILE or ClientSecret_REF; a file or reference is resolved at start and belongs to the provider with that Id, so adding one on a reload needs a restart. DisableLocalLogin is applied only while an administrator has an identity linked to a declared issuer.",
+      "type": "object",
+      "properties": {
+        "Enabled": { "type": "boolean", "default": false, "description": "Requires at least one provider." },
+        "DisableLocalLogin": { "type": "boolean", "default": false, "description": "Requires Enabled." },
+        "Providers": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/oidcProvider" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "oidcProvider": {
+      "type": "object",
+      "required": ["Id", "Name", "Issuer", "AuthorizationEndpoint", "TokenEndpoint", "ClientId"],
+      "properties": {
+        "Id": {
+          "description": "A GUID that stays the same for this provider and is unique in the list. Sessions and linked identities refer to it, and a file or reference secret follows it.",
+          "type": "string",
+          "format": "uuid"
+        },
+        "Name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "Issuer": { "description": "An absolute http or https URL.", "type": "string", "maxLength": 2048 },
+        "MetadataAddress": { "description": "Defaults to the issuer's /.well-known/openid-configuration.", "type": "string", "maxLength": 2048 },
+        "AuthorizationEndpoint": { "type": "string", "minLength": 1, "maxLength": 2048 },
+        "TokenEndpoint": { "type": "string", "minLength": 1, "maxLength": 2048 },
+        "ClientId": { "type": "string", "minLength": 1, "maxLength": 256 },
+        "ClientSecret": { "description": "The client secret. Exactly one of ClientSecret, ClientSecret_FILE and ClientSecret_REF is required.", "type": "string", "maxLength": 512 },
+        "ClientSecret_FILE": { "description": "A file holding the client secret, resolved at start.", "type": "string" },
+        "ClientSecret_REF": { "description": "A secret reference to the client secret, resolved at start.", "type": "string" },
+        "Scope": { "type": "string", "maxLength": 256, "default": "openid profile email" },
+        "CallbackPath": { "type": "string", "maxLength": 2048, "default": "/oidc/callback" },
+        "AutoProvisionUsers": { "type": "boolean", "default": false },
+        "UseIdpRoles": { "type": "boolean", "default": false },
+        "RolesClaimName": { "type": "string", "maxLength": 256 },
+        "TrustEmailForLinking": { "type": "boolean", "default": false },
+        "SkipTwoFactor": { "type": "boolean", "default": false }
+      },
+      "additionalProperties": false
+    },
+    "indexes": {
+      "title": "Resource indexes",
+      "description": "The resource indexes (plugin, widget and blueprint sources). When this section is present the marketplaces use these indexes only; rows in the database are ignored, the official index is not seeded and the index API refuses writes. A token may be given as Token, Token_FILE or Token_REF; a change to Token_FILE or Token_REF applies at the next restart.",
+      "type": "object",
+      "properties": {
+        "Indexes": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/index" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "index": {
+      "type": "object",
+      "required": ["Key", "Name", "Url"],
+      "properties": {
+        "Key": {
+          "description": "A slug of lowercase letters, digits and hyphens, unique among the indexes. The index's row id is derived from it, so renaming a key makes a new index.",
+          "type": "string",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "maxLength": 64
+        },
+        "Name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "Url": {
+          "description": "An absolute http or https URL without credentials. Its host must be in Repositories:AllowedHosts, and it must be https when a token is set.",
+          "type": "string",
+          "maxLength": 1000
+        },
+        "Branch": { "type": "string", "maxLength": 200, "default": "main" },
+        "Priority": { "type": "integer", "default": 0 },
+        "Enabled": { "type": "boolean", "default": true },
+        "Token": { "description": "A token for a private index and its repositories. A declared official index without a token uses the optional GitHub token Plugins:OfficialIndexToken.", "type": "string" },
+        "Token_FILE": { "description": "A file holding the token.", "type": "string" },
+        "Token_REF": { "description": "A secret reference to the token.", "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "mediaPlane": {
+      "title": "Camera media-plane switches",
+      "description": "The rungs this household offers through the camera media plane. When this section is present the switches come from here only; the stored switches are ignored, the panel shows them read-only and PUT api/admin/media-plane/switches answers 409. A switch is effective only while the chart deploys the part of the media plane it needs. A change applies without a restart.",
+      "type": "object",
+      "properties": {
+        "WebRtc": { "description": "Offer WebRTC. Needs the media plane.", "type": "boolean", "default": true },
+        "Fmp4": { "description": "Offer fMP4. Needs the remux.", "type": "boolean", "default": true },
+        "Transcoding": { "description": "Re-encode a stream a viewer cannot decode. Needs the remux.", "type": "boolean", "default": true },
+        "ForceTranscode": { "description": "Re-encode every camera, also a stream a viewer could decode; a testing aid. Requires Transcoding.", "type": "boolean", "default": false }
+      },
+      "not": {
+        "properties": { "Transcoding": { "const": false }, "ForceTranscode": { "const": true } },
+        "required": ["Transcoding", "ForceTranscode"]
+      },
+      "additionalProperties": false
+    },
+    "home": {
+      "title": "Home settings",
+      "description": "The home of the installation. When this section is present the home name, time zone, location, radius, locale and currency come from here only; the stored home is ignored and the panel and API refuse to change it. Completing onboarding and seeding demo content leave these fields alone.",
+      "type": "object",
+      "required": ["Name", "TimeZoneId"],
+      "properties": {
+        "Name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "TimeZoneId": {
+          "description": "An IANA (or Windows) time zone identifier this host resolves. Schedules, sun triggers and time-windowed access follow it; a change applies without a restart.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "Latitude": { "description": "Set together with Longitude or not at all.", "type": "number", "minimum": -90, "maximum": 90, "default": 0 },
+        "Longitude": { "type": "number", "minimum": -180, "maximum": 180, "default": 0 },
+        "RadiusMeters": { "description": "The geofence radius around the home.", "type": "number", "minimum": 1, "maximum": 100000, "default": 100 },
+        "Locale": { "description": "A BCP-47 language tag such as en-US.", "type": ["string", "null"], "maxLength": 16 },
+        "Currency": { "description": "A three-letter uppercase ISO 4217 code such as EUR.", "type": ["string", "null"], "pattern": "^[A-Z]{3}$" }
+      },
+      "dependentRequired": { "Latitude": ["Longitude"], "Longitude": ["Latitude"] },
+      "additionalProperties": false
+    },
+    "objectStorage": {
+      "title": "Object storage providers",
+      "description": "The list of object storage providers. When this section is present the list is built from these providers only; stored providers are ignored. The built-in `db` provider is always listed and is not declared. The active provider and the migration stay state, changed on the Object storage page, and must be in the list. `SecretKey` takes the three secret forms: SecretKey (read live), SecretKey_FILE and SecretKey_REF (resolved at start).",
+      "type": "object",
+      "properties": {
+        "Providers": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/objectStorageProvider" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "objectStorageProvider": {
+      "type": "object",
+      "required": ["Name", "Kind"],
+      "properties": {
+        "Name": {
+          "description": "Lowercase letters, digits and hyphens, starting with a letter or digit, up to 63 characters. `db` is reserved; `fs` must be a Filesystem provider and `s3` an S3 provider.",
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+          "not": { "const": "db" }
+        },
+        "Kind": { "enum": ["Filesystem", "S3"] },
+        "RootPath": { "description": "Filesystem only: an absolute path to a writable directory.", "type": "string" },
+        "Endpoint": { "description": "S3 only. Empty for AWS.", "type": "string" },
+        "Region": { "description": "S3 only. Defaults to us-east-1.", "type": "string" },
+        "Bucket": { "description": "S3 only, required.", "type": "string" },
+        "AccessKey": { "description": "S3 only, required.", "type": "string" },
+        "SecretKey": { "description": "S3 only, required in one of its three forms.", "type": "string" },
+        "SecretKey_FILE": { "description": "Path of a file holding the secret key, read at start.", "type": "string" },
+        "SecretKey_REF": { "description": "A secret provider reference, resolved at start.", "type": "string" },
+        "Prefix": { "description": "S3 only. Prepended to every object key.", "type": "string" },
+        "ForcePathStyle": { "description": "S3 only. Path-style addressing, needed for MinIO.", "type": "boolean" }
+      },
+      "additionalProperties": false
+    },
+    "egress": {
+      "title": "Egress allowlist",
+      "description": "The operator egress allowlist. When this section is present the list is built from these entries only; database rows are ignored.",
+      "type": "object",
+      "properties": {
+        "Entries": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/egressEntry" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "egressEntry": {
+      "type": "object",
+      "required": ["Kind", "Pattern"],
+      "properties": {
+        "Kind": {
+          "description": "Host: a host the guarded clients may reach (any Host entry turns egress into a strict allowlist). PrivateHost: a host exempt from the private-address block. IpAddress: an exact address exempt from the private-address block.",
+          "enum": ["Host", "PrivateHost", "IpAddress"]
+        },
+        "Pattern": {
+          "description": "A host pattern (Host, PrivateHost): letters, digits, - and _ labels, an optional leading *. or **. wildcard label, or a bracketed IPv6 address, and an optional :port, with no scheme, path or spaces; or an exact IP address (IpAddress). At most 512 characters.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "Note": {
+          "description": "Free text shown beside the entry. At most 1000 characters.",
+          "type": ["string", "null"],
+          "maxLength": 1000
+        }
+      },
+      "additionalProperties": false
+    },
+    "trustedKeys": {
+      "title": "Trusted signing keys",
+      "description": "The publisher keys that verify plugin releases in every repository without a key of its own, and the blocklist for a stored installation key. When this section is present the lists are these only; the panel's rows are ignored and the page is read-only. A key may not be listed twice in one list, nor be both trusted and revoked.",
+      "type": "object",
+      "properties": {
+        "Trusted": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/trustedKey" }
+        },
+        "Revoked": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/revokedKey" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "trustedKey": {
+      "type": "object",
+      "required": ["Key"],
+      "properties": {
+        "Key": { "$ref": "#/$defs/ed25519PublicKey" },
+        "Signer": {
+          "description": "A label that must match the manifest's signedBy when both are present. At most 200 characters, no control characters.",
+          "type": ["string", "null"],
+          "maxLength": 200
+        },
+        "Note": {
+          "description": "Free text shown beside the key. At most 500 characters, no control characters.",
+          "type": ["string", "null"],
+          "maxLength": 500
+        }
+      },
+      "additionalProperties": false
+    },
+    "revokedKey": {
+      "type": "object",
+      "required": ["Key"],
+      "properties": {
+        "Key": { "$ref": "#/$defs/ed25519PublicKey" }
+      },
+      "additionalProperties": false
+    },
+    "workloadProviders": {
+      "title": "Workload providers",
+      "description": "The provider entries, applied as a versioned snapshot. When this section is present the entries come from here only, a provider is configured exactly when its key is declared with at least one setting (an empty object is refused; an empty value such as \"ExternalGatewayUrl\": \"\" declares it with defaults), and the panel's provider forms are read-only. A kubeconfig, and a registry token, may be given as X, X_FILE or X_REF. The fleet applies a version only when every replica declares the same content; a declaration that is unsafe now waits as pending. Workloads:DefaultStorageClassName is ignored while this section is set.",
+      "type": "object",
+      "properties": {
+        "Docker": { "$ref": "#/$defs/dockerProvider" },
+        "Kubernetes": { "$ref": "#/$defs/kubernetesProvider" },
+        "Manual": { "$ref": "#/$defs/manualProvider" }
+      },
+      "additionalProperties": false
+    },
+    "dockerProvider": {
+      "type": "object",
+      "properties": {
+        "SocketUri": { "description": "The Docker daemon endpoint. Unset, the platform default.", "type": "string" },
+        "NetworkName": { "type": "string" },
+        "GatewayUrl": { "description": "The base address a Docker sidecar dials back on.", "type": "string" },
+        "RegistryCredentials": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/registryCredential" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "registryCredential": {
+      "type": "object",
+      "required": ["HostPattern", "Username"],
+      "properties": {
+        "HostPattern": { "type": "string", "minLength": 1 },
+        "Username": { "type": "string", "minLength": 1 },
+        "AuthType": { "enum": ["basic", "bearer"], "default": "basic" },
+        "Token": { "description": "The registry token.", "type": "string" },
+        "Token_FILE": { "description": "A file holding the token.", "type": "string" },
+        "Token_REF": { "description": "A secret reference to the token.", "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "kubernetesProvider": {
+      "type": "object",
+      "properties": {
+        "Namespace": { "description": "Blank means the backend's own namespace on an in-cluster connection.", "type": "string" },
+        "ConnectionMode": { "enum": ["inCluster", "remoteKubeconfig"], "default": "inCluster" },
+        "Kubeconfig": { "description": "A self-contained kubeconfig, for remoteKubeconfig.", "type": "string", "maxLength": 65536 },
+        "Kubeconfig_FILE": { "description": "A file holding the kubeconfig.", "type": "string" },
+        "Kubeconfig_REF": { "description": "A secret reference to the kubeconfig.", "type": "string" },
+        "KubeconfigContext": { "type": "string", "maxLength": 253 },
+        "DefaultStorageClassName": { "type": "string" },
+        "ImagePullSecretName": { "type": "string" },
+        "AllowUnsupportedOverrides": { "type": "boolean", "default": false },
+        "GatewayUrl": { "description": "Blank derives the in-cluster address.", "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "manualProvider": {
+      "type": "object",
+      "properties": {
+        "ExternalGatewayUrl": { "description": "The externally reachable gateway address the Manual provider requires to render artifacts. An empty value declares the provider without an address.", "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "workloadOrchestrator": {
+      "title": "Workload orchestrator selection",
+      "description": "The selected provider and the image and probe policy, applied as a versioned snapshot. The provider must be one the served provider list configures, and moving it waits while instances run on the current one. Consent for a workload is never declared. The global reconciliation pause is not part of this section.",
+      "type": "object",
+      "required": ["Provider"],
+      "properties": {
+        "Provider": { "enum": ["docker", "kubernetes", "manual"] },
+        "AllowUnpinnedImages": { "type": "boolean", "default": false },
+        "Mirrors": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["MatchRegistry", "MirrorRegistry"],
+            "properties": {
+              "MatchRegistry": { "type": "string", "minLength": 1 },
+              "MirrorRegistry": { "type": "string", "minLength": 1 }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "ed25519PublicKey": {
+      "description": "An Ed25519 public key: 32 bytes as 44 base64 characters.",
+      "type": "string",
+      "minLength": 44,
+      "maxLength": 44,
+      "pattern": "^[A-Za-z0-9+/]{43}=$"
+    }
+  }
+}

@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:shapes="clr-namespace:Microsoft.Maui.Controls.Shapes;assembly=Microsoft.Maui.Controls"
+             xmlns:controls="clr-namespace:Reeve.Mobile.Controls"
+             xmlns:vm="clr-namespace:Reeve.Mobile.Core.ViewModels;assembly=Reeve.Mobile.Core"
+             x:Class="Reeve.Mobile.Pages.DeviceDetailPage"
+             Title="Device"
+             BackgroundColor="Transparent">
+
+    <ContentPage.Resources>
+        <SolidColorBrush x:Key="SheetShadowBrush"
+                         Color="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource InkDark}}" />
+    </ContentPage.Resources>
+
+    <Grid x:Name="RootGrid" HorizontalOptions="Fill" VerticalOptions="Fill" SafeAreaEdges="None">
+
+        <BoxView Color="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource InkDark}}"
+                 Opacity="0.55"
+                 HorizontalOptions="Fill"
+                 VerticalOptions="Fill">
+            <BoxView.GestureRecognizers>
+                <TapGestureRecognizer Command="{Binding GoBackCommand}" />
+            </BoxView.GestureRecognizers>
+        </BoxView>
+
+        <Border x:Name="SheetCard"
+                VerticalOptions="End"
+                MaximumHeightRequest="720"
+                StrokeThickness="0"
+                BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}"
+                HorizontalOptions="Fill">
+            <Border.StrokeShape>
+                <shapes:RoundRectangle x:Name="SheetShape" CornerRadius="24,24,0,0" />
+            </Border.StrokeShape>
+            <Border.Shadow>
+                <Shadow Brush="{StaticResource SheetShadowBrush}" Offset="0,-8" Radius="28" Opacity="0.35" />
+            </Border.Shadow>
+
+            <Grid x:Name="CardBody" RowDefinitions="Auto,Auto,*" HorizontalOptions="Fill">
+
+                <BoxView Grid.RowSpan="3" Color="Black" IsVisible="{Binding IsCameraFullScreen}" InputTransparent="True" />
+
+                <BoxView Grid.Row="0"
+                         IsVisible="{Binding ShowsSharedHeader}"
+                         HeightRequest="4"
+                         WidthRequest="36"
+                         CornerRadius="2"
+                         Margin="0,8,0,12"
+                         HorizontalOptions="Center"
+                         Color="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}" />
+
+                <controls:SheetHeaderView Grid.Row="1" IsVisible="{Binding ShowsSharedHeader}" />
+
+                <Grid Grid.Row="2" RowDefinitions="*,Auto" HorizontalOptions="Fill" VerticalOptions="Fill" SafeAreaEdges="None">
+
+                    <controls:ControlSheetView BindingContext="{Binding}" IsVisible="False">
+                        <controls:ControlSheetView.Triggers>
+                            <DataTrigger TargetType="controls:ControlSheetView"
+                                         Binding="{Binding SheetKind}"
+                                         Value="{x:Static vm:DeviceSheetKind.Control}">
+                                <Setter Property="IsVisible" Value="True" />
+                            </DataTrigger>
+                        </controls:ControlSheetView.Triggers>
+                    </controls:ControlSheetView>
+
+                    <ScrollView IsVisible="False" HorizontalOptions="Fill">
+                        <ScrollView.Triggers>
+                            <DataTrigger TargetType="ScrollView"
+                                         Binding="{Binding SheetKind}"
+                                         Value="{x:Static vm:DeviceSheetKind.Climate}">
+                                <Setter Property="IsVisible" Value="True" />
+                            </DataTrigger>
+                        </ScrollView.Triggers>
+                        <controls:ClimateSheetView BindingContext="{Binding}" />
+                    </ScrollView>
+
+                    <ScrollView IsVisible="False" HorizontalOptions="Fill">
+                        <ScrollView.Triggers>
+                            <DataTrigger TargetType="ScrollView"
+                                         Binding="{Binding SheetKind}"
+                                         Value="{x:Static vm:DeviceSheetKind.Outlet}">
+                                <Setter Property="IsVisible" Value="True" />
+                            </DataTrigger>
+                        </ScrollView.Triggers>
+                        <controls:OutletSheetView BindingContext="{Binding}" />
+                    </ScrollView>
+
+                    <ScrollView IsVisible="False" HorizontalOptions="Fill">
+                        <ScrollView.Triggers>
+                            <DataTrigger TargetType="ScrollView"
+                                         Binding="{Binding SheetKind}"
+                                         Value="{x:Static vm:DeviceSheetKind.Reading}">
+                                <Setter Property="IsVisible" Value="True" />
+                            </DataTrigger>
+                        </ScrollView.Triggers>
+                        <controls:ReadingSheetView BindingContext="{Binding}" />
+                    </ScrollView>
+
+                    <ScrollView IsVisible="False" HorizontalOptions="Fill">
+                        <ScrollView.Triggers>
+                            <DataTrigger TargetType="ScrollView"
+                                         Binding="{Binding SheetKind}"
+                                         Value="{x:Static vm:DeviceSheetKind.Vacuum}">
+                                <Setter Property="IsVisible" Value="True" />
+                            </DataTrigger>
+                        </ScrollView.Triggers>
+                        <controls:VacuumSheetView BindingContext="{Binding}" />
+                    </ScrollView>
+
+                    <controls:CameraSheetView x:Name="CameraSheet" IsVisible="False" BindingContext="{Binding}">
+                        <controls:CameraSheetView.Triggers>
+                            <DataTrigger TargetType="controls:CameraSheetView"
+                                         Binding="{Binding SheetKind}"
+                                         Value="{x:Static vm:DeviceSheetKind.Camera}">
+                                <Setter Property="IsVisible" Value="True" />
+                            </DataTrigger>
+                        </controls:CameraSheetView.Triggers>
+                    </controls:CameraSheetView>
+
+                    <controls:ConfirmPillView Grid.Row="1" HorizontalOptions="Center" />
+                </Grid>
+            </Grid>
+        </Border>
+    </Grid>
+</ContentPage>

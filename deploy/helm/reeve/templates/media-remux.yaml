@@ -1,0 +1,12 @@
+{{- if and .Values.cameras.mediaPlane.enabled .Values.cameras.mediaPlane.remux.enabled -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "reeve.fullname" . }}-media-remux-config
+  labels:
+    {{- include "reeve.labels" . | nindent 4 }}
+    app.kubernetes.io/component: media-plane
+data:
+  go2rtc.yaml: |
+{{ include "reeve.mediaPlane.remuxConfig" . | indent 4 }}
+{{- end }}

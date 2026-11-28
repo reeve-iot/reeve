@@ -1,0 +1,105 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>$(ReeveTargetFramework)</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" />
+    <PackageReference Include="coverlet.msbuild" />
+    <PackageReference Include="FluentAssertions" />
+    <PackageReference Include="JunitXml.TestLogger" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <PackageReference Include="CmdScale.EntityFrameworkCore.TimescaleDB" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+    <PackageReference Include="MQTTnet" />
+    <PackageReference Include="Testcontainers" />
+    <PackageReference Include="Extism.Sdk" />
+    <PackageReference Include="Extism.runtime.linux-x64" />
+    <PackageReference Include="NSubstitute" />
+    <PackageReference Include="StackExchange.Redis" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="Xunit.SkippableFact" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <Using Include="Reeve.Tests.Shared" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Update="xunit.runner.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Reeve.Infrastructure\Reeve.Infrastructure.csproj" />
+    <PackageReference Include="ReeveWorkflow.EntityFrameworkCore" />
+    <ProjectReference Include="..\Fixtures\PluginWithConfigSchema\PluginWithConfigSchema.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\Fixtures\PluginWithDuplicateId\PluginWithDuplicateId.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\Fixtures\PluginWithThrowingFactory\PluginWithThrowingFactory.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\Fixtures\PluginWithInvalidManifest\PluginWithInvalidManifest.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\Fixtures\PluginWithTrigger\PluginWithTrigger.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\Fixtures\PluginWithLazyDependency\PluginWithLazyDependency.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\Fixtures\PluginWithPartialTypeLoad\PluginWithPartialTypeLoad.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Shared\ClusterCaptureComposition.cs" Link="Shared\ClusterCaptureComposition.cs" />
+    <Compile Include="..\Shared\AppliedSnapshotTestFeature.cs" Link="Shared\AppliedSnapshotTestFeature.cs" />
+    <Compile Include="..\Shared\IndexesConfigFromRows.cs" Link="Shared\IndexesConfigFromRows.cs" />
+    <Compile Include="..\Shared\OidcConfigFromStore.cs" Link="Shared\OidcConfigFromStore.cs" />
+    <Compile Include="..\Shared\HandBuiltApplicationServices.cs" Link="Shared\HandBuiltApplicationServices.cs" />
+    <Compile Include="..\Shared\RecordingWorkflowWriteLog.cs" Link="Shared\RecordingWorkflowWriteLog.cs" />
+    <Compile Include="..\Shared\WorkloadsTestContext.cs" Link="Shared\WorkloadsTestContext.cs" />
+    <Compile Include="..\Shared\HostModuleStore.cs" Link="Shared\HostModuleStore.cs" />
+    <Compile Include="..\Shared\TrustedKeysTestDoubles.cs" Link="Shared\TrustedKeysTestDoubles.cs" />
+    <Compile Include="..\Shared\EngineComposition.cs" Link="Shared\EngineComposition.cs" />
+    <Compile Include="..\Shared\TestWorkflowEngine.cs" Link="Shared\TestWorkflowEngine.cs" />
+    <Compile Include="..\Shared\TestTypeRegistry.cs" Link="Shared\TestTypeRegistry.cs" />
+    <Compile Include="..\Shared\SeededWorkflow.cs" Link="Shared\SeededWorkflow.cs" />
+    <Compile Include="..\Shared\TestWakeSource.cs" Link="Shared\TestWakeSource.cs" />
+    <Compile Include="..\Shared\TestTriggerRunDispatcher.cs" Link="Shared\TestTriggerRunDispatcher.cs" />
+    <Compile Include="..\Shared\TestTriggerSync.cs" Link="Shared\TestTriggerSync.cs" />
+    <Compile Include="..\Shared\TestWorkflowEnabledGate.cs" Link="Shared\TestWorkflowEnabledGate.cs" />
+    <Compile Include="..\Shared\TestPluginArtifactStore.cs" Link="Shared\TestPluginArtifactStore.cs" />
+    <Compile Include="..\Shared\PluginFixtureEntry.cs" Link="Shared\PluginFixtureEntry.cs" />
+    <Compile Include="..\Shared\PluginRollTurnsContract.cs" Link="Shared\PluginRollTurnsContract.cs" />
+    <Compile Include="..\Shared\PerformanceFactAttribute.cs" Link="Shared\PerformanceFactAttribute.cs" />
+    <Compile Include="..\Shared\HotPathComparison.cs" Link="Shared\HotPathComparison.cs" />
+    <Compile Include="..\Shared\RoundTripCounter.cs" Link="Shared\RoundTripCounter.cs" />
+    <Compile Include="..\Shared\TestOwnedContext.cs" Link="Shared\TestOwnedContext.cs" />
+    <Compile Include="..\Shared\GatewaySettingsRowData.cs" Link="Shared\GatewaySettingsRowData.cs" />
+    <Compile Include="..\Shared\FakeClusterBus.cs" Link="Shared\FakeClusterBus.cs" />
+    <Compile Include="..\Shared\FakeRedisClaims.cs" Link="Shared\FakeRedisClaims.cs" />
+    <Compile Include="..\Shared\WindowClaimRig.cs" Link="Shared\WindowClaimRig.cs" />
+    <Compile Include="..\Shared\IngestViewCaching.cs" Link="Shared\IngestViewCaching.cs" />
+    <Compile Include="..\Shared\GateAnnouncementFakes.cs" Link="Shared\GateAnnouncementFakes.cs" />
+    <Compile Include="..\Shared\NoAlertSubscriberGrants.cs" Link="Shared\NoAlertSubscriberGrants.cs" />
+    <Compile Include="..\Shared\PluginInstanceManagerExitTestCore.cs" Link="Shared\PluginInstanceManagerExitTestCore.cs" />
+    <Compile Include="..\Shared\PermissivePluginGenerationGuard.cs" Link="Shared\PermissivePluginGenerationGuard.cs" />
+    <Compile Include="..\Shared\TestPluginRuntimeRecords.cs" Link="Shared\TestPluginRuntimeRecords.cs" />
+    <Compile Include="..\Shared\TestPluginInstanceRoutes.cs" Link="Shared\TestPluginInstanceRoutes.cs" />
+    <Compile Include="..\Shared\TestBlockRetirements.cs" Link="Shared\TestBlockRetirements.cs" />
+    <Compile Include="..\Shared\ObservationTestPlugin.cs" Link="Shared\ObservationTestPlugin.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\Shared\Fakes\InMemoryOidcHandoffStore.cs" Link="Shared\Fakes\InMemoryOidcHandoffStore.cs" />
+    <Compile Include="..\Shared\Fakes\InMemoryRateLimitStorage.cs" Link="Shared\Fakes\InMemoryRateLimitStorage.cs" />
+    <Compile Include="..\Shared\Fakes\LoginAttemptGates.cs" Link="Shared\Fakes\LoginAttemptGates.cs" />
+    <Compile Include="..\Shared\Fakes\FakeTargetableTypes.cs" Link="Shared\Fakes\FakeTargetableTypes.cs" />
+    <Compile Include="..\Shared\Fakes\FakeAlertSubscriberSlots.cs" Link="Shared\Fakes\FakeAlertSubscriberSlots.cs" />
+    <Compile Include="..\Shared\Fakes\TestMeterFactory.cs" Link="Shared\Fakes\TestMeterFactory.cs" />
+    <Compile Include="..\Shared\Fakes\HomeConfigs.cs" Link="Shared\Fakes\HomeConfigs.cs" />
+    <Compile Include="..\Shared\Fakes\FakeGenerationStore.cs" Link="Shared\Fakes\FakeGenerationStore.cs" />
+    <Compile Include="..\Shared\Fakes\FakeEnabledPluginInstanceIds.cs" Link="Shared\Fakes\FakeEnabledPluginInstanceIds.cs" />
+  </ItemGroup>
+</Project>

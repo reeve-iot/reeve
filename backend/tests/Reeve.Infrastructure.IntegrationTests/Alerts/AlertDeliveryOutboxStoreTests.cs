@@ -1,0 +1,226 @@
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using NSubstitute;
+using Reeve.Application.Alerts;
+using Reeve.Domain.Alerts;
+using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Alerts;
+using Reeve.Infrastructure.Alerts.Delivery;
+using Reeve.Infrastructure.Persistence;
+
+namespace Reeve.Infrastructure.IntegrationTests.Alerts;
+
+[Collection("InfrastructureIntegration")]
+public sealed class AlertDeliveryOutboxStoreTests
+{
+    private static readonly DateTimeOffset T0 = new(2026, 10, 9, 8, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public async Task Concurrent_claimers_get_disjoint_rows()
+    {
+        const string database = "alert_delivery_disjoint";
+        await using var seed = await TestDbContextFactory.CreateAsync(database);
+        var rows = await SeedRowsAsync(seed, 2);
+        await using var db1 = await TestDbContextFactory.CreateAsync(database, ensureFresh: false);
+        await using var db2 = await TestDbContextFactory.CreateAsync(database, ensureFresh: false);
+
+        var results = await Task.WhenAll(
+            new EfAlertDeliveryOutbox(db1).ClaimAsync(1),
+            new EfAlertDeliveryOutbox(db2).ClaimAsync(1));
+
+        results[0].Should().ContainSingle();
+        results[1].Should().ContainSingle();
+        results[0][0].Id.Should().NotBe(results[1][0].Id);
+        results.SelectMany(x => x).Select(x => x.Id).Should().BeEquivalentTo(rows.Select(x => x.Id));
+    }
+
+    [Fact]
+    public async Task Claimed_row_is_not_reclaimed_until_its_claim_expires()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        var rows = await SeedRowsAsync(db, 1);
+        var store = new EfAlertDeliveryOutbox(db);
+
+        (await store.ClaimAsync()).Should().ContainSingle();
+        (await store.ClaimAsync()).Should().BeEmpty();
+        await db.Database.ExecuteSqlAsync($"UPDATE core.alert_delivery_outbox SET claimed_until_utc = now() - interval '1 second' WHERE id = {rows[0].Id}");
+
+        (await store.ClaimAsync()).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Stale_token_outcome_does_not_change_a_row()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        var rows = await SeedRowsAsync(db, 1);
+        var store = new EfAlertDeliveryOutbox(db);
+        var claimed = (await store.ClaimAsync()).Single();
+
+        (await store.MarkSentAsync(claimed.Id, Guid.NewGuid())).Should().BeFalse();
+        var current = await db.AlertDeliveryOutbox.AsNoTracking().SingleAsync(x => x.Id == rows[0].Id);
+        (current.State, current.ClaimToken, current.CompletedAtUtc).Should().Be(("Pending", claimed.ClaimToken, null));
+    }
+
+    [Theory]
+    [InlineData("Sent")]
+    [InlineData("Failed")]
+    [InlineData("Skipped")]
+    public async Task An_outcome_completes_a_claimed_row_once_on_the_database_clock_and_frees_it(string outcome)
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        var rows = await SeedRowsAsync(db, 1);
+        var store = new EfAlertDeliveryOutbox(db);
+        var claimed = (await store.ClaimAsync()).Single();
+        var token = claimed.ClaimToken!.Value;
+        await using var frozen = await db.Database.BeginTransactionAsync();
+        var transactionNow = await FrozenNowAsync(db);
+
+        var done = outcome switch
+        {
+            "Sent" => await store.MarkSentAsync(claimed.Id, token),
+            "Failed" => await store.MarkFailedAsync(claimed.Id, token, new InvalidOperationException("sink refused")),
+            _ => await store.MarkSkippedAsync(claimed.Id, token),
+        };
+
+        done.Should().BeTrue();
+        var row = await db.AlertDeliveryOutbox.AsNoTracking().SingleAsync(x => x.Id == rows[0].Id);
+        await frozen.CommitAsync();
+        row.State.Should().Be(outcome);
+        row.CompletedAtUtc.Should().Be(transactionNow, "the completion time is the database's now(), not a client clock read");
+        (row.ClaimToken, row.ClaimedUntilUtc).Should().Be(((Guid?)null, (DateTimeOffset?)null));
+        row.LastError.Should().Be(outcome == "Failed" ? "InvalidOperationException: sink refused" : null);
+
+        (await store.MarkSentAsync(claimed.Id, token)).Should().BeFalse("the claim was released with the outcome");
+        (await db.AlertDeliveryOutbox.AsNoTracking().SingleAsync(x => x.Id == rows[0].Id)).State.Should().Be(outcome);
+    }
+
+    [Fact]
+    public async Task A_reschedule_returns_the_row_to_the_queue_after_its_backoff_on_the_database_clock()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        var rows = await SeedRowsAsync(db, 1);
+        var store = new EfAlertDeliveryOutbox(db);
+        var claimed = (await store.ClaimAsync()).Single();
+        var token = claimed.ClaimToken!.Value;
+        var backoff = AlertDeliveryRetryPolicy.BackoffForAttempt(1);
+        await using var frozen = await db.Database.BeginTransactionAsync();
+        var transactionNow = await FrozenNowAsync(db);
+
+        (await store.RescheduleAsync(claimed.Id, Guid.NewGuid(), 1)).Should().BeFalse("a stale token reschedules nothing");
+        (await store.RescheduleAsync(claimed.Id, token, 1)).Should().BeTrue();
+
+        var row = await db.AlertDeliveryOutbox.AsNoTracking().SingleAsync(x => x.Id == rows[0].Id);
+        await frozen.CommitAsync();
+        (row.State, row.ClaimToken, row.ClaimedUntilUtc, row.CompletedAtUtc).Should().Be(("Pending", (Guid?)null, (DateTimeOffset?)null, (DateTimeOffset?)null));
+        row.NextAttemptAtUtc.Should().Be(transactionNow + backoff, "the back-off counts from the database's now(), not a client clock read");
+        (await store.ClaimAsync()).Should().BeEmpty("the row is not due until its backoff has passed");
+        await db.Database.ExecuteSqlAsync($"UPDATE core.alert_delivery_outbox SET next_attempt_at_utc = now() WHERE id = {rows[0].Id}");
+        (await store.ClaimAsync()).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_row_that_is_no_longer_pending_is_not_rescheduled()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        var rows = await SeedRowsAsync(db, 1);
+        var store = new EfAlertDeliveryOutbox(db);
+        var claimed = (await store.ClaimAsync()).Single();
+        await db.Database.ExecuteSqlAsync($"UPDATE core.alert_delivery_outbox SET state = 'Superseded' WHERE id = {rows[0].Id}");
+
+        (await store.RescheduleAsync(claimed.Id, claimed.ClaimToken!.Value, 1)).Should().BeFalse();
+        (await store.MarkSentAsync(claimed.Id, claimed.ClaimToken!.Value)).Should().BeFalse();
+        (await db.AlertDeliveryOutbox.AsNoTracking().SingleAsync(x => x.Id == rows[0].Id)).State.Should().Be("Superseded");
+    }
+
+    [Fact]
+    public async Task A_claim_spends_no_attempt_and_each_begun_attempt_spends_one()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        await SeedRowsAsync(db, 1);
+        var store = new EfAlertDeliveryOutbox(db);
+        var claimed = (await store.ClaimAsync()).Single();
+
+        claimed.Attempts.Should().Be(0);
+        (await store.BeginAttemptAsync(claimed.Id, claimed.ClaimToken!.Value)).Should().Be(1);
+        (await store.BeginAttemptAsync(claimed.Id, claimed.ClaimToken!.Value)).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Beginning_an_attempt_extends_the_claim()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        var rows = await SeedRowsAsync(db, 1);
+        var store = new EfAlertDeliveryOutbox(db);
+        var claimed = (await store.ClaimAsync()).Single();
+        await db.Database.ExecuteSqlAsync($"UPDATE core.alert_delivery_outbox SET claimed_until_utc = now() + interval '1 second' WHERE id = {rows[0].Id}");
+
+        await store.BeginAttemptAsync(claimed.Id, claimed.ClaimToken!.Value);
+
+        var stillClaimed = await db.Database.SqlQuery<bool>($"SELECT claimed_until_utc > now() + interval '1 minute' AS \"Value\" FROM core.alert_delivery_outbox WHERE id = {rows[0].Id}").SingleAsync();
+        stillClaimed.Should().BeTrue();
+        (await store.ClaimAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_attempt_cannot_begin_on_a_lost_claim_or_a_row_that_is_no_longer_pending()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        var rows = await SeedRowsAsync(db, 1);
+        var store = new EfAlertDeliveryOutbox(db);
+        var claimed = (await store.ClaimAsync()).Single();
+
+        (await store.BeginAttemptAsync(claimed.Id, Guid.NewGuid())).Should().BeNull();
+        await db.Database.ExecuteSqlAsync($"UPDATE core.alert_delivery_outbox SET state = 'Superseded' WHERE id = {rows[0].Id}");
+        (await store.BeginAttemptAsync(claimed.Id, claimed.ClaimToken!.Value)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Purge_removes_only_completed_rows_older_than_seven_days()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        var rows = await SeedRowsAsync(db, 3);
+        await db.Database.ExecuteSqlAsync($"UPDATE core.alert_delivery_outbox SET state = 'Sent', completed_at_utc = now() - interval '8 days' WHERE id = {rows[0].Id}");
+        await db.Database.ExecuteSqlAsync($"UPDATE core.alert_delivery_outbox SET state = 'Failed', completed_at_utc = now() - interval '6 days' WHERE id = {rows[1].Id}");
+
+        (await new EfAlertDeliveryOutbox(db).PurgeCompletedAsync()).Should().Be(1);
+        var remaining = await db.AlertDeliveryOutbox.AsNoTracking().OrderBy(x => x.Id).ToListAsync();
+        remaining.Select(x => x.Id).Should().Equal(rows[1].Id, rows[2].Id);
+    }
+
+    private static async Task<DateTimeOffset> FrozenNowAsync(ReeveDbContext db)
+    {
+        var now = (await db.Database.SqlQuery<DateTimeOffset>($"SELECT now() AS \"Value\"").ToListAsync())[0];
+        await db.Database.ExecuteSqlAsync($"SELECT pg_sleep(0.1)");
+        return now;
+    }
+
+    private static async Task<List<AlertDeliveryOutboxRow>> SeedRowsAsync(ReeveDbContext db, int count)
+    {
+        var instanceIds = Enumerable.Range(0, count).Select(_ => Guid.NewGuid()).ToArray();
+        foreach (var instanceId in instanceIds) db.SeedPluginInstance(instanceId);
+        var request = new AlertRaiseRequest(
+            AlertFingerprint.Create(AlertKindCatalog.All["cluster.safe_mode"], new Dictionary<string, string?> { ["replica"] = "outbox-test" }),
+            IssueSeverity.Critical, new AlertPayload("outbox test", null, null, null, null), T0);
+        var registry = new EfAlertRegistry(db, Substitute.For<IAlertChangeNotifier>());
+        await registry.RaiseAsync(request);
+        var alertId = await db.AlertRows.Where(x => x.Fingerprint == request.Fingerprint.Hash).Select(x => x.Id).SingleAsync();
+        var rows = instanceIds.Select((instanceId, index) => new AlertDeliveryOutboxRow
+        {
+            AlertId = alertId,
+            Fingerprint = request.Fingerprint.Hash,
+            Occurrence = 1,
+            Severity = IssueSeverity.Critical,
+            SinkInstanceId = instanceId,
+            Title = $"title-{index}",
+            Message = "message",
+            Level = "critical",
+            State = "Pending",
+            Attempts = 0,
+            NextAttemptAtUtc = T0,
+            CreatedAtUtc = T0
+        }).ToList();
+        db.AlertDeliveryOutbox.AddRange(rows);
+        await db.SaveChangesAsync();
+        return rows;
+    }
+}

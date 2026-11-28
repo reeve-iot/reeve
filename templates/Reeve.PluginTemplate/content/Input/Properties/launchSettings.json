@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json.schemastore.org/launchsettings.json",
+  "profiles": {
+    "Tests": {
+      "commandName": "Project",
+      "commandLineArgs": "test"
+    },
+    "AttachToBackend": {
+      "commandName": "Executable",
+      "executablePath": "dotnet",
+      "commandLineArgs": "run --project ../backend/src/Reeve.Api"
+    }
+  }
+}

@@ -1,0 +1,123 @@
+using System.Diagnostics;
+using System.Net.Sockets;
+using Npgsql;
+
+namespace Reeve.Infrastructure.IntegrationTests;
+
+public sealed class PlainPostgresFixture : IAsyncLifetime
+{
+    private const string User = "plain";
+    private const string Password = "plain";
+    private const string Image = "postgres:18-alpine";
+
+    private readonly string containerName = $"reeve-plain-pg-{Guid.NewGuid():N}";
+    private readonly string databaseName = $"workflow_only_{Guid.NewGuid():N}";
+    private bool ownsContainer;
+    private int port;
+
+    private static string? ServiceHost => Environment.GetEnvironmentVariable("CI_PLAIN_POSTGRES_HOST");
+
+    public string ConnectionString { get; private set; } = string.Empty;
+
+    public string AdminConnectionString { get; private set; } = string.Empty;
+
+    public async Task InitializeAsync()
+    {
+        if (ServiceHost is { Length: > 0 } serviceHost)
+        {
+            var user = Environment.GetEnvironmentVariable("POSTGRES_USER") ?? "postgres";
+            var password = Environment.GetEnvironmentVariable("POSTGRES_PASSWORD") ?? "postgres";
+            AdminConnectionString =
+                $"Host={serviceHost};Port=5432;Database=postgres;Username={user};Password={password};Pooling=false";
+            ConnectionString =
+                $"Host={serviceHost};Port=5432;Database={databaseName};Username={user};Password={password};Pooling=false;Include Error Detail=true";
+        }
+        else
+        {
+            port = GetFreeTcpPort();
+            ownsContainer = true;
+
+            await RunAsync("docker",
+                "run", "-d", "--rm",
+                "--name", containerName,
+                "-e", $"POSTGRES_USER={User}",
+                "-e", $"POSTGRES_PASSWORD={Password}",
+                "-p", $"{port}:5432",
+                Image);
+
+            AdminConnectionString =
+                $"Host=127.0.0.1;Port={port};Database=postgres;Username={User};Password={Password};Pooling=false";
+            ConnectionString =
+                $"Host=127.0.0.1;Port={port};Database={databaseName};Username={User};Password={Password};Pooling=false;Include Error Detail=true";
+        }
+
+        var deadline = DateTime.UtcNow.AddSeconds(90);
+        while (DateTime.UtcNow < deadline)
+        {
+            try
+            {
+                await using var probe = new NpgsqlConnection(AdminConnectionString);
+                await probe.OpenAsync();
+                break;
+            }
+            catch
+            {
+                await Task.Delay(500);
+            }
+        }
+
+        await using var connection = new NpgsqlConnection(AdminConnectionString);
+        await connection.OpenAsync();
+        await using var create = new NpgsqlCommand($"CREATE DATABASE \"{databaseName}\";", connection);
+        await create.ExecuteNonQueryAsync();
+    }
+
+    public async Task DisposeAsync()
+    {
+        if (ownsContainer)
+        {
+            await RunAsync("docker", "rm", "-f", "-v", containerName);
+            return;
+        }
+
+        await using var connection = new NpgsqlConnection(AdminConnectionString);
+        await connection.OpenAsync();
+        await using var drop = new NpgsqlCommand($"DROP DATABASE IF EXISTS \"{databaseName}\" WITH (FORCE);", connection);
+        await drop.ExecuteNonQueryAsync();
+    }
+
+    private static int GetFreeTcpPort()
+    {
+        var listener = new TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        var free = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+        return free;
+    }
+
+    private static async Task RunAsync(string file, params string[] arguments)
+    {
+        var info = new ProcessStartInfo(file) { RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var argument in arguments)
+        {
+            info.ArgumentList.Add(argument);
+        }
+
+        Process process;
+        try
+        {
+            process = Process.Start(info)!;
+        }
+        catch (System.ComponentModel.Win32Exception e)
+        {
+            throw new InvalidOperationException(
+                $"These tests need a plain PostgreSQL and could not start '{file}'. Install docker, or set "
+                + "CI_PLAIN_POSTGRES_HOST to a PostgreSQL that has no TimescaleDB in its image.", e);
+        }
+
+        using (process)
+        {
+            await process.WaitForExitAsync();
+        }
+    }
+}

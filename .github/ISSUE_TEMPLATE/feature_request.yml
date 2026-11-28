@@ -1,0 +1,63 @@
+name: "✨ Feature Request"
+description: "Suggest a new feature or enhancement"
+labels: ["feature"]
+assignees: []
+
+body:
+  - type: markdown
+    attributes:
+      value: |
+        We welcome feature ideas! Please help us understand your request by providing context and details.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: "Problem or Use Case"
+      description: "Describe the problem you're trying to solve or the use case you want to enable"
+      placeholder: |
+        As a user, I want to [action] so that [benefit].
+        
+        Currently, I have to [workaround].
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposed_solution
+    attributes:
+      label: "Proposed Solution"
+      description: "How would you like this feature to work?"
+      placeholder: |
+        Add a 'Sunrise/Sunset' trigger to automation workflows that automatically activates scenes at dawn/dusk.
+        
+        The trigger should:
+        - Use the device's geolocation
+        - Allow ±X minutes offset
+        - Work with timezone changes
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: "Alternative Solutions (if any)"
+      description: "Are there other ways this could be implemented?"
+      placeholder: |
+        - Cron-based scheduling (less flexible, requires manual time adjustments)
+        - Integration with external sunrise/sunset API
+
+  - type: textarea
+    id: context
+    attributes:
+      label: "Additional Context"
+      description: "Any screenshots, mockups, links, or other relevant information"
+      placeholder: "Screenshots, links to external specifications, etc."
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: "Pre-submission Checklist"
+      options:
+        - label: "I have searched for existing feature requests"
+          required: true
+        - label: "This feature aligns with the project's smart home automation goals"
+          required: true

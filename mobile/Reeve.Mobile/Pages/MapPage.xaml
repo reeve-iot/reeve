@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:shapes="clr-namespace:Microsoft.Maui.Controls.Shapes;assembly=Microsoft.Maui.Controls"
+             xmlns:local="clr-namespace:Reeve.Mobile.Pages"
+             xmlns:vm="clr-namespace:Reeve.Mobile.Core.ViewModels;assembly=Reeve.Mobile.Core"
+             x:Class="Reeve.Mobile.Pages.MapPage"
+             x:Name="MapPageRoot"
+             x:DataType="vm:MapViewModel"
+             Title="Map"
+             BackgroundColor="{AppThemeBinding Light={StaticResource InkLight}, Dark={StaticResource InkDark}}">
+
+    <ContentPage.Resources>
+        <ResourceDictionary>
+            <local:StringNotEmptyConverter x:Key="HasText" />
+        </ResourceDictionary>
+    </ContentPage.Resources>
+
+    <Grid RowDefinitions="360,*">
+
+        <WebView x:Name="MapView" Grid.Row="0"
+                 Navigating="OnMapNavigating"
+                 Navigated="OnMapNavigated"
+                 BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}" />
+
+        <ScrollView Grid.Row="1">
+            <VerticalStackLayout Padding="0,8,0,32" Spacing="0">
+
+            <Label Text="Family" Style="{StaticResource TitleText}" Margin="20,16,20,8" />
+
+            <Label Text="{Binding StatusMessage}" Style="{StaticResource MetaText}" Margin="20,0,20,8"
+                   IsVisible="{Binding StatusMessage, Converter={StaticResource HasText}}" />
+
+            <VerticalStackLayout BindableLayout.ItemsSource="{Binding People}" Spacing="0">
+                <BindableLayout.ItemTemplate>
+                    <DataTemplate x:DataType="vm:MapPersonRow">
+                        <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="14" Padding="20,10"
+                              MinimumHeightRequest="72" VerticalOptions="Center">
+                            <Border Grid.Column="0" WidthRequest="36" HeightRequest="36" Padding="0" StrokeThickness="1"
+                                    VerticalOptions="Center"
+                                    Stroke="{StaticResource LineBrush}"
+                                    BackgroundColor="{AppThemeBinding Light={StaticResource Sur2Light}, Dark={StaticResource Sur2Dark}}">
+                                <Border.StrokeShape>
+                                    <shapes:RoundRectangle CornerRadius="18" />
+                                </Border.StrokeShape>
+                                <Border.Triggers>
+                                    <DataTrigger TargetType="Border" Binding="{Binding IsSharing}" Value="True">
+                                        <Setter Property="Stroke" Value="{StaticResource BrandBrush}" />
+                                    </DataTrigger>
+                                    <DataTrigger TargetType="Border" Binding="{Binding IsHome}" Value="True">
+                                        <Setter Property="Stroke" Value="{StaticResource OkBrush}" />
+                                    </DataTrigger>
+                                </Border.Triggers>
+                                <Label Text="{Binding Initial}" Style="{StaticResource BodyText}"
+                                       FontAutoScalingEnabled="False"
+                                       HorizontalOptions="Center" VerticalOptions="Center" />
+                            </Border>
+
+                            <VerticalStackLayout Grid.Column="1" Spacing="2" VerticalOptions="Center">
+                                <Label Text="{Binding Name}" Style="{StaticResource BodyText}" />
+                                <Label Text="{Binding SubtitleLine}" Style="{StaticResource MetaText}" />
+                            </VerticalStackLayout>
+
+                            <Button Grid.Column="2"
+                                    Style="{StaticResource ButtonOutline}"
+                                    FontSize="13"
+                                    Padding="12,4"
+                                    MinimumHeightRequest="44"
+                                    MinimumWidthRequest="64"
+                                    VerticalOptions="Center"
+                                    IsVisible="{Binding DeviceLabel, Converter={StaticResource HasText}}"
+                                    AutomationId="MapRowHideDevice"
+                                    Command="{Binding Source={x:Reference MapPageRoot}, Path=BindingContext.ToggleDeviceVisibilityCommand, x:DataType=vm:MapViewModel}"
+                                    CommandParameter="{Binding DeviceId}">
+                                <Button.Triggers>
+                                    <DataTrigger TargetType="Button" Binding="{Binding IsHidden}" Value="True">
+                                        <Setter Property="Text" Value="Show" />
+                                        <Setter Property="SemanticProperties.Description" Value="Show this device on the map" />
+                                    </DataTrigger>
+                                    <DataTrigger TargetType="Button" Binding="{Binding IsHidden}" Value="False">
+                                        <Setter Property="Text" Value="Hide" />
+                                        <Setter Property="SemanticProperties.Description" Value="Hide this device from the map" />
+                                    </DataTrigger>
+                                </Button.Triggers>
+                            </Button>
+
+                            <Path Grid.Column="3" Data="{StaticResource IconChevron}"
+                                  Aspect="Uniform" WidthRequest="20" HeightRequest="20" VerticalOptions="Center">
+                                <Path.Fill>
+                                    <SolidColorBrush Color="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                                </Path.Fill>
+                            </Path>
+                        </Grid>
+                    </DataTemplate>
+                </BindableLayout.ItemTemplate>
+            </VerticalStackLayout>
+
+            <Label Text="{Binding NoteLine}" Style="{StaticResource MetaText}" Margin="20,8,20,0"
+                   IsVisible="{Binding NoteLine, Converter={StaticResource HasText}}" />
+
+            <Label Text="This phone shares its location with your household only. Turn it off in Settings."
+                   Style="{StaticResource MetaText}" Margin="20,12,20,0" />
+
+            </VerticalStackLayout>
+        </ScrollView>
+    </Grid>
+</ContentPage>

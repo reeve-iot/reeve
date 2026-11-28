@@ -1,0 +1,75 @@
+using System.Net;
+using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Repositories;
+
+namespace Reeve.Infrastructure.Security;
+
+public sealed class SafeRedirectHandler : DelegatingHandler
+{
+    private const int MaxRedirects = 5;
+
+    private const string GitLabTokenHeader = "PRIVATE-TOKEN";
+
+    private static readonly HashSet<string> CrossHostSafeHeaders = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Accept", "Accept-Charset", "Accept-Encoding", "Accept-Language", "User-Agent",
+    };
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        var response = await base.SendAsync(request, cancellationToken);
+
+        if (request.Method != HttpMethod.Get)
+            return response;
+
+
+        for (var hop = 0; hop < MaxRedirects && IsRedirect(response.StatusCode); hop++)
+        {
+            var location = response.Headers.Location;
+            if (location is null)
+                return response;
+
+            var target = location.IsAbsoluteUri ? location : new Uri(request.RequestUri!, location);
+            if (target.Scheme != Uri.UriSchemeHttp && target.Scheme != Uri.UriSchemeHttps)
+                return response;
+            if (request.RequestUri!.Scheme == Uri.UriSchemeHttps && target.Scheme == Uri.UriSchemeHttp)
+                return response;
+
+            var next = new HttpRequestMessage(HttpMethod.Get, target);
+            if (request.Options.TryGetValue(EgressPathRedaction.RecordedPathKey, out _))
+                next.Options.Set(EgressPathRedaction.RecordedPathKey, EgressPathRedaction.Redact(next));
+            var current = request.RequestUri!;
+            var hostChanged = !string.Equals(target.Host, current.Host, StringComparison.OrdinalIgnoreCase);
+            var portChanged = target.Port != current.Port;
+            var crossedBoundary = hostChanged || portChanged;
+            var gitLabTokenStays = RepositoryAuthorization.StaysInGitLabProject(current, target);
+            foreach (var header in request.Headers)
+            {
+                if (crossedBoundary && !CrossHostSafeHeaders.Contains(header.Key))
+                    continue;
+                if (!gitLabTokenStays && string.Equals(header.Key, GitLabTokenHeader, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                next.Headers.TryAddWithoutValidation(header.Key, header.Value);
+            }
+
+            response.Dispose();
+            request = next;
+            response = await base.SendAsync(next, cancellationToken);
+        }
+
+        if (IsRedirect(response.StatusCode))
+        {
+            response.Dispose();
+            throw new HttpRequestException($"Exceeded the maximum of {MaxRedirects} redirects.");
+        }
+
+        return response;
+    }
+
+    private static bool IsRedirect(HttpStatusCode status) => status switch
+    {
+        HttpStatusCode.MovedPermanently or HttpStatusCode.Found or HttpStatusCode.SeeOther
+            or HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect => true,
+        _ => false,
+    };
+}

@@ -1,0 +1,21 @@
+<?xml version = "1.0" encoding = "UTF-8" ?>
+<Application xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:converters="clr-namespace:Reeve.Mobile.Converters"
+             x:Class="Reeve.Mobile.App">
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="Resources/Colors.xaml" />
+                <ResourceDictionary Source="Resources/Styles.xaml" />
+                <ResourceDictionary Source="Resources/Icons.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <converters:StringNotEmptyConverter x:Key="StringNotEmptyConverter" />
+            <converters:UtcToLocalTimeConverter x:Key="UtcToLocalTimeConverter" />
+            <converters:HexToColorConverter x:Key="HexToColorConverter" />
+            <converters:ReadinessLightToColorConverter x:Key="ReadinessLightToColorConverter" />
+            <converters:ReadinessLightToBrushConverter x:Key="ReadinessLightToBrushConverter" />
+            <converters:ReadinessLightToGlyphConverter x:Key="ReadinessLightToGlyphConverter" />
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>

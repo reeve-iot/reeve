@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:Reeve.Mobile.Core.ViewModels;assembly=Reeve.Mobile.Core"
+             xmlns:contracts="clr-namespace:Reeve.Contracts;assembly=Reeve.Contracts"
+             x:Class="Reeve.Mobile.Pages.DeviceManagementPage"
+             x:DataType="vm:DeviceManagementViewModel"
+             Title="Device Management"
+             BackgroundColor="{AppThemeBinding Light={StaticResource InkLight}, Dark={StaticResource InkDark}}">
+    <ContentPage.ToolbarItems>
+        <ToolbarItem Text="Add" Command="{Binding StartOnboardingCommand}" />
+    </ContentPage.ToolbarItems>
+    <Grid RowDefinitions="Auto,*">
+        <Button Grid.Row="0" Text="+ Add device" Command="{Binding StartOnboardingCommand}"
+                Margin="10,10,10,0" />
+        <RefreshView Grid.Row="1" Command="{Binding RefreshCommand}" IsRefreshing="{Binding IsBusy}">
+            <CollectionView ItemsSource="{Binding Devices}">
+                <CollectionView.EmptyView>
+                    <VerticalStackLayout Padding="24" Spacing="12" VerticalOptions="Center">
+                        <Label Text="No devices yet." Style="{StaticResource BodyText}" HorizontalOptions="Center" TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                        <Label Text="Tap “+ Add device” above to pair a new device." HorizontalOptions="Center" HorizontalTextAlignment="Center" Style="{StaticResource MetaText}" />
+                    </VerticalStackLayout>
+                </CollectionView.EmptyView>
+                <CollectionView.ItemTemplate>
+                    <DataTemplate x:DataType="contracts:TypedDeviceSummaryResponse">
+                        <Border StrokeShape="RoundRectangle 12" Margin="10,5" Padding="15" BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <VerticalStackLayout>
+                                    <Label Text="{Binding FriendlyName}" Style="{StaticResource BodyText}" />
+                                    <Label Text="{Binding SourceId}" Style="{StaticResource MetaText}" />
+                                    <Label Text="{Binding RoomName}" Style="{StaticResource MetaText}" />
+                                </VerticalStackLayout>
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </CollectionView.ItemTemplate>
+            </CollectionView>
+        </RefreshView>
+    </Grid>
+</ContentPage>

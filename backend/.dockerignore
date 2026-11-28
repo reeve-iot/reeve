@@ -1,0 +1,41 @@
+# Heavy / irrelevant directories - kept out of the Docker build context.
+# The backend Dockerfile does `COPY . .`, so anything not excluded here is
+# uploaded to the build daemon and bloats the context.
+
+# .NET build artefacts
+bin
+obj
+**/bin
+**/obj
+TestResults
+**/TestResults
+
+# Editor / IDE junk
+.vs
+.vscode
+.idea
+*.user
+*.suo
+.DS_Store
+*.swp
+*.swo
+
+# Logs
+logs
+*.log
+
+# Local environment files
+.env
+.env.local
+.env.*.local
+
+# Git metadata
+.git
+.gitignore
+
+# Node artefacts (codegen / tooling helpers)
+node_modules
+
+# Misc
+Dockerfile
+.dockerignore

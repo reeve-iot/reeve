@@ -1,0 +1,71 @@
+import Alert from '@mui/material/Alert'
+import AlertTitle from '@mui/material/AlertTitle'
+import Box from '@mui/material/Box'
+import Link from '@mui/material/Link'
+import { Link as RouterLink } from 'react-router-dom'
+import type { MissingReferenceResponse } from '../../contracts/generated/automations'
+import { describeRemovedTargets } from '../../lib/missingReferences'
+import { findingEditorRoute } from '../alerts/findingLinks'
+
+function workflowNodeId(reference: string): string | null {
+  const match = /^node:([^:#]+)/.exec(reference)
+  if (!match) return null
+  try {
+    return decodeURIComponent(match[1])
+  } catch {
+    return match[1]
+  }
+}
+
+function describePlace(location: string, triggerIds: readonly string[], inputLabels: Readonly<Record<string, string>>): string {
+  const separator = location.indexOf(':')
+  const place = separator < 0 ? location : location.slice(0, separator)
+  const key = separator < 0 ? '' : location.slice(separator + 1)
+  switch (place) {
+    case 'trigger': {
+      const index = triggerIds.indexOf(key)
+      return index >= 0 ? `Trigger ${String(index + 1)}` : 'A trigger'
+    }
+    case 'input':
+      return `Input “${inputLabels[key] ?? key}”`
+    case 'workflow': {
+      const node = workflowNodeId(key)
+      return node === null ? 'A block of the workflow' : `Workflow block “${node}”`
+    }
+    default:
+      return location
+  }
+}
+
+interface MissingReferenceListProps {
+  references: readonly MissingReferenceResponse[]
+  triggerIds: readonly string[]
+  inputLabels?: Readonly<Record<string, string>>
+  workflowId: string
+}
+
+export function MissingReferenceList({ references, triggerIds, inputLabels = {}, workflowId }: MissingReferenceListProps) {
+  const inWorkflow = references.some((reference) => reference.location.startsWith('workflow:'))
+  return (
+    <Alert severity="warning" data-testid="automation-missing-references">
+      <AlertTitle>Refers to {describeRemovedTargets(references)}</AlertTitle>
+      <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
+        {references.map((reference) => (
+          <li key={`${reference.location}|${reference.kind}|${reference.targetId}`}>
+            {describePlace(reference.location, triggerIds, inputLabels)}: removed {reference.kind === 'helper' ? 'helper' : 'device'}
+          </li>
+        ))}
+      </Box>
+      Runs that need them fail. Point the trigger or input at a current device
+      {inWorkflow ? (
+        <>
+          , or{' '}
+          <Link component={RouterLink} to={findingEditorRoute({ objectType: 'workflow', objectId: workflowId })} underline="always">
+            edit the workflow
+          </Link>
+          .
+        </>
+      ) : '.'}
+    </Alert>
+  )
+}

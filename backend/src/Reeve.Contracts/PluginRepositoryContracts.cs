@@ -1,0 +1,110 @@
+using System.ComponentModel.DataAnnotations;
+using Reeve.Contracts.Validation;
+using Reeve.Contracts.Workloads;
+using Reeve.Workloads.Abstractions.Contracts;
+
+namespace Reeve.Contracts;
+
+/// <summary>A GitHub-backed plugin distribution source, with optional signing key fields
+/// (<c>PublicKeyEd25519</c> base64 32 bytes, null = no signing configured).</summary>
+public sealed record PluginRepositoryDto(
+    Guid Id,
+    string Slug,
+    string DisplayName,
+    string? Description,
+    bool IsEnabled,
+    string Provider,
+    DateTimeOffset? LastSyncedAtUtc,
+    string? LastSyncError,
+    Guid CreatedByUserId,
+    DateTimeOffset CreatedAtUtc,
+    string? PublicKeyEd25519 = null,
+    string? SignedByIdentifier = null,
+    Guid? CredentialId = null,
+    Guid? OwnerIndexId = null,
+    string? ProposedPublicKeyEd25519 = null,
+    string? ProposedSignedByIdentifier = null,
+    Guid? ProposedByIndexId = null,
+    DateTimeOffset? ProposedAtUtc = null,
+    string SigningKeyState = "NotConfigured",
+    string? PublicKeyFingerprint = null,
+    string? ProposedPublicKeyFingerprint = null,
+    bool ProposedPublicKeyIsTrusted = false,
+    int ActiveTrustedKeyCount = 0);
+
+/// <summary>Updates the Ed25519 signing key on a plugin repository. <c>PublicKeyEd25519</c> is base64,
+/// 32 bytes; either field set to null clears it.</summary>
+public sealed record SetPluginRepositorySigningKeyRequest(
+    [StringLength(120)] string? PublicKeyEd25519,
+    [StringLength(200)] [NoControlCharacters] string? SignedByIdentifier);
+
+/// <summary>A publisher signing key the operator has trusted. Scope is global — an active entry verifies
+/// releases in any repository, though a repository's own key still takes precedence for that repository.
+/// Source is "config" (declared by the deployment, read-only, with no user or time of its own), "builtin" (the
+/// official publisher key the host ships trusted, with no user of its own; revocable like any stored key) or "db".</summary>
+public sealed record TrustedSigningKeyDto(
+    Guid Id,
+    string PublicKeyEd25519,
+    string? PublicKeyFingerprint,
+    string? SignedByIdentifier,
+    Guid? TrustedByUserId,
+    DateTimeOffset? TrustedAtUtc,
+    string? Note,
+    bool IsActive,
+    DateTimeOffset? RevokedAtUtc = null,
+    Guid? RevokedByUserId = null,
+    string Source = "db");
+
+/// <summary>Adds a key to the trusted list, or reinstates it if the operator had revoked it.</summary>
+public sealed record TrustSigningKeyRequest(
+    [Required] [StringLength(120)] string PublicKeyEd25519,
+    [StringLength(200)] [NoControlCharacters] string? SignedByIdentifier = null,
+    [StringLength(500)] [NoControlCharacters] string? Note = null);
+
+/// <param name="Slug">GitHub <c>owner/repo</c>, or for OCI the registry base reference without a tag.</param>
+/// <param name="Provider">"GitHub" (default) or "Oci".</param>
+public sealed record AddPluginRepositoryRequest(
+    [Required] [StringLength(200)] [NoControlCharacters] string Slug,
+    [Required] [StringLength(200)] [NoControlCharacters] string DisplayName,
+    [StringLength(1000)] [NoControlCharacters] string? Description = null,
+    [StringLength(40)] string Provider = "GitHub",
+    Guid? CredentialId = null);
+
+/// <summary>A single release row cached for a plugin repository; <see cref="ManifestJson"/> is the raw
+/// <c>reeve-plugin.json</c> document fetched from GitHub.</summary>
+public sealed record PluginRepositoryReleaseDto(
+    Guid Id,
+    Guid RepositoryId,
+    string Version,
+    DateTimeOffset ReleasedAtUtc,
+    string ManifestJson,
+    string AssetDownloadUrl,
+    string Sha256,
+    bool IsYanked,
+    DateTimeOffset CreatedAtUtc);
+
+public sealed record InstallPluginFromRepositoryRequest(
+    [StringLength(256)] [NoControlCharacters] string Version,
+    [StringLength(200)] [NoControlCharacters] string DisplayName,
+    bool IsEnabled = false,
+    IReadOnlyDictionary<string, string>? Config = null,
+    IReadOnlyList<string>? AcknowledgedAnomalies = null,
+    IReadOnlyList<string>? GrantedPermissions = null,
+    IReadOnlyList<string>? GrantedDeviceTypes = null,
+    IReadOnlyList<string>? GrantedHosts = null,
+    bool WorkloadConsentAcknowledged = false,
+    IReadOnlyDictionary<string, string?>? DeploymentParameters = null,
+    IReadOnlyList<string>? AdoptDeclaredResourceWorkloadIds = null,
+    Guid? InstanceId = null);
+
+public sealed record InstallPluginFromRepositoryResponse(
+    string PluginTypeId,
+    string Version,
+    string AssemblyPath,
+    bool RequiresRestart = false,
+    Guid? WorkloadUpdateIntentId = null,
+    string? HostUpgradeReason = null,
+    string? ArtifactRejectedReason = null);
+
+/// <summary>One anomaly surfaced to the operator in a confirmation challenge.</summary>
+public sealed record PluginUpdateAnomalyDto(string Code, string Severity, string? Previous, string? Candidate);

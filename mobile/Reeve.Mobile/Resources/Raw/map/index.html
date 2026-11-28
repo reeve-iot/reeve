@@ -1,0 +1,128 @@
+<!doctype html>
+<html class="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5, user-scalable=yes">
+<link rel="stylesheet" href="leaflet.css">
+<style>
+  :root { --bg: #F8F4ED; --card: #F1EADC; --line: #E5DCCB; --ink: #22302A; --dim: #5C6A61; --ok: #3F7D5A; }
+  :root.dark { --bg: #0F1714; --card: #1F2E28; --line: #2C3D36; --ink: #EDEAE1; --dim: #9DB0A6; --ok: #5FB089; }
+  html, body, #map { margin: 0; padding: 0; height: 100%; width: 100%; background: var(--bg); }
+  .leaflet-control-attribution { font-size: 9px; }
+  /* Dark theme: the same filter the web app applies via styles/leaflet-theme.css, so the two maps read
+     as one product. Only the raster tiles are filtered; vector overlays keep their brand colours. */
+  .dark .leaflet-tile { filter: invert(1) hue-rotate(180deg) brightness(0.85) contrast(0.9); }
+  #offline {
+    display: none; position: absolute; inset: 0; z-index: 500;
+    align-items: center; justify-content: center; text-align: center;
+    font: 14px system-ui, sans-serif; color: var(--dim); background: var(--bg);
+    padding: 24px;
+  }
+  #offline.shown { display: flex; }
+  .puck {
+    width: 34px; height: 34px; border-radius: 17px; border: 1px solid var(--line);
+    background: var(--card); color: var(--ink);
+    font: 600 14px/32px system-ui, sans-serif; text-align: center;
+  }
+  .puck.home { border-color: var(--ok); }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="offline">Map tiles need a connection. Everyone's position is still listed below.</div>
+<script src="leaflet.js"></script>
+<script>
+  // Leaflet resolves its default marker images relative to the stylesheet; we draw our own DivIcon pucks
+  // instead, so no image path juggling is needed and the pucks match the app's visual language.
+  var map = L.map('map', { zoomControl: true, attributionControl: true });
+  var tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'
+  }).addTo(map);
+
+  // A tile that never arrives means no connection (or a blocked egress in a self-hosted install). Say so
+  // once; never throw, and never blank the page — the list below the map is still the real answer.
+  var tileFailures = 0;
+  tiles.on('tileerror', function () {
+    tileFailures += 1;
+    if (tileFailures >= 3) { document.getElementById('offline').classList.add('shown'); }
+  });
+  tiles.on('tileload', function () {
+    tileFailures = 0;
+    document.getElementById('offline').classList.remove('shown');
+  });
+
+  var overlays = L.layerGroup().addTo(map);
+  var hasFittedOnce = false;
+  var homeCircle = null;
+
+  function puckIcon(person) {
+    return L.divIcon({
+      className: '',
+      html: '<div class="puck' + (person.isHome ? ' home' : '') + '">' + escapeHtml(person.initial) + '</div>',
+      iconSize: [34, 34],
+      iconAnchor: [17, 17]
+    });
+  }
+
+  function escapeHtml(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function homeColour() { return getComputedStyle(document.documentElement).getPropertyValue('--ok'); }
+
+  function setTheme(name) {
+    document.documentElement.classList.toggle('dark', name === 'dark');
+    if (homeCircle) { homeCircle.setStyle({ color: homeColour() }); }
+  }
+
+  // The ONLY entry point the host calls. Base64 in, because EvaluateJavaScriptAsync mangles quotes and
+  // newlines; the alphabet here cannot be corrupted by its wrapper.
+  function setFrameB64(encoded) {
+    var frame;
+    try {
+      frame = JSON.parse(decodeURIComponent(escape(atob(encoded))));
+    } catch (e) {
+      return; // A corrupt frame must never blank a map that is already drawn.
+    }
+
+    overlays.clearLayers();
+
+    var home = [frame.homeLatitude, frame.homeLongitude];
+    homeCircle = L.circle(home, {
+      radius: frame.homeRadiusMetres,
+      color: homeColour(), weight: 1, fillOpacity: 0.06
+    }).addTo(overlays);
+
+    var points = [home];
+    (frame.people || []).forEach(function (person) {
+      var at = [person.latitude, person.longitude];
+      points.push(at);
+      L.marker(at, { icon: puckIcon(person), title: person.name })
+        .on('click', function () {
+          // JS -> C#: MAUI has no postMessage, so a cancelled navigation on a private scheme is the bridge.
+          // The DEVICE, not the person: one person may own two pucks and they must select apart.
+          window.location.href = 'reeve-map://person/' + encodeURIComponent(person.deviceId);
+        })
+        .addTo(overlays);
+    });
+
+    // Fit once, then leave the viewport alone: re-fitting on every 30 s refresh would yank the map out from
+    // under someone who just panned or zoomed.
+    if (!hasFittedOnce) {
+      if (points.length > 1) {
+        map.fitBounds(L.latLngBounds(points).pad(0.25));
+      } else {
+        map.setView(home, 15);
+      }
+      hasFittedOnce = true;
+    }
+  }
+
+  // Somewhere to look before the first frame arrives.
+  map.setView([20, 0], 2);
+</script>
+</body>
+</html>

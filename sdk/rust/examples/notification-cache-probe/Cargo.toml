@@ -1,0 +1,20 @@
+[package]
+name = "reeve-example-notification-cache-probe"
+version = "1.0.0"
+edition = "2021"
+description = "Test fixture: a Reeve WASM notification-sink (Rust) whose test export round-trips a value through the gated cache capability."
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+reeve-plugin-sdk = { path = "../.." }
+extism-pdk = "1"
+serde_json = "1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true

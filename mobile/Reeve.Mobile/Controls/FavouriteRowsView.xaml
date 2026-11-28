@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<ContentView
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:shapes="clr-namespace:Microsoft.Maui.Controls.Shapes;assembly=Microsoft.Maui.Controls"
+    x:Class="Reeve.Mobile.Controls.FavouriteRowsView"
+    HorizontalOptions="Fill">
+
+    <VerticalStackLayout Spacing="12" HorizontalOptions="Fill">
+
+        <Border StrokeThickness="0"
+                IsVisible="False"
+                Padding="16,0"
+                MinimumHeightRequest="56"
+                BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}"
+                HorizontalOptions="Fill">
+            <Border.StrokeShape>
+                <shapes:RoundRectangle CornerRadius="16" />
+            </Border.StrokeShape>
+            <Border.GestureRecognizers>
+                <TapGestureRecognizer Command="{Binding AddFavouriteCommand}" />
+            </Border.GestureRecognizers>
+            <Border.Triggers>
+                <DataTrigger TargetType="Border" Binding="{Binding IsFavourite}" Value="False">
+                    <Setter Property="IsVisible" Value="True" />
+                </DataTrigger>
+            </Border.Triggers>
+            <Label Text="Add to favourites"
+                   FontSize="15"
+                   VerticalOptions="Center"
+                   TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+        </Border>
+
+        <Border StrokeThickness="0"
+                IsVisible="False"
+                Padding="16,0"
+                MinimumHeightRequest="56"
+                BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}"
+                HorizontalOptions="Fill">
+            <Border.StrokeShape>
+                <shapes:RoundRectangle CornerRadius="16" />
+            </Border.StrokeShape>
+            <Border.GestureRecognizers>
+                <TapGestureRecognizer Command="{Binding RemoveFavouriteCommand}" />
+            </Border.GestureRecognizers>
+            <Border.Triggers>
+                <DataTrigger TargetType="Border" Binding="{Binding IsFavourite}" Value="True">
+                    <Setter Property="IsVisible" Value="True" />
+                </DataTrigger>
+            </Border.Triggers>
+            <Label Text="Remove from favourites"
+                   FontSize="15"
+                   VerticalOptions="Center"
+                   TextColor="{AppThemeBinding Light={StaticResource BrandLight}, Dark={StaticResource BrandDark}}" />
+        </Border>
+
+    </VerticalStackLayout>
+</ContentView>

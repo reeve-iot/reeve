@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<ContentView
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:shapes="clr-namespace:Microsoft.Maui.Controls.Shapes;assembly=Microsoft.Maui.Controls"
+    x:Class="Reeve.Mobile.Controls.OfflineBanner"
+    x:Name="Root"
+    HorizontalOptions="Fill">
+
+    <Border Padding="16,12"
+            StrokeThickness="1"
+            Stroke="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}"
+            BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}"
+            HorizontalOptions="Fill">
+        <Border.StrokeShape>
+            <shapes:RoundRectangle CornerRadius="14" />
+        </Border.StrokeShape>
+
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" RowSpacing="0">
+            <Label x:Name="Copy"
+                   Grid.Column="0"
+                   FontSize="14"
+                   LineBreakMode="WordWrap"
+                   VerticalOptions="Center"
+                   TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+
+            <Border Grid.Column="1"
+                    Padding="16,0"
+                    MinimumHeightRequest="48"
+                    MinimumWidthRequest="48"
+                    StrokeThickness="1"
+                    Stroke="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}"
+                    BackgroundColor="Transparent"
+                    VerticalOptions="Center">
+                <Border.StrokeShape>
+                    <shapes:RoundRectangle CornerRadius="12" />
+                </Border.StrokeShape>
+                <Border.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="OnTryAgainTapped" />
+                </Border.GestureRecognizers>
+                <Label Text="Try again"
+                       FontSize="14"
+                       FontAttributes="Bold"
+                       VerticalOptions="Center"
+                       HorizontalOptions="Center"
+                       TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+            </Border>
+        </Grid>
+    </Border>
+</ContentView>

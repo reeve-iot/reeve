@@ -1,0 +1,12 @@
+{{#each crates}}
+{{{package.name}}} {{{package.version}}} | {{{license}}} | {{{package.repository}}}
+{{/each}}
+
+Licence texts
+{{#each licenses}}
+
+---- {{{name}}} ({{{id}}})
+Applies to: {{#each used_by}}{{{crate.name}}} {{{crate.version}}}{{#unless @last}}, {{/unless}}{{/each}}
+
+{{{text}}}
+{{/each}}

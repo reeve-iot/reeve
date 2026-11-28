@@ -1,0 +1,64 @@
+<svg viewBox="0 0 1140 540" xmlns="http://www.w3.org/2000/svg" font-family="Inter, system-ui, sans-serif" role="img" aria-label="Reeve logo clear-space and minimum-size guide">
+  <title>Reeve — clear space & minimum size</title>
+
+  <defs>
+    <g id="mark" fill="none" stroke-linecap="round">
+      <g stroke="#1B4332" stroke-width="5">
+        <line x1="17" y1="14" x2="17" y2="50"/>
+        <line x1="27" y1="14" x2="27" y2="50"/>
+        <line x1="37" y1="14" x2="37" y2="50"/>
+        <line x1="47" y1="14" x2="47" y2="50"/>
+      </g>
+      <line x1="11" y1="48" x2="53" y2="16" stroke="#C9A267" stroke-width="5"/>
+    </g>
+    <g id="mark-mono" fill="none" stroke="#475569" stroke-width="5" stroke-linecap="round">
+      <line x1="17" y1="14" x2="17" y2="50"/>
+      <line x1="27" y1="14" x2="27" y2="50"/>
+      <line x1="37" y1="14" x2="37" y2="50"/>
+      <line x1="47" y1="14" x2="47" y2="50"/>
+      <line x1="11" y1="48" x2="53" y2="16"/>
+    </g>
+  </defs>
+
+  <line x1="590" y1="70" x2="590" y2="486" stroke="#E4DDCF" stroke-width="1.5"/>
+
+  <text x="60" y="50" font-size="20" font-weight="600" fill="#1B4332" letter-spacing="0.06em">CLEAR SPACE</text>
+
+  <rect x="60" y="120" width="357" height="339" fill="none" stroke="#94A3B8" stroke-width="1.5" stroke-dasharray="7 6"/>
+  <use href="#mark" transform="translate(238.5,289.5) scale(3) translate(-32,-32)"/>
+
+  <g stroke="#475569" stroke-width="1.25" fill="#475569">
+    <line x1="60" y1="405" x2="168" y2="405"/>
+    <line x1="60" y1="399" x2="60" y2="411"/>
+    <line x1="168" y1="399" x2="168" y2="411"/>
+  </g>
+  <text x="114" y="398" font-size="17" font-weight="600" fill="#475569" text-anchor="middle">X</text>
+
+  <g stroke="#475569" stroke-width="1.25" fill="#475569">
+    <line x1="305" y1="235.5" x2="305" y2="343.5"/>
+    <line x1="299" y1="235.5" x2="311" y2="235.5"/>
+    <line x1="299" y1="343.5" x2="311" y2="343.5"/>
+  </g>
+  <text x="318" y="294" font-size="15" fill="#475569">= X (bar height)</text>
+
+  <text x="60" y="500" font-size="15" fill="#475569">Clear space = <tspan font-weight="600">X</tspan> on every side. X = the height of one vertical bar.</text>
+
+  <text x="640" y="50" font-size="20" font-weight="600" fill="#1B4332" letter-spacing="0.06em">MINIMUM SIZE</text>
+
+  <use href="#mark" transform="translate(700,190) scale(1.5) translate(-32,-32)"/>
+  <use href="#mark" transform="translate(815,190) scale(0.75) translate(-32,-32)"/>
+  <use href="#mark" transform="translate(900,190) scale(0.5) translate(-32,-32)"/>
+  <use href="#mark-mono" transform="translate(975,190) scale(0.25) translate(-32,-32)"/>
+
+  <g font-size="14" fill="#475569" text-anchor="middle">
+    <text x="700" y="262">96 px</text>
+    <text x="815" y="262">48 px</text>
+    <text x="900" y="262">32 px</text>
+    <text x="975" y="262">16 px</text>
+  </g>
+  <text x="975" y="282" font-size="12" fill="#94A3B8" text-anchor="middle">mono</text>
+
+  <text x="640" y="330" font-size="15" fill="#475569">Minimum <tspan font-weight="600">16 px</tspan>. Below 16 px, or in single-ink contexts,</text>
+  <text x="640" y="352" font-size="15" fill="#475569">use the mono mark and verify the diagonal still reads.</text>
+  <text x="640" y="380" font-size="14" fill="#94A3B8">The favicon tile drops to 3 verticals for 16 px legibility.</text>
+</svg>

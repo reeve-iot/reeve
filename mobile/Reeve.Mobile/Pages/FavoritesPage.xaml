@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:converters="clr-namespace:Reeve.Mobile.Converters"
+             x:Class="Reeve.Mobile.Pages.FavoritesPage"
+             Title="Home"
+             BackgroundColor="{AppThemeBinding Light={StaticResource InkLight}, Dark={StaticResource InkDark}}">
+    <ContentPage.Resources>
+        <converters:DeviceUnreachableConverter x:Key="DeviceUnreachable" />
+    </ContentPage.Resources>
+    <Grid RowDefinitions="Auto,Auto,*" Padding="20" RowSpacing="14">
+        <Border Grid.Row="0" StrokeShape="RoundRectangle 12" BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}" Padding="18">
+            <VerticalStackLayout Spacing="6">
+                <Label Text="Favorite devices" Style="{StaticResource DisplayText}" />
+                <Label Text="Quick controls for the devices you use every day." Style="{StaticResource MetaText}" />
+            </VerticalStackLayout>
+        </Border>
+
+        <VerticalStackLayout Grid.Row="1" Spacing="10">
+            <Label Text="{Binding StatusMessage}" Style="{StaticResource MetaText}" />
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                <Button Text="+ Add device" Command="{Binding AddDeviceCommand}" />
+                <Button Grid.Column="1" Text="Refresh" Command="{Binding RefreshCommand}" Style="{StaticResource ActionButton}" />
+            </Grid>
+        </VerticalStackLayout>
+
+        <CollectionView Grid.Row="2" ItemsSource="{Binding FavoriteDevices}" SelectionMode="None">
+            <CollectionView.EmptyView>
+                <Border StrokeShape="RoundRectangle 12" BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}" Padding="20">
+                    <Label Text="No favorite devices available." Style="{StaticResource MetaText}" />
+                </Border>
+            </CollectionView.EmptyView>
+            <CollectionView.ItemTemplate>
+                <DataTemplate>
+                    <Border StrokeShape="RoundRectangle 12" BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}" Padding="16" Margin="0,0,0,12">
+                        <Grid RowDefinitions="Auto,Auto,Auto" ColumnDefinitions="*,Auto" RowSpacing="6">
+                            <Label Text="{Binding FriendlyName}" Style="{StaticResource BodyText}" />
+                            <Label Grid.Column="1" Text="{Binding Freshness}" Style="{StaticResource MetaText}" />
+                            <Label Grid.Row="1" Text="{Binding RoomName}" Style="{StaticResource MetaText}" />
+                            <Label Grid.Row="1" Grid.Column="1" Text="{Binding CategoryName}" Style="{StaticResource MetaText}" />
+                            <Label Grid.Row="2" Text="{Binding Availability}" Style="{StaticResource MetaText}">
+                                <Label.Triggers>
+                                    <DataTrigger TargetType="Label" Binding="{Binding ., Converter={StaticResource DeviceUnreachable}}" Value="True">
+                                        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource ErrTextLight}, Dark={StaticResource ErrTextDark}}" />
+                                    </DataTrigger>
+                                </Label.Triggers>
+                            </Label>
+                            <Button Grid.Row="2" Grid.Column="1"
+                                    Text="Open"
+                                    Command="{Binding Source={RelativeSource AncestorType={x:Type ContentPage}}, Path=BindingContext.OpenDeviceCommand}"
+                                    CommandParameter="{Binding .}"
+                                    Style="{StaticResource ActionButton}" />
+                        </Grid>
+                    </Border>
+                </DataTemplate>
+            </CollectionView.ItemTemplate>
+        </CollectionView>
+    </Grid>
+</ContentPage>

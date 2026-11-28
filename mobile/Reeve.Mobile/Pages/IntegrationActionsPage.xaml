@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:shapes="clr-namespace:Microsoft.Maui.Controls.Shapes;assembly=Microsoft.Maui.Controls"
+             xmlns:vm="clr-namespace:Reeve.Mobile.Core.ViewModels;assembly=Reeve.Mobile.Core"
+             xmlns:flows="clr-namespace:Reeve.Mobile.Core.Services.ActionFlows;assembly=Reeve.Mobile.Core"
+             x:Class="Reeve.Mobile.Pages.IntegrationActionsPage"
+             x:DataType="vm:IntegrationActionsViewModel"
+             Title="Integration actions"
+             BackgroundColor="{AppThemeBinding Light={StaticResource InkLight}, Dark={StaticResource InkDark}}">
+
+    <Grid RowDefinitions="Auto,*">
+
+        <Grid Grid.Row="0" Padding="16,8" MinimumHeightRequest="48" VerticalOptions="Center"
+              BackgroundColor="Transparent">
+            <Grid.GestureRecognizers>
+                <TapGestureRecognizer Command="{Binding LeaveCommand}" />
+            </Grid.GestureRecognizers>
+            <Label Text="{x:Static vm:IntegrationActionsViewModel.BackLabel}"
+                   Style="{StaticResource BodyText}"
+                   TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}"
+                   HorizontalOptions="Start" VerticalTextAlignment="Center" />
+        </Grid>
+
+        <ScrollView Grid.Row="1">
+            <VerticalStackLayout Padding="16,0,16,32" Spacing="16">
+
+                <VerticalStackLayout Spacing="16" IsVisible="{Binding ShowsList}">
+                    <Label Text="{x:Static vm:IntegrationActionsViewModel.Headline}" Style="{StaticResource DisplayText}" />
+                    <Label Text="{x:Static vm:IntegrationActionsViewModel.Intro}" Style="{StaticResource MetaText}" />
+
+                    <Label Text="{Binding StatusText}" IsVisible="{Binding ShowsStatus}" Style="{StaticResource BodyText}" />
+
+                    <Button Text="{x:Static vm:IntegrationActionsViewModel.RetryLabel}"
+                            Command="{Binding LoadCommand}" IsVisible="{Binding ShowsRetry}"
+                            Style="{StaticResource ActionButton}" />
+
+                    <VerticalStackLayout Spacing="8" BindableLayout.ItemsSource="{Binding Entries}"
+                                         IsEnabled="{Binding EntriesEnabled}" Opacity="{Binding EntriesOpacity}">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate x:DataType="flows:ActionFlowEntry">
+                                <Border Padding="16" MinimumHeightRequest="56" StrokeThickness="1"
+                                        BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}"
+                                        Stroke="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}">
+                                    <Border.StrokeShape>
+                                        <shapes:RoundRectangle CornerRadius="12" />
+                                    </Border.StrokeShape>
+                                    <Border.GestureRecognizers>
+                                        <TapGestureRecognizer Tapped="OnEntryTapped" />
+                                    </Border.GestureRecognizers>
+                                    <VerticalStackLayout Spacing="2">
+                                        <Label Text="{Binding Label}" Style="{StaticResource BodyText}" />
+                                        <Label Text="{Binding InstanceName}" Style="{StaticResource MetaText}" />
+                                    </VerticalStackLayout>
+                                </Border>
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </VerticalStackLayout>
+                </VerticalStackLayout>
+
+                <VerticalStackLayout IsVisible="{Binding ShowsRunner}">
+                <VerticalStackLayout Spacing="16" BindingContext="{Binding Runner}" x:DataType="vm:ActionFlowRunnerViewModel">
+
+                    <Label Text="{Binding Title}" Style="{StaticResource DisplayText}" />
+                    <Label Text="{Binding Notice}" Style="{StaticResource MetaText}" />
+                    <Label Text="{Binding Message}" Style="{StaticResource BodyText}" />
+                    <ActivityIndicator IsVisible="{Binding IsWorking}" IsRunning="{Binding IsWorking}"
+                                       HorizontalOptions="Start" WidthRequest="40" HeightRequest="40"
+                                       Color="{AppThemeBinding Light={StaticResource BrandLight}, Dark={StaticResource BrandDark}}" />
+                    <Label Text="{Binding WaitingMessage}" IsVisible="{Binding ShowsWaiting}" Style="{StaticResource MetaText}" />
+
+                    <VerticalStackLayout Spacing="8" IsVisible="{Binding ShowsChoices}"
+                                         BindableLayout.ItemsSource="{Binding Choices}">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate x:DataType="flows:ClientValueChoice">
+                                <Border Padding="16" MinimumHeightRequest="56" StrokeThickness="1"
+                                        BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}"
+                                        Stroke="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}">
+                                    <Border.StrokeShape>
+                                        <shapes:RoundRectangle CornerRadius="12" />
+                                    </Border.StrokeShape>
+                                    <Border.GestureRecognizers>
+                                        <TapGestureRecognizer Tapped="OnChoiceTapped" />
+                                    </Border.GestureRecognizers>
+                                    <VerticalStackLayout Spacing="2">
+                                        <Label Text="{Binding Title}" Style="{StaticResource BodyText}" />
+                                        <Label Text="{Binding Detail}" Style="{StaticResource MetaText}" />
+                                    </VerticalStackLayout>
+                                </Border>
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </VerticalStackLayout>
+
+                    <VerticalStackLayout Spacing="4" IsVisible="{Binding ShowsResult}"
+                                         BindableLayout.ItemsSource="{Binding ResultLines}">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate x:DataType="x:String">
+                                <Label Text="{Binding .}" Style="{StaticResource BodyText}" />
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </VerticalStackLayout>
+
+                    <Button Text="{Binding AcceptText}" Command="{Binding ContinueCommand}" IsVisible="{Binding ShowsContinue}"
+                            Style="{StaticResource ActionButtonBrand}" />
+                    <Button Text="{Binding AcceptText}" Command="{Binding TryAgainCommand}" IsVisible="{Binding ShowsTryAgain}"
+                            Style="{StaticResource ActionButtonBrand}" />
+                    <Button Text="{Binding AcceptText}" Command="{Binding AcceptCommand}" IsVisible="{Binding ShowsConfirm}"
+                            Style="{StaticResource ActionButtonBrand}" />
+                    <Button Text="{Binding CancelText}" Command="{Binding DeclineCommand}"
+                            IsVisible="{Binding ShowsChoices}" Style="{StaticResource ActionButton}" />
+                    <Button Text="{Binding CancelText}" Command="{Binding DeclineCommand}"
+                            IsVisible="{Binding ShowsConfirm}" Style="{StaticResource ActionButton}" />
+
+                    <Button Text="{x:Static vm:IntegrationActionsViewModel.CloseLabel}"
+                            Clicked="OnCloseRunnerClicked" Style="{StaticResource ActionButton}">
+                        <Button.Triggers>
+                            <DataTrigger TargetType="Button" Binding="{Binding IsWorking}" Value="True">
+                                <Setter Property="BackgroundColor" Value="Transparent" />
+                                <Setter Property="Opacity" Value="0.7" />
+                            </DataTrigger>
+                        </Button.Triggers>
+                    </Button>
+                </VerticalStackLayout>
+                </VerticalStackLayout>
+
+            </VerticalStackLayout>
+        </ScrollView>
+    </Grid>
+</ContentPage>

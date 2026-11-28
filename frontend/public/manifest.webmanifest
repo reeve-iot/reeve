@@ -1,0 +1,19 @@
+{
+  "name": "Reeve",
+  "short_name": "Reeve",
+  "description": "Engineered home automation for serious operators.",
+  "id": "/app/dashboard",
+  "start_url": "/app",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0F1714",
+  "theme_color": "#0F1714",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

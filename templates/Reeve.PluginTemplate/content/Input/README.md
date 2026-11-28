@@ -1,0 +1,34 @@
+# MyPlugin (Input)
+
+Generated from `dotnet new reeve-plugin --kind=Input`.
+
+## Building
+
+This project consumes the Reeve SDK (`Reeve.PluginAbstractions`, `Reeve.PluginAuthoring.TestKit`) as `PackageReference`s from nuget.org. No repository checkout, private feed or `nuget.config` is needed:
+
+```bash
+dotnet build
+dotnet test ./tests
+```
+
+## 15-minute path
+
+1. Open the project in your IDE. Replace the `acme-my-plugin` slug in `MyPluginFactory.cs` and `reeve-plugin.json` with your own.
+2. Implement the integration in `MyPlugin.cs`. `StartAsync` connects, `SendDeviceCommandAsync` forwards commands to the device and `TriggerResyncAsync` repeats discovery.
+3. Use `hostServices.DeviceEvents` to publish discovered devices and state changes, and `hostServices.IssueRegistry` to surface repair issues to the operator.
+4. Run `dotnet test ./tests`. The smoke test loads your DLL with the TestKit harness in the test process and asserts that the factory is wired correctly. It does not use the host's load context; `reeve-plugindev validate` runs the host's pre-flight checks on a built DLL.
+5. Hot-reload against a backend run from source: `reeve-plugindev watch --project . --backend http://localhost:5299 --instance <pluginInstanceId> --auth-header "Bearer <token>"` rebuilds on save and asks the backend to reload the instance. Install the tool first with `dotnet tool install -g Reeve.PluginDev`. The [contribution kit](https://github.com/reeve-iot/reeve/blob/main/docs/development/plugin-contribution-kit.md) shows how the backend loads your build.
+6. Push a `v*` tag. The included workflow packs the plugin with `reeve-plugindev pack` and pushes it to the repository's container registry, where operators add it as an OCI repository.
+
+## Layout
+
+- `MyPlugin.csproj` is the plugin project. It produces `Reeve.Plugins.MyPlugin.dll`.
+- `MyPlugin.cs`, `MyPluginFactory.cs` and `MyPluginRegistration.cs` are the integration surface.
+- `reeve-plugin.json` is the manifest the host validates before it loads the plugin (`pluginTypeId`, `capabilities`, `minBackendVersion` and so on).
+- `tests/` holds an xUnit smoke test using `Reeve.PluginAuthoring.TestKit` (`PluginHarness`, `FakePluginHostServices`).
+- `Properties/launchSettings.json` is a debugger configuration for VS Code, Rider and Visual Studio.
+- `.github/workflows/build-and-publish.yml` is a sample GitHub Actions release workflow that packs the plugin and pushes it to the registry.
+
+## Trust model
+
+Plugins are trusted in-process DLLs, not sandboxed. Pre-flight validation rejects malformed DLLs and manifest mismatches before the host swaps the running instance, but anything that passes it runs with the full privileges of the backend process. See the [contribution kit](https://github.com/reeve-iot/reeve/blob/main/docs/development/plugin-contribution-kit.md).

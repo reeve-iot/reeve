@@ -1,0 +1,841 @@
+using System.Collections.ObjectModel;
+using System.Net;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Reeve.Contracts;
+using Reeve.Contracts.Devices.Canonical;
+using Reeve.Mobile.Core.Abstractions;
+using Reeve.Mobile.Core.BabyMonitor;
+using Reeve.Mobile.Core.Devices;
+using Reeve.Mobile.Core.Household;
+using Reeve.Mobile.Core.Models;
+using Reeve.Mobile.Core.Navigation;
+using Reeve.Mobile.Core.Scenes;
+using Reeve.Mobile.Core.Services;
+
+namespace Reeve.Mobile.Core.ViewModels;
+
+public sealed record RoomBandRow(Guid RoomId, string Name, string OnLabel, string Temperature, TileTone Tone)
+{
+    public bool HasOn => OnLabel.Length > 0;
+
+    public bool HasTemperature => Temperature.Length > 0;
+}
+
+public sealed record ScenePill(SceneChip? Scene, string Text)
+{
+    public bool IsMore => Scene is null;
+
+    public bool IsScene => Scene is not null;
+}
+
+public sealed record FavouriteRow(DeviceTileState Tile)
+{
+    public Guid DeviceId => Tile.DeviceId;
+
+    public string Name => Tile.Name;
+
+    public string IconKey => Tile.IconKey;
+
+    public TileTone Tone => Tile.Tone;
+
+    public string StatusLine => Tile.StatusLine;
+
+    public bool CanToggle => Tile.CanToggle;
+
+    public bool ToggleOn => Tile.ToggleOn;
+
+    public bool ToggleEnabled => Tile.ToggleEnabled;
+}
+
+public partial class HomeDashboardViewModel : ObservableObject, IDisposable, IHostTabActivation
+{
+    private readonly IReeveApiClient apiClient;
+    private readonly IOfflineCacheStore offlineCacheStore;
+    private readonly IDeviceUpdatesClient updatesClient;
+    private readonly IFavouritesService favouritesService;
+    private readonly IAppNavigator navigator;
+    private readonly IApiConfigurationStore? apiConfigurationStore;
+    private readonly Func<DateTimeOffset> clock;
+    private readonly TimeProvider timeProvider;
+    private readonly IViewModeService viewModeService;
+    private readonly IChangeStripPresenter? changeStrip;
+    private readonly ISessionService? sessionService;
+    private readonly IFavouritesChangeSignal? favouritesChanged;
+    private readonly IMainThreadDispatcher? mainThread;
+    private readonly IBabyMonitorApiClient babyMonitorApi;
+    private readonly IBabyMonitorSessions babyMonitor;
+    private readonly IBabyMonitorShortcut babyMonitorShortcut;
+    private readonly TileToggleRunner toggleRunner;
+    private readonly HashSet<Guid> runningScenes = [];
+    private IReadOnlyList<SceneChip> allScenes = [];
+    private IReadOnlyList<BabyMonitorMyProfileResponse> babyMonitorMine = [];
+    private readonly object offerGate = new();
+    private bool babyMonitorResolved;
+    private bool? reportedOffer;
+
+    private List<TypedDeviceSummaryResponse> allDevices = [];
+    private ViewMode mode = ViewMode.Basic;
+    private IReadOnlyList<RoomResponse> allRooms = [];
+    private IReadOnlyCollection<MainMeterDevice> mainMeters = [];
+    private IReadOnlyList<Guid> favouriteIds = [];
+    private DateTimeOffset capturedAtUtc;
+    private bool initialized;
+
+    public HomeDashboardViewModel(
+        IReeveApiClient apiClient,
+        IOfflineCacheStore offlineCacheStore,
+        IDeviceUpdatesClient updatesClient,
+        IFavouritesService favouritesService,
+        IAppNavigator navigator,
+        IBabyMonitorApiClient babyMonitorApi,
+        IBabyMonitorSessions babyMonitor,
+        IBabyMonitorShortcut babyMonitorShortcut,
+        IViewModeService viewModeService,
+        IApiConfigurationStore? apiConfigurationStore = null,
+        Func<DateTimeOffset>? clock = null,
+        TimeProvider? timeProvider = null,
+        IChangeStripPresenter? changeStrip = null,
+        ISessionService? sessionService = null,
+        IFavouritesChangeSignal? favouritesChanged = null,
+        IMainThreadDispatcher? mainThread = null)
+    {
+        this.apiClient = apiClient;
+        this.offlineCacheStore = offlineCacheStore;
+        this.updatesClient = updatesClient;
+        this.favouritesService = favouritesService;
+        this.navigator = navigator;
+        this.apiConfigurationStore = apiConfigurationStore;
+        this.clock = clock ?? (() => DateTimeOffset.UtcNow);
+        this.timeProvider = timeProvider ?? TimeProvider.System;
+        this.changeStrip = changeStrip;
+        this.sessionService = sessionService;
+        this.favouritesChanged = favouritesChanged;
+        this.mainThread = mainThread;
+        this.viewModeService = viewModeService;
+        this.babyMonitorApi = babyMonitorApi;
+        this.babyMonitor = babyMonitor;
+        this.babyMonitorShortcut = babyMonitorShortcut;
+        toggleRunner = new TileToggleRunner(apiClient, id => allDevices.Find(d => d.Id == id), PatchDevice, ShowToggleNotice);
+
+        updatesClient.DeviceStateChanged += OnDeviceStateChanged;
+        updatesClient.DeviceAvailabilityChanged += OnDeviceAvailabilityChanged;
+        updatesClient.ListRefreshDue += OnListRefreshDue;
+        this.babyMonitor.Changed += OnBabyMonitorSessionsChanged;
+        if (favouritesChanged is not null)
+        {
+            favouritesChanged.Changed += OnFavouritesChanged;
+        }
+    }
+
+    public void Dispose()
+    {
+        babyMonitor.Changed -= OnBabyMonitorSessionsChanged;
+        updatesClient.DeviceStateChanged -= OnDeviceStateChanged;
+        updatesClient.DeviceAvailabilityChanged -= OnDeviceAvailabilityChanged;
+        updatesClient.ListRefreshDue -= OnListRefreshDue;
+        if (favouritesChanged is not null)
+        {
+            favouritesChanged.Changed -= OnFavouritesChanged;
+        }
+    }
+
+    void IHostTabActivation.OnHostTabActivated() => _ = ObserveAsync(OnReappearingAsync());
+
+    private void OnFavouritesChanged(object? sender, EventArgs e)
+    {
+        if (mainThread is null)
+        {
+            ReloadFavourites();
+            return;
+        }
+
+        mainThread.Post(ReloadFavourites);
+    }
+
+    private void ReloadFavourites() => _ = ObserveAsync(ReloadFavouritesAsync(CancellationToken.None));
+
+    private void OnListRefreshDue()
+    {
+        if (initialized)
+        {
+            _ = RefreshAsync(CancellationToken.None);
+        }
+    }
+
+    [ObservableProperty]
+    private string greeting = string.Empty;
+
+    [ObservableProperty]
+    private string dateLine = string.Empty;
+
+    [ObservableProperty]
+    private bool isRefreshing;
+
+    [ObservableProperty]
+    private bool isOffline;
+
+    [ObservableProperty]
+    private string asOfTime = string.Empty;
+
+    public ObservableCollection<HomeStat> Summary { get; } = [];
+
+    public ObservableCollection<RoomBandRow> Rooms { get; } = [];
+
+    public BatchObservableCollection<FavouriteRow> Favourites { get; } = [];
+
+    [ObservableProperty]
+    private bool hasFavourites;
+
+    [ObservableProperty]
+    private bool hasSummary;
+
+    public BatchObservableCollection<DeviceTileState> UnsortedDevices { get; } = [];
+
+    public ObservableCollection<SceneChip> Scenes { get; } = [];
+
+    public ObservableCollection<ScenePill> ScenePills { get; } = [];
+
+    [ObservableProperty]
+    private bool hasScenes;
+
+    public event Action<SceneListSheetViewModel>? AllScenesRequested;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasNoRooms))]
+    private bool hasRooms;
+
+    public bool HasNoRooms => !HasRooms;
+
+    [ObservableProperty]
+    private string unsortedHead = "Everything, unsorted · 0";
+
+    [ObservableProperty]
+    private string webAppUrl = string.Empty;
+
+    public async Task InitializeAsync(CancellationToken cancellationToken = default)
+    {
+        if (initialized)
+        {
+            return;
+        }
+
+        initialized = true;
+        await updatesClient.StartAsync(cancellationToken);
+        await RefreshAsync(cancellationToken);
+    }
+
+    public async Task OnReappearingAsync(CancellationToken cancellationToken = default)
+    {
+        UpdateBabyMonitorEntry();
+        RefreshHeading();
+        await ReloadFavouritesAsync(cancellationToken);
+    }
+
+    private async Task ReloadFavouritesAsync(CancellationToken cancellationToken)
+    {
+        if (!initialized || allDevices.Count == 0)
+        {
+            return;
+        }
+
+        favouriteIds = await SafeFavouritesAsync(Guarded(() => favouritesService.GetAsync(cancellationToken)));
+        RenderFavourites();
+    }
+
+    [RelayCommand]
+    private Task RefreshAsync() => RefreshAsync(CancellationToken.None);
+
+    [RelayCommand]
+    private Task TryAgainAsync() => RefreshAsync(CancellationToken.None);
+
+    public async Task RefreshAsync(CancellationToken cancellationToken)
+    {
+        if (IsRefreshing)
+        {
+            return;
+        }
+
+        IsRefreshing = true;
+        RefreshHeading();
+        var babyMonitorTask = RefreshBabyMonitorEntryAsync(cancellationToken);
+
+        try
+        {
+            await LoadWebAppUrlAsync(cancellationToken);
+
+            var devicesTask = Guarded(() => apiClient.GetDevicesAsync(cancellationToken));
+            var roomsTask = Guarded(() => apiClient.GetRoomsAsync(cancellationToken));
+            var favouritesTask = Guarded(() => favouritesService.GetAsync(cancellationToken));
+            var mainMetersTask = Guarded(() => apiClient.GetMainMeterDevicesAsync(cancellationToken));
+            var scenesTask = MobilePermissions.MayOfferScenes(sessionService?.CurrentUser)
+                ? Guarded(() => apiClient.GetScenesAsync(cancellationToken))
+                : Task.FromResult<IReadOnlyCollection<SceneSummaryResponse>>([]);
+
+            IReadOnlyCollection<TypedDeviceSummaryResponse> devices;
+            IReadOnlyCollection<RoomResponse> rooms;
+            try
+            {
+                devices = await devicesTask;
+
+                try
+                {
+                    rooms = await roomsTask;
+                }
+                catch (ApiException ex) when (ex.StatusCode == (int)HttpStatusCode.Forbidden)
+                {
+                    rooms = [];
+                }
+            }
+            catch
+            {
+                await ObserveAsync(roomsTask);
+                await ObserveAsync(mainMetersTask);
+                favouriteIds = await SafeFavouritesAsync(favouritesTask);
+                mode = viewModeService.Current;
+                await RenderScenesAsync(scenesTask);
+                await FallBackToCacheAsync(cancellationToken);
+                return;
+            }
+
+            var favourites = await SafeFavouritesAsync(favouritesTask);
+            mainMeters = await SafeMainMetersAsync(mainMetersTask);
+            mode = await viewModeService.RefreshIfOlderThanAsync(ViewModeMaxAge, cancellationToken);
+
+            allRooms = rooms as IReadOnlyList<RoomResponse> ?? rooms.ToList();
+            allDevices = devices.ToList();
+            favouriteIds = favourites;
+            capturedAtUtc = clock();
+            IsOffline = false;
+            AsOfTime = FormatHhmm(ToLocal(capturedAtUtc));
+
+            RenderAll();
+
+            await RenderScenesAsync(scenesTask);
+
+            await offlineCacheStore.SaveDashboardAsync(
+                new DashboardSnapshot(rooms, devices, capturedAtUtc), cancellationToken);
+        }
+        finally
+        {
+            try
+            {
+                await ObserveAsync(babyMonitorTask);
+            }
+            finally
+            {
+                IsRefreshing = false;
+            }
+        }
+    }
+
+    [ObservableProperty]
+    private bool showBabyMonitorEntry;
+
+    [ObservableProperty]
+    private string babyMonitorStatus = string.Empty;
+
+    [ObservableProperty]
+    private TileTone babyMonitorTone = TileTone.Ok;
+
+    [RelayCommand]
+    private Task OpenBabyMonitorAsync() => navigator.GoToBabyMonitorAsync();
+
+    private void OnBabyMonitorSessionsChanged() => UpdateBabyMonitorEntry();
+
+    private async Task RefreshBabyMonitorEntryAsync(CancellationToken cancellationToken)
+    {
+        if (BabyMonitorFlag)
+        {
+            try
+            {
+                var outcome = await babyMonitorApi.GetMyProfilesAsync(cancellationToken);
+                if (outcome is { Kind: ApiOutcomeKind.Ok, Value: { } profiles })
+                {
+                    babyMonitorMine = profiles;
+                    babyMonitorResolved = true;
+                }
+                else if (outcome.Kind == ApiOutcomeKind.Disabled)
+                {
+                    babyMonitorMine = [];
+                    babyMonitorResolved = true;
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+            }
+        }
+        else
+        {
+            babyMonitorResolved = true;
+        }
+
+        UpdateBabyMonitorEntry();
+    }
+
+    private bool BabyMonitorFlag => sessionService?.CurrentUser?.Features?.BabyMonitor == true;
+
+    private void UpdateBabyMonitorEntry()
+    {
+        var show = (BabyMonitorFlag && babyMonitorMine.Count > 0)
+            || babyMonitor.Snapshot.Any(view => view.Phase != MonitorPhase.Off);
+        ShowBabyMonitorEntry = show;
+        var line = BabyMonitorEntryStatus.Describe(babyMonitorMine, babyMonitor.Snapshot);
+        BabyMonitorStatus = line.Text;
+        BabyMonitorTone = line.Tone;
+        if (babyMonitorResolved)
+        {
+            ReportShortcutOffer(show);
+        }
+    }
+
+    private void ReportShortcutOffer(bool offered)
+    {
+        lock (offerGate)
+        {
+            if (reportedOffer == offered)
+            {
+                return;
+            }
+
+            reportedOffer = offered;
+        }
+
+        _ = OfferShortcutAsync(offered);
+    }
+
+    private async Task OfferShortcutAsync(bool offered)
+    {
+        try
+        {
+            await babyMonitorShortcut.SetOfferedAsync(offered);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+        }
+    }
+
+    private async Task FallBackToCacheAsync(CancellationToken cancellationToken)
+    {
+        var cached = await offlineCacheStore.LoadDashboardAsync(cancellationToken);
+        if (cached is null)
+        {
+            allDevices = [];
+            allRooms = [];
+            favouriteIds = [];
+            IsOffline = true;
+            AsOfTime = string.Empty;
+            RenderAll();
+            return;
+        }
+
+        allRooms = cached.Rooms as IReadOnlyList<RoomResponse> ?? cached.Rooms.ToList();
+        allDevices = cached.Devices.ToList();
+        capturedAtUtc = cached.CapturedAtUtc;
+        IsOffline = true;
+        AsOfTime = FormatHhmm(ToLocal(cached.CapturedAtUtc));
+        RenderAll();
+    }
+
+    private static readonly TimeSpan ViewModeMaxAge = TimeSpan.FromSeconds(10);
+
+    public ViewMode ViewMode => mode;
+
+    private bool IsShown(TypedDeviceSummaryResponse device) => DeviceVisibility.IsShown(device, mode);
+
+    private HouseholdCounts ProjectCounts() => HouseholdCounts.From(allDevices, allRooms, IsShown, mainMeters);
+
+    private void RenderAll()
+    {
+        RefreshHeading();
+        ApplyCounts(ProjectCounts());
+        HasRooms = Rooms.Count > 0;
+        UnsortedHead = $"Everything, unsorted · {allDevices.Count(IsShown)}";
+
+        RenderFavourites();
+        RenderUnsorted();
+    }
+
+    private void ApplyCounts(HouseholdCounts counts)
+    {
+        SyncSummary(counts.Summary);
+        SyncRooms(counts.Rooms);
+    }
+
+    private void RefreshHeading()
+    {
+        var local = ToLocal(clock());
+        Greeting = HomeGreeting.For(local);
+        DateLine = HomeGreeting.DateLine(local);
+    }
+
+    private void RenderFavourites()
+    {
+        var tiles = favouriteIds
+            .Select(id => allDevices.FirstOrDefault(d => d.Id == id))
+            .Where(d => d is not null && IsShown(d))
+            .Select(d => ToFavouriteRow(d!))
+            .Take(4)
+            .ToList();
+
+        Favourites.Clear();
+        Favourites.AddRange(tiles);
+        HasFavourites = tiles.Count > 0;
+    }
+
+    private FavouriteRow ToFavouriteRow(TypedDeviceSummaryResponse device) => new(DeviceTileState.From(device, clock()));
+
+    private void RenderUnsorted()
+    {
+        UnsortedDevices.Clear();
+        if (HasRooms)
+        {
+            return;
+        }
+
+        var tiles = allDevices
+            .Where(IsShown)
+            .Select(d => DeviceTileState.From(d, clock()))
+            .ToList();
+
+        UnsortedDevices.AddRange(tiles);
+    }
+
+    private void SyncSummary(IReadOnlyList<HomeStat> stats)
+    {
+        if (Summary.Count == stats.Count && Summary.Select(s => s.Kind).SequenceEqual(stats.Select(s => s.Kind)))
+        {
+            for (var i = 0; i < stats.Count; i++)
+            {
+                if (Summary[i] != stats[i])
+                {
+                    Summary[i] = stats[i];
+                }
+            }
+        }
+        else
+        {
+            Summary.Clear();
+            foreach (var stat in stats)
+            {
+                Summary.Add(stat);
+            }
+        }
+
+        HasSummary = Summary.Count > 0;
+    }
+
+    private void SyncRooms(IReadOnlyList<RoomCount> rooms)
+    {
+        var rows = rooms
+            .Select(r => new RoomBandRow(
+                r.RoomId,
+                r.Name,
+                r.LightsOn switch { 0 => string.Empty, 1 => "1 light on", var n => $"{n} lights on" },
+                r.Temperature ?? string.Empty,
+                r.LightsOn > 0 ? TileTone.Warn : TileTone.None))
+            .ToList();
+
+        var sameShape = Rooms.Count == rows.Count &&
+            Rooms.Select(r => r.RoomId).SequenceEqual(rows.Select(r => r.RoomId));
+
+        if (sameShape)
+        {
+            for (var i = 0; i < rows.Count; i++)
+            {
+                if (Rooms[i] != rows[i])
+                {
+                    Rooms[i] = rows[i];
+                }
+            }
+
+            return;
+        }
+
+        Rooms.Clear();
+        foreach (var row in rows)
+        {
+            Rooms.Add(row);
+        }
+    }
+
+    private async Task RenderScenesAsync(Task<IReadOnlyCollection<SceneSummaryResponse>> scenesTask)
+    {
+        try
+        {
+            var scenes = await scenesTask;
+            SyncScenes(SceneChipProjection.Project(scenes, runningSceneId: null));
+        }
+        catch
+        {
+        }
+    }
+
+    private void SyncScenes(IReadOnlyList<SceneChip> chips)
+    {
+        var sameShape = Scenes.Count == chips.Count &&
+            Scenes.Select(c => c.Id).SequenceEqual(chips.Select(c => c.Id));
+
+        if (sameShape)
+        {
+            for (var i = 0; i < chips.Count; i++)
+            {
+                if (Scenes[i] != chips[i])
+                {
+                    Scenes[i] = chips[i];
+                }
+            }
+        }
+        else
+        {
+            Scenes.Clear();
+            foreach (var chip in chips)
+            {
+                Scenes.Add(chip);
+            }
+        }
+
+        allScenes = chips;
+        SyncScenePills(SceneChipProjection.Split(chips));
+        HasScenes = Scenes.Count > 0;
+    }
+
+    private void SyncScenePills(SceneChipSplit split)
+    {
+        var pills = split.Visible.Select(chip => new ScenePill(chip, chip.Name)).ToList();
+        if (split.HasMore)
+        {
+            pills.Add(new ScenePill(null, split.MoreLabel));
+        }
+
+        var sameShape = ScenePills.Count == pills.Count && ScenePills.Zip(pills).All(pair => pair.First.Scene?.Id == pair.Second.Scene?.Id);
+        if (sameShape)
+        {
+            for (var i = 0; i < pills.Count; i++)
+            {
+                if (ScenePills[i] != pills[i])
+                {
+                    ScenePills[i] = pills[i];
+                }
+            }
+
+            return;
+        }
+
+        ScenePills.Clear();
+        foreach (var pill in pills)
+        {
+            ScenePills.Add(pill);
+        }
+    }
+
+    [RelayCommand(AllowConcurrentExecutions = true)]
+    private Task ScenePillTapped(ScenePill? pill)
+    {
+        if (pill is null)
+        {
+            return Task.CompletedTask;
+        }
+
+        if (pill.Scene is { } scene)
+        {
+            return RunSceneAsync(scene);
+        }
+
+        ShowAllScenes();
+        return Task.CompletedTask;
+    }
+
+    private void ShowAllScenes() =>
+        AllScenesRequested?.Invoke(new SceneListSheetViewModel(allScenes, RunSceneAsync));
+
+    private void OnDeviceStateChanged(DeviceStateChangedEvent e)
+    {
+        var device = allDevices.FirstOrDefault(d => d.Id == e.DeviceId);
+        if (device is null)
+        {
+            return;
+        }
+
+        PatchDevice(DeviceSummaryPatch.Apply(device, e));
+    }
+
+    private void OnDeviceAvailabilityChanged(DeviceAvailabilityChangedEvent e)
+    {
+        var device = allDevices.FirstOrDefault(d => d.Id == e.DeviceId);
+        if (device is null)
+        {
+            return;
+        }
+
+        PatchDevice(DeviceSummaryPatch.Apply(device, e));
+    }
+
+    private void PatchDevice(TypedDeviceSummaryResponse updated)
+    {
+        var index = allDevices.FindIndex(d => d.Id == updated.Id);
+        if (index < 0)
+        {
+            return;
+        }
+
+        allDevices[index] = updated;
+
+        ReplaceFavouriteInPlace(updated);
+        if (!HasRooms)
+        {
+            ReplaceTileInPlace(UnsortedDevices, DeviceTileState.From(updated, clock()));
+        }
+
+        ApplyCounts(ProjectCounts());
+    }
+
+    private void ReplaceFavouriteInPlace(TypedDeviceSummaryResponse device)
+    {
+        for (var i = 0; i < Favourites.Count; i++)
+        {
+            if (Favourites[i].DeviceId == device.Id)
+            {
+                Favourites[i] = ToFavouriteRow(device);
+                return;
+            }
+        }
+    }
+
+    private static void ReplaceTileInPlace(IList<DeviceTileState> collection, DeviceTileState tile)
+    {
+        for (var i = 0; i < collection.Count; i++)
+        {
+            if (collection[i].DeviceId == tile.DeviceId)
+            {
+                collection[i] = tile;
+                return;
+            }
+        }
+    }
+
+    [RelayCommand(AllowConcurrentExecutions = true)]
+    private Task ToggleDeviceAsync(Guid deviceId) => toggleRunner.RunAsync(deviceId);
+
+    private void ShowToggleNotice(TileToggleNotice notice)
+    {
+        if (notice.HasMessage)
+        {
+            changeStrip?.Show(new ChangeStripState(notice.Message, Visible: true));
+        }
+    }
+
+    [RelayCommand]
+    private Task RoomBandTapped(Guid roomId) => navigator.GoToDevicesAsync(roomId == Guid.Empty ? null : roomId);
+
+    [RelayCommand]
+    private Task TileTapped(Guid deviceId) => navigator.GoToDeviceAsync(deviceId);
+
+    private async Task RunSceneAsync(SceneChip? chip)
+    {
+        if (chip is null || !runningScenes.Add(chip.Id))
+        {
+            return;
+        }
+
+        try
+        {
+            var result = await apiClient.ActivateSceneAsync(chip.Id, CancellationToken.None);
+            changeStrip?.Show(ChangeStrip.FromSceneActivation(result));
+        }
+        catch (Exception exception) when (WriteOutcomeHandler.IsOutcome(exception))
+        {
+            await WriteOutcomeHandler.TryHandleAsync(exception,
+                message => changeStrip?.Show(new ChangeStripState(message, Visible: true)),
+                () => RefreshAsync(CancellationToken.None));
+        }
+        catch
+        {
+            changeStrip?.Show(ChangeStrip.Failure());
+        }
+        finally
+        {
+            runningScenes.Remove(chip.Id);
+        }
+    }
+
+    private async Task<IReadOnlyList<Guid>> SafeFavouritesAsync(Task<IReadOnlyList<Guid>> favouritesTask)
+    {
+        try
+        {
+            return await favouritesTask;
+        }
+        catch
+        {
+            return favouriteIds;
+        }
+    }
+
+    private async Task<IReadOnlyCollection<MainMeterDevice>> SafeMainMetersAsync(Task<MainMeterDevicesResponse> mainMetersTask)
+    {
+        try
+        {
+            return (await mainMetersTask).Mains;
+        }
+        catch
+        {
+            return mainMeters;
+        }
+    }
+
+    private static Task<T> Guarded<T>(Func<Task<T>> start)
+    {
+        try
+        {
+            return start();
+        }
+        catch (Exception ex)
+        {
+            return Task.FromException<T>(ex);
+        }
+    }
+
+    private static async Task ObserveAsync(Task task)
+    {
+        try
+        {
+            await task;
+        }
+        catch
+        {
+        }
+    }
+
+    private static async Task<IReadOnlyList<Guid>> ObserveAsync(Task<IReadOnlyList<Guid>> task)
+    {
+        try
+        {
+            return await task;
+        }
+        catch
+        {
+            return [];
+        }
+    }
+
+    private DateTimeOffset ToLocal(DateTimeOffset utc) => TimeZoneInfo.ConvertTime(utc, timeProvider.LocalTimeZone);
+
+    private static string FormatHhmm(DateTimeOffset time) =>
+        time.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+
+    public async Task LoadWebAppUrlAsync(CancellationToken cancellationToken = default)
+    {
+        if (apiConfigurationStore is null)
+        {
+            return;
+        }
+
+        try
+        {
+            WebAppUrl = await apiConfigurationStore.GetBaseUrlAsync(cancellationToken) ?? string.Empty;
+        }
+        catch
+        {
+        }
+    }
+}

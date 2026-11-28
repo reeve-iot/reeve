@@ -1,0 +1,12 @@
+<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Reeve (on dark)">
+  <title>Reeve</title>
+  <g fill="none" stroke-linecap="round">
+    <g stroke="#F8F4ED" stroke-width="5">
+      <line x1="17" y1="14" x2="17" y2="50"/>
+      <line x1="27" y1="14" x2="27" y2="50"/>
+      <line x1="37" y1="14" x2="37" y2="50"/>
+      <line x1="47" y1="14" x2="47" y2="50"/>
+    </g>
+    <line x1="11" y1="48" x2="53" y2="16" stroke="#C9A267" stroke-width="5"/>
+  </g>
+</svg>

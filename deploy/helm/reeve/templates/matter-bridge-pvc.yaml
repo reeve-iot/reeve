@@ -1,0 +1,18 @@
+{{- if and .Values.adapters.matterBridge.enabled .Values.adapters.matterBridge.persistence.enabled -}}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "reeve.fullname" . }}-matter-bridge-fabric
+  labels:
+    {{- include "reeve.labels" . | nindent 4 }}
+    app.kubernetes.io/component: matter-bridge
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: {{ .Values.adapters.matterBridge.persistence.size }}
+  {{- if .Values.adapters.matterBridge.persistence.storageClassName }}
+  storageClassName: {{ .Values.adapters.matterBridge.persistence.storageClassName }}
+  {{- end }}
+{{- end }}

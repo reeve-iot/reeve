@@ -1,0 +1,123 @@
+services:
+  timescaledb:
+    image: timescale/timescaledb:2.32.1-pg18
+    container_name: ${E2E_STACK_PREFIX:-reeve-e2e}-timescaledb
+    restart: "no"
+    environment:
+      POSTGRES_DB: reeve_e2e
+      POSTGRES_USER: reeve
+      POSTGRES_PASSWORD: reeve
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT-5434}:5432"
+    volumes:
+      - e2e_db_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U reeve -d reeve_e2e"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  mosquitto:
+    build:
+      context: ./test-broker
+    container_name: ${E2E_STACK_PREFIX:-reeve-e2e}-mosquitto
+    restart: "no"
+    ports:
+      - "127.0.0.1:${MQTT_PORT-1885}:1883"
+    volumes:
+      - e2e_mqtt_data:/mosquitto/data
+      - e2e_mqtt_logs:/mosquitto/log
+    healthcheck:
+      test: ["CMD-SHELL", "mosquitto_pub -h 127.0.0.1 -p 1883 -u reeve -P reeve -t healthcheck -n"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:8.12.0-alpine
+    container_name: ${E2E_STACK_PREFIX:-reeve-e2e}-redis
+    restart: "no"
+    command: redis-server --bind 0.0.0.0 --protected-mode no
+    ports:
+      - "127.0.0.1:${REDIS_PORT-6381}:6379"
+    volumes:
+      - e2e_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  mailhog:
+    image: mailhog/mailhog:v1.0.1
+    container_name: ${E2E_STACK_PREFIX:-reeve-e2e}-mailhog
+    restart: "no"
+    ports:
+      - "127.0.0.1:${MAILHOG_UI_PORT-8025}:8025"
+      - "127.0.0.1:${MAILHOG_SMTP_PORT-1025}:1025"
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.60
+    container_name: ${E2E_STACK_PREFIX:-reeve-e2e}-jaeger
+    restart: "no"
+    environment:
+      - COLLECTOR_OTLP_ENABLED=true
+    ports:
+      - "127.0.0.1:${JAEGER_UI_PORT-16686}:16686"
+      - "127.0.0.1:${JAEGER_OTLP_PORT-4318}:4318"
+
+  backend:
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+      target: e2e
+    image: ${E2E_BACKEND_IMAGE:-reeve-e2e-backend:local}
+    container_name: ${E2E_STACK_PREFIX:-reeve-e2e}-backend
+    restart: on-failure:3
+    stop_grace_period: 214s
+    environment:
+      - ASPNETCORE_ENVIRONMENT=E2E
+      - Hosting__ShutdownTimeoutSeconds=204
+      - REPLICA_ID=reeve-e2e-backend
+      - ConnectionStrings__PrimaryDatabase=Host=timescaledb;Port=5432;Database=reeve_e2e;Username=reeve;Password=reeve
+      - Authentication__Jwt__SigningKey=ReeveE2EJwtSigningKey-ChangeMe-AtLeast32Bytes
+      - Authentication__Oidc__StateSigningKey=ReeveE2EOidcStateSigningKey-ChangeMe-AtLeast32Bytes
+      - Authentication__Oidc__CallbackBaseUrl=${E2E_OIDC_CALLBACK_BASE_URL:-http://127.0.0.1:5173}
+      - Authentication__WebAuthn__RpId=localhost
+      - Authentication__WebAuthn__RpName=Reeve E2E
+      - Authentication__WebAuthn__AllowedOrigins__0=http://localhost:5173
+      - Authentication__WebAuthn__AllowedOrigins__1=http://127.0.0.1:5173
+      - BootstrapAdmin__InitialPassword=admin123!
+      - Redis__ConnectionString=redis:6379,abortConnect=false
+      - RateLimiting__KeyPrefix=${E2E_RATE_LIMIT_KEY_PREFIX:-e2e}
+      - Smtp__Host=mailhog
+      - Smtp__Port=1025
+      - OpenTelemetry__TracesEndpoint=http://jaeger:4318/v1/traces
+      - OpenTelemetry__MetricsEndpoint=${OTEL_METRICS_ENDPOINT:-}
+      - Metrics__PrometheusEnabled=${METRICS_PROMETHEUS_ENABLED:-false}
+      - Repositories__AllowedHosts__0=host.docker.internal
+      - Repositories__AllowedHosts__1=${E2E_RUNNER_ALIAS:-e2e-runner}
+      - Repositories__PlainHttpRegistries__0=host.docker.internal:${MIRROR_PORT:-5010}
+      - Repositories__AllowedHosts__2=host.docker.internal:${MIRROR_PORT:-5010}
+    ports:
+      - "127.0.0.1:${BACKEND_PORT-5000}:8080"
+    volumes:
+      - ./e2e/notifications-source:/app/plugins/e2e-notifications-source:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+    group_add:
+      - "${DOCKER_GID:?export DOCKER_GID=$(getent group docker | cut -d: -f3), or use deploy/e2e/up.sh}"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      jaeger:
+        condition: service_started
+
+volumes:
+  e2e_db_data:
+  e2e_mqtt_data:
+  e2e_mqtt_logs:
+  e2e_redis_data:

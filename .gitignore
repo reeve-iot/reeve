@@ -1,0 +1,98 @@
+# OS
+.DS_Store
+Thumbs.db
+
+# Editors
+.vscode/
+.idea/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+
+# Logs
+*.log
+logs/
+
+# Node / Vite
+node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+coverage/
+*.tsbuildinfo
+
+# .NET
+bin/
+obj/
+TestResults/
+artifacts/
+*.nupkg
+*.snupkg
+
+# Safe-mode recovery override, generated per instance at runtime
+appsettings.override.json
+/deploy/secrets/*
+!/deploy/secrets/.gitignore
+/deploy/secrets-providers/approle-role-id
+/deploy/secrets-providers/approle-secret-id
+/deploy/secrets-providers/vault-ca.pem
+
+# MAUI / Android
+mobile/**/bin/
+mobile/**/obj/
+mobile/**/.vs/
+mobile/**/Platforms/Android/.gradle/
+*.keystore
+*.jks
+
+# Examples
+examples/**/bin/
+examples/**/obj/
+
+# Containers / local infra
+.env
+.env.local
+.deploy-cache/
+postgres-data/
+
+# Helm
+Chart.lock
+
+# Coverage
+coverage-report/
+coverage-results/
+*.coverage
+*.coveragexml
+*.trx
+**/coverage.cobertura.xml
+
+# Build outputs
+dist/
+build/
+.cache/
+tmp/
+temp/
+
+*.png
+*.jpg
+*.jpeg
+*.gif
+!docs/assets/screenshots/*.png
+frontend/playwright-report/
+frontend/test-results/
+# Playwright resolves outputDir relative to the working directory, so a run from the repository root lands here.
+playwright-report/
+test-results/
+/plugins/
+
+# Plugin sources the Compose e2e stack fetches (deploy/e2e/fetch-device-source.sh)
+deploy/e2e/device-source/
+deploy/e2e/notifications-source/
+
+# Python bytecode
+__pycache__/
+*.pyc
+
+# Regenerated output the surface test drops beside the committed document on a mismatch.
+workflow-api-surface.json.actual

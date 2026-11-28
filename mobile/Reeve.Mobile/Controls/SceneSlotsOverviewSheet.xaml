@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<ContentView
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:vm="clr-namespace:Reeve.Mobile.Core.ViewModels;assembly=Reeve.Mobile.Core"
+    x:Class="Reeve.Mobile.Controls.SceneSlotsOverviewSheet"
+    x:DataType="vm:SettingsViewModel"
+    HorizontalOptions="Fill">
+
+    <VerticalStackLayout Spacing="12" Padding="20,16,20,20">
+
+        <Label Text="Quick Settings scenes" FontSize="19" FontAttributes="Bold"
+               TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+
+        <Label Text="One tap arms the tile, a second tap runs the scene." FontSize="13"
+               TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+
+        <VerticalStackLayout Spacing="0" BindableLayout.ItemsSource="{Binding SceneSlots}">
+            <BindableLayout.ItemTemplate>
+                <DataTemplate x:DataType="vm:SceneSlotRowViewModel">
+                    <Grid MinimumHeightRequest="56" ColumnDefinitions="*,Auto" ColumnSpacing="12" Padding="4,8"
+                          BackgroundColor="Transparent">
+                        <Grid.GestureRecognizers>
+                            <TapGestureRecognizer Command="{Binding OpenCommand}" />
+                        </Grid.GestureRecognizers>
+                        <VerticalStackLayout Spacing="2" VerticalOptions="Center">
+                            <Label Text="{Binding Title}" Style="{StaticResource BodyText}" />
+                            <Label Text="{Binding ValueLabel}" Style="{StaticResource MetaText}" />
+                        </VerticalStackLayout>
+                        <Path Grid.Column="1" Data="{StaticResource IconChevron}" Aspect="Uniform"
+                              WidthRequest="16" HeightRequest="16" VerticalOptions="Center"
+                              Fill="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                    </Grid>
+                </DataTemplate>
+            </BindableLayout.ItemTemplate>
+        </VerticalStackLayout>
+
+    </VerticalStackLayout>
+</ContentView>

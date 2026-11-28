@@ -1,0 +1,56 @@
+using Reeve.Application.Abstractions;
+
+namespace Reeve.Infrastructure.Plugins.Runtime;
+
+public sealed class OccurrenceLog(string replicaId, Guid incarnation, ISystemClock clock)
+{
+    private readonly object _gate = new();
+    private readonly Dictionary<OccurrenceKey, FaultOccurrences> _byKey = new();
+    private long _sequence;
+    private bool _frozen;
+
+    public FaultOccurrences? Record(string pluginTypeId, FaultSubject subject, string? version, string reason)
+    {
+        lock (_gate)
+        {
+            if (_frozen)
+            {
+                return null;
+            }
+
+            var key = new OccurrenceKey(replicaId, incarnation, subject, version);
+            var sequence = ++_sequence;
+            var now = clock.UtcNow;
+            var entry = _byKey.TryGetValue(key, out var prior)
+                ? prior with { LatestSequence = sequence, Count = prior.Count + 1, LatestReason = reason, LatestAtUtc = now }
+                : new FaultOccurrences(key, pluginTypeId, sequence, sequence, 1, reason, now);
+            _byKey[key] = entry;
+            return entry;
+        }
+    }
+
+    public IReadOnlyList<FaultOccurrences> ForType(string pluginTypeId)
+    {
+        lock (_gate)
+        {
+            return _byKey.Values
+                .Where(o => string.Equals(o.PluginTypeId, pluginTypeId, StringComparison.OrdinalIgnoreCase))
+                .OrderBy(o => o.FirstSequence)
+                .ToList();
+        }
+    }
+
+    public void Freeze()
+    {
+        lock (_gate)
+        {
+            _frozen = true;
+        }
+    }
+}
+
+public static class Acknowledgement
+{
+    public static bool IsUnacknowledged(FaultOccurrences occurrence, IReadOnlyDictionary<OccurrenceKey, long> acknowledged) =>
+        !acknowledged.TryGetValue(occurrence.Key, out var seen) || occurrence.LatestSequence > seen;
+}

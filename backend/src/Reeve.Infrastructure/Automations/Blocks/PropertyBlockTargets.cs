@@ -1,0 +1,118 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Reeve.Application.Authorization;
+using Reeve.Application.Automations;
+using Reeve.Application.Devices.Canonical;
+using Reeve.Application.Devices.ModelFindings;
+using Reeve.Contracts.Devices;
+using Reeve.Contracts.Devices.Canonical;
+using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Devices;
+using Reeve.Infrastructure.Devices.ModelFindings;
+using Reeve.Infrastructure.Persistence;
+using ReeveWorkflow.Abstractions;
+
+namespace Reeve.Infrastructure.Automations.Blocks;
+
+internal static class PropertyBlockTargets
+{
+    public const string TargetInput = "Target";
+    public const string TypeParameter = "T";
+    public const string TargetDeclaration = "Property<$T>";
+
+    public static PropertyRef ReadTarget(IReadOnlyDictionary<string, object?> inputs) =>
+        inputs.TryGetValue(TargetInput, out var raw) && raw is PropertyRef target
+            ? target
+            : throw new ArgumentException($"Input '{TargetInput}' must be a Property.");
+
+    public static PropertyKeyEntry ResolveKey(PropertyRef target) =>
+        PropertyTargets.TryResolveKey(target.Key, out var entry)
+            ? entry
+            : throw new DeviceTargetException(WorkflowDeviceTargetCodes.PropertyKeyNotInCatalogue,
+                $"Property key '{target.Key}' is not a catalogue key a workflow can target.");
+
+    public static async Task<DeviceType> ReadDeviceTypeAsync(PropertyRef target, WorkflowBlockContext context, CancellationToken cancellationToken)
+    {
+        var db = context.Services.GetRequiredService<ReeveDbContext>();
+        var stored = await db.LogicalDevices
+            .AsNoTracking()
+            .Where(d => d.Id == target.DeviceId)
+            .Select(d => d.DeviceType)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (stored is null)
+            throw NotFound(target);
+
+        return Enum.TryParse<DeviceType>(stored, ignoreCase: true, out var type) ? type : DeviceType.Unknown;
+    }
+
+    public static async Task<IReadOnlyDictionary<string, CanonicalCapabilityStateValue?>> ReadStateAsync(
+        PropertyRef target, WorkflowBlockContext context, CancellationToken cancellationToken)
+    {
+        var db = context.Services.GetRequiredService<ReeveDbContext>();
+        var device = await db.LogicalDevices
+            .AsNoTracking()
+            .Include(d => d.Sources)
+            .ThenInclude(s => s.CurrentState)
+            .FirstOrDefaultAsync(d => d.Id == target.DeviceId, cancellationToken);
+
+        if (device is null || HasNoSource(device) || !await OwnerCanViewAsync(target.DeviceId, context, cancellationToken))
+            throw NotFound(target);
+
+        if (device.ActiveSourceId is null)
+            throw Offline(target.DeviceId);
+
+        if (!CanonicalDeviceStateReader.TryRead(device, out var state))
+            throw new InvalidOperationException(
+                $"Device '{target.DeviceId}' has no canonical state. Use the raw device-property block to read a vendor property.");
+
+        var sources = device.Sources.Select(source => DeviceSourceModels.Of(source,
+            DeviceProjection.DeserializeAvailabilityDescriptor(source.CurrentState?.CapabilityDescriptorJson))).ToArray();
+        var refusal = DeviceTargetResolver.Resolve(
+            sources,
+            new DeviceReference("workflow", Guid.Empty, target.Key, target.DeviceId, target.Key, null, null, DeviceReferenceKind.StateRead),
+            RevalidationMode.Structural);
+
+        if (refusal is { Severity: FindingSeverity.Error, Code: DeviceModelFindingCodes.CapabilityMissing or DeviceModelFindingCodes.ChannelMissing })
+            throw new DeviceTargetException(refusal.Code, $"Property '{target.Key}' is not declared by any source of this device.");
+
+        if (CanonicalPropertyKey.TryParse(target.Key, out _, out _, out _) && !state.IsChannelDeclared(target.Key))
+        {
+            var detail = $"Channel property '{target.Key}' is not declared by this device.";
+            throw refusal is null ? new InvalidOperationException(detail) : new DeviceTargetException(refusal.Code, detail);
+        }
+
+        return CanonicalDeviceStateMap.Build(state,
+            DeviceProjection.DeserializeAvailabilityDescriptor(device.CurrentState?.CapabilityDescriptorJson));
+    }
+
+    public static bool TryReadValue(
+        IReadOnlyDictionary<string, CanonicalCapabilityStateValue?> state, string key, out object value)
+    {
+        value = null!;
+        if (!state.TryGetValue(key, out var held) || !PropertyValues.TryToClr(held, out var clr))
+            return false;
+        value = clr;
+        return true;
+    }
+
+    public static object Output(WorkflowBlockContext context, string output, object value) =>
+        value is IReadOnlyList<string> tokens && context.Types.TryGetValue(output, out var type) && type.ElementType is not null
+            ? type.CreateList(tokens)
+            : value;
+
+    private static DeviceTargetException NotFound(PropertyRef target) => NotFound(target.DeviceId);
+
+    public static DeviceTargetException NotFound(Guid deviceId) =>
+        new(WorkflowDeviceTargetCodes.DeviceNotFound, $"Device '{deviceId}' was not found.");
+
+    public static bool HasNoSource(LogicalDevice device) => device.Sources.Count == 0;
+
+    public static async Task<bool> OwnerCanViewAsync(Guid deviceId, WorkflowBlockContext context, CancellationToken cancellationToken) =>
+        (await context.Services.GetRequiredService<IAuthorizationService>()
+            .GetEffectiveDeviceAccessAsync(context.UserId, deviceId, cancellationToken)).CanView;
+
+    public static DeviceTargetException Offline(Guid deviceId) =>
+        new(WorkflowDeviceTargetCodes.DeviceOffline,
+            $"Device '{deviceId}' is offline: none of its sources is online.");
+}

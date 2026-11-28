@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: "❓ Questions & Discussions"
+    url: "https://github.com/reeve-iot/reeve/discussions"
+    about: "Ask questions, share ideas, and discuss with the community"
+  - name: "📖 Documentation"
+    url: "https://github.com/reeve-iot/reeve#readme"
+    about: "Read setup, architecture, and usage guides"
+  - name: "🔒 Security Issues"
+    url: "https://github.com/reeve-iot/reeve/security/advisories/new"
+    about: "Report a vulnerability privately; never in a public issue"

@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>$(ReeveSdkTargetFramework)</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>ReeveWorkflow.Abstractions</AssemblyName>
+    <AssemblyVersion>99.0.0.0</AssemblyVersion>
+    <!-- Stands in for a host-shared assembly at a version newer than the host's copy. -->
+  </PropertyGroup>
+
+</Project>

@@ -1,0 +1,106 @@
+using System.Text.Json;
+using Reeve.Application.Automations;
+using Reeve.Application.Devices.Canonical;
+using Reeve.Contracts.Devices.Canonical;
+using Reeve.Domain.Entities;
+using ReeveWorkflow.Core.Expressions;
+
+namespace Reeve.Infrastructure.Helpers;
+
+internal sealed record HelperDeviceReading(
+    IReadOnlyCollection<string> DeclaredKeys,
+    IReadOnlyDictionary<string, CanonicalCapabilityStateValue?> Values,
+    JsonElement? Raw)
+{
+    internal static HelperDeviceReading Of(LogicalDevice device)
+    {
+        var declared = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var source in device.Sources)
+        {
+            var descriptor = CapabilityAvailabilityDescriptorDeserializer.DeserializeLenient(source.CurrentState?.CapabilityDescriptorJson);
+            foreach (var capability in descriptor?.Capabilities ?? [])
+                declared.Add(capability.Key);
+        }
+
+        var active = device.CurrentState;
+        var descriptorOfActive = CapabilityAvailabilityDescriptorDeserializer.DeserializeLenient(active?.CapabilityDescriptorJson);
+        var state = CanonicalDeviceStateReader.Read(device);
+        IReadOnlyDictionary<string, CanonicalCapabilityStateValue?> values = state is null
+            ? new Dictionary<string, CanonicalCapabilityStateValue?>()
+            : CanonicalDeviceStateMap.Build(state, descriptorOfActive);
+
+        return new HelperDeviceReading(declared, values, active?.RawPayloadJson?.RootElement.Clone());
+    }
+
+    internal static IReadOnlyDictionary<string, HelperDeviceReading> ByLiveName(IEnumerable<LogicalDevice> devices) =>
+        devices
+            .Where(device => !device.IsRetired)
+            .GroupBy(device => device.FriendlyName, StringComparer.Ordinal)
+            .Where(group => group.Count() == 1)
+            .ToDictionary(group => group.Key, group => Of(group.Single()), StringComparer.Ordinal);
+}
+
+internal static class HelperDeviceNamespaces
+{
+    internal static ExpressionNamespaceBinding Device(IReadOnlyDictionary<string, HelperDeviceReading> readings)
+    {
+        var namespaceResolver = new DeviceResolver(readings);
+        return new ExpressionNamespaceBinding(namespaceResolver, DeviceResolver.KeySegments, namespaceResolver);
+    }
+
+    internal static ExpressionNamespaceBinding Raw(IReadOnlyDictionary<string, HelperDeviceReading> readings)
+    {
+        var namespaceResolver = new RawResolver(readings);
+        return new ExpressionNamespaceBinding(namespaceResolver, RawResolver.KeySegments, namespaceResolver);
+    }
+
+    private sealed class DeviceResolver(IReadOnlyDictionary<string, HelperDeviceReading> readings)
+        : IExpressionNamespaceResolver, IExpressionNamespaceStaticCheck
+    {
+        internal const int KeySegments = 3;
+
+        public string Namespace => "device";
+
+        public NamespacePathCheckAnswer CheckWithKeyType(IReadOnlyList<string> segments) =>
+            Declared(segments, out _, out var term) ? new NamespacePathCheckAnswer(NamespacePathCheck.Yes, term) : NamespacePathCheckAnswer.No;
+
+        public ResolveResult Resolve(string[] segments) =>
+            Declared(segments, out var reading, out _)
+            && reading.Values.TryGetValue($"{segments[1]}.{segments[2]}", out var held)
+            && PropertyValues.TryToClr(held, out var value)
+                ? ResolveResult.Resolved(value)
+                : ResolveResult.Failed();
+
+        private bool Declared(IReadOnlyList<string> segments, out HelperDeviceReading reading, out string? term)
+        {
+            reading = null!;
+            term = null;
+            if (segments.Count != KeySegments || !readings.TryGetValue(segments[0], out var found))
+                return false;
+            var key = $"{segments[1]}.{segments[2]}";
+            term = PropertyTargets.TryResolveKey(key, out var entry) ? entry.Term : null;
+            reading = found;
+            return term is not null && found.DeclaredKeys.Contains(key);
+        }
+    }
+
+    private sealed class RawResolver(IReadOnlyDictionary<string, HelperDeviceReading> readings)
+        : IExpressionNamespaceResolver, IExpressionNamespaceStaticCheck
+    {
+        internal const int KeySegments = 1;
+
+        public string Namespace => "deviceRaw";
+
+        public NamespacePathCheckAnswer CheckWithKeyType(IReadOnlyList<string> segments) =>
+            segments.Count == KeySegments && readings.ContainsKey(segments[0])
+                ? new NamespacePathCheckAnswer(NamespacePathCheck.Yes, "Json?")
+                : NamespacePathCheckAnswer.No;
+
+        public ResolveResult Resolve(string[] segments)
+        {
+            if (!readings.TryGetValue(segments[0], out var reading))
+                return ResolveResult.Failed();
+            return ResolveResult.Resolved(reading.Raw is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } raw ? raw : null);
+        }
+    }
+}

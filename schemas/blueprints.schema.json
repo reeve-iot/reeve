@@ -1,0 +1,119 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/reeve-iot/reeve/main/schemas/blueprints.schema.json",
+  "title": "Blueprint content schema (v1)",
+  "description": "The members a blueprint content file may carry: the blueprint's own (id, author, tags, version, inputs, changelog) and the workflow export's. Any other member is refused by name when the content is read. Defines the typed `inputs` section of a blueprint. The closed v1 selector enum contains exactly six types: device, capability, room, number, time_range, boolean. A `helper` selector is reserved and rejected at sync time.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "id": { "type": "string" },
+    "author": { "type": "string" },
+    "tags": { "type": "array", "items": { "type": "string" } },
+    "version": { "type": "string" },
+    "changelog": { "type": "string" },
+    "inputs": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/inputDefinition" }
+    },
+    "schemaVersion": { "type": "string" },
+    "exportedAtUtc": { "type": "string" },
+    "name": { "type": "string" },
+    "description": { "type": ["string", "null"] },
+    "definitionJson": { "type": ["string", "null"] },
+    "inputParametersJson": { "type": ["string", "null"] },
+    "outputParametersJson": { "type": ["string", "null"] },
+    "executionTimeoutSeconds": { "type": ["integer", "null"] },
+    "retryPolicyJson": { "type": ["string", "null"] },
+    "mode": { "type": ["string", "null"] },
+    "maxConcurrentRuns": { "type": ["integer", "null"] },
+    "maxQueuedRuns": { "type": ["integer", "null"] },
+    "overflowBehavior": { "type": ["string", "null"] },
+    "checkpointPolicyJson": { "type": ["string", "null"] }
+  },
+  "$defs": {
+    "inputDefinition": {
+      "type": "object",
+      "required": ["name", "label", "selector"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+          "description": "Stable identifier referenced as {{input.<name>}}."
+        },
+        "label": { "type": "string", "minLength": 1 },
+        "description": { "type": "string" },
+        "required": { "type": "boolean", "default": true },
+        "default": {
+          "description": "Default value, used when the installer leaves the field blank."
+        },
+        "selector": { "$ref": "#/$defs/selector" }
+      }
+    },
+    "selector": {
+      "oneOf": [
+        { "$ref": "#/$defs/deviceSelector" },
+        { "$ref": "#/$defs/capabilitySelector" },
+        { "$ref": "#/$defs/roomSelector" },
+        { "$ref": "#/$defs/numberSelector" },
+        { "$ref": "#/$defs/timeRangeSelector" },
+        { "$ref": "#/$defs/booleanSelector" }
+      ]
+    },
+    "deviceSelector": {
+      "type": "object",
+      "required": ["type"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "device" },
+        "capability": { "type": "string" },
+        "deviceType": { "type": "string" }
+      }
+    },
+    "capabilitySelector": {
+      "type": "object",
+      "required": ["type", "deviceInputName"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "capability" },
+        "deviceInputName": { "type": "string", "minLength": 1 }
+      }
+    },
+    "roomSelector": {
+      "type": "object",
+      "required": ["type"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "room" }
+      }
+    },
+    "numberSelector": {
+      "type": "object",
+      "required": ["type"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "number" },
+        "min": { "type": "number" },
+        "max": { "type": "number" },
+        "step": { "type": "number" },
+        "unit": { "type": "string" }
+      }
+    },
+    "timeRangeSelector": {
+      "type": "object",
+      "required": ["type"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "time_range" }
+      }
+    },
+    "booleanSelector": {
+      "type": "object",
+      "required": ["type"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "boolean" }
+      }
+    }
+  }
+}

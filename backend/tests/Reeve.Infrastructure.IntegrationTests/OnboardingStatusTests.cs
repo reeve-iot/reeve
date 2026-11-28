@@ -1,0 +1,128 @@
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
+using Reeve.Application.Auditing;
+using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Persistence.SeedData;
+using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Users;
+
+namespace Reeve.Infrastructure.IntegrationTests;
+
+[Collection("InfrastructureIntegration")]
+public sealed class OnboardingStatusTests
+{
+    [Fact]
+    public async Task GetStatusAsync_shows_the_wizard_to_the_first_member_of_an_unconfigured_household()
+    {
+        using var dbContext = TestDbContextFactory.Create(nameof(GetStatusAsync_shows_the_wizard_to_the_first_member_of_an_unconfigured_household));
+        var user = await CreateUserAsync(dbContext, "admin", completedOnboarding: false);
+        var service = CreateService(dbContext);
+
+        var status = await service.GetStatusAsync(user.Id, "pl-PL", null);
+
+        status.ShouldShow.Should().BeTrue();
+        status.HomeAlreadyConfigured.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task GetStatusAsync_hides_the_wizard_from_a_user_joining_a_configured_household()
+    {
+        using var dbContext = TestDbContextFactory.Create(nameof(GetStatusAsync_hides_the_wizard_from_a_user_joining_a_configured_household));
+        await CreateUserAsync(dbContext, "admin", completedOnboarding: true);
+        var joiner = await CreateUserAsync(dbContext, "joiner", completedOnboarding: false);
+        var service = CreateService(dbContext);
+
+        var status = await service.GetStatusAsync(joiner.Id, "pl-PL", null);
+
+        status.ShouldShow.Should().BeFalse();
+        status.HomeAlreadyConfigured.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task GetStatusAsync_stamps_the_joining_member_so_the_skip_survives_deleting_the_other_user()
+    {
+        using var dbContext = TestDbContextFactory.Create(nameof(GetStatusAsync_stamps_the_joining_member_so_the_skip_survives_deleting_the_other_user));
+        var founder = await CreateUserAsync(dbContext, "admin", completedOnboarding: true);
+        var joiner = await CreateUserAsync(dbContext, "joiner", completedOnboarding: false);
+        var service = CreateService(dbContext);
+
+        (await service.GetStatusAsync(joiner.Id, "pl-PL", null)).ShouldShow.Should().BeFalse();
+
+        dbContext.Users.Remove(await dbContext.Users.SingleAsync(u => u.Id == founder.Id));
+        await dbContext.SaveChangesAsync();
+
+        (await service.GetStatusAsync(joiner.Id, "pl-PL", null)).ShouldShow.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task GetStatusAsync_hides_the_wizard_from_a_user_who_already_completed_it()
+    {
+        using var dbContext = TestDbContextFactory.Create(nameof(GetStatusAsync_hides_the_wizard_from_a_user_who_already_completed_it));
+        var user = await CreateUserAsync(dbContext, "admin", completedOnboarding: true);
+        var service = CreateService(dbContext);
+
+        var status = await service.GetStatusAsync(user.Id, "pl-PL", null);
+
+        status.ShouldShow.Should().BeFalse();
+    }
+
+    private static async Task<User> CreateUserAsync(ReeveDbContext dbContext, string userName, bool completedOnboarding)
+    {
+        var user = new User(Guid.NewGuid(), userName, userName, $"{userName}@example.com", UserStatus.Active, false);
+        if (completedOnboarding)
+        {
+            user.MarkOnboardingCompleted(DateTimeOffset.UtcNow);
+        }
+
+        dbContext.Users.Add(user);
+        dbContext.UserRoles.Add(new UserRole(user.Id, SeedIds.HouseholdMemberRoleId, DateTimeOffset.UtcNow));
+        await dbContext.SaveChangesAsync();
+        return user;
+    }
+
+    [Fact]
+    public async Task CompleteAsync_announces_the_home_aggregate_when_the_first_onboarding_sets_the_home()
+    {
+        using var dbContext = TestDbContextFactory.Create(nameof(CompleteAsync_announces_the_home_aggregate_when_the_first_onboarding_sets_the_home));
+        dbContext.SeedHome(SeedIds.HomeId);
+        var user = await CreateUserAsync(dbContext, "admin", completedOnboarding: false);
+        var writer = HomeConfigs.Writer();
+
+        await CreateService(dbContext, writer).CompleteAsync(
+            user.Id, new Reeve.Contracts.CompleteOnboardingRequest(null, "Europe/Warsaw", "pl-PL", "PLN", null, false));
+
+        writer.Entries.Select(entry => entry.AggregateType).Should().Equal("home");
+        HomeConfigs.Read(dbContext).TimeZoneId.Should().Be("Europe/Warsaw");
+    }
+
+    [Fact]
+    public async Task CompleteAsync_leaves_the_home_unannounced_for_a_later_member()
+    {
+        using var dbContext = TestDbContextFactory.Create(nameof(CompleteAsync_leaves_the_home_unannounced_for_a_later_member));
+        dbContext.SeedHome(SeedIds.HomeId);
+        await CreateUserAsync(dbContext, "admin", completedOnboarding: true);
+        var joiner = await CreateUserAsync(dbContext, "joiner", completedOnboarding: false);
+        var writer = HomeConfigs.Writer();
+
+        await CreateService(dbContext, writer).CompleteAsync(
+            joiner.Id, new Reeve.Contracts.CompleteOnboardingRequest(null, "Europe/Warsaw", "pl-PL", "PLN", null, false));
+
+        writer.Entries.Should().BeEmpty();
+    }
+
+    private static OnboardingService CreateService(ReeveDbContext dbContext, RecordingConfigChangeWriter? writer = null)
+    {
+        return new OnboardingService(
+            dbContext,
+            Substitute.For<IDemoContentSeedRuns>(),
+            Substitute.For<IDemoContentPreflight>(),
+            Substitute.For<IAuditWriter>(),
+            writer ?? HomeConfigs.Writer(),
+            HomeConfigs.Default,
+            new TestClock(DateTimeOffset.UtcNow),
+            NullLogger<OnboardingService>.Instance);
+    }
+}

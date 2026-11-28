@@ -1,0 +1,291 @@
+groups:
+  - name: reeve
+    rules:
+      - alert: HighErrorRate
+        expr: |
+          (
+            (
+              sum(rate(http_server_request_duration_seconds_count{http_response_status_code=~"5.."}[5m]))
+              -
+              (sum(rate(http_server_request_duration_seconds_count{http_response_status_code=~"502|504",http_route=~".*/(canonical-commands(/by-value)?|raw-properties)"}[5m])) or vector(0))
+            )
+            /
+            sum(rate(http_server_request_duration_seconds_count[5m])) > 0
+          ) > 0.05
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "High HTTP error rate (>5%)"
+          description: "HTTP 5xx error rate is {{ $value | humanizePercentage }} over the last 5 minutes."
+
+      - alert: WorkflowExecutionFailureSpike
+        expr: |
+          (
+            sum(rate(reeve_workflow_executions_total{status=~"failed|timed_out"}[5m]))
+            /
+            sum(rate(reeve_workflow_executions_total[5m])) > 0
+          ) > 0.10
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Workflow failure rate spike (>10%)"
+          description: "More than 10% of workflow executions are failing (current: {{ $value | humanizePercentage }})."
+
+      - alert: UncaughtWorkflowErrors
+        expr: sum(rate(reeve_workflow_node_errors_total{caught="false"}[5m])) > 0.1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Uncaught workflow node errors"
+          description: "Uncaught workflow node errors detected at rate > 0.1/s (approx 6/min)."
+
+      - alert: PluginUnhealthy
+        expr: rate(reeve_plugin_errors_total[5m]) > 0.1
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Plugin health degraded"
+          description: "Plugin {{ $labels.plugin }} is producing errors at rate {{ $value | humanize }}/s."
+
+      - alert: DbConnectionsExhausted
+        expr: pg_stat_activity_count > 80
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Database connection pool nearly exhausted"
+          description: "PostgreSQL has {{ $value | humanize }} active connections (threshold: 80)."
+
+      - alert: BackendDown
+        expr: absent(reeve_workload_instances)
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Reeve backend is down"
+          description: "Backend metrics not received for 2 minutes. The service may be offline, unreachable, or metrics are disabled."
+
+  - name: reeve-cluster
+    rules:
+      - alert: ClusterReplicaNotServing
+        expr: |
+          reeve_cluster_replica_phase{phase="serving"} == 0
+          unless on(instance)
+          reeve_cluster_replica_phase{phase=~"draining|exited"} == 1
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Replica {{ $labels.instance }} is not serving"
+          description: "Replica {{ $labels.instance }} has been outside the serving phase for 2 minutes, so it takes no writes and its reads are refused. A replica that is draining for a deploy is excluded (a drain lasts up to 131 s on the default settings)."
+
+      - alert: ClusterReplicaFenced
+        expr: sum by (instance, trigger) (increase(reeve_cluster_fences_total{trigger!="fence_start"}[10m])) > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Replica {{ $labels.instance }} fenced itself ({{ $labels.trigger }})"
+          description: "Replica {{ $labels.instance }} stopped serving because of {{ $labels.trigger }}. A graceful stop fences with trigger fence_start, which is covered by ClusterReplicaFencedOutsideDeploy, so a deploy does not raise this alert."
+
+      - alert: ClusterReplicaFencedOutsideDeploy
+        expr: |
+          sum by (instance) (increase(reeve_cluster_fences_total{trigger="fence_start"}[15m])) > 0
+          unless on(instance)
+          reeve_cluster_replica_phase{phase=~"draining|exited"} == 1
+        for: 3m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Replica {{ $labels.instance }} fenced and kept running"
+          description: "Replica {{ $labels.instance }} fenced (fence_start) and the process is still scraped 3 minutes later. A deploy fences each pod once while it drains and the process then exits within the 131 s drain, so 3 minutes of the condition rules a deploy out; a database switchover looks like this."
+
+      - alert: ClusterReplicaRejoined
+        expr: sum by (instance, decision) (increase(reeve_cluster_rejoins_total[10m])) > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Replica {{ $labels.instance }} rejoined ({{ $labels.decision }})"
+          description: "Replica {{ $labels.instance }} left the fenced phase by {{ $labels.decision }}. A rejoin follows a fence, so look for the fence first; a deploy does not rejoin."
+
+      - alert: ClusterCaptureDiscarded
+        expr: sum by (instance) (increase(reeve_cluster_capture_discards_total[15m])) > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Change-log entries were discarded on {{ $labels.instance }}"
+          description: "A transaction on {{ $labels.instance }} ended around EF Core and its captured change-log entries were discarded, so other replicas never see that change. Normal operation, deploys included, discards none."
+
+      - alert: ClusterWriteRefused
+        expr: sum by (instance) (increase(reeve_cluster_write_refused_total[15m])) > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Writes were refused with write_refused on {{ $labels.instance }}"
+          description: "Replica {{ $labels.instance }} answered 503 write_refused, so a write could not be confirmed against the other replicas. A deploy does not refuse writes: a draining pod leaves rotation first."
+
+      - alert: ClusterSkipOpen
+        expr: max by (aggregate_type) (reeve_cluster_skip_open) > 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "An open skip on {{ $labels.aggregate_type }}"
+          description: "A change-log entry of type {{ $labels.aggregate_type }} is skipped by the applier and the skip is still open after 2 minutes, so replicas hold different state until it is resolved."
+
+      - alert: ClusterApplierLagging
+        expr: |
+          (reeve_cluster_change_log_head - on(instance) reeve_cluster_generation_head > 0)
+          and on(instance)
+          reeve_cluster_replica_phase{phase="serving"} == 1
+        for: 45s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Replica {{ $labels.instance }} is behind the change log"
+          description: "The change-log head is {{ $value }} entries ahead of the generation replica {{ $labels.instance }} serves, held for 45 seconds (the applier stall fence is 45 s). Only a serving replica is checked, so a pod that is starting or catching up during a deploy is not."
+
+      - alert: ClusterSlotRenewalLost
+        expr: sum by (store, result) (increase(reeve_cluster_slot_renewals_total{result!="renewed"}[10m])) > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Mutex renewal answered {{ $labels.result }} on {{ $labels.store }}"
+          description: "A held mutex on {{ $labels.store }} was not renewed (result {{ $labels.result }}): it ended, the replica was not serving or the answer is unknown, so two holders may overlap. Deploys release mutexes, they do not fail a renewal."
+
+      - alert: ClusterReplicaBehindRefusals
+        expr: sum by (instance) (increase(reeve_cluster_admission_refusals_total{reason="replica_behind"}[10m])) > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Replica {{ $labels.instance }} refuses requests as behind"
+          description: "Replica {{ $labels.instance }} refused requests because it had not applied the latest change. replica_not_serving and replica_fenced are expected during a deploy and are not counted here."
+
+      - alert: ClusterApplierAttemptsFailing
+        expr: sum by (instance, aggregate_type, outcome) (increase(reeve_cluster_applier_attempt_duration_seconds_count{outcome!="accepted"}[10m])) > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Applier attempts for {{ $labels.aggregate_type }} end {{ $labels.outcome }} on {{ $labels.instance }}"
+          description: "Reconciler attempts for {{ $labels.aggregate_type }} on {{ $labels.instance }} were not accepted ({{ $labels.outcome }}) over 10 minutes. An attempt gets 15 s (ReconcileTimeout) and a replica that makes no progress for 45 s more fences itself."
+
+      - alert: ClusterReleaseOverdue
+        expr: max by (kind) (reeve_cluster_owned_release_overdue) > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Release of {{ $labels.kind }} is overdue"
+          description: "A release request for {{ $labels.kind }} is past its 12 s grace period after 2 minutes, so the owner did not hand the work over. A deploy releases within the grace period."
+
+      - alert: ClusterTakeoverAtSteadyState
+        expr: |
+          sum by (kind) (increase(reeve_cluster_owned_takeover_duration_seconds_count[15m])) > 0
+          unless on()
+          (
+            (
+              count(count by (instance) (last_over_time(reeve_cluster_replica_phase[1h])))
+              > count(count by (instance) (reeve_cluster_replica_phase))
+            )
+            or
+            (sum(resets(reeve_cluster_lease_renewal_duration_seconds_count[1h])) > 0)
+          )
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Owned work of kind {{ $labels.kind }} changed owner without a restart"
+          description: "{{ $labels.kind }} moved to another replica and no replica started or stopped in the last hour. Every deploy moves each kind once, so a replica that appeared or restarted within the hour (a new instance label or a counter reset) explains a takeover and silences this alert."
+
+      - alert: ClusterLeaseRenewalSlow
+        expr: histogram_quantile(0.99, sum by (instance, le) (rate(reeve_cluster_lease_renewal_duration_seconds_bucket{outcome="renewed"}[30m]))) > 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Lease renewal p99 is slow on {{ $labels.instance }}"
+          description: "The 99th percentile of lease renewals on {{ $labels.instance }} is {{ $value | humanizeDuration }}. The percentile is read over 30 minutes and must hold for 10, so the one or two slow renewals around a deploy do not raise it. A renewal that takes the full 3 s RenewTimeout counts as unknown, and the lease lasts 30 s."
+
+      - alert: ClusterLeaseRenewalUnanswered
+        expr: sum by (instance, outcome) (increase(reeve_cluster_lease_renewal_duration_seconds_count{outcome=~"unknown|not_mine"}[10m])) > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Lease renewal ended {{ $labels.outcome }} on {{ $labels.instance }}"
+          description: "Replica {{ $labels.instance }} got no answer to a lease renewal (unknown) or found the lease held by someone else (not_mine). A deploy renews normally on the pods that stay."
+
+      - alert: ClusterSupersededPinsGrowing
+        expr: |
+          reeve_cluster_generation_pins{generation="superseded"} > 20
+          and
+          delta(reeve_cluster_generation_pins{generation="superseded"}[1h]) > 20
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Pins on superseded generations keep growing on {{ $labels.instance }}"
+          description: "Replica {{ $labels.instance }} holds {{ $value }} pins on generations a later change replaced, and the count rose by more than 20 in an hour. Long-lived connections hold such pins; a leak does not release them. A deploy drops the pins with the process."
+
+      - alert: ClusterBusReceiveShortfall
+        expr: |
+          (
+            (
+              (sum by (instance) (rate(reeve_cluster_bus_received_total[10m])) or on(instance) (0 * sum by (instance) (rate(reeve_cluster_bus_published_total[10m]))))
+                < 0.5 * (sum(rate(reeve_cluster_bus_published_total[10m])) - on() group_right() sum by (instance) (rate(reeve_cluster_bus_published_total[10m])))
+            )
+            and
+            (sum(rate(reeve_cluster_bus_published_total[10m])) - on() group_right() sum by (instance) (rate(reeve_cluster_bus_published_total[10m]))) > 0.05
+          )
+          unless on()
+          (
+            (
+              count(count by (instance) (last_over_time(reeve_cluster_replica_phase[1h])))
+              > count(count by (instance) (reeve_cluster_replica_phase))
+            )
+            or
+            (sum(resets(reeve_cluster_lease_renewal_duration_seconds_count[1h])) > 0)
+          )
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Replica {{ $labels.instance }} receives far fewer bus messages than the others publish"
+          description: "Replica {{ $labels.instance }} receives under half the bus messages the other replicas publish, at a volume above 0.05 per second. Rates of a replica that started within the hour are not comparable, so a deploy silences this alert for an hour."
+
+      - alert: ClusterWorkflowWakesLost
+        expr: sum by (outcome) (increase(reeve_workflow_suspension_wakes_total{outcome=~"lost|dropped|failed"}[15m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Workflow wake-ups ended {{ $labels.outcome }}"
+          description: "Suspended workflows were not woken (outcome {{ $labels.outcome }}) in the last 15 minutes. A deploy hands wake-ups to the next owner and loses none."
+
+      - alert: ClusterTriggerRunsDropped
+        expr: sum by (reason) (increase(reeve_trigger_runs_dropped_total{reason!="shutting_down"}[15m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Trigger runs dropped ({{ $labels.reason }})"
+          description: "A trigger fired and its run never started (reason {{ $labels.reason }}). With queue_full raise Automations:TriggerRuns:MaxConcurrent. The shutting_down reason is excluded because every deploy produces it."
+
+      - alert: ClusterTelemetryDedupStoreFailing
+        expr: sum by (operation) (increase(reeve_telemetry_dedup_store_failures_total[15m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Telemetry deduplication store failing ({{ $labels.operation }})"
+          description: "Redis operations of kind {{ $labels.operation }} failed or were skipped during the 5 second backoff, so change-only deduplication and cross-replica copy suppression are off. A Redis restart during a deploy shows for under the 5 minute wait."

@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<ContentView
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:shapes="clr-namespace:Microsoft.Maui.Controls.Shapes;assembly=Microsoft.Maui.Controls"
+    x:Class="Reeve.Mobile.Controls.ChipRow"
+    x:Name="Root"
+    HorizontalOptions="Fill"
+    MinimumHeightRequest="48">
+
+    <ContentView.Resources>
+        <DataTemplate x:Key="DefaultChipTemplate">
+            <Border Padding="16,0"
+                    MinimumHeightRequest="48"
+                    MinimumWidthRequest="48"
+                    StrokeThickness="1"
+                    Stroke="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource Sur2Light}, Dark={StaticResource Sur2Dark}}"
+                    VerticalOptions="Center">
+                <Border.StrokeShape>
+                    <shapes:RoundRectangle CornerRadius="24" />
+                </Border.StrokeShape>
+                <Label Text="{Binding}"
+                       LineBreakMode="NoWrap"
+                       FontSize="14"
+                       VerticalOptions="Center"
+                       HorizontalOptions="Center"
+                       TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+            </Border>
+        </DataTemplate>
+    </ContentView.Resources>
+
+    <Grid HorizontalOptions="Fill" VerticalOptions="Center">
+        <ScrollView x:Name="Scroller"
+                    Orientation="Horizontal"
+                    HorizontalScrollBarVisibility="Never"
+                    VerticalOptions="Center">
+            <StackLayout x:Name="ChipsHost"
+                         Orientation="Horizontal"
+                         Spacing="8"
+                         Padding="0,0,32,0"
+                         BindableLayout.ItemsSource="{Binding ItemsSource, Source={x:Reference Root}}" />
+        </ScrollView>
+
+        <shapes:Rectangle x:Name="EdgeFade"
+                          WidthRequest="32"
+                          HorizontalOptions="End"
+                          VerticalOptions="Fill"
+                          InputTransparent="True"
+                          IsVisible="False">
+            <shapes:Rectangle.Fill>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                    <GradientStop Offset="0.0" Color="Transparent" />
+                    <GradientStop Offset="1.0"
+                                  Color="{AppThemeBinding Light={StaticResource InkLight}, Dark={StaticResource InkDark}}" />
+                </LinearGradientBrush>
+            </shapes:Rectangle.Fill>
+        </shapes:Rectangle>
+    </Grid>
+</ContentView>

@@ -1,0 +1,11 @@
+{{- include "reeve.validateSecrets" . }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "reeve.fullname" . }}-config
+  labels:
+    {{- include "reeve.labels" . | nindent 4 }}
+data:
+  bootstrap.username: {{ .Values.bootstrapAdmin.username | quote }}
+  bootstrap.displayname: {{ .Values.bootstrapAdmin.displayName | quote }}
+  bootstrap.email: {{ .Values.bootstrapAdmin.email | quote }}

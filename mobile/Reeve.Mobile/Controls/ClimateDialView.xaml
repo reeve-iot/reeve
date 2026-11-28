@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<ContentView
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:shapes="clr-namespace:Microsoft.Maui.Controls.Shapes;assembly=Microsoft.Maui.Controls"
+    x:Class="Reeve.Mobile.Controls.ClimateDialView"
+    HorizontalOptions="Fill">
+
+    <VerticalStackLayout Spacing="0" HorizontalOptions="Fill">
+
+        <Grid HeightRequest="250" WidthRequest="280" HorizontalOptions="Center">
+            <GraphicsView x:Name="DialView"
+                          HorizontalOptions="Fill"
+                          VerticalOptions="Fill"
+                          StartInteraction="OnDialStart"
+                          DragInteraction="OnDialDrag"
+                          EndInteraction="OnDialEnd"
+                          CancelInteraction="OnDialCancel" />
+
+            <VerticalStackLayout InputTransparent="True"
+                                 Spacing="6"
+                                 HorizontalOptions="Center"
+                                 VerticalOptions="Center">
+                <Label x:Name="SetpointLabel"
+                       FontSize="60"
+                       FontAttributes="Bold"
+                       CharacterSpacing="-1.5"
+                       HorizontalTextAlignment="Center" />
+                <Label x:Name="CurrentLabel"
+                       FontSize="14"
+                       HorizontalTextAlignment="Center"
+                       TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                <Border x:Name="BadgeBorder"
+                        StrokeThickness="0"
+                        Padding="12,4"
+                        HorizontalOptions="Center">
+                    <Border.StrokeShape>
+                        <shapes:RoundRectangle CornerRadius="12" />
+                    </Border.StrokeShape>
+                    <Label x:Name="BadgeLabel"
+                           FontSize="13"
+                           FontAttributes="Bold"
+                           HorizontalTextAlignment="Center" />
+                </Border>
+            </VerticalStackLayout>
+        </Grid>
+
+        <Grid x:Name="StepRow"
+              ColumnDefinitions="Auto,Auto"
+              ColumnSpacing="120"
+              Margin="0,-34,0,0"
+              HorizontalOptions="Center">
+            <Border Grid.Column="0"
+                    WidthRequest="56"
+                    HeightRequest="56"
+                    BackgroundColor="Transparent"
+                    Stroke="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}"
+                    StrokeThickness="1">
+                <Border.StrokeShape>
+                    <shapes:RoundRectangle CornerRadius="28" />
+                </Border.StrokeShape>
+                <Border.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="OnStepDown" />
+                </Border.GestureRecognizers>
+                <Path Data="{StaticResource IconMinus}"
+                      Aspect="Uniform"
+                      WidthRequest="22"
+                      HeightRequest="22"
+                      StrokeThickness="2"
+                      StrokeLineCap="Round"
+                      HorizontalOptions="Center"
+                      VerticalOptions="Center"
+                      Stroke="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+            </Border>
+            <Border Grid.Column="1"
+                    WidthRequest="56"
+                    HeightRequest="56"
+                    BackgroundColor="Transparent"
+                    Stroke="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}"
+                    StrokeThickness="1">
+                <Border.StrokeShape>
+                    <shapes:RoundRectangle CornerRadius="28" />
+                </Border.StrokeShape>
+                <Border.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="OnStepUp" />
+                </Border.GestureRecognizers>
+                <Path Data="{StaticResource IconPlus}"
+                      Aspect="Uniform"
+                      WidthRequest="22"
+                      HeightRequest="22"
+                      StrokeThickness="2"
+                      StrokeLineCap="Round"
+                      HorizontalOptions="Center"
+                      VerticalOptions="Center"
+                      Stroke="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+            </Border>
+        </Grid>
+    </VerticalStackLayout>
+</ContentView>

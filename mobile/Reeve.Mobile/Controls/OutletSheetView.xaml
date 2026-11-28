@@ -1,0 +1,181 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<ContentView
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:shapes="clr-namespace:Microsoft.Maui.Controls.Shapes;assembly=Microsoft.Maui.Controls"
+    xmlns:converters="clr-namespace:Reeve.Mobile.Converters"
+    xmlns:controls="clr-namespace:Reeve.Mobile.Controls"
+    x:Class="Reeve.Mobile.Controls.OutletSheetView"
+    x:Name="Root"
+    HorizontalOptions="Fill">
+
+    <ContentView.Resources>
+        <converters:ToneColorConverter x:Key="ToneColor" />
+    </ContentView.Resources>
+
+    <VerticalStackLayout Padding="16,0,16,16" Spacing="12" HorizontalOptions="Fill">
+
+        <HorizontalStackLayout BindableLayout.ItemsSource="{Binding PowerCells, Source={x:Reference Root}}"
+                               Spacing="24"
+                               HorizontalOptions="Fill">
+            <BindableLayout.ItemTemplate>
+                <DataTemplate>
+                    <VerticalStackLayout Spacing="2" MinimumHeightRequest="48" VerticalOptions="Center">
+                        <Label Text="{Binding Value}"
+                               FontSize="20"
+                               FontAttributes="Bold"
+                               MaxLines="1"
+                               LineBreakMode="TailTruncation"
+                               TextColor="{AppThemeBinding Light={StaticResource OkTextLight}, Dark={StaticResource OkTextDark}}" />
+                        <Label Text="{Binding Label}"
+                               FontSize="12"
+                               MaxLines="1"
+                               LineBreakMode="TailTruncation"
+                               TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                    </VerticalStackLayout>
+                </DataTemplate>
+            </BindableLayout.ItemTemplate>
+        </HorizontalStackLayout>
+
+        <FlexLayout BindableLayout.ItemsSource="{Binding Gangs, Source={x:Reference Root}}"
+                    Wrap="Wrap"
+                    JustifyContent="SpaceBetween"
+                    HorizontalOptions="Fill">
+            <BindableLayout.ItemTemplate>
+                <DataTemplate>
+                    <Border FlexLayout.Basis="{Binding GangBasis, Source={x:Reference Root}}"
+                            Margin="0,0,0,12"
+                            MinimumHeightRequest="168"
+                            Padding="16"
+                            StrokeThickness="0">
+                        <Border.BackgroundColor>
+                            <MultiBinding Converter="{StaticResource ToneColor}" ConverterParameter="Tile">
+                                <Binding Path="IsOn" />
+                                <Binding Path="OnTone" Source="{x:Reference Root}" />
+                            </MultiBinding>
+                        </Border.BackgroundColor>
+                        <Border.StrokeShape>
+                            <shapes:RoundRectangle CornerRadius="20" />
+                        </Border.StrokeShape>
+                        <Border.Triggers>
+                            <DataTrigger TargetType="Border" Binding="{Binding IsControllable}" Value="False">
+                                <Setter Property="Opacity" Value="0.48" />
+                            </DataTrigger>
+                        </Border.Triggers>
+                        <Border.GestureRecognizers>
+                            <TapGestureRecognizer Tapped="OnGangBandTapped" />
+                        </Border.GestureRecognizers>
+
+                        <Grid RowDefinitions="Auto,*,Auto">
+                            <Border Grid.Row="0"
+                                    WidthRequest="48"
+                                    HeightRequest="48"
+                                    StrokeThickness="0"
+                                    HorizontalOptions="Start">
+                                <Border.BackgroundColor>
+                                    <MultiBinding Converter="{StaticResource ToneColor}" ConverterParameter="Solid">
+                                        <Binding Path="IsOn" />
+                                        <Binding Path="OnTone" Source="{x:Reference Root}" />
+                                    </MultiBinding>
+                                </Border.BackgroundColor>
+                                <Border.StrokeShape>
+                                    <shapes:RoundRectangle CornerRadius="24" />
+                                </Border.StrokeShape>
+                                <Path Data="{Binding GangIcon, Source={x:Reference Root}}"
+                                      Aspect="Uniform"
+                                      WidthRequest="24"
+                                      HeightRequest="24"
+                                      StrokeThickness="1.8"
+                                      StrokeLineCap="Round"
+                                      StrokeLineJoin="Round"
+                                      HorizontalOptions="Center"
+                                      VerticalOptions="Center">
+                                    <Path.Stroke>
+                                        <MultiBinding Converter="{StaticResource ToneColor}" ConverterParameter="Ink">
+                                            <Binding Path="IsOn" />
+                                            <Binding Path="OnTone" Source="{x:Reference Root}" />
+                                        </MultiBinding>
+                                    </Path.Stroke>
+                                </Path>
+                            </Border>
+
+                            <VerticalStackLayout Grid.Row="2" Spacing="2">
+                                <Label Text="{Binding Label}"
+                                       FontSize="17"
+                                       FontAttributes="Bold"
+                                       MaxLines="2"
+                                       LineBreakMode="TailTruncation"
+                                       TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                                <Label Text="Off"
+                                       FontSize="14">
+                                    <Label.TextColor>
+                                        <MultiBinding Converter="{StaticResource ToneColor}" ConverterParameter="Text">
+                                            <Binding Path="IsOn" />
+                                            <Binding Path="OnTone" Source="{x:Reference Root}" />
+                                        </MultiBinding>
+                                    </Label.TextColor>
+                                    <Label.Triggers>
+                                        <DataTrigger TargetType="Label" Binding="{Binding IsOn}" Value="True">
+                                            <Setter Property="Text" Value="On" />
+                                            <Setter Property="FontAttributes" Value="Bold" />
+                                        </DataTrigger>
+                                    </Label.Triggers>
+                                </Label>
+                            </VerticalStackLayout>
+                        </Grid>
+                    </Border>
+                </DataTemplate>
+            </BindableLayout.ItemTemplate>
+        </FlexLayout>
+
+        <Label Text="{Binding Hint, Source={x:Reference Root}}"
+               IsVisible="{Binding HasHint, Source={x:Reference Root}}"
+               FontSize="13"
+               Margin="2,-2,2,0"
+               TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+
+        <Border MinimumHeightRequest="48"
+                IsVisible="{Binding HasTurnOff, Source={x:Reference Root}}"
+                Padding="18,0"
+                BackgroundColor="Transparent"
+                HorizontalOptions="Fill"
+                Stroke="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}"
+                StrokeThickness="1">
+            <Border.StrokeShape>
+                <shapes:RoundRectangle CornerRadius="8" />
+            </Border.StrokeShape>
+            <Border.GestureRecognizers>
+                <TapGestureRecognizer Command="{Binding TurnAllOffCommand}" />
+            </Border.GestureRecognizers>
+            <HorizontalStackLayout Spacing="8" HorizontalOptions="Center" VerticalOptions="Center">
+                <Path Data="{StaticResource IconPowerOff}"
+                      Aspect="Uniform"
+                      WidthRequest="20"
+                      HeightRequest="20"
+                      StrokeThickness="1.8"
+                      StrokeLineCap="Round"
+                      StrokeLineJoin="Round"
+                      VerticalOptions="Center"
+                      Stroke="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                <Label Text="{Binding TurnOffText, Source={x:Reference Root}}"
+                       FontSize="15"
+                       FontAttributes="Bold"
+                       VerticalOptions="Center"
+                       TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+            </HorizontalStackLayout>
+        </Border>
+
+        <Label Text="{Binding StatusMessage}"
+               IsVisible="{Binding HasStatusMessage}"
+               FontSize="13"
+               HorizontalOptions="Center"
+               TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+
+        <Label Text="{Binding NumberingNote, Source={x:Reference Root}}"
+               IsVisible="{Binding HasNumberingNote, Source={x:Reference Root}}"
+               FontSize="13"
+               TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+
+        <controls:SheetSettingsView />
+    </VerticalStackLayout>
+</ContentView>

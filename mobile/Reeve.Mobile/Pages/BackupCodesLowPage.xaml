@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:shapes="clr-namespace:Microsoft.Maui.Controls.Shapes;assembly=Microsoft.Maui.Controls"
+             xmlns:vm="clr-namespace:Reeve.Mobile.Core.ViewModels;assembly=Reeve.Mobile.Core"
+             x:Class="Reeve.Mobile.Pages.BackupCodesLowPage"
+             x:DataType="vm:BackupCodesLowViewModel"
+             Title="Backup codes"
+             BackgroundColor="{AppThemeBinding Light={StaticResource InkLight}, Dark={StaticResource InkDark}}">
+
+    <ScrollView>
+        <VerticalStackLayout Padding="24,32" Spacing="16">
+
+            <Label Text="{x:Static vm:BackupCodesLowViewModel.Eyebrow}"
+                   Style="{StaticResource MicroText}" />
+
+            <Label Text="{x:Static vm:BackupCodesLowViewModel.Headline}"
+                   Style="{StaticResource DisplayText}" />
+
+            <Border Padding="16" StrokeThickness="1"
+                    Stroke="{StaticResource LineBrush}"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}">
+                <Border.StrokeShape>
+                    <shapes:RoundRectangle CornerRadius="20" />
+                </Border.StrokeShape>
+                <VerticalStackLayout Spacing="16">
+                    <Label Text="{x:Static vm:BackupCodesLowViewModel.Explanation}"
+                           Style="{StaticResource BodyText}" />
+
+                    <Border Padding="16,0" MinimumHeightRequest="56"
+                            AutomationId="BackupCodesLowRegenerate"
+                            StrokeThickness="0" HorizontalOptions="Fill"
+                            BackgroundColor="{AppThemeBinding Light={StaticResource BrandLight}, Dark={StaticResource BrandDark}}">
+                        <Border.StrokeShape>
+                            <shapes:RoundRectangle CornerRadius="16" />
+                        </Border.StrokeShape>
+                        <Border.GestureRecognizers>
+                            <TapGestureRecognizer Command="{Binding RegenerateCommand}" />
+                        </Border.GestureRecognizers>
+                        <Label Text="{x:Static vm:BackupCodesLowViewModel.RegenerateActionLabel}"
+                               Style="{StaticResource BodyText}"
+                               TextColor="{AppThemeBinding Light={StaticResource BrandInkLight}, Dark={StaticResource BrandInkDark}}"
+                               VerticalTextAlignment="Center" VerticalOptions="Center" />
+                    </Border>
+
+                    <Grid AutomationId="BackupCodesLowLater"
+                          MinimumHeightRequest="48"
+                          BackgroundColor="Transparent"
+                          VerticalOptions="Center">
+                        <Grid.GestureRecognizers>
+                            <TapGestureRecognizer Command="{Binding LaterCommand}" />
+                        </Grid.GestureRecognizers>
+                        <Label Text="{x:Static vm:BackupCodesLowViewModel.LaterActionLabel}"
+                               Style="{StaticResource BodyText}"
+                               TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}"
+                               VerticalTextAlignment="Center" />
+                    </Grid>
+                </VerticalStackLayout>
+            </Border>
+
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>

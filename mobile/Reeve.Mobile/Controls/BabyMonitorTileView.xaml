@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<ContentView
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:shapes="clr-namespace:Microsoft.Maui.Controls.Shapes;assembly=Microsoft.Maui.Controls"
+    xmlns:controls="clr-namespace:Reeve.Mobile.Controls"
+    xmlns:vm="clr-namespace:Reeve.Mobile.Core.ViewModels.BabyMonitor;assembly=Reeve.Mobile.Core"
+    x:Class="Reeve.Mobile.Controls.BabyMonitorTileView"
+    x:DataType="vm:BabyMonitorTileViewModel"
+    IsVisible="{Binding IsShown}"
+    HorizontalOptions="Fill">
+
+    <Border x:Name="Card" StrokeThickness="1" Padding="0"
+            Stroke="{StaticResource LineBrush}"
+            BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}">
+        <Border.StrokeShape>
+            <shapes:RoundRectangle x:Name="CardShape" CornerRadius="16" />
+        </Border.StrokeShape>
+
+        <VerticalStackLayout Spacing="0">
+
+            <Grid x:Name="PictureBox" BackgroundColor="Black" HorizontalOptions="Fill">
+                <controls:ClaimingWebView x:Name="Picture"
+                                          AutomationId="BabyMonitorPicture"
+                                          BackgroundColor="Black"
+                                          HorizontalOptions="Fill"
+                                          VerticalOptions="Fill" />
+
+                <Grid HorizontalOptions="Start" VerticalOptions="Start" Margin="12"
+                      IsVisible="{Binding IsNotFullScreen}"
+                      InputTransparent="True">
+                    <BoxView CornerRadius="12" Opacity="0.6"
+                             Color="{AppThemeBinding Light={StaticResource InkLight}, Dark={StaticResource InkDark}}" />
+                    <Label Text="{Binding ProfileName}" Style="{StaticResource BodyText}" Margin="10,4"
+                           TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                </Grid>
+
+                <Grid HorizontalOptions="End" VerticalOptions="End" Margin="12"
+                      WidthRequest="48" HeightRequest="48" BackgroundColor="Transparent"
+                      AutomationId="BabyMonitorFullScreen"
+                      SemanticProperties.Description="{Binding FullScreenLabel}"
+                      IsVisible="{Binding ShowFullScreenButton}">
+                    <Grid.GestureRecognizers>
+                        <TapGestureRecognizer Command="{Binding ToggleFullScreenCommand}" />
+                    </Grid.GestureRecognizers>
+                    <BoxView CornerRadius="12" Opacity="0.6"
+                             Color="{AppThemeBinding Light={StaticResource InkLight}, Dark={StaticResource InkDark}}" />
+                    <Grid WidthRequest="22" HeightRequest="22" HorizontalOptions="Center" VerticalOptions="Center">
+                        <Path Data="{StaticResource IconFullScreenEnter}" Aspect="Uniform"
+                              Fill="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}"
+                              IsVisible="{Binding IsNotFullScreen}" />
+                        <Path Data="{StaticResource IconFullScreenExit}" Aspect="Uniform"
+                              Fill="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}"
+                              IsVisible="{Binding IsFullScreen}" />
+                    </Grid>
+                </Grid>
+            </Grid>
+
+            <VerticalStackLayout Padding="16,12,16,16" Spacing="12" IsVisible="{Binding IsNotFullScreen}">
+
+                <FlexLayout Wrap="Wrap" Direction="Row" AlignItems="Center" JustifyContent="Start">
+                    <Label Style="{StaticResource MetaText}" Margin="0,0,16,0"
+                           Text="{Binding CameraLight, Converter={StaticResource ReadinessLightToGlyphConverter}, StringFormat='{0} Camera'}"
+                           TextColor="{Binding CameraLight, Converter={StaticResource ReadinessLightToColorConverter}}" />
+                    <Label Style="{StaticResource MetaText}" Margin="0,0,16,0"
+                           Text="{Binding PictureLight, Converter={StaticResource ReadinessLightToGlyphConverter}, StringFormat='{0} Picture'}"
+                           TextColor="{Binding PictureLight, Converter={StaticResource ReadinessLightToColorConverter}}" />
+                    <Label Style="{StaticResource MetaText}"
+                           AutomationId="BabyMonitorAlarmStatus"
+                           Text="{Binding AlarmText, StringFormat='Alarm: {0}'}"
+                           TextColor="{Binding AlarmLight, Converter={StaticResource ReadinessLightToColorConverter}}" />
+                </FlexLayout>
+
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <Label Grid.Column="0" Text="Sound (if the camera has it)" VerticalOptions="Center"
+                           Style="{StaticResource MetaText}" />
+                    <Switch Grid.Column="1" IsToggled="{Binding AudioOn, Mode=TwoWay}"
+                            AutomationId="BabyMonitorSoundSwitch"
+                            SemanticProperties.Description="Sound from the camera" />
+                </Grid>
+
+                <Button Text="OK" Command="{Binding AcknowledgeCommand}" IsVisible="{Binding ShowOkButton}"
+                        AutomationId="BabyMonitorOk"
+                        Style="{StaticResource ActionButtonBrand}" />
+
+                <Button Text="Test alarm" Command="{Binding TestAlarmCommand}" IsVisible="{Binding ShowTestButton}"
+                        AutomationId="BabyMonitorTest"
+                        HorizontalOptions="Start"
+                        Style="{StaticResource ActionButton}" />
+
+                <VerticalStackLayout IsVisible="{Binding HasPad}">
+                    <controls:CameraPtzPadView BindingContext="{Binding PadRow}" />
+                </VerticalStackLayout>
+
+                <VerticalStackLayout BindableLayout.ItemsSource="{Binding RecentLines}" Spacing="2">
+                    <BindableLayout.ItemTemplate>
+                        <DataTemplate x:DataType="x:String">
+                            <Label Text="{Binding .}" Style="{StaticResource MicroText}" />
+                        </DataTemplate>
+                    </BindableLayout.ItemTemplate>
+                </VerticalStackLayout>
+            </VerticalStackLayout>
+        </VerticalStackLayout>
+    </Border>
+</ContentView>

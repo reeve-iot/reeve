@@ -1,0 +1,253 @@
+using System.Threading;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Reeve.Application.Abstractions;
+using Reeve.Domain.Entities;
+using Reeve.Application.Alerts;
+using Reeve.Domain.Alerts;
+using Reeve.Infrastructure.Alerts;
+using Reeve.Infrastructure.Configuration;
+using Reeve.Infrastructure.Persistence;
+
+namespace Reeve.Infrastructure.Security;
+
+public sealed class BlockedEgressWriter : BackgroundService
+{
+    private readonly BlockedEgressRecorder _recorder;
+    private readonly IServiceScopeFactory _scopeFactory;
+    private readonly EgressLogOptions _options;
+    private readonly ISystemClock _clock;
+    private readonly ILogger<BlockedEgressWriter> _logger;
+    private readonly OpenEgressAlerts _openAlerts;
+    private const string NoHost = "(none)";
+    private const int MaxHostLength = 255;
+    private const int MaxSchemeLength = 16;
+    private const int MaxResolvedIpLength = 64;
+    private const int MaxReasonLength = 64;
+    private const int MaxSubsystemLength = 64;
+    private const int MaxPluginTypeIdLength = 256;
+
+    private long _sheddedCount;
+    private long _lastLoggedDropped;
+    private long _lastLoggedShedded;
+
+    public BlockedEgressWriter(
+        BlockedEgressRecorder recorder,
+        IServiceScopeFactory scopeFactory,
+        IOptions<EgressLogOptions> options,
+        ISystemClock clock,
+        ILogger<BlockedEgressWriter> logger,
+        OpenEgressAlerts openAlerts)
+    {
+        _openAlerts = openAlerts;
+        _recorder = recorder;
+        _scopeFactory = scopeFactory;
+        _options = options.Value;
+        _clock = clock;
+        _logger = logger;
+    }
+
+    internal long SheddedCount => Interlocked.Read(ref _sheddedCount);
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        _logger.LogInformation("Blocked-egress writer starting (flush window {Window}, batch {Batch}).",
+            _options.FlushWindow, _options.FlushBatchSize);
+
+        try
+        {
+            while (await _recorder.Reader.WaitToReadAsync(stoppingToken))
+            {
+                try
+                {
+                    await Task.Delay(_options.FlushWindow, stoppingToken);
+                    await FlushOnceAsync(stoppingToken);
+                    LogLoadSheddingDeltas();
+                }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Blocked-egress flush failed; continuing.");
+                }
+            }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+        }
+    }
+
+    public override async Task StopAsync(CancellationToken cancellationToken)
+    {
+        await base.StopAsync(cancellationToken);
+
+        if (ExecuteTask is not null)
+        {
+            try
+            {
+                await ExecuteTask;
+            }
+            catch
+            {
+            }
+        }
+
+        try
+        {
+            while (await FlushOnceAsync(cancellationToken) > 0)
+            {
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Blocked-egress writer failed to drain on shutdown.");
+        }
+    }
+
+    internal async Task<int> FlushOnceAsync(CancellationToken cancellationToken)
+    {
+        var coalesced = new Dictionary<CoalesceKey, Pending>();
+        var perHost = new Dictionary<string, int>(StringComparer.Ordinal);
+
+        var drained = 0;
+        while (drained < _options.FlushBatchSize && _recorder.Reader.TryRead(out var signal))
+        {
+            drained++;
+            var now = _clock.UtcNow;
+            var host = string.IsNullOrWhiteSpace(signal.Host) ? NoHost : signal.Host.ToLowerInvariant();
+            if (host.Length > MaxHostLength) host = host[..MaxHostLength];
+            var key = new CoalesceKey(signal.Subsystem, signal.PluginInstanceId, host, signal.Port, signal.Reason);
+
+            if (coalesced.TryGetValue(key, out var pending))
+            {
+                pending.OccurrenceCount++;
+                pending.LastSeenUtc = now;
+                continue;
+            }
+
+            var hostCount = perHost.TryGetValue(host, out var c) ? c : 0;
+            if (hostCount >= _options.PerHostPerWindowCap)
+            {
+                Interlocked.Increment(ref _sheddedCount);
+                continue;
+            }
+            perHost[host] = hostCount + 1;
+            coalesced[key] = new Pending(signal, host, now);
+        }
+
+        if (coalesced.Count == 0)
+        {
+            return drained;
+        }
+
+        using var scope = _scopeFactory.CreateScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        foreach (var pending in coalesced.Values.ToArray())
+        {
+            var s = pending.Signal;
+            try
+            {
+                dbContext.BlockedEgressEvents.Add(new BlockedEgressEvent(
+                    Guid.NewGuid(), pending.Host, s.Port, Fit(s.Scheme, MaxSchemeLength), Fit(s.ResolvedIp, MaxResolvedIpLength),
+                    Fit(s.Reason, MaxReasonLength)!, Fit(s.Subsystem, MaxSubsystemLength)!,
+                    Fit(s.PluginTypeId, MaxPluginTypeIdLength), s.PluginInstanceId, s.WorkflowExecutionId, s.ActorUserId,
+                    pending.FirstSeenUtc, pending.LastSeenUtc, pending.OccurrenceCount));
+            }
+            catch (ArgumentException ex)
+            {
+                _logger.LogWarning(ex, "A blocked-egress signal from {Subsystem} could not be recorded.", s.Subsystem);
+                coalesced.Remove(new CoalesceKey(s.Subsystem, s.PluginInstanceId, pending.Host, s.Port, s.Reason));
+            }
+        }
+        await dbContext.SaveChangesAsync(cancellationToken);
+        var alerts = scope.ServiceProvider.GetRequiredKeyedService<IAlertRegistry>(CoalescingAlertRegistry.StoreKey);
+        foreach (var pending in coalesced.Values)
+        {
+            try
+            {
+                await RaiseAsync(alerts, pending, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            {
+                _logger.LogWarning(ex, "The egress denial of {Host} was recorded but its alert could not be raised.", pending.Host);
+            }
+        }
+        return drained;
+    }
+
+    private static string? Fit(string? value, int maxLength)
+    {
+        var trimmed = value?.Trim();
+        return trimmed is { Length: var length } && length > maxLength ? trimmed[..maxLength] : value;
+    }
+
+    private async Task RaiseAsync(IAlertRegistry alerts, Pending pending, CancellationToken cancellationToken)
+    {
+        var signal = pending.Signal;
+        if (EgressAlertFingerprint.TryCreate(signal) is not { } fingerprint)
+        {
+            _logger.LogDebug("A denial with no host ({Reason}) has no alert to raise.", signal.Reason);
+            return;
+        }
+
+        var kind = AlertKindCatalog.All["egress.denied"];
+        var message = AlertMessages.Fill(kind.MessageTemplate, new Dictionary<string, string>
+        {
+            ["subject"] = signal.PluginTypeId ?? signal.Subsystem,
+            ["host"] = fingerprint.Parameters["host"],
+            ["port"] = fingerprint.Parameters["port"],
+            ["reason"] = EgressDenialReason.Describe(signal.Reason),
+        });
+        var request = new AlertRaiseRequest(fingerprint, IssueSeverity.Error,
+            new AlertPayload(message, null, null, null, null), pending.LastSeenUtc);
+        AlertRaiseValidator.Validate(request, pending.OccurrenceCount);
+        await alerts.RaiseAsync(request, pending.OccurrenceCount, cancellationToken).ConfigureAwait(false);
+        _openAlerts.MarkOpen(fingerprint);
+    }
+
+    private void LogLoadSheddingDeltas()
+    {
+        var dropped = _recorder.DroppedCount;
+        var shedded = SheddedCount;
+        var droppedDelta = dropped - _lastLoggedDropped;
+        var sheddedDelta = shedded - _lastLoggedShedded;
+
+        if (droppedDelta <= 0 && sheddedDelta <= 0)
+        {
+            return;
+        }
+
+        _logger.LogInformation(
+            "Blocked-egress load-shedding: {DroppedDelta} channel-dropped (total {Dropped}), " +
+            "{SheddedDelta} per-host-capped (total {Shedded}).",
+            droppedDelta, dropped, sheddedDelta, shedded);
+        _lastLoggedDropped = dropped;
+        _lastLoggedShedded = shedded;
+    }
+
+    private sealed class Pending
+    {
+        public Pending(BlockedEgressSignal signal, string host, DateTimeOffset now)
+        {
+            Signal = signal;
+            Host = host;
+            FirstSeenUtc = now;
+            LastSeenUtc = now;
+            OccurrenceCount = 1;
+        }
+
+        public BlockedEgressSignal Signal { get; }
+        public string Host { get; }
+        public DateTimeOffset FirstSeenUtc { get; }
+        public DateTimeOffset LastSeenUtc { get; set; }
+        public int OccurrenceCount { get; set; }
+    }
+
+    private readonly record struct CoalesceKey(
+        string Subsystem, Guid? PluginInstanceId, string Host, int? Port, string Reason);
+}

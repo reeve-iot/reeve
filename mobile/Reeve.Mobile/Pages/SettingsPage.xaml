@@ -1,0 +1,391 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:shapes="clr-namespace:Microsoft.Maui.Controls.Shapes;assembly=Microsoft.Maui.Controls"
+             xmlns:controls="clr-namespace:Reeve.Mobile.Controls"
+             xmlns:vm="clr-namespace:Reeve.Mobile.Core.ViewModels;assembly=Reeve.Mobile.Core"
+             x:Class="Reeve.Mobile.Pages.SettingsPage"
+             x:DataType="vm:SettingsViewModel"
+             Title="Settings"
+             BackgroundColor="{AppThemeBinding Light={StaticResource InkLight}, Dark={StaticResource InkDark}}">
+
+    <ContentPage.Resources>
+        <ResourceDictionary>
+            <SolidColorBrush x:Key="MutBrush" Color="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+
+            <Style x:Key="SectionLabel" TargetType="Label">
+                <Setter Property="FontSize" Value="13" />
+                <Setter Property="FontAttributes" Value="Bold" />
+                <Setter Property="Margin" Value="4,22,4,8" />
+                <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+            </Style>
+
+            <Style x:Key="SettingsCard" TargetType="Border">
+                <Setter Property="StrokeThickness" Value="1" />
+                <Setter Property="Stroke" Value="{StaticResource LineBrush}" />
+                <Setter Property="Padding" Value="0" />
+                <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}" />
+                <Setter Property="StrokeShape">
+                    <Setter.Value>
+                        <shapes:RoundRectangle CornerRadius="12" />
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <Style x:Key="SettingsRow" TargetType="Grid">
+                <Setter Property="Padding" Value="14,8,6,8" />
+                <Setter Property="MinimumHeightRequest" Value="56" />
+                <Setter Property="ColumnSpacing" Value="12" />
+                <Setter Property="BackgroundColor" Value="Transparent" />
+            </Style>
+
+            <Style x:Key="SettingsDivider" TargetType="BoxView">
+                <Setter Property="HeightRequest" Value="1" />
+                <Setter Property="Color" Value="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}" />
+            </Style>
+
+            <Style x:Key="SettingsChevron" TargetType="Path">
+                <Setter Property="Aspect" Value="Uniform" />
+                <Setter Property="WidthRequest" Value="16" />
+                <Setter Property="HeightRequest" Value="16" />
+                <Setter Property="Margin" Value="0,0,8,0" />
+                <Setter Property="VerticalOptions" Value="Center" />
+                <Setter Property="Fill" Value="{StaticResource MutBrush}" />
+            </Style>
+        </ResourceDictionary>
+    </ContentPage.Resources>
+
+    <ScrollView>
+        <VerticalStackLayout Padding="16,20,16,32" Spacing="0">
+
+            <Label Text="Settings" Style="{StaticResource DisplayText}" Margin="4,0,4,0" />
+
+            <Label Text="Account" Style="{StaticResource SectionLabel}" />
+            <Border Style="{StaticResource SettingsCard}">
+                <VerticalStackLayout Spacing="0">
+                    <Grid Style="{StaticResource SettingsRow}" ColumnDefinitions="Auto,*" IsVisible="{Binding HasUser}">
+                        <Border WidthRequest="40" HeightRequest="40" Padding="0" StrokeThickness="0" VerticalOptions="Center"
+                                BackgroundColor="{AppThemeBinding Light={StaticResource Sur2Light}, Dark={StaticResource Sur2Dark}}">
+                            <Border.StrokeShape>
+                                <shapes:RoundRectangle CornerRadius="20" />
+                            </Border.StrokeShape>
+                            <Label Text="{Binding AccountInitial}" Style="{StaticResource BodyText}"
+                                   FontAutoScalingEnabled="False" HorizontalOptions="Center" VerticalOptions="Center" />
+                        </Border>
+                        <VerticalStackLayout Grid.Column="1" Spacing="2" VerticalOptions="Center">
+                            <Label Text="{Binding DisplayName}" Style="{StaticResource BodyText}" />
+                            <Label Style="{StaticResource MetaText}">
+                                <Label.FormattedText>
+                                    <FormattedString>
+                                        <Span Text="{Binding Email}" />
+                                        <Span Text=" · " />
+                                        <Span Text="{Binding RoleSummary}" />
+                                    </FormattedString>
+                                </Label.FormattedText>
+                            </Label>
+                        </VerticalStackLayout>
+                    </Grid>
+                    <BoxView Style="{StaticResource SettingsDivider}" IsVisible="{Binding HasUser}" />
+
+                    <Grid x:Name="SecurityRow" AutomationId="SettingsSecurityRow" Style="{StaticResource SettingsRow}"
+                          ColumnDefinitions="*,Auto">
+                        <Grid.GestureRecognizers>
+                            <TapGestureRecognizer Command="{Binding OpenSecurityCommand}" />
+                        </Grid.GestureRecognizers>
+                        <VerticalStackLayout Spacing="2" VerticalOptions="Center">
+                            <Label Text="Security" Style="{StaticResource BodyText}" />
+                            <Label Text="Two-step sign-in and passkeys" Style="{StaticResource MetaText}" />
+                        </VerticalStackLayout>
+                        <Path Grid.Column="1" Style="{StaticResource SettingsChevron}" Data="{StaticResource IconChevron}" />
+                    </Grid>
+                </VerticalStackLayout>
+            </Border>
+
+            <Label Text="Appearance" Style="{StaticResource SectionLabel}" />
+            <Border Style="{StaticResource SettingsCard}">
+                <VerticalStackLayout Padding="14,12" Spacing="8">
+                    <Label Text="Theme" Style="{StaticResource BodyText}" />
+
+                    <Border Padding="3" StrokeThickness="0"
+                            BackgroundColor="{AppThemeBinding Light={StaticResource Sur2Light}, Dark={StaticResource Sur2Dark}}">
+                        <Border.StrokeShape>
+                            <shapes:RoundRectangle CornerRadius="10" />
+                        </Border.StrokeShape>
+                        <Grid ColumnDefinitions="*,*,*" ColumnSpacing="0">
+                            <Border x:Name="SystemSegment" Grid.Column="0" StrokeThickness="0" Padding="0"
+                                    MinimumHeightRequest="48" BackgroundColor="Transparent"
+                                    SemanticProperties.Description="Theme follows the phone">
+                                <Border.StrokeShape>
+                                    <shapes:RoundRectangle CornerRadius="8" />
+                                </Border.StrokeShape>
+                                <Border.Triggers>
+                                    <DataTrigger TargetType="Border" Binding="{Binding ThemePreference}" Value="System">
+                                        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}" />
+                                    </DataTrigger>
+                                </Border.Triggers>
+                                <Border.GestureRecognizers>
+                                    <TapGestureRecognizer Tapped="OnSystemSegmentTapped" />
+                                </Border.GestureRecognizers>
+                                <Label Text="System" Style="{StaticResource BodyText}" FontAttributes="Bold"
+                                       HorizontalOptions="Center" VerticalOptions="Center"
+                                       TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}">
+                                    <Label.Triggers>
+                                        <DataTrigger TargetType="Label" Binding="{Binding ThemePreference}" Value="System">
+                                            <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                                        </DataTrigger>
+                                    </Label.Triggers>
+                                </Label>
+                            </Border>
+                            <Border x:Name="LightSegment" Grid.Column="1" StrokeThickness="0" Padding="0"
+                                    MinimumHeightRequest="48" BackgroundColor="Transparent"
+                                    SemanticProperties.Description="Light theme">
+                                <Border.StrokeShape>
+                                    <shapes:RoundRectangle CornerRadius="8" />
+                                </Border.StrokeShape>
+                                <Border.Triggers>
+                                    <DataTrigger TargetType="Border" Binding="{Binding ThemePreference}" Value="Light">
+                                        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}" />
+                                    </DataTrigger>
+                                </Border.Triggers>
+                                <Border.GestureRecognizers>
+                                    <TapGestureRecognizer Tapped="OnLightSegmentTapped" />
+                                </Border.GestureRecognizers>
+                                <Label Text="Light" Style="{StaticResource BodyText}" FontAttributes="Bold"
+                                       HorizontalOptions="Center" VerticalOptions="Center"
+                                       TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}">
+                                    <Label.Triggers>
+                                        <DataTrigger TargetType="Label" Binding="{Binding ThemePreference}" Value="Light">
+                                            <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                                        </DataTrigger>
+                                    </Label.Triggers>
+                                </Label>
+                            </Border>
+                            <Border x:Name="DarkSegment" Grid.Column="2" StrokeThickness="0" Padding="0"
+                                    MinimumHeightRequest="48" BackgroundColor="Transparent"
+                                    SemanticProperties.Description="Dark theme">
+                                <Border.StrokeShape>
+                                    <shapes:RoundRectangle CornerRadius="8" />
+                                </Border.StrokeShape>
+                                <Border.Triggers>
+                                    <DataTrigger TargetType="Border" Binding="{Binding ThemePreference}" Value="Dark">
+                                        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}" />
+                                    </DataTrigger>
+                                </Border.Triggers>
+                                <Border.GestureRecognizers>
+                                    <TapGestureRecognizer Tapped="OnDarkSegmentTapped" />
+                                </Border.GestureRecognizers>
+                                <Label Text="Dark" Style="{StaticResource BodyText}" FontAttributes="Bold"
+                                       HorizontalOptions="Center" VerticalOptions="Center"
+                                       TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}">
+                                    <Label.Triggers>
+                                        <DataTrigger TargetType="Label" Binding="{Binding ThemePreference}" Value="Dark">
+                                            <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                                        </DataTrigger>
+                                    </Label.Triggers>
+                                </Label>
+                            </Border>
+                        </Grid>
+                    </Border>
+                </VerticalStackLayout>
+            </Border>
+
+            <Label Text="This phone" Style="{StaticResource SectionLabel}" />
+            <Border Style="{StaticResource SettingsCard}">
+                <VerticalStackLayout Spacing="0">
+                    <Grid Style="{StaticResource SettingsRow}" ColumnDefinitions="*,Auto">
+                        <VerticalStackLayout Spacing="2" VerticalOptions="Center">
+                            <Label Text="Share my location" Style="{StaticResource BodyText}" />
+                            <Label Text="So the family can see you on the map" Style="{StaticResource MetaText}" />
+                            <Label Text="{Binding LocationReportProblem}" Style="{StaticResource MetaText}"
+                                   TextColor="{AppThemeBinding Light={StaticResource ErrTextLight}, Dark={StaticResource ErrTextDark}}"
+                                   IsVisible="{Binding HasLocationReportProblem}" />
+                        </VerticalStackLayout>
+                        <controls:SwitchPill Grid.Column="1" IsOn="{Binding ShareLocation, Mode=TwoWay}" VerticalOptions="Center" />
+                    </Grid>
+                    <BoxView Style="{StaticResource SettingsDivider}" />
+
+                    <Grid Style="{StaticResource SettingsRow}" ColumnDefinitions="*,Auto">
+                        <VerticalStackLayout Spacing="2" VerticalOptions="Center">
+                            <Label Text="Notify me when the app is closed" Style="{StaticResource BodyText}" />
+                            <Label Text="Keeps a notification in your shade and uses more battery" Style="{StaticResource MetaText}" />
+                        </VerticalStackLayout>
+                        <controls:SwitchPill Grid.Column="1" IsOn="{Binding NotifyWhenClosed, Mode=TwoWay}" VerticalOptions="Center" />
+                    </Grid>
+                    <BoxView Style="{StaticResource SettingsDivider}" />
+
+                    <Grid Style="{StaticResource SettingsRow}" ColumnDefinitions="*,Auto">
+                        <VerticalStackLayout Spacing="2" VerticalOptions="Center">
+                            <Label Text="Unlock with fingerprint" Style="{StaticResource BodyText}" />
+                            <Label Text="Asked when Reeve opens and after 5 minutes away" Style="{StaticResource MetaText}" />
+                        </VerticalStackLayout>
+                        <controls:SwitchPill Grid.Column="1" IsOn="{Binding BiometricUnlockEnabled, Mode=TwoWay}" VerticalOptions="Center" />
+                    </Grid>
+                    <BoxView Style="{StaticResource SettingsDivider}" />
+
+                    <Grid Style="{StaticResource SettingsRow}" ColumnDefinitions="*,Auto">
+                        <VerticalStackLayout Spacing="2" VerticalOptions="Center">
+                            <Label Text="Auto-preview cameras" Style="{StaticResource BodyText}" />
+                            <Label Text="Off: a camera loads its picture only when you tap it" Style="{StaticResource MetaText}" />
+                        </VerticalStackLayout>
+                        <controls:SwitchPill Grid.Column="1" IsOn="{Binding AutoPreviewCameras, Mode=TwoWay}" VerticalOptions="Center"
+                                             AutomationId="SettingsAutoPreviewCameras" />
+                    </Grid>
+                    <BoxView Style="{StaticResource SettingsDivider}" />
+
+                    <Grid Style="{StaticResource SettingsRow}" ColumnDefinitions="*,Auto">
+                        <VerticalStackLayout Spacing="2" VerticalOptions="Center">
+                            <Label Text="Show Reeve in Quick Settings" Style="{StaticResource BodyText}" />
+                            <Label Text="6 controls, grouped by room" Style="{StaticResource MetaText}" />
+                        </VerticalStackLayout>
+                        <controls:SwitchPill Grid.Column="1" IsOn="{Binding ShowInQuickSettings, Mode=TwoWay}" VerticalOptions="Center" />
+                    </Grid>
+                    <BoxView Style="{StaticResource SettingsDivider}" IsVisible="{Binding CanUseScenes}" />
+
+                    <Grid x:Name="SceneSlotsRow" AutomationId="SettingsSceneSlotsRow" Style="{StaticResource SettingsRow}"
+                          ColumnDefinitions="*,Auto" IsVisible="{Binding CanUseScenes}">
+                        <Grid.GestureRecognizers>
+                            <TapGestureRecognizer Command="{Binding OpenSceneSlotsCommand}" />
+                        </Grid.GestureRecognizers>
+                        <VerticalStackLayout Spacing="2" VerticalOptions="Center">
+                            <Label Text="Quick Settings scenes" Style="{StaticResource BodyText}" />
+                            <Label Text="{Binding SceneSlotsSummary}" Style="{StaticResource MetaText}" />
+                        </VerticalStackLayout>
+                        <Path Grid.Column="1" Style="{StaticResource SettingsChevron}" Data="{StaticResource IconChevron}" />
+                    </Grid>
+                </VerticalStackLayout>
+            </Border>
+
+            <Label Text="Home server" Style="{StaticResource SectionLabel}" />
+            <Border Style="{StaticResource SettingsCard}">
+                <VerticalStackLayout Spacing="0">
+                    <Grid Style="{StaticResource SettingsRow}" ColumnDefinitions="*,48">
+                        <VerticalStackLayout Spacing="2" VerticalOptions="Center">
+                            <Label x:Name="ServerAddressLabel" Text="{Binding ServerAddress}" Style="{StaticResource BodyText}"
+                                   LineBreakMode="TailTruncation" MaxLines="1" />
+                            <HorizontalStackLayout Spacing="6">
+                                <Border WidthRequest="10" HeightRequest="10" StrokeThickness="0" VerticalOptions="Center"
+                                        BackgroundColor="{Binding ServerStatusLight, Converter={StaticResource ReadinessLightToColorConverter}}">
+                                    <Border.StrokeShape>
+                                        <shapes:RoundRectangle CornerRadius="5" />
+                                    </Border.StrokeShape>
+                                </Border>
+                                <Label Text="{Binding ServerStatus}" Style="{StaticResource MetaText}" VerticalOptions="Center" />
+                            </HorizontalStackLayout>
+                        </VerticalStackLayout>
+                        <Grid Grid.Column="1" WidthRequest="48" HeightRequest="48" BackgroundColor="Transparent"
+                              AutomationId="SettingsCopyServerAddress"
+                              SemanticProperties.Description="Copy the server address">
+                            <Grid.GestureRecognizers>
+                                <TapGestureRecognizer Tapped="OnCopyServerAddressTapped" />
+                            </Grid.GestureRecognizers>
+                            <Path Data="{StaticResource IconCopy}" Aspect="Uniform" WidthRequest="22" HeightRequest="22"
+                                  HorizontalOptions="Center" VerticalOptions="Center"
+                                  Stroke="{StaticResource MutBrush}" StrokeThickness="2"
+                                  StrokeLineCap="Round" StrokeLineJoin="Round" />
+                        </Grid>
+                    </Grid>
+                    <BoxView Style="{StaticResource SettingsDivider}" />
+
+                    <Grid Style="{StaticResource SettingsRow}" ColumnDefinitions="*">
+                        <VerticalStackLayout Spacing="2" VerticalOptions="Center">
+                            <Label Text="Rooms, scenes and users" Style="{StaticResource BodyText}" />
+                            <Label Text="Set these up in the web app on a computer" Style="{StaticResource MetaText}" />
+                        </VerticalStackLayout>
+                    </Grid>
+
+                    <BoxView Style="{StaticResource SettingsDivider}" IsVisible="{Binding ShowsEcosystemsRow}" />
+                    <Grid x:Name="EcosystemsRow" Style="{StaticResource SettingsRow}" ColumnDefinitions="*,Auto"
+                          IsVisible="{Binding ShowsEcosystemsRow}">
+                        <Grid.GestureRecognizers>
+                            <TapGestureRecognizer Command="{Binding OpenEcosystemsCommand}" />
+                        </Grid.GestureRecognizers>
+                        <VerticalStackLayout Spacing="2" VerticalOptions="Center">
+                            <Label Text="Connect Reeve to Google, Apple or Alexa" Style="{StaticResource BodyText}" />
+                            <Label Text="Show the pairing code" Style="{StaticResource MetaText}" />
+                        </VerticalStackLayout>
+                        <Path Grid.Column="1" Style="{StaticResource SettingsChevron}" Data="{StaticResource IconChevron}" />
+                    </Grid>
+
+                    <BoxView Style="{StaticResource SettingsDivider}" IsVisible="{Binding ShowsIntegrationActionsRow}" />
+                    <Grid x:Name="IntegrationActionsRow" Style="{StaticResource SettingsRow}" ColumnDefinitions="*,Auto"
+                          IsVisible="{Binding ShowsIntegrationActionsRow}">
+                        <Grid.GestureRecognizers>
+                            <TapGestureRecognizer Command="{Binding OpenIntegrationActionsCommand}" />
+                        </Grid.GestureRecognizers>
+                        <VerticalStackLayout Spacing="2" VerticalOptions="Center">
+                            <Label Text="Integration actions" Style="{StaticResource BodyText}" />
+                            <Label Text="Setup steps that need this phone" Style="{StaticResource MetaText}" />
+                        </VerticalStackLayout>
+                        <Path Grid.Column="1" Style="{StaticResource SettingsChevron}" Data="{StaticResource IconChevron}" />
+                    </Grid>
+                </VerticalStackLayout>
+            </Border>
+
+            <Label Text="About" Style="{StaticResource SectionLabel}" />
+            <Border Style="{StaticResource SettingsCard}">
+                <VerticalStackLayout Spacing="0">
+                    <Grid Style="{StaticResource SettingsRow}" ColumnDefinitions="Auto,*" Padding="14">
+                        <Grid WidthRequest="48" HeightRequest="48" VerticalOptions="Center">
+                            <BoxView CornerRadius="12" Opacity="0.22"
+                                     Color="{AppThemeBinding Light={StaticResource AccentLight}, Dark={StaticResource AccentDark}}" />
+                            <Path Data="{StaticResource IconReeveMark}" Aspect="Uniform" WidthRequest="24" HeightRequest="24"
+                                  HorizontalOptions="Center" VerticalOptions="Center"
+                                  Stroke="{AppThemeBinding Light={StaticResource BrandLight}, Dark={StaticResource BrandDark}}"
+                                  StrokeThickness="2" StrokeLineCap="Round" StrokeLineJoin="Round" />
+                        </Grid>
+                        <VerticalStackLayout Grid.Column="1" Spacing="2" VerticalOptions="Center">
+                            <Label Text="Reeve for Android" Style="{StaticResource BodyText}" FontAttributes="Bold" FontSize="17" />
+                            <Label Style="{StaticResource MetaText}">
+                                <Label.FormattedText>
+                                    <FormattedString>
+                                        <Span Text="Version " />
+                                        <Span Text="{Binding AppVersion}" />
+                                    </FormattedString>
+                                </Label.FormattedText>
+                            </Label>
+                        </VerticalStackLayout>
+                    </Grid>
+                    <BoxView Style="{StaticResource SettingsDivider}" />
+
+                    <Grid Style="{StaticResource SettingsRow}" ColumnDefinitions="*">
+                        <VerticalStackLayout Spacing="2" VerticalOptions="Center">
+                            <Label Text="Server version" Style="{StaticResource BodyText}" />
+                            <Label Text="{Binding ServerVersion}" Style="{StaticResource MetaText}" AutomationId="SettingsServerVersion" />
+                        </VerticalStackLayout>
+                    </Grid>
+                    <BoxView Style="{StaticResource SettingsDivider}" />
+
+                    <Grid Style="{StaticResource SettingsRow}" ColumnDefinitions="*">
+                        <VerticalStackLayout Spacing="2" VerticalOptions="Center">
+                            <Label Text="Privacy" Style="{StaticResource BodyText}" />
+                            <Label Text="Nothing leaves your house" Style="{StaticResource MetaText}" />
+                        </VerticalStackLayout>
+                    </Grid>
+                    <BoxView Style="{StaticResource SettingsDivider}" />
+
+                    <Grid x:Name="LicencesRow" AutomationId="SettingsLicencesRow" Style="{StaticResource SettingsRow}"
+                          ColumnDefinitions="*,Auto">
+                        <Grid.GestureRecognizers>
+                            <TapGestureRecognizer Tapped="OnLicencesTapped" />
+                        </Grid.GestureRecognizers>
+                        <Label Text="Open-source licences" Style="{StaticResource BodyText}" VerticalOptions="Center" />
+                        <Path Grid.Column="1" Style="{StaticResource SettingsChevron}" Data="{StaticResource IconChevron}" />
+                    </Grid>
+                </VerticalStackLayout>
+            </Border>
+
+            <Border Margin="0,22,0,0" MinimumHeightRequest="48" StrokeThickness="1" Stroke="{StaticResource LineBrush}"
+                    BackgroundColor="Transparent" AutomationId="SettingsSignOut">
+                <Border.StrokeShape>
+                    <shapes:RoundRectangle CornerRadius="8" />
+                </Border.StrokeShape>
+                <Border.GestureRecognizers>
+                    <TapGestureRecognizer Command="{Binding BeginSignOutCommand}" />
+                </Border.GestureRecognizers>
+                <Label Text="Sign out" FontSize="15" FontAttributes="Bold" HorizontalOptions="Center" VerticalOptions="Center"
+                       TextColor="{AppThemeBinding Light={StaticResource ErrTextLight}, Dark={StaticResource ErrTextDark}}" />
+            </Border>
+
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>

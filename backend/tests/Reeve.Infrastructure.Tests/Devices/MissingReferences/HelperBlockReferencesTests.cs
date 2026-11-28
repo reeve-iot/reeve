@@ -1,0 +1,35 @@
+using FluentAssertions;
+using Reeve.Infrastructure.Devices.MissingReferences;
+using Xunit;
+
+namespace Reeve.Infrastructure.Tests.Devices.MissingReferences;
+
+public sealed class HelperBlockReferencesTests
+{
+    [Fact]
+    public void A_helper_block_names_its_literal_helper_and_a_wired_one_names_none()
+    {
+        var set = Guid.NewGuid();
+        var nested = Guid.NewGuid();
+        var wired = Guid.NewGuid();
+        var json = $$$$"""
+        {"nodes":[
+          {"id":"set","blockTypeId":"SetHelperValue","position":{"x":0,"y":0},"configuration":{"HelperId":"{{{{set}}}}"}},
+          {"id":"loop","blockTypeId":"ForEach","position":{"x":0,"y":0},"configuration":{},"subCanvases":{"body":{"nodes":[
+            {"id":"inc","blockTypeId":"IncrementHelper","position":{"x":0,"y":0},"configuration":{"HelperId":"{{{{nested}}}}"}}],"edges":[]}}},
+          {"id":"wired","blockTypeId":"IncrementHelper","position":{"x":0,"y":0},"configuration":{"HelperId":"{{{{wired}}}}"}}],
+         "edges":[{"id":"e","sourceNodeId":"set","targetNodeId":"wired","mappings":{"HelperId":{"type":"direct","sourceOutputName":"HelperId"}}}]}
+        """;
+
+        var read = HelperBlockReferences.Read(json);
+
+        read.Select(item => item.HelperId).Should().BeEquivalentTo([set, nested]);
+        read.Select(item => item.Reference).Should().OnlyHaveUniqueItems();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("{")]
+    [InlineData("""{"nodes":[{"id":"x","blockTypeId":"SetHelperValue","position":{"x":0,"y":0},"configuration":{"HelperId":"not-a-guid"}}],"edges":[]}""")]
+    public void Anything_else_names_no_helper(string? json) => HelperBlockReferences.Read(json).Should().BeEmpty();
+}

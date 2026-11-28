@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<ContentView
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:shapes="clr-namespace:Microsoft.Maui.Controls.Shapes;assembly=Microsoft.Maui.Controls"
+    xmlns:devices="clr-namespace:Reeve.Mobile.Core.Devices;assembly=Reeve.Mobile.Core"
+    x:Class="Reeve.Mobile.Controls.ToneChip"
+    x:Name="Root"
+    WidthRequest="40"
+    HeightRequest="40"
+    HorizontalOptions="Center"
+    VerticalOptions="Center">
+
+    <ContentView.Resources>
+        <ResourceDictionary>
+            <Style x:Key="ChipSurface" TargetType="Border">
+                <Style.Triggers>
+                    <DataTrigger TargetType="Border" Binding="{Binding Tone, Source={x:Reference Root}}" Value="{x:Static devices:TileTone.None}">
+                        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource Sur2Light}, Dark={StaticResource Sur2Dark}}" />
+                        <Setter Property="Opacity" Value="1" />
+                    </DataTrigger>
+                    <DataTrigger TargetType="Border" Binding="{Binding Tone, Source={x:Reference Root}}" Value="{x:Static devices:TileTone.Warn}">
+                        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource WarnLight}, Dark={StaticResource WarnDark}}" />
+                        <Setter Property="Opacity" Value="0.2" />
+                    </DataTrigger>
+                    <DataTrigger TargetType="Border" Binding="{Binding Tone, Source={x:Reference Root}}" Value="{x:Static devices:TileTone.Ok}">
+                        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource OkLight}, Dark={StaticResource OkDark}}" />
+                        <Setter Property="Opacity" Value="0.2" />
+                    </DataTrigger>
+                    <DataTrigger TargetType="Border" Binding="{Binding Tone, Source={x:Reference Root}}" Value="{x:Static devices:TileTone.Err}">
+                        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource ErrLight}, Dark={StaticResource ErrDark}}" />
+                        <Setter Property="Opacity" Value="0.2" />
+                    </DataTrigger>
+                    <DataTrigger TargetType="Border" Binding="{Binding Tone, Source={x:Reference Root}}" Value="{x:Static devices:TileTone.Info}">
+                        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource InfoLight}, Dark={StaticResource InfoDark}}" />
+                        <Setter Property="Opacity" Value="0.2" />
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+
+            <Style x:Key="ChipGlyph" TargetType="Path">
+                <Setter Property="Stroke" Value="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                <Style.Triggers>
+                    <DataTrigger TargetType="Path" Binding="{Binding Tone, Source={x:Reference Root}}" Value="{x:Static devices:TileTone.Warn}">
+                        <Setter Property="Stroke" Value="{AppThemeBinding Light={StaticResource WarnTextLight}, Dark={StaticResource WarnTextDark}}" />
+                    </DataTrigger>
+                    <DataTrigger TargetType="Path" Binding="{Binding Tone, Source={x:Reference Root}}" Value="{x:Static devices:TileTone.Ok}">
+                        <Setter Property="Stroke" Value="{AppThemeBinding Light={StaticResource OkTextLight}, Dark={StaticResource OkTextDark}}" />
+                    </DataTrigger>
+                    <DataTrigger TargetType="Path" Binding="{Binding Tone, Source={x:Reference Root}}" Value="{x:Static devices:TileTone.Err}">
+                        <Setter Property="Stroke" Value="{AppThemeBinding Light={StaticResource ErrTextLight}, Dark={StaticResource ErrTextDark}}" />
+                    </DataTrigger>
+                    <DataTrigger TargetType="Path" Binding="{Binding Tone, Source={x:Reference Root}}" Value="{x:Static devices:TileTone.Info}">
+                        <Setter Property="Stroke" Value="{AppThemeBinding Light={StaticResource InfoTextLight}, Dark={StaticResource InfoTextDark}}" />
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+        </ResourceDictionary>
+    </ContentView.Resources>
+
+    <Grid>
+        <Border Style="{StaticResource ChipSurface}"
+                StrokeThickness="0"
+                Padding="0">
+            <Border.StrokeShape>
+                <shapes:RoundRectangle CornerRadius="12" />
+            </Border.StrokeShape>
+        </Border>
+        <Path x:Name="Glyph"
+              Style="{StaticResource ChipGlyph}"
+              Aspect="Uniform"
+              StrokeThickness="1.8"
+              StrokeLineCap="Round"
+              StrokeLineJoin="Round"
+              WidthRequest="22"
+              HeightRequest="22"
+              HorizontalOptions="Center"
+              VerticalOptions="Center" />
+    </Grid>
+</ContentView>

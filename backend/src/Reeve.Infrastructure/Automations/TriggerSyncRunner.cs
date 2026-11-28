@@ -1,0 +1,918 @@
+using System.Collections.Concurrent;
+using System.Collections.ObjectModel;
+using System.Runtime.ExceptionServices;
+using System.Collections.Frozen;
+using System.Text.Json.Nodes;
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Reeve.Application.Abstractions;
+using Reeve.Application.Automations;
+using Reeve.Application.Bootstrap;
+using Reeve.Application.Workflows;
+using Reeve.Infrastructure.Automations.Seams;
+using Reeve.Infrastructure.Automations.Triggers;
+using Reeve.Infrastructure.Configuration;
+using Reeve.Infrastructure.Cluster;
+using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Plugins;
+using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.Automations;
+using ReeveWorkflow.Abstractions;
+using ReeveWorkflow.Core.Execution;
+
+using Reeve.Cluster;
+
+namespace Reeve.Infrastructure.Automations;
+
+public sealed class TriggerSyncRunner(
+    IServiceScopeFactory scopeFactory,
+    TriggerPluginRegistry triggerRegistry,
+    IWorkflowEngine workflowEngine,
+    AutomationTriggerReloader reloader,
+    ISafeModeState safeModeState,
+    ILogger<TriggerSyncRunner> logger,
+    TriggerRunDispatcher runDispatcher,
+    ReeveWorkflowWakeSource wakeSource,
+    AutomationTriggerMatchGate matchGate,
+    IWorkflowFireDedup fireDedup,
+    IOptions<WorkflowOptions> workflowOptions,
+    [FromKeyedServices("trigger-start")] TimeProvider timeProvider,
+    ReplicaEligibility eligibility,
+    Reeve.Infrastructure.Plugins.Cluster.IPluginGenerationGuard generationGuard,
+    ITriggerSyncSource syncSource,
+    IReplicaPhase phase) : IArmedTriggerGrants
+{
+    private static readonly TimeSpan TriggerStartTimeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan NotServingRetryPause = TimeSpan.FromMilliseconds(250);
+    private readonly TimeProvider _timeProvider = timeProvider;
+    private readonly ReplicaEligibility _eligibility = eligibility;
+    private readonly ConcurrentDictionary<Guid, TriggerArmFailure> _armFailures = new();
+    internal static readonly TimeSpan ArmAlertMinimumAge = TimeSpan.FromSeconds(30);
+    internal const int ArmAlertSettledPassesBetweenReads = 10;
+    private readonly ConcurrentDictionary<Guid, ArmFailureOwner> _armFailureOwners = new();
+    private HashSet<Guid>? _failingAtLastAlertPass;
+    private bool _armAlertsSettled;
+    private int _armAlertSettledSkips;
+    private readonly ConcurrentDictionary<Guid, TriggerStartAttempt> _pendingStarts = new();
+    internal event Action<Guid>? PendingStartCleared;
+    public IReadOnlyDictionary<Guid, TriggerArmFailure> ArmFailures =>
+        new ReadOnlyDictionary<Guid, TriggerArmFailure>(_armFailures.ToDictionary(entry => entry.Key, entry => entry.Value));
+    private readonly Dictionary<Guid, ArmedTrigger> _activeTriggers = [];
+
+    private readonly SemaphoreSlim _syncLock = new(1, 1);
+
+    private readonly ConcurrentDictionary<Guid, PluginGrantSnapshot> _armedGrants = new();
+
+    private readonly ConcurrentDictionary<Guid, PluginGrantSnapshot> _staleArms = new();
+
+    private readonly HashSet<Guid> _danglingWarned = [];
+
+    private readonly ConcurrentDictionary<(Guid AutomationId, Guid DeviceId), byte> _hiddenFiringDevices = new();
+
+    private readonly WorkflowStartRefusalLog _refusals = new();
+
+    private readonly int _maxPayloadValueBytes = workflowOptions.Value.MaxPayloadValueBytes;
+    private readonly TimeSpan _fireDedupWindow = TimeSpan.FromSeconds(workflowOptions.Value.Engine.FireDedupWindowSeconds);
+
+    internal static IReadOnlyDictionary<string, object?> BuildTriggerWakeData(
+        Guid triggerId,
+        IReadOnlyDictionary<string, object?>? payload,
+        DateTimeOffset firedAtUtc,
+        int maxValueBytes) =>
+        new Dictionary<string, object?>(StringComparer.Ordinal)
+        {
+            ["triggerData"] = BuildTriggerDataEnvelope(triggerId, payload, firedAtUtc, maxValueBytes)
+        };
+
+    internal static JsonObject BuildTriggerDataEnvelope(
+        Guid triggerId,
+        IReadOnlyDictionary<string, object?>? payload,
+        DateTimeOffset firedAtUtc,
+        int maxValueBytes)
+    {
+        var envelope = payload is null || payload.Count == 0
+            ? new JsonObject()
+            : WorkflowPayloadSanitizer.Sanitize(payload, maxValueBytes);
+
+        envelope[TriggerEnvelope.TriggerIdKey] = triggerId.ToString();
+        envelope[TriggerEnvelope.IdKey] = triggerId.ToString();
+        envelope[TriggerEnvelope.FiredAtKey] = firedAtUtc.ToString("O");
+
+        return envelope;
+    }
+
+    private static readonly HashSet<string> FeedDrivenTriggerTypes =
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            "StateChange", "DeviceEvent", "GeofenceEnter", "GeofenceLeave",
+
+            "CameraObjectDetected", "CameraPlateRecognized", "CameraSoundDetected", "CameraMotion",
+        };
+
+    public static bool IsFeedDrivenTriggerType(string triggerTypeId) => FeedDrivenTriggerTypes.Contains(triggerTypeId);
+
+    public const string ReservedTriggerIdKey = "__triggerId";
+
+    public static readonly IReadOnlySet<string> HostReservedTriggerConfigKeys =
+        new[] { ReservedTriggerIdKey }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+
+    public async Task<bool> RunCycleAsync(CancellationToken cancellationToken, bool includeLeaderOwned = true)
+    {
+        if (safeModeState.IsActive) return true;
+
+        return await SyncTriggersAsync(includeLeaderOwned, cancellationToken);
+    }
+
+    public async Task RunSyncLoopAsync(bool includeLeaderOwned, TimeSpan backstop, CancellationToken cancellationToken)
+    {
+        using var requests = reloader.SubscribeSyncRequests();
+        while (true)
+        {
+            var served = true;
+            var synced = false;
+            try
+            {
+                var safeMode = safeModeState.IsActive;
+                served = await RunCycleAsync(cancellationToken, includeLeaderOwned);
+                synced = served && !safeMode;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Trigger sync cycle failed (leader-owned lane: {IncludeLeaderOwned}).",
+                    includeLeaderOwned);
+            }
+
+            if (includeLeaderOwned && synced)
+            {
+                try
+                {
+                    await ReconcileArmAlertsAsync(cancellationToken);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    logger.LogWarning(ex, "Reconciling the alerts of triggers that cannot be armed failed; the next sync retries.");
+                }
+            }
+
+            try
+            {
+                if (served)
+                    await requests.WaitAsync(backstop, cancellationToken);
+                else
+                {
+                    await syncSource.WaitUntilServingAsync(backstop, cancellationToken);
+
+                    await Task.Delay(NotServingRetryPause, cancellationToken);
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+        }
+    }
+
+    public Task StopFeedDrivenTriggersAsync() => StopPartitionAsync(feedDriven: true);
+
+    public Task StopLeaderOwnedTriggersAsync() => StopPartitionAsync(feedDriven: false);
+
+    private async Task StopPartitionAsync(bool feedDriven)
+    {
+        await _syncLock.WaitAsync();
+        try
+        {
+            foreach (var triggerId in _armFailureOwners
+                         .Where(entry => IsFeedDrivenTriggerType(entry.Value.TriggerTypeId) == feedDriven)
+                         .Select(entry => entry.Key).ToArray())
+                ClearArmFailure(triggerId);
+            if (!feedDriven)
+            {
+                _failingAtLastAlertPass = null;
+                _armAlertsSettled = false;
+                _armAlertSettledSkips = 0;
+            }
+
+            var ids = _activeTriggers
+                .Where(kv => IsFeedDrivenTriggerType(kv.Value.Identity.TriggerTypeId) == feedDriven)
+                .Select(kv => kv.Key)
+                .ToList();
+            foreach (var triggerId in ids)
+            {
+                await StopTriggerAsync(triggerId);
+            }
+        }
+        finally
+        {
+            _syncLock.Release();
+        }
+    }
+
+    private async Task<bool> SyncTriggersAsync(bool includeLeaderOwned, CancellationToken cancellationToken)
+    {
+        await _syncLock.WaitAsync(cancellationToken);
+        try
+        {
+            var input = await syncSource.TryReadAsync(cancellationToken);
+            if (input is null) return false;
+
+            IReadOnlyCollection<string> forceRestartTypes = includeLeaderOwned
+                ? reloader.DrainTypeRestarts()
+                : Array.Empty<string>();
+            var allActive = input.EnabledTriggers;
+
+            IReadOnlyList<TriggerSyncRow> activeTriggers = includeLeaderOwned
+                ? allActive
+                : allActive.Where(t => IsFeedDrivenTriggerType(t.TriggerTypeId)).ToList();
+            var danglingTriggerIds = WarnOnDanglingDeviceReferences(input.DeviceExists, activeTriggers);
+            if (danglingTriggerIds.Count > 0)
+            {
+                activeTriggers = activeTriggers.Where(t => !danglingTriggerIds.Contains(t.Id)).ToList();
+            }
+
+            var desiredTriggerIds = allActive.Where(t => !danglingTriggerIds.Contains(t.Id))
+                .Select(t => t.Id).ToHashSet();
+            foreach (var triggerId in _armFailures.Keys)
+            {
+                if (!desiredTriggerIds.Contains(triggerId))
+                    ClearArmFailure(triggerId);
+            }
+
+            if (forceRestartTypes.Count > 0)
+            {
+                var typeSet = new HashSet<string>(forceRestartTypes, StringComparer.OrdinalIgnoreCase);
+                var toRestart = activeTriggers
+                    .Where(t => typeSet.Contains(t.TriggerTypeId) && _activeTriggers.ContainsKey(t.Id))
+                    .Select(t => t.Id)
+                    .ToList();
+                foreach (var triggerId in toRestart)
+                {
+                    await StopTriggerAsync(triggerId);
+                }
+            }
+
+            if (includeLeaderOwned)
+            {
+                foreach (var triggerId in _staleArms.Keys)
+                {
+                    if (_staleArms.TryRemove(triggerId, out var seen)
+                        && _armedGrants.TryGetValue(triggerId, out var held)
+                        && ReferenceEquals(held, seen))
+                    {
+                        await StopTriggerAsync(triggerId);
+                    }
+                }
+            }
+
+            var activeTriggerIds = activeTriggers.Select(t => t.Id).ToHashSet();
+
+            var toRemove = includeLeaderOwned
+                ? _activeTriggers.Keys.Where(id => !activeTriggerIds.Contains(id)).ToList()
+                : _activeTriggers
+                    .Where(kv => !activeTriggerIds.Contains(kv.Key) && IsFeedDrivenTriggerType(kv.Value.Identity.TriggerTypeId))
+                    .Select(kv => kv.Key)
+                    .ToList();
+            foreach (var triggerId in toRemove)
+            {
+                await StopTriggerAsync(triggerId);
+            }
+
+            foreach (var trigger in activeTriggers)
+            {
+                if (_activeTriggers.TryGetValue(trigger.Id, out var existing))
+                {
+                    if (existing.Identity == new ArmedTriggerIdentity(trigger.TriggerTypeId, trigger.ConfigurationJson)
+                        && triggerRegistry.Find(trigger.TriggerTypeId) is not null)
+                    {
+                        existing.LastKnownRun = trigger.RunParameters;
+                        continue;
+                    }
+                    await StopTriggerAsync(trigger.Id);
+                }
+                await StartTriggerAsync(trigger, cancellationToken);
+            }
+
+            return true;
+        }
+        finally
+        {
+            _syncLock.Release();
+        }
+    }
+
+    private HashSet<Guid> WarnOnDanglingDeviceReferences(
+        Func<Guid, bool> deviceExists,
+        IReadOnlyCollection<TriggerSyncRow> activeTriggers)
+    {
+        var referencing = activeTriggers
+            .Select(trigger => (trigger, deviceId: TriggerDeviceReference.Read(trigger.ConfigurationJson)))
+            .Where(entry => entry.deviceId.HasValue)
+            .ToList();
+
+        if (referencing.Count == 0)
+        {
+            _danglingWarned.Clear();
+            return [];
+        }
+
+        var stillDangling = new HashSet<Guid>();
+        foreach (var (trigger, deviceId) in referencing)
+        {
+            if (deviceExists(deviceId!.Value))
+                continue;
+
+            if (IsDeviceBoundTriggerType(trigger.TriggerTypeId))
+                stillDangling.Add(trigger.Id);
+            if (_danglingWarned.Add(trigger.Id))
+            {
+                logger.LogWarning(
+                    "Trigger {TriggerId} ({TriggerTypeId}) of automation {AutomationId} references device "
+                    + "{DeviceId}, which no longer exists. The automation is enabled but this trigger can never "
+                    + "fire — re-point it at the current device.",
+                    trigger.Id, trigger.TriggerTypeId, trigger.AutomationId, deviceId.Value);
+            }
+        }
+
+        _danglingWarned.IntersectWith(stillDangling);
+        return stillDangling;
+    }
+
+    internal static bool IsDeviceBoundTriggerType(string triggerTypeId) =>
+        triggerTypeId.Equals("StateChange", StringComparison.OrdinalIgnoreCase)
+        || triggerTypeId.Equals("DeviceEvent", StringComparison.OrdinalIgnoreCase)
+        || triggerTypeId.Equals("CameraObjectDetected", StringComparison.OrdinalIgnoreCase)
+        || triggerTypeId.Equals("CameraPlateRecognized", StringComparison.OrdinalIgnoreCase)
+        || triggerTypeId.Equals("CameraSoundDetected", StringComparison.OrdinalIgnoreCase)
+        || triggerTypeId.Equals("CameraMotion", StringComparison.OrdinalIgnoreCase);
+
+    private async Task StartTriggerAsync(
+        TriggerSyncRow trigger,
+        CancellationToken cancellationToken)
+    {
+        var factory = triggerRegistry.Find(trigger.TriggerTypeId);
+        if (factory == null)
+        {
+            if (_armFailures.TryGetValue(trigger.Id, out var known) && known.Reason == TriggerArmFailureReason.TypeNotRegistered)
+                return;
+            logger.LogWarning("Trigger type '{TriggerTypeId}' not found for trigger {TriggerId}.", trigger.TriggerTypeId, trigger.Id);
+            SetArmFailure(trigger, new TriggerArmFailure(
+                TriggerArmFailureReason.TypeNotRegistered, null, _timeProvider.GetUtcNow()));
+            return;
+        }
+
+        var attempt = new TriggerStartAttempt();
+        if (!_pendingStarts.TryAdd(trigger.Id, attempt))
+        {
+            logger.LogDebug("Skipping trigger {TriggerId}; its previous start is still pending.", trigger.Id);
+            return;
+        }
+
+        ITriggerPlugin? plugin = null;
+        var started = false;
+        var delegated = false;
+        Task? startTask = null;
+        var startCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        CancellationTokenSource? ownedStartCancellation = startCancellation;
+        OperationCanceledException? cancellationException = null;
+        try
+        {
+            var builtOn = generationGuard.BeginBuild();
+
+            string configurationJson;
+            using (var protectorScope = scopeFactory.CreateScope())
+            {
+                var protector = protectorScope.ServiceProvider.GetService<TriggerConfigProtector>();
+                configurationJson = protector?.Unprotect(trigger.TriggerTypeId, trigger.ConfigurationJson, trigger.Id)
+                    ?? trigger.ConfigurationJson;
+            }
+            var config = ParseTriggerConfiguration(configurationJson);
+
+            config[ReservedTriggerIdKey] = trigger.Id.ToString();
+            plugin = factory.Create(config);
+            (plugin as IGrantScopedPlugin)?.BuildOn(builtOn);
+            var armed = new ArmedTrigger(
+                plugin, new ArmedTriggerIdentity(trigger.TriggerTypeId, trigger.ConfigurationJson), trigger.RunParameters,
+                startCancellation);
+            var automationId = trigger.AutomationId;
+            var triggerId = trigger.Id;
+            var triggerTypeId = trigger.TriggerTypeId;
+            var firingDevice = IsDeviceBoundTriggerType(trigger.TriggerTypeId)
+                ? TriggerDeviceReference.Read(trigger.ConfigurationJson)
+                : null;
+
+            var context = new TriggerContext(trigger.CreatedByUserId, async (fireKey, firePayload, ct) =>
+            {
+                if (attempt.IsAbandoned)
+                    return;
+
+                if (!_eligibility.IsEligible) return;
+                if (ct.IsCancellationRequested) return;
+
+                var scopedFireKey = FireDedupKey.ScopedToTrigger(triggerId, fireKey);
+                var run = armed.LastKnownRun;
+                EnqueueFire(new QueuedFire(automationId, triggerId, armed.Identity, run,
+                    scopedFireKey, firePayload)
+                {
+                    FiringDevice = firingDevice,
+                    OwnerMayView = firingDevice is { } device ? matchGate.OwnerMayViewFiringDeviceAsync(run.WorkflowId, device) : null,
+                });
+                return;
+            });
+
+            startTask = Task.Run(() => plugin.StartAsync(context, startCancellation.Token));
+            try
+            {
+                await startTask.WaitAsync(TriggerStartTimeout, _timeProvider, cancellationToken);
+            }
+            catch (TimeoutException)
+            {
+                attempt.Abandon();
+                _ = startCancellation.CancelAsync();
+                SetArmFailure(trigger, new TriggerArmFailure(
+                    TriggerArmFailureReason.TimedOut, null, _timeProvider.GetUtcNow()));
+                logger.LogWarning(
+                    "Starting trigger {TriggerId} ({TriggerTypeId}) exceeded {Timeout} and was abandoned.",
+                    trigger.Id, trigger.TriggerTypeId, TriggerStartTimeout);
+                ownedStartCancellation = null;
+                _ = Task.Run(() => ObserveAbandonedStartAsync(trigger.Id, plugin, startTask, attempt, startCancellation));
+                return;
+            }
+            var grant = (plugin as IGrantScopedPlugin)?.GrantSnapshot;
+            bool Publish()
+            {
+                ownedStartCancellation = null;
+                _activeTriggers[trigger.Id] = armed;
+                if (grant is not null)
+                    _armedGrants[trigger.Id] = grant;
+                return true;
+            }
+
+            var publishedArm = grant is null ? Publish() : generationGuard.TryArm(grant.PluginTypeId, builtOn, Publish);
+            if (publishedArm)
+            {
+                ClearArmFailure(trigger.Id);
+
+                logger.LogInformation("Started trigger {TriggerId} ({TriggerTypeId}) for automation {AutomationId}.",
+                    trigger.Id, trigger.TriggerTypeId, trigger.AutomationId);
+                started = true;
+            }
+            else
+            {
+                logger.LogInformation(
+                    "Trigger {TriggerId} ({TriggerTypeId}) was built on a permission grant that changed while it started; arming it again.",
+                    trigger.Id, trigger.TriggerTypeId);
+                var dropped = plugin;
+                plugin = null;
+                await StopAndDisposeTriggerAsync(trigger.Id, dropped).ConfigureAwait(false);
+                startCancellation.Dispose();
+                ownedStartCancellation = null;
+                reloader.RequestSyncHere();
+            }
+        }
+        catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
+        {
+            attempt.Abandon();
+            if (plugin is not null && startTask is not null
+                && (!startTask.IsCompleted || startTask.IsCompletedSuccessfully))
+            {
+                ownedStartCancellation = null;
+                _ = Task.Run(() => ObserveAbandonedStartAsync(trigger.Id, plugin, startTask, attempt, startCancellation));
+                delegated = true;
+                started = true;
+            }
+            cancellationException = ex;
+        }
+        catch (Exception ex)
+        {
+            SetArmFailure(trigger, new TriggerArmFailure(
+                TriggerArmFailureReason.Faulted, ex.Message, _timeProvider.GetUtcNow()));
+            logger.LogError(ex, "Failed to start trigger {TriggerId}.", trigger.Id);
+        }
+
+        if (plugin is not null && !started)
+            await DisposeTriggerQuietlyAsync(trigger.Id, plugin).ConfigureAwait(false);
+        ownedStartCancellation?.Dispose();
+
+        if (!delegated)
+            ClearPendingStart(trigger.Id, attempt);
+
+        if (cancellationException is not null)
+            ExceptionDispatchInfo.Capture(cancellationException).Throw();
+    }
+
+    private async Task<bool> StopAndDisposeTriggerAsync(Guid triggerId, ITriggerPlugin plugin)
+    {
+        try
+        {
+            await RunTriggerCallAsync(triggerId, nameof(ITriggerPlugin.StopAsync), plugin.StopAsync).ConfigureAwait(false);
+        }
+        catch (PluginLifecycleOverrunException overrun)
+        {
+            logger.LogWarning(overrun, "Stopping trigger {TriggerId} failed.", triggerId);
+            _ = PluginLifecycleCall.DisposeOnceEnded(overrun.Abandoned, plugin, null, _timeProvider, logger, $"trigger {triggerId}");
+            return false;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Stopping trigger {TriggerId} failed.", triggerId);
+            await DisposeTriggerQuietlyAsync(triggerId, plugin).ConfigureAwait(false);
+            return false;
+        }
+        return await DisposeTriggerQuietlyAsync(triggerId, plugin).ConfigureAwait(false);
+    }
+
+    private async Task<bool> DisposeTriggerQuietlyAsync(Guid triggerId, ITriggerPlugin plugin)
+    {
+        try
+        {
+            await RunTriggerCallAsync(triggerId, nameof(ITriggerPlugin.DisposeAsync), _ => plugin.DisposeAsync().AsTask())
+                .ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Disposing trigger {TriggerId} failed.", triggerId);
+            return false;
+        }
+    }
+
+    private Task RunTriggerCallAsync(Guid triggerId, string member, Func<CancellationToken, Task> call) =>
+        PluginLifecycleCall.RunAsync(call, member, PluginLifecycleCall.Budget, CancellationToken.None, _timeProvider, logger,
+            $"trigger {triggerId}");
+
+    private async Task ObserveAbandonedStartAsync(
+        Guid triggerId,
+        ITriggerPlugin plugin,
+        Task startTask,
+        TriggerStartAttempt attempt,
+        CancellationTokenSource startCancellation)
+    {
+        var startedSuccessfully = false;
+        try
+        {
+            await startTask.ConfigureAwait(false);
+            startedSuccessfully = true;
+        }
+        catch (Exception ex)
+        {
+            logger.LogDebug(ex, "Abandoned trigger {TriggerId} start finished with an exception.", triggerId);
+        }
+
+        try
+        {
+            if (startedSuccessfully)
+                await StopAndDisposeTriggerAsync(triggerId, plugin).ConfigureAwait(false);
+            else
+                await DisposeTriggerQuietlyAsync(triggerId, plugin).ConfigureAwait(false);
+        }
+        finally
+        {
+            startCancellation.Dispose();
+            ClearPendingStart(triggerId, attempt);
+        }
+    }
+
+    private void ClearPendingStart(Guid triggerId, TriggerStartAttempt attempt)
+    {
+        if (!_pendingStarts.TryGetValue(triggerId, out var current) || !ReferenceEquals(current, attempt))
+            return;
+        if (!_pendingStarts.TryRemove(triggerId, out _))
+            return;
+
+        try
+        {
+            PendingStartCleared?.Invoke(triggerId);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "A pending-start observer failed for trigger {TriggerId}.", triggerId);
+        }
+
+    }
+
+    private sealed class TriggerStartAttempt
+    {
+        private int _abandoned;
+        public bool IsAbandoned => Volatile.Read(ref _abandoned) != 0;
+        public void Abandon() => Interlocked.Exchange(ref _abandoned, 1);
+    }
+
+    private sealed class ArmedTrigger(
+        ITriggerPlugin plugin, ArmedTriggerIdentity identity, AutomationRunParameters lastKnownRun,
+        CancellationTokenSource startCancellation)
+    {
+        private AutomationRunParameters _lastKnownRun = lastKnownRun;
+
+        public ITriggerPlugin Plugin { get; } = plugin;
+
+        public CancellationTokenSource StartCancellation { get; } = startCancellation;
+
+        public ArmedTriggerIdentity Identity { get; } = identity;
+
+        public AutomationRunParameters LastKnownRun
+        {
+            get => Volatile.Read(ref _lastKnownRun);
+            set => Volatile.Write(ref _lastKnownRun, value);
+        }
+    }
+
+    private sealed record QueuedFire(
+        Guid AutomationId,
+        Guid TriggerId,
+        ArmedTriggerIdentity Identity,
+        AutomationRunParameters LastKnownRun,
+        string? FireKey,
+        IReadOnlyDictionary<string, object?>? RawPayload)
+    {
+        public Guid? FiringDevice { get; init; }
+        public Task<OwnerDeviceAnswer>? OwnerMayView { get; init; }
+        public bool ShouldRun { get; set; } = true;
+        public IReadOnlyDictionary<string, object?>? Payload { get; set; }
+        public string? Dropped { get; set; }
+    }
+
+    public bool TryEnqueueFireNotArmedHere(
+        Guid automationId,
+        Guid triggerId,
+        ArmedTriggerIdentity identity,
+        AutomationRunParameters lastKnownRun)
+    {
+        if (!_eligibility.IsEligible) return false;
+
+        return EnqueueFire(new QueuedFire(automationId, triggerId, identity, lastKnownRun, FireKey: null, RawPayload: null));
+    }
+
+    private bool EnqueueFire(QueuedFire fire) =>
+        runDispatcher.TryEnqueueFire(
+            fire.AutomationId,
+            fire.TriggerId,
+            token => TryClaimFireAsync(fire, token),
+            token => NotifyWaitersAsync(fire, token),
+            (admissionDecided, token) => RunFireAsync(fire, admissionDecided, token));
+
+    private async Task NotifyWaitersAsync(QueuedFire fire, CancellationToken ct)
+    {
+        var payload = TriggerPayloadBounds.Apply(fire.RawPayload, out var droppedKeys, out var droppedCount);
+        fire.Payload = payload;
+        if (droppedCount > 0)
+        {
+            logger.LogWarning("Trigger {TriggerId} ({TriggerTypeId}) of automation {AutomationId} fired with {DroppedCount} payload key(s) outside the bound ({DroppedKeys}).",
+                fire.TriggerId, fire.Identity.TriggerTypeId, fire.AutomationId, droppedCount,
+                TriggerPayloadBounds.Describe(droppedKeys, droppedCount));
+            fire.Dropped = TriggerPayloadBounds.Describe(droppedKeys, droppedCount);
+        }
+        try
+        {
+            var woken = await wakeSource.WakeAndNameRunsWaitingForAsync(
+                fire.TriggerId.ToString(),
+                () => BuildTriggerWakeData(fire.TriggerId, fire.Payload, DateTimeOffset.UtcNow, _maxPayloadValueBytes),
+                token => matchGate.AllowsWakeAsync(fire.TriggerId, fire.Identity, token),
+                ct);
+
+            if (fire.Dropped is not null)
+            {
+                foreach (var run in woken.Distinct())
+                    await NoteDroppedKeysAsync(run, fire, "The trigger's payload handed to this run's wait came without", ct);
+            }
+        }
+        catch (Exception resumeEx) when (!ct.IsCancellationRequested)
+        {
+            ReeveWorkflowWakeSource.SayTheWakeFailed(logger, resumeEx, fire.TriggerId);
+        }
+    }
+
+    private async Task<bool> TryClaimFireAsync(QueuedFire fire, CancellationToken ct)
+    {
+        if (!_eligibility.IsEligible) return false;
+        if (fire.OwnerMayView is { } ownerMayView && !await OwnerSeesFiringDeviceAsync(fire, ownerMayView).ConfigureAwait(false))
+        {
+            fire.ShouldRun = false;
+            return false;
+        }
+        if (fire.FireKey is null) return true;
+        if (phase.Current != ReplicaPhase.Serving) return false;
+        try
+        {
+            var claimed = await fireDedup.TryClaimFireAsync(
+                WithArmedIdentity(fire.FireKey, fire.Identity), _fireDedupWindow, ct)
+                .WaitAsync(TimeSpan.FromMilliseconds(250), ct).ConfigureAwait(false);
+            fire.ShouldRun = claimed;
+            return claimed;
+        }
+        catch (TimeoutException ex)
+        {
+            logger.LogWarning(ex, "Claiming trigger {TriggerId} fire timed out; allowing the fire through.", fire.TriggerId);
+            return true;
+        }
+    }
+
+    private async Task<bool> OwnerSeesFiringDeviceAsync(QueuedFire fire, Task<OwnerDeviceAnswer> ownerMayView)
+    {
+        var hidden = (fire.AutomationId, fire.FiringDevice!.Value);
+        var answer = await ownerMayView.ConfigureAwait(false);
+        if (answer == OwnerDeviceAnswer.MayView)
+        {
+            _hiddenFiringDevices.TryRemove(hidden, out _);
+            return true;
+        }
+
+        if (answer == OwnerDeviceAnswer.MayNotView && _hiddenFiringDevices.TryAdd(hidden, 0))
+        {
+            logger.LogInformation(
+                "Automation {AutomationId} did not run: its workflow's owner may not view device {DeviceId}, so trigger {TriggerId} "
+                + "on it does not fire. Logged once until the owner can view the device again.",
+                fire.AutomationId, hidden.Value, fire.TriggerId);
+        }
+        return false;
+    }
+
+    private static string WithArmedIdentity(string key, ArmedTriggerIdentity identity)
+    {
+        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes($"{identity.TriggerTypeId}\n{identity.ConfigurationJson}"));
+        return key + "|arm:" + Convert.ToHexString(bytes);
+    }
+
+    private async Task RunFireAsync(QueuedFire fire, Action admissionDecided, CancellationToken ct)
+    {
+        if (!fire.ShouldRun) return;
+        var run = await matchGate.AdmitRunAsync(fire.AutomationId, fire.TriggerId, fire.Identity, fire.LastKnownRun, ct);
+        if (run is null) return;
+
+        try
+        {
+            var inputParameters = string.IsNullOrWhiteSpace(run.InputParametersJson)
+                ? null
+                : System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, object?>>(run.InputParametersJson);
+
+            var ran = new WorkflowSubRunOutcome();
+            await _refusals.StartAsync(workflowEngine, logger, new WorkflowStart(run.WorkflowId)
+            {
+                Fire = new WorkflowFire
+                {
+                    AutomationId = fire.AutomationId,
+                    TriggerId = fire.TriggerId,
+                    Payload = fire.Payload ?? WorkflowFire.EmptyPayload,
+                },
+                Inputs = inputParameters,
+                Outcome = ran,
+                Observation = new WorkflowRunObservation
+                {
+                    RecordLogEntries = run.IsDebugMode,
+                    OnAdmissionDecided = _ => admissionDecided(),
+                },
+            }, ct);
+            if (fire.Dropped is not null && ran.Reported)
+                await NoteDroppedKeysAsync(ran.ExecutionLogId, fire, "The trigger's payload reached this run without", ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex) when (RemovedTargetRunFailure.Of(ex) is { } removed)
+        {
+            logger.LogWarning("Workflow {WorkflowId} for trigger {TriggerId} failed at node {NodeId}: {Reason} Re-point or remove the reference in the automation, or in the scene it activates.",
+                run.WorkflowId, fire.TriggerId, removed.NodeId, removed.Message);
+        }
+        catch (Exception ex) when (OfflineTargetRunFailure.Of(ex) is { } offline)
+        {
+            logger.LogWarning("Workflow {WorkflowId} for trigger {TriggerId} failed at node {NodeId}: {Reason}",
+                run.WorkflowId, fire.TriggerId, offline.NodeId, offline.Message);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Error executing workflow {WorkflowId} for trigger {TriggerId}.", run.WorkflowId, fire.TriggerId);
+        }
+    }
+
+    private async Task NoteDroppedKeysAsync(Guid executionLogId, QueuedFire fire, string lead, CancellationToken ct)
+    {
+        try
+        {
+            await using var scope = scopeFactory.CreateAsyncScope();
+            var journal = scope.ServiceProvider.GetRequiredService<ReeveWorkflow.EntityFrameworkCore.WorkflowDbContext>();
+            journal.WorkflowExecutionLogEntries.Add(new ReeveWorkflow.Core.Model.WorkflowExecutionLogEntry(
+                Guid.NewGuid(), executionLogId, nodeId: string.Empty, blockTypeId: string.Empty,
+                ReeveWorkflow.Core.Model.LogEntryLevel.Warning,
+                $"{lead} {fire.Dropped}. {TriggerPayloadBounds.Rule}",
+                dataJson: null, iterationIndex: null, callStackJson: null, DateTimeOffset.UtcNow));
+            await journal.SaveChangesAsync(ct);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "The payload keys trigger {TriggerId} left out could not be noted in run {ExecutionLogId}.",
+                fire.TriggerId, executionLogId);
+        }
+    }
+
+    public static Dictionary<string, string> ParseTriggerConfiguration(string? configurationJson)
+    {
+        if (string.IsNullOrWhiteSpace(configurationJson))
+            return new Dictionary<string, string>();
+
+        var parsed = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, System.Text.Json.JsonElement>>(configurationJson);
+        if (parsed == null)
+            return new Dictionary<string, string>();
+
+        var result = new Dictionary<string, string>(parsed.Count);
+        foreach (var (key, value) in parsed)
+        {
+            if (HostReservedTriggerConfigKeys.Contains(key))
+            {
+                continue;
+            }
+
+            switch (value.ValueKind)
+            {
+                case System.Text.Json.JsonValueKind.Null or System.Text.Json.JsonValueKind.Undefined:
+                    break;
+                case System.Text.Json.JsonValueKind.String:
+                    result[key] = value.GetString() ?? string.Empty;
+                    break;
+                case System.Text.Json.JsonValueKind.True:
+                    result[key] = "true";
+                    break;
+                case System.Text.Json.JsonValueKind.False:
+                    result[key] = "false";
+                    break;
+                default:
+                    result[key] = value.GetRawText();
+                    break;
+            }
+        }
+
+        return result;
+    }
+
+    IReadOnlyList<ArmedTriggerGrant> IArmedTriggerGrants.ArmedGrants() =>
+        _armedGrants.Select(entry => new ArmedTriggerGrant(entry.Key, entry.Value)).ToArray();
+
+    void IArmedTriggerGrants.RequestRearm(ArmedTriggerGrant seen)
+    {
+        _staleArms[seen.TriggerId] = seen.Grant;
+        reloader.RequestSyncHere();
+    }
+
+    private async Task StopTriggerAsync(Guid triggerId)
+    {
+        _armedGrants.TryRemove(triggerId, out _);
+        if (_activeTriggers.Remove(triggerId, out var state))
+        {
+            if (await StopAndDisposeTriggerAsync(triggerId, state.Plugin).ConfigureAwait(false))
+                logger.LogInformation("Stopped trigger {TriggerId}.", triggerId);
+            state.StartCancellation.Dispose();
+        }
+    }
+
+    private void SetArmFailure(TriggerSyncRow trigger, TriggerArmFailure failure)
+    {
+        _armFailureOwners.AddOrUpdate(
+            trigger.Id,
+            _ => new ArmFailureOwner(trigger.TriggerTypeId, trigger.AutomationId, failure.FailedAtUtc),
+            (_, known) => known with { TriggerTypeId = trigger.TriggerTypeId, AutomationId = trigger.AutomationId });
+        _armFailures[trigger.Id] = failure;
+    }
+
+    private void ClearArmFailure(Guid triggerId)
+    {
+        _armFailures.TryRemove(triggerId, out _);
+        _armFailureOwners.TryRemove(triggerId, out _);
+    }
+
+    internal async Task ReconcileArmAlertsAsync(CancellationToken cancellationToken)
+    {
+        var previous = _failingAtLastAlertPass;
+        var oldEnough = _timeProvider.GetUtcNow() - ArmAlertMinimumAge;
+        var failing = new List<UnarmedTrigger>();
+        foreach (var (triggerId, failure) in _armFailures)
+        {
+            if (_armFailureOwners.TryGetValue(triggerId, out var owner))
+                failing.Add(new UnarmedTrigger(triggerId, owner.AutomationId, owner.TriggerTypeId, failure,
+                    previous?.Contains(triggerId) == true && owner.FirstFailedAtUtc <= oldEnough));
+        }
+        _failingAtLastAlertPass = failing.Select(trigger => trigger.TriggerId).ToHashSet();
+
+        if (failing.Count == 0 && previous is { Count: 0 } && _armAlertsSettled
+            && ++_armAlertSettledSkips < ArmAlertSettledPassesBetweenReads)
+            return;
+
+        _armAlertsSettled = false;
+        _armAlertSettledSkips = 0;
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var applied = await scope.ServiceProvider.GetRequiredService<TriggerArmAlerts>()
+            .ReconcileAsync(failing, cancellationToken).ConfigureAwait(false);
+        _armAlertsSettled = applied && failing.Count == 0;
+    }
+
+    private sealed record ArmFailureOwner(string TriggerTypeId, Guid AutomationId, DateTimeOffset FirstFailedAtUtc);
+}

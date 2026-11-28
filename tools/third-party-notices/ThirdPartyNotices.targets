@@ -1,0 +1,137 @@
+<Project>
+  <UsingTask TaskName="ReeveWriteThirdPartyNotices"
+             TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Files ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+      <Works ParameterType="Microsoft.Build.Framework.ITaskItem[]" />
+      <PackageLicences ParameterType="Microsoft.Build.Framework.ITaskItem[]" />
+      <PackageRoots ParameterType="System.String[]" />
+      <ExcludedPackagePrefixes ParameterType="System.String[]" />
+      <LicencesNeedingCopyright ParameterType="System.String[]" />
+      <LicenseTextDirectory ParameterType="System.String" Required="true" />
+      <Artefact ParameterType="System.String" Required="true" />
+      <Preface ParameterType="System.String" />
+      <OutputFile ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Code Type="Class" Language="cs" Source="$(MSBuildThisFileDirectory)WriteThirdPartyNotices.cs" />
+    </Task>
+  </UsingTask>
+
+  <PropertyGroup>
+    <ReeveThirdPartyNoticesFile>$(IntermediateOutputPath)THIRD-PARTY-NOTICES.md</ReeveThirdPartyNoticesFile>
+    <ReeveThirdPartyNoticesArtefact Condition="'$(ReeveThirdPartyNoticesArtefact)' == ''">$(MSBuildProjectName)</ReeveThirdPartyNoticesArtefact>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ReeveThirdPartyWork Include="DOMPurify"
+                         Version="3.4.17"
+                         InPackage="Swashbuckle.AspNetCore.SwaggerUI"
+                         InPackageVersion="11.0.1"
+                         License="MPL-2.0 OR Apache-2.0"
+                         Copyright="(c) Cure53 and other contributors"
+                         LicenseFile="$(MSBuildThisFileDirectory)licenses/DOMPurify-3.4.17/LICENSE;$(MSBuildThisFileDirectory)licenses/DOMPurify-3.4.17/LICENSE-MPL"
+                         Source="https://github.com/cure53/DOMPurify" />
+    <ReeveThirdPartyWork Include="Swagger UI"
+                         Version="5.34.1"
+                         InPackage="Swashbuckle.AspNetCore.SwaggerUI"
+                         InPackageVersion="11.0.1"
+                         License="Apache-2.0, bundling MIT and BSD-3-Clause modules and DOMPurify (MPL-2.0 OR Apache-2.0)"
+                         Copyright="Copyright 2020-2021 SmartBear Software Inc."
+                         LicenseFile="$(MSBuildThisFileDirectory)licenses/swagger-ui-5.34.1/LICENSE;$(MSBuildThisFileDirectory)licenses/swagger-ui-5.34.1/NOTICE;$(MSBuildThisFileDirectory)licenses/swagger-ui-5.34.1/swagger-ui-bundle.js.LICENSE.txt;$(MSBuildThisFileDirectory)licenses/swagger-ui-5.34.1/swagger-ui-standalone-preset.js.LICENSE.txt"
+                         Source="https://github.com/swagger-api/swagger-ui" />
+    <ReeveThirdPartyWork Include="Rust crates linked into libextism.so"
+                         Version="Extism 1.13.0"
+                         InPackage="Extism.runtime.linux-x64"
+                         InPackageVersion="1.13.0"
+                         License="per crate, in the crate list"
+                         LicenseFile="$(MSBuildThisFileDirectory)licenses/Extism.runtime-1.13.0-crates.txt"
+                         Source="https://github.com/extism/extism" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ReeveThirdPartyPackageLicence Include="SimpleBase" License="Apache-2.0" />
+    <ReeveThirdPartyPackageLicence Include="Common.Logging" License="Apache-2.0" />
+    <ReeveThirdPartyPackageLicence Include="Common.Logging.Core" License="Apache-2.0" />
+    <ReeveThirdPartyPackageLicence Include="IPNetwork2" License="BSD-2-Clause" LicenseFile="$(MSBuildThisFileDirectory)licenses/IPNetwork2.txt" />
+    <ReeveThirdPartyPackageLicence Include="Makaretu.Dns" License="MIT" LicenseFile="$(MSBuildThisFileDirectory)licenses/Makaretu.Dns.txt" />
+    <ReeveThirdPartyPackageLicence Include="Makaretu.Dns.Multicast" License="MIT" LicenseFile="$(MSBuildThisFileDirectory)licenses/Makaretu.Dns.txt" />
+    <ReeveThirdPartyPackageLicence Include="Fido2" Copyright="Copyright (c) .NET Foundation and Contributors. All Rights Reserved." />
+    <ReeveThirdPartyPackageLicence Include="Fido2.AspNet" Copyright="Copyright (c) .NET Foundation and Contributors. All Rights Reserved." />
+    <ReeveThirdPartyPackageLicence Include="Fido2.Models" Copyright="Copyright (c) .NET Foundation and Contributors. All Rights Reserved." />
+    <ReeveThirdPartyPackageLicence Include="Sentry" Copyright="Copyright (c) 2018 Sentry" />
+    <ReeveThirdPartyPackageLicence Include="Sentry.AspNetCore" Copyright="Copyright (c) 2018 Sentry" />
+    <ReeveThirdPartyPackageLicence Include="Sentry.Extensions.Logging" Copyright="Copyright (c) 2018 Sentry" />
+    <ReeveThirdPartyPackageLicence Include="Sentry.Serilog" Copyright="Copyright (c) 2018 Sentry" />
+    <ReeveThirdPartyPackageLicence Include="Mono.TextTemplating" Copyright="Copyright (c) 2009-2011 Novell, Inc. (http://www.novell.com); Copyright (c) 2011-2016 Xamarin Inc. (http://www.xamarin.com); Copyright (c) Microsoft Corp. (http://www.microsoft.com); Copyright (c) The contributors" />
+    <ReeveThirdPartyPackageLicence Include="Extism.Sdk" LicenseFile="$(MSBuildThisFileDirectory)licenses/Extism.txt" />
+    <ReeveThirdPartyPackageLicence Include="Extism.runtime.linux-x64" LicenseFile="$(MSBuildThisFileDirectory)licenses/Extism.txt" />
+    <ReeveThirdPartyPackageLicence Include="Npgsql" LicenseFile="$(MSBuildThisFileDirectory)licenses/Npgsql.txt" />
+    <ReeveThirdPartyPackageLicence Include="Npgsql.EntityFrameworkCore.PostgreSQL" LicenseFile="$(MSBuildThisFileDirectory)licenses/Npgsql.EntityFrameworkCore.PostgreSQL.txt" />
+    <ReeveThirdPartyPackageLicence Include="Plugin.Fingerprint" LicenseFile="$(MSBuildThisFileDirectory)licenses/Plugin.Fingerprint.txt" />
+    <ReeveThirdPartyPackageLicence Include="Npgsql.OpenTelemetry" LicenseFile="$(MSBuildThisFileDirectory)licenses/Npgsql.txt" />
+  </ItemGroup>
+
+  <Target Name="ReeveCollectThirdPartyNotices">
+    <ItemGroup>
+      <_ReeveThirdPartyFile Include="@(ResolvedFileToPublish)" Condition="'%(ResolvedFileToPublish.NuGetPackageId)' != ''" />
+    </ItemGroup>
+
+    <ResolvePackageDependencies Condition="'$(ReeveThirdPartyNotices)' == 'android-asset'"
+                                ProjectPath="$(MSBuildProjectFullPath)"
+                                ProjectAssetsFile="$(ProjectAssetsFile)"
+                                ProjectLanguage="$(Language)"
+                                TargetFramework="$(TargetFramework)">
+      <Output TaskParameter="PackageDefinitions" ItemName="_ReeveRestoredPackage" />
+      <Output TaskParameter="FileDependencies" ItemName="_ReeveRestoredFile" />
+    </ResolvePackageDependencies>
+
+    <ItemGroup Condition="'$(ReeveThirdPartyNotices)' == 'android-asset'">
+      <_ReeveRestoredPackage Remove="@(_ReeveRestoredPackage)" Condition="'%(_ReeveRestoredPackage.Type)' != 'package'" />
+      <_ReeveShippingPackage Include="%(_ReeveRestoredFile.ParentPackage)"
+                             Condition="'%(_ReeveRestoredFile.FileGroup)' == 'RuntimeAssembly' Or '%(_ReeveRestoredFile.FileGroup)' == 'NativeLibrary' Or '%(_ReeveRestoredFile.FileGroup)' == 'ResourceAssembly' Or '%(_ReeveRestoredFile.FileGroup)' == 'RuntimeTarget' Or '%(_ReeveRestoredFile.FileGroup)' == 'ContentFile'" />
+      <_ReeveJavaLibrary Include="%(_ReeveRestoredPackage.ResolvedPath)/**/*.aar;%(_ReeveRestoredPackage.ResolvedPath)/**/*.jar"
+                         Package="%(_ReeveRestoredPackage.Identity)"
+                         Condition="'%(_ReeveRestoredPackage.ResolvedPath)' != ''" />
+      <_ReeveShippingPackage Include="@(_ReeveJavaLibrary->'%(Package)')" />
+      <_ReeveBuildOnlyPackage Include="@(_ReeveRestoredPackage)" Exclude="@(_ReeveShippingPackage)" />
+      <_ReeveRestoredPackage Remove="@(_ReeveBuildOnlyPackage)" />
+      <_ReeveThirdPartyFile Include="@(_ReeveRestoredPackage)"
+                            NuGetPackageId="%(_ReeveRestoredPackage.Name)"
+                            NuGetPackageVersion="%(_ReeveRestoredPackage.Version)"
+                            PackageDirectory="%(_ReeveRestoredPackage.ResolvedPath)" />
+    </ItemGroup>
+
+    <ReeveWriteThirdPartyNotices Files="@(_ReeveThirdPartyFile)"
+                                 Works="@(ReeveThirdPartyWork)"
+                                 PackageLicences="@(ReeveThirdPartyPackageLicence)"
+                                 PackageRoots="$(NuGetPackageRoot);$(NetCoreTargetingPackRoot)"
+                                 ExcludedPackagePrefixes="Reeve.;ReeveWorkflow."
+                                 LicencesNeedingCopyright="MIT;BSD-2-Clause;BSD-3-Clause;ISC"
+                                 LicenseTextDirectory="$(MSBuildThisFileDirectory)licenses"
+                                 Artefact="$(ReeveThirdPartyNoticesArtefact)"
+                                 Preface="$(ReeveThirdPartyNoticesPreface)"
+                                 OutputFile="$(ReeveThirdPartyNoticesFile)" />
+  </Target>
+
+  <Target Name="ReevePublishThirdPartyNotices"
+          AfterTargets="ComputeResolvedFilesToPublishList"
+          DependsOnTargets="ReeveCollectThirdPartyNotices"
+          Condition="'$(ReeveThirdPartyNotices)' == 'publish'">
+    <ItemGroup>
+      <ResolvedFileToPublish Include="$(ReeveThirdPartyNoticesFile)"
+                             RelativePath="THIRD-PARTY-NOTICES.md"
+                             CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="ReeveAndroidThirdPartyNotices"
+          BeforeTargets="_ComputeAndroidAssetsPaths"
+          DependsOnTargets="_ResolveAssemblies;ReeveCollectThirdPartyNotices"
+          Condition="'$(ReeveThirdPartyNotices)' == 'android-asset'">
+    <ItemGroup>
+      <AndroidAsset Include="$(ReeveThirdPartyNoticesFile)" LogicalName="THIRD-PARTY-NOTICES.md" />
+    </ItemGroup>
+  </Target>
+</Project>

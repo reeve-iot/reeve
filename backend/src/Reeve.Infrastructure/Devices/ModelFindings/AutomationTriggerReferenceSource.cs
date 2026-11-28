@@ -1,0 +1,56 @@
+using Microsoft.EntityFrameworkCore;
+using Reeve.Application.Devices.ModelFindings;
+using Reeve.Infrastructure.Automations;
+using Reeve.Infrastructure.Persistence;
+
+namespace Reeve.Infrastructure.Devices.ModelFindings;
+
+public sealed class AutomationTriggerReferenceSource(ReeveDbContext db) : IDeviceReferenceSource
+{
+    public string ObjectType => "automation";
+
+    public async Task<IReadOnlyList<DeviceReference>> ReadForDeviceAsync(Guid deviceId, CancellationToken cancellationToken)
+    {
+        var probe = System.Text.Json.JsonSerializer.Serialize(new { deviceId });
+        var triggers = await db.AutomationTriggers.AsNoTracking()
+            .Where(trigger => EF.Functions.JsonContains(trigger.ConfigurationJson, probe))
+            .ToListAsync(cancellationToken);
+        return Read(triggers.Where(trigger => TriggerDeviceReference.Read(trigger) == deviceId), deviceId);
+    }
+
+    public Task<IReadOnlyList<Guid>> ReadCallersOfWorkflowAsync(Guid calleeWorkflowId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<Guid>>([]);
+
+    public async Task<IReadOnlyList<DeviceReference>> ReadForObjectAsync(Guid objectId, CancellationToken cancellationToken)
+    {
+        var triggers = await db.AutomationTriggers.AsNoTracking().Where(trigger => trigger.AutomationId == objectId)
+            .ToListAsync(cancellationToken);
+        return Read(triggers, null);
+    }
+
+    internal static IReadOnlyList<DeviceReference> Read(IEnumerable<Reeve.Domain.Entities.AutomationTrigger> triggers, Guid? expectedDevice)
+    {
+        var references = new List<DeviceReference>();
+        foreach (var trigger in triggers)
+        {
+            var parsed = TriggerReferenceConfigReader.Read(trigger.ConfigurationJson);
+            if (parsed.DeviceId is not { } deviceId || (expectedDevice.HasValue && expectedDevice != deviceId)) continue;
+            var before = references.Count;
+            var isStateChange = trigger.TriggerTypeId.Equals("StateChange", StringComparison.OrdinalIgnoreCase);
+            if (parsed.CapabilityKey is { Length: > 0 } key)
+                references.Add(new("automation", trigger.AutomationId, DeviceModelReference.Bound($"trigger:{trigger.Id}:{key}"), deviceId, key, null, null,
+                    DeviceReferenceKind.StateRead,
+                    StoredText: isStateChange ? parsed.ToValue : null, ComparisonOperator: isStateChange ? parsed.Operator : null));
+            if (isStateChange && parsed.CapabilityKey is { Length: > 0 } fromKey && parsed.FromValue is { Length: > 0 } from)
+                references.Add(new("automation", trigger.AutomationId, DeviceModelReference.Bound($"trigger:{trigger.Id}:{fromKey}:from"), deviceId, fromKey,
+                    null, null, DeviceReferenceKind.StateRead, StoredText: from));
+            if (trigger.TriggerTypeId.Equals("DeviceEvent", StringComparison.OrdinalIgnoreCase) && parsed.ButtonIndex is { } button)
+                references.Add(new("automation", trigger.AutomationId, DeviceModelReference.Bound($"trigger:{trigger.Id}:buttonIndex:{button}"), deviceId,
+                    null, null, button, DeviceReferenceKind.ButtonEvent));
+            if (references.Count == before)
+                references.Add(new("automation", trigger.AutomationId, DeviceModelReference.Bound($"trigger:{trigger.Id}:device"), deviceId, null, null, null,
+                    DeviceReferenceKind.Device));
+        }
+        return references;
+    }
+}

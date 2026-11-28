@@ -1,0 +1,13 @@
+export const APP_BASE_URL = process.env.E2E_APP_BASE_URL ?? 'http://127.0.0.1:5173'
+export const API_BASE_URL = process.env.E2E_API_BASE_URL ?? 'http://127.0.0.1:5000'
+export const VIRTUAL_DEVICES_BASE_URL = process.env.E2E_VIRTUAL_DEVICES_BASE_URL ?? 'http://127.0.0.1:5179'
+
+export const ADMIN_USERNAME = process.env.E2E_ADMIN_USERNAME ?? 'admin'
+export const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD ?? ''
+export const BOOTSTRAP_NEW_PASSWORD = process.env.E2E_BOOTSTRAP_NEW_PASSWORD ?? ''
+
+export const RUN_ID = process.env.E2E_RUN_ID ?? 'local'
+
+export const SESSION_COOKIE_NAME = process.env.E2E_SESSION_COOKIE_NAME ?? 'rv_session'
+
+export const TWO_FA_BINDING_STORAGE_KEY = 'reeve.2fa.binding'

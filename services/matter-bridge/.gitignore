@@ -1,0 +1,6 @@
+node_modules/
+dist/
+*.tsbuildinfo
+# e2e harness compose log (run-e2e.sh dumps the stack here on teardown)
+test/e2e/e2e-stack.log
+THIRD-PARTY-NOTICES.md

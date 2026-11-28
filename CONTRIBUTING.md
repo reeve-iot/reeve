@@ -1,0 +1,203 @@
+# Contributing to Reeve
+
+## Setting up
+
+Install the .NET 11 SDK, Node.js 26, Docker with Compose, and `openssl`. A dev container is included. From the
+repository root:
+
+```bash
+cd deploy && cp .env.example .env
+./scripts/bootstrap-secrets.sh       # signing keys, database and initial admin passwords under deploy/secrets/
+docker compose up -d                 # TimescaleDB, Redis, backend, frontend
+```
+
+Reeve ships no MQTT broker. An MQTT plugin connects to one you run.
+
+Build the code:
+
+```bash
+dotnet build Reeve.slnx                                                  # backend, services and mobile core
+cd frontend && npm ci && npm run build                                   # web application
+dotnet build mobile/Reeve.Mobile/Reeve.Mobile.csproj -f net11.0-android  # Android app, optional, needs JDK 21
+```
+
+[README.md](README.md) has the fuller setup path and [docs/development/](docs/development/README.md) the
+contributor guides.
+
+## Architecture rules
+
+Dependencies flow `Api` to `Infrastructure` to `Application` to `Domain`. `Application` declares interfaces and
+`Infrastructure` implements them, so `Application` never references `Infrastructure`.
+
+A plugin may reference `Reeve.PluginAbstractions`, `Reeve.PluginAuthoring`, `Reeve.Contracts` and NuGet packages,
+never `Reeve.Application`, `Reeve.Infrastructure` or `Reeve.Domain`. Plugins live in their own repositories and
+compile against the published SDK packages. Nothing in this tree references one, and they load through the plugin host
+at runtime.
+
+Plugins own vendor translation. Core code dispatches on capability and kind, never on a plugin's identity or a
+vendor's field names. Adding a device type, a capability or a canonical value is a change to the canonical model, not
+a special case in a feature.
+
+Build-time tests check both reference rules. Details are in
+[docs/architecture/constraints.md](docs/architecture/constraints.md).
+
+Replicas of different builds run side by side over one database and one Redis during an upgrade, so a change to the
+schema or to a surface the replicas share is judged against every build in the window, not only the previous one. See
+[the rule](docs/architecture/constraints.md#a-change-is-measured-against-every-build-in-the-window).
+
+## Coding conventions
+
+Backend: `Nullable` and `ImplicitUsings` are on, configuration uses the options pattern, and custom exceptions are
+grouped per feature in `*Exceptions.cs`. The database schema is one EF Core migration in
+`backend/src/Reeve.Infrastructure/Migrations/`, applied at boot.
+
+Frontend: strict TypeScript with no unused locals or parameters, and ESLint with no warnings. Feature code lives in
+`src/features/`, shared code in `src/lib/` and DTO mirrors in `src/contracts/`. There is no `.js` under `src/`.
+
+Mobile: `Reeve.Mobile.Core` stays free of MAUI types. The companion app is read-oriented, and complex editing belongs
+in the web application.
+
+Fixtures that only need a name use `registry.example`, `example.com` or `octocat/...`. Example IP addresses come from
+the documentation ranges (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24).
+
+## Comments
+
+Source code carries no comments. Say it with names, types and tests. A reason, an invariant or a consequence that the
+code cannot show goes into the documentation: a rule of the system into
+[docs/architecture/](docs/architecture/README.md), anything an operator needs into
+[docs/operations/](docs/operations/README.md) or [docs/faq.md](docs/faq.md).
+
+The exceptions are tool and compiler directives, doc comments on the public API of the published packages and on the API controllers, the comments in the Helm
+values and templates, and licence headers of vendored files.
+
+## Testing
+
+Run what your change touches, and do not open a pull request that leaves any of these red.
+
+Backend, from the repository root:
+
+```bash
+dotnet test Reeve.slnx --filter "FullyQualifiedName!~IntegrationTests"
+dotnet test Reeve.slnx --filter "FullyQualifiedName~YourTestName"
+```
+
+An unfiltered `dotnet test Reeve.slnx` also runs the integration projects. They run against real containerised
+TimescaleDB, Redis and an MQTT test broker through `WebApplicationFactory`, so Docker must be running. Never use an
+in-memory or SQLite substitute, because the schema, the time-series behaviour and the concurrency semantics are what
+is under test.
+
+A test whose result depends on how fast the machine is, such as a latency, percentile or throughput bound measured
+with a real clock, carries `[PerformanceFact]`. These are skipped unless
+`REEVE_RUN_PERFORMANCE_TESTS=1` is set, and CI does not run them.
+
+Frontend, from `frontend/`:
+
+```bash
+npm test             # vitest, single pass
+npm run test:watch
+npm run lint
+npm run typecheck
+```
+
+Mobile:
+
+```bash
+dotnet test mobile/Reeve.Mobile.Tests
+```
+
+End-to-end tests run Playwright against a real containerised stack. See
+[docs/development/e2e-testing.md](docs/development/e2e-testing.md). They are started by hand from the Actions tab (E2E workflow).
+
+Tests use no fixed sleeps to wait for a result, and a test never hard-codes `/tmp`. A test that asserts a refusal pins
+the specific failure, because a test that accepts any error also passes when the code breaks in an unrelated way.
+
+When you change a database statement, a comparison of the old and new query plans helps the review. If you can, run
+[tools/sql-plan-compare](tools/sql-plan-compare/README.md) and include the result in the pull request. It needs a
+dump of a Reeve database that you supply.
+
+## Commits
+
+Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/): `type(scope): description`.
+
+Types are `feat`, `fix`, `refactor`, `test`, `docs`, `chore`, `style` and `perf`. Scopes are `backend`, `frontend`,
+`mobile`, `plugin`, `docs` and `ci`. The first line is under 72 characters and in the imperative mood. A breaking
+change carries `BREAKING CHANGE:` in the footer.
+
+## Submitting a change
+
+1. For a significant change, open an issue first so the approach is agreed before you write it.
+2. Branch from `main`, then write the code and its tests.
+3. Run the build, lint, typecheck and the test suites your change touches.
+4. Update the documentation. New behaviour goes into [docs/reference/](docs/reference/README.md), a new term into
+   the [glossary](docs/architecture/glossary.md), a hard rule into
+   [docs/architecture/constraints.md](docs/architecture/constraints.md), and anything an operator sees into
+   [docs/operations/](docs/operations/README.md).
+5. Open a pull request against `main`. Say what changed, why, and how you verified it. If you could not run
+   something, say so.
+6. Address review by pushing follow-up commits rather than force-pushing over a live discussion.
+
+CI runs on every pull request and every push to `main` through GitHub Actions (`ci.yml`): the backend build, unit and
+integration tests, the mobile unit tests, the protocol package tests, the frontend tests and lint, the Matter bridge
+typecheck and tests, the plugin template check, the contracts code-generation check and the Helm checks. The SDK jobs run when
+`sdk/` or `wit/` changes. A pull request needs a green pipeline to merge.
+
+No credential, token or private address may appear in the diff.
+
+## Writing a plugin
+
+Plugins live in their own repositories and compile against the released SDK packages, not against a
+local project reference. Start with [docs/development/](docs/development/README.md) — the contribution kit
+walks from template to published release, and the development CLI and test kit are documented beside
+it.
+
+Before you publish, read [docs/architecture/security/plugin-trust.md](docs/architecture/security/plugin-trust.md).
+Operators decide whether to trust you; make that decision easy by signing releases and requesting the
+narrowest permission set your plugin actually needs.
+
+## Releasing
+
+Maintainers cut a release like this:
+
+1. Optionally keep `<Version>` in `backend/Directory.Build.props` and `version` and `appVersion` in
+   `deploy/helm/reeve/Chart.yaml` in step with the release. The release workflow takes the version from the tag and
+   does not read them.
+2. Set `ReeveRollFrom` in `backend/Directory.Build.props` (a `<ReeveRollFrom>` property next to `<Version>`) to the oldest
+   host build the release may run beside, or leave it unset when only the exact build may run (a release that sets it
+   states the value in its CHANGELOG section). See [upgrading](docs/operations/upgrading.md#the-window-reeverollfrom).
+3. Add a `## [X.Y.Z] - <date>` section to [CHANGELOG.md](CHANGELOG.md). A prerelease tag such as `v1.1.0-rc.1` needs
+   its own `## [1.1.0-rc.1]` section, or the release notes build fails and nothing is published.
+4. Merge to `main` and push the tag `vX.Y.Z`.
+
+`release.yml` first builds everything: the three images, the Helm chart, the NuGet packages and the `Reeve.PluginDev`
+tool, the npm client, the WIT package, the Android APK and the release notes. Only when every build has passed does it
+push the images to ghcr.io (tags `X.Y.Z`, `X.Y`, `X` and `latest`; a prerelease image gets only `X.Y.Z-rc.N`), the chart to `oci://ghcr.io/reeve-iot/charts/reeve`,
+the NuGet packages and the tool to nuget.org through trusted publishing, the WIT package to
+`ghcr.io/reeve-iot/reeve-wit` and `@reeve-iot/workload-client` to npm with provenance. The GitHub Release, with the
+CHANGELOG section as notes and the APK attached, is created last. A tag with a hyphen (`v1.1.0-rc.1`) makes a
+prerelease: npm tag `next`, no WIT `latest`, no `latest` image.
+
+`latest` (the images and the WIT package) moves to the stable tag pushed last. Releasing a patch for an older line moves
+`latest` to that patch.
+
+The tag sets the version of the images, packages, chart and APK. The Android `versionCode` is the workflow run number,
+so renaming `release.yml` restarts it at 1. The build artifacts are kept for 7 days. Within that window, *Re-run failed jobs* repeats
+only the jobs that failed, and a NuGet package, an npm version or a WIT version that is already published is skipped.
+After 7 days the artifacts are gone, so a failed publish job cannot be repeated on its own. *Re-run all jobs* then
+rebuilds everything and pushes the image tags again over the published ones, so use it only when nothing was published
+yet.
+
+## Licence
+
+Contributions are made under the project's [MIT licence](LICENSE): by submitting a change you agree that it is
+distributed under the same terms.
+
+## Reporting a security issue
+
+Do not open a public issue. Report it through GitHub private vulnerability reporting on
+[`reeve-iot/reeve`](https://github.com/reeve-iot/reeve/security/advisories/new); [SECURITY.md](SECURITY.md) has
+the scope and what happens next.
+
+## Code of conduct
+
+Participation is governed by the [Contributor Covenant](CODE_OF_CONDUCT.md). Conduct reports go through the
+same private reporting channel.

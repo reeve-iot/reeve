@@ -1,0 +1,45 @@
+using System.Net;
+
+namespace Reeve.Infrastructure.Security;
+
+public enum SsrfBlockReason
+{
+    Unspecified = 0,
+
+    NotAbsoluteUri,
+    NonHttpScheme,
+    EmbeddedCredentials,
+    HostNotAllowlisted,
+    DnsUnresolvable,
+    BlockedPrivateIp
+}
+
+public sealed class SsrfBlockedException : Exception
+{
+    public SsrfBlockedException(string message) : base(message)
+    {
+        Host = string.Empty;
+    }
+
+    public SsrfBlockedException(string message, Exception inner) : base(message, inner)
+    {
+        Host = string.Empty;
+    }
+
+    public SsrfBlockedException(SsrfBlockReason reason, string host, int? port, IPAddress? resolvedIp, string message)
+        : base(message)
+    {
+        Reason = reason;
+        Host = host ?? string.Empty;
+        Port = port;
+        ResolvedIp = resolvedIp;
+    }
+
+    public SsrfBlockReason Reason { get; }
+
+    public string Host { get; }
+
+    public int? Port { get; }
+
+    public IPAddress? ResolvedIp { get; }
+}

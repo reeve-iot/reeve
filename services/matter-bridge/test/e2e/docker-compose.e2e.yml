@@ -1,0 +1,66 @@
+
+services:
+  matter-bridge:
+    image: reeve-matter-bridge:e2e
+    network_mode: host
+    environment:
+      REEVE_GATEWAY_URL: "ws://127.0.0.1:${MATTER_E2E_GATEWAY_PORT:-8188}/ws/workloads/${MATTER_E2E_INSTANCE_ID:-1f7a9c3e-5b62-4d08-9e14-6a0b8d2c4f51}"
+      REEVE_WORKLOAD_TOKEN: "${MATTER_E2E_WORKLOAD_TOKEN:-rwt_e2e_harness_local}"
+      REEVE_APP_VERSION: "0.1.0-e2e"
+      REEVE_SPEC_HASH: "e2e-harness"
+      MATTER_BRIDGE_VENDOR_ID: "0xFFF1"
+      MATTER_BRIDGE_PRODUCT_ID: "0x8000"
+      MATTER_BRIDGE_STORAGE_PATH: /tmp/matter-bridge
+      REEVE_BACKEND_URL: "http://127.0.0.1:${MATTER_E2E_CONTROL_PORT:-8189}"
+      MATTER_BRIDGE_MEDIA_PORT: "${MATTER_E2E_MEDIA_PORT:-5541}"
+    tmpfs:
+      - /tmp/matter-bridge
+    depends_on:
+      - fake-backend
+
+  fake-backend:
+    image: reeve-matter-bridge:e2e
+    network_mode: host
+    working_dir: /app
+    entrypoint: ["node", "/app/harness/fake-backend.mjs"]
+    environment:
+      MATTER_E2E_INSTANCE_ID: "${MATTER_E2E_INSTANCE_ID:-1f7a9c3e-5b62-4d08-9e14-6a0b8d2c4f51}"
+      MATTER_E2E_WORKLOAD_TOKEN: "${MATTER_E2E_WORKLOAD_TOKEN:-rwt_e2e_harness_local}"
+      MATTER_E2E_GATEWAY_PORT: "${MATTER_E2E_GATEWAY_PORT:-8188}"
+      MATTER_E2E_CONTROL_PORT: "${MATTER_E2E_CONTROL_PORT:-8189}"
+    volumes:
+      - ./fake-backend:/app/harness:ro
+
+  matter-server:
+    image: ghcr.io/home-assistant-libs/python-matter-server:stable
+    network_mode: host
+    command:
+      - --storage-path
+      - /data
+      - --port
+      - "5580"
+      - --fabricid
+      - "1"
+      - --primary-interface
+      - "${MATTER_E2E_PRIMARY_INTERFACE:?run-e2e.sh derives this from the default route}"
+    volumes:
+      - matter-server-data:/data
+
+  matter-server-2:
+    image: ghcr.io/home-assistant-libs/python-matter-server:stable
+    network_mode: host
+    command:
+      - --storage-path
+      - /data
+      - --port
+      - "5581"
+      - --fabricid
+      - "2"
+      - --primary-interface
+      - "${MATTER_E2E_PRIMARY_INTERFACE:?run-e2e.sh derives this from the default route}"
+    volumes:
+      - matter-server-2-data:/data
+
+volumes:
+  matter-server-data:
+  matter-server-2-data:

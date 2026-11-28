@@ -1,0 +1,309 @@
+{{- if .Values.cameras.mediaPlane.enabled -}}
+{{- include "reeve.mediaPlane.validate" . -}}
+{{- include "reeve.mediaPlane.validateIngest" . -}}
+{{- $plane := .Values.cameras.mediaPlane -}}
+{{- include "reeve.mediaPlane.validateGpu" . -}}
+{{- $gpuHostPath := and $plane.remux.gpu.enabled $plane.remux.gpu.hostPath.enabled -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "reeve.fullname" . }}-media-plane-config
+  labels:
+    {{- include "reeve.labels" . | nindent 4 }}
+    app.kubernetes.io/component: media-plane
+data:
+  mediamtx.yml: |
+{{ include "reeve.mediaPlane.config" . | indent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "reeve.fullname" . }}-media-plane
+  labels:
+    {{- include "reeve.labels" . | nindent 4 }}
+    app.kubernetes.io/component: media-plane
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "reeve.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: media-plane
+  template:
+    metadata:
+      annotations:
+        checksum/config: {{ include "reeve.mediaPlane.config" . | sha256sum }}
+        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+        {{- if $plane.remux.enabled }}
+        checksum/remux: {{ include "reeve.mediaPlane.remuxConfig" . | sha256sum }}
+        {{- end }}
+        {{- with $plane.networkAttachment }}
+        k8s.v1.cni.cncf.io/networks: {{ . | quote }}
+        {{- end }}
+      labels:
+        {{- include "reeve.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: media-plane
+    spec:
+      {{- if and $plane.remux.enabled $gpuHostPath }}
+      {{- /* Only the mount needs it: a device plugin hands over a node the container owns. */}}
+      securityContext:
+        supplementalGroups:
+          - {{ $plane.remux.gpu.hostPath.renderGroupId | int }}
+      {{- end }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $plane.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      initContainers:
+        - name: resolve-media-config
+          image: {{ $plane.secretInitImage | quote }}
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          command:
+            - sh
+            - -ec
+            - |
+              # A node restart re-runs this init over the kept emptyDir, so the read-only result is replaced, not rewritten.
+              rm -f /resolved/password /resolved/mediamtx.yml.tmp
+              sed 's/\\/\\\\/g; s/"/\\"/g' "$MTX_AUTHINTERNALUSERS_0_PASS_FILE" > /resolved/password
+              awk '$1 == "pass:" && $2 == "replaced-from-the-environment" { if ((getline password < "/resolved/password") <= 0) exit 2; print "    pass: \"" password "\""; next } { print }' /source/mediamtx.yml > /resolved/mediamtx.yml.tmp
+              rm /resolved/password
+              chmod 0444 /resolved/mediamtx.yml.tmp
+              mv -f /resolved/mediamtx.yml.tmp /resolved/mediamtx.yml
+          env:
+            - name: MTX_AUTHINTERNALUSERS_0_PASS_FILE
+              value: {{ include "reeve.mediaPlane.passwordFile" . | quote }}
+          volumeMounts:
+            - name: config-source
+              mountPath: /source
+              readOnly: true
+            - name: config
+              mountPath: /resolved
+            {{- if include "reeve.mediaPlane.passwordMountNeeded" . }}
+            - name: media-plane-password
+              mountPath: /run/reeve-secrets/media-plane
+              readOnly: true
+            {{- end }}
+            {{- with $plane.extraVolumeMounts }}{{ toYaml . | nindent 12 }}{{- end }}
+          resources:
+            {{- toYaml .Values.resources.adapters | nindent 12 }}
+        {{- if $plane.remux.enabled }}
+        - name: seed-remux-config
+          image: "{{ $plane.remux.image.repository }}:{{ $plane.remux.image.tag }}"
+          imagePullPolicy: {{ $plane.remux.image.pullPolicy }}
+          command: ["/bin/sh", "-c", "cp /seed/go2rtc.yaml /config/go2rtc.yaml"]
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: {{ $plane.runAsUser | int }}
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            seccompProfile:
+              type: RuntimeDefault
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: remux-seed
+              mountPath: /seed
+              readOnly: true
+            - name: remux-config
+              mountPath: /config
+          resources:
+            {{- toYaml .Values.resources.adapters | nindent 12 }}
+      {{- end }}
+      containers:
+        - name: mediamtx
+          image: "{{ $plane.image.repository }}:{{ $plane.image.tag }}"
+          imagePullPolicy: {{ $plane.image.pullPolicy }}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: {{ $plane.runAsUser | int }}
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            seccompProfile:
+              type: RuntimeDefault
+            capabilities:
+              drop:
+                - ALL
+          args:
+            - /mediamtx.yml
+          ports:
+            - name: media-udp
+              containerPort: {{ $plane.mediaPort }}
+              protocol: UDP
+            - name: media-tcp
+              containerPort: {{ $plane.mediaPort }}
+              protocol: TCP
+            - name: signalling
+              containerPort: {{ $plane.signallingPort }}
+              protocol: TCP
+            - name: control
+              containerPort: {{ $plane.controlPort }}
+              protocol: TCP
+          livenessProbe:
+            tcpSocket:
+              port: control
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            tcpSocket:
+              port: signalling
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          volumeMounts:
+            - name: config
+              mountPath: /mediamtx.yml
+              subPath: mediamtx.yml
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            {{- toYaml ($plane.resources | default .Values.resources.adapters) | nindent 12 }}
+        {{- if $plane.remux.enabled }}
+        - name: go2rtc
+          image: "{{ $plane.remux.image.repository }}:{{ $plane.remux.image.tag }}"
+          imagePullPolicy: {{ $plane.remux.image.pullPolicy }}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: {{ $plane.runAsUser | int }}
+            {{- if $gpuHostPath }}
+            privileged: true
+            allowPrivilegeEscalation: true
+            {{- else }}
+            allowPrivilegeEscalation: false
+            {{- end }}
+            readOnlyRootFilesystem: true
+            seccompProfile:
+              type: RuntimeDefault
+            capabilities:
+              drop:
+                - ALL
+          ports:
+            - name: remux-api
+              containerPort: {{ $plane.remux.apiPort }}
+              protocol: TCP
+          livenessProbe:
+            tcpSocket:
+              port: remux-api
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            tcpSocket:
+              port: remux-api
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          volumeMounts:
+            - name: remux-config
+              mountPath: /config
+            - name: tmp
+              mountPath: /tmp
+            {{- if $gpuHostPath }}
+            - name: gpu-render
+              mountPath: {{ $plane.remux.gpu.devicePath }}
+            {{- end }}
+          {{- /* Verbatim, extended resources included: a device plugin's card is asked for here,
+                 and requesting it is itself what grants device-cgroup access and what schedules
+                 the pod onto a node that has one. */}}
+          resources:
+            {{- toYaml ($plane.remux.resources | default .Values.resources.adapters) | nindent 12 }}
+        {{- end }}
+      volumes:
+        - name: config-source
+          configMap:
+            name: {{ include "reeve.fullname" . }}-media-plane-config
+        - name: config
+          emptyDir: {}
+        {{- if include "reeve.mediaPlane.passwordMountNeeded" . }}
+        {{- $mediaPasswordRef := include "reeve.mediaPlane.passwordRef" . | fromYaml }}
+        - name: media-plane-password
+          secret:
+            secretName: {{ $mediaPasswordRef.name }}
+            items:
+              - key: {{ $mediaPasswordRef.key }}
+                path: password
+        {{- end }}
+        {{- with $plane.extraVolumes }}{{ toYaml . | nindent 8 }}{{- end }}
+        - name: tmp
+          emptyDir: {}
+        {{- if $plane.remux.enabled }}
+        - name: remux-seed
+          configMap:
+            name: {{ include "reeve.fullname" . }}-media-remux-config
+        - name: remux-config
+          emptyDir: {}
+        {{- if $gpuHostPath }}
+        - name: gpu-render
+          hostPath:
+            path: {{ $plane.remux.gpu.devicePath }}
+            type: CharDevice
+        {{- end }}
+        {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "reeve.fullname" . }}-media-plane
+  labels:
+    {{- include "reeve.labels" . | nindent 4 }}
+    app.kubernetes.io/component: media-plane
+  {{- with $plane.serviceAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ $plane.serviceType }}
+  {{- with $plane.loadBalancerIP }}
+  loadBalancerIP: {{ . | quote }}
+  {{- end }}
+  {{- with $plane.externalTrafficPolicy }}
+  externalTrafficPolicy: {{ . }}
+  {{- end }}
+  selector:
+    {{- include "reeve.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: media-plane
+  ports:
+    - name: media-udp
+      port: {{ $plane.mediaPort }}
+      targetPort: media-udp
+      protocol: UDP
+    - name: media-tcp
+      port: {{ $plane.mediaPort }}
+      targetPort: media-tcp
+      protocol: TCP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "reeve.fullname" . }}-media-plane-control
+  labels:
+    {{- include "reeve.labels" . | nindent 4 }}
+    app.kubernetes.io/component: media-plane
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "reeve.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: media-plane
+  ports:
+    - name: signalling
+      port: {{ $plane.signallingPort }}
+      targetPort: signalling
+      protocol: TCP
+    - name: control
+      port: {{ $plane.controlPort }}
+      targetPort: control
+      protocol: TCP
+    {{- if $plane.remux.enabled }}
+    - name: remux-api
+      port: {{ $plane.remux.apiPort }}
+      targetPort: remux-api
+      protocol: TCP
+    {{- end }}
+{{- end }}

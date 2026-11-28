@@ -1,0 +1,243 @@
+namespace Reeve.Domain.Entities;
+
+public enum PluginRepositoryProvider
+{
+    GitHub = 0,
+    Oci = 1,
+    GitLab = 2,
+}
+
+public enum PluginSigningKeyState
+{
+    NotConfigured = 0,
+
+    Proposed = 1,
+
+    Pinned = 2,
+
+    RotationProposed = 3,
+}
+
+public sealed class PluginRepository
+{
+    private PluginRepository()
+    {
+    }
+
+    public PluginRepository(
+        Guid id,
+        string slug,
+        string displayName,
+        string? description,
+        bool isEnabled,
+        PluginRepositoryProvider provider,
+        Guid createdByUserId,
+        DateTimeOffset createdAtUtc,
+        Guid? credentialId = null,
+        Guid? ownerIndexId = null)
+    {
+        Id = id == Guid.Empty ? throw new ArgumentException("Repository id is required.", nameof(id)) : id;
+        Slug = NormalizeRequired(slug, nameof(slug));
+        DisplayName = NormalizeRequired(displayName, nameof(displayName));
+        Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
+        IsEnabled = isEnabled;
+        Provider = provider;
+        CredentialId = credentialId;
+        OwnerIndexId = ownerIndexId;
+        CreatedByUserId = createdByUserId == Guid.Empty ? throw new ArgumentException("Creator user id is required.", nameof(createdByUserId)) : createdByUserId;
+        CreatedAtUtc = createdAtUtc;
+    }
+
+    public Guid Id { get; private set; }
+
+    public string Slug { get; private set; } = null!;
+
+    public string DisplayName { get; private set; } = null!;
+
+    public string? Description { get; private set; }
+
+    public bool IsEnabled { get; private set; }
+
+    public PluginRepositoryProvider Provider { get; private set; }
+
+    public Guid? CredentialId { get; private set; }
+
+    public void SetCredential(Guid? credentialId) => CredentialId = credentialId;
+
+    public Guid? OwnerIndexId { get; private set; }
+
+    public bool OwnerIndexAdopted { get; private set; }
+
+    public void SetOwnerIndex(Guid? ownerIndexId, bool adopted = false)
+    {
+        OwnerIndexId = ownerIndexId;
+        OwnerIndexAdopted = ownerIndexId is null ? false : adopted;
+    }
+
+    public DateTimeOffset? LastSyncedAtUtc { get; private set; }
+
+    public string? LastSyncError { get; private set; }
+
+    public Guid CreatedByUserId { get; private set; }
+
+    public DateTimeOffset CreatedAtUtc { get; private set; }
+
+    public string? PublicKeyEd25519 { get; private set; }
+
+    public string? SignedByIdentifier { get; private set; }
+
+    public void SetSigningKey(string? publicKeyEd25519, string? signedByIdentifier)
+    {
+        PublicKeyEd25519 = string.IsNullOrWhiteSpace(publicKeyEd25519) ? null : publicKeyEd25519.Trim();
+        SignedByIdentifier = string.IsNullOrWhiteSpace(signedByIdentifier) ? null : signedByIdentifier.Trim();
+    }
+
+    public string? ProposedPublicKeyEd25519 { get; private set; }
+
+    public string? ProposedSignedByIdentifier { get; private set; }
+
+    public Guid? ProposedByIndexId { get; private set; }
+
+    public DateTimeOffset? ProposedAtUtc { get; private set; }
+
+    public void SetProposedSigningKey(
+        string? publicKeyEd25519,
+        string? signedByIdentifier,
+        Guid? proposedByIndexId,
+        DateTimeOffset? proposedAtUtc)
+    {
+        ProposedPublicKeyEd25519 = string.IsNullOrWhiteSpace(publicKeyEd25519) ? null : publicKeyEd25519.Trim();
+        ProposedSignedByIdentifier = string.IsNullOrWhiteSpace(signedByIdentifier) ? null : signedByIdentifier.Trim();
+
+        ProposedByIndexId = ProposedPublicKeyEd25519 is null ? null : proposedByIndexId;
+        ProposedAtUtc = ProposedPublicKeyEd25519 is null ? null : proposedAtUtc;
+    }
+
+    public PluginSigningKeyState SigningKeyState => (PublicKeyEd25519, ProposedPublicKeyEd25519) switch
+    {
+        (null, null) => PluginSigningKeyState.NotConfigured,
+        (null, not null) => PluginSigningKeyState.Proposed,
+        (not null, null) => PluginSigningKeyState.Pinned,
+        var (pinned, proposed) => string.Equals(pinned, proposed, StringComparison.Ordinal)
+            ? PluginSigningKeyState.Pinned
+            : PluginSigningKeyState.RotationProposed,
+    };
+
+    public void MarkSyncSuccess(DateTimeOffset syncedAtUtc)
+    {
+        LastSyncedAtUtc = syncedAtUtc;
+        LastSyncError = null;
+    }
+
+    public void MarkSyncError(string error, DateTimeOffset syncedAtUtc)
+    {
+        LastSyncedAtUtc = syncedAtUtc;
+        LastSyncError = string.IsNullOrWhiteSpace(error)
+            ? "unknown error"
+            : error.Length > 2000 ? error[..2000] : error;
+    }
+
+    public void SetEnabled(bool enabled)
+    {
+        IsEnabled = enabled;
+    }
+
+    public void UpdateDisplay(string displayName, string? description)
+    {
+        DisplayName = NormalizeRequired(displayName, nameof(displayName));
+        Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
+    }
+
+    private static string NormalizeRequired(string value, string paramName)
+    {
+        return string.IsNullOrWhiteSpace(value)
+            ? throw new ArgumentException("Value is required.", paramName)
+            : value.Trim();
+    }
+}
+
+public sealed class PluginRepositoryRelease
+{
+    private PluginRepositoryRelease()
+    {
+    }
+
+    public PluginRepositoryRelease(
+        Guid id,
+        Guid repositoryId,
+        string version,
+        DateTimeOffset releasedAtUtc,
+        string manifestJson,
+        string assetDownloadUrl,
+        string sha256,
+        bool isYanked,
+        DateTimeOffset createdAtUtc)
+    {
+        Id = id == Guid.Empty ? throw new ArgumentException("Release id is required.", nameof(id)) : id;
+        RepositoryId = repositoryId == Guid.Empty ? throw new ArgumentException("Repository id is required.", nameof(repositoryId)) : repositoryId;
+        Version = NormalizeRequired(version, nameof(version));
+        ReleasedAtUtc = releasedAtUtc;
+        ManifestJson = NormalizeRequired(manifestJson, nameof(manifestJson));
+        AssetDownloadUrl = NormalizeRequired(assetDownloadUrl, nameof(assetDownloadUrl));
+        Sha256 = NormalizeSha256(sha256);
+        IsYanked = isYanked;
+        CreatedAtUtc = createdAtUtc;
+    }
+
+    public Guid Id { get; private set; }
+
+    public Guid RepositoryId { get; private set; }
+
+    public PluginRepository Repository { get; private set; } = null!;
+
+    public string Version { get; private set; } = null!;
+
+    public DateTimeOffset ReleasedAtUtc { get; private set; }
+
+    public string ManifestJson { get; private set; } = null!;
+
+    public string AssetDownloadUrl { get; private set; } = null!;
+
+    public string Sha256 { get; private set; } = null!;
+
+    public bool IsYanked { get; private set; }
+
+    public Guid? YankedByIndexId { get; private set; }
+
+    public bool YankedForAllVersions { get; private set; }
+
+    public DateTimeOffset CreatedAtUtc { get; private set; }
+
+    public void SetIndexYank(Guid? indexId, bool allVersions)
+    {
+        YankedByIndexId = indexId;
+        YankedForAllVersions = indexId is not null && allVersions;
+        IsYanked = indexId is not null;
+    }
+
+    public void Update(string manifestJson, string assetDownloadUrl, string sha256, DateTimeOffset releasedAtUtc, bool isYanked)
+    {
+        ManifestJson = NormalizeRequired(manifestJson, nameof(manifestJson));
+        AssetDownloadUrl = NormalizeRequired(assetDownloadUrl, nameof(assetDownloadUrl));
+        Sha256 = NormalizeSha256(sha256);
+        ReleasedAtUtc = releasedAtUtc;
+        IsYanked = isYanked;
+    }
+
+    private static string NormalizeRequired(string value, string paramName)
+    {
+        return string.IsNullOrWhiteSpace(value)
+            ? throw new ArgumentException("Value is required.", paramName)
+            : value.Trim();
+    }
+
+    private static string NormalizeSha256(string sha256)
+    {
+        if (string.IsNullOrWhiteSpace(sha256))
+            throw new ArgumentException("sha256 is required.", nameof(sha256));
+        var trimmed = sha256.Trim();
+        if (trimmed.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase))
+            trimmed = trimmed["sha256:".Length..];
+        return trimmed.ToLowerInvariant();
+    }
+}

@@ -1,0 +1,198 @@
+{{- /*
+Built-in Redis (single-replica, no chart dependency). Provides the
+distributed cache / rate-limit storage / SignalR backplane endpoint expected
+by the backend. Enable with `redis.builtin.enabled=true`; the backend reaches
+it through the `redis` Service (reeve.redis.host / reeve.redis.port).
+
+Runs redis.builtin.image with 256Mi maxmemory and AOF + RDB persistence. With
+redis.builtin.passwordSource set, the server reads requirepass from the mounted
+Secret on stdin, so the password is in neither the ConfigMap nor the command line,
+and the probes read the copy the server started with.
+*/ -}}
+{{- if .Values.redis.builtin.enabled }}
+{{- $auth := include "reeve.redis.passwordEnabled" . }}
+{{- $ping := "redis-cli ping | grep PONG" }}
+{{- if $auth }}{{- $ping = "p=\"$(cat /run/redis-auth/password && printf x)\" && REDISCLI_AUTH=\"${p%x}\" redis-cli ping | grep PONG" }}{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "reeve.fullname" . }}-redis-conf
+  labels:
+    {{- include "reeve.labels" . | nindent 4 }}
+    app.kubernetes.io/component: redis
+data:
+  redis.conf: |
+    bind 0.0.0.0
+    protected-mode no
+    port 6379
+
+    dir /data
+    dbfilename dump.rdb
+    save 900 1
+    save 300 10
+    save 60 10000
+
+    appendonly yes
+    appendfilename "appendonly.aof"
+    appendfsync everysec
+    aof-use-rdb-preamble yes
+    auto-aof-rewrite-percentage 100
+    auto-aof-rewrite-min-size 64mb
+    rdbcompression yes
+    rdbchecksum yes
+
+    maxmemory {{ include "reeve.redis.builtinMaxmemory" . }}
+    maxmemory-policy noeviction
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  labels:
+    {{- include "reeve.labels" . | nindent 4 }}
+    app.kubernetes.io/component: redis
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "reeve.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: redis
+  ports:
+    - name: redis
+      port: 6379
+      targetPort: 6379
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis-headless
+  labels:
+    {{- include "reeve.labels" . | nindent 4 }}
+    app.kubernetes.io/component: redis
+spec:
+  clusterIP: None
+  selector:
+    {{- include "reeve.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: redis
+  ports:
+    - name: redis
+      port: 6379
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: redis
+  labels:
+    {{- include "reeve.labels" . | nindent 4 }}
+    app.kubernetes.io/component: redis
+spec:
+  serviceName: redis-headless
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "reeve.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: redis
+  template:
+    metadata:
+      labels:
+        {{- include "reeve.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: redis
+      {{- if $auth }}
+      annotations:
+        checksum/redis-password: {{ include "reeve.redis.passwordSource" . | sha256sum }}
+      {{- end }}
+    spec:
+      enableServiceLinks: false
+      securityContext:
+        fsGroup: 999
+      containers:
+        - name: redis
+          image: {{ required "redis.builtin.image is required" .Values.redis.builtin.image }}
+          imagePullPolicy: IfNotPresent
+          {{- if $auth }}
+          command:
+            - sh
+            - -c
+            - |
+              password="$(cat /run/reeve-secrets/redis/password && printf x)" || exit 1
+              password="${password%x}"
+              nl='
+              '
+              case "$password" in
+                *"$nl") password="${password%"$nl"}"; password="${password%"$(printf '\r')"}" ;;
+              esac
+              if [ -z "$password" ]; then
+                echo "the Redis password Secret holds an empty value; refusing to start without a password" >&2
+                exit 1
+              fi
+              (umask 077 && printf '%s' "$password" > /run/redis-auth/password) || exit 1
+              escaped="$(printf '%s' "$password" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
+              exec redis-server /etc/redis/redis.conf - <<EOF
+              requirepass "$escaped"
+              EOF
+          {{- else }}
+          command: ["redis-server", "/etc/redis/redis.conf"]
+          {{- end }}
+          ports:
+            - containerPort: 6379
+              name: redis
+          resources:
+            {{- toYaml (.Values.redis.builtin.resources | default dict) | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: redis-config
+              mountPath: /etc/redis/redis.conf
+              subPath: redis.conf
+            {{- if $auth }}
+            - name: redis-password
+              mountPath: /run/reeve-secrets/redis
+              readOnly: true
+            - name: redis-auth
+              mountPath: /run/redis-auth
+            {{- end }}
+          startupProbe:
+            exec:
+              command: ["/bin/sh", "-c", {{ $ping | quote }}]
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            exec:
+              command: ["/bin/sh", "-c", {{ $ping | quote }}]
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 6
+          livenessProbe:
+            tcpSocket:
+              port: 6379
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 2
+      volumes:
+        - name: redis-config
+          configMap:
+            name: {{ include "reeve.fullname" . }}-redis-conf
+        {{- if $auth }}
+        - name: redis-password
+          secret:
+            secretName: {{ include "reeve.redis.passwordSecretName" . }}
+            items:
+              - key: {{ include "reeve.redis.passwordSecretKey" . }}
+                path: password
+        - name: redis-auth
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+        {{- end }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- if .Values.redis.builtin.persistence.storageClassName }}
+        storageClassName: {{ .Values.redis.builtin.persistence.storageClassName }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.redis.builtin.persistence.size | default "2Gi" }}
+{{- end }}

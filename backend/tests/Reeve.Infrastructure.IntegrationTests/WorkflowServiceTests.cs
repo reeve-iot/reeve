@@ -1,0 +1,1468 @@
+using FluentAssertions;
+using Reeve.Infrastructure.Configuration.Managed;
+using System.Text.Json.Nodes;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
+using Reeve.Application.Abstractions;
+using Reeve.Application.Auditing;
+using Reeve.Application.Automations;
+using Reeve.Application.Workflows;
+using Reeve.Contracts;
+using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Automations;
+using Reeve.Infrastructure.Automations.Triggers;
+using ReeveWorkflow.Abstractions;
+using ReeveWorkflow.Blocks;
+using ReeveWorkflow.Core.Compilation;
+using ReeveWorkflow.Core.Model;
+using ReeveWorkflow.Core.Execution;
+using Reeve.Tests.Shared;
+
+namespace Reeve.Infrastructure.IntegrationTests;
+
+file sealed class DeviceBlockFactory : IWorkflowBlockFactory
+{
+    public string BlockTypeId => "TestDeviceBlock";
+    public string DisplayName => "Test Device Block";
+    public string Description => "Test block";
+    public string Category => "Test";
+    public IReadOnlyCollection<BlockPortDefinition> Inputs =>
+    [
+        new BlockPortDefinition("DeviceId", "Device ID", ReevePorts.Device, true)
+    ];
+    public IReadOnlyCollection<BlockPortDefinition> Outputs => [];
+    public IWorkflowBlockPlugin Create() => throw new NotImplementedException();
+}
+
+file sealed class NotifyBlockFactory : IWorkflowBlockFactory
+{
+    public string BlockTypeId => "SendNotification";
+    public string DisplayName => "Send Notification";
+    public string Description => "Test block";
+    public string Category => "Test";
+    public IReadOnlyCollection<BlockPortDefinition> Inputs =>
+    [
+        new BlockPortDefinition("Message", "Message", PortValueType.String, true)
+    ];
+    public IReadOnlyCollection<BlockPortDefinition> Outputs => [];
+    public IWorkflowBlockPlugin Create() => throw new NotImplementedException();
+}
+
+file sealed class RoomBlockFactory : IWorkflowBlockFactory
+{
+    public string BlockTypeId => "GetDevices";
+    public string DisplayName => "Get Devices";
+    public string Description => "Test block";
+    public string Category => "Test";
+    public IReadOnlyCollection<BlockPortDefinition> Inputs =>
+    [
+        new BlockPortDefinition("Room", "Room", ReevePorts.Room, false)
+    ];
+    public IReadOnlyCollection<BlockPortDefinition> Outputs => [];
+    public IWorkflowBlockPlugin Create() => throw new NotImplementedException();
+}
+
+[Collection("InfrastructureIntegration")]
+public sealed class WorkflowServiceTests
+{
+    private readonly ISystemClock _clock = Substitute.For<ISystemClock>();
+    private readonly TriggerPluginRegistry _triggerRegistry = new([], []);
+    private readonly WorkflowBlockRegistry _blockRegistry = new([], []);
+    private readonly WorkflowBlockRegistry _notifyBlockRegistry = new([new NotifyBlockFactory()], []);
+    private readonly WorkflowBlockRegistry _deviceBlockRegistry = new([new DeviceBlockFactory(), new RoomBlockFactory()], []);
+    private readonly WorkflowBlockRegistry _builtInBlockRegistry = new(
+        [
+            new Reeve.Infrastructure.Automations.Blocks.SsrfGuardedHttpRequestBlockFactory(),
+            new ParseJsonBlockFactory(),
+            new MathBlockFactory()
+        ], []);
+    private readonly DateTimeOffset _now = DateTimeOffset.UtcNow;
+
+    public WorkflowServiceTests()
+    {
+        _clock.UtcNow.Returns(_now);
+    }
+
+    private WorkflowService CreateService(Reeve.Infrastructure.Persistence.ReeveDbContext db)
+    {
+        var auditWriter = Substitute.For<IAuditWriter>();
+        return new(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, _blockRegistry, _clock),
+            WorkflowContextForTests.CatalogOver(db, _blockRegistry), _clock, _blockRegistry, _triggerRegistry, auditWriter, Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_blockRegistry, null), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), DeploymentCapabilities.All);
+    }
+
+    private WorkflowService CreateServiceWithNotifyBlock(Reeve.Infrastructure.Persistence.ReeveDbContext db,
+        Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts? alerts = null)
+    {
+        var auditWriter = Substitute.For<IAuditWriter>();
+        return new(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, _notifyBlockRegistry, _clock),
+            WorkflowContextForTests.CatalogOver(db, _notifyBlockRegistry), _clock, _notifyBlockRegistry, _triggerRegistry, auditWriter, Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), alerts ?? NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_notifyBlockRegistry, null), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), DeploymentCapabilities.All);
+    }
+
+    private WorkflowService CreateServiceWithDeviceBlocks(Reeve.Infrastructure.Persistence.ReeveDbContext db)
+    {
+        var auditWriter = Substitute.For<IAuditWriter>();
+        return new(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, _deviceBlockRegistry, _clock),
+            WorkflowContextForTests.CatalogOver(db, _deviceBlockRegistry), _clock, _deviceBlockRegistry, _triggerRegistry, auditWriter, Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_deviceBlockRegistry, null), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), DeploymentCapabilities.All);
+    }
+
+    private WorkflowService CreateServiceWithBuiltInBlocks(Reeve.Infrastructure.Persistence.ReeveDbContext db)
+    {
+        var auditWriter = Substitute.For<IAuditWriter>();
+        return new(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, _builtInBlockRegistry, _clock),
+            WorkflowContextForTests.CatalogOver(db, _builtInBlockRegistry), _clock, _builtInBlockRegistry, _triggerRegistry, auditWriter, Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(_builtInBlockRegistry, null), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), DeploymentCapabilities.All);
+    }
+
+    [Fact]
+    public async Task GetWorkflowsAsync_returns_empty_when_no_workflows()
+    {
+        var db = TestDbContextFactory.Create(nameof(GetWorkflowsAsync_returns_empty_when_no_workflows));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var service = CreateService(db);
+
+        var result = await service.GetWorkflowsAsync(userId);
+
+        result.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task GetWorkflowsAsync_returns_all_workflows_ordered_by_name()
+    {
+        var db = TestDbContextFactory.Create(nameof(GetWorkflowsAsync_returns_all_workflows_ordered_by_name));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        await db.SeedWorkflowAsync(SeededWorkflow.New(Guid.NewGuid(), "Zeta", null, "{}", null, null, true, userId, _now, null));
+        await db.SeedWorkflowAsync(SeededWorkflow.New(Guid.NewGuid(), "Alpha", null, "{}", null, null, true, userId, _now, null));
+        await db.SeedWorkflowAsync(SeededWorkflow.New(Guid.NewGuid(), "Gamma", null, "{}", null, null, true, userId, _now, null));
+        var service = CreateService(db);
+
+        var result = await service.GetWorkflowsAsync(userId);
+
+        result.Should().HaveCount(3);
+        result.Select(w => w.Name).Should().BeInAscendingOrder();
+        result.First().Name.Should().Be("Alpha");
+        result.Last().Name.Should().Be("Zeta");
+    }
+
+    [Fact]
+    public async Task GetWorkflowsAsync_maps_has_input_output_flags_correctly()
+    {
+        var db = TestDbContextFactory.Create(nameof(GetWorkflowsAsync_maps_has_input_output_flags_correctly));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        await db.SeedWorkflowAsync(SeededWorkflow.New(Guid.NewGuid(), "WithParams", null, "{}", "[{\"name\":\"in\",\"type\":\"String\"}]", "[{\"name\":\"out\",\"type\":\"String\"}]", true, userId, _now, null));
+        await db.SeedWorkflowAsync(SeededWorkflow.New(Guid.NewGuid(), "NoParams", null, "{}", null, null, true, userId, _now, null));
+        var service = CreateService(db);
+
+        var result = await service.GetWorkflowsAsync(userId);
+
+        var withParams = result.Single(w => w.Name == "WithParams");
+        withParams.HasInputParameters.Should().BeTrue();
+        withParams.HasOutputParameters.Should().BeTrue();
+
+        var noParams = result.Single(w => w.Name == "NoParams");
+        noParams.HasInputParameters.Should().BeFalse();
+        noParams.HasOutputParameters.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task GetWorkflowsAsync_returns_only_callers_own_workflows()
+    {
+        var db = TestDbContextFactory.Create(nameof(GetWorkflowsAsync_returns_only_callers_own_workflows));
+        var callerId = Guid.NewGuid();
+        var peerId = Guid.NewGuid();
+        db.SeedUser(callerId);
+        db.SeedUser(peerId);
+        await db.SeedWorkflowAsync(SeededWorkflow.New(Guid.NewGuid(), "Mine A", null, "{}", null, null, true, callerId, _now, null));
+        await db.SeedWorkflowAsync(SeededWorkflow.New(Guid.NewGuid(), "Mine B", null, "{}", null, null, true, callerId, _now, null));
+        await db.SeedWorkflowAsync(SeededWorkflow.New(Guid.NewGuid(), "Theirs", null, "{}", null, null, true, peerId, _now, null));
+        var service = CreateService(db);
+
+        var result = await service.GetWorkflowsAsync(callerId);
+
+        result.Should().HaveCount(2);
+        result.Select(w => w.Name).Should().BeEquivalentTo(["Mine A", "Mine B"]);
+    }
+
+    [Fact]
+    public async Task GetWorkflowAsync_returns_workflow_by_id()
+    {
+        var db = TestDbContextFactory.Create(nameof(GetWorkflowAsync_returns_workflow_by_id));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "My Workflow", "Description", "{}", null, null, true, userId, _now, null);
+        await db.SeedWorkflowAsync(workflow);
+        var service = CreateService(db);
+
+        var result = await service.GetWorkflowAsync(userId, workflow.Id);
+
+        result.Id.Should().Be(workflow.Id);
+        result.Name.Should().Be("My Workflow");
+        result.Description.Should().Be("Description");
+    }
+
+    [Fact]
+    public async Task GetWorkflowAsync_throws_WorkflowNotFoundException_for_unknown_id()
+    {
+        var db = TestDbContextFactory.Create(nameof(GetWorkflowAsync_throws_WorkflowNotFoundException_for_unknown_id));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var service = CreateService(db);
+        var unknownId = Guid.NewGuid();
+
+        Func<Task> act = () => service.GetWorkflowAsync(userId, unknownId);
+
+        await act.Should().ThrowAsync<WorkflowNotFoundException>()
+            .Where(e => e.WorkflowId == unknownId);
+    }
+
+    [Fact]
+    public async Task GetWorkflowAsync_throws_WorkflowNotFoundException_when_not_owned_by_user()
+    {
+        var db = TestDbContextFactory.Create(nameof(GetWorkflowAsync_throws_WorkflowNotFoundException_when_not_owned_by_user));
+        var ownerId = Guid.NewGuid();
+        var peerId = Guid.NewGuid();
+        db.SeedUser(ownerId);
+        db.SeedUser(peerId);
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "Private", null, "{}", null, null, true, ownerId, _now, null);
+        await db.SeedWorkflowAsync(workflow);
+        var service = CreateService(db);
+
+        Func<Task> act = () => service.GetWorkflowAsync(peerId, workflow.Id);
+
+        await act.Should().ThrowAsync<WorkflowNotFoundException>()
+            .Where(e => e.WorkflowId == workflow.Id);
+    }
+
+    [Fact]
+    public async Task SetEnabledAsync_stores_the_value_in_Reeves_state_and_the_caller_reads_it_back()
+    {
+        var db = TestDbContextFactory.Create(nameof(SetEnabledAsync_stores_the_value_in_Reeves_state_and_the_caller_reads_it_back));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var service = CreateService(db);
+        var created = (await service.CreateWorkflowAsync(userId, new CreateWorkflowRequest("Flow", null, SeededWorkflow.StartOnly, null, null))).Workflow;
+        (await service.GetEnabledStatesAsync(userId)).DisabledWorkflowIds.Should().BeEmpty("a new workflow may start");
+
+        await service.SetEnabledAsync(userId, created.Id, false);
+
+        (await service.GetEnabledStatesAsync(userId)).DisabledWorkflowIds.Should().Equal(created.Id);
+        (await db.WorkflowEnabledStates.AsNoTracking().SingleAsync(row => row.WorkflowId == created.Id)).IsEnabled.Should().BeFalse();
+
+        await service.SetEnabledAsync(userId, created.Id, true);
+        (await service.GetEnabledStatesAsync(userId)).DisabledWorkflowIds.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task GetEnabledStatesAsync_names_only_workflows_of_the_caller()
+    {
+        var db = TestDbContextFactory.Create(nameof(GetEnabledStatesAsync_names_only_workflows_of_the_caller));
+        var ownerId = Guid.NewGuid();
+        var peerId = Guid.NewGuid();
+        db.SeedUser(ownerId);
+        db.SeedUser(peerId);
+        var service = CreateService(db);
+        var created = (await service.CreateWorkflowAsync(ownerId, new CreateWorkflowRequest("Private", null, SeededWorkflow.StartOnly, null, null))).Workflow;
+        await service.SetEnabledAsync(ownerId, created.Id, false);
+
+        (await service.GetEnabledStatesAsync(peerId)).DisabledWorkflowIds.Should().BeEmpty();
+        (await service.GetEnabledStatesAsync(ownerId)).DisabledWorkflowIds.Should().Equal(created.Id);
+    }
+
+    [Fact]
+    public async Task SetEnabledAsync_refuses_a_workflow_the_caller_does_not_own()
+    {
+        var db = TestDbContextFactory.Create(nameof(SetEnabledAsync_refuses_a_workflow_the_caller_does_not_own));
+        var ownerId = Guid.NewGuid();
+        var peerId = Guid.NewGuid();
+        db.SeedUser(ownerId);
+        db.SeedUser(peerId);
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "Private", null, "{}", null, null, true, ownerId, _now, null);
+        await db.SeedWorkflowAsync(workflow);
+
+        Func<Task> act = () => CreateService(db).SetEnabledAsync(peerId, workflow.Id, false);
+
+        await act.Should().ThrowAsync<WorkflowNotFoundException>();
+        (await db.WorkflowEnabledStates.AsNoTracking().AnyAsync(row => row.WorkflowId == workflow.Id)).Should().BeFalse();
+    }
+
+    private const string InputParam = "[{\"name\":\"inputParam\",\"type\":\"String\"}]";
+    private const string OutputParam = "[{\"name\":\"outputParam\",\"type\":\"String\"}]";
+
+    [Fact]
+    public async Task CreateWorkflowAsync_persists_workflow_with_all_fields()
+    {
+        var db = TestDbContextFactory.Create(nameof(CreateWorkflowAsync_persists_workflow_with_all_fields));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var service = CreateService(db);
+        var request = new CreateWorkflowRequest("Flow Name", "Flow Desc", SeededWorkflow.StartOnly, InputParam, OutputParam);
+
+        var response = (await service.CreateWorkflowAsync(userId, request)).Workflow;
+
+        response.Name.Should().Be("Flow Name");
+        response.Description.Should().Be("Flow Desc");
+        SameJson(response.DefinitionJson, SeededWorkflow.StartOnly).Should().BeTrue();
+        SameJson(response.InputParametersJson!, InputParam).Should().BeTrue();
+        SameJson(response.OutputParametersJson!, OutputParam).Should().BeTrue();
+        (await db.WorkflowEnabledStates.AsNoTracking().SingleAsync(row => row.WorkflowId == response.Id)).IsEnabled.Should().BeTrue();
+        response.CreatedByUserId.Should().Be(userId);
+
+        db.WorkflowStore().Workflows.Should().ContainSingle(w => w.Id == response.Id);
+    }
+
+    [Theory]
+    [InlineData("[1,2,3]")]
+    [InlineData("42")]
+    [InlineData("\"just a string\"")]
+    [InlineData("true")]
+    public async Task CreateWorkflowAsync_rejects_non_object_definition(string definitionJson)
+    {
+        var db = TestDbContextFactory.Create("WfCreateNonObject" + System.Math.Abs(definitionJson.GetHashCode()));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var service = CreateService(db);
+        var request = new CreateWorkflowRequest("Bad Def", null, SeededWorkflow.WellFormed(definitionJson), null, null);
+
+        var act = async () => await service.CreateWorkflowAsync(userId, request);
+
+        await act.Should().ThrowAsync<InvalidWorkflowDefinitionException>();
+        db.WorkflowStore().Workflows.Should().BeEmpty(because: "a workflow with a non-object definition must not be persisted");
+    }
+
+    [Fact]
+    public async Task UpdateWorkflowAsync_rejects_non_object_definition_and_keeps_existing()
+    {
+        var db = TestDbContextFactory.Create(nameof(UpdateWorkflowAsync_rejects_non_object_definition_and_keeps_existing));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var service = CreateService(db);
+        var created = (await service.CreateWorkflowAsync(userId, new CreateWorkflowRequest("Good", null, SeededWorkflow.StartOnly, null, null))).Workflow;
+
+        var act = async () => await service.UpdateWorkflowAsync(userId, created.Id,
+            new UpdateWorkflowRequest("Good", null, "[1,2,3]", null, null));
+
+        await act.Should().ThrowAsync<InvalidWorkflowDefinitionException>();
+    }
+
+    [Fact]
+    public async Task CreateWorkflowAsync_sets_creation_timestamp_from_clock()
+    {
+        var db = TestDbContextFactory.Create(nameof(CreateWorkflowAsync_sets_creation_timestamp_from_clock));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var service = CreateService(db);
+        var request = new CreateWorkflowRequest("Test", null, SeededWorkflow.StartOnly, null, null);
+
+        var response = (await service.CreateWorkflowAsync(userId, request)).Workflow;
+
+        response.CreatedAtUtc.Should().BeCloseTo(_now, TimeSpan.FromMicroseconds(1));
+        response.UpdatedAtUtc.Should().BeCloseTo(_now, TimeSpan.FromMicroseconds(1));
+    }
+
+    [Fact]
+    public async Task UpdateWorkflowAsync_updates_workflow_fields()
+    {
+        var db = TestDbContextFactory.Create(nameof(UpdateWorkflowAsync_updates_workflow_fields));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "Old Name", "Old Desc", SeededWorkflow.StartOnly, null, null, true, userId, _now, null);
+        await db.SeedWorkflowAsync(workflow);
+        var service = CreateService(db);
+
+        var request = new UpdateWorkflowRequest("New Name", "New Desc", StartAndEnd, null, null);
+        var (response, cascade, _, _, _, _) = await service.UpdateWorkflowAsync(userId, workflow.Id, request);
+
+        response.Name.Should().Be("New Name");
+        response.Description.Should().Be("New Desc");
+        SameJson(response.DefinitionJson, StartAndEnd).Should().BeTrue();
+        cascade.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task UpdateWorkflowAsync_over_a_stale_expected_revision_throws_and_writes_nothing()
+    {
+        var db = TestDbContextFactory.Create(nameof(UpdateWorkflowAsync_over_a_stale_expected_revision_throws_and_writes_nothing));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "Old Name", null, SeededWorkflow.StartOnly, null, null, true, userId, _now, null);
+        await db.SeedWorkflowAsync(workflow);
+        var service = CreateService(db);
+        var stored = await db.WorkflowStore().Workflows.AsNoTracking().SingleAsync(w => w.Id == workflow.Id);
+
+        var act = () => service.UpdateWorkflowAsync(userId, workflow.Id,
+            new UpdateWorkflowRequest("New Name", null, StartAndEnd, null, null) { ExpectedRevision = stored.Revision - 1 });
+
+        await act.Should().ThrowAsync<ReeveWorkflow.Editor.WorkflowRevisionMismatchException>();
+        var after = await db.WorkflowStore().Workflows.AsNoTracking().SingleAsync(w => w.Id == workflow.Id);
+        after.Name.Should().Be("Old Name");
+        after.Revision.Should().Be(stored.Revision);
+    }
+
+    [Fact]
+    public async Task UpdateWorkflowAsync_throws_WorkflowNotFoundException_for_unknown_id()
+    {
+        var db = TestDbContextFactory.Create(nameof(UpdateWorkflowAsync_throws_WorkflowNotFoundException_for_unknown_id));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var service = CreateService(db);
+        var unknownId = Guid.NewGuid();
+        var request = new UpdateWorkflowRequest("Name", null, "{}", null, null);
+
+        Func<Task> act = () => service.UpdateWorkflowAsync(userId, unknownId, request);
+
+        await act.Should().ThrowAsync<WorkflowNotFoundException>()
+            .Where(e => e.WorkflowId == unknownId);
+    }
+
+    [Fact]
+    public async Task UpdateWorkflowAsync_throws_WorkflowNotFoundException_when_not_owned_by_user()
+    {
+        var db = TestDbContextFactory.Create(nameof(UpdateWorkflowAsync_throws_WorkflowNotFoundException_when_not_owned_by_user));
+        var ownerId = Guid.NewGuid();
+        var peerId = Guid.NewGuid();
+        db.SeedUser(ownerId);
+        db.SeedUser(peerId);
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "Owner Name", "Owner Desc", "{}", null, null, true, ownerId, _now, null);
+        await db.SeedWorkflowAsync(workflow);
+        var service = CreateService(db);
+        var request = new UpdateWorkflowRequest("Hijacked", "Tampered", "{\"evil\":true}", null, null);
+
+        Func<Task> act = () => service.UpdateWorkflowAsync(peerId, workflow.Id, request);
+
+        await act.Should().ThrowAsync<WorkflowNotFoundException>()
+            .Where(e => e.WorkflowId == workflow.Id);
+        var persisted = await db.WorkflowStore().Workflows.AsNoTracking().SingleAsync(w => w.Id == workflow.Id);
+        persisted.Name.Should().Be("Owner Name");
+    }
+
+    [Fact]
+    public async Task UpdateWorkflowAsync_returns_null_cascade_when_no_dependent_automations()
+    {
+        var db = TestDbContextFactory.Create(nameof(UpdateWorkflowAsync_returns_null_cascade_when_no_dependent_automations));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "WF", null, "{}", null, null, true, userId, _now, null);
+        await db.SeedWorkflowAsync(workflow);
+        var service = CreateService(db);
+
+        var request = new UpdateWorkflowRequest("WF Updated", null, "{}", null, null);
+        var (_, cascade, _, _, _, _) = await service.UpdateWorkflowAsync(userId, workflow.Id, request);
+
+        cascade.Should().BeNull();
+    }
+
+    private const string StartAndEnd =
+        "{\"nodes\":[{\"id\":\"in\",\"blockTypeId\":\"WorkflowInput\",\"position\":{\"x\":0,\"y\":0},\"configuration\":{}},"
+        + "{\"id\":\"out\",\"blockTypeId\":\"WorkflowOutput\",\"position\":{\"x\":200,\"y\":0},\"configuration\":{}}],"
+        + "\"edges\":[{\"id\":\"e1\",\"sourceNodeId\":\"in\",\"targetNodeId\":\"out\",\"mappings\":{}}]}";
+
+    private const string NotifyDefinitionV1 =
+        "{\"nodes\":[{\"id\":\"in\",\"blockTypeId\":\"WorkflowInput\",\"position\":{\"x\":0,\"y\":0},\"configuration\":{}},"
+        + "{\"id\":\"n1\",\"blockTypeId\":\"SendNotification\",\"position\":{\"x\":200,\"y\":0},\"configuration\":{\"Message\":\"Door opened\"}}],"
+        + "\"edges\":[{\"id\":\"e1\",\"sourceNodeId\":\"in\",\"targetNodeId\":\"n1\",\"mappings\":{}}]}";
+
+    private const string NotifyDefinitionV2 =
+        "{\"nodes\":[{\"id\":\"in\",\"blockTypeId\":\"WorkflowInput\",\"position\":{\"x\":0,\"y\":0},\"configuration\":{}},"
+        + "{\"id\":\"n1\",\"blockTypeId\":\"SendNotification\",\"position\":{\"x\":200,\"y\":0},\"configuration\":{\"Message\":\"${trigger.id} opened\"}}],"
+        + "\"edges\":[{\"id\":\"e1\",\"sourceNodeId\":\"in\",\"targetNodeId\":\"n1\",\"mappings\":{}}]}";
+
+    private static bool SameJson(string actual, string expected) =>
+        JsonNode.DeepEquals(JsonNode.Parse(actual), JsonNode.Parse(expected));
+
+    private const string RoomParameter = "[{\"name\":\"Room\",\"displayName\":\"Room\",\"type\":\"String\",\"isRequired\":true}]";
+
+    private const string RoomAndTargetParameters =
+        "[{\"name\":\"Room\",\"displayName\":\"Room\",\"type\":\"String\",\"isRequired\":true},"
+        + "{\"name\":\"Target\",\"displayName\":\"Target level\",\"type\":\"Number\",\"isRequired\":true}]";
+
+    private async Task<(Guid AutomationId, Guid TriggerId)> SeedBoundAutomationAsync(
+        Reeve.Infrastructure.Persistence.ReeveDbContext db, Guid userId, Guid workflowId, string name, string? inputsJson)
+    {
+        var automation = new Automation(Guid.NewGuid(), name, null, workflowId, inputsJson, true, false, userId, _now);
+        var trigger = new AutomationTrigger(Guid.NewGuid(), automation.Id, "Webhook", "{}", true, _now);
+        db.Automations.Add(automation);
+        db.AutomationTriggers.Add(trigger);
+        await db.SaveChangesAsync();
+        return (automation.Id, trigger.Id);
+    }
+
+    private static AutomationTriggerMatchGate GateOver(Reeve.Infrastructure.Persistence.ReeveDbContext db)
+    {
+        var provider = Substitute.For<IServiceProvider>();
+        provider.GetService(typeof(Reeve.Infrastructure.Persistence.ReeveDbContext)).Returns(db);
+        provider.GetService(typeof(IAuditWriter)).Returns(Substitute.For<IAuditWriter>());
+        var scope = Substitute.For<IServiceScope>();
+        scope.ServiceProvider.Returns(provider);
+        var scopeFactory = Substitute.For<IServiceScopeFactory>();
+        scopeFactory.CreateScope().Returns(scope);
+        return new AutomationTriggerMatchGate(scopeFactory, new TriggerStateConditionRegistry([]), Reeve.Tests.Shared.TestTriggerSync.NoRemovedDevices, Reeve.Tests.Shared.TestTriggerSync.EveryDeviceVisible, NullLogger<AutomationTriggerMatchGate>.Instance);
+    }
+
+    private static async Task<ArmedTriggerIdentity> ArmedAsync(Reeve.Infrastructure.Persistence.ReeveDbContext db, Guid triggerId)
+    {
+        var trigger = await db.AutomationTriggers.AsNoTracking().SingleAsync(t => t.Id == triggerId);
+        return new ArmedTriggerIdentity(trigger.TriggerTypeId, trigger.ConfigurationJson);
+    }
+
+    private static readonly AutomationRunParameters NoRowHolds = new(Guid.NewGuid(), null, false);
+
+    private static async Task<bool> IsEnabledAsync(Reeve.Infrastructure.Persistence.ReeveDbContext db, Guid automationId) =>
+        await db.Automations.AsNoTracking().Where(a => a.Id == automationId).Select(a => a.IsEnabled).SingleAsync();
+
+    [Fact]
+    public async Task Publishing_an_edit_inside_a_node_leaves_the_bound_automation_enabled_and_firing()
+    {
+        var db = TestDbContextFactory.Create(nameof(Publishing_an_edit_inside_a_node_leaves_the_bound_automation_enabled_and_firing));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "Door", null, NotifyDefinitionV1, RoomParameter, null, true, userId, _now, null);
+        await db.SeedWorkflowAsync(workflow);
+        var (automationId, triggerId) = await SeedBoundAutomationAsync(db, userId, workflow.Id, "Door alert", "{\"Room\":\"hall\"}");
+        var service = CreateServiceWithNotifyBlock(db);
+
+        var (published, cascade, _, _, _, _) = await service.UpdateWorkflowAsync(userId, workflow.Id,
+            new UpdateWorkflowRequest("Door", null, NotifyDefinitionV2, RoomParameter, null, AutoPublish: true));
+
+        SameJson(published.DefinitionJson, NotifyDefinitionV2).Should().BeTrue();
+        cascade.Should().BeNull();
+        (await IsEnabledAsync(db, automationId)).Should().BeTrue();
+        (await GateOver(db).AdmitRunAsync(automationId, triggerId, await ArmedAsync(db, triggerId), NoRowHolds, CancellationToken.None)).Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task Publishing_a_new_required_parameter_disables_only_the_automations_that_do_not_set_it()
+    {
+        var db = TestDbContextFactory.Create(nameof(Publishing_a_new_required_parameter_disables_only_the_automations_that_do_not_set_it));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "Heat", null, NotifyDefinitionV1, RoomParameter, null, true, userId, _now, null);
+        await db.SeedWorkflowAsync(workflow);
+        var (brokenId, brokenTriggerId) = await SeedBoundAutomationAsync(db, userId, workflow.Id, "Hall heat", "{\"Room\":\"hall\"}");
+        var (fineId, fineTriggerId) = await SeedBoundAutomationAsync(db, userId, workflow.Id, "Attic heat", "{\"Room\":\"attic\",\"Target\":21}");
+        var service = CreateServiceWithNotifyBlock(db);
+
+        var (_, cascade, _, _, _, _) = await service.UpdateWorkflowAsync(userId, workflow.Id,
+            new UpdateWorkflowRequest("Heat", null, NotifyDefinitionV1, RoomAndTargetParameters, null, AutoPublish: true));
+
+        cascade.Should().NotBeNull();
+        cascade!.DisabledAutomations.Should().ContainSingle()
+            .Which.Should().Match<DisabledAutomationInfo>(info => info.AutomationId == brokenId && info.Reason.Contains("'Target level' is now required"));
+        (await IsEnabledAsync(db, brokenId)).Should().BeFalse();
+        (await GateOver(db).AdmitRunAsync(brokenId, brokenTriggerId, await ArmedAsync(db, brokenTriggerId), NoRowHolds, CancellationToken.None)).Should().BeNull();
+        (await IsEnabledAsync(db, fineId)).Should().BeTrue();
+        (await GateOver(db).AdmitRunAsync(fineId, fineTriggerId, await ArmedAsync(db, fineTriggerId), NoRowHolds, CancellationToken.None)).Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task Publishing_a_breaking_change_ends_the_resume_of_a_model_disabled_automation_and_leaves_it_off()
+    {
+        var db = TestDbContextFactory.Create(nameof(Publishing_a_breaking_change_ends_the_resume_of_a_model_disabled_automation_and_leaves_it_off));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "Heat", null, NotifyDefinitionV1, RoomParameter, null, true, userId, _now, null);
+        await db.SeedWorkflowAsync(workflow);
+        var (brokenId, _) = await SeedBoundAutomationAsync(db, userId, workflow.Id, "Hall heat", "{\"Room\":\"hall\"}");
+        var (fineId, _) = await SeedBoundAutomationAsync(db, userId, workflow.Id, "Attic heat", "{\"Room\":\"attic\",\"Target\":21}");
+        foreach (var automation in await db.Automations.Where(a => a.WorkflowId == workflow.Id).ToListAsync())
+            automation.DisableForDeviceModel(_now);
+        await db.SaveChangesAsync();
+        var service = CreateServiceWithNotifyBlock(db);
+
+        var (_, cascade, _, _, _, _) = await service.UpdateWorkflowAsync(userId, workflow.Id,
+            new UpdateWorkflowRequest("Heat", null, NotifyDefinitionV1, RoomAndTargetParameters, null, AutoPublish: true));
+
+        cascade.Should().BeNull("the automation was already off, so the publish switched nothing off");
+        var stored = await db.Automations.AsNoTracking().Where(a => a.WorkflowId == workflow.Id).ToDictionaryAsync(a => a.Id);
+        stored[brokenId].ModelResumeEligible.Should().BeFalse();
+        stored[brokenId].IsEnabled.Should().BeFalse();
+        stored[brokenId].DisabledReason.Should().Be(AutomationDisabledReasons.DeviceModel);
+        stored[brokenId].ModelDisabledAtUtc.Should().NotBeNull();
+        stored[fineId].ModelResumeEligible.Should().BeTrue("its inputs still fit the published workflow");
+    }
+
+    [Fact]
+    public async Task A_resume_that_commits_while_the_cascade_waits_leaves_the_broken_automation_disabled()
+    {
+        var name = nameof(A_resume_that_commits_while_the_cascade_waits_leaves_the_broken_automation_disabled);
+        var db = TestDbContextFactory.Create(name);
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "Heat", null, NotifyDefinitionV1, RoomParameter, null, true, userId, _now, null);
+        await db.SeedWorkflowAsync(workflow);
+        var (brokenId, _) = await SeedBoundAutomationAsync(db, userId, workflow.Id, "Hall heat", "{\"Room\":\"hall\"}");
+        var automation = await db.Automations.SingleAsync(a => a.Id == brokenId);
+        automation.DisableForDeviceModel(_now);
+        await db.SaveChangesAsync();
+        var service = CreateServiceWithNotifyBlock(db);
+        await using var resume = await Automations.AutomationLockProbe.HoldAsync(name, brokenId);
+
+        var publish = service.UpdateWorkflowAsync(userId, workflow.Id,
+            new UpdateWorkflowRequest("Heat", null, NotifyDefinitionV1, RoomAndTargetParameters, null, AutoPublish: true));
+        await Automations.AutomationLockProbe.WaitUntilWaitingOnALockAsync(name, publish);
+        publish.IsCompleted.Should().BeFalse("the cascade read the automation as model-disabled and now waits for its row");
+        await resume.Context.Database.ExecuteSqlRawAsync(
+            "UPDATE automation.automations SET \"IsEnabled\" = true, \"ModelResumeEligible\" = false, \"DisabledReason\" = NULL, \"ModelDisabledAtUtc\" = NULL, \"EnabledBeforeModelDisable\" = NULL WHERE \"Id\" = {0}", brokenId);
+        await resume.ReleaseAsync();
+        var (_, cascade, _, _, _, _) = await publish;
+
+        cascade.Should().NotBeNull();
+        cascade!.DisabledAutomations.Should().ContainSingle().Which.AutomationId.Should().Be(brokenId);
+        var stored = await db.Automations.AsNoTracking().SingleAsync(a => a.Id == brokenId);
+        stored.IsEnabled.Should().BeFalse();
+        stored.DisabledReason.Should().Be(AutomationDisabledReasons.WorkflowInputsChanged);
+        stored.ModelResumeEligible.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task An_enable_that_commits_while_the_cascade_waits_leaves_the_broken_automation_disabled_by_the_publish()
+    {
+        var name = nameof(An_enable_that_commits_while_the_cascade_waits_leaves_the_broken_automation_disabled_by_the_publish);
+        var db = TestDbContextFactory.Create(name);
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "Heat", null, NotifyDefinitionV1, RoomParameter, null, true, userId, _now, null);
+        await db.SeedWorkflowAsync(workflow);
+        var (brokenId, _) = await SeedBoundAutomationAsync(db, userId, workflow.Id, "Hall heat", "{\"Room\":\"hall\"}");
+        (await db.Automations.SingleAsync(a => a.Id == brokenId)).SetEnabled(false, _now);
+        await db.SaveChangesAsync();
+        var service = CreateServiceWithNotifyBlock(db);
+        await using var operatorWrite = await Automations.AutomationLockProbe.HoldAsync(name, brokenId);
+
+        var publish = service.UpdateWorkflowAsync(userId, workflow.Id,
+            new UpdateWorkflowRequest("Heat", null, NotifyDefinitionV1, RoomAndTargetParameters, null, AutoPublish: true));
+        await Automations.AutomationLockProbe.WaitUntilWaitingOnALockAsync(name, publish);
+        publish.IsCompleted.Should().BeFalse("the cascade waits for the automation row");
+        await operatorWrite.Context.Database.ExecuteSqlRawAsync("UPDATE automation.automations SET \"IsEnabled\" = true WHERE \"Id\" = {0}", brokenId);
+        await operatorWrite.ReleaseAsync();
+        var (_, cascade, _, _, _, _) = await publish;
+
+        cascade.Should().NotBeNull();
+        cascade!.DisabledAutomations.Should().ContainSingle().Which.AutomationId.Should().Be(brokenId);
+        var stored = await db.Automations.AsNoTracking().SingleAsync(a => a.Id == brokenId);
+        stored.IsEnabled.Should().BeFalse();
+        stored.DisabledReason.Should().Be(AutomationDisabledReasons.WorkflowInputsChanged);
+    }
+
+    [Fact]
+    public async Task An_automation_rebound_while_the_cascade_waits_is_left_alone()
+    {
+        var name = nameof(An_automation_rebound_while_the_cascade_waits_is_left_alone);
+        var db = TestDbContextFactory.Create(name);
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "Heat", null, NotifyDefinitionV1, RoomParameter, null, true, userId, _now, null);
+        var other = SeededWorkflow.New(Guid.NewGuid(), "Other", null, NotifyDefinitionV1, RoomParameter, null, true, userId, _now, null);
+        await db.SeedWorkflowAsync(workflow);
+        await db.SeedWorkflowAsync(other);
+        var (reboundId, _) = await SeedBoundAutomationAsync(db, userId, workflow.Id, "Hall heat", "{\"Room\":\"hall\"}");
+        var service = CreateServiceWithNotifyBlock(db);
+        await using var operatorWrite = await Automations.AutomationLockProbe.HoldAsync(name, reboundId);
+
+        var publish = service.UpdateWorkflowAsync(userId, workflow.Id,
+            new UpdateWorkflowRequest("Heat", null, NotifyDefinitionV1, RoomAndTargetParameters, null, AutoPublish: true));
+        await Automations.AutomationLockProbe.WaitUntilWaitingOnALockAsync(name, publish);
+        publish.IsCompleted.Should().BeFalse("the cascade waits for the automation row");
+        await operatorWrite.Context.Database.ExecuteSqlRawAsync("UPDATE automation.automations SET \"WorkflowId\" = {0} WHERE \"Id\" = {1}", other.Id, reboundId);
+        await operatorWrite.ReleaseAsync();
+        var (_, cascade, _, _, _, _) = await publish;
+
+        cascade.Should().BeNull("the automation no longer runs the published workflow");
+        var stored = await db.Automations.AsNoTracking().SingleAsync(a => a.Id == reboundId);
+        stored.IsEnabled.Should().BeTrue();
+        stored.WorkflowId.Should().Be(other.Id);
+    }
+
+    [Fact]
+    public async Task The_cascade_waits_for_the_first_automation_row_before_writing_any_other()
+    {
+        var name = nameof(The_cascade_waits_for_the_first_automation_row_before_writing_any_other);
+        var db = TestDbContextFactory.Create(name);
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "Heat", null, NotifyDefinitionV1, RoomParameter, null, true, userId, _now, null);
+        await db.SeedWorkflowAsync(workflow);
+        var (first, _) = await SeedBoundAutomationAsync(db, userId, workflow.Id, "Hall heat", "{\"Room\":\"hall\"}");
+        var (second, _) = await SeedBoundAutomationAsync(db, userId, workflow.Id, "Attic heat", "{\"Room\":\"attic\"}");
+        var ordered = new[] { first, second }.Order().ToArray();
+        var service = CreateServiceWithNotifyBlock(db);
+        await using var held = await Automations.AutomationLockProbe.HoldAsync(name, ordered[0]);
+
+        var publish = service.UpdateWorkflowAsync(userId, workflow.Id,
+            new UpdateWorkflowRequest("Heat", null, NotifyDefinitionV1, RoomAndTargetParameters, null, AutoPublish: true));
+        await Automations.AutomationLockProbe.WaitUntilWaitingOnALockAsync(name, publish);
+
+        publish.IsCompleted.Should().BeFalse();
+        (await Automations.AutomationLockProbe.RowIsFreeAsync(name, "automation.automations", ordered[1]))
+            .Should().BeTrue("locks are taken in ascending id order, so a waiting cascade holds no later row");
+        await held.ReleaseAsync();
+        var (_, cascade, _, _, _, _) = await publish;
+        cascade!.DisabledAutomations.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task A_publish_whose_inputs_break_an_automation_raises_the_inputs_alert_for_it()
+    {
+        var db = TestDbContextFactory.Create(nameof(A_publish_whose_inputs_break_an_automation_raises_the_inputs_alert_for_it));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "Heat", null, NotifyDefinitionV1, RoomParameter, null, true, userId, _now, null);
+        await db.SeedWorkflowAsync(workflow);
+        var (brokenId, _) = await SeedBoundAutomationAsync(db, userId, workflow.Id, "Hall heat", "{\"Room\":\"hall\"}");
+        var alerts = Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>();
+        var service = CreateServiceWithNotifyBlock(db, alerts);
+
+        await service.UpdateWorkflowAsync(userId, workflow.Id,
+            new UpdateWorkflowRequest("Heat", null, NotifyDefinitionV1, RoomAndTargetParameters, null, AutoPublish: true));
+
+        await alerts.Received(1).AutomationsDisabledAsync(
+            Arg.Is<IEnumerable<Reeve.Application.Devices.ModelFindings.DisabledAutomation>>(items => items.Single().Id == brokenId && items.Single().Name == "Hall heat"
+                && items.Single().Detail!.Contains("Target level")),
+            AutomationDisabledReasons.WorkflowInputsChanged, workflow.Id, Arg.Any<CancellationToken>());
+        (await db.Automations.AsNoTracking().SingleAsync(a => a.Id == brokenId)).DisabledDetail.Should().Contain("Target level");
+    }
+
+    [Fact]
+    public async Task Saving_a_breaking_change_as_a_draft_disables_nothing_until_it_is_published()
+    {
+        var db = TestDbContextFactory.Create(nameof(Saving_a_breaking_change_as_a_draft_disables_nothing_until_it_is_published));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "Heat", null, NotifyDefinitionV1, RoomParameter, null, true, userId, _now, null);
+        await db.SeedWorkflowAsync(workflow);
+        var (automationId, _) = await SeedBoundAutomationAsync(db, userId, workflow.Id, "Hall heat", "{\"Room\":\"hall\"}");
+        var service = CreateServiceWithNotifyBlock(db);
+
+        var (_, cascade, _, _, _, _) = await service.UpdateWorkflowAsync(userId, workflow.Id,
+            new UpdateWorkflowRequest("Heat", null, NotifyDefinitionV1, RoomAndTargetParameters, null, AutoPublish: false));
+
+        cascade.Should().BeNull();
+        (await IsEnabledAsync(db, automationId)).Should().BeTrue();
+
+        await service.PublishWorkflowAsync(userId, workflow.Id);
+
+        (await IsEnabledAsync(db, automationId)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_version_without_inputs_is_compared_as_the_workflow_reads_it_so_a_graph_edit_after_it_disables_nothing()
+    {
+        var db = TestDbContextFactory.Create(nameof(A_version_without_inputs_is_compared_as_the_workflow_reads_it_so_a_graph_edit_after_it_disables_nothing));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "Door", null, NotifyDefinitionV1, RoomParameter, null, true, userId, _now, null);
+        await db.SeedWorkflowAsync(workflow);
+        var (automationId, _) = await SeedBoundAutomationAsync(db, userId, workflow.Id, "Door alert", null);
+        var service = CreateServiceWithNotifyBlock(db);
+        await service.UpdateWorkflowAsync(userId, workflow.Id,
+            new UpdateWorkflowRequest("Door", null, NotifyDefinitionV2, null, null, AutoPublish: true));
+
+        var (_, cascade, _, _, _, _) = await service.UpdateWorkflowAsync(userId, workflow.Id,
+            new UpdateWorkflowRequest("Door", null, NotifyDefinitionV1, null, null, AutoPublish: true));
+
+        cascade.Should().BeNull();
+        (await IsEnabledAsync(db, automationId)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Publishing_a_draft_that_only_edits_nodes_leaves_the_bound_automation_enabled()
+    {
+        var db = TestDbContextFactory.Create(nameof(Publishing_a_draft_that_only_edits_nodes_leaves_the_bound_automation_enabled));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "Door", null, NotifyDefinitionV1, RoomParameter, null, true, userId, _now, null);
+        await db.SeedWorkflowAsync(workflow);
+        var (automationId, _) = await SeedBoundAutomationAsync(db, userId, workflow.Id, "Door alert", "{\"Room\":\"hall\"}");
+        var service = CreateServiceWithNotifyBlock(db);
+        await service.UpdateWorkflowAsync(userId, workflow.Id,
+            new UpdateWorkflowRequest("Door", null, NotifyDefinitionV2, RoomParameter, null, AutoPublish: false));
+
+        var published = await service.PublishWorkflowAsync(userId, workflow.Id);
+
+        SameJson(published.DefinitionJson, NotifyDefinitionV2).Should().BeTrue();
+        (await IsEnabledAsync(db, automationId)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task DeleteWorkflowAsync_removes_workflow()
+    {
+        var db = TestDbContextFactory.Create(nameof(DeleteWorkflowAsync_removes_workflow));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "To Delete", null, "{}", null, null, true, userId, _now, null);
+        await db.SeedWorkflowAsync(workflow);
+        var service = CreateService(db);
+
+        await service.DeleteWorkflowAsync(userId, workflow.Id);
+
+        db.WorkflowStore().Workflows.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task DeleteWorkflowAsync_throws_WorkflowNotFoundException_for_unknown_id()
+    {
+        var db = TestDbContextFactory.Create(nameof(DeleteWorkflowAsync_throws_WorkflowNotFoundException_for_unknown_id));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var service = CreateService(db);
+        var unknownId = Guid.NewGuid();
+
+        Func<Task> act = () => service.DeleteWorkflowAsync(userId, unknownId);
+
+        await act.Should().ThrowAsync<WorkflowNotFoundException>()
+            .Where(e => e.WorkflowId == unknownId);
+    }
+
+    [Fact]
+    public async Task DeleteWorkflowAsync_throws_WorkflowNotFoundException_when_not_owned_by_user()
+    {
+        var db = TestDbContextFactory.Create(nameof(DeleteWorkflowAsync_throws_WorkflowNotFoundException_when_not_owned_by_user));
+        var ownerId = Guid.NewGuid();
+        var peerId = Guid.NewGuid();
+        db.SeedUser(ownerId);
+        db.SeedUser(peerId);
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "Keep Me", null, "{}", null, null, true, ownerId, _now, null);
+        await db.SeedWorkflowAsync(workflow);
+        var service = CreateService(db);
+
+        Func<Task> act = () => service.DeleteWorkflowAsync(peerId, workflow.Id);
+
+        await act.Should().ThrowAsync<WorkflowNotFoundException>()
+            .Where(e => e.WorkflowId == workflow.Id);
+        db.WorkflowStore().Workflows.AsNoTracking().Should().ContainSingle(w => w.Id == workflow.Id);
+    }
+
+    [Fact]
+    public async Task DeleteWorkflowAsync_throws_WorkflowInUseException_when_automations_exist()
+    {
+        var db = TestDbContextFactory.Create(nameof(DeleteWorkflowAsync_throws_WorkflowInUseException_when_automations_exist));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "Used WF", null, "{}", null, null, true, userId, _now, null);
+        await db.SeedWorkflowAsync(workflow);
+        var automation = new Automation(Guid.NewGuid(), "Auto", null, workflow.Id, null, true, false, userId, _now, null);
+        db.Automations.Add(automation);
+        await db.SaveChangesAsync();
+        var service = CreateService(db);
+
+        Func<Task> act = () => service.DeleteWorkflowAsync(userId, workflow.Id);
+
+        await act.Should().ThrowAsync<WorkflowInUseException>()
+            .Where(e => e.WorkflowId == workflow.Id);
+    }
+
+    [Fact]
+    public async Task DeleteWorkflowAsync_removes_workflow_with_terminal_execution_state_rows()
+    {
+        var db = TestDbContextFactory.Create(nameof(DeleteWorkflowAsync_removes_workflow_with_terminal_execution_state_rows));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "Executed WF", null, "{}", null, null, true, userId, _now, null);
+        await db.SeedWorkflowAsync(workflow);
+
+        foreach (var terminal in new[]
+                 {
+                     WorkflowExecutionStateStatus.Completed,
+                     WorkflowExecutionStateStatus.Failed,
+                     WorkflowExecutionStateStatus.Cancelled
+                 })
+        {
+            db.WorkflowStore().WorkflowExecutionStates.Add(new WorkflowExecutionState(
+                Guid.NewGuid(), workflow.Id, 1, terminal.ToString(),
+                "{}", triggerSource: "manual", ownedByReplicaId: null, startedAtUtc: _now));
+        }
+        await db.SaveBothAsync();
+
+        db.ClearBoth();
+        var service = CreateService(db);
+
+        await service.DeleteWorkflowAsync(userId, workflow.Id);
+
+        db.WorkflowStore().Workflows.Should().BeEmpty();
+        (await db.WorkflowStore().WorkflowExecutionStates.AnyAsync(e => e.WorkflowId == workflow.Id))
+            .Should().BeFalse("terminal execution-state rows must be purged with the workflow, not orphaned");
+    }
+
+    [Fact]
+    public async Task DeleteWorkflowAsync_removes_workflow_with_suspension_rows()
+    {
+        var db = TestDbContextFactory.Create(nameof(DeleteWorkflowAsync_removes_workflow_with_suspension_rows));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "Suspended WF", null, "{}", null, null, true, userId, _now, null);
+        await db.SeedWorkflowAsync(workflow);
+        var versionId = (await db.WorkflowStore().WorkflowVersions.FirstAsync(v => v.WorkflowId == workflow.Id)).Id;
+
+        var executionLog = new WorkflowExecutionLog(
+            Guid.NewGuid(), automationId: null, workflow.Id, versionId, triggerId: null,
+            WorkflowExecutionStatus.Succeeded, _now);
+        db.WorkflowStore().WorkflowExecutionLogs.Add(executionLog);
+        db.WorkflowStore().WorkflowSuspensions.Add(new WorkflowSuspension(
+            Guid.NewGuid(), executionLog.Id, workflow.Id, "block-1",
+            WorkflowSuspensionKind.WaitTemplate, "{}", "{}", _now, _now.AddMinutes(5)));
+        await db.SaveBothAsync();
+
+        db.ClearBoth();
+        var service = CreateService(db);
+
+        await service.DeleteWorkflowAsync(userId, workflow.Id);
+
+        db.WorkflowStore().Workflows.Should().BeEmpty();
+        (await db.WorkflowStore().WorkflowSuspensions.AnyAsync(s => s.WorkflowId == workflow.Id))
+            .Should().BeFalse("suspension rows must be purged with the workflow, not orphaned");
+    }
+
+    [Fact]
+    public async Task DeleteWorkflowAsync_throws_WorkflowHasActiveExecutionsException_when_active_execution_exists()
+    {
+        var db = TestDbContextFactory.Create(nameof(DeleteWorkflowAsync_throws_WorkflowHasActiveExecutionsException_when_active_execution_exists));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "Running WF", null, "{}", null, null, true, userId, _now, null);
+        await db.SeedWorkflowAsync(workflow);
+        db.WorkflowStore().WorkflowExecutionStates.Add(new WorkflowExecutionState(
+            Guid.NewGuid(), workflow.Id, 1, WorkflowExecutionStateStatus.Running.ToString(),
+            "{}", triggerSource: "manual", ownedByReplicaId: null, startedAtUtc: _now));
+        await db.SaveBothAsync();
+
+        var service = CreateService(db);
+
+        Func<Task> act = () => service.DeleteWorkflowAsync(userId, workflow.Id);
+
+        await act.Should().ThrowAsync<WorkflowHasActiveExecutionsException>()
+            .Where(e => e.WorkflowId == workflow.Id);
+
+        (await db.WorkflowStore().Workflows.AnyAsync(w => w.Id == workflow.Id)).Should().BeTrue();
+        (await db.WorkflowStore().WorkflowExecutionStates.AnyAsync(e => e.WorkflowId == workflow.Id)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task GetBlockTypesAsync_returns_empty_when_no_blocks_registered()
+    {
+        var db = TestDbContextFactory.Create(nameof(GetBlockTypesAsync_returns_empty_when_no_blocks_registered));
+        var service = CreateService(db);
+
+        var result = await service.GetBlockTypesAsync();
+
+        result.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task GetBlockTypesAsync_marks_IfElse_as_supporting_declared_outputs()
+    {
+        var db = TestDbContextFactory.Create(nameof(GetBlockTypesAsync_marks_IfElse_as_supporting_declared_outputs));
+        var registry = new WorkflowBlockRegistry(
+            [new IfElseBlockFactory(), new RoomBlockFactory()],
+            []);
+        var auditWriter = Substitute.For<IAuditWriter>();
+        var service = new WorkflowService(db, db.WorkflowStore(), WorkflowContextForTests.EditorFor(db, registry), WorkflowContextForTests.CatalogOver(db, registry), _clock, registry, _triggerRegistry, auditWriter, modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(registry, null), NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), DeploymentCapabilities.All);
+
+        var blockTypes = await service.GetBlockTypesAsync(CancellationToken.None);
+
+        var ifElse = blockTypes.Single(b => b.BlockTypeId == "IfElse");
+        ifElse.SupportsDeclaredOutputs.Should().BeTrue();
+
+        var getDevices = blockTypes.Single(b => b.BlockTypeId == "GetDevices");
+        getDevices.SupportsDeclaredOutputs.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task GetTriggerTypesAsync_returns_empty_when_no_triggers_registered()
+    {
+        var db = TestDbContextFactory.Create(nameof(GetTriggerTypesAsync_returns_empty_when_no_triggers_registered));
+        var service = CreateService(db);
+
+        var result = await service.GetTriggerTypesAsync();
+
+        result.Should().BeEmpty();
+    }
+
+    private const string InParameter = "[{\"name\":\"in\",\"type\":\"String\"}]";
+    private const string OutParameter = "[{\"name\":\"out\",\"type\":\"String\"}]";
+
+    [Fact]
+    public async Task ExportWorkflowAsync_returns_dto_with_correct_fields()
+    {
+        var db = TestDbContextFactory.Create(nameof(ExportWorkflowAsync_returns_dto_with_correct_fields));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var definition = SeededWorkflow.StartOnly;
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "Export Me", "Desc", definition, InParameter, OutParameter, true, userId, _now, null);
+        await db.SeedWorkflowAsync(workflow);
+        var service = CreateService(db);
+
+        var result = await service.ExportWorkflowAsync(userId, workflow.Id);
+
+        result.Name.Should().Be("Export Me");
+        result.Description.Should().Be("Desc");
+        JsonNode.DeepEquals(JsonNode.Parse(result.DefinitionJson), JsonNode.Parse(definition)).Should().BeTrue();
+        JsonNode.DeepEquals(JsonNode.Parse(result.InputParametersJson), JsonNode.Parse(InParameter)).Should().BeTrue();
+        JsonNode.DeepEquals(JsonNode.Parse(result.OutputParametersJson), JsonNode.Parse(OutParameter)).Should().BeTrue();
+        result.SchemaVersion.Should().Be("1.0");
+        result.ExportedAtUtc.Should().Be(_now);
+    }
+
+    [Fact]
+    public async Task ExportWorkflowAsync_throws_WorkflowNotFoundException_when_not_owned_by_user()
+    {
+        var db = TestDbContextFactory.Create(nameof(ExportWorkflowAsync_throws_WorkflowNotFoundException_when_not_owned_by_user));
+        var ownerId = Guid.NewGuid();
+        var otherUserId = Guid.NewGuid();
+        db.SeedUser(ownerId);
+        db.SeedUser(otherUserId);
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "Private", null, "{}", null, null, true, ownerId, _now, null);
+        await db.SeedWorkflowAsync(workflow);
+        var service = CreateService(db);
+
+        Func<Task> act = () => service.ExportWorkflowAsync(otherUserId, workflow.Id);
+
+        await act.Should().ThrowAsync<WorkflowNotFoundException>();
+    }
+
+    [Fact]
+    public async Task ValidateWorkflowImportAsync_returns_empty_results_for_empty_definition()
+    {
+        var db = TestDbContextFactory.Create(nameof(ValidateWorkflowImportAsync_returns_empty_results_for_empty_definition));
+        var service = CreateService(db);
+
+        var result = await service.ValidateWorkflowImportAsync(SeededWorkflow.StartOnly, null, null);
+
+        result.MissingBlockTypeIds.Should().BeEmpty();
+        result.DeviceReferenceIds.Should().BeEmpty();
+        result.RoomReferenceIds.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ValidateWorkflowImportAsync_reports_missing_block_type()
+    {
+        var db = TestDbContextFactory.Create(nameof(ValidateWorkflowImportAsync_reports_missing_block_type));
+        var service = CreateService(db);
+        var definition = """{"nodes":[{"id":"start","blockTypeId":"WorkflowInput","position":{"x":-100,"y":0},"configuration":{}},{"id":"n1","blockTypeId":"UnknownBlock","position":{"x":0,"y":0},"configuration":{}}],"edges":[{"id":"e_start","sourceNodeId":"start","targetNodeId":"n1","mappings":{}}]}""";
+
+        var result = await service.ValidateWorkflowImportAsync(definition, null, null);
+
+        result.MissingBlockTypeIds.Should().ContainSingle().Which.Should().Be("UnknownBlock");
+    }
+
+    [Fact]
+    public async Task ValidateWorkflowImportAsync_does_not_report_missing_for_WorkflowInput_Output()
+    {
+        var db = TestDbContextFactory.Create(nameof(ValidateWorkflowImportAsync_does_not_report_missing_for_WorkflowInput_Output));
+        var service = CreateService(db);
+        var definition = """{"nodes":[{"id":"n1","blockTypeId":"WorkflowInput","position":{"x":0,"y":0},"configuration":{}},{"id":"n2","blockTypeId":"WorkflowOutput","position":{"x":100,"y":0},"configuration":{}}],"edges":[{"id":"e1","sourceNodeId":"n1","targetNodeId":"n2","mappings":{}}]}""";
+
+        var result = await service.ValidateWorkflowImportAsync(definition, null, null);
+
+        result.MissingBlockTypeIds.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ValidateWorkflowImportAsync_extracts_device_reference_from_configuration()
+    {
+        var db = TestDbContextFactory.Create(nameof(ValidateWorkflowImportAsync_extracts_device_reference_from_configuration));
+        var service = CreateServiceWithDeviceBlocks(db);
+        var deviceId = Guid.NewGuid().ToString();
+        var definition = $$$"""{"nodes":[{"id":"start","blockTypeId":"WorkflowInput","position":{"x":-100,"y":0},"configuration":{}},{"id":"n1","blockTypeId":"TestDeviceBlock","position":{"x":0,"y":0},"configuration":{"DeviceId":"{{{deviceId}}}"}}],"edges":[{"id":"e_start","sourceNodeId":"start","targetNodeId":"n1","mappings":{}}]}""";
+
+        var result = await service.ValidateWorkflowImportAsync(definition, null, null);
+
+        result.MissingBlockTypeIds.Should().BeEmpty();
+        result.DeviceReferenceIds.Should().ContainSingle().Which.Should().Be(deviceId);
+        result.RoomReferenceIds.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ValidateWorkflowImportAsync_extracts_room_reference_from_literal_edge_mapping()
+    {
+        var db = TestDbContextFactory.Create(nameof(ValidateWorkflowImportAsync_extracts_room_reference_from_literal_edge_mapping));
+        var service = CreateServiceWithDeviceBlocks(db);
+        var roomId = Guid.NewGuid().ToString();
+        var definition = $$$$"""
+        {
+          "nodes":[
+            {"id":"n1","blockTypeId":"WorkflowInput","position":{"x":0,"y":0},"configuration":{}},
+            {"id":"n2","blockTypeId":"GetDevices","position":{"x":100,"y":0},"configuration":{}}
+          ],
+          "edges":[
+            {"id":"e1","sourceNodeId":"n1","targetNodeId":"n2","mappings":{"Room":{"type":"literal","literalValue":"{{{{roomId}}}}"}}}
+          ]
+        }
+        """;
+
+        var result = await service.ValidateWorkflowImportAsync(definition, null, null);
+
+        result.MissingBlockTypeIds.Should().BeEmpty();
+        result.RoomReferenceIds.Should().ContainSingle().Which.Should().Be(roomId);
+        result.DeviceReferenceIds.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ValidateWorkflowImportAsync_throws_for_invalid_json()
+    {
+        var db = TestDbContextFactory.Create(nameof(ValidateWorkflowImportAsync_throws_for_invalid_json));
+        var service = CreateService(db);
+
+        Func<Task> act = () => service.ValidateWorkflowImportAsync("not-valid-json{{{", null, null);
+
+        await act.Should().ThrowAsync<InvalidWorkflowDefinitionException>();
+    }
+
+    [Fact]
+    public async Task ImportWorkflowAsync_creates_workflow_with_overridden_name()
+    {
+        var db = TestDbContextFactory.Create(nameof(ImportWorkflowAsync_creates_workflow_with_overridden_name));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var service = CreateService(db);
+
+        var dto = new WorkflowExportDto("1.0", _now, "Original Name", "Desc", SeededWorkflow.StartOnly, null, null);
+        var request = new WorkflowImportRequest(dto, "Imported Name", null, null, null);
+
+        var result = (await service.ImportWorkflowAsync(userId, request)).Workflow;
+
+        result.Name.Should().Be("Imported Name");
+        result.Description.Should().Be("Desc");
+        db.WorkflowStore().Workflows.Should().ContainSingle(w => w.Name == "Imported Name");
+    }
+
+    [Fact]
+    public async Task ImportWorkflowAsync_uses_dto_name_when_override_not_provided()
+    {
+        var db = TestDbContextFactory.Create(nameof(ImportWorkflowAsync_uses_dto_name_when_override_not_provided));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var service = CreateService(db);
+
+        var dto = new WorkflowExportDto("1.0", _now, "Original Name", null, SeededWorkflow.StartOnly, null, null);
+        var request = new WorkflowImportRequest(dto, null, null, null, null);
+
+        var result = (await service.ImportWorkflowAsync(userId, request)).Workflow;
+
+        result.Name.Should().Be("Original Name");
+    }
+
+    [Fact]
+    public async Task ImportWorkflowAsync_applies_device_id_mapping()
+    {
+        var db = TestDbContextFactory.Create(nameof(ImportWorkflowAsync_applies_device_id_mapping));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var service = CreateServiceWithDeviceBlocks(db);
+
+        var oldDeviceId = Guid.NewGuid().ToString();
+        var newDeviceId = Guid.NewGuid().ToString();
+        var definition = $$$"""{"nodes":[{"id":"start","blockTypeId":"WorkflowInput","position":{"x":-100,"y":0},"configuration":{}},{"id":"n1","blockTypeId":"TestDeviceBlock","position":{"x":0,"y":0},"configuration":{"DeviceId":"{{{oldDeviceId}}}"}}],"edges":[{"id":"e_start","sourceNodeId":"start","targetNodeId":"n1","mappings":{}}]}""";
+        var dto = new WorkflowExportDto("1.0", _now, "Mapped", null, definition, null, null);
+        var request = new WorkflowImportRequest(
+            dto, null, null,
+            new Dictionary<string, string> { [oldDeviceId] = newDeviceId },
+            null);
+
+        var result = (await service.ImportWorkflowAsync(userId, request)).Workflow;
+
+        result.DefinitionJson.Should().Contain(newDeviceId);
+        result.DefinitionJson.Should().NotContain(oldDeviceId);
+        result.CurrentVersionId.Should().NotBeNull();
+        db.WorkflowStore().WorkflowVersions.Should().ContainSingle(v =>
+            v.WorkflowId == result.Id &&
+            v.DefinitionJson.Contains(newDeviceId) &&
+            !v.DefinitionJson.Contains(oldDeviceId));
+    }
+
+    [Fact]
+    public async Task GetExecutionAsync_serializes_successful_step_status_as_succeeded()
+    {
+        var db = TestDbContextFactory.Create(nameof(GetExecutionAsync_serializes_successful_step_status_as_succeeded));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "Observable Workflow", null, SeededWorkflow.StartOnly, null, null, true, userId, _now, null);
+        await db.SeedWorkflowAsync(workflow);
+        var service = CreateService(db);
+
+        var log = new WorkflowExecutionLog(Guid.NewGuid(), null, workflow.Id, workflow.CurrentVersionId!.Value,
+            null, WorkflowExecutionStatus.Succeeded, _now);
+        log.Complete(WorkflowExecutionStatus.Succeeded, _now.AddMilliseconds(10));
+        var step = new WorkflowExecutionStep(Guid.NewGuid(), log.Id, "node-1", "Noop",
+            _now, _now.AddMilliseconds(5), 5, WorkflowExecutionStepStatus.Succeeded, 0,
+            null, null, null, null);
+        db.WorkflowStore().WorkflowExecutionLogs.Add(log);
+        db.WorkflowStore().WorkflowExecutionSteps.Add(step);
+        await db.SaveBothAsync();
+
+        var result = await service.GetExecutionAsync(userId, workflow.Id, log.Id);
+
+        result.Status.Should().Be("Succeeded");
+        result.Steps.Should().ContainSingle().Which.Status.Should().Be("Succeeded");
+    }
+
+    [Fact]
+    public async Task ImportWorkflowAsync_throws_when_missing_block_types()
+    {
+        var db = TestDbContextFactory.Create(nameof(ImportWorkflowAsync_throws_when_missing_block_types));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var service = CreateService(db);
+
+        var definition = """{"nodes":[{"id":"start","blockTypeId":"WorkflowInput","position":{"x":-100,"y":0},"configuration":{}},{"id":"n1","blockTypeId":"MissingBlock","position":{"x":0,"y":0},"configuration":{}}],"edges":[{"id":"e_start","sourceNodeId":"start","targetNodeId":"n1","mappings":{}}]}""";
+        var dto = new WorkflowExportDto("1.0", _now, "Bad Import", null, definition, null, null);
+        var request = new WorkflowImportRequest(dto, null, null, null, null);
+
+        Func<Task> act = () => service.ImportWorkflowAsync(userId, request);
+
+        await act.Should().ThrowAsync<WorkflowImportMissingBlockTypesException>();
+    }
+
+    [Fact]
+    public async Task ValidateWorkflowImportAsync_recognizes_HttpRequest_block()
+    {
+        var db = TestDbContextFactory.Create(nameof(ValidateWorkflowImportAsync_recognizes_HttpRequest_block));
+        var service = CreateServiceWithBuiltInBlocks(db);
+        var definition = """{"nodes":[{"id":"start","blockTypeId":"WorkflowInput","position":{"x":-100,"y":0},"configuration":{}},{"id":"n1","blockTypeId":"HttpRequest","position":{"x":0,"y":0},"configuration":{"Url":"https://example.com"}}],"edges":[{"id":"e_start","sourceNodeId":"start","targetNodeId":"n1","mappings":{}}]}""";
+
+        var result = await service.ValidateWorkflowImportAsync(definition, null, null);
+
+        result.MissingBlockTypeIds.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ValidateWorkflowImportAsync_recognizes_ParseJson_block()
+    {
+        var db = TestDbContextFactory.Create(nameof(ValidateWorkflowImportAsync_recognizes_ParseJson_block));
+        var service = CreateServiceWithBuiltInBlocks(db);
+        var definition = """{"nodes":[{"id":"start","blockTypeId":"WorkflowInput","position":{"x":-100,"y":0},"configuration":{}},{"id":"n1","blockTypeId":"ParseJson","position":{"x":0,"y":0},"configuration":{"Json":"{}"}}],"edges":[{"id":"e_start","sourceNodeId":"start","targetNodeId":"n1","mappings":{}}]}""";
+
+        var result = await service.ValidateWorkflowImportAsync(definition, null, null);
+
+        result.MissingBlockTypeIds.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ValidateWorkflowImportAsync_recognizes_Math_block()
+    {
+        var db = TestDbContextFactory.Create(nameof(ValidateWorkflowImportAsync_recognizes_Math_block));
+        var service = CreateServiceWithBuiltInBlocks(db);
+        var definition = """{"nodes":[{"id":"start","blockTypeId":"WorkflowInput","position":{"x":-100,"y":0},"configuration":{}},{"id":"n1","blockTypeId":"Math","position":{"x":0,"y":0},"configuration":{"Op":"Add","A":1,"B":2}}],"edges":[{"id":"e_start","sourceNodeId":"start","targetNodeId":"n1","mappings":{}}]}""";
+
+        var result = await service.ValidateWorkflowImportAsync(definition, null, null);
+
+        result.MissingBlockTypeIds.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ImportWorkflowAsync_succeeds_with_new_blocks_roundtrip()
+    {
+        var db = TestDbContextFactory.Create(nameof(ImportWorkflowAsync_succeeds_with_new_blocks_roundtrip));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var service = CreateServiceWithBuiltInBlocks(db);
+
+        var definition = """{"nodes":[{"id":"start","blockTypeId":"WorkflowInput","position":{"x":-100,"y":0},"configuration":{}},{"id":"n1","blockTypeId":"HttpRequest","position":{"x":0,"y":0},"configuration":{"Url":"https://api.example.com/data"}},{"id":"n2","blockTypeId":"ParseJson","position":{"x":100,"y":0},"configuration":{"Json":"{}"}},{"id":"n3","blockTypeId":"Math","position":{"x":200,"y":0},"configuration":{"Op":"Add","A":1,"B":2}}],"edges":[{"id":"e_start","sourceNodeId":"start","targetNodeId":"n1","mappings":{}},{"id":"e12","sourceNodeId":"n1","targetNodeId":"n2","mappings":{}},{"id":"e23","sourceNodeId":"n2","targetNodeId":"n3","mappings":{}}]}""";
+        var dto = new WorkflowExportDto("1.0", _now, "New Blocks Workflow", "Tests new blocks", definition, null, null);
+        var request = new WorkflowImportRequest(dto, null, null, null, null);
+
+        var result = (await service.ImportWorkflowAsync(userId, request)).Workflow;
+
+        result.Name.Should().Be("New Blocks Workflow");
+        result.Description.Should().Be("Tests new blocks");
+        result.DefinitionJson.Should().Contain("HttpRequest");
+        result.DefinitionJson.Should().Contain("ParseJson");
+        result.DefinitionJson.Should().Contain("Math");
+    }
+
+    [Fact]
+    public async Task GetWorkflowVersionsAsync_throws_WorkflowNotFound_when_workflow_not_owned_by_user()
+    {
+        var db = TestDbContextFactory.Create(nameof(GetWorkflowVersionsAsync_throws_WorkflowNotFound_when_workflow_not_owned_by_user));
+        var ownerId = Guid.NewGuid();
+        var otherId = Guid.NewGuid();
+        db.SeedUser(ownerId);
+        db.SeedUser(otherId);
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "Private WF", null, "{}", null, null, true, ownerId, _now, null);
+        await db.SeedWorkflowAsync(workflow);
+        var service = CreateService(db);
+
+        Func<Task> act = () => service.GetWorkflowVersionsAsync(otherId, workflow.Id);
+
+        await act.Should().ThrowAsync<WorkflowNotFoundException>()
+            .Where(e => e.WorkflowId == workflow.Id);
+    }
+
+    [Fact]
+    public async Task GetWorkflowVersionAsync_throws_WorkflowNotFound_when_workflow_not_owned_by_user()
+    {
+        var db = TestDbContextFactory.Create(nameof(GetWorkflowVersionAsync_throws_WorkflowNotFound_when_workflow_not_owned_by_user));
+        var ownerId = Guid.NewGuid();
+        var otherId = Guid.NewGuid();
+        db.SeedUser(ownerId);
+        db.SeedUser(otherId);
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "Private WF", null, "{}", null, null, true, ownerId, _now, null);
+        await db.SeedWorkflowAsync(workflow);
+        var service = CreateService(db);
+
+        Func<Task> act = () => service.GetWorkflowVersionAsync(otherId, workflow.Id, 1);
+
+        await act.Should().ThrowAsync<WorkflowNotFoundException>()
+            .Where(e => e.WorkflowId == workflow.Id);
+    }
+
+    [Fact]
+    public async Task DiffVersionsAsync_throws_WorkflowNotFound_when_workflow_not_owned_by_user()
+    {
+        var db = TestDbContextFactory.Create(nameof(DiffVersionsAsync_throws_WorkflowNotFound_when_workflow_not_owned_by_user));
+        var ownerId = Guid.NewGuid();
+        var otherId = Guid.NewGuid();
+        db.SeedUser(ownerId);
+        db.SeedUser(otherId);
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "Private WF", null, "{}", null, null, true, ownerId, _now, null);
+        await db.SeedWorkflowAsync(workflow);
+        var service = CreateService(db);
+
+        Func<Task> act = () => service.DiffVersionsAsync(otherId, workflow.Id, 1, 1);
+
+        await act.Should().ThrowAsync<WorkflowNotFoundException>()
+            .Where(e => e.WorkflowId == workflow.Id);
+    }
+
+    [Fact]
+    public async Task PublishWorkflowAsync_publishes_draft_and_creates_published_version()
+    {
+        var db = TestDbContextFactory.Create(nameof(PublishWorkflowAsync_publishes_draft_and_creates_published_version));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "WF", null, SeededWorkflow.StartOnly, null, null, true, userId, _now, null);
+        await db.SeedWorkflowAsync(workflow);
+        var service = CreateService(db);
+
+        var updateRequest = new UpdateWorkflowRequest("WF", null, StartAndEnd, null, null, AutoPublish: false);
+        await service.UpdateWorkflowAsync(userId, workflow.Id, updateRequest);
+
+        var result = await service.PublishWorkflowAsync(userId, workflow.Id);
+
+        result.DraftVersionId.Should().BeNull();
+        result.CurrentVersionId.Should().NotBeNull();
+
+        var versions = await service.GetWorkflowVersionsAsync(userId, workflow.Id);
+        versions.Should().Contain(v => v.IsPublished && v.VersionNumber == 2);
+    }
+
+    [Fact]
+    public async Task PublishWorkflowAsync_throws_NoDraftVersionToPublishException_when_no_draft()
+    {
+        var db = TestDbContextFactory.Create(nameof(PublishWorkflowAsync_throws_NoDraftVersionToPublishException_when_no_draft));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "WF", null, "{}", null, null, true, userId, _now, null);
+        await db.SeedWorkflowAsync(workflow);
+        var service = CreateService(db);
+
+        Func<Task> act = () => service.PublishWorkflowAsync(userId, workflow.Id);
+
+        await act.Should().ThrowAsync<NoDraftVersionToPublishException>()
+            .Where(e => e.WorkflowId == workflow.Id);
+    }
+
+    [Fact]
+    public async Task RollbackWorkflowAsync_creates_new_published_version_with_target_content()
+    {
+        var db = TestDbContextFactory.Create(nameof(RollbackWorkflowAsync_creates_new_published_version_with_target_content));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "WF", null, SeededWorkflow.StartOnly, null, null, true, userId, _now, null);
+        await db.SeedWorkflowAsync(workflow);
+        var service = CreateService(db);
+
+        var updateRequest = new UpdateWorkflowRequest("WF", null, StartAndEnd, null, null, AutoPublish: true);
+        await service.UpdateWorkflowAsync(userId, workflow.Id, updateRequest);
+
+        var result = await service.RollbackWorkflowAsync(userId, workflow.Id, 1);
+
+        result.DraftVersionId.Should().BeNull();
+
+        var versions = await service.GetWorkflowVersionsAsync(userId, workflow.Id);
+        versions.Should().HaveCount(3);
+
+        var rollbackVersion = versions.First();
+        rollbackVersion.IsPublished.Should().BeTrue();
+        rollbackVersion.ChangeMessage.Should().Contain("Rollback to version 1");
+
+        var originalV1 = await service.GetWorkflowVersionAsync(userId, workflow.Id, 1);
+        var rollbackV3 = await service.GetWorkflowVersionAsync(userId, workflow.Id, rollbackVersion.VersionNumber);
+        rollbackV3.DefinitionJson.Should().Be(originalV1.DefinitionJson);
+    }
+
+    [Fact]
+    public async Task RollbackWorkflowAsync_disables_an_automation_that_sets_a_parameter_the_rollback_removes()
+    {
+        var db = TestDbContextFactory.Create(nameof(RollbackWorkflowAsync_disables_an_automation_that_sets_a_parameter_the_rollback_removes));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "WF", null, SeededWorkflow.StartOnly, null, null, true, userId, _now, null);
+        await db.SeedWorkflowAsync(workflow);
+        var service = CreateService(db);
+        await service.UpdateWorkflowAsync(userId, workflow.Id, new UpdateWorkflowRequest("WF", null, SeededWorkflow.StartOnly, RoomParameter, null, AutoPublish: true));
+        var (automationId, _) = await SeedBoundAutomationAsync(db, userId, workflow.Id, "Dependent Auto", "{\"Room\":\"hall\"}");
+
+        await service.RollbackWorkflowAsync(userId, workflow.Id, 1);
+
+        (await IsEnabledAsync(db, automationId)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task RollbackWorkflowAsync_to_a_version_with_the_same_inputs_leaves_automations_enabled()
+    {
+        var db = TestDbContextFactory.Create(nameof(RollbackWorkflowAsync_to_a_version_with_the_same_inputs_leaves_automations_enabled));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "WF", null, NotifyDefinitionV1, RoomParameter, null, true, userId, _now, null);
+        await db.SeedWorkflowAsync(workflow);
+        var (automationId, _) = await SeedBoundAutomationAsync(db, userId, workflow.Id, "Dependent Auto", "{\"Room\":\"hall\"}");
+        var service = CreateServiceWithNotifyBlock(db);
+        await service.UpdateWorkflowAsync(userId, workflow.Id,
+            new UpdateWorkflowRequest("WF", null, NotifyDefinitionV2, RoomParameter, null, AutoPublish: true));
+
+        await service.RollbackWorkflowAsync(userId, workflow.Id, 1);
+
+        (await IsEnabledAsync(db, automationId)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task GetWorkflowVersionsAsync_lists_only_versions_of_owned_workflow()
+    {
+        var db = TestDbContextFactory.Create(nameof(GetWorkflowVersionsAsync_lists_only_versions_of_owned_workflow));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "My WF", null, "{}", null, null, true, userId, _now, null);
+        await db.SeedWorkflowAsync(workflow);
+        var service = CreateService(db);
+
+        var versions = await service.GetWorkflowVersionsAsync(userId, workflow.Id);
+
+        versions.Should().ContainSingle(v => v.VersionNumber == 1 && v.IsPublished);
+    }
+
+    [Fact]
+    public async Task GetExecutionAsync_returns_persisted_OutputsJson()
+    {
+        var db = TestDbContextFactory.Create(nameof(GetExecutionAsync_returns_persisted_OutputsJson));
+        var userId = Guid.NewGuid();
+        db.SeedUser(userId);
+        var workflow = SeededWorkflow.New(Guid.NewGuid(), "Output Workflow", null, SeededWorkflow.StartOnly, null, null, true, userId, _now, null);
+        await db.SeedWorkflowAsync(workflow);
+        var service = CreateService(db);
+
+        const string expectedOutputsJson = """{"result":"hello"}""";
+        var log = new WorkflowExecutionLog(Guid.NewGuid(), null, workflow.Id, workflow.CurrentVersionId!.Value,
+            null, WorkflowExecutionStatus.Succeeded, _now);
+        log.Complete(WorkflowExecutionStatus.Succeeded, _now.AddMilliseconds(10), outputsJson: expectedOutputsJson);
+        db.WorkflowStore().WorkflowExecutionLogs.Add(log);
+        await db.SaveBothAsync();
+
+        var detail = await service.GetExecutionAsync(userId, workflow.Id, log.Id);
+
+        detail.Should().NotBeNull();
+        detail.OutputsJson.Should().NotBeNull();
+        JsonNode.Parse(detail.OutputsJson!)!["result"]!.GetValue<string>().Should().Be("hello");
+    }
+}

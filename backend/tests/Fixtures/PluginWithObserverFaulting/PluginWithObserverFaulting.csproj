@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>$(ReeveSdkTargetFramework)</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <!-- The same source as the honest fixture, broken by one build-time switch, so the two cannot drift apart. -->
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <DefineConstants>$(DefineConstants);OBSERVER_FAULTING</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="../PluginWithObserver/ObserverFixturePlugin.cs" />
+    <ProjectReference Include="../../../src/Reeve.PluginAbstractions/Reeve.PluginAbstractions.csproj" />
+  </ItemGroup>
+
+</Project>

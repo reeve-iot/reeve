@@ -1,0 +1,23 @@
+[package]
+name = "reeve-plugin-sdk"
+version = "1.0.0"
+edition = "2021"
+rust-version = "1.75"
+description = "Guest SDK for authoring WASM plugins for the Reeve home-automation platform (reeve:plugin@1.0.0 ABI)."
+license = "MIT"
+repository = "https://github.com/reeve-iot/reeve"
+keywords = ["reeve", "home-automation", "wasm", "extism", "plugin"]
+categories = ["wasm", "api-bindings"]
+readme = "README.md"
+include = ["src/**/*.rs", "wit/**/*.wit", "README.md", "LICENSE"]
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+extism-pdk = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+
+[dev-dependencies]

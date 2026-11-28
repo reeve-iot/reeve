@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<ContentView
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:shapes="clr-namespace:Microsoft.Maui.Controls.Shapes;assembly=Microsoft.Maui.Controls"
+    x:Class="Reeve.Mobile.Controls.TemperatureDialView"
+    x:Name="Root"
+    HorizontalOptions="Fill">
+
+    <VerticalStackLayout Spacing="12" HorizontalOptions="Fill">
+
+        <Grid HeightRequest="248" HorizontalOptions="Fill">
+            <GraphicsView x:Name="DialView"
+                          HorizontalOptions="Fill"
+                          VerticalOptions="Fill"
+                          StartInteraction="OnDialInteraction"
+                          DragInteraction="OnDialInteraction"
+                          EndInteraction="OnDialReleased"
+                          CancelInteraction="OnDialCancelled" />
+
+            <VerticalStackLayout InputTransparent="True"
+                                 Spacing="2"
+                                 HorizontalOptions="Center"
+                                 VerticalOptions="Center">
+                <Label Text="{Binding SetpointText, Source={x:Reference Root}}"
+                       FontFamily="sans-serif-medium"
+                       FontSize="52"
+                       CharacterSpacing="-1.5"
+                       HorizontalTextAlignment="Center"
+                       TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                <Label Text="{Binding TargetLabel, Source={x:Reference Root}}"
+                       Style="{StaticResource MicroText}"
+                       HorizontalTextAlignment="Center" />
+                <Label Text="{Binding CurrentText, Source={x:Reference Root}}"
+                       Style="{StaticResource MetaText}"
+                       HorizontalTextAlignment="Center" />
+            </VerticalStackLayout>
+        </Grid>
+
+        <Grid ColumnDefinitions="*,*" ColumnSpacing="12" HorizontalOptions="Fill">
+            <Border Grid.Column="0"
+                    StrokeThickness="0"
+                    MinimumHeightRequest="56"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource Sur2Light}, Dark={StaticResource Sur2Dark}}">
+                <Border.StrokeShape>
+                    <shapes:RoundRectangle CornerRadius="16" />
+                </Border.StrokeShape>
+                <Border.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="OnStepDown" />
+                </Border.GestureRecognizers>
+                <Label Text="−"
+                       FontSize="24"
+                       HorizontalOptions="Center"
+                       VerticalOptions="Center"
+                       TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+            </Border>
+
+            <Border Grid.Column="1"
+                    StrokeThickness="0"
+                    MinimumHeightRequest="56"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource Sur2Light}, Dark={StaticResource Sur2Dark}}">
+                <Border.StrokeShape>
+                    <shapes:RoundRectangle CornerRadius="16" />
+                </Border.StrokeShape>
+                <Border.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="OnStepUp" />
+                </Border.GestureRecognizers>
+                <Label Text="+"
+                       FontSize="24"
+                       HorizontalOptions="Center"
+                       VerticalOptions="Center"
+                       TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+            </Border>
+        </Grid>
+    </VerticalStackLayout>
+</ContentView>

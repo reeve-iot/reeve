@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<ContentView
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:notices="clr-namespace:Reeve.Mobile.Core.Notices;assembly=Reeve.Mobile.Core"
+    x:Class="Reeve.Mobile.Controls.LicencesSheet"
+    HorizontalOptions="Fill">
+
+    <VerticalStackLayout Spacing="8" Padding="20,8,8,20">
+
+        <Grid ColumnDefinitions="*,48">
+            <Label Text="Open-source licences" FontSize="19" FontAttributes="Bold" VerticalOptions="Center"
+                   TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+            <Grid Grid.Column="1" WidthRequest="48" HeightRequest="48" BackgroundColor="Transparent"
+                  AutomationId="LicencesClose" SemanticProperties.Description="Close">
+                <Grid.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="OnCloseTapped" />
+                </Grid.GestureRecognizers>
+                <Path Data="{StaticResource IconClose}" Aspect="Uniform" WidthRequest="20" HeightRequest="20"
+                      HorizontalOptions="Center" VerticalOptions="Center"
+                      Stroke="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}"
+                      StrokeThickness="2" StrokeLineCap="Round" />
+            </Grid>
+        </Grid>
+
+        <CollectionView x:Name="NoticeList" HeightRequest="360" SelectionMode="None" Margin="0,0,12,0">
+            <CollectionView.ItemTemplate>
+                <DataTemplate x:DataType="notices:OpenSourceNotice">
+                    <VerticalStackLayout Spacing="2" Padding="0,8">
+                        <Label Text="{Binding Name}" Style="{StaticResource BodyText}" />
+                        <Label Text="{Binding Licence}" Style="{StaticResource MetaText}" />
+                    </VerticalStackLayout>
+                </DataTemplate>
+            </CollectionView.ItemTemplate>
+        </CollectionView>
+
+    </VerticalStackLayout>
+</ContentView>

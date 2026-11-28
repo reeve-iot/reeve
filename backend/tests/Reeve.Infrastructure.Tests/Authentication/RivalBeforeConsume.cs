@@ -1,0 +1,28 @@
+using Reeve.Application.Authentication;
+using Reeve.Infrastructure.Authentication;
+
+namespace Reeve.Infrastructure.Tests.Authentication;
+
+internal sealed class RivalBeforeConsume(ITotpChallengeStore inner, Func<Task> rival) : ITotpChallengeStore
+{
+    private int fired;
+
+    public bool Fired => Volatile.Read(ref fired) == 1;
+
+    public string CreateChallenge(Guid userId, string primaryMethod, string? bindingChallenge = null, FederatedSessionLink? federation = null) =>
+        inner.CreateChallenge(userId, primaryMethod, bindingChallenge, federation);
+
+    public TotpChallengeResolution? Resolve(string token) => inner.Resolve(token);
+
+    public TotpChallengeResolution? Peek(string token) => inner.Peek(token);
+
+    public bool Invalidate(string token)
+    {
+        if (Interlocked.Exchange(ref fired, 1) == 0)
+        {
+            Task.Run(rival).GetAwaiter().GetResult();
+        }
+
+        return inner.Invalidate(token);
+    }
+}

@@ -1,0 +1,331 @@
+using FluentAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+using NSubstitute;
+using NSubstitute.ExceptionExtensions;
+using Reeve.Application.Bootstrap;
+using Reeve.Application.ReplicaStatus;
+using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Cluster;
+using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Mqtt;
+using Reeve.Infrastructure.Workloads.Gateway;
+using Reeve.Infrastructure.Workloads.Gateway.Cluster;
+using Reeve.PluginAbstractions;
+using Reeve.Workloads.Abstractions;
+using Reeve.Workloads.Abstractions.Domain.Entities;
+using Xunit;
+
+namespace Reeve.Infrastructure.Tests.Plugins;
+
+public sealed class PluginHealthViewTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 11, 5, 21, 33, 0, TimeSpan.Zero);
+    private static readonly PluginInstance Instance = new(Guid.NewGuid(), "reeve.virtual-devices", "Virtual devices", true, Now);
+
+    private readonly IWorkloadInstanceRepository workloads = Substitute.For<IWorkloadInstanceRepository>();
+    private readonly IAdapterSessionPresence sessions = Substitute.For<IAdapterSessionPresence>();
+    private readonly IWorkloadPresenceStore presence = Substitute.For<IWorkloadPresenceStore>();
+    private readonly IReplicaRosterReader roster = Substitute.For<IReplicaRosterReader>();
+    private readonly Dictionary<string, ReplicaStatusReport> published = new(StringComparer.Ordinal);
+    private readonly FakeTimeProvider time = new(Now);
+
+    [Fact]
+    public async Task Two_replicas_return_the_same_status_and_message_while_the_owners_live_report_has_moved_on()
+    {
+        Session(Workload(WorkloadInstanceState.Healthy), ownerReplica: "backend-0", AdapterSessionReading.Present);
+        Publish("backend-0", PluginHealthStatus.Healthy, "Ready; 132 telemetry frame(s) ingested (last at 11:59:55).");
+        Publish("backend-1", PluginHealthStatus.Healthy, "Ready; the host reports the simulator session on another replica.");
+
+        var fromOwner = await ReadAsync("backend-0", PluginHealthStatus.Healthy, "Ready; 140 telemetry frame(s) ingested (last at 12:00:05).");
+        var fromPeer = await ReadAsync("backend-1", PluginHealthStatus.Healthy, "Ready; the host reports the simulator session on another replica.");
+
+        fromPeer.Should().Be(fromOwner);
+        fromPeer.Should().Be(new ComposedPluginHealth(PluginHealthStatus.Healthy, "Ready; 132 telemetry frame(s) ingested (last at 11:59:55).", "backend-0"));
+    }
+
+    [Fact]
+    public async Task A_peer_reconnecting_to_its_broker_does_not_override_the_session_owners_report()
+    {
+        Session(Workload(WorkloadInstanceState.Healthy), ownerReplica: "backend-1", AdapterSessionReading.Present);
+        Publish("backend-0", PluginHealthStatus.Degraded, "Connecting to MQTT broker.");
+        Publish("backend-1", PluginHealthStatus.Healthy, "Ready.");
+
+        var health = await ReadAsync("backend-0", PluginHealthStatus.Degraded, "Connecting to MQTT broker.");
+
+        health.Should().Be(new ComposedPluginHealth(PluginHealthStatus.Healthy, "Ready.", "backend-1"));
+    }
+
+    [Fact]
+    public async Task A_peer_that_faulted_the_plugin_outranks_the_session_owners_healthy_report()
+    {
+        Session(Workload(WorkloadInstanceState.Healthy), ownerReplica: "backend-0", AdapterSessionReading.Present);
+        Publish("backend-0", PluginHealthStatus.Healthy, "Ready.");
+        Publish("backend-1", PluginHealthStatus.Faulted, "Assembly load failed.");
+
+        var health = await ReadAsync("backend-0", PluginHealthStatus.Healthy, "Ready.");
+
+        health.Should().Be(new ComposedPluginHealth(PluginHealthStatus.Faulted, "Assembly load failed.", "backend-1"));
+    }
+
+    [Theory]
+    [InlineData(PluginHealthStatus.Unknown, PluginHealthStatus.Healthy, "b")]
+    [InlineData(PluginHealthStatus.Healthy, PluginHealthStatus.Healthy, "a")]
+    [InlineData(PluginHealthStatus.Healthy, PluginHealthStatus.Degraded, "b")]
+    public void Without_a_session_owner_the_worst_report_is_picked_and_a_tie_goes_to_the_lowest_replica(
+        PluginHealthStatus a, PluginHealthStatus b, string expected)
+    {
+        var reports = new Dictionary<string, PluginInstanceHealthStatus>(StringComparer.Ordinal)
+        {
+            ["b"] = new(Instance.Id, b.ToString(), null),
+            ["a"] = new(Instance.Id, a.ToString(), null),
+        };
+
+        PluginHealthComposition.Pick(reports, sessionOwnerReplicaId: null).ReplicaId.Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task A_failed_workload_makes_a_healthy_plugin_unhealthy_with_the_redeploy_route_at_once()
+    {
+        var simulator = Workload(WorkloadInstanceState.Failed, "No Kubernetes workload object matches the instance label selector.");
+        Session(simulator, ownerReplica: null, AdapterSessionReading.Absent);
+        Publish("backend-0", PluginHealthStatus.Healthy, "Ready; no simulator session is connected on any replica right now.");
+
+        var health = await ReadAsync("backend-0", PluginHealthStatus.Healthy, "Ready.");
+
+        health.Status.Should().Be(PluginHealthStatus.Unhealthy);
+        health.Cause.Should().Be(PluginHealthCause.Workload);
+        health.ReplicaId.Should().BeNull("a workload decided it, not the plugin's report");
+        health.SessionLost.Should().BeTrue();
+        health.Message.Should().Contain("Workload 'simulator' is Failed: No Kubernetes workload object matches the instance label selector.")
+            .And.Contain("deployment tab")
+            .And.Contain("adapter session is not connected")
+            .And.EndWith("Plugin: Ready; no simulator session is connected on any replica right now.");
+    }
+
+    [Fact]
+    public async Task A_lost_session_makes_the_plugin_unhealthy_while_its_workload_still_reads_healthy()
+    {
+        Session(Workload(WorkloadInstanceState.Healthy), ownerReplica: null, AdapterSessionReading.Absent);
+        Publish("backend-0", PluginHealthStatus.Healthy, "Ready.");
+
+        var health = await ReadAsync("backend-0", PluginHealthStatus.Healthy, "Ready.");
+
+        health.Status.Should().Be(PluginHealthStatus.Unhealthy);
+        health.Cause.Should().Be(PluginHealthCause.Session);
+        health.SessionLost.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Recovery_returns_the_plugins_own_healthy_report()
+    {
+        Session(Workload(WorkloadInstanceState.Healthy), ownerReplica: "backend-0", AdapterSessionReading.Present);
+        Publish("backend-0", PluginHealthStatus.Healthy, "Ready.");
+
+        var health = await ReadAsync("backend-0", PluginHealthStatus.Healthy, "Ready.");
+
+        health.Should().Be(new ComposedPluginHealth(PluginHealthStatus.Healthy, "Ready.", "backend-0"));
+    }
+
+    [Fact]
+    public async Task A_paused_optional_workload_beside_a_healthy_one_adds_nothing()
+    {
+        var simulator = Workload(WorkloadInstanceState.Healthy);
+        var recorder = Workload(WorkloadInstanceState.Suspended, workloadId: "recorder");
+        Rows(simulator, recorder);
+        Publish("backend-0", PluginHealthStatus.Healthy, "Ready.");
+
+        var health = await ReadAsync("backend-0", PluginHealthStatus.Healthy, "Ready.");
+
+        health.Should().Be(new ComposedPluginHealth(PluginHealthStatus.Healthy, "Ready.", "backend-0"));
+    }
+
+    [Fact]
+    public async Task Every_workload_suspended_reads_degraded()
+    {
+        Rows(Workload(WorkloadInstanceState.Suspended));
+        Publish("backend-0", PluginHealthStatus.Healthy, "Ready.");
+
+        var health = await ReadAsync("backend-0", PluginHealthStatus.Healthy, "Ready.");
+
+        health.Status.Should().Be(PluginHealthStatus.Degraded);
+        health.Message.Should().StartWith("All of its workloads are suspended.");
+    }
+
+    [Theory]
+    [InlineData(WorkloadInstanceState.Deploying, PluginHealthStatus.Healthy)]
+    [InlineData(WorkloadInstanceState.Switching, PluginHealthStatus.Healthy)]
+    [InlineData(WorkloadInstanceState.PendingConfiguration, PluginHealthStatus.NotConfigured)]
+    [InlineData(WorkloadInstanceState.AdoptionPending, PluginHealthStatus.NotConfigured)]
+    public async Task A_session_workload_still_coming_up_or_waiting_for_the_operator_is_never_read_as_unreachable(
+        WorkloadInstanceState state, PluginHealthStatus expected)
+    {
+        Session(Workload(state), ownerReplica: null, AdapterSessionReading.Absent);
+        Publish("backend-0", PluginHealthStatus.Healthy, "Ready.");
+
+        var health = await ReadAsync("backend-0", PluginHealthStatus.Healthy, "Ready.");
+
+        health.Status.Should().Be(expected);
+        health.SessionLost.Should().BeFalse();
+        health.Message.Should().Contain("Workload 'simulator'").And.NotContain("cannot be reached");
+    }
+
+    [Fact]
+    public async Task A_just_enabled_instance_no_replica_reports_yet_reads_unknown_not_unhealthy()
+    {
+        Session(Workload(WorkloadInstanceState.Healthy), ownerReplica: null, AdapterSessionReading.Absent);
+
+        var health = await ReadAsync("backend-0", PluginHealthStatus.Unknown, "Instance is not running.");
+
+        health.Status.Should().Be(PluginHealthStatus.Unknown);
+        health.Message.Should().Be(PluginHealthComposition.NoReportMessage);
+        health.SessionLost.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task An_instance_no_replica_runs_past_the_first_report_grace_has_lost_its_session()
+    {
+        Session(Workload(WorkloadInstanceState.Healthy), ownerReplica: null, AdapterSessionReading.Absent);
+        time.Advance(PluginHealthView.FirstReportGrace);
+
+        var health = await ReadAsync("backend-0", PluginHealthStatus.Unknown, "Instance is not running.");
+
+        health.Status.Should().Be(PluginHealthStatus.Unhealthy);
+        health.Cause.Should().Be(PluginHealthCause.Session);
+        health.SessionLost.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_plugin_that_reports_unknown_everywhere_does_not_excuse_its_lost_session()
+    {
+        Session(Workload(WorkloadInstanceState.Healthy), ownerReplica: null, AdapterSessionReading.Absent);
+        Publish("backend-0", PluginHealthStatus.Unknown, "No verdict.");
+        Publish("backend-1", PluginHealthStatus.Unknown, "No verdict.");
+
+        var health = await ReadAsync("backend-0", PluginHealthStatus.Unknown, "No verdict.");
+
+        health.Status.Should().Be(PluginHealthStatus.Unhealthy);
+        health.Cause.Should().Be(PluginHealthCause.Session);
+        health.SessionLost.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_single_node_that_does_not_run_the_instance_yet_has_no_report_rather_than_an_unknown_one()
+    {
+        Session(Workload(WorkloadInstanceState.Healthy), ownerReplica: null, AdapterSessionReading.Absent);
+
+        var health = (await View("reeve-0", PluginHealthStatus.Unknown, "Instance is not running.", clustered: false).ReadAsync([Instance], CancellationToken.None))[Instance.Id];
+
+        health.Should().Be(new ComposedPluginHealth(PluginHealthStatus.Unknown, PluginHealthComposition.NoReportMessage, null));
+    }
+
+    [Fact]
+    public async Task A_presence_fault_reads_as_no_finding_rather_than_a_lost_session()
+    {
+        var simulator = Workload(WorkloadInstanceState.Healthy);
+        Rows(simulator);
+        sessions.ReadRowsAsync(Arg.Any<IReadOnlyList<WorkloadInstance>>(), Arg.Any<CancellationToken>()).ThrowsAsync(new TimeoutException("redis"));
+        presence.TryGetAsync(simulator.Id, Arg.Any<CancellationToken>()).ThrowsAsync(new TimeoutException("redis"));
+        Publish("backend-0", PluginHealthStatus.Healthy, "Ready.");
+
+        var health = await ReadAsync("backend-0", PluginHealthStatus.Healthy, "Ready.");
+
+        health.Status.Should().Be(PluginHealthStatus.Healthy);
+    }
+
+    [Fact]
+    public async Task A_disabled_instance_reads_the_same_on_every_replica_without_any_workload_read()
+    {
+        var disabled = new PluginInstance(Guid.NewGuid(), "reeve.virtual-devices", "Off", false, Now);
+
+        var health = (await View("backend-0", PluginHealthStatus.Healthy, "Still stopping.", clustered: true).ReadAsync([disabled], CancellationToken.None))[disabled.Id];
+
+        health.Should().Be(new ComposedPluginHealth(PluginHealthStatus.Unknown, PluginHealthView.DisabledMessage, null));
+        await workloads.DidNotReceiveWithAnyArgs().ListByPluginInstanceAsync(default, default);
+    }
+
+    [Fact]
+    public async Task A_single_node_answers_with_its_live_report_and_reads_no_roster()
+    {
+        Session(Workload(WorkloadInstanceState.Healthy), ownerReplica: "reeve-0", AdapterSessionReading.Present);
+
+        var health = (await View("reeve-0", PluginHealthStatus.Healthy, "Ready; 3 frames.", clustered: false).ReadAsync([Instance], CancellationToken.None))[Instance.Id];
+
+        health.Should().Be(new ComposedPluginHealth(PluginHealthStatus.Healthy, "Ready; 3 frames.", "reeve-0"));
+        await roster.DidNotReceiveWithAnyArgs().ReadAsync(default);
+    }
+
+    [Fact]
+    public async Task Many_instances_cost_one_workload_row_read()
+    {
+        var second = new PluginInstance(Guid.NewGuid(), "reeve.zigbee", "Zigbee", true, Now);
+        workloads.ListAllAsync(Arg.Any<CancellationToken>()).Returns([Workload(WorkloadInstanceState.Healthy)]);
+        sessions.ReadRowsAsync(Arg.Any<IReadOnlyList<WorkloadInstance>>(), Arg.Any<CancellationToken>())
+            .Returns(call => new AdapterSessionRead(AdapterSessionReading.Present, call.Arg<IReadOnlyList<WorkloadInstance>>()));
+
+        var health = await View("backend-0", PluginHealthStatus.Healthy, "Ready.", clustered: true).ReadAsync([Instance, second], CancellationToken.None);
+
+        health.Should().ContainKeys(Instance.Id, second.Id);
+        await workloads.Received(1).ListAllAsync(Arg.Any<CancellationToken>());
+        await workloads.DidNotReceiveWithAnyArgs().ListByPluginInstanceAsync(default, default);
+        await roster.Received(1).ReadAsync(Arg.Any<CancellationToken>());
+    }
+
+    private static WorkloadInstance Workload(WorkloadInstanceState state, string? message = null, string workloadId = "simulator")
+    {
+        var row = WorkloadInstance.Create(Guid.NewGuid(), Instance.Id, Instance.PluginTypeId, workloadId, Now);
+        if (state == WorkloadInstanceState.PendingConfiguration)
+            return row;
+        if (state == WorkloadInstanceState.AdoptionPending)
+        {
+            row.TransitionTo(state, WorkloadStateReason.Provisioning, null, Now);
+            return row;
+        }
+        row.TransitionTo(WorkloadInstanceState.Deploying, WorkloadStateReason.Provisioning, null, Now);
+        if (state == WorkloadInstanceState.Deploying)
+            return row;
+        if (state == WorkloadInstanceState.Switching)
+            row.TransitionTo(WorkloadInstanceState.Healthy, WorkloadStateReason.HealthLost, null, Now);
+        row.TransitionTo(state, WorkloadStateReason.HealthLost, message, Now);
+        return row;
+    }
+
+    private void Rows(params WorkloadInstance[] rows)
+    {
+        workloads.ListByPluginInstanceAsync(Instance.Id, Arg.Any<CancellationToken>()).Returns(rows);
+        sessions.ReadRowsAsync(Arg.Any<IReadOnlyList<WorkloadInstance>>(), Arg.Any<CancellationToken>())
+            .Returns(new AdapterSessionRead(AdapterSessionReading.NotSessionInstance, []));
+    }
+
+    private void Session(WorkloadInstance row, string? ownerReplica, AdapterSessionReading reading)
+    {
+        workloads.ListByPluginInstanceAsync(Instance.Id, Arg.Any<CancellationToken>()).Returns([row]);
+        sessions.ReadRowsAsync(Arg.Any<IReadOnlyList<WorkloadInstance>>(), Arg.Any<CancellationToken>())
+            .Returns(new AdapterSessionRead(reading, [row]));
+        presence.TryGetAsync(row.Id, Arg.Any<CancellationToken>()).Returns(ownerReplica is null ? null
+            : new WorkloadPresenceEntry(row.Id, ownerReplica, Guid.NewGuid(), "spec", "1.0", null, "1", "1", Now, Now, 15));
+    }
+
+    private void Publish(string replicaId, PluginHealthStatus status, string message) =>
+        published[replicaId] = new ReplicaStatusReport(replicaId, "8.2.3", Now, false, null, true, [], [], true, [], null, null, Now, [],
+            PluginHealth: [new PluginInstanceHealthStatus(Instance.Id, status.ToString(), message)]);
+
+    private async Task<ComposedPluginHealth> ReadAsync(string replicaId, PluginHealthStatus own, string ownMessage) =>
+        (await View(replicaId, own, ownMessage, clustered: true).ReadAsync([Instance], CancellationToken.None))[Instance.Id];
+
+    private PluginHealthView View(string replicaId, PluginHealthStatus own, string ownMessage, bool clustered)
+    {
+        var plugins = Substitute.For<IPluginFaultSnapshot>();
+        plugins.HealthOfAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>()).Returns(call =>
+            own == PluginHealthStatus.Unknown
+                ? []
+                : call.Arg<IReadOnlyCollection<Guid>>().Select(id => new PluginInstanceHealthStatus(id, own.ToString(), ownMessage)).ToArray());
+        var coordination = Substitute.For<IOwnershipCoordinationMode>();
+        coordination.IsClustered.Returns(clustered);
+        roster.ReadAsync(Arg.Any<CancellationToken>()).Returns(_ => ReplicaRoster.Compose(replicaId, true, [],
+            published.Keys.Append(replicaId).Distinct().Select(id => new ReplicaMember(id, "8.2.3", Now)).ToArray(),
+            new Dictionary<string, ReplicaStatusReport>(published, StringComparer.Ordinal), Now, TimeSpan.FromMinutes(15)));
+        return new PluginHealthView(plugins, new ReplicaIdentity(replicaId), coordination, roster, workloads, sessions, presence, time,
+            NullLogger<PluginHealthView>.Instance);
+    }
+}

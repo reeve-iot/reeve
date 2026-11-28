@@ -1,0 +1,232 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:shapes="clr-namespace:Microsoft.Maui.Controls.Shapes;assembly=Microsoft.Maui.Controls"
+             xmlns:converters="clr-namespace:Reeve.Mobile.Converters"
+             xmlns:vm="clr-namespace:Reeve.Mobile.Core.ViewModels.BabyMonitor;assembly=Reeve.Mobile.Core"
+             x:Class="Reeve.Mobile.Pages.BabyMonitorPage"
+             x:DataType="vm:BabyMonitorViewModel"
+             Title="Baby monitor"
+             BackgroundColor="{AppThemeBinding Light={StaticResource InkLight}, Dark={StaticResource InkDark}}">
+
+    <ContentPage.Resources>
+        <ResourceDictionary>
+            <converters:BytesToImageSourceConverter x:Key="BytesToImageSourceConverter" />
+        </ResourceDictionary>
+    </ContentPage.Resources>
+
+    <Grid x:Name="Root">
+    <ScrollView x:Name="Host">
+        <VerticalStackLayout x:Name="Stack" Padding="16,24" Spacing="16">
+
+            <Grid ColumnDefinitions="48,*" ColumnSpacing="4" IsVisible="{Binding IsNotFullScreen}">
+                <Grid Grid.Column="0" WidthRequest="48" HeightRequest="48" BackgroundColor="Transparent"
+                      AutomationId="BabyMonitorClose" SemanticProperties.Description="Close">
+                    <Grid.GestureRecognizers>
+                        <TapGestureRecognizer Tapped="OnCloseTapped" />
+                    </Grid.GestureRecognizers>
+                    <Path Data="{StaticResource IconClose}" Aspect="Uniform" WidthRequest="22" HeightRequest="22"
+                          HorizontalOptions="Center" VerticalOptions="Center"
+                          Stroke="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}"
+                          StrokeThickness="2" StrokeLineCap="Round" />
+                </Grid>
+                <Label Grid.Column="1" Text="Baby monitor" Style="{StaticResource TitleText}" VerticalOptions="Center" />
+            </Grid>
+
+            <Label Text="{Binding Message}" Style="{StaticResource BodyText}"
+                   IsVisible="{Binding ShowMessage}"
+                   AutomationId="BabyMonitorMessage" />
+
+            <Border StrokeThickness="0" Padding="0" IsVisible="{Binding IsNotFullScreen}"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}">
+                <Border.StrokeShape>
+                    <shapes:RoundRectangle CornerRadius="16" />
+                </Border.StrokeShape>
+                <Grid>
+                    <BoxView Opacity="0.18" Color="{Binding StatusLight, Converter={StaticResource ReadinessLightToColorConverter}}" />
+                    <Grid Padding="16" ColumnDefinitions="Auto,*" ColumnSpacing="14">
+                        <Grid WidthRequest="40" HeightRequest="40" VerticalOptions="Start">
+                            <BoxView CornerRadius="12" Opacity="0.25"
+                                     Color="{Binding StatusLight, Converter={StaticResource ReadinessLightToColorConverter}}" />
+                            <Path Data="{StaticResource IconBaby}" Aspect="Uniform" WidthRequest="22" HeightRequest="22"
+                                  HorizontalOptions="Center" VerticalOptions="Center"
+                                  Stroke="{Binding StatusLight, Converter={StaticResource ReadinessLightToBrushConverter}}"
+                                  StrokeThickness="2" StrokeLineCap="Round" StrokeLineJoin="Round" />
+                        </Grid>
+                        <VerticalStackLayout Grid.Column="1" Spacing="6">
+                            <Label Text="{Binding StatusHeadline}" Style="{StaticResource BodyText}" FontSize="18" FontAttributes="Bold"
+                                   AutomationId="BabyMonitorStatusHeadline" />
+                            <HorizontalStackLayout Spacing="8" AutomationId="BabyMonitorServerStatus">
+                                <Border WidthRequest="10" HeightRequest="10" StrokeThickness="0" VerticalOptions="Center"
+                                        BackgroundColor="{Binding ServerLight, Converter={StaticResource ReadinessLightToColorConverter}}">
+                                    <Border.StrokeShape>
+                                        <shapes:RoundRectangle CornerRadius="5" />
+                                    </Border.StrokeShape>
+                                </Border>
+                                <Label Text="{Binding ServerText}" Style="{StaticResource BodyText}" FontSize="14" VerticalOptions="Center" />
+                            </HorizontalStackLayout>
+                            <HorizontalStackLayout Spacing="8" AutomationId="BabyMonitorEvaluatorStatus">
+                                <Border WidthRequest="10" HeightRequest="10" StrokeThickness="0" VerticalOptions="Center"
+                                        BackgroundColor="{Binding EvaluatorLight, Converter={StaticResource ReadinessLightToColorConverter}}">
+                                    <Border.StrokeShape>
+                                        <shapes:RoundRectangle CornerRadius="5" />
+                                    </Border.StrokeShape>
+                                </Border>
+                                <Label Text="{Binding EvaluatorText}" Style="{StaticResource BodyText}" FontSize="14" VerticalOptions="Center" />
+                            </HorizontalStackLayout>
+                            <HorizontalStackLayout Spacing="8" AutomationId="BabyMonitorReadinessStatus">
+                                <HorizontalStackLayout.GestureRecognizers>
+                                    <TapGestureRecognizer Command="{Binding OpenReadinessCommand}" />
+                                </HorizontalStackLayout.GestureRecognizers>
+                                <Border WidthRequest="10" HeightRequest="10" StrokeThickness="0" VerticalOptions="Center"
+                                        BackgroundColor="{Binding ReadinessLight, Converter={StaticResource ReadinessLightToColorConverter}}">
+                                    <Border.StrokeShape>
+                                        <shapes:RoundRectangle CornerRadius="5" />
+                                    </Border.StrokeShape>
+                                </Border>
+                                <Label Text="{Binding ReadinessText}" Style="{StaticResource BodyText}" FontSize="14" VerticalOptions="Center" />
+                            </HorizontalStackLayout>
+                        </VerticalStackLayout>
+                    </Grid>
+                </Grid>
+            </Border>
+
+            <Grid x:Name="TileGrid" ColumnSpacing="8" RowSpacing="8" />
+
+            <Label Text="{x:Static vm:BabyMonitorViewModel.NoRoomsMessage}" Style="{StaticResource BodyText}"
+                   IsVisible="{Binding ShowNoRooms}" AutomationId="BabyMonitorNoRooms" />
+
+            <VerticalStackLayout BindableLayout.ItemsSource="{Binding Profiles}" Spacing="20" IsVisible="{Binding IsNotFullScreen}">
+                <BindableLayout.ItemTemplate>
+                    <DataTemplate x:DataType="vm:BabyMonitorProfileRow">
+                        <VerticalStackLayout Spacing="8">
+                            <Label Text="{Binding Name}" FontSize="13" FontAttributes="Bold"
+                                   TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+
+                            <Border HeightRequest="200" Padding="0" StrokeThickness="0" IsVisible="{Binding ShowStill}"
+                                    AutomationId="BabyMonitorStill"
+                                    BackgroundColor="{AppThemeBinding Light={StaticResource Sur2Light}, Dark={StaticResource Sur2Dark}}">
+                                <Border.StrokeShape>
+                                    <shapes:RoundRectangle CornerRadius="12" />
+                                </Border.StrokeShape>
+                                <Grid>
+                                    <Image Source="{Binding StillBytes, Converter={StaticResource BytesToImageSourceConverter}}"
+                                           Aspect="AspectFill"
+                                           SemanticProperties.Description="{Binding Name, StringFormat='Latest picture from {0}'}" />
+                                    <Grid HorizontalOptions="Start" VerticalOptions="End" Margin="10" InputTransparent="True">
+                                        <BoxView CornerRadius="6" Opacity="0.6"
+                                                 Color="{AppThemeBinding Light={StaticResource InkLight}, Dark={StaticResource InkDark}}" />
+                                        <Label Text="{Binding StillCaption}" FontSize="12" FontAttributes="Bold" Margin="8,3"
+                                               TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                                    </Grid>
+                                </Grid>
+                            </Border>
+
+                            <Border HeightRequest="120" Padding="0" StrokeThickness="0" IsVisible="{Binding ShowStillPlaceholder}"
+                                    BackgroundColor="{AppThemeBinding Light={StaticResource Sur2Light}, Dark={StaticResource Sur2Dark}}">
+                                <Border.StrokeShape>
+                                    <shapes:RoundRectangle CornerRadius="12" />
+                                </Border.StrokeShape>
+                                <VerticalStackLayout Spacing="6" HorizontalOptions="Center" VerticalOptions="Center">
+                                    <Path Data="{StaticResource IconCamera}" Aspect="Uniform" WidthRequest="28" HeightRequest="28"
+                                          HorizontalOptions="Center"
+                                          Stroke="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}"
+                                          StrokeThickness="2" StrokeLineCap="Round" StrokeLineJoin="Round" />
+                                    <Label Text="{Binding CameraName}" Style="{StaticResource MetaText}" HorizontalOptions="Center" />
+                                    <Button Text="Show picture" Command="{Binding ShowPictureCommand}" AutomationId="BabyMonitorShowPicture"
+                                            IsVisible="{Binding CanShowPicture}"
+                                            Style="{StaticResource ButtonOutline}" HorizontalOptions="Center" />
+                                </VerticalStackLayout>
+                            </Border>
+
+                            <Button Text="{Binding ActionLabel}" Command="{Binding ToggleCommand}"
+                                    AutomationId="BabyMonitorProfileToggle" MinimumHeightRequest="56" FontSize="17"
+                                    Style="{StaticResource ActionButtonBrand}" />
+                        </VerticalStackLayout>
+                    </DataTemplate>
+                </BindableLayout.ItemTemplate>
+            </VerticalStackLayout>
+
+            <VerticalStackLayout Spacing="12" IsVisible="{Binding IsNotFullScreen}">
+                <Button Text="{x:Static vm:BabyMonitorViewModel.StartLabel}" Command="{Binding StartCommand}"
+                        AutomationId="BabyMonitorStart" IsVisible="{Binding ShowStart}"
+                        Style="{StaticResource ActionButtonBrand}" />
+                <Button Text="Stop all" Command="{Binding StopAllCommand}" IsVisible="{Binding ShowStopAll}"
+                        AutomationId="BabyMonitorStopAll" Style="{StaticResource ActionButton}" />
+            </VerticalStackLayout>
+
+            <Label Text="{x:Static vm:BabyMonitorViewModel.StripNote}" FontSize="13" Margin="2,-4,2,0"
+                   IsVisible="{Binding IsNotFullScreen}"
+                   TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+
+            <Border Padding="0" StrokeThickness="1" Stroke="{StaticResource LineBrush}" IsVisible="{Binding IsNotFullScreen}"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}">
+                <Border.StrokeShape>
+                    <shapes:RoundRectangle CornerRadius="12" />
+                </Border.StrokeShape>
+                <VerticalStackLayout Spacing="0">
+                    <Grid ColumnDefinitions="*,Auto" Padding="14,0,6,0" MinimumHeightRequest="56" BackgroundColor="Transparent"
+                          AutomationId="BabyMonitorSettingsLink">
+                        <Grid.GestureRecognizers>
+                            <TapGestureRecognizer Command="{Binding OpenSettingsCommand}" />
+                        </Grid.GestureRecognizers>
+                        <Label Text="Alarm settings" Style="{StaticResource BodyText}" VerticalOptions="Center" />
+                        <Path Grid.Column="1" Data="{StaticResource IconChevron}" Aspect="Uniform" WidthRequest="16" HeightRequest="16"
+                              Margin="0,0,8,0" VerticalOptions="Center"
+                              Fill="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                    </Grid>
+                    <BoxView HeightRequest="1" Color="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}" />
+                    <Grid ColumnDefinitions="*,Auto" Padding="14,0,6,0" MinimumHeightRequest="56" BackgroundColor="Transparent"
+                          AutomationId="BabyMonitorReadinessLink">
+                        <Grid.GestureRecognizers>
+                            <TapGestureRecognizer Command="{Binding OpenReadinessCommand}" />
+                        </Grid.GestureRecognizers>
+                        <Label Text="Check readiness" Style="{StaticResource BodyText}" VerticalOptions="Center" />
+                        <Path Grid.Column="1" Data="{StaticResource IconChevron}" Aspect="Uniform" WidthRequest="16" HeightRequest="16"
+                              Margin="0,0,8,0" VerticalOptions="Center"
+                              Fill="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                    </Grid>
+                </VerticalStackLayout>
+            </Border>
+        </VerticalStackLayout>
+    </ScrollView>
+
+    <Border x:Name="FullScreenAttention" VerticalOptions="Start" Margin="12" Padding="16,12" StrokeThickness="1"
+            Stroke="{Binding FullScreenSeverity, Converter={StaticResource ReadinessLightToBrushConverter}}"
+            IsVisible="{Binding ShowFullScreenAttention}"
+            BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}">
+        <Border.StrokeShape>
+            <shapes:RoundRectangle CornerRadius="16" />
+        </Border.StrokeShape>
+        <VerticalStackLayout Spacing="10">
+            <VerticalStackLayout BindableLayout.ItemsSource="{Binding Attention}" Spacing="10">
+                <BindableLayout.ItemTemplate>
+                    <DataTemplate x:DataType="vm:BabyMonitorTileViewModel">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                            <Label Grid.Column="0" Text="{Binding AttentionText, StringFormat='✖ {0}'}" VerticalOptions="Center"
+                                   Style="{StaticResource BodyText}"
+                                   TextColor="{AppThemeBinding Light={StaticResource ErrTextLight}, Dark={StaticResource ErrTextDark}}" />
+                            <Button Grid.Column="1" Text="OK" Command="{Binding AcknowledgeCommand}"
+                                    IsVisible="{Binding ShowOkButton}"
+                                    AutomationId="BabyMonitorFullScreenOk"
+                                    Style="{StaticResource ActionButtonBrand}" />
+                        </Grid>
+                    </DataTemplate>
+                </BindableLayout.ItemTemplate>
+            </VerticalStackLayout>
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" IsVisible="{Binding StripProblemShown}">
+                <Label Grid.Column="0" Text="{Binding StripProblem}" Style="{StaticResource MetaText}" VerticalOptions="Center"
+                       AutomationId="BabyMonitorFullScreenStrip">
+                    <Label.GestureRecognizers>
+                        <TapGestureRecognizer Command="{Binding OpenReadinessCommand}" />
+                    </Label.GestureRecognizers>
+                </Label>
+                <Button Grid.Column="1" Text="Hide" Command="{Binding CollapseStripProblemCommand}"
+                        AutomationId="BabyMonitorFullScreenStripHide"
+                        SemanticProperties.Description="Hide this notice for the rest of the session"
+                        Style="{StaticResource ActionButton}" />
+            </Grid>
+        </VerticalStackLayout>
+    </Border>
+    </Grid>
+</ContentPage>

@@ -1,0 +1,196 @@
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { AppThemeProvider } from '../../../lib/theme-provider'
+import { apiClient } from '../../../lib/api'
+import { WorkloadLogsPanel } from './WorkloadLogsPanel'
+import { LOG_STREAM_BUFFER_LINES, queueBounded } from './logBuffer'
+import type { WorkloadLogsResponse } from '../../../contracts/generated/workloads'
+
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
+
+function wrap(ui: React.ReactElement) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(
+    <AppThemeProvider>
+      <QueryClientProvider client={qc}>{ui}</QueryClientProvider>
+    </AppThemeProvider>,
+  )
+}
+
+const ID = '22222222-2222-2222-2222-222222222222'
+
+function logs(overrides: Partial<WorkloadLogsResponse>): WorkloadLogsResponse {
+  return { providerAvailable: true, lines: [], truncated: false, message: null, ...overrides }
+}
+
+describe('WorkloadLogsPanel — restart-boundary markers', () => {
+  it('renders a "container restarted" boundary for a restart-marker line, not its raw text', async () => {
+    vi.spyOn(apiClient.workloads, 'logs').mockResolvedValue(
+      logs({
+        lines: [
+          { text: 'first boot', atUtc: null, isRestartMarker: false, isGapMarker: false },
+          { text: 'IGNORED RAW MARKER TEXT', atUtc: null, isRestartMarker: true, isGapMarker: false },
+          { text: 'second boot', atUtc: null, isRestartMarker: false, isGapMarker: false },
+        ],
+      }),
+    )
+
+    wrap(<WorkloadLogsPanel id={ID} provider="kubernetes" />)
+
+    expect(await screen.findByText('first boot')).toBeInTheDocument()
+    expect(screen.getByText('second boot')).toBeInTheDocument()
+    expect(screen.getByText(/container restarted/i)).toBeInTheDocument()
+    expect(screen.queryByText('IGNORED RAW MARKER TEXT')).toBeNull()
+  })
+
+  it('renders a gap marker as a "Some lines were skipped" separator, not its raw text', async () => {
+    vi.spyOn(apiClient.workloads, 'logs').mockResolvedValue(
+      logs({
+        lines: [
+          { text: 'before', atUtc: null, isRestartMarker: false, isGapMarker: false },
+          { text: 'RAW GAP TEXT', atUtc: null, isRestartMarker: false, isGapMarker: true },
+          { text: 'after', atUtc: null, isRestartMarker: false, isGapMarker: false },
+        ],
+      }),
+    )
+
+    wrap(<WorkloadLogsPanel id={ID} provider="kubernetes" />)
+
+    expect(await screen.findByTestId('workload-logs-gap-marker')).toHaveTextContent('Some lines were skipped')
+    expect(screen.getByText('before')).toBeInTheDocument()
+    expect(screen.getByText('after')).toBeInTheDocument()
+    expect(screen.queryByText('RAW GAP TEXT')).toBeNull()
+  })
+
+  it('toggles the previous-container view, re-querying logs with previous:true', async () => {
+    const spy = vi.spyOn(apiClient.workloads, 'logs').mockResolvedValue(
+      logs({ lines: [{ text: 'current line', atUtc: null, isRestartMarker: false, isGapMarker: false }] }),
+    )
+
+    wrap(<WorkloadLogsPanel id={ID} provider="kubernetes" />)
+    await screen.findByText('current line')
+
+    expect(spy).toHaveBeenCalled()
+    expect(spy.mock.calls.every(([, opts]) => opts?.previous !== true)).toBe(true)
+
+    await userEvent.click(screen.getByLabelText('Previous container'))
+
+    await waitFor(() => {
+      expect(spy.mock.calls.some(([, opts]) => opts?.previous === true)).toBe(true)
+    })
+  })
+})
+
+describe('WorkloadLogsPanel — live SignalR tail', () => {
+  type StreamObserver = {
+    next: (line: { text: string; atUtc: string | null; isRestartMarker: boolean; isGapMarker: boolean }) => void
+    complete?: () => void
+    error?: (e: unknown) => void
+  }
+
+  function lastStreamObserver(): StreamObserver | undefined {
+    return (globalThis as Record<string, unknown>).__lastStreamObserver as StreamObserver | undefined
+  }
+
+  function lastStreamArgs(): unknown[] | undefined {
+    return (globalThis as Record<string, unknown>).__lastStreamArgs as unknown[] | undefined
+  }
+
+  function resetStream() {
+    ;(globalThis as Record<string, unknown>).__lastStreamObserver = undefined
+    ;(globalThis as Record<string, unknown>).__lastStreamArgs = undefined
+  }
+
+  it('opens no stream until the viewer asks to follow, then streams', async () => {
+    vi.spyOn(apiClient.workloads, 'logs').mockResolvedValue(
+      logs({ providerAvailable: true, lines: [{ text: 'tail line', atUtc: null, isRestartMarker: false, isGapMarker: false }] }),
+    )
+    resetStream()
+
+    wrap(<WorkloadLogsPanel id={ID} provider="kubernetes" />)
+    await screen.findByText('tail line')
+    expect(lastStreamArgs()).toBeUndefined()
+
+    await userEvent.click(screen.getByLabelText('Follow live'))
+    await waitFor(() => expect(lastStreamArgs()).toEqual(['StreamLogs', ID, 200]))
+  })
+
+  it('keeps only the newest lines of a long stream', async () => {
+    vi.spyOn(apiClient.workloads, 'logs').mockResolvedValue(logs({ providerAvailable: true, lines: [] }))
+    resetStream()
+
+    wrap(<WorkloadLogsPanel id={ID} provider="kubernetes" />)
+    await userEvent.click(await screen.findByLabelText('Follow live'))
+    await waitFor(() => expect(lastStreamObserver()).toBeDefined())
+    const observer = lastStreamObserver()!
+
+    const total = LOG_STREAM_BUFFER_LINES + 5
+    act(() => {
+      for (let i = 0; i < total; i++) observer.next({ text: `line ${i}`, atUtc: null, isRestartMarker: false, isGapMarker: false })
+    })
+
+    expect(await screen.findByText(`line ${total - 1}`)).toBeInTheDocument()
+    expect(screen.getByText('line 5')).toBeInTheDocument()
+    expect(screen.queryByText('line 4')).toBeNull()
+    expect(screen.getByTestId('workload-logs-body').children).toHaveLength(LOG_STREAM_BUFFER_LINES)
+  })
+
+  it('renders the streamed recent batch and a subsequently pushed live line', async () => {
+    vi.spyOn(apiClient.workloads, 'logs').mockResolvedValue(logs({ providerAvailable: true, lines: [] }))
+    resetStream()
+
+    wrap(<WorkloadLogsPanel id={ID} provider="kubernetes" />)
+
+    await userEvent.click(await screen.findByLabelText('Follow live'))
+    await waitFor(() => expect(lastStreamObserver()).toBeDefined())
+
+    expect(lastStreamArgs()).toEqual(['StreamLogs', ID, 200])
+
+    const observer = lastStreamObserver()!
+
+    act(() => {
+      observer.next({ text: 'boot line 1', atUtc: null, isRestartMarker: false, isGapMarker: false })
+      observer.next({ text: 'boot line 2', atUtc: null, isRestartMarker: false, isGapMarker: false })
+    })
+    expect(await screen.findByText('boot line 1')).toBeInTheDocument()
+    expect(screen.getByText('boot line 2')).toBeInTheDocument()
+
+    act(() => {
+      observer.next({ text: 'live line 3', atUtc: null, isRestartMarker: false, isGapMarker: false })
+    })
+    expect(await screen.findByText('live line 3')).toBeInTheDocument()
+  })
+})
+
+describe('WorkloadLogsPanel — manual-mode troubleshooting', () => {
+  it('shows a troubleshooting checklist (not a spinner) when the provider is unavailable', async () => {
+    vi.spyOn(apiClient.workloads, 'logs').mockResolvedValue(
+      logs({ providerAvailable: false, message: 'logs unavailable — manual provider' }),
+    )
+
+    wrap(<WorkloadLogsPanel id={ID} provider="manual" />)
+
+    const checklist = await screen.findByTestId('workload-logs-manual-checklist')
+    expect(checklist).toBeInTheDocument()
+    expect(screen.getByText(/logs unavailable/i)).toBeInTheDocument()
+    expect(screen.queryByRole('progressbar')).toBeNull()
+    expect(checklist.querySelectorAll('li').length).toBeGreaterThan(1)
+  })
+})
+
+describe('WorkloadLogsPanel — lines waiting to be rendered', () => {
+  it('keeps only the newest lines while no render runs, as in a throttled hidden tab', () => {
+    const pending: { text: string; atUtc: string | null; isRestartMarker: boolean; isGapMarker: boolean }[] = []
+    const total = LOG_STREAM_BUFFER_LINES * 3
+    for (let i = 0; i < total; i++) queueBounded(pending, { text: `line ${i}`, atUtc: null, isRestartMarker: false, isGapMarker: false })
+
+    expect(pending).toHaveLength(LOG_STREAM_BUFFER_LINES)
+    expect(pending[0].text).toBe(`line ${total - LOG_STREAM_BUFFER_LINES}`)
+    expect(pending[pending.length - 1].text).toBe(`line ${total - 1}`)
+  })
+})

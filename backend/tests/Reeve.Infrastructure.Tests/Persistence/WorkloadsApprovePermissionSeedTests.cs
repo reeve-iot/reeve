@@ -1,0 +1,23 @@
+using FluentAssertions;
+using Reeve.Domain.Permissions;
+using Reeve.Infrastructure.Persistence;
+
+namespace Reeve.Infrastructure.Tests.Persistence;
+
+public sealed class WorkloadsApprovePermissionSeedTests
+{
+    [Fact]
+    public void Every_rbac_code_has_a_seeded_permission_row_so_the_admin_can_be_granted_it()
+    {
+        PermissionCodes.All
+            .Should().BeSubsetOf(ReeveDatabaseInitializer.SeededPermissionCodes,
+                because: "the Administrator role is seeded from PermissionCodes.All, so every RBAC code must have a backing seeded Permission row");
+    }
+
+    [Fact]
+    public void WorkloadsApprove_is_seeded_so_a_fresh_administrator_can_approve_workloads()
+    {
+        ReeveDatabaseInitializer.SeededPermissionCodes
+            .Should().Contain(PermissionCodes.WorkloadsApprove);
+    }
+}

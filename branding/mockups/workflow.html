@@ -1,0 +1,882 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Reeve — Workflow editor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Spectral:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+:root { /* PALETTE:START */
+  --bg:#F8F4ED;
+  --surface:#FFFFFF;
+  --surface-2:#F1EADC;
+  --border:#E5DCCB;
+  --text:#22302A;
+  --text-dim:#6E7D74;
+  --primary:#1B4332;
+  --primary-ink:#F8F4ED;
+  --sidebar-bg:#1B4332;
+  --sidebar-ink:#F8F4ED;
+  --accent:#C9A267;
+  --cta:#1B4332;
+  --cta-ink:#F8F4ED;
+  --ok:#3F7D5A;
+  --warn:#B8862F;
+  --danger:#B4533E;
+/* PALETTE:END */
+  --font-display:'Spectral', Georgia, serif;
+  --font-body:'Inter', system-ui, sans-serif;
+  --font-mono:'JetBrains Mono', ui-monospace, monospace;
+  --radius:8px;
+  --radius-lg:12px;
+}
+</style>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; }
+body {
+  font-family: var(--font-body);
+  color: var(--text);
+  background: var(--bg);
+  font-size: 14px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+button { font-family: inherit; cursor: pointer; }
+
+/* ===== APP SHELL ===== */
+.app {
+  display: grid;
+  grid-template-columns: 240px 1fr;
+  width: 1440px;
+  max-width: 100%;
+  height: 920px;
+  margin: 24px auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  box-shadow: 0 24px 64px color-mix(in srgb, var(--primary) 12%, transparent);
+}
+
+/* ===== SIDEBAR ===== */
+.sidebar {
+  background: var(--sidebar-bg);
+  color: var(--sidebar-ink);
+  display: flex;
+  flex-direction: column;
+  padding: 18px 14px;
+}
+.brand { display: flex; align-items: center; gap: 11px; padding: 6px 8px 22px; }
+.brand .mark { width: 30px; height: 30px; flex: 0 0 auto; }
+.brand .wordmark {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 21px;
+  letter-spacing: -0.02em;
+  color: var(--sidebar-ink);
+}
+.nav-section {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--sidebar-ink) 45%, transparent);
+  padding: 14px 10px 8px;
+}
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 9px 10px;
+  border-radius: var(--radius);
+  color: color-mix(in srgb, var(--sidebar-ink) 78%, transparent);
+  font-size: 13.5px;
+  font-weight: 500;
+  text-decoration: none;
+  margin-bottom: 1px;
+}
+.nav-item svg { width: 17px; height: 17px; flex: 0 0 auto; stroke: currentColor; }
+.nav-item:hover { background: color-mix(in srgb, var(--sidebar-ink) 7%, transparent); color: var(--sidebar-ink); }
+.nav-item.active {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--sidebar-ink);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.nav-item.active svg { stroke: var(--accent); }
+.sidebar .spacer { flex: 1; }
+.userbox {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px; border-top: 1px solid color-mix(in srgb, var(--sidebar-ink) 12%, transparent); margin-top: 8px;
+}
+.userbox .avatar {
+  width: 32px; height: 32px; border-radius: 50%;
+  background: var(--accent); color: var(--sidebar-bg);
+  display: flex; align-items: center; justify-content: center;
+  font-weight: 600; font-size: 12px; flex: 0 0 auto;
+}
+.userbox .uname { font-size: 13px; font-weight: 500; color: var(--sidebar-ink); }
+.userbox .urole { font-family: var(--font-mono); font-size: 10.5px; color: color-mix(in srgb, var(--sidebar-ink) 50%, transparent); }
+
+/* ===== MAIN COLUMN ===== */
+.main { display: grid; grid-template-rows: 56px 1fr; min-width: 0; background: var(--bg); }
+
+/* ===== TOP BAR ===== */
+.topbar {
+  display: flex; align-items: center; gap: 14px;
+  padding: 0 18px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+.crumb { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-dim); }
+.crumb .sep { color: var(--border); }
+.crumb .here { color: var(--text); font-weight: 500; }
+.crumb .wf-name {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 17px;
+  letter-spacing: -0.01em;
+  color: var(--primary);
+}
+.topbar .grow { flex: 1; }
+
+.statuspill {
+  display: inline-flex; align-items: center; gap: 7px;
+  font-family: var(--font-mono); font-size: 11.5px; font-weight: 500;
+  padding: 5px 11px; border-radius: 100px;
+  background: color-mix(in srgb, var(--ok) 12%, transparent); color: var(--ok);
+  border: 1px solid color-mix(in srgb, var(--ok) 28%, transparent);
+}
+.statuspill .led { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+
+.field-inline { display: flex; align-items: center; gap: 8px; }
+.field-inline label { font-size: 12px; color: var(--text-dim); }
+.select {
+  position: relative;
+  display: inline-flex; align-items: center; gap: 8px;
+  font-size: 13px; font-weight: 500; color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 7px 30px 7px 11px;
+  appearance: none;
+}
+.select svg { position: absolute; right: 9px; width: 14px; height: 14px; stroke: var(--text-dim); pointer-events: none; }
+
+.btn {
+  display: inline-flex; align-items: center; gap: 7px;
+  font-size: 13px; font-weight: 500;
+  padding: 8px 15px; border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface); color: var(--text);
+}
+.btn svg { width: 15px; height: 15px; stroke: currentColor; }
+.btn:hover { border-color: var(--accent); }
+.btn.cta {
+  background: var(--cta); color: var(--cta-ink); border-color: var(--cta);
+}
+.btn.cta svg { fill: var(--cta-ink); stroke: none; }
+.btn.cta:hover { background: color-mix(in srgb, var(--cta) 88%, #000); }
+
+/* ===== EDITOR GRID ===== */
+.editor {
+  display: grid;
+  grid-template-columns: 232px 1fr 296px;
+  grid-template-rows: 1fr 132px;
+  min-height: 0;
+}
+.editor .canvaswrap { grid-row: 1; grid-column: 2; }
+.editor .runlog { grid-row: 2; grid-column: 1 / span 3; }
+
+/* ===== NODE PALETTE ===== */
+.palette {
+  grid-row: 1 / span 2; grid-column: 1;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  display: flex; flex-direction: column;
+  overflow: hidden;
+}
+.palette .search {
+  display: flex; align-items: center; gap: 8px;
+  margin: 14px 14px 6px;
+  padding: 8px 11px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.palette .search svg { width: 15px; height: 15px; stroke: var(--text-dim); }
+.palette .search input {
+  border: none; background: transparent; outline: none;
+  font-family: var(--font-body); font-size: 13px; color: var(--text); width: 100%;
+}
+.palette .search input::placeholder { color: var(--text-dim); }
+.palette .scroll { overflow-y: auto; padding: 8px 14px 18px; }
+.pal-cat {
+  font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.13em;
+  text-transform: uppercase; color: var(--text-dim);
+  margin: 14px 4px 8px; display: flex; align-items: center; gap: 7px;
+}
+.pal-cat .dot { width: 6px; height: 6px; border-radius: 50%; }
+.pal-cat.t .dot { background: var(--accent); }
+.pal-cat.l .dot { background: var(--primary); }
+.pal-cat.a .dot { background: var(--ok); }
+.chip {
+  display: flex; align-items: center; gap: 10px;
+  padding: 9px 10px; margin-bottom: 5px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  cursor: grab;
+  font-size: 13px; font-weight: 500; color: var(--text);
+}
+.chip:hover { border-color: var(--accent); background: var(--surface-2); }
+.chip .ic {
+  width: 26px; height: 26px; flex: 0 0 auto;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 6px; background: var(--surface-2);
+}
+.chip .ic svg { width: 15px; height: 15px; }
+.chip.t .ic { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.chip.t .ic svg { stroke: var(--warn); }
+.chip.l .ic { background: color-mix(in srgb, var(--primary) 10%, transparent); }
+.chip.l .ic svg { stroke: var(--primary); }
+.chip.a .ic { background: color-mix(in srgb, var(--ok) 14%, transparent); }
+.chip.a .ic svg { stroke: var(--ok); }
+.chip .grip { margin-left: auto; color: var(--border); }
+.chip .grip svg { width: 13px; height: 13px; stroke: currentColor; }
+
+/* ===== CANVAS ===== */
+.canvaswrap {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(color-mix(in srgb, var(--text-dim) 22%, transparent) 1.2px, transparent 1.2px);
+  background-size: 22px 22px;
+  background-position: -1px -1px;
+}
+.canvas-toolbar {
+  position: absolute; top: 14px; left: 14px; z-index: 5;
+  display: flex; gap: 6px;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 4px;
+}
+.canvas-toolbar button {
+  width: 30px; height: 30px; border: none; background: transparent;
+  border-radius: 6px; display: flex; align-items: center; justify-content: center;
+  color: var(--text-dim);
+}
+.canvas-toolbar button:hover { background: var(--surface-2); color: var(--text); }
+.canvas-toolbar button svg { width: 16px; height: 16px; stroke: currentColor; }
+.canvas-toolbar .zoom { font-family: var(--font-mono); font-size: 11.5px; color: var(--text-dim); display: flex; align-items: center; padding: 0 8px; }
+
+.canvas-stage { position: absolute; inset: 0; }
+.edges { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+
+/* ===== NODES ===== */
+.node {
+  position: absolute;
+  width: 196px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--primary) 8%, transparent);
+}
+.node.selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent), 0 10px 26px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.node .nhead {
+  display: flex; align-items: center; gap: 9px;
+  padding: 10px 12px 9px;
+  border-bottom: 1px solid var(--border);
+}
+.node .nhead .ic {
+  width: 24px; height: 24px; border-radius: 6px; flex: 0 0 auto;
+  display: flex; align-items: center; justify-content: center;
+}
+.node .nhead .ic svg { width: 14px; height: 14px; }
+.node .nhead .meta { min-width: 0; }
+.node .nhead .kind {
+  font-family: var(--font-mono); font-size: 9.5px; letter-spacing: 0.1em;
+  text-transform: uppercase; color: var(--text-dim);
+}
+.node .nhead .title {
+  font-family: var(--font-display); font-weight: 600; font-size: 13.5px;
+  color: var(--text); line-height: 1.2; letter-spacing: -0.01em;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.node .nbody { padding: 9px 12px 11px; }
+.node .nrow {
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 12px; color: var(--text-dim); padding: 2px 0;
+}
+.node .nrow .v { font-family: var(--font-mono); font-size: 11.5px; color: var(--text); }
+
+.node.trigger .nhead .ic { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.node.trigger .nhead .ic svg { stroke: var(--warn); }
+.node.logic .nhead .ic { background: color-mix(in srgb, var(--primary) 10%, transparent); }
+.node.logic .nhead .ic svg { stroke: var(--primary); }
+.node.action .nhead .ic { background: color-mix(in srgb, var(--ok) 14%, transparent); }
+.node.action .nhead .ic svg { stroke: var(--ok); }
+.node.noop .nhead .ic { background: var(--surface-2); }
+.node.noop .nhead .ic svg { stroke: var(--text-dim); }
+
+/* ===== PORTS ===== */
+.port {
+  position: absolute;
+  display: flex; align-items: center; gap: 6px;
+}
+.port .dot {
+  width: 11px; height: 11px; border-radius: 50%;
+  background: var(--surface); border: 2px solid var(--text-dim);
+  flex: 0 0 auto;
+}
+.port .lbl {
+  font-family: var(--font-mono); font-size: 9.5px; letter-spacing: 0.02em;
+  color: var(--text-dim); white-space: nowrap;
+  background: var(--bg); padding: 1px 4px; border-radius: 4px;
+}
+.port.in { left: -7px; flex-direction: row; }
+.port.in .lbl { order: 2; position: absolute; left: 16px; }
+.port.out { right: -7px; flex-direction: row-reverse; }
+.port.out .lbl { position: absolute; right: 16px; }
+.port.type-trigger .dot { border-color: var(--warn); }
+.port.type-device .dot { border-color: var(--primary); }
+.port.type-bool .dot { border-color: var(--ok); }
+.port.type-bool-false .dot { border-color: var(--text-dim); }
+.port.type-exec .dot { border-color: var(--accent); background: var(--accent); }
+
+/* ===== CONFIG PANEL ===== */
+.config {
+  grid-row: 1 / span 2; grid-column: 3;
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+  display: flex; flex-direction: column;
+  overflow: hidden;
+}
+.config .chead {
+  padding: 15px 16px 13px;
+  border-bottom: 1px solid var(--border);
+}
+.config .chead .ct {
+  display: flex; align-items: center; gap: 9px;
+}
+.config .chead .ic {
+  width: 26px; height: 26px; border-radius: 6px; flex: 0 0 auto;
+  background: color-mix(in srgb, var(--ok) 14%, transparent);
+  display: flex; align-items: center; justify-content: center;
+}
+.config .chead .ic svg { width: 15px; height: 15px; stroke: var(--ok); }
+.config .chead h2 {
+  font-family: var(--font-display); font-weight: 600; font-size: 16px;
+  letter-spacing: -0.01em; color: var(--text);
+}
+.config .chead .sub { font-family: var(--font-mono); font-size: 10.5px; color: var(--text-dim); margin-top: 2px; }
+.config .cbody { overflow-y: auto; padding: 16px; }
+
+.tbadge {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-family: var(--font-mono); font-size: 10.5px; font-weight: 500;
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--primary) 18%, transparent);
+  padding: 4px 9px; border-radius: 100px;
+  margin-bottom: 16px;
+}
+.tbadge svg { width: 12px; height: 12px; stroke: var(--primary); }
+
+.fld { margin-bottom: 16px; }
+.fld > label {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 12px; font-weight: 500; color: var(--text); margin-bottom: 6px;
+}
+.fld .ptype {
+  font-family: var(--font-mono); font-size: 9.5px; color: var(--text-dim);
+  background: var(--surface-2); padding: 1px 6px; border-radius: 4px;
+}
+.fld .input {
+  display: flex; align-items: center; gap: 9px;
+  width: 100%; padding: 9px 11px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-size: 13px; color: var(--text);
+}
+.fld .input:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent); }
+.fld .input.pick .devic {
+  width: 22px; height: 22px; border-radius: 5px; flex: 0 0 auto;
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+  display: flex; align-items: center; justify-content: center;
+}
+.fld .input.pick .devic svg { width: 13px; height: 13px; stroke: var(--primary); }
+.fld .input.pick .dname { font-weight: 500; }
+.fld .input.pick .dcap { font-family: var(--font-mono); font-size: 10.5px; color: var(--text-dim); }
+.fld .input input, .fld .input select {
+  border: none; outline: none; background: transparent; flex: 1;
+  font-family: inherit; font-size: 13px; color: var(--text); appearance: none;
+}
+.fld .input .unit { font-family: var(--font-mono); font-size: 11.5px; color: var(--text-dim); }
+.fld .input .num { font-family: var(--font-mono); font-weight: 500; }
+.fld .input .chev { margin-left: auto; color: var(--text-dim); }
+.fld .input .chev svg { width: 14px; height: 14px; stroke: currentColor; display: block; }
+.fld .input .arrow svg { width: 15px; height: 15px; stroke: var(--text-dim); display: block; }
+.fld .hint {
+  margin-top: 6px; font-size: 11px; color: var(--text-dim); line-height: 1.45;
+}
+.fld .hint code {
+  font-family: var(--font-mono); font-size: 10.5px;
+  background: var(--surface-2); color: var(--primary);
+  padding: 1px 5px; border-radius: 4px;
+}
+.slider-row { display: flex; align-items: center; gap: 12px; }
+.slider {
+  flex: 1; height: 5px; border-radius: 100px; background: var(--surface-2);
+  position: relative;
+}
+.slider .fill { position: absolute; left: 0; top: 0; bottom: 0; width: 40%; border-radius: 100px; background: var(--primary); }
+.slider .knob {
+  position: absolute; left: 40%; top: 50%; transform: translate(-50%,-50%);
+  width: 15px; height: 15px; border-radius: 50%; background: var(--surface);
+  border: 2px solid var(--primary);
+}
+.fld .err {
+  margin-top: 6px; font-size: 11px; color: var(--text-dim);
+}
+
+/* ===== RUN LOG ===== */
+.runlog {
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  display: flex; flex-direction: column;
+  overflow: hidden;
+}
+.runlog .lhead {
+  display: flex; align-items: center; gap: 10px;
+  padding: 9px 16px; border-bottom: 1px solid var(--border);
+}
+.runlog .lhead .lt {
+  font-family: var(--font-display); font-weight: 600; font-size: 13px; color: var(--text);
+  display: flex; align-items: center; gap: 7px;
+}
+.runlog .lhead .lt svg { width: 14px; height: 14px; stroke: var(--text-dim); }
+.runlog .lhead .runid { font-family: var(--font-mono); font-size: 10.5px; color: var(--text-dim); }
+.runlog .lhead .dur {
+  margin-left: auto; font-family: var(--font-mono); font-size: 10.5px;
+  color: var(--ok); display: inline-flex; align-items: center; gap: 6px;
+}
+.runlog .lhead .dur .led { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
+.runlog .lbody {
+  overflow-y: auto; padding: 8px 16px 12px;
+  font-family: var(--font-mono); font-size: 11.5px; line-height: 1.9;
+}
+.logline { display: flex; align-items: baseline; gap: 12px; white-space: nowrap; }
+.logline .ts { color: var(--text-dim); }
+.logline .sdot { width: 7px; height: 7px; border-radius: 50%; flex: 0 0 auto; align-self: center; }
+.logline .sdot.ok { background: var(--ok); }
+.logline .sdot.dim { background: var(--text-dim); }
+.logline .sdot.warn { background: var(--warn); }
+.logline .node-ref { color: var(--primary); font-weight: 500; }
+.logline .msg { color: var(--text); }
+.logline .msg .muted { color: var(--text-dim); }
+.logline .tag-ok { color: var(--ok); }
+.logline .tag-skip { color: var(--text-dim); }
+</style>
+</head>
+<body>
+<h2 class="sr-only">Reeve workflow editor — a typed visual node graph for the "Evening lights" automation, with node palette, canvas, config panel, and run log.</h2>
+
+<div class="app">
+
+  <aside class="sidebar">
+    <div class="brand">
+      <svg class="mark" viewBox="0 0 64 64" aria-hidden="true">
+        <g fill="none" stroke-linecap="round">
+          <g stroke="currentColor" stroke-width="5">
+            <line x1="17" y1="14" x2="17" y2="50"/>
+            <line x1="27" y1="14" x2="27" y2="50"/>
+            <line x1="37" y1="14" x2="37" y2="50"/>
+            <line x1="47" y1="14" x2="47" y2="50"/>
+          </g>
+          <line x1="11" y1="48" x2="53" y2="16" stroke="var(--accent)" stroke-width="5"/>
+        </g>
+      </svg>
+      <span class="wordmark">Reeve</span>
+    </div>
+
+    <div class="nav-section">Operate</div>
+    <a class="nav-item" href="#">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M3 12l9-9 9 9"/><path d="M5 10v10h14V10"/></svg>
+      Dashboard
+    </a>
+    <a class="nav-item" href="#">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="2"><rect x="3" y="4" width="7" height="7" rx="1"/><rect x="14" y="4" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="6" rx="1"/><rect x="14" y="14" width="7" height="6" rx="1"/></svg>
+      Devices
+    </a>
+    <a class="nav-item" href="#">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
+      Scenes
+    </a>
+    <a class="nav-item active" href="#">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="2"><circle cx="6" cy="6" r="2.4"/><circle cx="18" cy="18" r="2.4"/><circle cx="18" cy="6" r="2.4"/><path d="M8.4 6H15.6M6 8.4v5.2A4.4 4.4 0 0 0 10.4 18h5.2"/></svg>
+      Workflows
+    </a>
+    <a class="nav-item" href="#">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M4 19V5M4 19h16M8 16v-5M12 16V8M16 16v-3M20 16v-7"/></svg>
+      Energy
+    </a>
+
+    <div class="nav-section">Govern</div>
+    <a class="nav-item" href="#">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="2"><circle cx="12" cy="8" r="3.4"/><path d="M5 20c0-3.6 3.1-5.5 7-5.5s7 1.9 7 5.5"/></svg>
+      Users &amp; roles
+    </a>
+    <a class="nav-item" href="#">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M12 3l7 3v5c0 4.4-3 8-7 10-4-2-7-5.6-7-10V6z"/><path d="M9.5 12l1.8 1.8L15 10"/></svg>
+      Access &amp; PATs
+    </a>
+    <a class="nav-item" href="#">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+      Audit log
+    </a>
+
+    <div class="spacer"></div>
+
+    <a class="nav-item" href="#">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.2-1.7l2-1.5-2-3.4-2.3 1a7 7 0 0 0-2.9-1.7L13.2 2h-2.4l-.4 2.6a7 7 0 0 0-2.9 1.7l-2.3-1-2 3.4 2 1.5A7 7 0 0 0 5 12a7 7 0 0 0 .2 1.7l-2 1.5 2 3.4 2.3-1a7 7 0 0 0 2.9 1.7l.4 2.6h2.4l.4-2.6a7 7 0 0 0 2.9-1.7l2.3 1 2-3.4-2-1.5A7 7 0 0 0 19 12z"/></svg>
+      Settings
+    </a>
+    <div class="userbox">
+      <div class="avatar">DK</div>
+      <div>
+        <div class="uname">D. Kessler</div>
+        <div class="urole">role: operator</div>
+      </div>
+    </div>
+  </aside>
+
+  <div class="main">
+
+    <header class="topbar">
+      <div class="crumb">
+        <span>Workflows</span>
+        <span class="sep">/</span>
+        <span class="wf-name">Evening lights</span>
+      </div>
+      <span class="here" style="font-family:var(--font-mono);font-size:11px;color:var(--text-dim)">v14 · enabled</span>
+
+      <div class="grow"></div>
+
+      <div class="field-inline">
+        <label>Concurrency</label>
+        <div class="select" role="button" tabindex="0">
+          Single
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+        </div>
+      </div>
+
+      <button class="btn">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M5 13l4 4L19 7"/></svg>
+        Save
+      </button>
+      <button class="btn cta">
+        <svg viewBox="0 0 24 24"><path d="M7 5l12 7-12 7z"/></svg>
+        Run
+      </button>
+
+      <span class="statuspill"><span class="led"></span>Last run OK</span>
+    </header>
+
+    <div class="editor">
+
+      <section class="palette" aria-label="Block palette">
+        <div class="search">
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg>
+          <input type="text" placeholder="Search blocks…" value="" />
+        </div>
+        <div class="scroll">
+
+          <div class="pal-cat t"><span class="dot"></span>Triggers</div>
+          <div class="chip t" draggable="true">
+            <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M12 2a7 7 0 0 0-7 7c0 3 2 5 2 7h10c0-2 2-4 2-7a7 7 0 0 0-7-7z"/><path d="M9 21h6"/></svg></span>
+            Device state
+            <span class="grip"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><circle cx="9" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="18" r="1"/></svg></span>
+          </div>
+          <div class="chip t" draggable="true">
+            <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M12 1h0"/></svg></span>
+            Schedule
+            <span class="grip"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><circle cx="9" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="18" r="1"/></svg></span>
+          </div>
+          <div class="chip t" draggable="true">
+            <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M12 21s-7-5.2-7-11a7 7 0 0 1 14 0c0 5.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg></span>
+            Geofence
+            <span class="grip"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><circle cx="9" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="18" r="1"/></svg></span>
+          </div>
+          <div class="chip t" draggable="true">
+            <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M4 7h11a4 4 0 0 1 0 8H9"/><path d="M9 11l-3 4 3 4" transform="translate(0,-8)"/><path d="M6 11l3 4-3 4"/></svg></span>
+            Webhook
+            <span class="grip"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><circle cx="9" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="18" r="1"/></svg></span>
+          </div>
+
+          <div class="pal-cat l"><span class="dot"></span>Logic</div>
+          <div class="chip l" draggable="true">
+            <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M6 3v6a3 3 0 0 0 3 3h6"/><path d="M6 21v-6"/><circle cx="6" cy="3" r="0" /><path d="M15 9l3 3-3 3"/></svg></span>
+            If / Else
+            <span class="grip"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><circle cx="9" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="18" r="1"/></svg></span>
+          </div>
+          <div class="chip l" draggable="true">
+            <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M4 7h7l3 5h6"/><path d="M4 17h7l3-5"/><path d="M17 9l3 3-3 3"/></svg></span>
+            Switch
+            <span class="grip"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><circle cx="9" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="18" r="1"/></svg></span>
+          </div>
+          <div class="chip l" draggable="true">
+            <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l2.5 2.5"/></svg></span>
+            Wait
+            <span class="grip"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><circle cx="9" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="18" r="1"/></svg></span>
+          </div>
+          <div class="chip l" draggable="true">
+            <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M12 3l8 4v5c0 5-3.4 8-8 9-4.6-1-8-4-8-9V7z"/><path d="M12 8v4M12 15h0"/></svg></span>
+            Try / Catch
+            <span class="grip"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><circle cx="9" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="18" r="1"/></svg></span>
+          </div>
+
+          <div class="pal-cat a"><span class="dot"></span>Actions</div>
+          <div class="chip a" draggable="true">
+            <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 12h6M12 9v6"/></svg></span>
+            Set device
+            <span class="grip"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><circle cx="9" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="18" r="1"/></svg></span>
+          </div>
+          <div class="chip a" draggable="true">
+            <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M12 3l2.3 5.5L20 9l-4.3 3.8L17 19l-5-3-5 3 1.3-6.2L4 9l5.7-.5z"/></svg></span>
+            Activate scene
+            <span class="grip"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><circle cx="9" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="18" r="1"/></svg></span>
+          </div>
+          <div class="chip a" draggable="true">
+            <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M12 3a6 6 0 0 0-6 6c0 4-2 5-2 7h16c0-2-2-3-2-7a6 6 0 0 0-6-6z"/><path d="M10 21a2 2 0 0 0 4 0"/></svg></span>
+            Send notification
+            <span class="grip"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><circle cx="9" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="18" r="1"/></svg></span>
+          </div>
+          <div class="chip a" draggable="true">
+            <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><circle cx="6" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><path d="M6 8v8"/><path d="M11 6h7M11 18h7"/></svg></span>
+            Run sub-workflow
+            <span class="grip"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><circle cx="9" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="18" r="1"/></svg></span>
+          </div>
+          <div class="chip a" draggable="true">
+            <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M8 9l-3 3 3 3M16 9l3 3-3 3M13 6l-2 12"/></svg></span>
+            C# script
+            <span class="grip"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><circle cx="9" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="18" r="1"/></svg></span>
+          </div>
+
+        </div>
+      </section>
+
+      <section class="canvaswrap" aria-label="Workflow canvas">
+        <div class="canvas-toolbar">
+          <button aria-label="Zoom out"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M5 12h14"/></svg></button>
+          <span class="zoom">100%</span>
+          <button aria-label="Zoom in"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg></button>
+          <button aria-label="Fit to view"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+          <button aria-label="Auto-layout"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><rect x="3" y="10" width="5" height="4" rx="1"/><rect x="16" y="5" width="5" height="4" rx="1"/><rect x="16" y="15" width="5" height="4" rx="1"/><path d="M8 12h4M12 7v10M12 7h4M12 17h4"/></svg></button>
+        </div>
+
+        <div class="canvas-stage">
+          <svg class="edges" viewBox="0 0 920 560" preserveAspectRatio="none" aria-hidden="true">
+            <path d="M232 132 C 282 132, 286 152, 326 152" fill="none" stroke="var(--text-dim)" stroke-width="2"/>
+            <path d="M522 138 C 576 138, 582 96, 636 96" fill="none" stroke="var(--ok)" stroke-width="2.2"/>
+            <path d="M522 176 C 576 176, 582 246, 636 246" fill="none" stroke="var(--text-dim)" stroke-width="2" stroke-dasharray="5 4"/>
+            <path d="M832 96 C 876 96, 540 360, 312 392" fill="none" stroke="var(--text-dim)" stroke-width="2"/>
+            <path d="M832 246 C 876 300, 540 360, 312 392" fill="none" stroke="var(--text-dim)" stroke-width="2" stroke-dasharray="5 4"/>
+          </svg>
+
+          <div class="node trigger" style="left:36px; top:88px;">
+            <div class="nhead">
+              <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M12 2a7 7 0 0 0-7 7c0 3 2 5 2 7h10c0-2 2-4 2-7a7 7 0 0 0-7-7z"/><path d="M9 21h6"/></svg></span>
+              <div class="meta">
+                <div class="kind">Trigger · Device state</div>
+                <div class="title">Motion detected</div>
+              </div>
+            </div>
+            <div class="nbody">
+              <div class="nrow"><span>Device</span><span class="v">Hallway sensor</span></div>
+              <div class="nrow"><span>On change to</span><span class="v">occupied</span></div>
+            </div>
+            <span class="port out type-trigger" style="top:44px;"><span class="dot"></span><span class="lbl">Trigger</span></span>
+          </div>
+
+          <div class="node logic selected" style="left:330px; top:104px;">
+            <div class="nhead">
+              <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M6 3v6a3 3 0 0 0 3 3h6"/><path d="M6 21v-6"/><path d="M15 9l3 3-3 3"/></svg></span>
+              <div class="meta">
+                <div class="kind">Logic · If / Else</div>
+                <div class="title">Sun below horizon?</div>
+              </div>
+            </div>
+            <div class="nbody">
+              <div class="nrow"><span>Condition</span><span class="v">sun.elevation &lt; 0</span></div>
+            </div>
+            <span class="port in type-trigger" style="top:46px;"><span class="dot"></span><span class="lbl">Trigger</span></span>
+            <span class="port out type-bool" style="top:30px;"><span class="dot"></span><span class="lbl">true</span></span>
+            <span class="port out type-bool-false" style="top:68px;"><span class="dot"></span><span class="lbl">false</span></span>
+          </div>
+
+          <div class="node action" style="left:640px; top:48px;">
+            <div class="nhead">
+              <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 12h6M12 9v6"/></svg></span>
+              <div class="meta">
+                <div class="kind">Action · Set device</div>
+                <div class="title">Hallway lights 40%</div>
+              </div>
+            </div>
+            <div class="nbody">
+              <div class="nrow"><span>Target</span><span class="v">Hallway ceiling</span></div>
+              <div class="nrow"><span>Brightness</span><span class="v">40%</span></div>
+            </div>
+            <span class="port in type-exec" style="top:46px;"><span class="dot"></span><span class="lbl">exec</span></span>
+            <span class="port out type-exec" style="top:46px;"><span class="dot"></span><span class="lbl">done</span></span>
+          </div>
+
+          <div class="node noop" style="left:640px; top:212px; width:170px;">
+            <div class="nhead">
+              <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></svg></span>
+              <div class="meta">
+                <div class="kind">Logic · No-op</div>
+                <div class="title">Daylight — skip</div>
+              </div>
+            </div>
+            <div class="nbody">
+              <div class="nrow"><span>Pass-through</span><span class="v">no action</span></div>
+            </div>
+            <span class="port in type-exec" style="top:46px;"><span class="dot"></span><span class="lbl">exec</span></span>
+            <span class="port out type-exec" style="top:46px;"><span class="dot"></span><span class="lbl">done</span></span>
+          </div>
+
+          <div class="node action" style="left:120px; top:368px;">
+            <div class="nhead">
+              <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M12 3a6 6 0 0 0-6 6c0 4-2 5-2 7h16c0-2-2-3-2-7a6 6 0 0 0-6-6z"/><path d="M10 21a2 2 0 0 0 4 0"/></svg></span>
+              <div class="meta">
+                <div class="kind">Action · Send notification</div>
+                <div class="title">Notify household</div>
+              </div>
+            </div>
+            <div class="nbody">
+              <div class="nrow"><span>Channel</span><span class="v">push · all</span></div>
+              <div class="nrow"><span>Title</span><span class="v">Hallway · evening</span></div>
+            </div>
+            <span class="port in type-exec" style="top:46px;"><span class="dot"></span><span class="lbl">exec</span></span>
+          </div>
+        </div>
+      </section>
+
+      <aside class="config" aria-label="Node configuration">
+        <div class="chead">
+          <div class="ct">
+            <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M6 3v6a3 3 0 0 0 3 3h6"/><path d="M6 21v-6"/><path d="M15 9l3 3-3 3"/></svg></span>
+            <div>
+              <h2>Set device</h2>
+              <div class="sub">node · set-hallway-lights</div>
+            </div>
+          </div>
+        </div>
+        <div class="cbody">
+
+          <span class="tbadge">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M9 7l-5 5 5 5M15 7l5 5-5 5"/></svg>
+            Typed inputs · validated
+          </span>
+
+          <div class="fld">
+            <label>Target device <span class="ptype">Device</span></label>
+            <div class="input pick">
+              <span class="devic"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.6.7 1 1.6 1 2.5h6c0-.9.4-1.8 1-2.5A6 6 0 0 0 12 3z"/></svg></span>
+              <span><span class="dname">Hallway ceiling</span> <span class="dcap">(Light)</span></span>
+              <span class="chev"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg></span>
+            </div>
+            <div class="hint">Resolves a <code>LightDevice</code> capability. Override per-run with <code>${input.target}</code>.</div>
+          </div>
+
+          <div class="fld">
+            <label>Brightness <span class="ptype">Number 0–100</span></label>
+            <div class="input">
+              <span class="num">40</span>
+              <span class="unit">%</span>
+              <span class="chev"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M8 10l4-4 4 4M8 14l4 4 4-4"/></svg></span>
+            </div>
+            <div class="slider-row" style="margin-top:10px;">
+              <div class="slider"><span class="fill"></span><span class="knob"></span></div>
+            </div>
+          </div>
+
+          <div class="fld">
+            <label>Transition <span class="ptype">Duration</span></label>
+            <div class="input">
+              <input type="text" value="2s" />
+              <span class="arrow"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M12 8v4l2.5 2.5"/><circle cx="12" cy="12" r="9"/></svg></span>
+            </div>
+          </div>
+
+          <div class="fld">
+            <label>Color temperature <span class="ptype">Enum</span></label>
+            <div class="input">
+              <select><option>Warm (2700K)</option><option>Neutral (4000K)</option><option>Cool (5000K)</option></select>
+              <span class="chev"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg></span>
+            </div>
+          </div>
+
+          <div class="fld">
+            <label>When unreachable <span class="ptype">Policy</span></label>
+            <div class="input">
+              <select><option>Fail the run</option><option>Skip &amp; continue</option><option>Retry ×3</option></select>
+              <span class="chev"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg></span>
+            </div>
+            <div class="hint">All values are type-checked against the device contract before the workflow is saved.</div>
+          </div>
+
+        </div>
+      </aside>
+
+      <section class="runlog" aria-label="Run log">
+        <div class="lhead">
+          <span class="lt">
+            <svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+            Run log
+          </span>
+          <span class="runid">run · 7f3a2e · concurrency: Single</span>
+          <span class="dur"><span class="led"></span>completed in 412 ms</span>
+        </div>
+        <div class="lbody">
+          <div class="logline"><span class="ts">19:42:07.118</span><span class="sdot ok"></span><span class="msg"><span class="node-ref">[trigger]</span> Motion detected — Hallway sensor → <span class="muted">occupied</span> <span class="tag-ok">fired</span></span></div>
+          <div class="logline"><span class="ts">19:42:07.121</span><span class="sdot ok"></span><span class="msg"><span class="node-ref">[if-else]</span> sun.elevation = -4.2° → condition <span class="tag-ok">true</span></span></div>
+          <div class="logline"><span class="ts">19:42:07.124</span><span class="sdot dim"></span><span class="msg"><span class="node-ref">[no-op]</span> false branch <span class="tag-skip">skipped</span></span></div>
+          <div class="logline"><span class="ts">19:42:07.402</span><span class="sdot ok"></span><span class="msg"><span class="node-ref">[set-device]</span> Hallway ceiling → brightness 40% (2s) <span class="tag-ok">ok</span></span></div>
+          <div class="logline"><span class="ts">19:42:07.530</span><span class="sdot ok"></span><span class="msg"><span class="node-ref">[notify]</span> push → 3 recipients · "Hallway · evening" <span class="tag-ok">ok</span></span></div>
+        </div>
+      </section>
+
+    </div>
+  </div>
+</div>
+
+<script>
+// Minimal interactivity: select nodes, sync concurrency label. Purely cosmetic for the mockup.
+(function(){
+  var nodes = document.querySelectorAll('.node');
+  nodes.forEach(function(n){
+    n.addEventListener('click', function(){
+      nodes.forEach(function(x){ x.classList.remove('selected'); });
+      n.classList.add('selected');
+    });
+  });
+  var sel = document.querySelector('.select');
+  var modes = ['Single','Restart','Queued','Parallel'];
+  var i = 0;
+  if (sel) sel.addEventListener('click', function(){
+    i = (i + 1) % modes.length;
+    sel.childNodes[0].nodeValue = modes[i] + ' ';
+  });
+})();
+</script>
+</body>
+</html>

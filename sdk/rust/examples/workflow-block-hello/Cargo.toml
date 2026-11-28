@@ -1,0 +1,20 @@
+[package]
+name = "reeve-example-workflow-block-hello"
+version = "1.0.0"
+edition = "2021"
+description = "Example Reeve WASM workflow-block (Rust) — a 'hello' block that greets a name input. Reference source for the workflow-block-hello.wasm test fixture."
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+reeve-plugin-sdk = { path = "../.." }
+extism-pdk = "1"
+serde_json = "1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true

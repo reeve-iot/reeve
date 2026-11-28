@@ -1,0 +1,803 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Reeve — Engineered home automation for serious operators</title>
+<meta name="description" content="Reeve is self-hosted, engineered home automation for serious operators. Typed visual workflows, granular RBAC, OIDC federation, Kubernetes-native deployment. Built like a backend you'd ship at work." />
+<link rel="icon" type="image/svg+xml" href="logo/reeve-favicon.svg" />
+
+<meta property="og:type" content="website" />
+<meta property="og:url" content="https://reeve-iot.dev/" />
+<meta property="og:title" content="Reeve — Engineered home automation for serious operators" />
+<meta property="og:description" content="Self-hosted, engineered home automation for serious operators. Typed workflows, granular RBAC, OIDC, Kubernetes-native. MIT-licensed." />
+<meta property="og:image" content="https://reeve-iot.dev/og-image.png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="Reeve — Engineered home automation for serious operators" />
+<meta name="twitter:description" content="Self-hosted, engineered home automation for serious operators. Typed workflows, granular RBAC, OIDC, Kubernetes-native. MIT-licensed." />
+<meta name="twitter:image" content="https://reeve-iot.dev/og-image.png" />
+
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Spectral:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+
+<style>
+  :root {
+    --forest: #1B4332;
+    --forest-deep: #143329;
+    --forest-line: #2C5C46;
+    --brass: #C9A267;
+    --brass-deep: #A9854E;
+    --cream: #F8F4ED;
+    --cream-card: #FFFFFF;
+    --cream-line: #E7DFD1;
+    --slate: #475569;
+    --slate-soft: #6B7686;
+
+    --font-display: 'Spectral', Georgia, serif;
+    --font-body: 'Inter', system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+    --radius: 8px;
+    --radius-lg: 12px;
+    --maxw: 1140px;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html { scroll-behavior: smooth; }
+
+  body {
+    font-family: var(--font-body);
+    color: var(--slate);
+    background: var(--cream);
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  a { color: inherit; text-decoration: none; }
+
+  .wrap { max-width: var(--maxw); margin: 0 auto; padding: 0 28px; }
+
+  h1, h2, h3 { font-family: var(--font-display); color: var(--forest); font-weight: 600; line-height: 1.12; letter-spacing: -0.01em; }
+
+  .eyebrow {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--brass-deep);
+    font-weight: 500;
+  }
+
+  /* ---------- NAV ---------- */
+  header.nav {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    background: rgba(248, 244, 237, 0.88);
+    backdrop-filter: saturate(140%) blur(10px);
+    border-bottom: 1px solid var(--cream-line);
+  }
+  .nav-inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 68px;
+  }
+  .brand { display: flex; align-items: center; gap: 11px; }
+  .brand .mark { width: 30px; height: 30px; color: var(--forest); }
+  .brand .mark .accent { color: var(--brass); }
+  .brand .word {
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: 23px;
+    color: var(--forest);
+    letter-spacing: -0.02em;
+  }
+  .nav-links { display: flex; align-items: center; gap: 30px; }
+  .nav-links a {
+    font-size: 14.5px;
+    font-weight: 500;
+    color: var(--slate);
+    transition: color 0.15s ease;
+  }
+  .nav-links a:hover { color: var(--forest); }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    font-family: var(--font-body);
+    font-weight: 600;
+    font-size: 14.5px;
+    border-radius: var(--radius);
+    padding: 11px 20px;
+    cursor: pointer;
+    transition: transform 0.1s ease, background 0.15s ease, box-shadow 0.15s ease;
+    border: 1.5px solid transparent;
+    white-space: nowrap;
+  }
+  .btn:active { transform: translateY(1px); }
+  .btn-brass {
+    background: var(--brass);
+    color: var(--forest-deep);
+    border-color: var(--brass);
+  }
+  .btn-brass:hover { background: #d4b07c; box-shadow: 0 4px 16px rgba(201,162,103,0.32); }
+  .btn-outline-dark {
+    background: transparent;
+    color: var(--forest);
+    border-color: var(--forest);
+  }
+  .btn-outline-dark:hover { background: var(--forest); color: var(--cream); }
+  .btn-outline-light {
+    background: transparent;
+    color: var(--cream);
+    border-color: rgba(248,244,237,0.45);
+  }
+  .btn-outline-light:hover { border-color: var(--cream); background: rgba(248,244,237,0.08); }
+  .btn-lg { padding: 14px 26px; font-size: 15.5px; }
+
+  .nav-cta { display: flex; align-items: center; gap: 18px; }
+  .menu-toggle { display: none; background: none; border: 0; cursor: pointer; color: var(--forest); }
+
+  /* ---------- HERO ---------- */
+  .hero {
+    background: var(--forest);
+    color: var(--cream);
+    position: relative;
+    overflow: hidden;
+    border-bottom: 1px solid var(--forest-line);
+  }
+  .hero::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(44,92,70,0.30) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(44,92,70,0.30) 1px, transparent 1px);
+    background-size: 44px 44px;
+    mask-image: radial-gradient(ellipse 80% 70% at 70% 30%, #000 30%, transparent 75%);
+    -webkit-mask-image: radial-gradient(ellipse 80% 70% at 70% 30%, #000 30%, transparent 75%);
+    pointer-events: none;
+  }
+  .hero-grid {
+    position: relative;
+    display: grid;
+    grid-template-columns: 1.05fr 0.95fr;
+    gap: 56px;
+    align-items: center;
+    padding: 92px 0 100px;
+  }
+  .hero h1 {
+    color: var(--cream);
+    font-size: clamp(38px, 5vw, 60px);
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    margin: 22px 0 0;
+  }
+  .hero h1 .brass { color: var(--brass); }
+  .hero .sub {
+    font-size: 17.5px;
+    line-height: 1.62;
+    color: rgba(248,244,237,0.82);
+    max-width: 540px;
+    margin: 22px 0 0;
+  }
+  .hero-mark { width: 52px; height: 52px; color: var(--cream); }
+  .hero-mark .accent { color: var(--brass); }
+  .hero-ctas { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 34px; }
+  .trust {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 16px;
+    margin-top: 38px;
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    color: rgba(248,244,237,0.62);
+    letter-spacing: 0.02em;
+  }
+  .trust .dot { color: var(--brass); }
+
+  /* ---------- HERO VISUAL: terminal + workflow ---------- */
+  .terminal {
+    background: var(--forest-deep);
+    border: 1px solid var(--forest-line);
+    border-radius: var(--radius-lg);
+    box-shadow: 0 24px 60px rgba(0,0,0,0.32);
+    overflow: hidden;
+    font-family: var(--font-mono);
+  }
+  .term-bar {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 11px 14px;
+    border-bottom: 1px solid var(--forest-line);
+  }
+  .term-bar .led { width: 11px; height: 11px; border-radius: 50%; background: var(--forest-line); }
+  .term-bar .title {
+    margin-left: 8px;
+    font-size: 11.5px;
+    color: rgba(248,244,237,0.5);
+    letter-spacing: 0.04em;
+  }
+  .term-body { padding: 18px 18px 20px; font-size: 12.8px; line-height: 1.85; }
+  .term-body .ln { white-space: pre; }
+  .c-com { color: rgba(248,244,237,0.42); }
+  .c-key { color: var(--brass); }
+  .c-str { color: #9cc2ad; }
+  .c-dev { color: var(--cream); }
+  .c-ok  { color: #8fcf9f; }
+
+  .nodeflow {
+    margin-top: 14px;
+    background: var(--forest-deep);
+    border: 1px solid var(--forest-line);
+    border-radius: var(--radius-lg);
+    padding: 16px 18px;
+  }
+  .nodeflow .row { display: flex; align-items: center; gap: 10px; }
+  .wfnode {
+    flex: 1;
+    border: 1px solid var(--forest-line);
+    border-radius: var(--radius);
+    padding: 8px 10px;
+    background: rgba(44,92,70,0.18);
+  }
+  .wfnode .lbl {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--brass);
+  }
+  .wfnode .nm { font-family: var(--font-body); font-size: 13px; font-weight: 500; color: var(--cream); }
+  .wfnode.is-trigger { border-color: var(--brass-deep); }
+  .wf-arrow { color: var(--brass); flex: 0 0 auto; }
+
+  /* ---------- SECTION SCAFFOLD ---------- */
+  section { padding: 92px 0; }
+  .sec-head { max-width: 720px; }
+  .sec-head h2 { font-size: clamp(28px, 3.6vw, 38px); margin-top: 12px; }
+  .sec-head p { margin-top: 16px; font-size: 17px; color: var(--slate); }
+
+  /* ---------- WHY REEVE ---------- */
+  .why { background: var(--cream); border-bottom: 1px solid var(--cream-line); }
+  .why-grid { display: grid; grid-template-columns: 0.85fr 1.15fr; gap: 56px; align-items: center; }
+  .why-card {
+    background: var(--cream-card);
+    border: 1px solid var(--cream-line);
+    border-radius: var(--radius-lg);
+    padding: 30px 30px 32px;
+    border-left: 4px solid var(--brass);
+  }
+  .why-card .mark-lg { width: 64px; height: 64px; color: var(--forest); margin-bottom: 18px; }
+  .why-card .mark-lg .accent { color: var(--brass); }
+  .why p.story { font-size: 18px; line-height: 1.7; color: var(--slate); }
+  .why p.story strong { color: var(--forest); font-weight: 600; }
+  .why p.story + p.story { margin-top: 18px; }
+
+  /* ---------- FEATURES ---------- */
+  .features { background: var(--cream); }
+  .pillar { margin-top: 56px; }
+  .pillar:first-of-type { margin-top: 40px; }
+  .pillar-head { display: flex; align-items: baseline; gap: 14px; padding-bottom: 18px; border-bottom: 1px solid var(--cream-line); }
+  .pillar-head .idx { font-family: var(--font-mono); font-size: 13px; color: var(--brass-deep); font-weight: 500; }
+  .pillar-head h3 { font-size: 22px; }
+  .pillar-head .tag { font-size: 14px; color: var(--slate-soft); margin-left: auto; }
+  .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 24px; }
+  .card {
+    background: var(--cream-card);
+    border: 1px solid var(--cream-line);
+    border-radius: var(--radius-lg);
+    padding: 26px 26px 28px;
+    transition: border-color 0.18s ease, transform 0.18s ease;
+  }
+  .card:hover { border-color: var(--brass); transform: translateY(-2px); }
+  .card .ico {
+    width: 42px; height: 42px;
+    display: flex; align-items: center; justify-content: center;
+    border-radius: var(--radius);
+    background: rgba(27,67,50,0.06);
+    color: var(--forest);
+    margin-bottom: 16px;
+  }
+  .card .ico svg { width: 22px; height: 22px; }
+  .card h4 { font-family: var(--font-display); font-size: 19px; font-weight: 600; color: var(--forest); }
+  .card p { margin-top: 9px; font-size: 14.8px; line-height: 1.6; color: var(--slate); }
+
+  /* ---------- COMPARE ---------- */
+  .compare { background: var(--forest); color: var(--cream); }
+  .compare h2 { color: var(--cream); }
+  .compare .sec-head p { color: rgba(248,244,237,0.78); }
+  .compare .eyebrow { color: var(--brass); }
+  .cmp-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; margin-top: 48px; }
+  .cmp {
+    background: var(--forest-deep);
+    border: 1px solid var(--forest-line);
+    border-radius: var(--radius-lg);
+    padding: 30px 30px 32px;
+  }
+  .cmp.is-reeve { border-color: var(--brass-deep); }
+  .cmp .h {
+    display: flex; align-items: center; gap: 12px;
+    padding-bottom: 18px; margin-bottom: 18px;
+    border-bottom: 1px solid var(--forest-line);
+  }
+  .cmp .h .badge {
+    font-family: var(--font-mono);
+    font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase;
+    padding: 4px 10px; border-radius: 100px;
+  }
+  .cmp.is-ha .badge { background: rgba(248,244,237,0.1); color: rgba(248,244,237,0.78); }
+  .cmp.is-reeve .badge { background: var(--brass); color: var(--forest-deep); }
+  .cmp .h .title { font-family: var(--font-display); font-size: 20px; font-weight: 600; color: var(--cream); }
+  .cmp ul { list-style: none; }
+  .cmp li { position: relative; padding-left: 28px; margin: 13px 0; font-size: 15px; line-height: 1.55; color: rgba(248,244,237,0.85); }
+  .cmp li svg { position: absolute; left: 0; top: 3px; width: 17px; height: 17px; color: var(--brass); }
+  .compare .foot {
+    margin-top: 30px;
+    font-size: 15px;
+    color: rgba(248,244,237,0.78);
+  }
+  .compare .foot a { color: var(--brass); font-weight: 500; border-bottom: 1px solid rgba(201,162,103,0.4); }
+  .compare .foot a:hover { border-bottom-color: var(--brass); }
+
+  /* ---------- FINAL CTA ---------- */
+  .final {
+    background: var(--forest-deep);
+    color: var(--cream);
+    text-align: center;
+    border-top: 1px solid var(--forest-line);
+  }
+  .final .mark-lg { width: 56px; height: 56px; color: var(--cream); margin: 0 auto 24px; }
+  .final .mark-lg .accent { color: var(--brass); }
+  .final h2 { color: var(--cream); font-size: clamp(30px, 4vw, 44px); max-width: 760px; margin: 0 auto; }
+  .final p { margin: 20px auto 0; max-width: 560px; font-size: 17px; color: rgba(248,244,237,0.8); }
+  .final .final-ctas { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; margin-top: 36px; }
+
+  /* ---------- FOOTER ---------- */
+  footer.site {
+    background: var(--forest);
+    color: rgba(248,244,237,0.7);
+    border-top: 1px solid var(--forest-line);
+    padding: 54px 0 40px;
+  }
+  .foot-top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 32px; }
+  .foot-brand { max-width: 320px; }
+  .foot-brand .brand .word { color: var(--cream); }
+  .foot-brand .mark { color: var(--cream); }
+  .foot-brand .mark .accent { color: var(--brass); }
+  .foot-brand p { margin-top: 14px; font-size: 14px; line-height: 1.6; color: rgba(248,244,237,0.6); }
+  .foot-cols { display: flex; gap: 56px; flex-wrap: wrap; }
+  .foot-col h5 {
+    font-family: var(--font-mono);
+    font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase;
+    color: var(--brass); font-weight: 500; margin-bottom: 14px;
+  }
+  .foot-col a { display: block; font-size: 14px; color: rgba(248,244,237,0.72); margin: 8px 0; transition: color 0.15s ease; }
+  .foot-col a:hover { color: var(--cream); }
+  .foot-bottom {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px;
+    margin-top: 44px; padding-top: 24px; border-top: 1px solid var(--forest-line);
+    font-size: 13px; color: rgba(248,244,237,0.55);
+  }
+  .preview-pill {
+    display: inline-flex; align-items: center; gap: 8px;
+    font-family: var(--font-mono); font-size: 11.5px; letter-spacing: 0.06em;
+    padding: 5px 12px; border-radius: 100px;
+    border: 1px solid var(--brass-deep); color: var(--brass);
+  }
+
+  /* ---------- RESPONSIVE ---------- */
+  @media (max-width: 900px) {
+    .hero-grid, .why-grid, .cmp-cols, .cards { grid-template-columns: 1fr; }
+    .hero-grid { gap: 44px; padding: 64px 0 72px; }
+    .hero-visual { order: 2; }
+    .nav-links { display: none; }
+    .nav-cta .btn:not(.menu-cta) { display: none; }
+    .menu-toggle { display: inline-flex; }
+    section { padding: 64px 0; }
+    .pillar-head .tag { display: none; }
+  }
+  @media (max-width: 560px) {
+    .wrap { padding: 0 18px; }
+    .why-card, .cmp, .card { padding: 22px; }
+  }
+</style>
+</head>
+<body>
+
+<header class="nav">
+  <div class="wrap nav-inner">
+    <a href="#top" class="brand" aria-label="Reeve home">
+      <svg class="mark" viewBox="0 0 60 60" stroke="currentColor" stroke-width="4" stroke-linecap="round" fill="none" aria-hidden="true">
+        <line x1="12" y1="10" x2="12" y2="50"/><line x1="22" y1="10" x2="22" y2="50"/>
+        <line x1="32" y1="10" x2="32" y2="50"/><line x1="42" y1="10" x2="42" y2="50"/>
+        <line class="accent" x1="6" y1="48" x2="48" y2="12"/>
+      </svg>
+      <span class="word">Reeve</span>
+    </a>
+
+    <nav class="nav-links" aria-label="Primary">
+      <a href="#features">Features</a>
+      <a href="https://github.com/reeve-iot/reeve#documentation">Docs</a>
+      <a href="#compare">Is Reeve for you?</a>
+      <a href="https://github.com/reeve-iot/reeve">GitHub</a>
+    </nav>
+
+    <div class="nav-cta">
+      <a href="https://github.com/reeve-iot/reeve#demo" class="btn btn-brass">Try the demo</a>
+      <button class="menu-toggle btn-outline-dark menu-cta" id="menuToggle" aria-label="Toggle menu" style="border-radius:8px;border:1.5px solid var(--forest);padding:8px;">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main id="top">
+<section class="hero">
+  <div class="wrap hero-grid">
+    <div class="hero-copy">
+      <svg class="hero-mark" viewBox="0 0 60 60" stroke="currentColor" stroke-width="4" stroke-linecap="round" fill="none" aria-hidden="true">
+        <line x1="12" y1="10" x2="12" y2="50"/><line x1="22" y1="10" x2="22" y2="50"/>
+        <line x1="32" y1="10" x2="32" y2="50"/><line x1="42" y1="10" x2="42" y2="50"/>
+        <line class="accent" x1="6" y1="48" x2="48" y2="12"/>
+      </svg>
+
+      <h1>Engineered home automation<br />for <span class="brass">serious operators.</span></h1>
+
+      <p class="sub">
+        Typed visual workflows, granular RBAC, OIDC federation, Kubernetes-native deployment.
+        Built the way you'd build a backend at work — testable, audited, multi-replica. It's for
+        homes that have outgrown single-box, single-admin automation.
+      </p>
+
+      <div class="hero-ctas">
+        <a href="https://github.com/reeve-iot/reeve#demo" class="btn btn-brass btn-lg">Try the live demo</a>
+        <a href="https://github.com/reeve-iot/reeve" class="btn btn-outline-light btn-lg">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.37.5 0 5.78 0 12.29c0 5.2 3.44 9.6 8.2 11.16.6.1.82-.25.82-.56v-2c-3.34.7-4.04-1.58-4.04-1.58-.55-1.36-1.33-1.72-1.33-1.72-1.09-.73.08-.72.08-.72 1.2.08 1.84 1.21 1.84 1.21 1.07 1.79 2.8 1.27 3.48.97.11-.76.42-1.27.76-1.56-2.67-.3-5.47-1.3-5.47-5.79 0-1.28.47-2.33 1.23-3.15-.12-.3-.53-1.5.12-3.14 0 0 1-.31 3.3 1.2a11.6 11.6 0 0 1 6 0c2.28-1.51 3.29-1.2 3.29-1.2.65 1.64.24 2.84.12 3.14.77.82 1.23 1.87 1.23 3.15 0 4.5-2.81 5.48-5.49 5.77.43.36.81 1.08.81 2.18v3.23c0 .31.22.67.83.56A12.02 12.02 0 0 0 24 12.29C24 5.78 18.63.5 12 .5z"/></svg>
+          View on GitHub
+        </a>
+      </div>
+
+      <div class="trust">
+        <span>MIT</span><span class="dot">·</span>
+        <span>Self-hosted</span><span class="dot">·</span>
+        <span>.NET 11</span><span class="dot">·</span>
+        <span>Kubernetes-native</span>
+      </div>
+    </div>
+
+    <div class="hero-visual">
+      <div class="terminal" role="img" aria-label="Terminal showing a Reeve deployment with three backend replicas healthy">
+        <div class="term-bar">
+          <span class="led" style="background:#C9A267;"></span>
+          <span class="led"></span>
+          <span class="led"></span>
+          <span class="title">reeve — terminal</span>
+        </div>
+        <div class="term-body">
+<div class="ln"><span class="c-com">$</span> helm upgrade --install reeve reeve/reeve \</div>
+<div class="ln">    <span class="c-key">--set</span> backend.replicas=<span class="c-str">3</span> <span class="c-key">--set</span> oidc.enabled=<span class="c-str">true</span></div>
+<div class="ln c-com"># waiting for advisory-lock leader election…</div>
+<div class="ln"><span class="c-ok">✓</span> <span class="c-dev">reeve-backend-0</span>   leader   ready</div>
+<div class="ln"><span class="c-ok">✓</span> <span class="c-dev">reeve-backend-1</span>   follower ready</div>
+<div class="ln"><span class="c-ok">✓</span> <span class="c-dev">reeve-backend-2</span>   follower ready</div>
+<div class="ln"><span class="c-ok">✓</span> <span class="c-dev">timescaledb</span>       hypertables ok</div>
+<div class="ln"><span class="c-ok">✓</span> <span class="c-dev">redis</span>             signalr backplane</div>
+<div class="ln c-com"># 3/3 replicas serving — RBAC + audit live</div>
+        </div>
+      </div>
+
+      <div class="nodeflow" role="img" aria-label="A typed workflow: motion trigger feeds an after-sunset condition into a lights-on action">
+        <div class="row">
+          <div class="wfnode is-trigger">
+            <div class="lbl">Trigger</div>
+            <div class="nm">Motion · hall</div>
+          </div>
+          <svg class="wf-arrow" width="22" height="14" viewBox="0 0 22 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M1 7h17m0 0-5-5m5 5-5 5"/></svg>
+          <div class="wfnode">
+            <div class="lbl">Condition</div>
+            <div class="nm">After sunset</div>
+          </div>
+          <svg class="wf-arrow" width="22" height="14" viewBox="0 0 22 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M1 7h17m0 0-5-5m5 5-5 5"/></svg>
+          <div class="wfnode">
+            <div class="lbl">Action</div>
+            <div class="nm">Lights → 40%</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="why" id="why">
+  <div class="wrap why-grid">
+    <div class="why-card">
+      <svg class="mark-lg" viewBox="0 0 60 60" stroke="currentColor" stroke-width="4" stroke-linecap="round" fill="none" aria-hidden="true">
+        <line x1="12" y1="10" x2="12" y2="50"/><line x1="22" y1="10" x2="22" y2="50"/>
+        <line x1="32" y1="10" x2="32" y2="50"/><line x1="42" y1="10" x2="42" y2="50"/>
+        <line class="accent" x1="6" y1="48" x2="48" y2="12"/>
+      </svg>
+      <span class="eyebrow">est. role · the reeve</span>
+      <h3 style="font-size:24px;margin-top:10px;">The operator who runs the manor.</h3>
+    </div>
+
+    <div>
+      <span class="eyebrow">Why Reeve</span>
+      <p class="story" style="margin-top:14px;">
+        A <strong>reeve</strong> was the medieval estate manager — the trusted operator who actually ran a
+        manor day to day. They kept the records, enforced the rules, and knew every tenant and every harvest.
+        The lord owned it; the reeve made it work.
+      </p>
+      <p class="story">
+        We named the product Reeve because that is exactly the role it plays in your home: a competent, quiet
+        operator that runs it the way you'd run production. You don't notice it when it's working — that's the
+        whole point. The tally mark in our logo is the reeve's ledger, the way they counted before
+        double-entry bookkeeping existed.
+      </p>
+    </div>
+  </div>
+</section>
+
+<section class="features" id="features">
+  <div class="wrap">
+    <div class="sec-head">
+      <span class="eyebrow">Built to last</span>
+      <h2>Three pillars. No black box.</h2>
+      <p>Reeve is engineered, open, and operator-grade. Every capability is something you'd expect from production infrastructure — not a hobby integration.</p>
+    </div>
+
+    <div class="pillar">
+      <div class="pillar-head">
+        <span class="idx">01</span>
+        <h3>Engineered</h3>
+        <span class="tag">Typed · audited · testable · reproducible</span>
+      </div>
+      <div class="cards">
+        <div class="card">
+          <div class="ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="6" r="2.5"/><circle cx="19" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M7.5 6h9M5 8.5v3.5a3 3 0 0 0 3 3h2m9-6.5v3.5a3 3 0 0 1-3 3h-2"/></svg>
+          </div>
+          <h4>Typed visual workflows</h4>
+          <p>A node-based engine with typed I/O, branching, and Try/Catch error layers. Read it like a diagram, reason about it like code.</p>
+        </div>
+        <div class="card">
+          <div class="ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18M3 12h18M3 19h12"/><circle cx="19" cy="19" r="2"/></svg>
+          </div>
+          <h4>Audit log &amp; observability</h4>
+          <p>Every state change, automation, and admin action is recorded with user, action, resource, and timestamp. OpenTelemetry traces ship to Prometheus and Jaeger.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="pillar">
+      <div class="pillar-head">
+        <span class="idx">02</span>
+        <h3>Open &amp; extensible</h3>
+        <span class="tag">C# plugins · MIT · GitOps · no lock-in</span>
+      </div>
+      <div class="cards">
+        <div class="card">
+          <div class="ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3v4a2 2 0 0 1-2 2H4m0 0v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-4m-6 4h6m0-6v6"/></svg>
+          </div>
+          <h4>C# and WebAssembly plugins</h4>
+          <p>Native .NET plugins are trusted, in-process code; WebAssembly plugins run sandboxed. Vendors own their device translation; the host holds no per-plugin code. MIT-licensed, no SaaS, no vendor lock.</p>
+        </div>
+        <div class="card">
+          <div class="ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+          </div>
+          <h4>OIDC federation</h4>
+          <p>OpenID Connect against Keycloak, Authentik, Auth0, or Entra — plus local PBKDF2, scoped Personal Access Tokens, and TOTP 2FA. The operator stays in control.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="pillar">
+      <div class="pillar-head">
+        <span class="idx">03</span>
+        <h3>Operator-grade</h3>
+        <span class="tag">RBAC · multi-replica · runs in production</span>
+      </div>
+      <div class="cards">
+        <div class="card">
+          <div class="ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3"/><path d="M3.5 20a5.5 5.5 0 0 1 11 0M17 11l1.6 1.6L22 9.2"/><path d="M16 16l1.6 1.6L21 14.2"/></svg>
+          </div>
+          <h4>Granular RBAC</h4>
+          <p>31 permission codes with per-device overrides and time-windowed access. Grant the cleaner the porch light from 9 to 5 — and nothing else.</p>
+        </div>
+        <div class="card">
+          <div class="ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/><path d="M3 21h18"/></svg>
+          </div>
+          <h4>Energy &amp; tariff modelling</h4>
+          <p>TimescaleDB hypertables track gas, electricity, and water with time-variable tariffs, scheduled coefficients, and fixed-cost separation for real utility billing.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="pillar">
+      <div class="pillar-head">
+        <span class="idx">—</span>
+        <h3>Kubernetes-native, end to end</h3>
+        <span class="tag">Helm · Redis backplane · leader election</span>
+      </div>
+      <div class="cards" style="grid-template-columns:1fr;">
+        <div class="card" style="display:flex;gap:20px;align-items:flex-start;">
+          <div class="ico" aria-hidden="true" style="flex:0 0 auto;">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5 3.5 6.5v8L12 18.5l8.5-4v-8z"/><path d="M12 8.5 7.5 6.5M12 8.5l4.5-2M12 8.5v6"/></svg>
+          </div>
+          <div>
+            <h4>One Helm chart, real production posture</h4>
+            <p style="max-width:760px;">Multi-replica stateless backend, a Redis SignalR backplane for real-time updates across replicas, advisory-lock leader election for scheduled work, and DaemonSet adapters for hardware. The same deploy you'd give a service at work — at home.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="compare" id="compare">
+  <div class="wrap">
+    <div class="sec-head">
+      <span class="eyebrow">Honest about scope</span>
+      <h2>Is Reeve for you?</h2>
+      <p>Reeve goes deep, not wide — we invest in architecture, access control, and operations rather than chasing integration count. If breadth of device support is your single most important need, Reeve may not be your tool, and we'd rather say so now.</p>
+    </div>
+
+    <div class="cmp-cols">
+      <div class="cmp is-reeve">
+        <div class="h">
+          <span class="badge">Reeve fits when…</span>
+        </div>
+        <ul>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m5 12 5 5L20 7"/></svg>
+            You run 50+ devices across your home.
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m5 12 5 5L20 7"/></svg>
+            Multiple people need different levels of access.
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m5 12 5 5L20 7"/></svg>
+            You already run OIDC / Keycloak and want to federate identity.
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m5 12 5 5L20 7"/></svg>
+            You want automations you can test and version.
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m5 12 5 5L20 7"/></svg>
+            You deploy on Kubernetes or across machines.
+          </li>
+        </ul>
+      </div>
+
+      <div class="cmp is-ha">
+        <div class="h">
+          <span class="badge">Reeve isn't for you if…</span>
+        </div>
+        <ul>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m5 12 5 5L20 7"/></svg>
+            You run a single box and want it simple.
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m5 12 5 5L20 7"/></svg>
+            Raw integration breadth is your #1 criterion.
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m5 12 5 5L20 7"/></svg>
+            You prefer YAML-only config.
+          </li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="final">
+  <div class="wrap">
+    <svg class="mark-lg" viewBox="0 0 60 60" stroke="currentColor" stroke-width="4" stroke-linecap="round" fill="none" aria-hidden="true">
+      <line x1="12" y1="10" x2="12" y2="50"/><line x1="22" y1="10" x2="22" y2="50"/>
+      <line x1="32" y1="10" x2="32" y2="50"/><line x1="42" y1="10" x2="42" y2="50"/>
+      <line class="accent" x1="6" y1="48" x2="48" y2="12"/>
+    </svg>
+    <h2>Run your home the way you run production.</h2>
+    <p>Spin up the live demo, or read the source. No signup, no SaaS, no telemetry phoning home.</p>
+    <div class="final-ctas">
+      <a href="https://github.com/reeve-iot/reeve#demo" class="btn btn-brass btn-lg">Try the live demo</a>
+      <a href="https://github.com/reeve-iot/reeve" class="btn btn-outline-light btn-lg">View on GitHub</a>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="site">
+  <div class="wrap">
+    <div class="foot-top">
+      <div class="foot-brand">
+        <div class="brand">
+          <svg class="mark" viewBox="0 0 60 60" stroke="currentColor" stroke-width="4" stroke-linecap="round" fill="none" aria-hidden="true">
+            <line x1="12" y1="10" x2="12" y2="50"/><line x1="22" y1="10" x2="22" y2="50"/>
+            <line x1="32" y1="10" x2="32" y2="50"/><line x1="42" y1="10" x2="42" y2="50"/>
+            <line class="accent" x1="6" y1="48" x2="48" y2="12"/>
+          </svg>
+          <span class="word">Reeve</span>
+        </div>
+        <p>Engineered home automation for serious operators. Self-hosted, MIT-licensed, .NET 11 and Kubernetes-native.</p>
+        <span class="preview-pill" style="margin-top:18px;">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 7v5l3 2"/><circle cx="12" cy="12" r="9"/></svg>
+          Version 1.0
+        </span>
+      </div>
+
+      <div class="foot-cols">
+        <div class="foot-col">
+          <h5>Product</h5>
+          <a href="#features">Features</a>
+          <a href="#compare">Is Reeve for you?</a>
+          <a href="https://github.com/reeve-iot/reeve#demo">Live demo</a>
+          <a href="https://github.com/reeve-iot/reeve/blob/main/CHANGELOG.md">Changelog</a>
+        </div>
+        <div class="foot-col">
+          <h5>Resources</h5>
+          <a href="https://github.com/reeve-iot/reeve#documentation">Documentation</a>
+          <a href="#compare">Why Reeve</a>
+          <a href="https://github.com/reeve-iot/reeve/tree/main/deploy/helm">Helm chart</a>
+          <a href="https://github.com/reeve-iot/reeve#writing-a-plugin">Plugin SDK</a>
+        </div>
+        <div class="foot-col">
+          <h5>Project</h5>
+          <a href="https://github.com/reeve-iot/reeve">GitHub</a>
+          <a href="https://github.com/reeve-iot/reeve/blob/main/LICENSE">MIT license</a>
+          <a href="https://github.com/reeve-iot/reeve/issues">Issues</a>
+          <a href="https://github.com/reeve-iot/reeve/discussions">Discussions</a>
+        </div>
+      </div>
+    </div>
+
+    <div class="foot-bottom">
+      <span>© 2026 Reeve · MIT licensed · No vendor lock, no SaaS, no black box.</span>
+      <span style="font-family:var(--font-mono);">Engineered home automation for serious operators.</span>
+    </div>
+  </div>
+</footer>
+
+<script>
+  (function () {
+    var toggle = document.getElementById('menuToggle');
+    var links = document.querySelector('.nav-links');
+    if (toggle && links) {
+      toggle.addEventListener('click', function () {
+        var open = links.style.display === 'flex';
+        links.style.display = open ? '' : 'flex';
+        links.style.flexDirection = 'column';
+        links.style.position = 'absolute';
+        links.style.top = '68px';
+        links.style.left = '0';
+        links.style.right = '0';
+        links.style.background = 'var(--cream)';
+        links.style.borderBottom = '1px solid var(--cream-line)';
+        links.style.padding = open ? '' : '18px 28px';
+        links.style.gap = '18px';
+      });
+    }
+  })();
+</script>
+
+</body>
+</html>

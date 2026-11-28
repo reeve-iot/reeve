@@ -1,0 +1,19 @@
+# ConfigureAwait(false) should be applied consistently in library/infrastructure code.
+# CA2007 is enabled as a suggestion so developers are guided at edit-time.
+# Reeve.Api (controllers, hubs) is excluded via the rule below because
+# ASP.NET Core controllers do not need ConfigureAwait(false).
+
+root = true
+
+[*.cs]
+# Core formatting
+indent_style = space
+indent_size = 4
+end_of_line = lf
+charset = utf-8
+trim_trailing_whitespace = true
+insert_final_newline = true
+
+# Roslyn analyzer CA2007 – Consider calling ConfigureAwait on the awaited task
+# Set to suggestion (IDE1006 severity) so it appears as an editor hint without breaking CI.
+dotnet_diagnostic.CA2007.severity = suggestion

@@ -1,0 +1,27 @@
+{{- if .Values.grafana.dashboards.enabled }}
+{{- /*
+  Bundles the Reeve Grafana dashboards (vendored under the chart's
+  dashboards/ directory) into a ConfigMap carrying the Grafana sidecar
+  discovery label. The kiwigrid/k8s-sidecar that ships with the
+  grafana / kube-prometheus-stack charts watches for ConfigMaps labelled
+  `grafana_dashboard: "1"` and auto-imports each data entry as a dashboard.
+  Opt-in via grafana.dashboards.enabled (default false) so installs without
+  a sidecar are unaffected.
+*/}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "reeve.fullname" . }}-grafana-dashboards
+  labels:
+    {{- include "reeve.labels" . | nindent 4 }}
+    {{ .Values.grafana.dashboards.label }}: {{ .Values.grafana.dashboards.labelValue | quote }}
+  {{- with .Values.grafana.dashboards.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+data:
+  {{- range $path, $_ := .Files.Glob "dashboards/*.json" }}
+  {{ base $path }}: |-
+    {{- $.Files.Get $path | nindent 4 }}
+  {{- end }}
+{{- end }}

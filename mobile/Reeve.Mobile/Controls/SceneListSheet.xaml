@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<ContentView
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:vm="clr-namespace:Reeve.Mobile.Core.ViewModels;assembly=Reeve.Mobile.Core"
+    xmlns:scenes="clr-namespace:Reeve.Mobile.Core.Scenes;assembly=Reeve.Mobile.Core"
+    x:Class="Reeve.Mobile.Controls.SceneListSheet"
+    x:Name="Root"
+    x:DataType="vm:SceneListSheetViewModel"
+    HorizontalOptions="Fill">
+
+    <VerticalStackLayout Spacing="12" Padding="20,16,20,20">
+
+        <Label Text="{Binding Title}"
+               FontSize="19"
+               FontAttributes="Bold"
+               TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+
+        <CollectionView ItemsSource="{Binding Scenes}"
+                        SelectionMode="None"
+                        HeightRequest="360"
+                        VerticalScrollBarVisibility="Default">
+            <CollectionView.ItemTemplate>
+                <DataTemplate x:DataType="scenes:SceneChip">
+                    <Grid MinimumHeightRequest="56"
+                          ColumnDefinitions="*"
+                          Padding="4,0">
+                        <Grid.GestureRecognizers>
+                            <TapGestureRecognizer
+                                Command="{Binding BindingContext.RunCommand, Source={x:Reference Root}}"
+                                CommandParameter="{Binding .}" />
+                        </Grid.GestureRecognizers>
+
+                        <Label Text="{Binding Name}"
+                               FontSize="16"
+                               VerticalOptions="Center"
+                               MaxLines="1"
+                               LineBreakMode="TailTruncation"
+                               TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                    </Grid>
+                </DataTemplate>
+            </CollectionView.ItemTemplate>
+        </CollectionView>
+
+    </VerticalStackLayout>
+</ContentView>

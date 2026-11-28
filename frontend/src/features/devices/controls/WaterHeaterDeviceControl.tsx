@@ -1,0 +1,265 @@
+import Box from '@mui/material/Box'
+import Stack from '@mui/material/Stack'
+import Typography from '@mui/material/Typography'
+import Switch from '@mui/material/Switch'
+import Tooltip from '@mui/material/Tooltip'
+import Chip from '@mui/material/Chip'
+import Slider from '@mui/material/Slider'
+import MenuItem from '@mui/material/MenuItem'
+import TextField from '@mui/material/TextField'
+import FormControlLabel from '@mui/material/FormControlLabel'
+import { useMutation } from '@tanstack/react-query'
+import type { TypedWaterHeaterDevice } from '../../../contracts/typedDeviceContracts'
+import { queryClient } from '../../../lib/queryClient'
+import { useDeviceCommandTarget } from '../commandTarget'
+import {
+  buildCapabilityModel,
+  getCapability,
+  toggleValue,
+  numberValue,
+  textValue,
+} from './capabilityRendering'
+import { formatOpenEnumLabel } from '../../../lib/enumLabel'
+import { getCategoryIcon } from '../deviceCategory'
+import { useCommandErrorMeta } from './commandErrorCopy'
+import { useServerSyncedState } from './useServerSyncedState'
+import {
+  CanonicalDeviceType,
+  canonicalToggle,
+  canonicalNumber,
+  canonicalOpenEnum,
+  type DeviceCommandValue,
+} from '../../../contracts/capabilityAvailability'
+import { formatNumber } from '../../../lib/formatNumber'
+
+interface WaterHeaterDeviceControlProps {
+  device: TypedWaterHeaterDevice
+  canControl?: boolean
+  compact?: boolean
+}
+
+const WaterHeaterCapabilityKeys = {
+  isOn: 'waterheater.isOn',
+  currentTemperature: 'waterheater.currentTemperature',
+  targetTemperature: 'waterheater.targetTemperature',
+  mode: 'waterheater.mode',
+  awayMode: 'waterheater.awayMode',
+} as const
+
+export function WaterHeaterDeviceControl({
+  device,
+  canControl = false,
+  compact = false,
+}: WaterHeaterDeviceControlProps) {
+  const { id: deviceId } = device
+
+  const model = buildCapabilityModel(device)
+
+  const isOnEntry = getCapability(model, WaterHeaterCapabilityKeys.isOn)
+  const currentTempEntry = getCapability(model, WaterHeaterCapabilityKeys.currentTemperature)
+  const targetTempEntry = getCapability(model, WaterHeaterCapabilityKeys.targetTemperature)
+  const modeEntry = getCapability(model, WaterHeaterCapabilityKeys.mode)
+  const awayModeEntry = getCapability(model, WaterHeaterCapabilityKeys.awayMode)
+
+  const isOn = toggleValue(isOnEntry) ?? false
+  const currentTemperature = numberValue(currentTempEntry)
+  const targetTemperature = numberValue(targetTempEntry)
+  const mode = textValue(modeEntry)
+  const availableModes = modeEntry?.allowedTokens ?? null
+  const awayMode = toggleValue(awayModeEntry)
+
+  const showCurrentTemp = currentTempEntry !== undefined
+  const showTargetTemp = targetTempEntry !== undefined && (targetTempEntry?.controllable ?? false)
+  const showMode = modeEntry !== undefined && availableModes && availableModes.length > 0
+  const showAwayMode = awayModeEntry !== undefined
+
+  const targetMin = targetTempEntry?.min ?? 30
+  const targetMax = targetTempEntry?.max ?? 80
+  const targetStep = targetTempEntry?.step ?? 0.5
+  const [targetTempDraft, setTargetTempDraft] = useServerSyncedState(targetTemperature, targetMin)
+
+  const canTogglePower = canControl && (isOnEntry?.controllable ?? true)
+  const canSetTargetTemp = canControl && (targetTempEntry?.controllable ?? false)
+  const canSetMode = canControl && (modeEntry?.controllable ?? false)
+  const canSetAwayMode = canControl && (awayModeEntry?.controllable ?? false)
+
+  const commandErrorMeta = useCommandErrorMeta()
+  const commands = useDeviceCommandTarget()
+  const canonicalCommandMutation = useMutation({
+    meta: commandErrorMeta,
+    mutationFn: (values: DeviceCommandValue[]) =>
+      commands.sendCanonicalCommand(deviceId, { deviceType: CanonicalDeviceType.WaterHeater, values }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: commands.invalidateKeyFor(deviceId) })
+    },
+  })
+
+  const isCommandPending = canonicalCommandMutation.isPending
+
+  const handleTogglePower = () => {
+    if (!canTogglePower) return
+    canonicalCommandMutation.mutate([canonicalToggle(WaterHeaterCapabilityKeys.isOn, !isOn)])
+  }
+
+  const handleTargetTempCommit = (_: Event | React.SyntheticEvent, value: number | number[]) => {
+    if (!canSetTargetTemp) return
+    const v = Array.isArray(value) ? value[0] : value
+    canonicalCommandMutation.mutate([canonicalNumber(WaterHeaterCapabilityKeys.targetTemperature, v)])
+  }
+
+  const handleModeChange = (value: string) => {
+    if (!canSetMode) return
+    canonicalCommandMutation.mutate([canonicalOpenEnum(WaterHeaterCapabilityKeys.mode, value)])
+  }
+
+  const handleAwayModeChange = (checked: boolean) => {
+    if (!canSetAwayMode) return
+    canonicalCommandMutation.mutate([canonicalToggle(WaterHeaterCapabilityKeys.awayMode, checked)])
+  }
+
+  if (compact) {
+    return (
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+        <Box sx={{ color: isOn ? 'primary.main' : 'text.disabled', opacity: isOn ? 1 : 0.5, display: 'flex' }}>
+          {getCategoryIcon('WaterHeater', { fontSize: 'small' })}
+        </Box>
+        <Typography variant="body2" color={isOn ? 'textPrimary' : 'textDisabled'}>
+          {isOn
+            ? currentTemperature !== null
+              ? `${formatNumber(currentTemperature, 'celsius')}`
+              : 'On'
+            : 'Off'}
+        </Typography>
+      </Box>
+    )
+  }
+
+  return (
+    <Stack spacing={3} sx={{ width: '100%', py: 1 }}>
+      <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
+        <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
+          <Box
+            sx={{
+              width: 48,
+              height: 48,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              borderRadius: '50%',
+              bgcolor: isOn ? 'primary.light' : 'action.disabledBackground',
+              color: isOn ? 'primary.main' : 'text.disabled',
+              transition: 'all 0.3s ease',
+            }}
+          >
+            {getCategoryIcon('WaterHeater', { sx: { fontSize: '1.5rem' } })}
+          </Box>
+          <Box>
+            <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+              {isOn ? 'Heating' : 'Off'}
+            </Typography>
+            <Typography variant="body2" color="textSecondary">
+              {mode
+                ? formatOpenEnumLabel(mode)
+                : currentTemperature !== null && showCurrentTemp
+                  ? `${formatNumber(currentTemperature, 'celsius')}`
+                  : 'No data'}
+            </Typography>
+          </Box>
+        </Stack>
+        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+          {awayMode === true && (
+            <Chip label="Away" size="small" color="info" variant="outlined" />
+          )}
+          <Tooltip title={isOn ? 'Turn off' : 'Turn on'}>
+            <Switch
+              checked={isOn}
+              onChange={handleTogglePower}
+              disabled={!canTogglePower || isCommandPending}
+              color="primary"
+              slotProps={{ input: { 'aria-label': isOn ? 'Turn off' : 'Turn on', role: 'switch' } }}
+            />
+          </Tooltip>
+        </Stack>
+      </Stack>
+
+      {showCurrentTemp && currentTemperature !== null && (
+        <Box>
+          <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.5 }}>
+            {currentTempEntry?.label ?? 'Current temperature'}
+          </Typography>
+          <Chip
+            label={`${formatNumber(currentTemperature, 'celsius')}`}
+            size="small"
+            variant="outlined"
+            data-testid="current-temperature-badge"
+          />
+        </Box>
+      )}
+
+      {showTargetTemp && (
+        <Box sx={{ px: 1 }}>
+          <Typography variant="body2" sx={{ fontWeight: 600, mb: 1 }}>
+            {targetTempEntry?.label ?? 'Target temperature'}{' '}
+            {targetTemperature !== null ? `— ${formatNumber(targetTemperature, 'celsius')}` : ''}
+          </Typography>
+          <Slider
+            value={targetTempDraft}
+            min={targetMin}
+            max={targetMax}
+            step={targetStep}
+            onChange={(_, v) => setTargetTempDraft(v as number)}
+            onChangeCommitted={handleTargetTempCommit}
+            disabled={!canSetTargetTemp || isCommandPending}
+            valueLabelDisplay="auto"
+            valueLabelFormat={(v) => `${formatNumber(v, 'celsius')}`}
+            aria-label={targetTempEntry?.label ?? 'Target temperature'}
+            data-testid="target-temperature-slider"
+          />
+        </Box>
+      )}
+
+      {showMode && (
+        <Box sx={{ px: 1 }}>
+          <Typography variant="caption" sx={{ fontWeight: 600, display: 'block', mb: 0.5 }}>
+            {modeEntry?.label ?? 'Mode'}
+          </Typography>
+          <TextField
+            select
+            fullWidth
+            size="small"
+            value={mode ?? ''}
+            onChange={(e) => handleModeChange(e.target.value)}
+            disabled={!canSetMode || isCommandPending}
+            data-testid="waterheater-mode-select"
+          >
+            <MenuItem value="">
+              <em>None</em>
+            </MenuItem>
+            {availableModes!.map((m) => (
+              <MenuItem key={m} value={m}>
+                {formatOpenEnumLabel(m)}
+              </MenuItem>
+            ))}
+          </TextField>
+        </Box>
+      )}
+
+      {showAwayMode && (
+        <Box sx={{ px: 1 }}>
+          <FormControlLabel
+            control={
+              <Switch
+                checked={awayMode ?? false}
+                onChange={(e) => handleAwayModeChange(e.target.checked)}
+                disabled={!canSetAwayMode || isCommandPending}
+                slotProps={{ input: { 'aria-label': 'Away mode', role: 'switch' } }}
+                data-testid="waterheater-away-switch"
+              />
+            }
+            label={awayModeEntry?.label ?? 'Away mode'}
+          />
+        </Box>
+      )}
+    </Stack>
+  )
+}

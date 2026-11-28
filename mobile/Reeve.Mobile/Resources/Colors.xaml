@@ -1,0 +1,48 @@
+﻿<?xml version="1.0" encoding="UTF-8" ?>
+<?xaml-comp compile="true" ?>
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
+
+    <Color x:Key="InkDark">#0F1714</Color>       <Color x:Key="InkLight">#F8F4ED</Color>
+    <Color x:Key="SurDark">#172420</Color>       <Color x:Key="SurLight">#FFFFFF</Color>
+    <Color x:Key="Sur2Dark">#1F2E28</Color>      <Color x:Key="Sur2Light">#F1EADC</Color>
+    <Color x:Key="LineDark">#2C3D36</Color>      <Color x:Key="LineLight">#E5DCCB</Color>
+    <Color x:Key="TxtDark">#EDEAE1</Color>       <Color x:Key="TxtLight">#22302A</Color>
+    <Color x:Key="MutDark">#9DB0A6</Color>       <Color x:Key="MutLight">#5C6A61</Color>
+    <Color x:Key="MicDark">#6E7D74</Color>       <Color x:Key="MicLight">#9AA8A0</Color>
+
+    <Color x:Key="AccentDark">#D2A969</Color>    <Color x:Key="AccentLight">#C9A267</Color>
+    <Color x:Key="BrandDark">#D2A969</Color>     <Color x:Key="BrandLight">#1B4332</Color>
+    <Color x:Key="BrandInkDark">#13201A</Color>  <Color x:Key="BrandInkLight">#F8F4ED</Color>
+
+    <Color x:Key="OkDark">#5FB089</Color>        <Color x:Key="OkLight">#3F7D5A</Color>
+    <Color x:Key="OkTextDark">#5FB089</Color>    <Color x:Key="OkTextLight">#397051</Color>
+    <Color x:Key="OkInkDark">#0F1714</Color>     <Color x:Key="OkInkLight">#FFFFFF</Color>
+    <Color x:Key="WarnDark">#D9B97E</Color>      <Color x:Key="WarnLight">#B8862F</Color>
+    <Color x:Key="WarnTextDark">#D9B97E</Color>  <Color x:Key="WarnTextLight">#80601F</Color>
+    <Color x:Key="WarnInkDark">#0F1714</Color>   <Color x:Key="WarnInkLight">#1A241E</Color>
+    <Color x:Key="ErrDark">#D9755C</Color>       <Color x:Key="ErrLight">#B4533E</Color>
+    <Color x:Key="ErrTextDark">#DD7C64</Color>   <Color x:Key="ErrTextLight">#A24B38</Color>
+    <Color x:Key="ErrInkDark">#0F1714</Color>    <Color x:Key="ErrInkLight">#FFFFFF</Color>
+    <Color x:Key="InfoDark">#94A3B8</Color>      <Color x:Key="InfoLight">#475569</Color>
+    <Color x:Key="InfoTextDark">#94A3B8</Color>  <Color x:Key="InfoTextLight">#475569</Color>
+    <Color x:Key="InfoInkDark">#0F1714</Color>   <Color x:Key="InfoInkLight">#FFFFFF</Color>
+
+    <Color x:Key="OkTileInkDark">#8AC1A3</Color>    <Color x:Key="OkTileInkLight">#325D45</Color>
+    <Color x:Key="WarnTileInkDark">#DFC89C</Color>  <Color x:Key="WarnTileInkLight">#645222</Color>
+    <Color x:Key="ErrTileInkDark">#E29D8A</Color>   <Color x:Key="ErrTileInkLight">#7C4334</Color>
+    <Color x:Key="InfoTileInkDark">#AFB8C4</Color>  <Color x:Key="InfoTileInkLight">#3C4A56</Color>
+
+    <Color x:Key="LiveDark">#D9B97E</Color>      <Color x:Key="LiveLight">#B8862F</Color>
+    <Color x:Key="LiveInkDark">#0F1714</Color>   <Color x:Key="LiveInkLight">#1A241E</Color>
+    <Color x:Key="FaultDark">#D9755C</Color>     <Color x:Key="FaultLight">#B4533E</Color>
+
+    <SolidColorBrush x:Key="LineBrush"  Color="{AppThemeBinding Light={StaticResource LineLight},  Dark={StaticResource LineDark}}" />
+    <SolidColorBrush x:Key="FaultBrush" Color="{AppThemeBinding Light={StaticResource FaultLight}, Dark={StaticResource FaultDark}}" />
+    <SolidColorBrush x:Key="BrandBrush" Color="{AppThemeBinding Light={StaticResource BrandLight}, Dark={StaticResource BrandDark}}" />
+    <SolidColorBrush x:Key="OkBrush"    Color="{AppThemeBinding Light={StaticResource OkLight},    Dark={StaticResource OkDark}}" />
+    <SolidColorBrush x:Key="SurBrush"   Color="{AppThemeBinding Light={StaticResource SurLight},   Dark={StaticResource SurDark}}" />
+    <SolidColorBrush x:Key="Sur2Brush"  Color="{AppThemeBinding Light={StaticResource Sur2Light},  Dark={StaticResource Sur2Dark}}" />
+
+</ResourceDictionary>

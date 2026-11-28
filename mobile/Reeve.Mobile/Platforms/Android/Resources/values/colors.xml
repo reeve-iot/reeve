@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="colorPrimary">#0F1714</color>
+    <color name="colorPrimaryDark">#0F1714</color>
+    <color name="colorAccent">#D2A969</color>
+
+    <color name="reeve_ink">#F8F4ED</color>
+    <color name="reeve_sur">#FFFFFF</color>
+    <color name="reeve_sur2">#F1EADC</color>
+    <color name="reeve_line">#E5DCCB</color>
+
+    <color name="reeve_txt">#22302A</color>
+    <color name="reeve_mut">#5C6A61</color>
+
+    <color name="reeve_live">#B8862F</color>
+    <color name="reeve_live_ink">#1A241E</color>
+    <color name="reeve_warn">#B8862F</color>
+    <color name="reeve_ok">#3F7D5A</color>
+    <color name="reeve_info">#475569</color>
+    <color name="reeve_fault">#B4533E</color>
+
+    <color name="reeve_widget_chrome_bg">@color/reeve_sur</color>
+    <color name="reeve_widget_chrome_line">@color/reeve_line</color>
+</resources>

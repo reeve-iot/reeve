@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<ContentView
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:shapes="clr-namespace:Microsoft.Maui.Controls.Shapes;assembly=Microsoft.Maui.Controls"
+    IsVisible="{Binding ShowConfirm}"
+    x:Class="Reeve.Mobile.Controls.ConfirmPillView">
+
+    <Border StrokeThickness="0"
+            MinimumHeightRequest="48"
+            Margin="16,8,16,16"
+            Padding="16,6"
+            AutomationId="ConfirmPill"
+            BackgroundColor="{AppThemeBinding Light={StaticResource BrandLight}, Dark={StaticResource BrandDark}}">
+        <Border.StrokeShape>
+            <shapes:RoundRectangle CornerRadius="24" />
+        </Border.StrokeShape>
+        <Border.GestureRecognizers>
+            <TapGestureRecognizer Command="{Binding ConfirmPendingCommand}" />
+        </Border.GestureRecognizers>
+        <SemanticProperties.Description>
+            <Binding Path="PendingConfirmText" StringFormat="Confirm: {0}" />
+        </SemanticProperties.Description>
+        <HorizontalStackLayout Spacing="8" HorizontalOptions="Center" VerticalOptions="Center">
+            <Border IsVisible="{Binding HasPendingConfirmSwatch}"
+                    StrokeThickness="2"
+                    HeightRequest="24"
+                    WidthRequest="24"
+                    VerticalOptions="Center"
+                    Stroke="{AppThemeBinding Light={StaticResource BrandInkLight}, Dark={StaticResource BrandInkDark}}"
+                    BackgroundColor="{Binding PendingConfirmSwatch, Converter={StaticResource HexToColorConverter}}">
+                <Border.StrokeShape>
+                    <shapes:RoundRectangle CornerRadius="12" />
+                </Border.StrokeShape>
+            </Border>
+            <Label Text="{Binding PendingConfirmText}"
+                   FontSize="15"
+                   FontAttributes="Bold"
+                   VerticalOptions="Center"
+                   TextColor="{AppThemeBinding Light={StaticResource BrandInkLight}, Dark={StaticResource BrandInkDark}}" />
+        </HorizontalStackLayout>
+    </Border>
+</ContentView>

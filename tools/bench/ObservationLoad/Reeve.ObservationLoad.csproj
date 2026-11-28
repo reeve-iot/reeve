@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>$(ReeveTargetFramework)</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Reeve.ObservationLoad</RootNamespace>
+    <AssemblyName>Reeve.ObservationLoad</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <IsPublishable>false</IsPublishable>
+    <NoWarn>$(NoWarn);MSB3277</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\backend\src\Reeve.Application\Reeve.Application.csproj" />
+    <ProjectReference Include="..\..\..\backend\src\Reeve.Infrastructure\Reeve.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>

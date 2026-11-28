@@ -1,0 +1,546 @@
+using System.Formats.Tar;
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
+using System.Reflection.Emit;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using NSec.Cryptography;
+using NSubstitute;
+using Reeve.Application.Abstractions;
+using Reeve.Application.Auditing;
+using Reeve.Application.Authorization;
+using Reeve.Application.Plugins;
+using Reeve.Domain.Entities;
+using Reeve.Domain.Permissions;
+using Reeve.Infrastructure.Integrations;
+using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Providers;
+using Reeve.Infrastructure.Repositories;
+using Xunit;
+using Reeve.Infrastructure.Cluster.Mutex;
+
+namespace Reeve.Infrastructure.Tests.Plugins;
+
+public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDisposable
+{
+    private const string OciHost = "registry.example";
+    private const string Version = "1.0.0";
+
+    private readonly ReeveDbContext _db;
+    private readonly IAuthorizationService _authz = Substitute.For<IAuthorizationService>();
+    private readonly IAuditWriter _auditWriter = Substitute.For<IAuditWriter>();
+    private readonly Reeve.Application.Repositories.IOciArtifactClient _oci =
+        Substitute.For<Reeve.Application.Repositories.IOciArtifactClient>();
+    private readonly IWasmHotInstaller _wasmHotInstaller = Substitute.For<IWasmHotInstaller>();
+    private readonly Guid _actorId = Guid.NewGuid();
+    private readonly Guid _repoId = Guid.NewGuid();
+    private readonly string _pluginsRoot =
+        Path.Combine(Path.GetTempPath(), "reeve-reg-gate-" + Guid.NewGuid().ToString("N"));
+    private string _entrySha256 = "";
+    private Reeve.Application.Versioning.IHostRuntimeVersion _hostRuntime =
+        Reeve.Application.Versioning.HostRuntimeVersion.Current;
+    private byte[] _entryBytes = [];
+    private bool _requireSignature;
+    private bool _requireSignatureWasm;
+    private static readonly byte[] SigningKeySeed = Enumerable.Range(7, 32).Select(i => (byte)i).ToArray();
+
+    public PluginRepositoryServiceRegistrationInstallGateTests()
+    {
+        _db = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+
+        _authz.EnsurePermissionAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Task.CompletedTask);
+        _authz.GetPermissionCodesAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyCollection<string>>(
+                new[] { PermissionCodes.IntegrationsManage, PermissionCodes.WorkloadsApprove }));
+    }
+
+    public void Dispose()
+    {
+        _db.Dispose();
+        try { if (Directory.Exists(_pluginsRoot)) Directory.Delete(_pluginsRoot, recursive: true); }
+        catch (IOException) { }
+    }
+
+    [Fact]
+    public async Task Installing_an_assembly_that_declares_factories_without_a_registration_is_refused()
+    {
+        StageLayer("PluginWithBareFactory", "BareFactory.dll");
+        SeedRelease("bare-factory", "BareFactory.dll");
+
+        var act = () => CreateService().InstallAsync(_actorId, _repoId, Request(), CancellationToken.None);
+
+        var thrown = await act.Should().ThrowAsync<PluginInstallFailedException>();
+        thrown.Which.Reason.Should().Be(PluginRepositoryService.MissingPluginRegistrationReason);
+        thrown.Which.Message.Should().Contain("BareFactory",
+            "the operator is told which types the plugin must list in its registration");
+    }
+
+    [Fact]
+    public async Task Installing_an_assembly_whose_block_the_library_refuses_is_refused()
+    {
+        StageLayer("PluginWithRefusedBlock", "RefusedBlock.dll");
+        SeedRelease("refused-block", "RefusedBlock.dll");
+
+        var act = () => CreateService().InstallAsync(_actorId, _repoId, Request(), CancellationToken.None);
+
+        var thrown = await act.Should().ThrowAsync<PluginInstallFailedException>();
+        thrown.Which.Reason.Should().Be(PluginRepositoryService.BlockDeclarationRefusedReason);
+        thrown.Which.Message.Should().Contain("RefusedBlockRegistrationOfBlocks", "the operator is told which registration is refused");
+        (Directory.Exists(_pluginsRoot) ? Directory.GetFiles(_pluginsRoot, "RefusedBlock.dll", SearchOption.AllDirectories) : []).Should().BeEmpty(
+            "a refused artifact is not left on disk");
+    }
+
+    [Fact]
+    public async Task Installing_an_assembly_that_declares_a_registration_passes_the_gate()
+    {
+        StageLayer("PluginWithDuplicateId", "DuplicateId.dll");
+        SeedRelease("duplicate-id", "DuplicateId.dll");
+
+        Exception? caught = null;
+        try
+        {
+            await CreateService().InstallAsync(_actorId, _repoId, Request(), CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            caught = ex;
+        }
+
+        (caught as PluginInstallFailedException)?.Reason.Should()
+            .NotBe(PluginRepositoryService.MissingPluginRegistrationReason,
+                "this assembly exports its factory through an IPluginRegistration");
+    }
+
+    [Fact]
+    public async Task Installing_an_assembly_with_no_factory_types_passes_the_gate()
+    {
+        StageLayerFromFile(typeof(Reeve.PluginAbstractions.IPluginFactory).Assembly.Location, "NoFactories.dll");
+        SeedRelease("no-factories", "NoFactories.dll");
+
+        Exception? caught = null;
+        try
+        {
+            await CreateService().InstallAsync(_actorId, _repoId, Request(), CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            caught = ex;
+        }
+
+        (caught as PluginInstallFailedException)?.Reason.Should()
+            .NotBe(PluginRepositoryService.MissingPluginRegistrationReason);
+    }
+
+    [Fact]
+    public async Task Installing_an_assembly_for_a_newer_runtime_is_refused_and_audited_before_recording()
+    {
+        var runtimeMajor = Reeve.Application.Versioning.HostRuntimeVersion.Current.Major;
+        _hostRuntime = new Reeve.Application.Versioning.HostRuntimeVersion(runtimeMajor);
+        var dllPath = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".dll");
+        try
+        {
+            var builder = new PersistedAssemblyBuilder(new AssemblyName("FuturePlugin"), typeof(object).Assembly);
+            var constructor = typeof(System.Runtime.Versioning.TargetFrameworkAttribute).GetConstructor([typeof(string)])!;
+            builder.SetCustomAttribute(new CustomAttributeBuilder(constructor, [$".NETCoreApp,Version=v{runtimeMajor + 1}.0"]));
+            builder.DefineDynamicModule("main");
+            using (var stream = File.Create(dllPath)) builder.Save(stream);
+            StageLayerFromFile(dllPath, "Future.dll");
+            SeedRelease("future-runtime", "Future.dll");
+
+            var act = () => CreateService().InstallAsync(_actorId, _repoId, Request(), CancellationToken.None);
+
+            var thrown = await act.Should().ThrowAsync<PluginInstallFailedException>();
+            thrown.Which.Reason.Should().Be("target_framework_unsupported");
+            (await _db.PluginInstallations.CountAsync()).Should().Be(0);
+            await _auditWriter.Received(1).WriteAsync(
+                Arg.Is<Reeve.Application.Auditing.AuditEntry>(entry => entry.Action == "plugin.install.failed"),
+                Arg.Any<CancellationToken>());
+        }
+        finally
+        {
+            File.Delete(dllPath);
+        }
+    }
+
+    [Theory]
+    [InlineData("core:alerts")]
+    [InlineData("..")]
+    public async Task A_release_whose_type_id_claims_a_reserved_storage_namespace_is_refused_and_audited(string pluginTypeId)
+    {
+        StageLayer("PluginWithBareFactory", "BareFactory.dll");
+        SeedRelease(pluginTypeId, "BareFactory.dll");
+
+        var act = () => CreateService().InstallAsync(_actorId, _repoId, Request(), CancellationToken.None);
+
+        var thrown = await act.Should().ThrowAsync<PluginInstallFailedException>();
+        thrown.Which.Reason.Should().Be("reserved_storage_namespace");
+        (await _db.PluginInstallations.CountAsync()).Should().Be(0);
+        await _auditWriter.Received(1).WriteAsync(
+            Arg.Is<Reeve.Application.Auditing.AuditEntry>(entry => entry.Action == "plugin.install.failed"
+                && AuditMetadataReader.Reason(entry) == "reserved_storage_namespace"
+                && AuditMetadataReader.Field(entry, "PluginTypeId") == pluginTypeId),
+            Arg.Any<CancellationToken>());
+    }
+
+    public enum ReleaseSignature { None, Valid, Tampered }
+
+    [Theory]
+    [InlineData(true, ReleaseSignature.None, "signature_required")]
+    [InlineData(true, ReleaseSignature.Tampered, "signature_required")]
+    [InlineData(true, ReleaseSignature.Valid, PluginRepositoryService.MissingPluginRegistrationReason)]
+    [InlineData(false, ReleaseSignature.None, PluginRepositoryService.MissingPluginRegistrationReason)]
+    [InlineData(false, ReleaseSignature.Tampered, PluginRepositoryService.MissingPluginRegistrationReason)]
+    public async Task RequireSignature_judges_an_oci_release_before_its_assembly_is_inspected(
+        bool requireSignature, ReleaseSignature signature, string expectedReason)
+    {
+        _requireSignature = requireSignature;
+        StageLayer("PluginWithBareFactory", "BareFactory.dll");
+        SeedRelease("bare-factory", "BareFactory.dll", signature);
+
+        var act = () => CreateService().InstallAsync(_actorId, _repoId, Request(), CancellationToken.None);
+
+        var thrown = await act.Should().ThrowAsync<PluginInstallFailedException>();
+        thrown.Which.Reason.Should().Be(expectedReason,
+            "the inspection that loads the assembly refuses it with the registration reason, so any other reason means it never ran");
+        (await _db.PluginInstallations.CountAsync()).Should().Be(0);
+        (Directory.Exists(_pluginsRoot) ? Directory.GetFiles(_pluginsRoot, "BareFactory.dll", SearchOption.AllDirectories) : [])
+            .Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true, ReleaseSignature.None, "plugin.signature.unsigned", true)]
+    [InlineData(true, ReleaseSignature.Tampered, "plugin.signature.rejected", true)]
+    [InlineData(true, ReleaseSignature.Valid, "plugin.signature.verified", false)]
+    [InlineData(false, ReleaseSignature.None, "plugin.signature.unsigned", false)]
+    [InlineData(false, ReleaseSignature.Tampered, "plugin.signature.rejected", false)]
+    public async Task RequireSignatureWasm_judges_an_oci_wasm_release(
+        bool requireSignatureWasm, ReleaseSignature signature, string auditAction, bool refused)
+    {
+        _requireSignatureWasm = requireSignatureWasm;
+        StageLayerFromBytes([0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00], "module.wasm");
+        SeedRelease("wasm-module", "module.wasm", signature, loader: "wasm");
+
+        Exception? caught = null;
+        try
+        {
+            await CreateService().InstallAsync(_actorId, _repoId, Request(), CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            caught = ex;
+        }
+
+        await _auditWriter.Received(1).WriteAsync(
+            Arg.Is<Reeve.Application.Auditing.AuditEntry>(entry => entry.Action == auditAction), Arg.Any<CancellationToken>());
+        if (refused)
+        {
+            caught.Should().BeOfType<PluginInstallFailedException>().Which.Reason.Should().Be("signature_required");
+            (await _db.PluginInstallations.CountAsync()).Should().Be(0);
+        }
+        else
+        {
+            (caught as PluginInstallFailedException)?.Reason.Should().NotBe("signature_required");
+        }
+    }
+
+    [Theory]
+    [InlineData("config:host:host", false)]
+    [InlineData("config:HOST:url", false)]
+    [InlineData("config:Missing:host", true)]
+    public async Task A_native_release_whose_host_token_names_no_declared_text_field_is_refused_before_anything_is_written(
+        string hostToken, bool refused)
+    {
+        StageLayer("PluginWithConfigSchema", "ConfigSchema.dll", "Reeve.Plugins.ConfigSchemaFixture");
+        SeedRelease("config-schema-fixture", "ConfigSchema.dll", hostToken: hostToken);
+
+        var caught = await CatchInstallAsync();
+
+        if (refused)
+        {
+            caught.Should().BeOfType<PluginInstallFailedException>().Which.Reason.Should().Be("invalid_manifest");
+            (await _db.PluginInstallations.CountAsync()).Should().Be(0);
+            (await _db.PluginGrants.CountAsync()).Should().Be(0);
+            (Directory.Exists(_pluginsRoot) ? Directory.GetFiles(_pluginsRoot, "ConfigSchema.dll", SearchOption.AllDirectories) : [])
+                .Should().BeEmpty();
+        }
+        else
+        {
+            (caught as PluginInstallFailedException)?.Reason.Should().NotBe("invalid_manifest");
+        }
+    }
+
+    [Theory]
+    [InlineData("http://192.168.1.20", true)]
+    [InlineData("192.168.1.20:8899", false)]
+    public async Task An_update_that_carries_config_refuses_a_value_the_target_release_cannot_read_as_a_host(string value, bool refused)
+    {
+        StageLayer("PluginWithConfigSchema", "ConfigSchema.dll", "Reeve.Plugins.ConfigSchemaFixture");
+        SeedRelease("config-schema-fixture", "ConfigSchema.dll", hostToken: "config:host:host");
+        var instance = new PluginInstance(Guid.NewGuid(), "config-schema-fixture", "Camera", false, DateTimeOffset.UnixEpoch);
+        _db.PluginInstances.Add(instance);
+        await _db.SaveChangesAsync();
+
+        var caught = await CatchInstallAsync(Request() with
+        {
+            InstanceId = instance.Id,
+            Config = new Dictionary<string, string> { ["host"] = value },
+        });
+
+        if (refused)
+        {
+            caught.Should().BeOfType<PluginConfigFieldInvalidException>().Which.InvalidFields.Should().Equal("host");
+            (await _db.PluginInstallations.CountAsync()).Should().Be(0);
+            (await _db.PluginGrants.CountAsync()).Should().Be(0);
+        }
+        else
+        {
+            caught.Should().NotBeOfType<PluginConfigFieldInvalidException>();
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_wasm_release_is_refused_before_anything_is_written_when_its_described_schema_lacks_the_host_field(bool faulted)
+    {
+        StageLayerFromBytes([0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00], "module.wasm");
+        SeedRelease("wasm-module", "module.wasm", loader: "wasm", hostToken: "config:Missing:host");
+        _wasmHotInstaller.ConfigHostFaultsAsync(Arg.Any<string>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<PluginConfigHostFault>>(
+                faulted ? [PluginConfigHostFault.Of("config:Missing:host", PluginConfigHostTokenFault.UndeclaredField)] : []));
+
+        var caught = await CatchInstallAsync();
+
+        await _wasmHotInstaller.Received(1).ConfigHostFaultsAsync(
+            Arg.Is<string>(path => path.EndsWith("module.wasm")),
+            Arg.Is<IReadOnlyCollection<string>>(hosts => hosts.Contains("config:Missing:host")),
+            Arg.Any<CancellationToken>());
+        if (faulted)
+        {
+            caught.Should().BeOfType<PluginInstallFailedException>().Which.Reason.Should().Be("invalid_manifest");
+            (await _db.PluginInstallations.CountAsync()).Should().Be(0);
+            (await _db.PluginGrants.CountAsync()).Should().Be(0);
+        }
+        else
+        {
+            (caught as PluginInstallFailedException)?.Reason.Should().NotBe("invalid_manifest");
+        }
+    }
+
+    [Theory]
+    [InlineData("PluginWithBareFactory", null, "bare-factory", null)]
+    [InlineData("PluginWithRefusedBlock", null, "refused-block", null)]
+    [InlineData("PluginWithConfigSchema", "Reeve.Plugins.ConfigSchemaFixture", "config-schema-fixture", "config:Missing:host")]
+    public async Task An_update_awaiting_confirmation_is_stopped_before_its_staged_assembly_is_inspected(
+        string fixture, string? assemblyName, string pluginTypeId, string? hostToken)
+    {
+        StageLayer(fixture, "Staged.dll", assemblyName);
+        SeedRelease(pluginTypeId, "Staged.dll", hostToken: hostToken);
+
+        var caught = await CatchInstallAsync(Request() with { AcknowledgedAnomalies = [] });
+
+        caught.Should().BeOfType<PluginInstallRequiresConfirmationException>(
+            "the inspection refuses each of these artifacts once the update is confirmed, so it has not run yet");
+        await _auditWriter.DidNotReceive().WriteAsync(
+            Arg.Is<Reeve.Application.Auditing.AuditEntry>(entry => entry.Action == "plugin.install.failed"), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("config-schema-fixture", "config:host:host", true, new PluginConfigHostTokenFault[0])]
+    [InlineData("config-schema-fixture", "config:HOST:url", true, new PluginConfigHostTokenFault[0])]
+    [InlineData("config-schema-fixture", "config:Missing:host", true, new[] { PluginConfigHostTokenFault.UndeclaredField })]
+    [InlineData("other-type", "config:host:host", true, new[] { PluginConfigHostTokenFault.NoFactory })]
+    [InlineData("config-schema-fixture", "config:host:host", false, new[] { PluginConfigHostTokenFault.Uninspectable })]
+    [InlineData("config-schema-fixture", "api.example.com", false, new PluginConfigHostTokenFault[0])]
+    public void The_native_inspection_reports_why_a_config_host_token_is_refused(
+        string pluginTypeId, string hostToken, bool loadable, PluginConfigHostTokenFault[] expected)
+    {
+        var dll = Path.Combine(_pluginsRoot, "inspect", "ConfigSchema.dll");
+        Directory.CreateDirectory(Path.GetDirectoryName(dll)!);
+        if (loadable)
+            File.Copy(FixtureDll("PluginWithConfigSchema", "Reeve.Plugins.ConfigSchemaFixture"), dll);
+        else
+            File.WriteAllBytes(dll, [0x4D, 0x5A, 0x00, 0x01]);
+
+        var inspection = NewLoader().InspectNativeRegistration(dll, pluginTypeId, [hostToken]);
+
+        inspection.HostFaults.Select(f => f.Code).Should().Equal(expected);
+    }
+
+    private async Task<Exception?> CatchInstallAsync(Reeve.Contracts.InstallPluginFromRepositoryRequest? request = null)
+    {
+        try
+        {
+            await CreateService().InstallAsync(_actorId, _repoId, request ?? Request(), CancellationToken.None);
+            return null;
+        }
+        catch (Exception ex)
+        {
+            return ex;
+        }
+    }
+
+    private static Reeve.Contracts.InstallPluginFromRepositoryRequest Request() =>
+        new(Version, "Fixture Plugin", AcknowledgedAnomalies: [PluginAnomalyCodes.UnsignedInstall]);
+
+    private void SeedRelease(
+        string pluginTypeId, string assetName, ReleaseSignature signature = ReleaseSignature.None, string loader = "native",
+        string? hostToken = null)
+    {
+        using var key = Key.Import(SignatureAlgorithm.Ed25519, SigningKeySeed, KeyBlobFormat.RawPrivateKey);
+        var signedBytes = signature == ReleaseSignature.Tampered ? Encoding.UTF8.GetBytes("other bytes") : _entryBytes;
+        var signatureField = signature == ReleaseSignature.None
+            ? ""
+            : $",\n  \"signature\": \"{Convert.ToBase64String(SignatureAlgorithm.Ed25519.Sign(key, Encoding.UTF8.GetBytes(PluginFixtureEntry.Sha256Of(signedBytes))))}\"";
+        var assetField = loader == "wasm"
+            ? $"\"moduleAssetName\": \"{assetName}\",\n  \"abiVersion\": \"{Reeve.Infrastructure.Plugins.Wasm.WasmAbi.CurrentAbiVersion}\""
+            : $"\"dllAssetName\": \"{assetName}\"";
+        var hostsField = hostToken is null ? "" : $",\n  \"minBackendVersion\": \"1.0.0\",\n  \"permissions\": [\"http.outbound\"],\n  \"hosts\": [\"{hostToken}\"]";
+        var manifestJson = $$"""
+        {
+          "pluginTypeId": "{{pluginTypeId}}",
+          "version": "{{Version}}",
+          "displayName": "{{pluginTypeId}}",
+          "loader": "{{loader}}",
+          {{assetField}},
+          "sha256": "{{_entrySha256}}"{{signatureField}}{{hostsField}}
+        }
+        """;
+
+        var repository = new PluginRepository(
+            _repoId, $"{OciHost}/reeve-plugin-{pluginTypeId}", pluginTypeId, null, true,
+            PluginRepositoryProvider.Oci, _actorId, DateTimeOffset.UnixEpoch);
+        repository.SetSigningKey(Convert.ToBase64String(key.PublicKey.Export(KeyBlobFormat.RawPublicKey)), null);
+        _db.PluginRepositories.Add(repository);
+        _db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
+            Guid.NewGuid(), _repoId, Version, DateTimeOffset.UnixEpoch, manifestJson,
+            $"{OciHost}/reeve-plugin-{pluginTypeId}:{Version}",
+            "0000000000000000000000000000000000000000000000000000000000000000",
+            isYanked: false, DateTimeOffset.UnixEpoch));
+        _db.SaveChanges();
+    }
+
+    private void StageLayer(string fixtureProject, string dllAssetName, string? assemblyName = null) =>
+        StageLayerFromFile(FixtureDll(fixtureProject, assemblyName), dllAssetName);
+
+    private static string FixtureDll(string fixtureProject, string? assemblyName)
+    {
+#if DEBUG
+        const string config = "Debug";
+#else
+        const string config = "Release";
+#endif
+        var fixtureDll = Path.GetFullPath(Path.Combine(
+            AppContext.BaseDirectory, "..", "..", "..", "..", "Fixtures", fixtureProject,
+            "bin", config, TestBuildOutput.FixtureTargetFramework, (assemblyName ?? fixtureProject) + ".dll"));
+        File.Exists(fixtureDll).Should().BeTrue($"fixture '{fixtureProject}' must be built");
+        return fixtureDll;
+    }
+
+    private void StageLayerFromFile(string sourceDll, string dllAssetName) =>
+        StageLayerFromBytes(File.ReadAllBytes(sourceDll), dllAssetName);
+
+    private void StageLayerFromBytes(byte[] dllBytes, string dllAssetName)
+    {
+        _entryBytes = dllBytes;
+        _entrySha256 = PluginFixtureEntry.Sha256Of(dllBytes);
+        using var ms = new MemoryStream();
+        using (var writer = new TarWriter(ms, leaveOpen: true))
+        {
+            writer.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, dllAssetName)
+            {
+                DataStream = new MemoryStream(dllBytes),
+            });
+        }
+        var tar = ms.ToArray();
+
+        _oci.PullBlobAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<long?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(tar));
+    }
+
+    private PluginLoader NewLoader(IOptions<PluginsOptions>? pluginsOptions = null) =>
+        new(
+            NullLogger<PluginLoader>.Instance,
+            Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(),
+            pluginsOptions ?? Options.Create(new PluginsOptions { PluginsDirectory = _pluginsRoot }),
+            Options.Create(new Reeve.Infrastructure.Plugins.OAuth.PluginOAuthOptions()), TestTypeRegistry.Create(),
+            hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current, trustedKeysSource: new DatabaseTrustedKeysSource(Substitute.For<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>()));
+
+    private PluginRepositoryService CreateService()
+    {
+        var pluginsOptions = Options.Create(new PluginsOptions
+        {
+            PluginsDirectory = _pluginsRoot,
+            RequireSignature = _requireSignature,
+            RequireSignatureWasm = _requireSignatureWasm,
+        });
+        var hostPolicy = new RepositoryHostPolicy(Options.Create(new RepositoryHostPolicyOptions
+        {
+            AllowedHosts = [OciHost],
+        }));
+        var httpFactory = Substitute.For<System.Net.Http.IHttpClientFactory>();
+        var settingsStore = Reeve.Infrastructure.Tests.IntegrationSettingsStoreTestFactory.Create(
+            _db, new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider(),
+            NullLogger<IntegrationSettingsStore>.Instance);
+
+        return new PluginRepositoryService(
+            _db, new DbTrustedKeysSource(_db), new TrustedKeysFeature(),
+            Reeve.Workloads.Testing.HostModuleStore.ConsentStore(_db),
+            _authz,
+            _auditWriter,
+            Substitute.For<IPluginInstanceManager>(),
+            settingsStore,
+            Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigReader>(),
+            Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigWriter>(),
+            Substitute.For<Reeve.Application.Secrets.ISecretProviderRegistry>(),
+            Substitute.For<IClusterMutexProvider>(),
+            pluginsOptions,
+            new FixedClock(DateTimeOffset.UnixEpoch),
+            new GitHubPluginProvider(httpFactory, pluginsOptions, NullLogger<GitHubPluginProvider>.Instance),
+            new GitLabPluginProvider(httpFactory, hostPolicy, pluginsOptions, NullLogger<GitLabPluginProvider>.Instance),
+            _oci,
+            Substitute.For<Reeve.Application.Repositories.IRepositoryCredentialStore>(),
+            hostPolicy,
+            _wasmHotInstaller,
+            Substitute.For<INativePluginTypeRegistrar>(),
+            NewLoader(pluginsOptions),
+            Substitute.For<IClusterBus>(),
+            Substitute.For<Reeve.Workloads.Abstractions.Update.IWorkloadUpdateInitiator>(),
+            Substitute.For<Reeve.Workloads.Abstractions.IWorkloadInstanceRepository>(),
+            new Reeve.Workloads.Core.WorkloadParameterSecretCodec(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("test")),
+
+            NullLogger<PluginRepositoryService>.Instance,
+            Substitute.For<Reeve.Workloads.Abstractions.Network.INetworkAttachmentEvaluator>(),
+            Substitute.For<Reeve.Workloads.Abstractions.Network.INetworkAttachmentEnumerationService>(),
+            Substitute.For<Reeve.Infrastructure.Workloads.Consent.IAttachmentPinBuilder>(),
+            Substitute.For<Reeve.Application.Versioning.ICompatibilityEnforcer>(),
+            new Reeve.Plugins.Testing.TestPluginArtifactStore(),
+            new Reeve.Infrastructure.Workloads.NoWorkloadProviderRegistry(),
+            hostBuilds: Substitute.For<Reeve.Application.Abstractions.IHostBuildConsensus>(),
+            rollFleet: Substitute.For<Reeve.Application.Abstractions.IPluginRollFleetGate>(),
+            activeUpdates: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IActivePluginUpdates>(),
+            typeActivationGate: new Reeve.Infrastructure.Plugins.PluginTypeActivationGate(),
+            consentEnforcer: null,
+            workloadRequirements: null,
+            updateReview: null,
+            autoUpdatePark: null,
+            configWriteCoordinator: NSubstitute.Substitute.For<Reeve.Infrastructure.Integrations.IInstanceConfigWriteCoordinator>(),
+            rejectedOciTags: new Reeve.Infrastructure.Plugins.RejectedOciTagMemo(),
+            runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
+            safeModeState: new Reeve.Application.Bootstrap.SafeModeState(false, null),
+            pluginInstallGate: new Reeve.Infrastructure.Plugins.PluginInstallInFlight(),
+            hostRuntime: _hostRuntime,
+            trustedKeysRevalidation: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.ITrustedKeysRevalidationSignal>(),
+            indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),
+            replicaPhase: NSubstitute.Substitute.For<Reeve.Cluster.IReplicaPhase>(),
+            capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>());
+    }
+
+    private sealed class FixedClock(DateTimeOffset now) : ISystemClock { public DateTimeOffset UtcNow => now; }
+}

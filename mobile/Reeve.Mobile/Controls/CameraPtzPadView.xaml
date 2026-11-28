@@ -1,0 +1,163 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<ContentView
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:shapes="clr-namespace:Microsoft.Maui.Controls.Shapes;assembly=Microsoft.Maui.Controls"
+    xmlns:rows="clr-namespace:Reeve.Mobile.Core.ViewModels.Controls;assembly=Reeve.Mobile.Core"
+    x:Class="Reeve.Mobile.Controls.CameraPtzPadView"
+    x:DataType="rows:CameraPtzPadRow"
+    HorizontalOptions="Fill">
+
+    <VerticalStackLayout Spacing="12" Padding="0,8">
+
+        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16">
+
+            <Grid Grid.Column="0"
+                  RowDefinitions="48,48,48"
+                  ColumnDefinitions="48,48,48"
+                  VerticalOptions="Start"
+                  SemanticProperties.Description="Pan and tilt">
+                <Grid.Triggers>
+                    <DataTrigger TargetType="Grid" Binding="{Binding ShowSliders}" Value="False">
+                        <Setter Property="Grid.ColumnSpan" Value="2" />
+                        <Setter Property="HorizontalOptions" Value="Center" />
+                    </DataTrigger>
+                </Grid.Triggers>
+
+                <Border Grid.Row="0" Grid.Column="0" Grid.RowSpan="3" Grid.ColumnSpan="3"
+                        StrokeThickness="0" InputTransparent="True"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource Sur2Light}, Dark={StaticResource Sur2Dark}}">
+                    <Border.StrokeShape>
+                        <shapes:RoundRectangle CornerRadius="72" />
+                    </Border.StrokeShape>
+                </Border>
+
+                <Button Grid.Row="0" Grid.Column="1"
+                        Text="&#x25B2;"
+                        FontSize="16"
+                        Padding="0"
+                        CornerRadius="24"
+                        IsVisible="{Binding HasTilt}"
+                        IsEnabled="{Binding CanTilt}"
+                        Command="{Binding TiltUpCommand}"
+                        AutomationId="PtzTiltUp"
+                        SemanticProperties.Description="Tilt up"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource Sur2Light}, Dark={StaticResource Sur2Dark}}"
+                        TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+
+                <Button Grid.Row="1" Grid.Column="0"
+                        Text="&#x25C0;"
+                        FontSize="16"
+                        Padding="0"
+                        CornerRadius="24"
+                        IsVisible="{Binding HasPan}"
+                        IsEnabled="{Binding CanPan}"
+                        Command="{Binding PanLeftCommand}"
+                        AutomationId="PtzPanLeft"
+                        SemanticProperties.Description="Pan left"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource Sur2Light}, Dark={StaticResource Sur2Dark}}"
+                        TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+
+                <Button Grid.Row="1" Grid.Column="2"
+                        Text="&#x25B6;"
+                        FontSize="16"
+                        Padding="0"
+                        CornerRadius="24"
+                        IsVisible="{Binding HasPan}"
+                        IsEnabled="{Binding CanPan}"
+                        Command="{Binding PanRightCommand}"
+                        AutomationId="PtzPanRight"
+                        SemanticProperties.Description="Pan right"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource Sur2Light}, Dark={StaticResource Sur2Dark}}"
+                        TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+
+                <Button Grid.Row="2" Grid.Column="1"
+                        Text="&#x25BC;"
+                        FontSize="16"
+                        Padding="0"
+                        CornerRadius="24"
+                        IsVisible="{Binding HasTilt}"
+                        IsEnabled="{Binding CanTilt}"
+                        Command="{Binding TiltDownCommand}"
+                        AutomationId="PtzTiltDown"
+                        SemanticProperties.Description="Tilt down"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource Sur2Light}, Dark={StaticResource Sur2Dark}}"
+                        TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+
+                <Button Grid.Row="1" Grid.Column="1"
+                        Text="&#x2302;"
+                        FontSize="16"
+                        Padding="0"
+                        CornerRadius="24"
+                        IsVisible="{Binding ShowHome}"
+                        IsEnabled="{Binding CanPan}"
+                        Command="{Binding CentreCommand}"
+                        AutomationId="PtzCentre"
+                        SemanticProperties.Description="Centre"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}"
+                        TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+
+                <ActivityIndicator Grid.Row="1" Grid.Column="1"
+                                   IsVisible="{Binding IsMoving}"
+                                   IsRunning="{Binding IsMoving}"
+                                   HeightRequest="20"
+                                   WidthRequest="20"
+                                   AutomationId="PtzMovingIndicator"
+                                   SemanticProperties.Description="Camera is moving"
+                                   Color="{AppThemeBinding Light={StaticResource BrandLight}, Dark={StaticResource BrandDark}}" />
+            </Grid>
+
+            <VerticalStackLayout Grid.Column="1" Spacing="8" VerticalOptions="Center"
+                                 IsVisible="{Binding ShowSliders}">
+
+                <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding HasPan}">
+                    <Label Grid.Column="0"
+                           Text="{Binding Pan.Label}"
+                           FontSize="13"
+                           TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                    <Label Grid.Column="1"
+                           Text="{Binding Pan.ValueDisplay}"
+                           FontSize="13"
+                           AutomationId="PtzPanValue"
+                           TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                </Grid>
+
+                <Slider IsVisible="{Binding Pan.HasRange}"
+                        Minimum="{Binding Pan.Minimum}"
+                        Maximum="{Binding Pan.Maximum}"
+                        Value="{Binding Pan.Value, Mode=TwoWay}"
+                        DragCompletedCommand="{Binding CommitPanDragCommand}"
+                        IsEnabled="{Binding CanPan}"
+                        AutomationId="PtzPanSlider"
+                        SemanticProperties.Description="{Binding Pan.Label}"
+                        MinimumTrackColor="{AppThemeBinding Light={StaticResource BrandLight}, Dark={StaticResource BrandDark}}"
+                        MaximumTrackColor="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}"
+                        ThumbColor="{AppThemeBinding Light={StaticResource BrandLight}, Dark={StaticResource BrandDark}}" />
+
+                <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding HasTilt}">
+                    <Label Grid.Column="0"
+                           Text="{Binding Tilt.Label}"
+                           FontSize="13"
+                           TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                    <Label Grid.Column="1"
+                           Text="{Binding Tilt.ValueDisplay}"
+                           FontSize="13"
+                           AutomationId="PtzTiltValue"
+                           TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                </Grid>
+
+                <Slider IsVisible="{Binding Tilt.HasRange}"
+                        Minimum="{Binding Tilt.Minimum}"
+                        Maximum="{Binding Tilt.Maximum}"
+                        Value="{Binding Tilt.Value, Mode=TwoWay}"
+                        DragCompletedCommand="{Binding CommitTiltDragCommand}"
+                        IsEnabled="{Binding CanTilt}"
+                        AutomationId="PtzTiltSlider"
+                        SemanticProperties.Description="{Binding Tilt.Label}"
+                        MinimumTrackColor="{AppThemeBinding Light={StaticResource BrandLight}, Dark={StaticResource BrandDark}}"
+                        MaximumTrackColor="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}"
+                        ThumbColor="{AppThemeBinding Light={StaticResource BrandLight}, Dark={StaticResource BrandDark}}" />
+            </VerticalStackLayout>
+        </Grid>
+    </VerticalStackLayout>
+</ContentView>

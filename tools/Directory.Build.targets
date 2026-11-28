@@ -1,0 +1,10 @@
+<Project>
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.targets', '$(MSBuildThisFileDirectory)../'))" />
+
+  <ItemGroup Condition="'$(IsTestProject)' == 'true'">
+    <Compile Include="$(MSBuildThisFileDirectory)../backend/tests/Shared/TestTempRoot.cs" Link="Shared/TestTempRoot.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../backend/tests/Shared/TestBuildOutput.cs" Link="Shared/TestBuildOutput.cs" />
+    <AssemblyMetadata Include="ReeveSdkTargetFramework" Value="$(ReeveSdkTargetFramework)" />
+  </ItemGroup>
+
+</Project>

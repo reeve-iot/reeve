@@ -1,0 +1,93 @@
+{{- if .Values.databaseMigration.enabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "reeve.fullname" . }}-db-migrate
+  labels:
+    {{- include "reeve.labels" . | nindent 4 }}
+    app.kubernetes.io/component: db-migration
+  annotations:
+    "helm.sh/hook": pre-install,pre-upgrade
+    "helm.sh/hook-weight": "-5"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+    {{- if .Values.argocd.enabled }}
+    "argocd.argoproj.io/hook": PreSync
+    "argocd.argoproj.io/sync-wave": "-10"
+    "argocd.argoproj.io/hook-delete-policy": "BeforeHookCreation,HookSucceeded"
+    {{- end }}
+spec:
+  backoffLimit: {{ .Values.databaseMigration.backoffLimit }}
+  template:
+    metadata:
+      labels:
+        {{- include "reeve.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: db-migration
+    spec:
+      restartPolicy: {{ .Values.databaseMigration.restartPolicy }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "reeve.backend.migrationServiceAccountName" . }}
+      initContainers:
+        - name: wait-for-postgres
+          image: {{ .Values.postgresql.waitImage | quote }}
+          {{- if .Values.postgresql.external.useCnpgSecret }}
+          command: ['sh', '-c', 'until nc -z "$DB_HOST" "$DB_PORT"; do echo waiting for postgres; sleep 2; done']
+          env:
+            {{- include "reeve.postgresql.cnpgEnv" . | nindent 12 }}
+          {{- else }}
+          command: ['sh', '-c', 'until nc -z {{ .Values.postgresql.external.host }} {{ include "reeve.postgresql.port" . }}; do echo waiting for postgres; sleep 2; done']
+          {{- end }}
+      containers:
+        - name: db-migrate
+          {{- with .Values.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          image: {{ include "reeve.image" (merge (dict "defaultTag" .Chart.AppVersion) .Values.image.backend) | quote }}
+          imagePullPolicy: {{ .Values.image.backend.pullPolicy }}
+          command: ["dotnet", "Reeve.Api.dll", "--migrate-only"]
+          env:
+            - name: ASPNETCORE_ENVIRONMENT
+              value: Production
+            {{- if .Values.postgresql.external.useCnpgSecret }}
+            {{- include "reeve.postgresql.cnpgEnv" . | nindent 12 }}
+            {{- end }}
+            {{- include "reeve.backend.hostSecretEnv" (dict "root" . "serving" false) | trim | nindent 12 }}
+            - name: ConnectionStrings__PrimaryDatabase
+              value: "{{ include "reeve.postgresql.connectionString" . | trim }}"
+            - name: REPLICA_ID
+              value: reeve-migrate
+            - name: BootstrapAdmin__UserName
+              value: {{ .Values.bootstrapAdmin.username | quote }}
+            - name: BootstrapAdmin__DisplayName
+              value: {{ .Values.bootstrapAdmin.displayName | quote }}
+            - name: BootstrapAdmin__Email
+              value: {{ .Values.bootstrapAdmin.email | quote }}
+            - name: OpenTelemetry__MetricsEndpoint
+              value: {{ .Values.observability.metrics.endpoint | quote }}
+            - name: OpenTelemetry__TracesEndpoint
+              value: {{ .Values.observability.traces.endpoint | quote }}
+            {{- with .Values.backend.extraEnv }}
+            {{- range . }}
+            {{- if not (has .name (list "Authentication__Jwt__SigningKey" "Authentication__Jwt__SigningKey_FILE" "Authentication__Jwt__SigningKey_REF" "Authentication__Oidc__StateSigningKey" "Authentication__Oidc__StateSigningKey_FILE" "Authentication__Oidc__StateSigningKey_REF")) }}
+            {{- toYaml (list .) | nindent 12 }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
+          volumeMounts:
+            {{- include "reeve.backend.hostSecretMounts" (dict "root" . "serving" false) | trim | nindent 12 }}
+            {{- with .Values.backend.extraVolumeMounts }}{{ toYaml . | nindent 12 }}{{- end }}
+          {{- with .Values.resources.backend }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      volumes:
+            {{- include "reeve.backend.hostSecretVolumes" (dict "root" . "serving" false "migration" true) | trim | nindent 8 }}
+        {{- with .Values.backend.extraVolumes }}{{ toYaml . | nindent 8 }}{{- end }}
+{{- end }}

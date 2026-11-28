@@ -1,0 +1,502 @@
+import { useMemo, useState } from 'react'
+import { useMutation } from '@tanstack/react-query'
+import Alert from '@mui/material/Alert'
+import Box from '@mui/material/Box'
+import Button from '@mui/material/Button'
+import Chip from '@mui/material/Chip'
+import Dialog from '@mui/material/Dialog'
+import DialogActions from '@mui/material/DialogActions'
+import DialogContent from '@mui/material/DialogContent'
+import DialogTitle from '@mui/material/DialogTitle'
+import FormControlLabel from '@mui/material/FormControlLabel'
+import LinearProgress from '@mui/material/LinearProgress'
+import Snackbar from '@mui/material/Snackbar'
+import Stack from '@mui/material/Stack'
+import Switch from '@mui/material/Switch'
+import TextField from '@mui/material/TextField'
+import Typography from '@mui/material/Typography'
+import { apiClient } from '../../lib/api'
+import { ApiError } from '../../lib/http'
+import { queryClient } from '../../lib/queryClient'
+import { queryKeys } from '../../lib/queryKeys'
+import {
+  type CreatePluginInstanceRequest,
+  type InstallPluginFromRepositoryRequest,
+  type PluginUpdateAnomaly,
+  pluginUpdateAnomalySchema,
+} from '../../contracts/generated/plugins'
+import {
+  manifestRequestedDeviceTypes,
+  manifestRequestedHosts,
+  manifestRequestedPermissions,
+  type PluginManifest,
+} from '../../contracts/pluginRepositoryContracts'
+import { PluginInstallAnomalyModal } from './PluginInstallAnomalyModal'
+import { PluginPermissionConsent } from './PluginPermissionConsent'
+import { PluginConfigFields } from './PluginConfigFields'
+import { configHostFieldErrors, serverRefusedFields } from './pluginConfigHosts'
+import { usePluginConfigFields } from './usePluginConfigFields'
+import { getInitialConfig } from './pluginConfigInitial'
+import { UpdateIdentityHeader } from './UpdateIdentityHeader'
+import { SourceSwitchNotice } from './SourceSwitchNotice'
+import {
+  manifestConfigSchema,
+  resolveInstallIdentity,
+  type PluginInstallDialogProps,
+} from './pluginInstallShared'
+
+export function SingleStageInstallDialog({
+  open,
+  seedKey,
+  repositoryId,
+  version,
+  sha256,
+  title,
+  onClose,
+  onInstalled,
+  manifest,
+  updateForInstanceId,
+  updateForInstanceName,
+  updateForInstanceEnabled,
+  currentVersion,
+  installedVersion,
+  alreadyInstalled = false,
+  sourceSwitchFrom = null,
+}: PluginInstallDialogProps & { manifest: PluginManifest | null }) {
+  const isUpdate = !!updateForInstanceId
+  const createsFirstInstance = !isUpdate && !alreadyInstalled
+  const [displayName, setDisplayName] = useState('')
+  const [isEnabled, setIsEnabled] = useState(false)
+  const [pendingAnomalies, setPendingAnomalies] = useState<PluginUpdateAnomaly[] | null>(null)
+  const [restartSnackbarOpen, setRestartSnackbarOpen] = useState(false)
+  const [hostUpgradeReason, setHostUpgradeReason] = useState<string | null>(null)
+  const [artifactRejectedReason, setArtifactRejectedReason] = useState<string | null>(null)
+  const [setupNotice, setSetupNotice] = useState<{ version: string; seenInstalled: boolean } | null>(null)
+  const [trackedInstalledVersion, setTrackedInstalledVersion] = useState(installedVersion)
+  if (installedVersion !== trackedInstalledVersion) {
+    setTrackedInstalledVersion(installedVersion)
+    if (setupNotice && installedVersion === setupNotice.version) setSetupNotice({ ...setupNotice, seenInstalled: true })
+    else if (setupNotice?.seenInstalled) setSetupNotice(null)
+  }
+  const setupSnackbarOpen = setupNotice !== null
+  const closeSetupNotice = () => setSetupNotice(null)
+  const [instanceFailureReason, setInstanceFailureReason] = useState<string | null>(null)
+
+  const requested = useMemo(() => manifestRequestedPermissions(manifest), [manifest])
+  const requestedTypes = useMemo(() => manifestRequestedDeviceTypes(manifest), [manifest])
+  const requestedHosts = useMemo(() => manifestRequestedHosts(manifest), [manifest])
+  const configFields = useMemo(() => manifestConfigSchema(manifest), [manifest])
+  const canSetUpInstanceHere = configFields.length > 0
+  const labelFields = usePluginConfigFields(manifest?.pluginTypeId, manifest, requestedHosts)
+  const [revealConfigErrors, setRevealConfigErrors] = useState(false)
+  const [grantedCodes, setGrantedCodes] = useState<string[]>([])
+  const [grantedTypes, setGrantedTypes] = useState<string[]>([])
+  const [grantedHosts, setGrantedHosts] = useState<string[]>([])
+  const [config, setConfig] = useState<Record<string, string>>({})
+  const [configDirty, setConfigDirty] = useState(false)
+  const [seededKey, setSeededKey] = useState<string | null>(null)
+  if (open && seedKey !== seededKey) {
+    setSeededKey(seedKey)
+    setGrantedCodes(requested.map((r) => r.code))
+    setGrantedTypes(requestedTypes)
+    setGrantedHosts(requestedHosts)
+    setConfig(getInitialConfig(configFields))
+    setConfigDirty(false)
+    setRevealConfigErrors(false)
+  }
+  if (!open && seededKey !== null) {
+    setSeededKey(null)
+    setDisplayName('')
+    setIsEnabled(false)
+    setConfigDirty(false)
+    setPendingAnomalies(null)
+  }
+
+  function handleConfigChange(fieldName: string, value: string) {
+    setConfig((current) => ({ ...current, [fieldName]: value }))
+    setConfigDirty(true)
+  }
+
+  function identityOf() {
+    return resolveInstallIdentity({
+      isUpdate,
+      updateForInstanceName,
+      updateForInstanceEnabled,
+      displayName,
+      isEnabled,
+      manifest,
+      version: version!,
+      configFieldCount: configFields.length,
+      configDirty,
+      alreadyInstalled,
+    })
+  }
+
+  function buildReq(acknowledgedAnomalies?: string[]): InstallPluginFromRepositoryRequest {
+    const identity = identityOf()
+    return {
+      version: version!,
+      displayName: identity.displayName,
+      ...(isUpdate && updateForInstanceId ? { instanceId: updateForInstanceId } : {}),
+      isEnabled: identity.isEnabled,
+      grantedPermissions: grantedCodes,
+      grantedDeviceTypes: grantedTypes,
+      grantedHosts: grantedHosts,
+      ...(identity.includeConfig ? { config } : {}),
+      ...(acknowledgedAnomalies !== undefined ? { acknowledgedAnomalies } : {}),
+    }
+  }
+
+  function isCurrentRun(runSeedKey: string | null): boolean {
+    return seedKey === null || runSeedKey === seedKey
+  }
+
+  const createInstanceMutation = useMutation({
+    mutationFn: (run: { seedKey: string | null; payload: CreatePluginInstanceRequest }) =>
+      apiClient.plugins.createInstance(run.payload),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginInstances })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginNavigation })
+    },
+    onError: (error: unknown, run) => {
+      if (!isCurrentRun(run.seedKey)) return
+      setInstanceFailureReason(error instanceof Error ? error.message : 'The server rejected it.')
+    },
+  })
+
+  const installMutation = useMutation({
+    mutationFn: (run: { seedKey: string | null; request: InstallPluginFromRepositoryRequest }) =>
+      apiClient.pluginRepositories.install(repositoryId, run.request),
+    onSuccess: (data, run) => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginInstances })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.pluginTypes })
+      onInstalled?.(data)
+      if (data.hostUpgradeReason) {
+        setHostUpgradeReason(data.hostUpgradeReason)
+      } else if (data.artifactRejectedReason) {
+        setArtifactRejectedReason(data.artifactRejectedReason)
+      } else if (data.requiresRestart) {
+        setRestartSnackbarOpen(true)
+      }
+      if (!isUpdate && !(createsFirstInstance && canSetUpInstanceHere)) {
+        setSetupNotice({ version: data.version, seenInstalled: installedVersion === data.version })
+      }
+      if (createsFirstInstance && canSetUpInstanceHere) {
+        createInstanceMutation.mutate({
+          seedKey: run.seedKey,
+          payload: {
+            pluginTypeId: data.pluginTypeId,
+            displayName: identityOf().displayName,
+            isEnabled,
+            config,
+          },
+        })
+      }
+      if (!isUpdate) onClose()
+    },
+    onError: (error: unknown) => {
+      if (
+        error instanceof ApiError &&
+        error.status === 409 &&
+        error.data !== null &&
+        typeof error.data === 'object'
+      ) {
+        const body = error.data as Record<string, unknown>
+        if (body.reason === 'requires_confirmation' && Array.isArray(body.anomalies)) {
+          const parsed = body.anomalies
+            .map((item: unknown) => pluginUpdateAnomalySchema.safeParse(item))
+            .filter((r): r is { success: true; data: PluginUpdateAnomaly } => r.success)
+            .map((r) => r.data)
+          setPendingAnomalies(parsed)
+          return
+        }
+      }
+    },
+  })
+
+  function handleSubmit() {
+    if (!version) return
+    const sendsConfig = identityOf().includeConfig || (createsFirstInstance && canSetUpInstanceHere)
+    if (sendsConfig && Object.keys(configHostFieldErrors(requestedHosts, config)).length > 0) {
+      setRevealConfigErrors(true)
+      return
+    }
+    installMutation.mutate({ seedKey, request: buildReq() })
+  }
+
+  const serverInvalidFields = serverRefusedFields(installMutation.error, installMutation.variables?.request.config, config)
+
+  const errorMessage =
+    installMutation.error instanceof Error && pendingAnomalies === null &&
+    !(
+      installMutation.error instanceof ApiError &&
+      installMutation.error.status === 409 &&
+      installMutation.error.data !== null &&
+      typeof installMutation.error.data === 'object' &&
+      (installMutation.error.data as Record<string, unknown>).reason === 'requires_confirmation'
+    )
+      ? installMutation.error.message
+      : null
+
+  return (
+    <>
+      <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm">
+        <DialogTitle>{title ?? 'Install plugin from release'}</DialogTitle>
+        <DialogContent>
+          {sourceSwitchFrom && <SourceSwitchNotice fromSlug={sourceSwitchFrom} version={version} />}
+          {version && (
+            <Stack spacing={2} sx={{ pt: 1 }}>
+              <Box>
+                <Typography variant="subtitle2" color="textSecondary">Version</Typography>
+                <Typography variant="body2" sx={{ fontFamily: 'monospace' }}>{version}</Typography>
+              </Box>
+              {manifest && (
+                <>
+                  <Box>
+                    <Typography variant="subtitle2" color="textSecondary">Plugin type</Typography>
+                    <Typography variant="body2" sx={{ fontFamily: 'monospace' }}>{manifest.pluginTypeId}</Typography>
+                  </Box>
+                  {manifest.minBackendVersion && (
+                    <Box>
+                      <Typography variant="subtitle2" color="textSecondary">Minimum backend</Typography>
+                      <Typography variant="body2">{manifest.minBackendVersion}</Typography>
+                    </Box>
+                  )}
+                  {manifest.capabilities && manifest.capabilities.length > 0 && (
+                    <Box>
+                      <Typography variant="subtitle2" color="textSecondary" gutterBottom>Declared capabilities</Typography>
+                      <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+                        {manifest.capabilities.map((c) => (
+                          <Chip key={c} size="small" label={c} />
+                        ))}
+                      </Stack>
+                    </Box>
+                  )}
+                </>
+              )}
+              {sha256 && (
+                <Box>
+                  <Typography variant="subtitle2" color="textSecondary">SHA-256</Typography>
+                  <Typography variant="body2" sx={{ fontFamily: 'monospace', wordBreak: 'break-all' }}>{sha256}</Typography>
+                </Box>
+              )}
+              {isUpdate ? (
+                <UpdateIdentityHeader
+                  instanceName={updateForInstanceName ?? null}
+                  currentVersion={currentVersion ?? null}
+                  targetVersion={version}
+                />
+              ) : createsFirstInstance && canSetUpInstanceHere ? (
+                <>
+                  <TextField
+                    label="Instance display name"
+                    value={displayName}
+                    onChange={(e) => setDisplayName(e.target.value)}
+                    placeholder={manifest?.displayName ?? version}
+                    slotProps={{ htmlInput: { 'aria-label': 'plugin instance display name' } }}
+                  />
+                  <FormControlLabel
+                    control={
+                      <Switch
+                        checked={isEnabled}
+                        onChange={(_, v) => setIsEnabled(v)}
+                        slotProps={{ input: { 'aria-label': 'enable plugin after install' } }}
+                      />
+                    }
+                    label="Enable immediately after install"
+                  />
+                </>
+              ) : (
+                <Alert severity="info" data-testid="install-no-instance-setup-notice">
+                  <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                    Instance setup happens after install
+                  </Typography>
+                  <Typography variant="caption" color="textSecondary">
+                    {createsFirstInstance
+                      ? 'This release declares no install-time parameters, so an instance cannot be configured here.'
+                      : 'This plugin is already installed, so this only changes the version on disk.'}
+                    {' '}Installing adds the plugin only — it creates no instance — so open Integrations
+                    afterwards to add an instance, enter its parameters and enable it.
+                  </Typography>
+                </Alert>
+              )}
+              <Box>
+                <Typography variant="subtitle2" color="textSecondary" gutterBottom>
+                  Permissions &amp; device access
+                </Typography>
+                <PluginPermissionConsent
+                  requestedPermissions={requested}
+                  requestedDeviceTypes={requestedTypes}
+                  requestedHosts={requestedHosts}
+                  checkedCodes={grantedCodes}
+                  checkedDeviceTypes={grantedTypes}
+                  checkedHosts={grantedHosts}
+                  onChangeCodes={setGrantedCodes}
+                  onChangeDeviceTypes={setGrantedTypes}
+                  onChangeHosts={setGrantedHosts}
+                  disabled={installMutation.isPending}
+                  configFields={labelFields}
+                />
+              </Box>
+              {configFields.length > 0 && (
+                <Box data-testid="install-config-section">
+                  <Typography variant="subtitle2" color="textSecondary" gutterBottom>
+                    Configuration
+                  </Typography>
+                  <Stack spacing={2}>
+                    <PluginConfigFields
+                      fields={configFields}
+                      config={config}
+                      onChange={handleConfigChange}
+                      disabled={installMutation.isPending}
+                      hostTokens={requestedHosts}
+                      invalidFields={serverInvalidFields}
+                      revealErrors={revealConfigErrors}
+                    />
+                  </Stack>
+                </Box>
+              )}
+              {errorMessage && (
+                <Alert severity="error" role="alert">
+                  <Typography variant="body2" sx={{ fontWeight: 600 }}>Install failed</Typography>
+                  <Typography variant="caption" color="textSecondary">{errorMessage}</Typography>
+                </Alert>
+              )}
+            </Stack>
+          )}
+          {isUpdate && installMutation.isPending && (
+            <Box sx={{ mt: 2 }} data-testid="single-update-running">
+              <Typography variant="caption" color="textSecondary">Updating to v{version}…</Typography>
+              <LinearProgress sx={{ mt: 0.5 }} />
+            </Box>
+          )}
+          {isUpdate && installMutation.isSuccess && (
+            <Alert severity="success" sx={{ mt: 2 }} data-testid="single-update-done">
+              Updated to v{version}.
+            </Alert>
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={onClose} disabled={installMutation.isPending}>
+            {isUpdate && installMutation.isSuccess ? 'Close' : 'Cancel'}
+          </Button>
+          {!(isUpdate && installMutation.isSuccess) && (
+            <Button
+              variant="contained"
+              onClick={handleSubmit}
+              disabled={installMutation.isPending || !version}
+              data-testid="install-submit"
+            >
+              {installMutation.isPending ? 'Installing...' : 'Install'}
+            </Button>
+          )}
+        </DialogActions>
+      </Dialog>
+
+      <PluginInstallAnomalyModal
+        open={pendingAnomalies !== null}
+        anomalies={pendingAnomalies ?? []}
+        busy={installMutation.isPending}
+        configFields={labelFields}
+        onClose={() => setPendingAnomalies(null)}
+        onConfirm={(codes) => {
+          setPendingAnomalies(null)
+          installMutation.mutate({ seedKey, request: buildReq(codes) })
+        }}
+      />
+
+      <Snackbar
+        open={setupSnackbarOpen}
+        autoHideDuration={null}
+        onClose={(_event, reason) => {
+          if (reason !== 'clickaway') closeSetupNotice()
+        }}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+      >
+        <Alert
+          severity="info"
+          onClose={closeSetupNotice}
+          data-testid="install-configure-instance-snackbar"
+          action={
+            <Button size="small" href="/app/admin/plugins" onClick={closeSetupNotice}>
+              Open Integrations
+            </Button>
+          }
+        >
+          Installed, but no instance was created — add one in Integrations to finish setup.
+        </Alert>
+      </Snackbar>
+
+      <Snackbar
+        open={instanceFailureReason !== null}
+        onClose={(_event, reason) => {
+          if (reason !== 'clickaway') setInstanceFailureReason(null)
+        }}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+      >
+        <Alert
+          severity="warning"
+          onClose={() => setInstanceFailureReason(null)}
+          data-testid="install-instance-not-created-snackbar"
+          action={
+            <Button size="small" href="/app/admin/plugins" onClick={() => setInstanceFailureReason(null)}>
+              Open Integrations
+            </Button>
+          }
+        >
+          Installed, but the instance was not created — {instanceFailureReason} The plugin is installed; add
+          its instance in Integrations to finish.
+        </Alert>
+      </Snackbar>
+
+      <Snackbar
+        open={restartSnackbarOpen}
+        autoHideDuration={10000}
+        onClose={() => setRestartSnackbarOpen(false)}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+      >
+        <Alert
+          severity="warning"
+          onClose={() => setRestartSnackbarOpen(false)}
+          data-testid="install-requires-restart-snackbar"
+        >
+          Installed, but this plugin could not load yet — restart the service to activate it.
+        </Alert>
+      </Snackbar>
+
+      <Snackbar
+        open={hostUpgradeReason !== null}
+        onClose={(_event, reason) => {
+          if (reason !== 'clickaway') setHostUpgradeReason(null)
+        }}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+      >
+        <Alert
+          severity="error"
+          onClose={() => setHostUpgradeReason(null)}
+          data-testid="install-host-upgrade-snackbar"
+        >
+          Installed, but this backend is too old to run it — {hostUpgradeReason} Upgrade the backend;
+          restarting the service will not help.
+        </Alert>
+      </Snackbar>
+
+      <Snackbar
+        open={artifactRejectedReason !== null}
+        onClose={(_event, reason) => {
+          if (reason !== 'clickaway') setArtifactRejectedReason(null)
+        }}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+      >
+        <Alert
+          severity="error"
+          onClose={() => setArtifactRejectedReason(null)}
+          data-testid="install-artifact-rejected-snackbar"
+        >
+          Installed, but this backend refused the artifact — {artifactRejectedReason}. Install a different
+          version, or remove the conflict it names.
+        </Alert>
+      </Snackbar>
+    </>
+  )
+}

@@ -1,0 +1,47 @@
+# Changelog
+
+All notable changes to Reeve are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
+and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The host version is what a plugin
+manifest's `minBackendVersion` is checked against. The plugin ABI carries its own version, starting at 1.0.0; see [wit/README.md](wit/README.md).
+
+## [Unreleased]
+
+## [1.0.0] - 2026-11-28
+
+First public release.
+
+### Added
+
+- The Reeve backend: an ASP.NET Core service with a canonical device model of twenty-one device types, logical devices
+  that merge several integrations' views of one physical device, scenes, helpers, blueprints, energy tracking, an audit
+  trail, role-based access with per-user and per-device overrides, local passwords, OpenID Connect, TOTP and WebAuthn,
+  and revocable access tokens.
+- A visual workflow editor with typed ports, sub-canvases, versioning, an expression language, error policies, durable
+  wait blocks and a C# scripting block, with triggers for state changes, schedules, sun events, device events, inbound
+  webhooks and geofences.
+- The web application, a React single-page app served by nginx.
+- The Android companion app with Device Controls, Quick Settings scene tiles, widgets, push notifications and
+  consent-gated presence reporting, published as an APK on the GitHub release.
+- The plugin system: native plugins loaded by the plugin host and plugins that run as workloads in their own sidecars,
+  with declared permissions, device types and outbound hosts that the operator grants, signed releases, and plugin
+  repositories and an index that operators can add.
+- The plugin SDK as packages on nuget.org: Reeve.Contracts, Reeve.PluginAbstractions, Reeve.PluginAuthoring,
+  Reeve.Discovery.Contracts, Reeve.Ble.Decoding, Reeve.Adapters.Protocol, Reeve.Adapters.Protocol.MockGateway and
+  Reeve.MatterBridge.Protocol, together with the Reeve.PluginDev development tool, a plugin template and an example
+  plugin.
+- WASM plugin SDKs for Go, Python and Rust, the `@reeve-iot/workload-client` package on npm for Node.js workloads, and
+  the WIT world published as an OCI artifact at `ghcr.io/reeve-iot/reeve-wit`.
+  The WASM plugin ABI has its own version, `reeve:plugin@1.0.0`, which starts at 1.0.0; the host loads only ABI major 1.
+- The Matter bridge, which publishes Reeve devices to Apple Home, Google Home, Alexa, Home Assistant and other Matter
+  controllers over the local network.
+- Camera support with video proxied through the backend and an optional WebRTC media plane.
+- A Helm chart at `oci://ghcr.io/reeve-iot/charts/reeve` with multi-replica backends, plugin workloads that can run
+  as DaemonSets for hardware-bound adapters, lease-based unit ownership in PostgreSQL, Redis-backed real-time fan-out,
+  Prometheus metrics, OpenTelemetry traces and Grafana dashboards.
+- A Docker Compose stack with a bootstrap script for secrets, a demo configuration with a seeded household, and an
+  overlay for running workloads on the host's Docker.
+- Container images `ghcr.io/reeve-iot/reeve-backend`, `ghcr.io/reeve-iot/reeve-frontend` and
+  `ghcr.io/reeve-iot/reeve-matter-bridge` for linux/amd64.
+
+[Unreleased]: https://github.com/reeve-iot/reeve/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/reeve-iot/reeve/releases/tag/v1.0.0

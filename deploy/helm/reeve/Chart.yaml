@@ -1,0 +1,16 @@
+apiVersion: v2
+name: reeve
+description: A Helm chart for deploying the Reeve application to Kubernetes
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+kubeVersion: ">=1.30.0-0"
+keywords:
+  - home-automation
+  - kubernetes
+home: https://github.com/reeve-iot/reeve
+sources:
+  - https://github.com/reeve-iot/reeve
+maintainers:
+  - name: grzonu
+    url: https://github.com/reeve-iot

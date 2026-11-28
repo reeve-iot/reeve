@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_background"
+    android:padding="@dimen/widget_padding">
+
+    <LinearLayout
+        android:id="@+id/widget_favourites_empty_root"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:gravity="center"
+        android:orientation="vertical">
+
+        <ImageView
+            android:id="@+id/widget_favourites_empty_icon"
+            android:layout_width="@dimen/widget_icon_size"
+            android:layout_height="@dimen/widget_icon_size"
+            android:contentDescription="@null"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_light" />
+
+        <TextView
+            android:id="@+id/widget_favourites_empty_title"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/widget_gap"
+            android:fontFamily="sans-serif-medium"
+            android:gravity="center"
+            android:text="No favourites yet"
+            android:textColor="@color/reeve_txt"
+            android:textSize="@dimen/widget_text_body" />
+
+        <TextView
+            android:id="@+id/widget_favourites_empty_body"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/widget_gap_tight"
+            android:gravity="center"
+            android:text="Star a device in Reeve and it shows up here."
+            android:textColor="@color/reeve_mut"
+            android:textSize="@dimen/widget_text_meta" />
+    </LinearLayout>
+</FrameLayout>

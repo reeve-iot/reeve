@@ -1,0 +1,571 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:shapes="clr-namespace:Microsoft.Maui.Controls.Shapes;assembly=Microsoft.Maui.Controls"
+             xmlns:controls="clr-namespace:Reeve.Mobile.Controls"
+             xmlns:vm="clr-namespace:Reeve.Mobile.Core.ViewModels;assembly=Reeve.Mobile.Core"
+             x:Class="Reeve.Mobile.Pages.SecurityPage"
+             x:DataType="vm:SecurityViewModel"
+             Title="Security"
+             BackgroundColor="{AppThemeBinding Light={StaticResource InkLight}, Dark={StaticResource InkDark}}">
+
+    <Grid RowDefinitions="Auto,*">
+
+        <Grid Grid.Row="0"
+              AutomationId="SecurityClose"
+              Padding="16,8"
+              MinimumHeightRequest="48"
+              BackgroundColor="Transparent"
+              VerticalOptions="Center">
+            <Grid.GestureRecognizers>
+                <TapGestureRecognizer Command="{Binding CloseCommand}" />
+            </Grid.GestureRecognizers>
+            <Label Text="{x:Static vm:SecurityViewModel.CloseActionLabel}"
+                   Style="{StaticResource BodyText}"
+                   TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}"
+                   HorizontalOptions="Start"
+                   VerticalTextAlignment="Center" />
+        </Grid>
+
+        <ScrollView Grid.Row="1">
+            <VerticalStackLayout Padding="16,0,16,32" Spacing="16">
+
+                <Label Text="{x:Static vm:SecurityViewModel.Headline}" Style="{StaticResource DisplayText}" />
+
+                <Border IsVisible="{Binding ShowsStatusStep}" Padding="16" StrokeThickness="1"
+                        Stroke="{StaticResource LineBrush}"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}">
+                    <Border.StrokeShape>
+                        <shapes:RoundRectangle CornerRadius="20" />
+                    </Border.StrokeShape>
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="{Binding StatusSummary}" Style="{StaticResource BodyText}"
+                               AutomationId="SecurityStatusSummary">
+                            <Label.Triggers>
+                                <DataTrigger TargetType="Label" Binding="{Binding HasNoBackupCodesLeft}" Value="True">
+                                    <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource WarnTextLight}, Dark={StaticResource WarnTextDark}}" />
+                                </DataTrigger>
+                            </Label.Triggers>
+                        </Label>
+                        <Label Text="{Binding StatusMessage}" Style="{StaticResource MetaText}"
+                               IsVisible="{Binding StatusMessage, Converter={StaticResource StringNotEmptyConverter}}" />
+
+                        <Border IsVisible="{Binding ShowsEnrollAction}" Padding="16,0" MinimumHeightRequest="56"
+                                AutomationId="SecurityEnable"
+                                StrokeThickness="0" HorizontalOptions="Fill"
+                                BackgroundColor="{AppThemeBinding Light={StaticResource BrandLight}, Dark={StaticResource BrandDark}}">
+                            <Border.StrokeShape>
+                                <shapes:RoundRectangle CornerRadius="16" />
+                            </Border.StrokeShape>
+                            <Border.GestureRecognizers>
+                                <TapGestureRecognizer Command="{Binding OpenMethodChooserCommand}" />
+                            </Border.GestureRecognizers>
+                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10" VerticalOptions="Center">
+                                <ActivityIndicator Grid.Column="0" WidthRequest="18" HeightRequest="18"
+                                                   VerticalOptions="Center"
+                                                   IsVisible="{Binding IsBusy}"
+                                                   IsRunning="{Binding IsBusy}"
+                                                   Color="{AppThemeBinding Light={StaticResource BrandInkLight}, Dark={StaticResource BrandInkDark}}" />
+                                <Label Grid.Column="1" Text="{x:Static vm:SecurityViewModel.EnableActionLabel}"
+                                       Style="{StaticResource BodyText}"
+                                       TextColor="{AppThemeBinding Light={StaticResource BrandInkLight}, Dark={StaticResource BrandInkDark}}"
+                                       VerticalTextAlignment="Center" />
+                            </Grid>
+                        </Border>
+
+                        <VerticalStackLayout AutomationId="SecurityPasskeyList"
+                                             IsVisible="{Binding HasPasskeys}"
+                                             Spacing="8">
+                            <Label Text="{x:Static vm:SecurityViewModel.PasskeysSectionHeading}"
+                                   Style="{StaticResource MetaText}" />
+                            <VerticalStackLayout BindableLayout.ItemsSource="{Binding Passkeys}" Spacing="8">
+                                <BindableLayout.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:PasskeyListItem">
+                                        <VerticalStackLayout AutomationId="{Binding AutomationId}"
+                                                             Spacing="2"
+                                                             MinimumHeightRequest="48"
+                                                             BackgroundColor="Transparent">
+                                            <Label Text="{Binding FriendlyName}" Style="{StaticResource BodyText}" />
+                                            <Label Text="{Binding AddedCaption}" Style="{StaticResource MetaText}" />
+                                        </VerticalStackLayout>
+                                    </DataTemplate>
+                                </BindableLayout.ItemTemplate>
+                            </VerticalStackLayout>
+                        </VerticalStackLayout>
+
+                        <Grid AutomationId="SecurityAddAnotherWay"
+                              IsVisible="{Binding ShowsAddAnotherWayAction}"
+                              MinimumHeightRequest="56"
+                              BackgroundColor="Transparent"
+                              VerticalOptions="Center">
+                            <Grid.GestureRecognizers>
+                                <TapGestureRecognizer Command="{Binding OpenMethodChooserCommand}" />
+                            </Grid.GestureRecognizers>
+                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10" VerticalOptions="Center">
+                                <ActivityIndicator Grid.Column="0" WidthRequest="18" HeightRequest="18"
+                                                   VerticalOptions="Center"
+                                                   IsVisible="{Binding IsBusy}"
+                                                   IsRunning="{Binding IsBusy}" />
+                                <Label Grid.Column="1"
+                                       Text="{x:Static vm:SecurityViewModel.AddAnotherWayActionLabel}"
+                                       Style="{StaticResource BodyText}"
+                                       VerticalTextAlignment="Center" />
+                            </Grid>
+                        </Grid>
+
+                        <Grid AutomationId="SecurityRegenerate"
+                              IsVisible="{Binding ShowsRegenerateAction}"
+                              MinimumHeightRequest="56"
+                              BackgroundColor="Transparent"
+                              VerticalOptions="Center">
+                            <Grid.GestureRecognizers>
+                                <TapGestureRecognizer Command="{Binding BeginRegenerateCommand}" />
+                            </Grid.GestureRecognizers>
+                            <VerticalStackLayout Spacing="2" VerticalOptions="Center">
+                                <Label Text="{x:Static vm:SecurityViewModel.RegenerateCodesActionLabel}"
+                                       Style="{StaticResource BodyText}" />
+                                <Label Text="{Binding RegenerateRowCaption}"
+                                       Style="{StaticResource MetaText}" />
+                            </VerticalStackLayout>
+                        </Grid>
+
+                        <VerticalStackLayout IsVisible="{Binding ShowsRegenerateForm}" Spacing="10">
+                            <Label Text="{x:Static vm:SecurityViewModel.RegenerateWarning}"
+                                   Style="{StaticResource BodyText}" />
+                            <Label AutomationId="SecurityRegenerateStepUpNotice"
+                                   Text="{Binding StepUpNotice}"
+                                   Style="{StaticResource BodyText}" />
+                            <Label Text="{x:Static vm:SecurityViewModel.PasswordFieldLabel}"
+                                   IsVisible="{Binding RequiresPassword}"
+                                   Style="{StaticResource MicroText}" />
+                            <Entry Text="{Binding CurrentPassword}" IsPassword="True"
+                                   IsVisible="{Binding RequiresPassword}"
+                                   AutomationId="SecurityRegeneratePassword"
+                                   MinimumHeightRequest="48"
+                                   TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}"
+                                   PlaceholderColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                            <HorizontalStackLayout Spacing="24">
+                                <Grid AutomationId="SecurityConfirmRegenerate"
+                                      MinimumHeightRequest="48"
+                                      BackgroundColor="Transparent"
+                                      VerticalOptions="Center">
+                                    <Grid.GestureRecognizers>
+                                        <TapGestureRecognizer Command="{Binding RegenerateBackupCodesCommand}" />
+                                    </Grid.GestureRecognizers>
+                                    <Label Text="{x:Static vm:SecurityViewModel.ConfirmRegenerateActionLabel}"
+                                           Style="{StaticResource BodyText}"
+                                           TextColor="{AppThemeBinding Light={StaticResource ErrTextLight}, Dark={StaticResource ErrTextDark}}"
+                                           VerticalTextAlignment="Center" />
+                                </Grid>
+                                <Grid AutomationId="SecurityCancelRegenerate"
+                                      MinimumHeightRequest="48"
+                                      BackgroundColor="Transparent"
+                                      VerticalOptions="Center">
+                                    <Grid.GestureRecognizers>
+                                        <TapGestureRecognizer Command="{Binding CancelRegenerateCommand}" />
+                                    </Grid.GestureRecognizers>
+                                    <Label Text="{x:Static vm:SecurityViewModel.CancelRegenerateActionLabel}"
+                                           Style="{StaticResource BodyText}"
+                                           TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}"
+                                           VerticalTextAlignment="Center" />
+                                </Grid>
+                            </HorizontalStackLayout>
+                        </VerticalStackLayout>
+
+                        <BoxView IsVisible="{Binding ShowsDisableAction}"
+                                 HeightRequest="1"
+                                 Margin="0,4,0,0"
+                                 Color="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}" />
+
+                        <Grid IsVisible="{Binding ShowsDisableAction}"
+                              AutomationId="SecurityDisable"
+                              MinimumHeightRequest="48"
+                              BackgroundColor="Transparent"
+                              VerticalOptions="Center">
+                            <Grid.GestureRecognizers>
+                                <TapGestureRecognizer Command="{Binding BeginDisableCommand}" />
+                            </Grid.GestureRecognizers>
+                            <Label Text="{x:Static vm:SecurityViewModel.DisableActionLabel}"
+                                   Style="{StaticResource MicroText}"
+                                   TextColor="{AppThemeBinding Light={StaticResource ErrTextLight}, Dark={StaticResource ErrTextDark}}"
+                                   VerticalTextAlignment="Center" />
+                        </Grid>
+
+                        <VerticalStackLayout IsVisible="{Binding ShowsDisableForm}" Spacing="10">
+                            <Label AutomationId="SecurityDisableStepUpNotice"
+                                   Text="{Binding StepUpNotice}"
+                                   Style="{StaticResource BodyText}" />
+                            <Label Text="{x:Static vm:SecurityViewModel.PasswordFieldLabel}"
+                                   IsVisible="{Binding RequiresPassword}"
+                                   Style="{StaticResource MicroText}" />
+                            <Entry Text="{Binding CurrentPassword}" IsPassword="True"
+                                   IsVisible="{Binding RequiresPassword}"
+                                   AutomationId="SecurityDisablePassword"
+                                   MinimumHeightRequest="48"
+                                   TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}"
+                                   PlaceholderColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                            <HorizontalStackLayout Spacing="24">
+                                <Grid AutomationId="SecurityConfirmDisable"
+                                      MinimumHeightRequest="48"
+                                      BackgroundColor="Transparent"
+                                      VerticalOptions="Center">
+                                    <Grid.GestureRecognizers>
+                                        <TapGestureRecognizer Command="{Binding ConfirmDisableCommand}" />
+                                    </Grid.GestureRecognizers>
+                                    <Label Text="{x:Static vm:SecurityViewModel.ConfirmDisableActionLabel}"
+                                           Style="{StaticResource BodyText}"
+                                           TextColor="{AppThemeBinding Light={StaticResource ErrTextLight}, Dark={StaticResource ErrTextDark}}"
+                                           VerticalTextAlignment="Center" />
+                                </Grid>
+                                <Grid AutomationId="SecurityCancelDisable"
+                                      MinimumHeightRequest="48"
+                                      BackgroundColor="Transparent"
+                                      VerticalOptions="Center">
+                                    <Grid.GestureRecognizers>
+                                        <TapGestureRecognizer Command="{Binding CancelDisableCommand}" />
+                                    </Grid.GestureRecognizers>
+                                    <Label Text="{x:Static vm:SecurityViewModel.CancelDisableActionLabel}"
+                                           Style="{StaticResource BodyText}"
+                                           TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}"
+                                           VerticalTextAlignment="Center" />
+                                </Grid>
+                            </HorizontalStackLayout>
+                        </VerticalStackLayout>
+                    </VerticalStackLayout>
+                </Border>
+
+                <Border IsVisible="{Binding ShowsChooseMethodStep}" Padding="16" StrokeThickness="1"
+                        Stroke="{StaticResource LineBrush}"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}">
+                    <Border.StrokeShape>
+                        <shapes:RoundRectangle CornerRadius="20" />
+                    </Border.StrokeShape>
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="{x:Static vm:SecurityViewModel.ChooseMethodTitle}"
+                               Style="{StaticResource TitleText}" />
+
+                        <Border AutomationId="SecurityChoosePasskey"
+                                IsVisible="{Binding CanAddPasskey}"
+                                Padding="16,10" MinimumHeightRequest="56"
+                                StrokeThickness="0" HorizontalOptions="Fill"
+                                BackgroundColor="{AppThemeBinding Light={StaticResource BrandLight}, Dark={StaticResource BrandDark}}">
+                            <Border.StrokeShape>
+                                <shapes:RoundRectangle CornerRadius="16" />
+                            </Border.StrokeShape>
+                            <Border.Triggers>
+                                <DataTrigger TargetType="Border" Binding="{Binding HasPasskeys}" Value="True">
+                                    <Setter Property="BackgroundColor" Value="Transparent" />
+                                    <Setter Property="Padding" Value="0,10" />
+                                </DataTrigger>
+                            </Border.Triggers>
+                            <Border.GestureRecognizers>
+                                <TapGestureRecognizer Command="{Binding ChoosePasskeyCommand}" />
+                            </Border.GestureRecognizers>
+                            <VerticalStackLayout Spacing="2" VerticalOptions="Center">
+                                <Label Text="{x:Static vm:SecurityViewModel.ChoosePasskeyActionLabel}"
+                                       Style="{StaticResource BodyText}"
+                                       TextColor="{AppThemeBinding Light={StaticResource BrandInkLight}, Dark={StaticResource BrandInkDark}}">
+                                    <Label.Triggers>
+                                        <DataTrigger TargetType="Label" Binding="{Binding HasPasskeys}" Value="True">
+                                            <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                                        </DataTrigger>
+                                    </Label.Triggers>
+                                </Label>
+                                <Label Style="{StaticResource MetaText}"
+                                       TextColor="{AppThemeBinding Light={StaticResource BrandInkLight}, Dark={StaticResource BrandInkDark}}"
+                                       Text="{x:Static vm:SecurityViewModel.ChoosePasskeyHint}">
+                                    <Label.Triggers>
+                                        <DataTrigger TargetType="Label" Binding="{Binding HasPasskeys}" Value="True">
+                                            <Setter Property="Text" Value="{x:Static vm:SecurityViewModel.PasskeyAlreadyRegisteredHint}" />
+                                            <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                                        </DataTrigger>
+                                    </Label.Triggers>
+                                </Label>
+                            </VerticalStackLayout>
+                        </Border>
+
+                        <Grid AutomationId="SecurityChooseTotp"
+                              MinimumHeightRequest="56"
+                              BackgroundColor="Transparent"
+                              VerticalOptions="Center">
+                            <Grid.GestureRecognizers>
+                                <TapGestureRecognizer Command="{Binding ChooseAuthenticatorAppCommand}" />
+                            </Grid.GestureRecognizers>
+                            <VerticalStackLayout Spacing="2" VerticalOptions="Center">
+                                <Label Text="{x:Static vm:SecurityViewModel.ChooseTotpActionLabel}"
+                                       Style="{StaticResource BodyText}" />
+                                <Label Text="{x:Static vm:SecurityViewModel.ChooseTotpHint}"
+                                       Style="{StaticResource MetaText}" />
+                            </VerticalStackLayout>
+                        </Grid>
+
+                        <Grid AutomationId="SecurityCancelMethodChoice"
+                              MinimumHeightRequest="48"
+                              BackgroundColor="Transparent"
+                              VerticalOptions="Center">
+                            <Grid.GestureRecognizers>
+                                <TapGestureRecognizer Command="{Binding CancelMethodChoiceCommand}" />
+                            </Grid.GestureRecognizers>
+                            <Label Text="{x:Static vm:SecurityViewModel.CancelMethodChoiceActionLabel}"
+                                   Style="{StaticResource MicroText}"
+                                   TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}"
+                                   HorizontalOptions="Start"
+                                   VerticalTextAlignment="Center" />
+                        </Grid>
+                    </VerticalStackLayout>
+                </Border>
+
+                <Border IsVisible="{Binding ShowsBackupCodesStep}" Padding="16" StrokeThickness="1"
+                        Stroke="{StaticResource LineBrush}"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}">
+                    <Border.StrokeShape>
+                        <shapes:RoundRectangle CornerRadius="20" />
+                    </Border.StrokeShape>
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="{x:Static vm:SecurityViewModel.SaveCodesTitle}"
+                               Style="{StaticResource TitleText}" />
+                        <Label Text="{x:Static vm:SecurityViewModel.SaveCodesExplanation}"
+                               Style="{StaticResource MetaText}" />
+
+                        <Border Padding="14" StrokeThickness="0"
+                                BackgroundColor="{AppThemeBinding Light={StaticResource Sur2Light}, Dark={StaticResource Sur2Dark}}">
+                            <Border.StrokeShape>
+                                <shapes:RoundRectangle CornerRadius="12" />
+                            </Border.StrokeShape>
+                            <Label Text="{Binding BackupCodesText}" AutomationId="SecurityBackupCodes"
+                                   Style="{StaticResource BodyText}" />
+                        </Border>
+
+                        <Grid AutomationId="SecurityCopyCodes"
+                              MinimumHeightRequest="48"
+                              BackgroundColor="Transparent"
+                              VerticalOptions="Center">
+                            <Grid.GestureRecognizers>
+                                <TapGestureRecognizer Tapped="OnCopyBackupCodesTapped" />
+                            </Grid.GestureRecognizers>
+                            <Label Text="{x:Static vm:SecurityViewModel.CopyCodesActionLabel}"
+                                   Style="{StaticResource MicroText}"
+                                   VerticalTextAlignment="Center" />
+                        </Grid>
+
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14" MinimumHeightRequest="48"
+                              VerticalOptions="Center">
+                            <controls:SwitchPill Grid.Column="0" IsOn="{Binding BackupCodesAcknowledged, Mode=TwoWay}"
+                                                 VerticalOptions="Center" AutomationId="SecurityAcknowledgeCodes" />
+                            <Label Grid.Column="1" Text="{x:Static vm:SecurityViewModel.AcknowledgeCodesLabel}"
+                                   Style="{StaticResource BodyText}" VerticalTextAlignment="Center" />
+                        </Grid>
+
+                        <Border Padding="16,0" MinimumHeightRequest="56"
+                                AutomationId="SecurityContinue"
+                                StrokeThickness="0" HorizontalOptions="Fill"
+                                BackgroundColor="{AppThemeBinding Light={StaticResource BrandLight}, Dark={StaticResource BrandDark}}">
+                            <Border.StrokeShape>
+                                <shapes:RoundRectangle CornerRadius="16" />
+                            </Border.StrokeShape>
+                            <Border.GestureRecognizers>
+                                <TapGestureRecognizer Command="{Binding ContinueToConfirmCommand}" />
+                            </Border.GestureRecognizers>
+                            <Label Text="{x:Static vm:SecurityViewModel.ContinueActionLabel}"
+                                   Style="{StaticResource BodyText}"
+                                   TextColor="{AppThemeBinding Light={StaticResource BrandInkLight}, Dark={StaticResource BrandInkDark}}"
+                                   VerticalTextAlignment="Center" VerticalOptions="Center" />
+                        </Border>
+
+                        <Grid AutomationId="SecurityCancelOnCodes"
+                              MinimumHeightRequest="48"
+                              BackgroundColor="Transparent"
+                              VerticalOptions="Center">
+                            <Grid.GestureRecognizers>
+                                <TapGestureRecognizer Command="{Binding CancelEnrollmentCommand}" />
+                            </Grid.GestureRecognizers>
+                            <Label Text="{x:Static vm:SecurityViewModel.CancelEnrollmentActionLabel}"
+                                   Style="{StaticResource MicroText}"
+                                   VerticalTextAlignment="Center" />
+                        </Grid>
+                    </VerticalStackLayout>
+                </Border>
+
+                <Border IsVisible="{Binding ShowsPasskeyCodesStep}" Padding="16" StrokeThickness="1"
+                        Stroke="{StaticResource LineBrush}"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}">
+                    <Border.StrokeShape>
+                        <shapes:RoundRectangle CornerRadius="20" />
+                    </Border.StrokeShape>
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="{Binding RecoveryCodesTitle}"
+                               Style="{StaticResource TitleText}" />
+                        <Label Text="{Binding RecoveryCodesExplanation}"
+                               Style="{StaticResource MetaText}" />
+
+                        <Border Padding="14" StrokeThickness="0"
+                                BackgroundColor="{AppThemeBinding Light={StaticResource Sur2Light}, Dark={StaticResource Sur2Dark}}">
+                            <Border.StrokeShape>
+                                <shapes:RoundRectangle CornerRadius="12" />
+                            </Border.StrokeShape>
+                            <Label Text="{Binding PasskeyBackupCodesText}" AutomationId="SecurityPasskeyBackupCodes"
+                                   Style="{StaticResource BodyText}" />
+                        </Border>
+
+                        <Grid AutomationId="SecurityCopyPasskeyCodes"
+                              MinimumHeightRequest="48"
+                              BackgroundColor="Transparent"
+                              VerticalOptions="Center">
+                            <Grid.GestureRecognizers>
+                                <TapGestureRecognizer Tapped="OnCopyPasskeyBackupCodesTapped" />
+                            </Grid.GestureRecognizers>
+                            <Label Text="{x:Static vm:SecurityViewModel.CopyCodesActionLabel}"
+                                   Style="{StaticResource MicroText}"
+                                   VerticalTextAlignment="Center" />
+                        </Grid>
+
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14" MinimumHeightRequest="48"
+                              VerticalOptions="Center">
+                            <controls:SwitchPill Grid.Column="0" IsOn="{Binding PasskeyCodesAcknowledged, Mode=TwoWay}"
+                                                 VerticalOptions="Center" AutomationId="SecurityAcknowledgePasskeyCodes" />
+                            <Label Grid.Column="1" Text="{x:Static vm:SecurityViewModel.AcknowledgeCodesLabel}"
+                                   Style="{StaticResource BodyText}" VerticalTextAlignment="Center" />
+                        </Grid>
+
+                        <Border Padding="16,0" MinimumHeightRequest="56"
+                                AutomationId="SecurityPasskeyCodesDone"
+                                StrokeThickness="0" HorizontalOptions="Fill"
+                                BackgroundColor="{AppThemeBinding Light={StaticResource BrandLight}, Dark={StaticResource BrandDark}}">
+                            <Border.StrokeShape>
+                                <shapes:RoundRectangle CornerRadius="16" />
+                            </Border.StrokeShape>
+                            <Border.GestureRecognizers>
+                                <TapGestureRecognizer Command="{Binding DismissPasskeyCodesCommand}" />
+                            </Border.GestureRecognizers>
+                            <Label Text="{x:Static vm:SecurityViewModel.PasskeyCodesDoneActionLabel}"
+                                   Style="{StaticResource BodyText}"
+                                   TextColor="{AppThemeBinding Light={StaticResource BrandInkLight}, Dark={StaticResource BrandInkDark}}"
+                                   VerticalTextAlignment="Center" VerticalOptions="Center" />
+                        </Border>
+                    </VerticalStackLayout>
+                </Border>
+
+                <Border IsVisible="{Binding ShowsConfirmStep}" Padding="16" StrokeThickness="1"
+                        Stroke="{StaticResource LineBrush}"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}">
+                    <Border.StrokeShape>
+                        <shapes:RoundRectangle CornerRadius="20" />
+                    </Border.StrokeShape>
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="{x:Static vm:SecurityViewModel.ConfirmStepTitle}"
+                               Style="{StaticResource TitleText}" />
+
+                        <Label Text="{x:Static vm:SecurityViewModel.ExistingCodesKeptNotice}"
+                               AutomationId="SecurityExistingCodesNotice"
+                               IsVisible="{Binding ShowsExistingCodesNotice}"
+                               Style="{StaticResource MetaText}" />
+
+                        <Border Padding="16,0" MinimumHeightRequest="56"
+                                AutomationId="SecurityOpenAuthenticator"
+                                StrokeThickness="0" HorizontalOptions="Fill"
+                                BackgroundColor="{AppThemeBinding Light={StaticResource BrandLight}, Dark={StaticResource BrandDark}}">
+                            <Border.StrokeShape>
+                                <shapes:RoundRectangle CornerRadius="16" />
+                            </Border.StrokeShape>
+                            <Border.GestureRecognizers>
+                                <TapGestureRecognizer Command="{Binding OpenAuthenticatorAppCommand}" />
+                            </Border.GestureRecognizers>
+                            <Label Text="{x:Static vm:SecurityViewModel.OpenAuthenticatorActionLabel}"
+                                   Style="{StaticResource BodyText}"
+                                   TextColor="{AppThemeBinding Light={StaticResource BrandInkLight}, Dark={StaticResource BrandInkDark}}"
+                                   VerticalTextAlignment="Center" VerticalOptions="Center" />
+                        </Border>
+
+                        <Label Text="{x:Static vm:SecurityViewModel.ManualKeyHint}"
+                               Style="{StaticResource MetaText}" />
+                        <Border Padding="14" StrokeThickness="0"
+                                BackgroundColor="{AppThemeBinding Light={StaticResource Sur2Light}, Dark={StaticResource Sur2Dark}}">
+                            <Border.StrokeShape>
+                                <shapes:RoundRectangle CornerRadius="12" />
+                            </Border.StrokeShape>
+                            <Label Text="{Binding Secret}" AutomationId="SecuritySetupKey"
+                                   Style="{StaticResource BodyText}" />
+                        </Border>
+                        <Grid AutomationId="SecurityCopySecret"
+                              MinimumHeightRequest="48"
+                              BackgroundColor="Transparent"
+                              VerticalOptions="Center">
+                            <Grid.GestureRecognizers>
+                                <TapGestureRecognizer Tapped="OnCopySecretTapped" />
+                            </Grid.GestureRecognizers>
+                            <Label Text="{x:Static vm:SecurityViewModel.CopySecretActionLabel}"
+                                   Style="{StaticResource MicroText}"
+                                   VerticalTextAlignment="Center" />
+                        </Grid>
+
+                        <Grid AutomationId="SecurityShowQr"
+                              MinimumHeightRequest="48"
+                              BackgroundColor="Transparent"
+                              VerticalOptions="Center">
+                            <Grid.GestureRecognizers>
+                                <TapGestureRecognizer Command="{Binding ToggleQrCodeCommand}" />
+                            </Grid.GestureRecognizers>
+                            <Label Text="{x:Static vm:SecurityViewModel.ShowQrActionLabel}"
+                                   Style="{StaticResource MicroText}"
+                                   VerticalTextAlignment="Center" />
+                        </Grid>
+                        <controls:QrPlateView IsVisible="{Binding ShowsQrCode}"
+                                              Payload="{Binding QrPayload}"
+                                              HasManualCode="True" />
+
+                        <Label Text="{x:Static vm:SecurityViewModel.TotpFieldHint}"
+                               Style="{StaticResource MetaText}" />
+                        <Entry Text="{Binding TotpCode}" Keyboard="Numeric" MaxLength="6"
+                               Placeholder="{x:Static vm:SecurityViewModel.TotpPlaceholder}"
+                               AutomationId="SecurityTotpCode"
+                               MinimumHeightRequest="48"
+                               TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}"
+                               PlaceholderColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+
+                        <Border Padding="16,0" MinimumHeightRequest="56"
+                                AutomationId="SecurityConfirmEnrollment"
+                                StrokeThickness="1" HorizontalOptions="Fill"
+                                Stroke="{StaticResource LineBrush}"
+                                BackgroundColor="{AppThemeBinding Light={StaticResource Sur2Light}, Dark={StaticResource Sur2Dark}}">
+                            <Border.StrokeShape>
+                                <shapes:RoundRectangle CornerRadius="16" />
+                            </Border.StrokeShape>
+                            <Border.GestureRecognizers>
+                                <TapGestureRecognizer Command="{Binding ConfirmEnrollmentCommand}" />
+                            </Border.GestureRecognizers>
+                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10" VerticalOptions="Center">
+                                <ActivityIndicator Grid.Column="0" WidthRequest="18" HeightRequest="18"
+                                                   VerticalOptions="Center"
+                                                   IsVisible="{Binding IsBusy}"
+                                                   IsRunning="{Binding IsBusy}"
+                                                   Color="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                                <Label Grid.Column="1"
+                                       Text="{x:Static vm:SecurityViewModel.ConfirmEnrollmentActionLabel}"
+                                       Style="{StaticResource BodyText}"
+                                       VerticalTextAlignment="Center" />
+                            </Grid>
+                        </Border>
+
+                        <Grid AutomationId="SecurityCancelOnConfirm"
+                              MinimumHeightRequest="48"
+                              BackgroundColor="Transparent"
+                              VerticalOptions="Center">
+                            <Grid.GestureRecognizers>
+                                <TapGestureRecognizer Command="{Binding CancelEnrollmentCommand}" />
+                            </Grid.GestureRecognizers>
+                            <Label Text="{x:Static vm:SecurityViewModel.CancelEnrollmentActionLabel}"
+                                   Style="{StaticResource MicroText}"
+                                   VerticalTextAlignment="Center" />
+                        </Grid>
+                    </VerticalStackLayout>
+                </Border>
+
+                <Label Text="{Binding ErrorMessage}" AutomationId="SecurityMessage"
+                       Style="{StaticResource BodyText}"
+                       TextColor="{AppThemeBinding Light={StaticResource ErrTextLight}, Dark={StaticResource ErrTextDark}}"
+                       IsVisible="{Binding ErrorMessage, Converter={StaticResource StringNotEmptyConverter}}" />
+
+            </VerticalStackLayout>
+        </ScrollView>
+    </Grid>
+</ContentPage>

@@ -1,0 +1,176 @@
+{{- if .Values.adapters.matterBridge.enabled -}}
+{{- $mb := .Values.adapters.matterBridge -}}
+{{- if and $mb.networkAttachment $mb.hostNetwork -}}
+{{- fail (printf "adapters.matterBridge.networkAttachment=%q is set together with hostNetwork=true. An attachment exists to give the pod a LAN identity of its own; on the host network it would add a second interface the bridge cannot use and Multus would still name it net1. Set hostNetwork=false." $mb.networkAttachment) -}}
+{{- end -}}
+{{- $advertise := $mb.networkInterface -}}
+{{- if and $mb.networkAttachment (not $advertise) -}}
+{{- $advertise = "net1" -}}
+{{- end -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "reeve.fullname" . }}-matter-bridge
+  labels:
+    {{- include "reeve.labels" . | nindent 4 }}
+    app.kubernetes.io/component: matter-bridge
+  annotations:
+    reeve-iot.dev/trust-model: "deployment-topology-component"
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "reeve.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: matter-bridge
+  template:
+    metadata:
+      {{- with $mb.networkAttachment }}
+      annotations:
+        k8s.v1.cni.cncf.io/networks: {{ . | quote }}
+      {{- end }}
+      labels:
+        {{- include "reeve.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: matter-bridge
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "reeve.serviceAccountName" . }}
+      hostNetwork: {{ .Values.adapters.matterBridge.hostNetwork }}
+      dnsPolicy: {{ if .Values.adapters.matterBridge.hostNetwork }}ClusterFirstWithHostNet{{ else }}ClusterFirst{{ end }}
+      {{- with .Values.adapters.matterBridge.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        fsGroup: {{ .Values.adapters.matterBridge.runAsUser | int }}
+      containers:
+        - name: matter-bridge
+          image: {{ include "reeve.image" (merge (dict "defaultTag" .Chart.AppVersion) .Values.adapters.matterBridge.image) | quote }}
+          imagePullPolicy: {{ .Values.adapters.matterBridge.image.pullPolicy }}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: {{ .Values.adapters.matterBridge.runAsUser | int }}
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            seccompProfile:
+              type: RuntimeDefault
+            capabilities:
+              drop:
+                - ALL
+          ports:
+            - name: matter-op
+              containerPort: 5540
+              protocol: UDP
+            - name: matter-op-tcp
+              containerPort: 5540
+              protocol: TCP
+            - name: mdns
+              containerPort: 5353
+              protocol: UDP
+            - name: matter-media
+              containerPort: {{ .Values.adapters.matterBridge.mediaPort }}
+              protocol: UDP
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+          env:
+            - name: REEVE_GATEWAY_URL
+              value: {{ include "reeve.matterBridge.gatewayUrl" . | quote }}
+            - name: REEVE_WORKLOAD_TOKEN_FILE
+              value: {{ include "reeve.matterBridge.tokenFile" . | quote }}
+            {{- if include "reeve.matterBridge.dacKeyConfigured" . }}
+            - name: MATTER_DAC_KEY_FILE
+              value: {{ include "reeve.matterBridge.dacKeyFile" . | quote }}
+            {{- end }}
+            - name: REEVE_BACKEND_URL
+              value: {{ include "reeve.matterBridge.backendUrl" . | quote }}
+            {{- with .Values.adapters.matterBridge.logLevel }}
+            - name: MATTER_LOG_LEVEL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.adapters.matterBridge.logFormat }}
+            - name: MATTER_LOG_FORMAT
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.adapters.matterBridge.nodeOptions }}
+            - name: NODE_OPTIONS
+              value: {{ . | quote }}
+            {{- end }}
+            - name: REEVE_SPEC_HASH
+              value: {{ .Values.adapters.matterBridge.specHash | default .Chart.AppVersion | default "matter-bridge" | quote }}
+            - name: MATTER_BRIDGE_PORT
+              value: "5540"
+            - name: MATTER_BRIDGE_MEDIA_PORT
+              value: {{ .Values.adapters.matterBridge.mediaPort | quote }}
+            - name: MATTER_BRIDGE_VENDOR_ID
+              value: {{ .Values.adapters.matterBridge.vendorId | quote }}
+            - name: MATTER_BRIDGE_PRODUCT_ID
+              value: {{ .Values.adapters.matterBridge.productId | quote }}
+            - name: MATTER_BRIDGE_DEVICE_NAME
+              value: {{ .Values.adapters.matterBridge.deviceName | quote }}
+            - name: MATTER_BRIDGE_STORAGE_PATH
+              value: {{ .Values.adapters.matterBridge.storagePath | quote }}
+            - name: HOME
+              value: {{ .Values.adapters.matterBridge.storagePath | quote }}
+            - name: MATTER_BRIDGE_NETWORK_INTERFACE
+              value: {{ $advertise | quote }}
+          volumeMounts:
+            {{- if include "reeve.matterBridge.tokenMountNeeded" . }}
+            - name: workload-token
+              mountPath: /run/reeve-secrets/matter-bridge
+              readOnly: true
+            {{- end }}
+            {{- if include "reeve.matterBridge.dacKeyMountNeeded" . }}
+            - name: matter-dac-key
+              mountPath: /run/reeve-secrets/matter-dac-key
+              readOnly: true
+            {{- end }}
+            - name: fabric-state
+              mountPath: {{ .Values.adapters.matterBridge.storagePath }}
+            - name: tmp
+              mountPath: /tmp
+            {{- with .Values.adapters.matterBridge.extraVolumeMounts }}{{ toYaml . | nindent 12 }}{{- end }}
+          resources:
+            {{- toYaml (.Values.adapters.matterBridge.resources | default .Values.resources.adapters) | nindent 12 }}
+      volumes:
+        {{- if include "reeve.matterBridge.tokenMountNeeded" . }}
+        - name: workload-token
+          secret:
+            secretName: {{ include "reeve.matterBridge.tokenSecretName" . }}
+            items:
+              - key: {{ include "reeve.matterBridge.tokenSecretKey" . }}
+                path: token
+        {{- end }}
+        {{- if include "reeve.matterBridge.dacKeyMountNeeded" . }}
+        {{- $dac := include "reeve.matterBridge.dacKeySource" . | fromYaml }}
+        - name: matter-dac-key
+          secret:
+            secretName: {{ include "reeve.secret.name" (dict "source" $dac "fallback" (printf "%s-matter-dac-key" (include "reeve.fullname" .))) }}
+            items:
+              - key: {{ include "reeve.secret.key" (dict "source" $dac "fallback" "MATTER_DAC_KEY") }}
+                path: dac-key
+        {{- end }}
+        - name: fabric-state
+          {{- if .Values.adapters.matterBridge.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ include "reeve.fullname" . }}-matter-bridge-fabric
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        - name: tmp
+          emptyDir:
+            sizeLimit: 1Gi
+        {{- with .Values.adapters.matterBridge.extraVolumes }}{{ toYaml . | nindent 8 }}{{- end }}
+{{- end }}

@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:shapes="clr-namespace:Microsoft.Maui.Controls.Shapes;assembly=Microsoft.Maui.Controls"
+             xmlns:vm="clr-namespace:Reeve.Mobile.Core.ViewModels.BabyMonitor;assembly=Reeve.Mobile.Core"
+             x:Class="Reeve.Mobile.Pages.BabyMonitorReadinessPage"
+             x:DataType="vm:BabyMonitorReadinessViewModel"
+             Title="Alarm readiness"
+             BackgroundColor="{AppThemeBinding Light={StaticResource InkLight}, Dark={StaticResource InkDark}}">
+
+    <ScrollView>
+        <VerticalStackLayout Padding="16,24" Spacing="12">
+
+            <Grid ColumnDefinitions="*,Auto">
+                <Label Grid.Column="0" Text="Alarm readiness" Style="{StaticResource DisplayText}" />
+                <Label Grid.Column="1" Text="Close" Style="{StaticResource BodyText}" VerticalOptions="Center"
+                       AutomationId="BabyMonitorReadinessClose" Padding="8,12">
+                    <Label.GestureRecognizers>
+                        <TapGestureRecognizer Tapped="OnCloseTapped" />
+                    </Label.GestureRecognizers>
+                </Label>
+            </Grid>
+
+            <Label Text="{Binding SummaryText}" Style="{StaticResource BodyText}" AutomationId="BabyMonitorReadinessSummary"
+                   TextColor="{Binding Summary, Converter={StaticResource ReadinessLightToColorConverter}}" />
+
+            <Label Text="{x:Static vm:BabyMonitorReadinessViewModel.QuietProblemsNote}" FontSize="13" Style="{StaticResource BodyText}" />
+
+            <VerticalStackLayout IsVisible="{Binding IsFirstStart}" Spacing="8">
+                <VerticalStackLayout BindableLayout.ItemsSource="{x:Static vm:BabyMonitorReadinessViewModel.FirstStartNotices}" Spacing="8">
+                    <BindableLayout.ItemTemplate>
+                        <DataTemplate x:DataType="x:String">
+                            <Label Text="{Binding .}" Style="{StaticResource BodyText}" />
+                        </DataTemplate>
+                    </BindableLayout.ItemTemplate>
+                </VerticalStackLayout>
+                <Button Text="Got it" Command="{Binding GotItCommand}" AutomationId="BabyMonitorGotIt"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource BrandLight}, Dark={StaticResource BrandDark}}"
+                        TextColor="{AppThemeBinding Light={StaticResource BrandInkLight}, Dark={StaticResource BrandInkDark}}" />
+            </VerticalStackLayout>
+
+            <VerticalStackLayout BindableLayout.ItemsSource="{Binding Items}" Spacing="8">
+                <BindableLayout.ItemTemplate>
+                    <DataTemplate x:DataType="vm:ReadinessItemRow">
+                        <Border Padding="12" StrokeThickness="1" Stroke="{StaticResource LineBrush}"
+                                BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}">
+                            <Border.StrokeShape>
+                                <shapes:RoundRectangle CornerRadius="16" />
+                            </Border.StrokeShape>
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                                <Label Grid.Column="0" FontSize="18" VerticalOptions="Start"
+                                       Text="{Binding Light, Converter={StaticResource ReadinessLightToGlyphConverter}}"
+                                       TextColor="{Binding Light, Converter={StaticResource ReadinessLightToColorConverter}}" />
+                                <VerticalStackLayout Grid.Column="1" Spacing="2">
+                                    <Label Text="{Binding Title}" Style="{StaticResource BodyText}" FontAttributes="Bold" />
+                                    <Label Text="{Binding Detail}" FontSize="13" Style="{StaticResource BodyText}" />
+                                </VerticalStackLayout>
+                                <Button Grid.Column="2" Text="Fix" IsVisible="{Binding HasFix}" Command="{Binding FixCommand}"
+                                        AutomationId="BabyMonitorReadinessFix" VerticalOptions="Center"
+                                        BackgroundColor="{AppThemeBinding Light={StaticResource BrandLight}, Dark={StaticResource BrandDark}}"
+                                        TextColor="{AppThemeBinding Light={StaticResource BrandInkLight}, Dark={StaticResource BrandInkDark}}" />
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </BindableLayout.ItemTemplate>
+            </VerticalStackLayout>
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>

@@ -1,0 +1,64 @@
+services:
+  timescaledb:
+    ports: !reset []
+  mosquitto:
+    build:
+      context: ./test-broker
+    restart: "no"
+    healthcheck:
+      test: ["CMD-SHELL", "mosquitto_pub -h 127.0.0.1 -p 1883 -u reeve -P reeve -t healthcheck -n"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+  redis:
+    ports: !reset []
+  registry:
+    image: registry:3
+    restart: "no"
+  backend:
+    image: ${ROLL_IMAGE_1:?set by the harness}
+    build: !reset null
+    pull_policy: never
+    ports: !reset []
+    environment: &roll-env
+      Workloads__PluginRoll__FleetSize: "3"
+      Repositories__AllowedHosts__0: github.com
+      Repositories__AllowedHosts__1: registry
+      Repositories__AllowedHosts__2: registry:5000
+      Repositories__PlainHttpRegistries__0: registry:5000
+      Managed__Egress__Entries__0__Kind: PrivateHost
+      Managed__Egress__Entries__0__Pattern: registry
+      RateLimiting__Auth__PermitLimit: "1000"
+      Workflow__Engine__FireDedupWindowSeconds: "120"
+    depends_on:
+      registry:
+        condition: service_started
+  backend2:
+    image: ${ROLL_IMAGE_2:?set by the harness}
+    pull_policy: never
+    ports: !reset []
+    environment: *roll-env
+    depends_on:
+      registry:
+        condition: service_started
+  backend3:
+    image: ${ROLL_IMAGE_3:?set by the harness}
+    pull_policy: never
+    ports: !reset []
+    environment: *roll-env
+    depends_on:
+      registry:
+        condition: service_started
+  balancer:
+  frontend:
+    ports: !reset []
+
+secrets:
+  postgres_password: !override
+    environment: ROLL_SECRET_POSTGRES_PASSWORD
+  jwt_signing_key: !override
+    environment: ROLL_SECRET_JWT_SIGNING_KEY
+  bootstrap_admin_password: !override
+    environment: ROLL_SECRET_BOOTSTRAP_ADMIN_PASSWORD
+  oidc_state_signing_key: !override
+    environment: ROLL_SECRET_OIDC_STATE_SIGNING_KEY

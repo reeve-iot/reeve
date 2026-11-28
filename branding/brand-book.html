@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Reeve — Brand Book</title>
+<link rel="icon" type="image/svg+xml" href="logo/reeve-favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Spectral:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --forest: #1B4332;
+    --forest-700: #143026;
+    --forest-300: #2f5d49;
+    --brass: #C9A267;
+    --brass-600: #b08a4d;
+    --brass-200: #e3d2b3;
+    --cream: #F8F4ED;
+    --cream-card: #fffdf9;
+    --slate: #475569;
+    --slate-300: #94a3b8;
+    --line: #e4ddcf;
+    --line-dark: #2c5142;
+
+    --good: #2f7d52;
+    --bad: #b3362f;
+
+    --font-display: 'Spectral', Georgia, serif;
+    --font-body: 'Inter', system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  }
+
+  * { box-sizing: border-box; }
+
+  html { scroll-behavior: smooth; }
+
+  body {
+    margin: 0;
+    background: var(--cream);
+    color: var(--slate);
+    font-family: var(--font-body);
+    font-size: 16px;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  a { color: var(--forest); }
+
+  /* ---------- Layout shell ---------- */
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 32px; }
+
+  header.masthead {
+    background: var(--forest);
+    color: var(--cream);
+    border-bottom: 3px solid var(--brass);
+  }
+  .masthead-inner {
+    max-width: 1080px; margin: 0 auto; padding: 56px 32px 64px;
+    display: flex; align-items: center; gap: 28px; flex-wrap: wrap;
+  }
+  .masthead .mark { flex: 0 0 auto; }
+  .masthead h1 {
+    font-family: var(--font-display); font-weight: 600;
+    font-size: 64px; line-height: 1; letter-spacing: -0.02em;
+    margin: 0; color: var(--cream);
+  }
+  .masthead .sub {
+    font-family: var(--font-body); font-weight: 400;
+    color: var(--brass-200); font-size: 17px; margin-top: 10px;
+    letter-spacing: 0.01em;
+  }
+  .masthead .doc-tag {
+    margin-left: auto; align-self: flex-start;
+    font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.08em;
+    text-transform: uppercase; color: var(--brass);
+    border: 1px solid var(--line-dark); border-radius: 4px;
+    padding: 6px 12px;
+  }
+
+  /* ---------- Sections ---------- */
+  section { padding: 64px 0; border-bottom: 1px solid var(--line); }
+  section:last-of-type { border-bottom: none; }
+
+  .sec-head { display: flex; align-items: baseline; gap: 16px; margin-bottom: 8px; }
+  .sec-num {
+    font-family: var(--font-mono); font-size: 13px; font-weight: 500;
+    color: var(--brass-600); letter-spacing: 0.1em;
+  }
+  h2 {
+    font-family: var(--font-display); font-weight: 600;
+    font-size: 34px; line-height: 1.1; color: var(--forest);
+    margin: 0; letter-spacing: -0.015em;
+  }
+  .sec-intro { margin: 12px 0 36px; max-width: 62ch; font-size: 16px; }
+  h3 {
+    font-family: var(--font-body); font-weight: 600; font-size: 14px;
+    text-transform: uppercase; letter-spacing: 0.08em; color: var(--slate);
+    margin: 0 0 16px;
+  }
+
+  /* ---------- Logo section ---------- */
+  .logo-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+  .panel {
+    border: 1px solid var(--line); border-radius: 10px; padding: 28px;
+    background: var(--cream-card);
+  }
+  .panel.dark { background: var(--forest); border-color: var(--line-dark); }
+  .panel.dark h3 { color: var(--brass-200); }
+  .panel-label {
+    font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.08em;
+    text-transform: uppercase; color: var(--slate-300); margin-top: 4px;
+  }
+  .panel.dark .panel-label { color: #7e9b8d; }
+
+  .size-row {
+    display: flex; align-items: flex-end; gap: 32px; flex-wrap: wrap;
+    padding: 12px 0 4px;
+  }
+  .size-item { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .size-item .cap {
+    font-family: var(--font-mono); font-size: 11px; color: var(--slate-300);
+  }
+  .panel.dark .size-item .cap { color: #7e9b8d; }
+
+  .lockup { display: flex; align-items: center; gap: 16px; }
+  .lockup .word {
+    font-family: var(--font-display); font-weight: 600; font-size: 40px;
+    letter-spacing: -0.02em; color: var(--forest); line-height: 1;
+  }
+  .panel.dark .lockup .word { color: var(--cream); }
+
+  /* ---------- Colour section ---------- */
+  .swatches { display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; }
+  .swatch { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--cream-card); }
+  .swatch .chip { height: 96px; }
+  .swatch .meta { padding: 14px 16px 16px; }
+  .swatch .name { font-family: var(--font-body); font-weight: 600; color: var(--forest); font-size: 15px; }
+  .swatch .hex { font-family: var(--font-mono); font-size: 13px; color: var(--slate); margin-top: 2px; }
+  .swatch .role { font-size: 13px; color: var(--slate); margin-top: 8px; line-height: 1.4; }
+
+  .pairing {
+    margin-top: 32px; display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: stretch;
+  }
+  .pairing .demo {
+    background: var(--forest); border-radius: 10px; padding: 36px;
+    display: flex; flex-direction: column; align-items: flex-start; gap: 18px;
+    justify-content: center;
+  }
+  .pairing .demo p { color: var(--cream); margin: 0; font-size: 15px; }
+  .pairing .demo .lbl {
+    font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.08em;
+    text-transform: uppercase; color: var(--brass);
+  }
+  .pairing .note {
+    align-self: center; font-size: 15px; color: var(--slate); max-width: 40ch;
+  }
+  .pairing .note code { font-family: var(--font-mono); font-size: 13px; color: var(--forest); background: #efe8da; padding: 1px 6px; border-radius: 4px; }
+
+  /* ---------- Type section ---------- */
+  .type-row { padding: 14px 0; border-bottom: 1px solid var(--line); display: flex; align-items: baseline; gap: 24px; }
+  .type-row:last-child { border-bottom: none; }
+  .type-row .spec {
+    flex: 0 0 200px; font-family: var(--font-mono); font-size: 12px; color: var(--slate-300);
+    line-height: 1.5;
+  }
+  .type-sample-display { font-family: var(--font-display); color: var(--forest); line-height: 1.1; letter-spacing: -0.015em; }
+  .type-sample-body { font-family: var(--font-body); color: var(--slate); }
+  .t-d1 { font-size: 56px; font-weight: 700; }
+  .t-d2 { font-size: 40px; font-weight: 600; }
+  .t-d3 { font-size: 28px; font-weight: 500; }
+  .t-b-lg { font-size: 20px; font-weight: 400; }
+  .t-b-base { font-size: 16px; font-weight: 400; }
+  .t-b-sm { font-size: 14px; font-weight: 400; }
+
+  .mono-sample {
+    margin-top: 28px; background: var(--forest); border-radius: 10px;
+    padding: 24px 28px; font-family: var(--font-mono); font-size: 14px;
+    color: var(--cream); line-height: 1.7; overflow-x: auto;
+  }
+  .mono-sample .c-key { color: var(--brass); }
+  .mono-sample .c-str { color: #a9d3bb; }
+  .mono-sample .c-cmt { color: #7e9b8d; }
+
+  .wordmark-spec {
+    margin-top: 28px; border: 1px solid var(--line); border-radius: 10px;
+    background: var(--cream-card); padding: 28px; display: flex; align-items: center; gap: 40px; flex-wrap: wrap;
+  }
+  .wordmark-spec .word { font-family: var(--font-display); font-weight: 600; font-size: 64px; letter-spacing: -0.02em; color: var(--forest); line-height: 1; }
+  .wordmark-spec ul { margin: 0; padding-left: 18px; font-size: 14px; }
+  .wordmark-spec li { margin-bottom: 4px; }
+  .wordmark-spec code { font-family: var(--font-mono); font-size: 13px; color: var(--forest); }
+
+  /* ---------- Components section ---------- */
+  .btn {
+    font-family: var(--font-body); font-weight: 600; font-size: 15px;
+    border-radius: 7px; padding: 11px 22px; cursor: pointer; border: 1.5px solid transparent;
+    transition: background .14s ease, color .14s ease, border-color .14s ease;
+    line-height: 1; display: inline-flex; align-items: center; gap: 8px;
+  }
+  .btn-primary { background: var(--forest); color: var(--cream); }
+  .btn-primary:hover { background: var(--forest-700); }
+  .btn-secondary { background: var(--brass); color: var(--forest); }
+  .btn-secondary:hover { background: var(--brass-600); }
+  .btn-ghost { background: transparent; color: var(--forest); border-color: var(--forest); }
+  .btn-ghost:hover { background: var(--forest); color: var(--cream); }
+  .btn-row { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
+
+  .comp-grid { display: grid; grid-template-columns: 1.1fr 1fr; gap: 24px; margin-top: 8px; }
+  .comp-block { display: flex; flex-direction: column; gap: 16px; }
+
+  .feature-card {
+    border: 1px solid var(--line); border-radius: 12px; background: var(--cream-card);
+    padding: 28px; position: relative; overflow: hidden;
+  }
+  .feature-card::before { content: ""; position: absolute; top: 0; left: 0; width: 4px; height: 100%; background: var(--brass); }
+  .feature-card .icon {
+    width: 44px; height: 44px; border-radius: 9px; background: var(--forest);
+    display: grid; place-items: center; margin-bottom: 18px;
+  }
+  .feature-card h4 { font-family: var(--font-display); font-weight: 600; font-size: 21px; color: var(--forest); margin: 0 0 8px; letter-spacing: -0.01em; }
+  .feature-card p { margin: 0; font-size: 15px; }
+
+  .callout {
+    border-radius: 10px; padding: 18px 20px; display: flex; gap: 14px;
+    background: #fbf7ee; border: 1px solid var(--brass-200); border-left: 4px solid var(--brass);
+  }
+  .callout .ico { flex: 0 0 auto; color: var(--brass-600); margin-top: 1px; }
+  .callout .body strong { color: var(--forest); display: block; font-weight: 600; margin-bottom: 2px; }
+  .callout .body { font-size: 14px; }
+  .callout .body code { font-family: var(--font-mono); font-size: 13px; color: var(--forest); }
+
+  .terminal {
+    background: var(--forest-700); border-radius: 10px; overflow: hidden;
+    border: 1px solid var(--line-dark); box-shadow: 0 1px 0 rgba(0,0,0,0.04);
+  }
+  .terminal .bar {
+    background: var(--forest); padding: 10px 14px; display: flex; align-items: center; gap: 7px;
+    border-bottom: 1px solid var(--line-dark);
+  }
+  .terminal .dot { width: 11px; height: 11px; border-radius: 50%; }
+  .terminal .bar .title { margin-left: 10px; font-family: var(--font-mono); font-size: 11px; color: #7e9b8d; letter-spacing: 0.04em; }
+  .terminal .scr { padding: 20px 22px; font-family: var(--font-mono); font-size: 13.5px; line-height: 1.8; color: var(--cream); }
+  .terminal .prompt { color: var(--brass); }
+  .terminal .cmd-bin { color: var(--cream); }
+  .terminal .cmd-arg { color: #a9d3bb; }
+  .terminal .out { color: #97b3a6; }
+  .terminal .ok { color: var(--brass); }
+
+  /* ---------- Voice section ---------- */
+  .voice-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+  .voice-col h3 { display: flex; align-items: center; gap: 8px; }
+  .voice-col.good h3 { color: var(--good); }
+  .voice-col.bad h3 { color: var(--bad); }
+  .voice-item {
+    border-radius: 9px; padding: 16px 18px; margin-bottom: 14px; font-size: 15px;
+    background: var(--cream-card); border: 1px solid var(--line);
+    display: flex; gap: 12px; align-items: flex-start; line-height: 1.5;
+  }
+  .voice-col.good .voice-item { border-left: 4px solid var(--good); }
+  .voice-col.bad .voice-item { border-left: 4px solid var(--bad); }
+  .voice-item .badge { flex: 0 0 auto; margin-top: 2px; }
+  .voice-item .badge.good { color: var(--good); }
+  .voice-item .badge.bad { color: var(--bad); }
+  .voice-item q { font-style: normal; }
+  .voice-col.bad .voice-item q { color: #7a6f6d; }
+
+  /* ---------- Pillars section ---------- */
+  .pillars { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
+  .pillar {
+    background: var(--forest); border-radius: 12px; padding: 30px 28px; color: var(--cream);
+    position: relative; min-height: 220px; display: flex; flex-direction: column;
+  }
+  .pillar .pnum {
+    font-family: var(--font-display); font-weight: 700; font-size: 14px;
+    color: var(--brass); letter-spacing: 0.04em;
+    width: 30px; height: 30px; border: 1.5px solid var(--brass); border-radius: 50%;
+    display: grid; place-items: center; margin-bottom: 18px;
+  }
+  .pillar h4 { font-family: var(--font-display); font-weight: 600; font-size: 24px; color: var(--cream); margin: 0 0 10px; letter-spacing: -0.01em; }
+  .pillar p { margin: 0; color: var(--brass-200); font-size: 15px; line-height: 1.55; }
+
+  /* ---------- Footer ---------- */
+  footer {
+    background: var(--forest-700); color: #7e9b8d; padding: 28px 0; text-align: center;
+    font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.04em;
+  }
+  footer span { color: var(--brass); }
+
+  @media (max-width: 880px) {
+    .logo-grid, .swatches, .pairing, .comp-grid, .voice-grid, .pillars { grid-template-columns: 1fr; }
+    .swatches { grid-template-columns: 1fr 1fr; }
+    .masthead h1 { font-size: 48px; }
+    .type-row { flex-direction: column; gap: 6px; }
+    .type-row .spec { flex-basis: auto; }
+  }
+</style>
+</head>
+<body>
+
+<header class="masthead">
+  <div class="masthead-inner">
+    <div class="mark">
+      <svg width="74" height="74" viewBox="0 0 60 60" fill="none" aria-label="Reeve tally mark">
+        <line x1="12" y1="10" x2="12" y2="50" stroke="#F8F4ED" stroke-width="4" stroke-linecap="round"/>
+        <line x1="22" y1="10" x2="22" y2="50" stroke="#F8F4ED" stroke-width="4" stroke-linecap="round"/>
+        <line x1="32" y1="10" x2="32" y2="50" stroke="#F8F4ED" stroke-width="4" stroke-linecap="round"/>
+        <line x1="42" y1="10" x2="42" y2="50" stroke="#F8F4ED" stroke-width="4" stroke-linecap="round"/>
+        <line x1="6"  y1="48" x2="48" y2="12" stroke="#C9A267" stroke-width="4" stroke-linecap="round"/>
+      </svg>
+    </div>
+    <div>
+      <h1>Reeve</h1>
+      <div class="sub">Engineered home automation for serious operators.</div>
+    </div>
+    <div class="doc-tag">Brand Book · Internal Reference</div>
+  </div>
+</header>
+
+<section id="logo">
+  <div class="wrap">
+    <div class="sec-head"><span class="sec-num">01</span><h2>Logo &amp; mark</h2></div>
+    <p class="sec-intro">The mark is a tally — four verticals plus a crossing diagonal, the medieval count-of-five. It ties to the reeve's record-keeping: reeves tallied on wooden sticks before double-entry bookkeeping existed. The verticals are primary (forest, or cream on dark); the diagonal is the brass accent. No gradients, no shadows in the base mark.</p>
+
+    <div class="logo-grid">
+      <div class="panel">
+        <h3>On light</h3>
+        <div class="size-row">
+          <div class="size-item">
+            <svg width="16" height="16" viewBox="0 0 60 60" fill="none"><line x1="12" y1="10" x2="12" y2="50" stroke="#1B4332" stroke-width="6" stroke-linecap="round"/><line x1="22" y1="10" x2="22" y2="50" stroke="#1B4332" stroke-width="6" stroke-linecap="round"/><line x1="32" y1="10" x2="32" y2="50" stroke="#1B4332" stroke-width="6" stroke-linecap="round"/><line x1="42" y1="10" x2="42" y2="50" stroke="#1B4332" stroke-width="6" stroke-linecap="round"/><line x1="6" y1="48" x2="48" y2="12" stroke="#C9A267" stroke-width="6" stroke-linecap="round"/></svg>
+            <span class="cap">16px</span>
+          </div>
+          <div class="size-item">
+            <svg width="32" height="32" viewBox="0 0 60 60" fill="none"><line x1="12" y1="10" x2="12" y2="50" stroke="#1B4332" stroke-width="5" stroke-linecap="round"/><line x1="22" y1="10" x2="22" y2="50" stroke="#1B4332" stroke-width="5" stroke-linecap="round"/><line x1="32" y1="10" x2="32" y2="50" stroke="#1B4332" stroke-width="5" stroke-linecap="round"/><line x1="42" y1="10" x2="42" y2="50" stroke="#1B4332" stroke-width="5" stroke-linecap="round"/><line x1="6" y1="48" x2="48" y2="12" stroke="#C9A267" stroke-width="5" stroke-linecap="round"/></svg>
+            <span class="cap">32px</span>
+          </div>
+          <div class="size-item">
+            <svg width="64" height="64" viewBox="0 0 60 60" fill="none"><line x1="12" y1="10" x2="12" y2="50" stroke="#1B4332" stroke-width="4" stroke-linecap="round"/><line x1="22" y1="10" x2="22" y2="50" stroke="#1B4332" stroke-width="4" stroke-linecap="round"/><line x1="32" y1="10" x2="32" y2="50" stroke="#1B4332" stroke-width="4" stroke-linecap="round"/><line x1="42" y1="10" x2="42" y2="50" stroke="#1B4332" stroke-width="4" stroke-linecap="round"/><line x1="6" y1="48" x2="48" y2="12" stroke="#C9A267" stroke-width="4" stroke-linecap="round"/></svg>
+            <span class="cap">64px</span>
+          </div>
+          <div class="size-item">
+            <svg width="128" height="128" viewBox="0 0 60 60" fill="none"><line x1="12" y1="10" x2="12" y2="50" stroke="#1B4332" stroke-width="3.4" stroke-linecap="round"/><line x1="22" y1="10" x2="22" y2="50" stroke="#1B4332" stroke-width="3.4" stroke-linecap="round"/><line x1="32" y1="10" x2="32" y2="50" stroke="#1B4332" stroke-width="3.4" stroke-linecap="round"/><line x1="42" y1="10" x2="42" y2="50" stroke="#1B4332" stroke-width="3.4" stroke-linecap="round"/><line x1="6" y1="48" x2="48" y2="12" stroke="#C9A267" stroke-width="3.4" stroke-linecap="round"/></svg>
+            <span class="cap">128px</span>
+          </div>
+        </div>
+        <div class="panel-label">Forest verticals · brass diagonal · cream ground</div>
+      </div>
+
+      <div class="panel dark">
+        <h3>On dark</h3>
+        <div class="size-row">
+          <div class="size-item">
+            <svg width="16" height="16" viewBox="0 0 60 60" fill="none"><line x1="12" y1="10" x2="12" y2="50" stroke="#F8F4ED" stroke-width="6" stroke-linecap="round"/><line x1="22" y1="10" x2="22" y2="50" stroke="#F8F4ED" stroke-width="6" stroke-linecap="round"/><line x1="32" y1="10" x2="32" y2="50" stroke="#F8F4ED" stroke-width="6" stroke-linecap="round"/><line x1="42" y1="10" x2="42" y2="50" stroke="#F8F4ED" stroke-width="6" stroke-linecap="round"/><line x1="6" y1="48" x2="48" y2="12" stroke="#C9A267" stroke-width="6" stroke-linecap="round"/></svg>
+            <span class="cap">16px</span>
+          </div>
+          <div class="size-item">
+            <svg width="32" height="32" viewBox="0 0 60 60" fill="none"><line x1="12" y1="10" x2="12" y2="50" stroke="#F8F4ED" stroke-width="5" stroke-linecap="round"/><line x1="22" y1="10" x2="22" y2="50" stroke="#F8F4ED" stroke-width="5" stroke-linecap="round"/><line x1="32" y1="10" x2="32" y2="50" stroke="#F8F4ED" stroke-width="5" stroke-linecap="round"/><line x1="42" y1="10" x2="42" y2="50" stroke="#F8F4ED" stroke-width="5" stroke-linecap="round"/><line x1="6" y1="48" x2="48" y2="12" stroke="#C9A267" stroke-width="5" stroke-linecap="round"/></svg>
+            <span class="cap">32px</span>
+          </div>
+          <div class="size-item">
+            <svg width="64" height="64" viewBox="0 0 60 60" fill="none"><line x1="12" y1="10" x2="12" y2="50" stroke="#F8F4ED" stroke-width="4" stroke-linecap="round"/><line x1="22" y1="10" x2="22" y2="50" stroke="#F8F4ED" stroke-width="4" stroke-linecap="round"/><line x1="32" y1="10" x2="32" y2="50" stroke="#F8F4ED" stroke-width="4" stroke-linecap="round"/><line x1="42" y1="10" x2="42" y2="50" stroke="#F8F4ED" stroke-width="4" stroke-linecap="round"/><line x1="6" y1="48" x2="48" y2="12" stroke="#C9A267" stroke-width="4" stroke-linecap="round"/></svg>
+            <span class="cap">64px</span>
+          </div>
+          <div class="size-item">
+            <svg width="128" height="128" viewBox="0 0 60 60" fill="none"><line x1="12" y1="10" x2="12" y2="50" stroke="#F8F4ED" stroke-width="3.4" stroke-linecap="round"/><line x1="22" y1="10" x2="22" y2="50" stroke="#F8F4ED" stroke-width="3.4" stroke-linecap="round"/><line x1="32" y1="10" x2="32" y2="50" stroke="#F8F4ED" stroke-width="3.4" stroke-linecap="round"/><line x1="42" y1="10" x2="42" y2="50" stroke="#F8F4ED" stroke-width="3.4" stroke-linecap="round"/><line x1="6" y1="48" x2="48" y2="12" stroke="#C9A267" stroke-width="3.4" stroke-linecap="round"/></svg>
+            <span class="cap">128px</span>
+          </div>
+        </div>
+        <div class="panel-label">Cream verticals · brass diagonal · forest ground</div>
+      </div>
+
+      <div class="panel">
+        <h3>Horizontal lockup</h3>
+        <div class="lockup">
+          <svg width="56" height="56" viewBox="0 0 60 60" fill="none"><line x1="12" y1="10" x2="12" y2="50" stroke="#1B4332" stroke-width="4" stroke-linecap="round"/><line x1="22" y1="10" x2="22" y2="50" stroke="#1B4332" stroke-width="4" stroke-linecap="round"/><line x1="32" y1="10" x2="32" y2="50" stroke="#1B4332" stroke-width="4" stroke-linecap="round"/><line x1="42" y1="10" x2="42" y2="50" stroke="#1B4332" stroke-width="4" stroke-linecap="round"/><line x1="6" y1="48" x2="48" y2="12" stroke="#C9A267" stroke-width="4" stroke-linecap="round"/></svg>
+          <span class="word">Reeve</span>
+        </div>
+        <div class="panel-label">Mark + wordmark · clear space ≥ mark height ÷ 2</div>
+      </div>
+
+      <div class="panel">
+        <h3>Single-colour / mono</h3>
+        <div class="size-row" style="gap:40px;">
+          <div class="size-item">
+            <svg width="64" height="64" viewBox="0 0 60 60" fill="none"><line x1="12" y1="10" x2="12" y2="50" stroke="#1B4332" stroke-width="4" stroke-linecap="round"/><line x1="22" y1="10" x2="22" y2="50" stroke="#1B4332" stroke-width="4" stroke-linecap="round"/><line x1="32" y1="10" x2="32" y2="50" stroke="#1B4332" stroke-width="4" stroke-linecap="round"/><line x1="42" y1="10" x2="42" y2="50" stroke="#1B4332" stroke-width="4" stroke-linecap="round"/><line x1="6" y1="48" x2="48" y2="12" stroke="#1B4332" stroke-width="4" stroke-linecap="round"/></svg>
+            <span class="cap">forest mono</span>
+          </div>
+          <div class="size-item" style="background:var(--forest);padding:14px;border-radius:8px;">
+            <svg width="64" height="64" viewBox="0 0 60 60" fill="none"><line x1="12" y1="10" x2="12" y2="50" stroke="#F8F4ED" stroke-width="4" stroke-linecap="round"/><line x1="22" y1="10" x2="22" y2="50" stroke="#F8F4ED" stroke-width="4" stroke-linecap="round"/><line x1="32" y1="10" x2="32" y2="50" stroke="#F8F4ED" stroke-width="4" stroke-linecap="round"/><line x1="42" y1="10" x2="42" y2="50" stroke="#F8F4ED" stroke-width="4" stroke-linecap="round"/><line x1="6" y1="48" x2="48" y2="12" stroke="#F8F4ED" stroke-width="4" stroke-linecap="round"/></svg>
+            <span class="cap" style="color:#7e9b8d;">cream mono</span>
+          </div>
+        </div>
+        <div class="panel-label">Diagonal collapses to the single ink when one colour only</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="colour">
+  <div class="wrap">
+    <div class="sec-head"><span class="sec-num">02</span><h2>Colour — Heritage Tech</h2></div>
+    <p class="sec-intro">Four locked hues. No new colours, no HA-blue, no startup-purple. Permitted derived tints/shades for hovers and borders only.</p>
+
+    <div class="swatches">
+      <div class="swatch">
+        <div class="chip" style="background:#1B4332;"></div>
+        <div class="meta">
+          <div class="name">Forest green</div>
+          <div class="hex">#1B4332</div>
+          <div class="role">Primary. Backgrounds, headings on light, primary buttons.</div>
+        </div>
+      </div>
+      <div class="swatch">
+        <div class="chip" style="background:#C9A267;"></div>
+        <div class="meta">
+          <div class="name">Brass gold</div>
+          <div class="hex">#C9A267</div>
+          <div class="role">Accent. The diagonal tally stroke, CTAs on dark, highlights, links-on-dark.</div>
+        </div>
+      </div>
+      <div class="swatch">
+        <div class="chip" style="background:#F8F4ED;border-bottom:1px solid var(--line);"></div>
+        <div class="meta">
+          <div class="name">Cream</div>
+          <div class="hex">#F8F4ED</div>
+          <div class="role">Neutral light. Page background, cards, text on dark green.</div>
+        </div>
+      </div>
+      <div class="swatch">
+        <div class="chip" style="background:#475569;"></div>
+        <div class="meta">
+          <div class="name">Slate</div>
+          <div class="hex">#475569</div>
+          <div class="role">Text dark. Body text, secondary UI text.</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="pairing">
+      <div class="demo">
+        <span class="lbl">Signature CTA pairing</span>
+        <p>Brass on forest is the one pairing every primary action earns.</p>
+        <button class="btn btn-secondary">Deploy with Helm</button>
+      </div>
+      <div class="note">
+        <p><strong style="color:var(--forest);">Contrast rules.</strong><br>
+        Brass <code>#C9A267</code> on forest <code>#1B4332</code> is the signature CTA. Slate <code>#475569</code> is body on cream. White/cream on forest is fine for large text. Avoid brass on cream for small text — contrast is too low.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="type">
+  <div class="wrap">
+    <div class="sec-head"><span class="sec-num">03</span><h2>Typography</h2></div>
+    <p class="sec-intro">Spectral for display and the wordmark. Inter for body and UI. JetBrains Mono for code and terminal. All MIT-safe, all from Google Fonts.</p>
+
+    <h3>Display — Spectral</h3>
+    <div class="type-row">
+      <div class="spec">Spectral 700<br>56 / 1.1 · −0.015em</div>
+      <div class="type-sample-display t-d1">Runs for real, in production.</div>
+    </div>
+    <div class="type-row">
+      <div class="spec">Spectral 600<br>40 / 1.1</div>
+      <div class="type-sample-display t-d2">Typed visual workflows</div>
+    </div>
+    <div class="type-row">
+      <div class="spec">Spectral 500<br>28 / 1.2</div>
+      <div class="type-sample-display t-d3">Granular RBAC and audit log</div>
+    </div>
+
+    <h3 style="margin-top:36px;">Body / UI — Inter</h3>
+    <div class="type-row">
+      <div class="spec">Inter 400<br>20 / 1.6 — lead</div>
+      <div class="type-sample-body t-b-lg">Built the way you'd build a backend at work — testable, audited, multi-replica.</div>
+    </div>
+    <div class="type-row">
+      <div class="spec">Inter 400<br>16 / 1.6 — base</div>
+      <div class="type-sample-body t-b-base">Reeve is the answer when your device count, user count, or compliance posture has outgrown single-box, single-admin automation. .NET 11 backend, React 19 SPA, TimescaleDB, MQTT, Redis.</div>
+    </div>
+    <div class="type-row">
+      <div class="spec">Inter 400<br>14 / 1.55 — small</div>
+      <div class="type-sample-body t-b-sm">Secondary UI text, captions, table metadata, helper copy under form fields.</div>
+    </div>
+
+    <h3 style="margin-top:36px;">Mono — JetBrains Mono</h3>
+    <div class="mono-sample"><span class="c-cmt"># reeve helm values — multi-replica with Redis backplane</span>
+<span class="c-key">replicas</span>: <span class="c-str">3</span>
+<span class="c-key">signalr</span>:
+  <span class="c-key">backplane</span>: <span class="c-str">redis</span>
+  <span class="c-key">leaderElection</span>: <span class="c-str">advisory-lock</span>
+<span class="c-key">telemetry</span>:
+  <span class="c-key">exporter</span>: <span class="c-str">otlp</span>   <span class="c-cmt"># OpenTelemetry</span></div>
+
+    <h3 style="margin-top:36px;">Wordmark spec</h3>
+    <div class="wordmark-spec">
+      <span class="word">Reeve</span>
+      <ul>
+        <li>Set in <code>Spectral 600</code></li>
+        <li>Tight tracking: <code>letter-spacing: -0.02em</code></li>
+        <li>Sentence case — never all-caps, never lowercase</li>
+        <li>Forest on light, cream on dark; brass reserved for the mark's diagonal</li>
+        <li>Never re-spaced, condensed, or set in a different face</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section id="components">
+  <div class="wrap">
+    <div class="sec-head"><span class="sec-num">04</span><h2>Components</h2></div>
+    <p class="sec-intro">In-brand building blocks. Primary = forest fill, secondary = brass fill, ghost = forest outline that fills on hover.</p>
+
+    <h3>Buttons</h3>
+    <div class="btn-row" style="margin-bottom:36px;">
+      <button class="btn btn-primary">Primary action</button>
+      <button class="btn btn-secondary">Secondary</button>
+      <button class="btn btn-ghost">Ghost</button>
+    </div>
+
+    <div class="comp-grid">
+      <div class="comp-block">
+        <h3>Feature card</h3>
+        <div class="feature-card">
+          <div class="icon">
+            <svg width="22" height="22" viewBox="0 0 60 60" fill="none"><line x1="12" y1="10" x2="12" y2="50" stroke="#F8F4ED" stroke-width="5" stroke-linecap="round"/><line x1="22" y1="10" x2="22" y2="50" stroke="#F8F4ED" stroke-width="5" stroke-linecap="round"/><line x1="32" y1="10" x2="32" y2="50" stroke="#F8F4ED" stroke-width="5" stroke-linecap="round"/><line x1="42" y1="10" x2="42" y2="50" stroke="#F8F4ED" stroke-width="5" stroke-linecap="round"/><line x1="6" y1="48" x2="48" y2="12" stroke="#C9A267" stroke-width="5" stroke-linecap="round"/></svg>
+          </div>
+          <h4>C# and WebAssembly plugins</h4>
+          <p>Native .NET plugins are trusted, in-process code; WebAssembly plugins run sandboxed with declared permissions.</p>
+        </div>
+
+        <h3 style="margin-top:8px;">Alert / callout</h3>
+        <div class="callout">
+          <svg class="ico" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="13"/><line x1="12" y1="16.5" x2="12" y2="16.5"/></svg>
+          <div class="body">
+            <strong>Before you upgrade</strong>
+            Pin a released image tag and back up the TimescaleDB database first.
+          </div>
+        </div>
+      </div>
+
+      <div class="comp-block">
+        <h3>Terminal / code block</h3>
+        <div class="terminal">
+          <div class="bar">
+            <span class="dot" style="background:#c9534c;"></span>
+            <span class="dot" style="background:#d9a441;"></span>
+            <span class="dot" style="background:#5aa06f;"></span>
+            <span class="title">operator@reeve ~</span>
+          </div>
+          <div class="scr"><span class="prompt">$</span> <span class="cmd-bin">reeve</span> <span class="cmd-arg">plugin install shelly</span>
+<span class="out">→ resolving shelly from registry…</span>
+<span class="out">→ verifying signature · loading plugin</span>
+<span class="out">→ registering 4 device drivers</span>
+<span class="ok">✓ shelly installed · restart to activate</span>
+<span class="prompt">$</span> <span style="opacity:.7;">▍</span></div>
+        </div>
+
+        <h3 style="margin-top:8px;">Inline code</h3>
+        <p style="font-size:15px;margin:0;">Reference commands inline like <code style="font-family:var(--font-mono);font-size:13px;color:var(--forest);background:#efe8da;padding:1px 6px;border-radius:4px;">reeve plugin list</code> — never in prose without the mono face.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="voice">
+  <div class="wrap">
+    <div class="sec-head"><span class="sec-num">05</span><h2>Voice — do &amp; don't</h2></div>
+    <p class="sec-intro">Direct, honest, technical. Write for skeptical senior engineers who smell fluff instantly. Banned: "revolutionary", "blazing fast", "magical", "game-changer", emoji-spam.</p>
+
+    <div class="voice-grid">
+      <div class="voice-col good">
+        <h3>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+          Do — direct, honest, technical
+        </h3>
+        <div class="voice-item"><span class="badge good">✓</span><q>SignalR drops on a single replica. Add the Redis backplane and enable advisory-lock leader election to fix it.</q></div>
+        <div class="voice-item"><span class="badge good">✓</span><q>We go deep on architecture and access control, not wide on integration count. If you need maximum device breadth, Reeve may not fit.</q></div>
+        <div class="voice-item"><span class="badge good">✓</span><q>Sandboxed WebAssembly plugins run with only the permissions they declare.</q></div>
+        <div class="voice-item"><span class="badge good">✓</span><q>TL;DR: enable OIDC federation against Keycloak. Step-by-step below.</q></div>
+      </div>
+
+      <div class="voice-col bad">
+        <h3>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+          Don't — fluff, vague, hype
+        </h3>
+        <div class="voice-item"><span class="badge bad">✕</span><q>Don't worry, this happens sometimes! Just give it another try and it'll work. 🎉</q></div>
+        <div class="voice-item"><span class="badge bad">✕</span><q>Reeve is the revolutionary, blazing-fast, AI-powered home platform you'll love.</q></div>
+        <div class="voice-item"><span class="badge bad">✕</span><q>It just works — the magic happens automatically, no need to think about it.</q></div>
+        <div class="voice-item"><span class="badge bad">✕</span><q>This game-changer crushes the competition. Next-gen tech you have to see!</q></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="pillars">
+  <div class="wrap">
+    <div class="sec-head"><span class="sec-num">06</span><h2>The three pillars</h2></div>
+    <p class="sec-intro">In order, always. Every piece of copy should ladder up to one of these.</p>
+
+    <div class="pillars">
+      <div class="pillar">
+        <div class="pnum">1</div>
+        <h4>Engineered</h4>
+        <p>Typed workflows, audit, testable, reproducible. Built like you'd build a backend at work.</p>
+      </div>
+      <div class="pillar">
+        <div class="pnum">2</div>
+        <h4>Open &amp; extensible</h4>
+        <p>C# plugins, MIT-licensed, Kubernetes, GitOps. The operator stays in control. No black box, no vendor lock, no SaaS.</p>
+      </div>
+      <div class="pillar">
+        <div class="pnum">3</div>
+        <h4>Operator-grade</h4>
+        <p>RBAC, OIDC, audit log, observability. Runs for real, in production.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  REEVE · Heritage Tech · Spectral / Inter / JetBrains Mono · <span>Engineered home automation for serious operators.</span>
+</footer>
+
+</body>
+</html>

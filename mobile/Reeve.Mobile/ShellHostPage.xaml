@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:controls="clr-namespace:Reeve.Mobile.Controls"
+             x:Class="Reeve.Mobile.ShellHostPage"
+             BackgroundColor="{AppThemeBinding Light={StaticResource InkLight}, Dark={StaticResource InkDark}}">
+
+    <ContentPage.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="Resources/Icons.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </ContentPage.Resources>
+
+    <Grid x:Name="RootGrid">
+
+        <Grid x:Name="ShellRoot" RowDefinitions="*,Auto" IsVisible="False">
+
+            <ContentView x:Name="ContentHost" Grid.Row="0" BackgroundColor="{AppThemeBinding Light={StaticResource InkLight}, Dark={StaticResource InkDark}}" />
+
+            <controls:ChangeStripView x:Name="ChangeStripOverlay"
+                                      Grid.Row="0"
+                                      VerticalOptions="End"
+                                      IsVisible="False"
+                                      Opacity="0"
+                                      InputTransparent="True" />
+
+            <Grid x:Name="TabBarRoot" Grid.Row="1" BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}">
+                <BoxView HeightRequest="1" VerticalOptions="Start" Color="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}" />
+
+                <Grid x:Name="TabBar" ColumnDefinitions="*,*,*,*" MinimumHeightRequest="74">
+
+                    <Grid Grid.Column="0" MinimumHeightRequest="48" MinimumWidthRequest="48" AutomationId="TabHome">
+                        <Grid.GestureRecognizers>
+                            <TapGestureRecognizer Tapped="OnHomeTapped" />
+                        </Grid.GestureRecognizers>
+                        <VerticalStackLayout Spacing="3" VerticalOptions="Center" HorizontalOptions="Center">
+                            <Grid HorizontalOptions="Center">
+                                <BoxView x:Name="HomePill" AutomationId="TabHomePill" WidthRequest="56" HeightRequest="32" CornerRadius="16"
+                                         Color="{AppThemeBinding Light={StaticResource AccentLight}, Dark={StaticResource AccentDark}}"
+                                         Opacity="0.25" HorizontalOptions="Center" VerticalOptions="Center" IsVisible="False" />
+                                <Path x:Name="HomeIcon" Data="{StaticResource IconHome}" Aspect="Uniform"
+                                      HeightRequest="24" WidthRequest="24" HorizontalOptions="Center" VerticalOptions="Center">
+                                    <Path.Fill>
+                                        <SolidColorBrush Color="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                                    </Path.Fill>
+                                </Path>
+                            </Grid>
+                            <Label x:Name="HomeLabel" Text="Home" Style="{StaticResource MicroText}"
+                                   HorizontalOptions="Center" HorizontalTextAlignment="Center" />
+                        </VerticalStackLayout>
+                    </Grid>
+
+                    <Grid Grid.Column="1" MinimumHeightRequest="48" MinimumWidthRequest="48" AutomationId="TabDevices">
+                        <Grid.GestureRecognizers>
+                            <TapGestureRecognizer Tapped="OnDevicesTapped" />
+                        </Grid.GestureRecognizers>
+                        <VerticalStackLayout Spacing="3" VerticalOptions="Center" HorizontalOptions="Center">
+                            <Grid HorizontalOptions="Center">
+                                <BoxView x:Name="DevicesPill" AutomationId="TabDevicesPill" WidthRequest="56" HeightRequest="32" CornerRadius="16"
+                                         Color="{AppThemeBinding Light={StaticResource AccentLight}, Dark={StaticResource AccentDark}}"
+                                         Opacity="0.25" HorizontalOptions="Center" VerticalOptions="Center" IsVisible="False" />
+                                <Path x:Name="DevicesIcon" Data="{StaticResource IconDevices}" Aspect="Uniform"
+                                      HeightRequest="24" WidthRequest="24" HorizontalOptions="Center" VerticalOptions="Center">
+                                    <Path.Fill>
+                                        <SolidColorBrush Color="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                                    </Path.Fill>
+                                </Path>
+                            </Grid>
+                            <Label x:Name="DevicesLabel" Text="Devices" Style="{StaticResource MicroText}"
+                                   HorizontalOptions="Center" HorizontalTextAlignment="Center" />
+                        </VerticalStackLayout>
+                    </Grid>
+
+                    <Grid Grid.Column="2" MinimumHeightRequest="48" MinimumWidthRequest="48" AutomationId="TabMap">
+                        <Grid.GestureRecognizers>
+                            <TapGestureRecognizer Tapped="OnMapTapped" />
+                        </Grid.GestureRecognizers>
+                        <VerticalStackLayout Spacing="3" VerticalOptions="Center" HorizontalOptions="Center">
+                            <Grid HorizontalOptions="Center">
+                                <BoxView x:Name="MapPill" AutomationId="TabMapPill" WidthRequest="56" HeightRequest="32" CornerRadius="16"
+                                         Color="{AppThemeBinding Light={StaticResource AccentLight}, Dark={StaticResource AccentDark}}"
+                                         Opacity="0.25" HorizontalOptions="Center" VerticalOptions="Center" IsVisible="False" />
+                                <Path x:Name="MapIcon" Data="{StaticResource IconMap}" Aspect="Uniform"
+                                      HeightRequest="24" WidthRequest="24" HorizontalOptions="Center" VerticalOptions="Center">
+                                    <Path.Fill>
+                                        <SolidColorBrush Color="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                                    </Path.Fill>
+                                </Path>
+                            </Grid>
+                            <Label x:Name="MapLabel" Text="Map" Style="{StaticResource MicroText}"
+                                   HorizontalOptions="Center" HorizontalTextAlignment="Center" />
+                        </VerticalStackLayout>
+                    </Grid>
+
+                    <Grid Grid.Column="3" MinimumHeightRequest="48" MinimumWidthRequest="48" AutomationId="TabSettings">
+                        <Grid.GestureRecognizers>
+                            <TapGestureRecognizer Tapped="OnSettingsTapped" />
+                        </Grid.GestureRecognizers>
+                        <VerticalStackLayout Spacing="3" VerticalOptions="Center" HorizontalOptions="Center">
+                            <Grid HorizontalOptions="Center">
+                                <BoxView x:Name="SettingsPill" AutomationId="TabSettingsPill" WidthRequest="56" HeightRequest="32" CornerRadius="16"
+                                         Color="{AppThemeBinding Light={StaticResource AccentLight}, Dark={StaticResource AccentDark}}"
+                                         Opacity="0.25" HorizontalOptions="Center" VerticalOptions="Center" IsVisible="False" />
+                                <Path x:Name="SettingsIcon" Data="{StaticResource IconSettings}" Aspect="Uniform"
+                                      HeightRequest="24" WidthRequest="24" HorizontalOptions="Center" VerticalOptions="Center">
+                                    <Path.Fill>
+                                        <SolidColorBrush Color="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                                    </Path.Fill>
+                                </Path>
+                            </Grid>
+                            <Label x:Name="SettingsLabel" Text="Settings" Style="{StaticResource MicroText}"
+                                   HorizontalOptions="Center" HorizontalTextAlignment="Center" />
+                        </VerticalStackLayout>
+                    </Grid>
+
+                </Grid>
+            </Grid>
+        </Grid>
+
+        <ContentView x:Name="LoginHost" IsVisible="False" BackgroundColor="{AppThemeBinding Light={StaticResource InkLight}, Dark={StaticResource InkDark}}" />
+
+        <AbsoluteLayout x:Name="SheetOverlay" IsVisible="False">
+            <BoxView x:Name="SheetScrim" Color="{AppThemeBinding Light={StaticResource InkLight}, Dark={StaticResource InkDark}}" Opacity="0.62"
+                     AbsoluteLayout.LayoutBounds="0,0,1,1" AbsoluteLayout.LayoutFlags="All">
+                <BoxView.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="OnScrimTapped" />
+                </BoxView.GestureRecognizers>
+            </BoxView>
+            <ContentView x:Name="SheetContainer"
+                         AbsoluteLayout.LayoutBounds="0,1,1,-1"
+                         AbsoluteLayout.LayoutFlags="WidthProportional,PositionProportional" />
+        </AbsoluteLayout>
+
+    </Grid>
+</ContentPage>

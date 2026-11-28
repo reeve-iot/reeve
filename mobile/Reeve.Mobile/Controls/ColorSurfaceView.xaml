@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<ContentView
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    x:Class="Reeve.Mobile.Controls.ColorSurfaceView"
+    x:Name="Root"
+    HorizontalOptions="Fill">
+
+    <Grid HeightRequest="180" HorizontalOptions="Fill">
+        <GraphicsView x:Name="Surface"
+                      HorizontalOptions="Fill"
+                      VerticalOptions="Fill"
+                      AutomationId="ColorSurface"
+                      StartInteraction="OnSurfaceInteraction"
+                      DragInteraction="OnSurfaceInteraction"
+                      EndInteraction="OnSurfaceReleased" />
+    </Grid>
+</ContentView>

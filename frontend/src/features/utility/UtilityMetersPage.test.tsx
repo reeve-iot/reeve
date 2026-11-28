@@ -1,0 +1,200 @@
+import { screen, cleanup, waitFor, within } from '@testing-library/react'
+import { setupUser } from '../../test/userEvent'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { apiClient } from '../../lib/api'
+import { findingEditorRoute } from '../alerts/findingLinks'
+import { renderApp } from '../../test/render'
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
+beforeAll(async () => {
+  await renderApp({ path: '/app/utility/meters' })
+  cleanup()
+})
+
+describe('UtilityMetersPage', () => {
+  const mockMeters = [
+    {
+      id: 'meter-1',
+      name: 'Main Electricity',
+      utilityType: 'Electricity',
+      unit: 'kWh',
+      measurementKind: 'CumulativeCounter',
+      locationId: null,
+      locationName: null,
+      includeInCalculations: true,
+      description: 'Main meter',
+      sourceDeviceId: 'dev-1',
+      sourceProperty: 'energy',
+      createdAtUtc: new Date().toISOString(),
+      updatedAtUtc: new Date().toISOString(),
+      sourceDeviceAvailable: true,
+    },
+  ]
+
+  it('renders a list of meters', async () => {
+    vi.spyOn(apiClient.utility.meters, 'list').mockResolvedValue(mockMeters)
+
+    await renderApp({ path: '/app/utility/meters' })
+
+    expect(await screen.findByText('Main Electricity')).toBeInTheDocument()
+    expect(screen.getByText('kWh')).toBeInTheDocument()
+  })
+
+  it('shows a sub-meter under its parent meter', async () => {
+    vi.spyOn(apiClient.utility.meters, 'list').mockResolvedValue([
+      { ...mockMeters[0], id: 'meter-child', name: 'Coffee plug', parentMeterId: mockMeters[0].id },
+      ...mockMeters,
+    ])
+
+    await renderApp({ path: '/app/utility/meters' })
+
+    await screen.findByText('Coffee plug')
+    const rows = screen.getAllByTestId('utility-meter-row')
+    expect(rows.map((row) => row.textContent?.includes('Coffee plug'))).toEqual([false, true])
+    expect(within(rows[1]).getByText(`Sub-meter of ${mockMeters[0].name}`)).toBeInTheDocument()
+  })
+
+  it('marks a meter whose source device is unavailable, and only that meter', async () => {
+    vi.spyOn(apiClient.utility.meters, 'list').mockResolvedValue([
+      ...mockMeters,
+      { ...mockMeters[0], id: 'meter-2', name: 'Garage', sourceDeviceId: 'dev-2', sourceDeviceAvailable: false },
+    ])
+
+    await renderApp({ path: '/app/utility/meters' })
+
+    const garage = (await screen.findByText('Garage')).closest('tr')
+    const main = screen.getByText('Main Electricity').closest('tr')
+    expect(garage).not.toBeNull()
+    expect(main).not.toBeNull()
+    expect(within(garage as HTMLElement).getByText('Source unavailable')).toBeInTheDocument()
+    expect(within(main as HTMLElement).queryByText('Source unavailable')).not.toBeInTheDocument()
+  })
+
+  it('opens add meter dialog', async () => {
+    const user = setupUser()
+    vi.spyOn(apiClient.utility.meters, 'list').mockResolvedValue([])
+    vi.spyOn(apiClient.utility.meters, 'getAvailableProperties').mockResolvedValue([])
+    vi.spyOn(apiClient.rooms, 'list').mockResolvedValue([])
+
+    await renderApp({ path: '/app/utility/meters' })
+
+    const addButton = await screen.findByRole('button', { name: /add meter/i })
+    await user.click(addButton)
+
+    expect(screen.getByText('Add utility meter')).toBeInTheDocument()
+  })
+
+  it('shows the clicked meter after the add dialog has already been opened', async () => {
+    const user = setupUser()
+    vi.spyOn(apiClient.utility.meters, 'list').mockResolvedValue(mockMeters)
+    vi.spyOn(apiClient.utility.meters, 'getAvailableProperties').mockResolvedValue([])
+    vi.spyOn(apiClient.rooms, 'list').mockResolvedValue([])
+
+    await renderApp({ path: '/app/utility/meters' })
+
+    await user.click(await screen.findByRole('button', { name: /add meter/i }))
+    expect(await screen.findByText('Add utility meter')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /cancel/i }))
+
+    await user.click(screen.getByLabelText(/edit meter/i))
+
+    expect(await screen.findByText('Edit utility meter')).toBeInTheDocument()
+    expect(await screen.findByDisplayValue('Main Electricity')).toBeInTheDocument()
+  })
+
+  it('opens the editor of the meter a finding links to and drops ?edit when it is closed', async () => {
+    const user = setupUser()
+    vi.spyOn(apiClient.utility.meters, 'list').mockResolvedValue(mockMeters)
+    vi.spyOn(apiClient.utility.meters, 'getAvailableProperties').mockResolvedValue([])
+    vi.spyOn(apiClient.rooms, 'list').mockResolvedValue([])
+
+    const { router } = await renderApp({ path: findingEditorRoute({ objectType: 'utility-meter', objectId: 'meter-1' }) })
+
+    expect(await screen.findByText('Edit utility meter')).toBeInTheDocument()
+    expect(await screen.findByDisplayValue('Main Electricity')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /cancel/i }))
+    await waitFor(() => expect(router.state.location.search).toBe(''))
+    expect(screen.queryByText('Edit utility meter')).not.toBeInTheDocument()
+  })
+
+  it('drops ?edit and closes the editor once the meter linked to is saved, so the refetched list does not reopen it', async () => {
+    const user = setupUser()
+    const deviceId = '11111111-1111-4111-8111-111111111111'
+    const saved = { ...mockMeters[0], sourceDeviceId: deviceId, parentMeterId: null }
+    vi.spyOn(apiClient.utility.meters, 'list').mockResolvedValue([saved])
+    vi.spyOn(apiClient.utility.meters, 'getAvailableProperties').mockResolvedValue([{
+      deviceId, deviceFriendlyName: 'Plug', propertyName: 'energy', displayName: 'Energy', unit: 'kWh', roomId: null, roomName: null,
+      matchingUtilityTypes: ['Electricity'], suggestedMeasurementKind: null,
+    }])
+    vi.spyOn(apiClient.rooms, 'list').mockResolvedValue([])
+    const update = vi.spyOn(apiClient.utility.meters, 'update').mockResolvedValue(saved)
+
+    const { router } = await renderApp({ path: findingEditorRoute({ objectType: 'utility-meter', objectId: 'meter-1' }) })
+    await screen.findByDisplayValue('Main Electricity')
+    await user.click(screen.getByRole('button', { name: /^save$/i }))
+
+    await waitFor(() => expect(update).toHaveBeenCalledWith('meter-1', expect.anything()))
+    await waitFor(() => expect(router.state.location.search).toBe(''))
+    await waitFor(() => expect(screen.queryByText('Edit utility meter')).not.toBeInTheDocument())
+  })
+
+  it('opens nothing for a finding link to a meter that is gone', async () => {
+    vi.spyOn(apiClient.utility.meters, 'list').mockResolvedValue(mockMeters)
+
+    await renderApp({ path: findingEditorRoute({ objectType: 'utility-meter', objectId: 'removed-meter' }) })
+
+    expect(await screen.findByText('Main Electricity')).toBeInTheDocument()
+    expect(screen.queryByText('Edit utility meter')).not.toBeInTheDocument()
+  })
+
+  it('flags a saved meter whose unit the backend cannot convert', async () => {
+    vi.spyOn(apiClient.utility.meters, 'list').mockResolvedValue([
+      { ...mockMeters[0], id: 'meter-2', name: 'Odd Meter', unit: 'bananas' },
+    ])
+
+    await renderApp({ path: '/app/utility/meters' })
+
+    expect(await screen.findByText('Odd Meter')).toBeInTheDocument()
+    expect(await screen.findByLabelText(/cannot convert "bananas"/i)).toBeInTheDocument()
+  })
+
+  it('flags a saved meter whose unit measures the wrong quantity for its utility', async () => {
+    vi.spyOn(apiClient.utility.meters, 'list').mockResolvedValue([
+      { ...mockMeters[0], id: 'meter-3', name: 'Water Meter', utilityType: 'Water', unit: 'kWh' },
+    ])
+
+    await renderApp({ path: '/app/utility/meters' })
+
+    expect(await screen.findByText('Water Meter')).toBeInTheDocument()
+    expect(await screen.findByLabelText(/measures energy, not volume/i)).toBeInTheDocument()
+  })
+
+  it('leaves a convertible meter unflagged', async () => {
+    vi.spyOn(apiClient.utility.meters, 'list').mockResolvedValue(mockMeters)
+
+    await renderApp({ path: '/app/utility/meters' })
+
+    await screen.findByText('Main Electricity')
+    expect(screen.queryByLabelText(/cannot convert/i)).not.toBeInTheDocument()
+  })
+
+  it('deletes a meter after confirmation', async () => {
+    const user = setupUser()
+    vi.spyOn(apiClient.utility.meters, 'list').mockResolvedValue(mockMeters)
+    const deleteSpy = vi.spyOn(apiClient.utility.meters, 'delete').mockResolvedValue(undefined)
+
+    await renderApp({ path: '/app/utility/meters' })
+
+    await screen.findByText('Main Electricity')
+    const deleteButton = screen.getByLabelText(/delete meter/i)
+    await user.click(deleteButton)
+
+    const confirmButton = await screen.findByRole('button', { name: /^delete$/i })
+    await user.click(confirmButton)
+
+    expect(deleteSpy).toHaveBeenCalledWith('meter-1')
+  })
+})

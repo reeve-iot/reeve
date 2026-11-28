@@ -1,0 +1,26 @@
+<Project>
+  <PropertyGroup>
+    <ReeveTargetFramework>net11.0</ReeveTargetFramework>
+    <ReeveSdkTargetFramework>net11.0</ReeveSdkTargetFramework>
+    <ReeveMobileTargetFramework>net11.0</ReeveMobileTargetFramework>
+    <ReeveAndroidTargetFramework>$(ReeveMobileTargetFramework)-android</ReeveAndroidTargetFramework>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <ReeveAotAnalyzerErrors>IL2026;IL2046;IL2067;IL2070;IL2072;IL2075;IL2080;IL2087;IL2090;IL2091;IL3050;IL3051;SYSLIB1030;SYSLIB1031;SYSLIB1032;SYSLIB1033;SYSLIB1034;SYSLIB1035;SYSLIB1036;SYSLIB1038;SYSLIB1039</ReeveAotAnalyzerErrors>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <Authors>grzonu</Authors>
+    <Company>grzonu</Company>
+    <Copyright>Copyright (c) 2026 grzonu</Copyright>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <RepositoryUrl>https://github.com/reeve-iot/reeve</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageProjectUrl>https://github.com/reeve-iot/reeve</PackageProjectUrl>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+  </PropertyGroup>
+</Project>

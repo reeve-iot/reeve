@@ -1,0 +1,26 @@
+{
+  "pluginTypeId": "__PLUGIN_TYPE_ID__",
+  "displayName": "Roll harness workload",
+  "version": "__VERSION__",
+  "loader": "wasm",
+  "moduleAssetName": "peer-service.wasm",
+  "abiVersion": "1.0.0",
+  "sha256": "__SHA256__",
+  "permissions": [{ "code": "workloads.deploy", "required": true }],
+  "deployment": {
+    "schemaVersion": 1,
+    "workloads": [
+      {
+        "id": "adapter",
+        "displayName": "Adapter",
+        "image": { "ref": "registry.invalid/reeve/roll-adapter", "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000" },
+        "kind": "single-node",
+        "parameters": [
+          { "name": "apiKey", "type": "password", "displayName": "API key" }
+        ],
+        "health": { "mode": "adapter-session" },
+        "extensions": { "reeve": { "protocol": { "version": "1", "minSupported": "1" } } }
+      }
+    ]
+  }
+}

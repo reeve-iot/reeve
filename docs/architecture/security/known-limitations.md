@@ -1,0 +1,367 @@
+# Known limitations
+
+Residual risks the platform accepts, stated so an operator can decide what to do about them. Each entry
+says what happens, why it is accepted, what mitigates it, and what an operator should know. The models
+these limitations sit in are described in [authentication](authentication.md),
+[authorization](authorization.md), [network egress](network-egress.md), [plugin trust](plugin-trust.md)
+and [secrets and audit](secrets-and-audit.md).
+
+## Code that runs with full trust
+
+### A native plugin is not contained
+
+A native plugin is a .NET assembly loaded into the backend process. It can reach the database
+connection, the cache and the data-protection key ring by reflection, whatever its declared permissions say.
+The permission prompt is consent and an audit trail, not containment, because in-process isolation cannot be
+built on the runtime. Mitigation: install native plugins only from publishers you would let run any program
+on the server, prefer the sandboxed WASM lane for community code, and pin or trust signing keys. See
+[plugin trust](plugin-trust.md#the-two-lanes).
+
+### A native plugin's own HTTP client bypasses the egress guard
+
+Only the HTTP client the host vends to a plugin is guarded. A native plugin that builds its own client
+reaches any address, and the call appears in neither the block log nor the call log. The host does not
+try to intercept such calls in the application. Mitigation: a Kubernetes network policy or an egress firewall around the backend.
+
+### Workflow scripts run with full trust
+
+The C# scripting block compiles and runs user code in the backend process with the host's privileges. A
+sandbox is not achievable in process, because reflection defeats any allowlist. The whole safeguard is the
+Administrator-only `workflows.scripting` permission, checked when a workflow is authored and again when it
+runs against the workflow's owner. Treat that permission as deploy access to the host, and never feed
+untrusted input into a script.
+
+### The Docker socket gives the backend control of the host
+
+The Compose stack leaves the Docker socket out by default, and workloads then run on the Manual provider.
+An operator who wants the Docker workload provider adds the `docker-compose.docker-workloads.yml` overlay,
+which mounts the socket and the socket's group into the backend. From then on anyone who controls the
+backend process, including a native plugin or a workflow script, is root on the host: a read-only mount does
+not restrict the API, and a socket proxy cannot filter the container-create body the provider needs.
+Mitigation: keep the overlay off unless you run workloads on Docker, or use the Kubernetes provider, rootless
+Docker or Podman, or a dedicated virtual machine. See [the Docker socket](plugin-trust.md#the-docker-socket).
+
+## Network reach
+
+### The camera proxy and media-plane clients bypass the SSRF guard
+
+These clients must reach in-cluster addresses, which the guard blocks at connect time, so they are built
+without it (see [network egress](network-egress.md#clients-that-do-not-use-the-guard)). A plugin that
+controls its camera origin can therefore make the backend send requests to internal addresses. Mitigation:
+the plugin's grant model limits who can install such a plugin, the clients never follow redirects, and the
+media plane's address comes from operator configuration only. Operators should treat a camera plugin as able
+to reach anything the backend can reach.
+
+### Private-host allowlist entries open every port
+
+An entry on the private-host allowlist matches the host only; a port written on it is ignored. Naming a
+private host opens all of its ports to every caller of the guard. Unblocking a private
+address from the block log asks for confirmation, because it is the usual pivot of a server-side request
+forgery.
+
+### A plugin reaches every LAN address its grant names, including the Reeve host's own
+
+A plugin reaches private LAN addresses (RFC 1918, `fc00::/7`, `fec0::/10`) through any host it is granted. A plugin granted
+`"*"` therefore reaches every LAN address: the backend's own pod or container address, the node, the Docker
+bridge gateway, and every in-cluster Service and pod. A granted public name whose DNS later answers with a LAN
+address reaches that address too. Only loopback, link-local, carrier-grade NAT, multicast and the unspecified
+addresses stay closed. Mitigation: a service there that must stay out of plugins' reach needs its own
+authentication or a network policy; `Plugins:Egress:LanOnlyThroughOwnerAddresses` refuses a LAN address reached
+through a fixed manifest name, but not through `"*"` (see
+[network egress](network-egress.md#plugin-egress-to-the-lan)).
+
+### The trusted-network default lets private callers choose their counted address
+
+With forwarded headers on and no trust list, the backend trusts loopback and the private ranges. Anything on
+a private network that reaches the backend without going through the proxy can then name the address it is
+counted as, and spread password guesses over invented addresses. The default exists because the in-cluster
+ingress and the Compose proxy both sit in a private range whose exact subnet the deployment cannot know.
+Mitigation: set the trusted networks to the proxy's address or narrowest subnet, and keep the backend
+unreachable except through the proxy. See
+[forwarded headers](authentication.md#forwarded-headers-and-trusted-networks).
+
+### A shared or misconfigured proxy shares one failed-login budget
+
+Failed sign-ins are counted per source address. When the proxy chain does not reach the client (an
+untrusted proxy, an uncounted hop, a TCP proxy without PROXY protocol), every client counts as a proxy's
+address, and a few wrong passwords from anyone block sign-in for everyone behind it. An IPv6 client counts per
+/64, so a holder of a /56 or /48 delegation has 256 or 65,536 budgets. More than `Auth:Lockout:MaxAttempts`
+correct sign-ins racing from one address can briefly see 429. These follow from never locking an account,
+which would let anyone lock anyone out. See
+[the failed-login lock](authentication.md#timing-and-the-failed-login-lock).
+
+### A password holder can lock an account's authenticator codes
+
+Wrong authenticator codes at sign-in are counted per account, `Auth:Lockout:MaxAttempts` per window. Whoever
+has the password can spend that budget every window and keep authenticator-code sign-in refused with 429 for
+that account. Backup codes and passkeys still sign in, and setting a new password stops the attacker's supply of
+challenges. Without the count, the same password holder could try about 50 codes a minute from each address.
+See [the failed-login lock](authentication.md#timing-and-the-failed-login-lock).
+
+### The workload handshake limit is per replica
+
+Failed workload handshakes are limited per source on each replica, in memory, because the limit protects
+that replica's own token and crypto work. A source that spreads attempts over N replicas gets N times the
+budget. The limiter tracks at most 10,000 source windows and evicts the soonest-expiring one beyond that.
+Workload tokens are 256-bit random values, so the limit guards resources, not guessability.
+
+## Identity and sessions
+
+### Safe mode discloses administrator names and admits administrator passwords
+
+A safe-mode replica admits password sign-in for the Administrator role even when local login is disabled,
+so the operators can always reach the Cluster tab. Its answers differ between administrators and everyone
+else, so anyone who can reach that replica can list the administrator names, and someone holding an
+administrator's password but not their identity-provider session gets past the provider by retrying until a
+request lands there. Every such sign-in is audited as `auth.login.safe_mode_bypass`. On Kubernetes a
+safe-mode pod receives no Service traffic; under Compose it does. See
+[local sign-in and safe mode](authentication.md#local-sign-in-and-safe-mode).
+
+### Group membership cannot demote the built-in administrator's linked identity
+
+With roles taken from the identity provider, role sync always keeps Administrator on the built-in
+administrator. Removing the linked person from the provider's admin group changes nothing for that account;
+the sync logs a warning each time. Revoke the access by disabling the identity at the provider, or by signing
+in as the built-in administrator, unlinking the identity and rotating the password.
+
+### Any app can register the mobile sign-in callback scheme
+
+The native OIDC sign-in returns to the app through a custom URI scheme, which any installed app may also
+register. The returned value is a one-time hand-off that is useless without a verifier that never leaves the
+app's process, so an intercepting app gains nothing it can redeem. Safety rests entirely on that verifier.
+An Android App Link would close the gap but needs the deployment's host at build time, which a self-hosted
+deployment cannot provide.
+
+### A lapsed identity-provider signing certificate only warns
+
+When a provider's signing certificate lapses, the backend logs a warning and nothing else; that log line is
+the operator's only notice. Watch for it in the backend log.
+
+### A WebAuthn origin typo shows only as failed passkey sign-ins
+
+The WebAuthn configuration validators are deliberately narrow so a half-configured host still boots. An
+origin typed wrongly in a way that is not detectably malformed passes start-up and surfaces only as every
+passkey sign-in failing, with the refused origin named in the log.
+
+### A personal access token can carry anything its owner holds
+
+A token's capability ceiling admits the whole permission catalogue, so a token's reach is its own scope
+intersected with its owner's current permissions. An administrator who issues a token with a wide scope
+issues an administrator credential for scripts. Tokens still cannot manage tokens, clear a second factor,
+or use any session-only surface. Mitigation: request the narrowest scope, a device filter and a CIDR
+allowlist when issuing a token. See [personal access tokens](authorization.md#personal-access-tokens).
+
+### A plain-HTTP address has no cross-site request check
+
+The backend refuses a session-authenticated write or realtime connection that the browser marks as sent by
+another site, but it can only do so when the browser sends `Sec-Fetch-Site`, and browsers send it only to
+secure origins (HTTPS or `localhost`). On a plain-HTTP address, such as a LAN IP, a page on another port of
+the same host, or any other same-site page, can still send writes with the user's session; `SameSite=Lax`
+stops only cross-site ones. A request without the header is let through deliberately, because the phone app,
+scripts and older browsers send none. Mitigation: serve Reeve over HTTPS, and do not run untrusted web
+applications on the same host or a sibling subdomain. See
+[requests another site sends with the session](authentication.md#requests-another-site-sends-with-the-session).
+
+### Time windows do not hide history aggregates or realtime pushes
+
+A per-user time window restricts device control and device history only. Analytics series and utility
+metering stay visible outside the window, because they record what already happened, and realtime device
+pushes reach the device's audience without applying windows. A user outside their window can still watch a
+device's state change on an open screen.
+
+### An expression helper shows values derived from devices its reader cannot see
+
+A helper attached to a device follows the reader's access to that device: hidden when the device is hidden from the
+user, read-only when the user may only view it. An expression helper is not filtered by the devices its expression
+reads, so a user with `dashboards.view` sees its value, expression and dependency list even when one of those devices
+is hidden from them. Filtering by expression would mean evaluating every expression's dependencies per reader, which
+the platform does not do. Mitigation: attach a helper that summarises a restricted device to that device, or keep
+such expressions out of a household with per-device restrictions. See [helpers](../../reference/helpers.md#api-and-permissions).
+
+### Viewing geofences shows their centres
+
+The home's coordinates are hidden from callers without `locations.view` or `home.manage`, but `geofences.view`
+(held by the default Read-only Viewer role, among others) lists every geofence with its centre and radius. A
+geofence is often drawn on the house, so a viewer can tell where the home is. Accepted: a geofence's centre is
+the data the feature works with. Mitigation: remove `geofences.view` from any role whose holders should not
+learn the home's location.
+
+## Plugin supply chain
+
+### Older indexed versions are anchored only by the registry
+
+The index document is fetched over HTTPS and names the manifest digest of the version it lists for each OCI plugin
+and widget. For a repository the index owns, that version is the newest one the host offers: a newer tag is not
+recorded, offered as latest or auto-updated until the index lists it, and a release recorded earlier above it is
+withdrawn. A tag that is not a version (`latest`, `stable`) or that spells a listed version differently (`1.2.00`,
+`1.2`, `1.2.0+build` for `1.2.0`) is not offered either, and its recorded release is withdrawn. A widget pulls
+exactly the listed version; when the registry has no tag for it, the sync fails and the cached widget stays. An
+index version that no OCI tag can carry, one that is not a semantic version (`nightly`, `2026.11.20.1`) or one with
+build metadata (`1.2.0+build`, since a tag cannot hold `+`), fails the sync of the repository it names: nothing is
+offered or pulled, releases recorded earlier and the cached widget stay, and the repository shows the listing as
+its sync error. The listed version is refused, and its recorded release withdrawn, when the registry serves a
+manifest with a different digest; the manifest's config blob and layer are checked against the digests it
+declares. Older versions of the same repository are anchored only in the registry's own manifest, so their
+integrity rests on signature enforcement (`Plugins:RequireSignature`). The publisher key an index advertises is
+only ever a proposal the operator must accept.
+
+### A privileged workload's new image applies without fresh consent
+
+The workload image digest is not a consent axis. A new build of an already-consented privileged plugin's
+workload applies on update with no acknowledgement; the change shows afterwards in the informational note and
+the audit trail. Consent is not asked per digest, because that would require an acknowledgement on every release of every
+privileged plugin.
+
+## Data at rest and the audit trail
+
+### The audit trail is not tamper-evident
+
+Audit rows have no append-only constraint and no hash chain. Anyone with write access to the database can
+rewrite history undetectably. The trail is evidence for an investigation, not a ledger. Mitigation: keep
+database write access to the backend and the operators, and keep backups that a database writer cannot
+alter.
+
+### A denied audit export still downloads a file
+
+The audit export sends its attachment headers before the permission check, so a refused export arrives as a
+downloadable file containing the refusal, and a failure mid-stream leaves a truncated file that looks
+complete. Check the file's content, not only that a download happened.
+
+### A database backup carries the key ring
+
+The data-protection keys live in the same database as the ciphertexts they protect, so a backup decrypts its
+own secrets. Mitigation: wrap the key ring with an external KEK, and protect backups as you protect the
+secrets. Backups taken before the ring was wrapped still hold plaintext keys.
+
+### Who may edit a workflow may redirect its secrets
+
+Changing an `HttpRequest` node's URL while keeping its protected header sends the stored secret to the new
+address, and editing the workflow needs no `secrets.bind`. Grant workflow editing only to users you trust with
+every credential the workflow holds. A rollback or auto-publish save that commits and then fails can leave the
+references it bound without an audit row.
+
+### Bootstrap secrets have no weak-value check
+
+The backend checks the signing keys for presence and a minimum length of 32 characters, and the initial
+administrator password for presence only. There is no weak-value blocklist and no example values ship, so choose strong ones before first start.
+
+### A private CA added for outbound TLS is not checked for revocation
+
+Certificates accepted through `Tls__TrustedCaCertificates` are not checked for revocation. On MQTT this
+differs from the platform verdict: a revoked broker certificate issued by a listed CA is accepted.
+
+### Matter media tickets are replayable until they expire
+
+A media ticket the Matter bridge redeems is not single-use and cannot be revoked before it expires (120
+seconds by default, `MediaTicketLifetimeSeconds` in the bridge configuration). Anyone who holds a ticket and
+the bridge's workload token can replay it inside that window. The ticket is verified against the shared
+key ring, so any replica redeems what another issued. Keep the lifetime short.
+
+### A commissioned Matter fabric acts with the bridge's full identity
+
+A Matter fabric carries no user signal, so every controller commissioned onto the bridge can actuate every
+device the bridge identity exposes. Per-fabric or per-user separation on one bridge is not possible.
+Mitigation: run several bridge identities and expose to each only the devices its controllers should reach.
+
+## Cameras
+
+### Live camera streams are not withheld for privacy
+
+The server refuses a camera's live snapshot while its privacy shutter is closed or livestream privacy is on.
+It does not refuse the live transports: fragmented MP4 (MSE), the WebSocket stream, WebRTC, and the stream
+the Matter bridge relays to a Matter controller all open whatever the camera's privacy state. They rely on
+the camera honouring its own privacy mode by stopping its media, which the viewer then treats as an outage
+([camera media](../camera-media.md#a-closed-privacy-shutter-withholds-the-still)). A camera that keeps
+streaming while it reports privacy on is shown to every user who may view it. The web and phone camera
+panels play no live picture while livestream privacy is on, but that is a client choice, not a server refusal,
+and a closed shutter does not stop them.
+Mitigation: check that a camera really stops streaming in privacy mode before relying on it, and restrict who
+may view a camera that does not.
+
+### Some access changes do not end an open camera stream
+
+An open live stream ends on a revocation of the viewer's session or user, on a change to the viewer's
+override or time windows on that camera, and when the time window it was opened in closes
+([camera media](../camera-media.md#access-is-checked-when-a-stream-opens-and-a-revocation-ends-it)). Other
+changes are seen only when the stream is reopened: a new home time zone (the window's end is computed at
+open), a role change of the Matter bridge's user, whose stream is indexed by user and has no session to
+purge, and an override or time window moved to another device by a merge or a detach, which publishes no hint.
+A change committed between a stream's access check and its registration can also miss the hint, and a hint the
+cluster bus loses reaches only the replica that published it: the revalidation pass checks credentials, not
+device access, so nothing catches up on the other replicas. When the wait for every replica to apply the
+access change runs out (`202 write_unconfirmed`), the hint is still published, so a replica that has not yet
+applied the write can admit a reopen under the old access, and nothing ends that stream later.
+Mitigation: when a removal must take effect at once, disable the viewer or revoke their sessions.
+
+### The remux API takes no credential
+
+The go2rtc remux's API (port 1984 on the plane's `-control` Service, `media-plane:1984` under Compose) registers
+streams, serves stills and fMP4, and lists every registered source. Reeve configures no credential on it and the
+backend sends none, although go2rtc 1.9.15 enforces `api.username` and `api.password` for callers outside loopback.
+Any pod that reaches the Service, or any container on the Compose network, can therefore read every camera the
+remux carries and register sources of its own. That includes `ffmpeg:` sources, the kind the backend registers:
+go2rtc then starts ffmpeg in the plane's pod with the caller's input (a URL fetched from the plane's network
+position, or a file or device the remux container can read) and extra ffmpeg arguments of the caller's choosing,
+which can also make ffmpeg write files the container may write. go2rtc refuses `exec:`, `echo:` and `expr:`
+sources and any source containing whitespace from its API, so a caller cannot start another program. The source
+URLs it lists carry no password: the remux reads the plane anonymously from loopback.
+Mitigation: on Kubernetes set `networkPolicy.enabled` (off by default; needs a CNI that enforces NetworkPolicy),
+which admits only the backend to the control, signalling and remux ports; under Compose keep untrusted containers
+off the stack's network.
+
+## Mobile client
+
+### Some surfaces keep the previous user's labels after sign-out
+
+Sign-out scrubs every surface the app can clear, but Android limits how fast some can be. Device Controls
+with no live subscription, Quick Settings tile labels and launcher widget plates can show the previous user's
+device names until the system rebinds them or opens a listening window. A pinned shortcut relabel that
+Android rate-limits leaves the old name until the next scrub. Codes and values the app copied stay on the
+clipboard until sign-out, because a timed clear would race a legitimate paste.
+
+## Test-only switches
+
+### The E2E image exposes unauthenticated test routes
+
+The E2E image (`backend/Dockerfile`, target `e2e`) is the production image plus `Reeve.Api.E2E.dll`. Run under the
+`E2E` environment, it maps a test controller that answers anonymously (resetting tables, moving the clock, seeding
+rows) and serves stub binaries for plugin release-asset URLs. The production image does not contain that assembly,
+and under `E2E` it refuses to start rather than run without it, so no configuration gives a production install the
+test surface. Never deploy the E2E image.
+
+## Dashboards
+
+### Two editors of one dashboard: the later save wins
+
+A dashboard save sends the whole definition and replaces the stored one; there is no version check. When two
+people edit the same dashboard, or one person edits it in two tabs, the later save silently overwrites the
+earlier one, with no conflict prompt. A personal dashboard's save also carries its tab position, so a save from a
+tab opened before a tab reorder elsewhere puts that dashboard back where it was. Accepted because a household rarely edits one dashboard concurrently and a
+lost edit is redone in the editor. A widget re-pointed by a device merge and then overwritten by a stale editor
+shows the removed-device strip, so that loss is visible. Mitigation: edit a shared dashboard from one place at a
+time.
+
+## Operational limitations
+
+These are not security boundaries, but an operator reading the figures they affect should know them.
+
+- **Telemetry duplicates on a Redis outage.** The last-value store fails open, so a Redis failure produces
+  duplicate telemetry rows, never lost readings.
+- **Discovery on several replicas is partial.** A scan reports success when it completes on the replica that
+  ran it; "scan completed" does not mean every device everywhere was looked for.
+- **Inbound Matter bridge frames have no database backstop.** A frame lost in the Redis relay between replicas
+  is lost for good, and the only trace is a log line.
+- **The active-suspension count can undercount.** An ending suspension is counted only when its caller reports
+  it.
+- **A recovery restart's outcome can be ambiguous.** "No running replica has that id" cannot be told apart from
+  a reply lost just after the target restarted.
+- **A camera confidence floor the host cannot use is dropped.** The object-detection trigger then admits every
+  detection, and only a log line says so.
+- **A camera motion stretch is announced once per hour.** A stretch longer than the one-hour edge claim is
+  announced again.
+- **"Registration refused" disappears on restart.** The badge lives in memory; the refusal persists, but boot
+  does not raise the badge again.
+- **A config-flow end hook can be skipped.** If Redis fails while the flow's end claim is taken, the flow ends
+  without calling the plugin's end hook, and nobody is told.
+- **Matter exposure defaults to native device types.** Controllers that do not know the newer device types see
+  those devices only when the optional fallback exposure is enabled.

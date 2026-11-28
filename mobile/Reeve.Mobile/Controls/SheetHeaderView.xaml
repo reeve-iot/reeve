@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<ContentView
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:shapes="clr-namespace:Microsoft.Maui.Controls.Shapes;assembly=Microsoft.Maui.Controls"
+    xmlns:converters="clr-namespace:Reeve.Mobile.Converters"
+    x:Class="Reeve.Mobile.Controls.SheetHeaderView"
+    HorizontalOptions="Fill">
+
+    <ContentView.Resources>
+        <converters:ToneColorConverter x:Key="ToneColor" />
+    </ContentView.Resources>
+
+    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12" Padding="16,0,8,16">
+
+        <Border Grid.Column="0"
+                WidthRequest="40"
+                HeightRequest="40"
+                StrokeThickness="0"
+                VerticalOptions="Center"
+                BackgroundColor="{Binding Header.Tone, Converter={StaticResource ToneColor}, ConverterParameter=Chip}">
+            <Border.StrokeShape>
+                <shapes:RoundRectangle CornerRadius="12" />
+            </Border.StrokeShape>
+            <Path x:Name="ChipIcon"
+                  Aspect="Uniform"
+                  WidthRequest="22"
+                  HeightRequest="22"
+                  StrokeThickness="1.8"
+                  StrokeLineCap="Round"
+                  StrokeLineJoin="Round"
+                  HorizontalOptions="Center"
+                  VerticalOptions="Center"
+                  Stroke="{Binding Header.Tone, Converter={StaticResource ToneColor}, ConverterParameter=Text}" />
+        </Border>
+
+        <VerticalStackLayout Grid.Column="1" VerticalOptions="Center" Spacing="1">
+            <Label Text="{Binding Header.Name}"
+                   FontSize="19"
+                   FontAttributes="Bold"
+                   MaxLines="1"
+                   LineBreakMode="TailTruncation"
+                   TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+            <Label Text="{Binding Header.Subtitle}"
+                   FontSize="13"
+                   MaxLines="1"
+                   LineBreakMode="TailTruncation"
+                   TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+        </VerticalStackLayout>
+
+        <HorizontalStackLayout Grid.Column="2" Spacing="0" VerticalOptions="Center">
+
+            <Border StrokeThickness="0"
+                    BackgroundColor="Transparent"
+                    WidthRequest="48"
+                    HeightRequest="48"
+                    SemanticProperties.Description="Add to favourites">
+                <Border.GestureRecognizers>
+                    <TapGestureRecognizer Command="{Binding ToggleFavouriteCommand}" />
+                </Border.GestureRecognizers>
+                <Path Data="{StaticResource IconStar}"
+                      Aspect="Uniform"
+                      WidthRequest="22"
+                      HeightRequest="22"
+                      StrokeThickness="1.8"
+                      StrokeLineCap="Round"
+                      StrokeLineJoin="Round"
+                      HorizontalOptions="Center"
+                      VerticalOptions="Center"
+                      Stroke="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}">
+                    <Path.Triggers>
+                        <DataTrigger TargetType="Path" Binding="{Binding IsFavourite}" Value="True">
+                            <Setter Property="Stroke" Value="{AppThemeBinding Light={StaticResource AccentLight}, Dark={StaticResource AccentDark}}" />
+                            <Setter Property="Fill" Value="{AppThemeBinding Light={StaticResource AccentLight}, Dark={StaticResource AccentDark}}" />
+                        </DataTrigger>
+                    </Path.Triggers>
+                </Path>
+                <Border.Triggers>
+                    <DataTrigger TargetType="Border" Binding="{Binding IsFavourite}" Value="True">
+                        <Setter Property="SemanticProperties.Description" Value="Remove from favourites" />
+                    </DataTrigger>
+                </Border.Triggers>
+            </Border>
+
+            <Border StrokeThickness="0"
+                    BackgroundColor="Transparent"
+                    WidthRequest="48"
+                    HeightRequest="48"
+                    SemanticProperties.Description="Close">
+                <Border.GestureRecognizers>
+                    <TapGestureRecognizer Command="{Binding GoBackCommand}" />
+                </Border.GestureRecognizers>
+                <Path Data="{StaticResource IconClose}"
+                      Aspect="Uniform"
+                      WidthRequest="22"
+                      HeightRequest="22"
+                      StrokeThickness="1.8"
+                      StrokeLineCap="Round"
+                      StrokeLineJoin="Round"
+                      HorizontalOptions="Center"
+                      VerticalOptions="Center"
+                      Stroke="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+            </Border>
+        </HorizontalStackLayout>
+    </Grid>
+</ContentView>

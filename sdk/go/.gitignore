@@ -1,0 +1,12 @@
+# Build artefacts
+*.wasm
+build/
+
+# Go tooling / downloaded deps
+/vendor/
+go.work
+go.work.sum
+
+# Editor / OS noise
+*.test
+.DS_Store

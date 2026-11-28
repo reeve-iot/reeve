@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:Reeve.Mobile.Core.ViewModels;assembly=Reeve.Mobile.Core"
+             x:Class="Reeve.Mobile.Pages.LocationPage"
+             x:DataType="vm:LocationViewModel"
+             Title="GPS Tracking"
+             BackgroundColor="{AppThemeBinding Light={StaticResource InkLight}, Dark={StaticResource InkDark}}">
+    <RefreshView Command="{Binding RefreshCommand}" IsRefreshing="{Binding IsBusy}">
+        <VerticalStackLayout Padding="20" Spacing="20">
+            <Label Text="{Binding StatusMessage}" TextColor="{AppThemeBinding Light={StaticResource ErrTextLight}, Dark={StaticResource ErrTextDark}}" IsVisible="{Binding StatusMessage, Converter={StaticResource StringNotEmptyConverter}}" />
+            <Border StrokeShape="RoundRectangle 12" Padding="20" BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}">
+                <VerticalStackLayout Spacing="10">
+                    <Label Text="My Latest Location" Style="{StaticResource TitleText}" />
+                    <Label Text="{Binding LastUpdatedDisplay}" Style="{StaticResource MetaText}" />
+                    <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="10" RowSpacing="5">
+                        <Label Text="Latitude:" Style="{StaticResource BodyText}" />
+                        <Label Grid.Column="1" Text="{Binding MyLatestLocation.Latitude}" />
+                        
+                        <Label Grid.Row="1" Text="Longitude:" Style="{StaticResource BodyText}" />
+                        <Label Grid.Row="1" Grid.Column="1" Text="{Binding MyLatestLocation.Longitude}" />
+                        
+                        <Label Grid.Row="2" Text="Accuracy:" Style="{StaticResource BodyText}" />
+                        <Label Grid.Row="2" Grid.Column="1" Text="{Binding MyLatestLocation.Accuracy, StringFormat='{0} m'}" />
+                    </Grid>
+                </VerticalStackLayout>
+            </Border>
+            
+            <Label Text="GPS tracking is active in the background." HorizontalOptions="Center" Style="{StaticResource MetaText}" FontAttributes="Italic" />
+        </VerticalStackLayout>
+    </RefreshView>
+</ContentPage>

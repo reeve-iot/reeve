@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:Reeve.Mobile.Core.ViewModels;assembly=Reeve.Mobile.Core"
+             xmlns:devicecontracts="clr-namespace:Reeve.Contracts.Devices;assembly=Reeve.Contracts"
+             x:Class="Reeve.Mobile.Pages.LogicalDeviceDetailPage"
+             x:DataType="vm:LogicalDeviceDetailViewModel"
+             Title="Logical Device"
+             BackgroundColor="{AppThemeBinding Light={StaticResource InkLight}, Dark={StaticResource InkDark}}">
+    <ScrollView>
+        <VerticalStackLayout Padding="20" Spacing="14">
+            <Grid ColumnDefinitions="Auto,*">
+                <Button Text="Back" Command="{Binding GoBackCommand}" Style="{StaticResource ActionButton}" />
+                <Label Grid.Column="1" Text="{Binding StatusMessage}" VerticalTextAlignment="Center" Margin="12,0,0,0" Style="{StaticResource MetaText}" />
+            </Grid>
+
+            <Border StrokeShape="RoundRectangle 12" BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}" Padding="18">
+                <VerticalStackLayout Spacing="8">
+                    <Label Text="{Binding Device.FriendlyName}" Style="{StaticResource DisplayText}" />
+                    <Label Text="{Binding Device.DeviceType}" Style="{StaticResource MetaText}" />
+                    <Grid ColumnDefinitions="*,*">
+                        <Label Text="{Binding Device.FailoverPolicy}" Style="{StaticResource MetaText}" />
+                        <Label Grid.Column="1" Text="{Binding Device.Sources.Count, StringFormat='{}{0} source(s)'}" HorizontalTextAlignment="End" Style="{StaticResource MetaText}" />
+                    </Grid>
+                </VerticalStackLayout>
+            </Border>
+
+            <Border StrokeShape="RoundRectangle 12" BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}" Padding="18">
+                <VerticalStackLayout Spacing="10">
+                    <Label Text="Sources (read-only)" Style="{StaticResource TitleText}" />
+                    <CollectionView ItemsSource="{Binding Sources}" SelectionMode="None">
+                        <CollectionView.ItemTemplate>
+                            <DataTemplate x:DataType="devicecontracts:DeviceSourceDto">
+                                <Border StrokeShape="RoundRectangle 12" BackgroundColor="{AppThemeBinding Light={StaticResource Sur2Light}, Dark={StaticResource Sur2Dark}}" Padding="12" Margin="0,0,0,10">
+                                    <VerticalStackLayout Spacing="4">
+                                        <Grid ColumnDefinitions="*,Auto">
+                                            <Label Text="{Binding ExternalId}" Style="{StaticResource BodyText}" />
+                                            <Label Grid.Column="1" Text="{Binding Health}" Style="{StaticResource MetaText}" />
+                                        </Grid>
+                                        <Grid ColumnDefinitions="*,Auto">
+                                            <Label Text="{Binding FirmwareVersion}" Style="{StaticResource MetaText}" />
+                                            <Label Grid.Column="1" Text="{Binding Priority, StringFormat='Priority: {0}'}" Style="{StaticResource MetaText}" />
+                                        </Grid>
+                                    </VerticalStackLayout>
+                                </Border>
+                            </DataTemplate>
+                        </CollectionView.ItemTemplate>
+                    </CollectionView>
+                </VerticalStackLayout>
+            </Border>
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>

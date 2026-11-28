@@ -1,0 +1,224 @@
+{{- /*
+  Policies scoped by `app.kubernetes.io/component` — bare selectorLabels match EVERY pod this chart
+  ships. The media plane's, the backend's (and the db-migration Job's), then the built-in Redis's.
+*/}}
+{{- if and .Values.networkPolicy.enabled .Values.cameras.mediaPlane.enabled }}
+{{- /*
+  Ingress only: the plane's egress is the cameras themselves, at addresses the operator's plugins
+  choose, and a policy that guessed at those would black out live view.
+  That also leaves its STUN traffic alone: the queries are egress and the replies return on the
+  media port the ingress rule below admits.
+*/}}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "reeve.fullname" . }}-media-plane
+  labels:
+    {{- include "reeve.labels" . | nindent 4 }}
+    app.kubernetes.io/component: media-plane
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "reeve.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: media-plane
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "reeve.selectorLabels" . | nindent 14 }}
+              app.kubernetes.io/component: backend
+      ports:
+        - protocol: TCP
+          port: {{ .Values.cameras.mediaPlane.controlPort }}
+        - protocol: TCP
+          port: {{ .Values.cameras.mediaPlane.signallingPort }}
+        {{- if .Values.cameras.mediaPlane.remux.enabled }}
+        - protocol: TCP
+          port: {{ .Values.cameras.mediaPlane.remux.apiPort }}
+        {{- end }}
+    - ports:
+        - protocol: UDP
+          port: {{ .Values.cameras.mediaPlane.mediaPort }}
+        - protocol: TCP
+          port: {{ .Values.cameras.mediaPlane.mediaPort }}
+---
+{{- end }}
+{{- if .Values.networkPolicy.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "reeve.fullname" . }}
+  labels:
+    {{- include "reeve.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "reeve.selectorLabels" . | nindent 6 }}
+    matchExpressions:
+      - key: app.kubernetes.io/component
+        operator: In
+        values:
+          - backend
+          - db-migration
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        {{- if .Values.networkPolicy.ingressNamespaceSelector }}
+        - namespaceSelector:
+            {{- toYaml .Values.networkPolicy.ingressNamespaceSelector | nindent 12 }}
+          {{- if .Values.networkPolicy.ingressPodSelector }}
+          podSelector:
+            {{- toYaml .Values.networkPolicy.ingressPodSelector | nindent 12 }}
+          {{- end }}
+        {{- else if .Values.networkPolicy.ingressPodSelector }}
+        - podSelector:
+            {{- toYaml .Values.networkPolicy.ingressPodSelector | nindent 12 }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: 8080
+        - protocol: TCP
+          port: 80
+    {{- if and .Values.cameras.mediaPlane.enabled .Values.cameras.mediaPlane.ingest.enabled }}
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "reeve.selectorLabels" . | nindent 14 }}
+              app.kubernetes.io/component: media-plane
+      ports:
+        - protocol: TCP
+          port: 8080
+    {{- end }}
+  egress:
+    - to:
+        - ipBlock:
+            cidr: {{ .Values.networkPolicy.egressExternalServicesCidr }}
+      ports:
+        - protocol: TCP
+          port: {{ include "reeve.postgresql.port" . }}
+    {{- if or .Values.redis.builtin.enabled .Values.redis.external.enabled }}
+    - to:
+        {{- if .Values.redis.external.enabled }}
+        - ipBlock:
+            cidr: {{ .Values.networkPolicy.egressExternalServicesCidr }}
+        {{- else }}
+        - podSelector:
+            matchLabels:
+              {{- include "reeve.selectorLabels" . | nindent 14 }}
+              app.kubernetes.io/component: redis
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ include "reeve.redis.port" . }}
+    {{- end }}
+    - to:
+        - ipBlock:
+            cidr: {{ .Values.networkPolicy.egressExternalServicesCidr }}
+      ports:
+        - protocol: TCP
+          port: 1883
+        - protocol: TCP
+          port: 8883
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    {{- if .Values.errorReporting.backend.enabled }}
+    - to:
+        - ipBlock:
+            cidr: {{ .Values.networkPolicy.egressExternalServicesCidr }}
+      ports:
+        - protocol: TCP
+          port: {{ include "reeve.errorReporting.backendPort" . }}
+    {{- end }}
+    {{- if .Values.networkPolicy.egressAllowOidc }}
+    - to:
+        - ipBlock:
+            cidr: {{ .Values.networkPolicy.egressExternalServicesCidr }}
+      ports:
+        - protocol: TCP
+          port: 443
+    {{- end }}
+    {{- range .Values.networkPolicy.egressSecretProviders }}
+    - to:
+        - ipBlock:
+            cidr: {{ .cidr | quote }}
+      ports:
+        - protocol: TCP
+          port: {{ .port | default 8200 }}
+    {{- end }}
+    {{- range .Values.secretProviders }}
+    {{- $address := urlParse .parameters.address }}
+    {{- $authority := $address.host | default "" }}
+    {{- $explicitPort := regexFind ":[0-9]+$" $authority | trimPrefix ":" }}
+    {{- $host := regexReplaceAll ":[0-9]+$" $authority "" }}
+    {{- $port := $explicitPort | default (ternary 443 80 (eq $address.scheme "https")) }}
+    {{- if or (hasPrefix "[" $host) (regexMatch "^[0-9.]+$" $host) }}
+    - to:
+        - ipBlock:
+            cidr: {{ if hasPrefix "[" $host }}{{ trimAll "[]" $host }}{{ else }}{{ $host }}{{ end }}/{{ if contains ":" $host }}128{{ else }}32{{ end }}
+      ports:
+        - protocol: TCP
+          port: {{ $port }}
+    {{- end }}
+    {{- end }}
+    {{- if .Values.cameras.mediaPlane.enabled }}
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "reeve.selectorLabels" . | nindent 14 }}
+              app.kubernetes.io/component: media-plane
+      ports:
+        - protocol: TCP
+          port: {{ .Values.cameras.mediaPlane.controlPort }}
+        - protocol: TCP
+          port: {{ .Values.cameras.mediaPlane.signallingPort }}
+        {{- if .Values.cameras.mediaPlane.remux.enabled }}
+        - protocol: TCP
+          port: {{ .Values.cameras.mediaPlane.remux.apiPort }}
+        {{- end }}
+    {{- end }}
+    {{- if .Values.workloads.kubernetes.enabled }}
+    - to: []
+      ports:
+        - protocol: TCP
+          port: 443
+        - protocol: TCP
+          port: 6443
+    {{- end }}
+{{- end }}
+{{- if and .Values.networkPolicy.enabled .Values.redis.builtin.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "reeve.fullname" . }}-redis
+  labels:
+    {{- include "reeve.labels" . | nindent 4 }}
+    app.kubernetes.io/component: redis
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "reeve.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: redis
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "reeve.selectorLabels" . | nindent 14 }}
+              app.kubernetes.io/component: backend
+      ports:
+        - protocol: TCP
+          port: {{ include "reeve.redis.port" . }}
+{{- end }}

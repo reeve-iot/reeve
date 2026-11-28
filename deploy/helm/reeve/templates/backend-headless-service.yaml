@@ -1,0 +1,29 @@
+{{- if eq (include "reeve.plugins.mode" .) "perReplica" }}
+{{- /* Headless Service backing the backend StatefulSet (perReplica mode). Mirrors the
+       redis-headless convention: clusterIP: None so each pod gets a stable DNS name
+       (<pod>.<fullname>-backend-headless), and publishNotReadyAddresses so those names
+       resolve during rollout/startup. Named ports match the pod's http/8080. */}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "reeve.fullname" . }}-backend-headless
+  labels:
+    {{- include "reeve.labels" . | nindent 4 }}
+    {{- /* DISTINGUISHING component: the ServiceMonitor
+           selects Services on component=backend + port http. This headless Service carries a `http`
+           port too, so with component=backend it would ALSO be scraped — and being clusterIP: None +
+           publishNotReadyAddresses it exposes per-pod + not-ready endpoints → duplicate/flapping
+           metrics. `backend-headless` keeps the ServiceMonitor off it. The spec.selector below stays
+           on component=backend so it still targets the backend pods. */}}
+    app.kubernetes.io/component: backend-headless
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    {{- include "reeve.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: backend
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+{{- end }}

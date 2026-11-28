@@ -1,0 +1,76 @@
+<Solution>
+  <Folder Name="/backend/" />
+  <Folder Name="/backend/src/">
+    <Project Path="backend/src/Reeve.Api/Reeve.Api.csproj" />
+    <Project Path="backend/src/Reeve.Api.E2E/Reeve.Api.E2E.csproj" />
+    <Project Path="backend/src/Reeve.Application/Reeve.Application.csproj" />
+    <Project Path="backend/src/Reeve.Contracts/Reeve.Contracts.csproj" />
+    <Project Path="backend/src/Reeve.Domain/Reeve.Domain.csproj" />
+    <Project Path="backend/src/Reeve.Infrastructure/Reeve.Infrastructure.csproj" />
+    <Project Path="backend/src/Reeve.PluginAbstractions/Reeve.PluginAbstractions.csproj" />
+    <Project Path="backend/src/Reeve.PluginAuthoring/Reeve.PluginAuthoring.csproj" />
+    <Project Path="backend/src/Reeve.Discovery.Contracts/Reeve.Discovery.Contracts.csproj" />
+    <Project Path="backend/src/Reeve.Ble.Decoding/Reeve.Ble.Decoding.csproj" />
+  </Folder>
+  <Folder Name="/services/">
+    <Project Path="services/adapter-protocol/Reeve.Adapters.Protocol/Reeve.Adapters.Protocol.csproj" />
+    <Project Path="services/adapter-protocol/Reeve.Adapters.Protocol.Tests/Reeve.Adapters.Protocol.Tests.csproj" />
+    <Project Path="services/adapter-protocol/Reeve.MatterBridge.Protocol/Reeve.MatterBridge.Protocol.csproj" />
+    <Project Path="services/adapter-protocol/Reeve.MatterBridge.Protocol.Tests/Reeve.MatterBridge.Protocol.Tests.csproj" />
+    <Project Path="services/adapter-protocol/Reeve.Adapters.Protocol.MockGateway/Reeve.Adapters.Protocol.MockGateway.csproj" />
+  </Folder>
+  <Folder Name="/backend/tests/">
+    <Project Path="backend/tests/Reeve.PluginAuthoring.Tests/Reeve.PluginAuthoring.Tests.csproj" />
+    <Project Path="backend/tests/Reeve.Api.IntegrationTests/Reeve.Api.IntegrationTests.csproj" />
+    <Project Path="backend/tests/Reeve.Api.Tests/Reeve.Api.Tests.csproj" />
+    <Project Path="backend/tests/Reeve.Api.E2E.Tests/Reeve.Api.E2E.Tests.csproj" />
+    <Project Path="backend/tests/Reeve.Application.Tests/Reeve.Application.Tests.csproj" />
+    <Project Path="backend/tests/Reeve.Domain.Tests/Reeve.Domain.Tests.csproj" />
+    <Project Path="backend/tests/Reeve.Infrastructure.IntegrationTests/Reeve.Infrastructure.IntegrationTests.csproj" />
+    <Project Path="backend/tests/Reeve.Infrastructure.Tests/Reeve.Infrastructure.Tests.csproj" />
+    <Project Path="backend/tests/Reeve.Ble.Decoding.Tests/Reeve.Ble.Decoding.Tests.csproj" />
+    <Project Path="backend/tests/Reeve.TestInfrastructure/Reeve.TestInfrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/Reeve.PluginDev/Reeve.PluginDev.csproj" />
+    <Project Path="tools/Reeve.PluginDev.Tests/Reeve.PluginDev.Tests.csproj" />
+    <Project Path="tools/Reeve.PluginDev.IntegrationTests/Reeve.PluginDev.IntegrationTests.csproj" />
+    <Project Path="tools/gen-matter-conformance/gen-matter-conformance.csproj" />
+    <Project Path="tools/bench/ObservationLoad/Reeve.ObservationLoad.csproj" />
+    <Project Path="tools/obs-e2e-adapter/Reeve.ObsE2eAdapter.csproj" />
+  </Folder>
+  <Folder Name="/backend/tests/Fixtures/">
+    <Project Path="backend/tests/Fixtures/PluginWithJson12/PluginWithJson12.csproj" />
+    <Project Path="backend/tests/Fixtures/PluginWithJson13/PluginWithJson13.csproj" />
+    <Project Path="backend/tests/Fixtures/PluginForPreflight/PluginForPreflight.csproj" />
+    <Project Path="backend/tests/Fixtures/PluginWithWorkflowBlock/PluginWithWorkflowBlock.csproj" />
+    <Project Path="backend/tests/Fixtures/PluginWithRefusedBlock/PluginWithRefusedBlock.csproj" />
+    <Project Path="backend/tests/Fixtures/PluginWithNewerSharedSdk/PluginWithNewerSharedSdk.csproj" />
+    <Project Path="backend/tests/Fixtures/PluginWithNewerSharedSdk.Stub/PluginWithNewerSharedSdk.Stub.csproj" />
+    <Project Path="backend/tests/Fixtures/PluginWithTrigger/PluginWithTrigger.csproj" />
+    <Project Path="backend/tests/Fixtures/PluginWithLazyDependency/PluginWithLazyDependency.csproj" />
+    <Project Path="backend/tests/Fixtures/PluginWithConfigSchema/PluginWithConfigSchema.csproj" />
+    <Project Path="backend/tests/Fixtures/PluginWithDiscoveryMatcher/PluginWithDiscoveryMatcher.csproj" />
+    <Project Path="backend/tests/Fixtures/PluginWithPartialTypeLoad/PluginWithPartialTypeLoad.csproj" />
+    <Project Path="backend/tests/Fixtures/PluginWithThrowingPart/PluginWithThrowingPart.csproj" />
+    <Project Path="backend/tests/Fixtures/PluginWithBlocksOnly/PluginWithBlocksOnly.csproj" />
+    <Project Path="backend/tests/Fixtures/PluginWithPartialTypeLoad.NoFactory/PluginWithPartialTypeLoad.NoFactory.csproj" />
+    <Project Path="backend/tests/Fixtures/PluginWithPartialTypeLoad.Missing/PluginWithPartialTypeLoad.Missing.csproj" />
+    <Project Path="backend/tests/Fixtures/PluginWithObserver/PluginWithObserver.csproj" />
+    <Project Path="backend/tests/Fixtures/PluginWithObserverConstantCheckpoint/PluginWithObserverConstantCheckpoint.csproj" />
+    <Project Path="backend/tests/Fixtures/PluginWithObserverDrifting/PluginWithObserverDrifting.csproj" />
+    <Project Path="backend/tests/Fixtures/PluginWithObserverEffectful/PluginWithObserverEffectful.csproj" />
+    <Project Path="backend/tests/Fixtures/PluginWithObserverFaulting/PluginWithObserverFaulting.csproj" />
+    <Project Path="backend/tests/Fixtures/PluginWithObserverNoCheckpoint/PluginWithObserverNoCheckpoint.csproj" />
+    <Project Path="backend/tests/Fixtures/PluginWithObserverSlow/PluginWithObserverSlow.csproj" />
+  </Folder>
+  <Folder Name="/examples/">
+    <Project Path="examples/HelloWorldPlugin/HelloWorldPlugin.csproj" />
+    <Project Path="examples/HelloWorldPlugin.Tests/HelloWorldPlugin.Tests.csproj" />
+  </Folder>
+  <Folder Name="/mobile/">
+    <Project Path="mobile/Reeve.Mobile.Core/Reeve.Mobile.Core.csproj" />
+    <Project Path="mobile/Reeve.Mobile.Tests/Reeve.Mobile.Tests.csproj" />
+    <Project Path="mobile/Reeve.Mobile.UiTests/Reeve.Mobile.UiTests.csproj" />
+  </Folder>
+</Solution>

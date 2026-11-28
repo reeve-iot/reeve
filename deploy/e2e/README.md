@@ -1,0 +1,206 @@
+# End-to-end stack
+
+This directory holds the scripts that start the stack the Playwright end-to-end suite runs against, and a separate
+three-replica observation run. The end-to-end guide in
+[docs/development/e2e-testing.md](../../docs/development/e2e-testing.md) explains how to run the suite itself.
+
+**Start the stack with `deploy/e2e/up.sh`, never with a bare `docker compose up`.**
+
+## The device source
+
+`deploy/docker-compose.e2e.yml` gives the suite a real backend, database, broker and the virtual-devices simulator.
+The backend still has to discover the simulator's devices. Without that, the stack boots healthy, with every container
+green and `/health/ready` returning 200, while `GET /api/plugins/types` returns `[]` and every spec that calls
+`ensureVirtualDevicesPlugin()` fails before its first assertion.
+
+The e2e stack closes that the way a real install does. It mounts the Docker socket and runs the Docker workload
+provider, so `ensureVirtualDevicesPlugin()` installs the current virtual-devices release from a local OCI mirror at
+runtime and the backend deploys the simulator itself. `docker-compose.e2e.yml` is a standalone file, not an overlay of
+`docker-compose.yml`, so it carries the socket mount and the docker group itself, and `DOCKER_GID` is required.
+
+`up.sh` runs, in order:
+
+1. `fetch-device-source.sh`, which downloads the pinned virtual-devices release (and the notifications plugin) into
+   `device-source/` and `notifications-source/`. It downloads again only when the layer digest differs from the one
+   recorded in `.fetched-digest`.
+2. `mirror-artifacts.sh`, which starts a local `registry:2` container and copies the release's artifact and image
+   into it, which is what the specs install.
+3. `docker compose up -d --build` (`--no-build` skips the build), then waits for the backend to answer on
+   `127.0.0.1:${BACKEND_PORT:-5000}`. `E2E_UP_TIMEOUT_S` (default 600) bounds the wait, and `up.sh` stops early when the
+   backend container exits.
+
+The shared stack rotates the bootstrap administrator password between runs. `POST /api/test/reset` restores the
+default before a spec run.
+
+### One pinned version
+
+`VIRTUAL_DEVICES_VERSION` is the only pin. The preflight `docker pull` of the CI job, `fetch-device-source.sh` and
+`mirror-artifacts.sh` all read it and must agree, because a mismatch is invisible from inside the stack: the boot
+check greps for `Loaded plugin type 'virtual-devices'`, which any version satisfies. What surfaces instead is
+`virtual-devices releases in the mirror: Expected > 0, Received 0` in the suite's global setup, long after the
+mirrored release was refused at sync.
+
+A pin goes bad in two ways.
+
+- **The backend refuses the manifest.** The log reads `Plugin OCI sync: repo ... manifest invalid (invalid_manifest);
+  skipping.` and the release never appears in a listing. Check a candidate's `reeve-plugin.json` against
+  `schemas/deployment.schema.json` and `schemas/reeve-extension.schema.json` before pinning it.
+
+- **The plugin was built against an older SDK.** The release lists and installs, then every start attempt fails with
+  `System.MissingMethodException: Method not found: ...` and the harness reports `Timed out waiting for plugin to be
+  healthy`. The backend log shows `Loaded plugin type 'virtual-devices'` followed by `Failed to start plugin instance`
+  and a retry loop, so "the plugin is missing" is the wrong theory. Confirm it with:
+
+  ```bash
+  COMPOSE_PROJECT_NAME=reeve-e2e docker compose -f deploy/docker-compose.e2e.yml logs backend | grep -i missingmethod
+  ```
+
+  Nothing rebuilds a published tag. Rebuild the plugin against the current `Reeve.PluginAbstractions`, release it, and
+  raise `VIRTUAL_DEVICES_VERSION`.
+
+### Credentials and registry settings
+
+The scripts read the release from the registry that hosts the plugin repository. `PLUGIN_REPO`,
+`NOTIFICATIONS_PLUGIN_REPO`, `REGISTRY`, `SRC_REGISTRY` and `MIRROR_REGISTRY` select the repositories and registries.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `REEVE_REGISTRY_USER` | `reeve` | User name for the source registry |
+| `REEVE_REGISTRY_TOKEN` | unset | Token for the source registry. When unset, the mirror step and the plugin download use `GITHUB_TOKEN` if it is set |
+| `MIRROR_USE_DOCKER_CREDS` | unset | Set to `1` to read the Docker credential store instead |
+| `MIRROR_CONTAINER` | `reeve-e2e-mirror` | Name of the local `registry:2` mirror container |
+
+The mirror step hands the credentials to `oras` through a temporary registry configuration with mode 600 that is removed
+on exit, never on the command line.
+
+### Running in CI
+
+`.github/workflows/e2e.yml` runs the same steps on a GitHub-hosted runner: it pulls the virtual-devices simulator
+image, runs `deploy/e2e/up.sh`, and sets `E2E_COMPOSE_NETWORK` and `E2E_WORKLOAD_GATEWAY_URL` so the orchestrator
+places workloads on the stack's network.
+
+The full suite is started by hand (Actions, E2E). It does not run on pull requests, so run it before a change that
+affects the stack.
+
+### Other scripts
+
+| Script | Purpose |
+|---|---|
+| `admin-session.sh` | Signs in as the administrator, rotating the bootstrap password, and writes a cookie jar |
+| `configure-orchestrator.sh` | Selects and configures the Docker workload provider through the API |
+| `check-provider.sh` | Confirms the provider is Docker and the gateway answers |
+
+## The three-replica observation run
+
+`deploy/e2e/observation-multi.sh` proves workload observation replication end to end on `deploy/docker-compose.yml`
+plus `deploy/docker-compose.multi.yml`: three backends over one PostgreSQL and one Redis. Observation
+replication follows `Coordination__Clustered=true`, and the poll and checkpoint intervals are shortened. No CI job runs
+it. Run it by hand.
+
+**It is destructive.** See [What it destroys](#what-it-destroys) before the first run.
+
+`docker-compose.multi.yml` is also the general local multi-replica overlay, so its replication settings are
+`${VAR:-default}` like every other tunable in it. The shortened intervals are for this test only. The product defaults
+are a 250 ms poll and a 60 s checkpoint, and a real deployment should not carry the overlay's numbers. The variables are
+`WORKLOADS_OBSERVATION_POLL_MS` (replica 1), `WORKLOADS_OBSERVATION_FOLLOWER_POLL_MS` (replicas 2 and 3) and
+`WORKLOADS_OBSERVATION_CHECKPOINT_SECONDS`.
+
+The overlay also puts a plain round-robin nginx (`deploy/balancer/nginx.conf`) between the frontend and the three
+backends, with no session affinity, so the browser's requests rotate across the replicas as they do behind an
+affinity-free ingress. nginx open source counts only connect errors and timeouts as failures, so a replica that is
+listening but failing `/health/ready` stays in rotation, unlike behind the chart's readiness probe. A replica in safe
+mode is refused by its own fence middleware instead (503 `replica_not_serving`), and nginx retries that on a peer for
+idempotent methods. Each response names the replica that served it in `X-Reeve-Upstream`. The replicas trust two
+forwarded hops from `TRUST_SUBNETS`; when it is empty, the backend trusts the private ranges (loopback, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` and `fc00::/7`). Set it to the project network's subnet if Docker
+allocates elsewhere, or if you want that default range to stop trusting every other container on it, such as workload
+sidecars and the Docker gateway. The observation run talks to each backend's own port and does not start the balancer.
+
+### Fixtures
+
+| Fixture | What it is |
+|---|---|
+| `backend/tests/Fixtures/PluginWithObserver` | A plugin that ingests state frames, observes them on every other replica, checkpoints, and exposes a command path that calls `CatchUpAsync` |
+| `tools/obs-e2e-adapter` | A console over `WorkloadSessionClient` that dials `/ws/workloads/{instanceId}` and is driven by lines on stdin |
+
+The script installs the plugin through rows it seeds (a repository, its release and an installation record) and copies it
+to `<root>/<repository>/1.0.0` on each replica, because the boot loads only recorded plugin types. The plugin declares
+one workload and is flagged a system plugin, so the boot hook records the grant and the owner-implicit consent and
+materializes the instance. The orchestrator is set to the manual provider first, because the adapter runs on the host.
+Nothing is pulled or deployed. The run then mints the instance's `rwt_` token through the API and points the adapter at
+replica 1.
+
+Before the scenarios, and again after the rolling restart, the script waits for the fixture's own route to answer on all
+three replicas. A frame that reaches the gateway before its owning instance has started is dropped on purpose, so the
+session would open with the plugin's opt-in off and the chain would carry nothing.
+
+### Scenarios
+
+**1. `CatchUpAsync` on a non-owner.** The adapter emits a burst of state frames against replica 1. As soon as replica 1
+holds the new value, a command goes to replicas 2 and 3, which do not hold the session.
+
+- The followers poll every `OBS_E2E_FOLLOWER_POLL_MS` (10 s by default, the highest value `PollIntervalMilliseconds`
+  accepts), against 100 ms on replica 1. The window is therefore still open when the command lands, and only
+  `CatchUpAsync` can close it.
+- The fixture reports `appliedBefore` and `applied`, the frames it had applied on either side of the call. The run asserts
+  that the call fetched at least `OBS_E2E_MIN_WINDOW` frames, half the burst by default.
+- The value the replica commanded with must differ from the value it held before, and must be one the owner emitted in
+  this attempt.
+- `CatchUpAsync` catches up to what the owner has assigned to the chain, which can stop short of the last frame of a burst.
+  A follower with nothing left to fetch is caught up, not broken. That attempt shows nothing and is retried with a fresh
+  burst, up to `OBS_E2E_SCENARIO1_ATTEMPTS` times. A run in which no attempt left a real window fails.
+
+**2. Rolling restart.** `backend`, `backend2` and `backend3` restart one at a time. Each restart is confirmed by the
+container's start time and then waited to `/health/ready` before the next.
+
+- Afterwards each replica must report, through `GET /api/devices/sources/{sourceId}`, a `workloadObservation` view of
+  `Local` (replica 1, which the adapter reconnected to) or `Replicated` (replicas 2 and 3) that is complete.
+- The adapter publishes `hallway=4242` and then `kitchen=77`, and the run waits until all three replicas hold
+  `kitchen=77`. The owner's whole map is checked against what the adapter emitted, and the two followers are compared with the owner.
+- The `observation-replication` health check is printed too. It answers Healthy when replication is disabled, so on its own
+  it cannot tell a replicating replica from a silent one.
+
+### What it destroys
+
+The script runs the stack as compose project `deploy` and tears that project down, volumes included (`down -v`), when it
+exits. That is the project the root README tells an operator to install into, so those volumes may be a household's
+PostgreSQL, Redis and plugins.
+
+- The script refuses to start when a `deploy` project is already up or its volumes exist, and names what it found. It also
+  refuses when Docker cannot answer the question.
+- `OBS_E2E_I_OWN_THIS_STACK=true` overrides the guard. The run then deletes that stack's data.
+- Until the guard passes, the teardown does not run.
+- `INT`, `TERM` and `EXIT` all run the teardown, so an interrupted run exits non-zero.
+
+The backend reads the initial administrator password from `deploy/secrets/bootstrap-admin-password`, not from `deploy/.env`.
+
+- With no `deploy/.env`, the script writes one with fresh random secrets, writes the matching administrator password to
+  `deploy/secrets/bootstrap-admin-password`, and removes both when it ends.
+- With a `deploy/.env` of your own, the script leaves it as it is. Create the secret files with
+  `deploy/scripts/bootstrap-secrets.sh` and set `E2E_ADMIN_PASSWORD` to the content of
+  `deploy/secrets/bootstrap-admin-password`.
+- `OBS_E2E_KEEP_UP=true` leaves the stack and the generated files in place for inspection.
+- On a failure the run prints the three replicas' observation health, the chain as `XRANGE` sees it, and the adapter's transcript.
+
+A passing run takes a few minutes, most of it the two scenarios and the followers' poll interval, plus the image build when
+it is not cached.
+
+### Settings
+
+An override may make the proof harder, never absent. The run refuses `OBS_E2E_SCENARIO1_ATTEMPTS=0`, `OBS_E2E_MIN_WINDOW=0`
+and a window larger than the burst. The banner at the end names the attempt that carried scenario 1, the window it cleared
+and the state the three replicas agreed on.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `OBS_E2E_BURST` | 200 | State frames one scenario 1 attempt sends at once (at least 2) |
+| `OBS_E2E_MIN_WINDOW` | half the burst | Frames one catch-up must fetch for an attempt to count (1 to the burst) |
+| `OBS_E2E_SCENARIO1_ATTEMPTS` | 4 | Attempts before a run with no wide window fails (at least 1) |
+| `OBS_E2E_SETTLE_SECONDS` | 1 | Pause for the owner to publish before the non-owners are commanded |
+| `OBS_E2E_FOLLOWER_POLL_MS` | 10000 | The followers' poll interval, at its validated ceiling |
+| `OBS_E2E_KEEP_UP` | false | Leave the stack up instead of tearing it down |
+| `OBS_E2E_I_OWN_THIS_STACK` | false | Run against an existing `deploy` stack and destroy it |
+| `E2E_ADMIN_PASSWORD` | the harness default | For a `deploy/.env` you brought yourself |
+
+The `REEVE_*` variables the adapter reads are set for you. The adapter answers every publishing command with
+`ok ... enqueued <n>`, or `error ... enqueued <n> of <m>` when its bounded publish channel dropped one, and the run
+waits on the full anchored line, so a burst that lost frames fails the run.

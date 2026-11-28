@@ -1,0 +1,16 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": [
+    "Shared preset: versions whose licence is no longer free for every use are never proposed. Renovate knows nothing of licences, so each entry is a package that changed its terms at a known version.",
+    "Extended by this repository's renovate.json and by the other reeve-iot repositories."
+  ],
+  "packageRules": [
+    {
+      "description": "FluentAssertions 8.0 moved to the Xceed Community License, paid for commercial use; 7.x stays Apache-2.0.",
+      "matchPackageNames": [
+        "FluentAssertions"
+      ],
+      "allowedVersions": "<8"
+    }
+  ]
+}

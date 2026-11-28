@@ -1,0 +1,892 @@
+using FluentAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
+using Reeve.Application.Plugins.Validation;
+using Reeve.Infrastructure.Plugins;
+using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.Discovery;
+using Xunit;
+using Rt = Reeve.Infrastructure.Plugins.Runtime;
+
+namespace Reeve.Infrastructure.Tests.Plugins;
+
+public sealed class PluginRepositoryServiceNativeHotLoadTests
+{
+    private const string FloorDetail = "Manifest requires backend >= 2.39.0; running host is 2.37.1.";
+    private const string Target = "2.0.0";
+
+    private static readonly Rt.ActivationCall Registered = Registration(new Rt.CallResult.Ok(Target));
+
+    private static Rt.ActivationCall Registration(Rt.CallResult result) =>
+        new(Rt.CallKind.Registration, new Rt.FaultSubject.Registration("com.example.native"), result);
+
+    private static PluginPreflightException Preflight(Guid instanceId, string code, string detail) =>
+        new(instanceId, new PreflightValidationFailure(code, new[] { detail }));
+
+    [Fact]
+    public async Task AlreadyRunning_native_instance_is_RELOADED_not_started()
+    {
+        var instanceId = Guid.NewGuid();
+        var manager = new RecordingInstanceManager { RunningIds = { instanceId } };
+
+        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+            manager, instanceId, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None);
+
+        manager.ReloadedIds.Should().ContainSingle().Which.Should().Be(instanceId,
+            "an already-running native instance being updated must be hot-reloaded to the new version");
+        manager.StartedIds.Should().BeEmpty("the no-op StartInstanceAsync path must NOT be used for a running instance");
+        outcome.Remedy.Should().Be(Rt.ActivationRemedy.None, "a successful reload blocks nothing — the panel shows the new version");
+        manager.MarkedRequiresRestartIds.Should().BeEmpty();
+        manager.MarkedHostUpgradeIds.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Native_type_update_reloads_running_sibling_and_does_not_start_disabled_target()
+    {
+        var runningEnabled = Guid.NewGuid();
+        var disabledTarget = Guid.NewGuid();
+        var manager = new RecordingInstanceManager { RunningIds = { runningEnabled } };
+
+        var result = await PluginRepositoryService.HotLoadNativeInstancesAsync(
+            manager, [runningEnabled, disabledTarget], [runningEnabled], "com.example.native", Target,
+            Registered, NullLogger.Instance, CancellationToken.None);
+
+        manager.ReloadedIds.Should().Equal(runningEnabled);
+        manager.StartedIds.Should().BeEmpty();
+        result.Remedy.Should().Be(Rt.ActivationRemedy.None);
+        manager.ClearedRemedyIds.Should().Contain(runningEnabled);
+        manager.ClearedRemedyIds.Should().Contain(disabledTarget);
+    }
+
+    [Fact]
+    public async Task Native_type_update_starts_enabled_sibling_that_is_not_running_here()
+    {
+        var enabledSibling = Guid.NewGuid();
+        var disabledTarget = Guid.NewGuid();
+        var manager = new RecordingInstanceManager();
+
+        await PluginRepositoryService.HotLoadNativeInstancesAsync(
+            manager, [enabledSibling, disabledTarget], [enabledSibling], "com.example.native", Target,
+            Registered, NullLogger.Instance, CancellationToken.None);
+
+        manager.StartedIds.Should().ContainSingle().Which.Should().Be(enabledSibling);
+        manager.ReloadedIds.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Fresh_not_running_native_instance_is_STARTED_not_reloaded()
+    {
+        var instanceId = Guid.NewGuid();
+        var manager = new RecordingInstanceManager();
+
+        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+            manager, instanceId, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None);
+
+        manager.StartedIds.Should().ContainSingle().Which.Should().Be(instanceId,
+            "a fresh (or disabled→enabled) native instance is not running yet, so it must be started");
+        manager.ReloadedIds.Should().BeEmpty("a not-running instance has nothing to reload");
+        outcome.Remedy.Should().Be(Rt.ActivationRemedy.None);
+    }
+
+    [Fact]
+    public async Task A_start_answered_by_a_restart_of_the_previous_build_is_reloaded_onto_the_update_and_blocks_nothing()
+    {
+        var instanceId = Guid.NewGuid();
+        var manager = new RecordingInstanceManager { StartResult = new Rt.CallResult.Ok("1.0.0") };
+
+        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+            manager, instanceId, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None);
+
+        manager.ReloadedIds.Should().Equal(instanceId);
+        outcome.Remedy.Should().Be(Rt.ActivationRemedy.None);
+        manager.MarkedRequiresRestartIds.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Reload_that_throws_marks_requires_restart()
+    {
+        var instanceId = Guid.NewGuid();
+        var manager = new RecordingInstanceManager
+        {
+            RunningIds = { instanceId },
+            ReloadThrows = new InvalidOperationException("the assembly file is locked"),
+        };
+
+        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+            manager, instanceId, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None);
+
+        outcome.Remedy.Should().Be(Rt.ActivationRemedy.Restart, "a failed reload falls back to the Requires-restart badge");
+        manager.MarkedRequiresRestartIds.Should().ContainSingle().Which.Should().Be(instanceId,
+            "the operator must get the Requires-restart badge when the hot-reload fails");
+    }
+
+    [Fact]
+    public async Task Disabled_native_instance_is_neither_started_nor_reloaded()
+    {
+        var instanceId = Guid.NewGuid();
+        var manager = new RecordingInstanceManager();
+
+        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+            manager, instanceId, isEnabled: false, Target, Registered, NullLogger.Instance, CancellationToken.None);
+
+        manager.StartedIds.Should().BeEmpty();
+        manager.ReloadedIds.Should().BeEmpty();
+        outcome.Remedy.Should().Be(Rt.ActivationRemedy.None);
+    }
+
+    [Fact]
+    public async Task A_failed_fresh_start_is_not_reported_as_ok()
+    {
+        var instanceId = Guid.NewGuid();
+        var manager = new RecordingInstanceManager
+        {
+            StartThrows = new InvalidOperationException("start failed"),
+        };
+
+        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+            manager, instanceId, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None);
+
+        outcome.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
+        outcome.Reason.Should().Contain("start failed");
+        manager.MarkedRequiresRestartIds.Should().ContainSingle().Which.Should().Be(instanceId);
+    }
+
+    [Fact]
+    public async Task An_instance_that_loaded_another_version_is_not_reported_as_ok()
+    {
+        var instanceId = Guid.NewGuid();
+        var manager = new RecordingInstanceManager { RunningIds = { instanceId }, LoadedVersion = "1.0.0" };
+
+        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+            manager, instanceId, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None);
+
+        outcome.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
+        outcome.Reason.Should().Contain("1.0.0").And.Contain(Target);
+        manager.RequiresRestartReasons.Should().Equal("Native plugin updated but could not be loaded without a service restart.");
+    }
+
+    [Fact]
+    public async Task A_failed_registration_is_not_reported_as_ok_even_when_the_instance_loaded()
+    {
+        var instanceId = Guid.NewGuid();
+        var manager = new RecordingInstanceManager { RunningIds = { instanceId } };
+
+        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+            manager, instanceId, isEnabled: true, Target, Registration(new Rt.CallResult.Failed("signature_rejected", Target)), NullLogger.Instance, CancellationToken.None);
+
+        outcome.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
+        outcome.Reason.Should().Contain("signature_rejected");
+    }
+
+    [Fact]
+    public async Task A_disabled_instance_with_a_failed_registration_is_badged_requires_restart()
+    {
+        var instanceId = Guid.NewGuid();
+        var manager = new RecordingInstanceManager();
+
+        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+            manager, instanceId, isEnabled: false, Target, Registration(new Rt.CallResult.Failed("no_plugin_factory", Target)), NullLogger.Instance, CancellationToken.None);
+
+        outcome.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
+        manager.MarkedRequiresRestartIds.Should().ContainSingle().Which.Should().Be(instanceId);
+        manager.RequiresRestartReasons.Should().Equal(
+            "Native plugin updated, but its type could not be registered without a service restart.");
+    }
+
+    [Fact]
+    public async Task A_registration_refusal_that_repeats_on_boot_is_rejected_not_a_restart()
+    {
+        var instanceId = Guid.NewGuid();
+        var manager = new RecordingInstanceManager { RunningIds = { instanceId } };
+
+        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+            manager, instanceId, isEnabled: true, Target,
+            Registration(new Rt.CallResult.Failed("plugin_type_id_mismatch", Target) { RepeatsOnBoot = true }),
+            NullLogger.Instance, CancellationToken.None);
+
+        outcome.Remedy.Should().Be(Rt.ActivationRemedy.ReplaceArtifact);
+        outcome.Reason.Should().Be("plugin_type_id_mismatch");
+        manager.MarkedArtifactRejectedIds.Should().ContainSingle().Which.Should().Be(instanceId);
+        manager.ArtifactRejectedReasons.Should().Equal("plugin_type_id_mismatch");
+        manager.MarkedRequiresRestartIds.Should().BeEmpty("a restart re-runs the same registration refusal");
+        manager.MarkedHostUpgradeIds.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_rejected_registration_badges_a_disabled_instance_too()
+    {
+        var instanceId = Guid.NewGuid();
+        var manager = new RecordingInstanceManager();
+
+        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+            manager, instanceId, isEnabled: false, Target,
+            Registration(new Rt.CallResult.Failed("plugin_type_id_mismatch", Target) { RepeatsOnBoot = true }),
+            NullLogger.Instance, CancellationToken.None);
+
+        outcome.Remedy.Should().Be(Rt.ActivationRemedy.ReplaceArtifact);
+        manager.MarkedArtifactRejectedIds.Should().ContainSingle().Which.Should().Be(instanceId);
+        manager.ArtifactRejectedReasons.Should().Equal("plugin_type_id_mismatch");
+        manager.StartedIds.Should().BeEmpty();
+        manager.ReloadedIds.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_install_that_needs_nothing_clears_an_enabled_instances_older_badge()
+    {
+        var instanceId = Guid.NewGuid();
+        var manager = new RecordingInstanceManager { RunningIds = { instanceId } };
+
+        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+            manager, instanceId, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None);
+
+        outcome.Remedy.Should().Be(Rt.ActivationRemedy.None);
+        manager.ClearedRemedyIds.Should().Equal(instanceId);
+        manager.MarkedRequiresRestartIds.Should().BeEmpty();
+        manager.MarkedArtifactRejectedIds.Should().BeEmpty();
+        manager.MarkedHostUpgradeIds.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_install_that_needs_nothing_clears_a_disabled_instances_older_badge()
+    {
+        var instanceId = Guid.NewGuid();
+        var manager = new RecordingInstanceManager();
+
+        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+            manager, instanceId, isEnabled: false, Target, Registered, NullLogger.Instance, CancellationToken.None);
+
+        outcome.Remedy.Should().Be(Rt.ActivationRemedy.None);
+        manager.ClearedRemedyIds.Should().Equal(instanceId);
+        manager.StartedIds.Should().BeEmpty();
+        manager.ReloadedIds.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Without_an_instance_a_registered_type_needs_nothing()
+    {
+        var manager = new RecordingInstanceManager();
+
+        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+            manager, instanceId: null, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None);
+
+        outcome.Remedy.Should().Be(Rt.ActivationRemedy.None);
+        manager.StartedIds.Should().BeEmpty("there is no instance to load");
+        manager.ReloadedIds.Should().BeEmpty();
+        manager.MarkedRequiresRestartIds.Should().BeEmpty();
+        manager.MarkedHostUpgradeIds.Should().BeEmpty();
+        manager.MarkedArtifactRejectedIds.Should().BeEmpty();
+        manager.ClearedRemedyIds.Should().BeEmpty("there is no instance whose badge this install could retire");
+    }
+
+    [Fact]
+    public async Task Without_an_instance_a_rejected_registration_is_reported_and_badges_nothing()
+    {
+        var manager = new RecordingInstanceManager();
+
+        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+            manager, instanceId: null, isEnabled: true, Target,
+            Registration(new Rt.CallResult.Failed("echo_mismatch", Target) { RepeatsOnBoot = true }),
+            NullLogger.Instance, CancellationToken.None);
+
+        outcome.Remedy.Should().Be(Rt.ActivationRemedy.ReplaceArtifact);
+        outcome.Reason.Should().Be("echo_mismatch");
+        manager.MarkedArtifactRejectedIds.Should().BeEmpty("no instance exists to carry the badge");
+        manager.MarkedRequiresRestartIds.Should().BeEmpty();
+        manager.MarkedHostUpgradeIds.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Without_an_instance_a_registration_only_type_needs_a_restart()
+    {
+        var manager = new RecordingInstanceManager();
+
+        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+            manager, instanceId: null, isEnabled: true, Target, Registration(new Rt.CallResult.NotApplicable()),
+            NullLogger.Instance, CancellationToken.None);
+
+        outcome.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
+        manager.MarkedRequiresRestartIds.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Without_an_instance_no_registration_result_needs_a_restart()
+    {
+        var manager = new RecordingInstanceManager();
+
+        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+            manager, instanceId: null, isEnabled: true, Target, registration: null, NullLogger.Instance, CancellationToken.None);
+
+        outcome.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
+        outcome.Reason.Should().Be($"no registration at {Target}");
+        manager.MarkedRequiresRestartIds.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_reloaded_instance_whose_boot_only_parts_are_pending_needs_a_restart_naming_them()
+    {
+        var instanceId = Guid.NewGuid();
+        var manager = new RecordingInstanceManager { RunningIds = { instanceId } };
+
+        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+            manager, instanceId, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None,
+            bootOnlyPartsPending: true);
+
+        outcome.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
+        manager.ReloadedIds.Should().Equal(instanceId);
+        manager.MarkedRequiresRestartIds.Should().Equal(instanceId);
+        manager.RequiresRestartReasons.Should().Equal(Rt.ActivationRemedyFunction.BootOnlyPartsReason(Target));
+        outcome.ReloadFailed.Should().BeFalse("the reload itself came back Ok");
+    }
+
+    [Fact]
+    public async Task A_reloaded_instance_whose_pending_parts_are_triggers_is_badged_naming_triggers()
+    {
+        var instanceId = Guid.NewGuid();
+        var manager = new RecordingInstanceManager { RunningIds = { instanceId } };
+
+        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+            manager, instanceId, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None,
+            bootOnlyPartsPending: true, pendingBootOnlyParts: Rt.BootOnlyPartKinds.Triggers);
+
+        outcome.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
+        manager.RequiresRestartReasons.Should().Equal(
+            Rt.ActivationRemedyFunction.BootOnlyPartsReason(Target, Rt.BootOnlyPartKinds.Triggers));
+        outcome.Reason.Should().Contain("triggers");
+    }
+
+    [Fact]
+    public async Task A_disabled_instance_whose_boot_only_parts_are_pending_is_badged_requires_restart()
+    {
+        var instanceId = Guid.NewGuid();
+        var manager = new RecordingInstanceManager();
+
+        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+            manager, instanceId, isEnabled: false, Target, Registered, NullLogger.Instance, CancellationToken.None,
+            bootOnlyPartsPending: true);
+
+        outcome.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
+        manager.RequiresRestartReasons.Should().Equal(Rt.ActivationRemedyFunction.BootOnlyPartsReason(Target));
+        manager.StartedIds.Should().BeEmpty();
+        manager.ReloadedIds.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Without_an_instance_pending_boot_only_parts_need_a_restart_and_badge_nothing()
+    {
+        var manager = new RecordingInstanceManager();
+
+        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+            manager, instanceId: null, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None,
+            bootOnlyPartsPending: true);
+
+        outcome.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
+        manager.MarkedRequiresRestartIds.Should().BeEmpty("no instance exists to carry the badge");
+        manager.ClearedRemedyIds.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Pending_boot_only_parts_do_not_replace_a_failed_loads_badge_text()
+    {
+        var instanceId = Guid.NewGuid();
+        var manager = new RecordingInstanceManager
+        {
+            StartThrows = new InvalidOperationException("start failed"),
+        };
+
+        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+            manager, instanceId, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None,
+            bootOnlyPartsPending: true);
+
+        outcome.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
+        manager.RequiresRestartReasons.Should().Equal(
+            "Native plugin updated but could not be loaded without a service restart.");
+    }
+
+    [Fact]
+    public async Task In_safe_mode_pending_boot_only_parts_still_need_a_restart()
+    {
+        var instanceId = Guid.NewGuid();
+        var manager = new RecordingInstanceManager { RunningIds = { instanceId } };
+
+        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+            manager, instanceId, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None,
+            inSafeMode: true, bootOnlyPartsPending: true);
+
+        outcome.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
+        manager.StartedIds.Should().BeEmpty();
+        manager.ReloadedIds.Should().BeEmpty();
+        manager.MarkedRequiresRestartIds.Should().Equal(instanceId);
+    }
+
+    [Theory]
+    [InlineData(Rt.ActivationRemedy.None, false, false, false)]
+    [InlineData(Rt.ActivationRemedy.Restart, true, false, false)]
+    [InlineData(Rt.ActivationRemedy.UpgradeHost, false, true, false)]
+    [InlineData(Rt.ActivationRemedy.ReplaceArtifact, false, false, true)]
+    public void The_response_carries_exactly_one_blocked_outcome(
+        Rt.ActivationRemedy remedy, bool requiresRestart, bool hostUpgrade, bool rejected)
+    {
+        var fields = PluginRepositoryService.ResponseFields(new NativeHotLoadResult(remedy, "the reason"));
+
+        fields.RequiresRestart.Should().Be(requiresRestart);
+        fields.HostUpgradeReason.Should().Be(hostUpgrade ? "the reason" : null, "the reason travels with its own field");
+        fields.ArtifactRejectedReason.Should().Be(rejected ? "the reason" : null);
+    }
+
+    [Theory]
+    [InlineData(Rt.ActivationRemedy.None, null)]
+    [InlineData(Rt.ActivationRemedy.Restart, "restart")]
+    [InlineData(Rt.ActivationRemedy.UpgradeHost, "host upgrade")]
+    [InlineData(Rt.ActivationRemedy.ReplaceArtifact, "rejected artifact")]
+    public void MarkRemedy_writes_only_the_badge_of_its_remedy(Rt.ActivationRemedy remedy, string? expectedBadge)
+    {
+        var instanceId = Guid.NewGuid();
+        var manager = new RecordingInstanceManager();
+
+        PluginRepositoryService.MarkRemedy(manager, instanceId, remedy, "the reason");
+
+        var expectedClears = remedy == Rt.ActivationRemedy.None
+            ? new List<Guid> { instanceId }
+            : new List<Guid>();
+        manager.ClearedRemedyIds.Should().Equal(expectedClears);
+        AssertBadge(manager.MarkedRequiresRestartIds, manager.RequiresRestartReasons, "restart");
+        AssertBadge(manager.MarkedHostUpgradeIds, manager.HostUpgradeReasons, "host upgrade");
+        AssertBadge(manager.MarkedArtifactRejectedIds, manager.ArtifactRejectedReasons, "rejected artifact");
+
+        void AssertBadge(List<Guid> ids, List<string?> reasons, string badge)
+        {
+            if (expectedBadge == badge)
+            {
+                ids.Should().Equal(instanceId);
+                reasons.Should().Equal("the reason");
+                return;
+            }
+
+            ids.Should().BeEmpty();
+            reasons.Should().BeEmpty();
+        }
+    }
+
+    [Fact]
+    public async Task In_safe_mode_a_hot_load_starts_and_reloads_nothing_and_a_registration_at_the_target_succeeds()
+    {
+        var running = Guid.NewGuid();
+        var fresh = Guid.NewGuid();
+        var manager = new RecordingInstanceManager { RunningIds = { running } };
+
+        var reloaded = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+            manager, running, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None, inSafeMode: true);
+        var started = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+            manager, fresh, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None, inSafeMode: true);
+
+        manager.ReloadedIds.Should().BeEmpty();
+        manager.StartedIds.Should().BeEmpty();
+        reloaded.Remedy.Should().Be(Rt.ActivationRemedy.None);
+        started.Remedy.Should().Be(Rt.ActivationRemedy.None);
+        manager.MarkedRequiresRestartIds.Should().BeEmpty();
+        reloaded.ReloadFailed.Should().BeFalse("a skipped reload did not run");
+    }
+
+    [Fact]
+    public async Task In_safe_mode_a_failed_registration_badges_the_type_not_the_skipped_load()
+    {
+        var instanceId = Guid.NewGuid();
+        var manager = new RecordingInstanceManager { RunningIds = { instanceId } };
+
+        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+            manager, instanceId, isEnabled: true, Target, Registration(new Rt.CallResult.Failed("no_plugin_factory", Target)),
+            NullLogger.Instance, CancellationToken.None, inSafeMode: true);
+
+        outcome.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
+        manager.RequiresRestartReasons.Should().Equal(
+            "Native plugin updated, but its type could not be registered without a service restart.");
+    }
+
+    [Fact]
+    public async Task A_failed_type_registration_is_not_a_failed_reload_and_its_badge_says_so()
+    {
+        var instanceId = Guid.NewGuid();
+        var registered = new RecordingInstanceManager { RunningIds = { instanceId } };
+        var threw = new RecordingInstanceManager
+        {
+            RunningIds = { instanceId },
+            ReloadThrows = new InvalidOperationException("locked"),
+        };
+        var typeFailed = Registration(new Rt.CallResult.Failed("no_plugin_factory", Target));
+
+        var typeOnly = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+            registered, instanceId, isEnabled: true, Target, typeFailed, NullLogger.Instance, CancellationToken.None);
+        var both = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+            threw, instanceId, isEnabled: true, Target, typeFailed, NullLogger.Instance, CancellationToken.None);
+
+        typeOnly.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
+        typeOnly.ReloadFailed.Should().BeFalse();
+        registered.RequiresRestartReasons.Should().Equal(
+            "Native plugin updated, but its type could not be registered without a service restart.");
+        both.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
+        both.ReloadFailed.Should().BeTrue();
+        threw.RequiresRestartReasons.Should().Equal("Native plugin updated but could not be loaded without a service restart.");
+    }
+
+    [Fact]
+    public async Task A_cancelled_registration_or_load_asks_for_a_restart_and_names_what_was_cancelled()
+    {
+        var instanceId = Guid.NewGuid();
+        var loaded = new RecordingInstanceManager { RunningIds = { instanceId } };
+        var cancelledLoad = new RecordingInstanceManager
+        {
+            RunningIds = { instanceId },
+            ReloadResult = new Reeve.Infrastructure.Plugins.Runtime.CallResult.Cancelled(),
+        };
+
+        var registration = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+            loaded, instanceId, isEnabled: true, Target, Registration(new Rt.CallResult.Cancelled()), NullLogger.Instance, CancellationToken.None);
+        var load = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+            cancelledLoad, instanceId, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None);
+
+        registration.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
+        registration.Reason.Should().Be("Registration of com.example.native was cancelled");
+        load.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
+        load.Reason.Should().Be($"Reload of instance {instanceId} was cancelled");
+    }
+
+    [Fact]
+    public async Task No_registration_result_is_not_reported_as_ok()
+    {
+        var instanceId = Guid.NewGuid();
+        var manager = new RecordingInstanceManager { RunningIds = { instanceId } };
+
+        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+            manager, instanceId, isEnabled: true, Target, registration: null, NullLogger.Instance, CancellationToken.None);
+
+        outcome.Remedy.Should().Be(Rt.ActivationRemedy.Restart, "with no registration ok at the target the verdict fails");
+        outcome.Reason.Should().Be($"no registration at {Target}");
+    }
+
+    [Fact]
+    public async Task After_stopping_a_skipped_load_interrupts_the_install_instead_of_succeeding()
+    {
+        var instanceId = Guid.NewGuid();
+        var manager = new RecordingInstanceManager { RunningIds = { instanceId } };
+
+        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+            manager, instanceId, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None,
+            inSafeMode: true, stopping: true);
+
+        outcome.Remedy.Should().Be(Rt.ActivationRemedy.Restart, "after stopping, a result other than ok is a refusal");
+    }
+
+    [Fact]
+    public async Task Only_a_reload_that_ran_and_did_not_come_back_ok_is_a_failed_reload()
+    {
+        async Task<bool> ReloadFailed(RecordingInstanceManager manager, Guid id, bool inSafeMode = false) =>
+            (await PluginRepositoryService.HotLoadNativeInstanceAsync(
+                manager, id, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None, inSafeMode)).ReloadFailed;
+        var id = Guid.NewGuid();
+        var floor = Preflight(id, PreflightValidationFailure.Codes.MinBackendVersionFail, FloorDetail);
+
+        (await ReloadFailed(new RecordingInstanceManager { RunningIds = { id }, ReloadThrows = new InvalidOperationException("x") }, id))
+            .Should().BeTrue();
+        (await ReloadFailed(new RecordingInstanceManager { RunningIds = { id }, ReloadThrows = floor }, id)).Should().BeTrue();
+        (await ReloadFailed(new RecordingInstanceManager { RunningIds = { id }, LoadedVersion = "1.0.0" }, id))
+            .Should().BeFalse("a reload that came back Ok did not fail");
+        (await ReloadFailed(new RecordingInstanceManager { RunningIds = { id } }, id, inSafeMode: true)).Should().BeFalse();
+        (await ReloadFailed(new RecordingInstanceManager { StartThrows = new InvalidOperationException("x") }, id)).Should().BeFalse();
+        (await ReloadFailed(new RecordingInstanceManager { StartThrows = floor }, id)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_version_floor_refusal_does_not_ask_for_a_restart()
+    {
+        var instanceId = Guid.NewGuid();
+        var manager = new RecordingInstanceManager
+        {
+            RunningIds = { instanceId },
+            ReloadThrows = Preflight(instanceId, PreflightValidationFailure.Codes.MinBackendVersionFail, FloorDetail),
+        };
+
+        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+            manager, instanceId, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None);
+
+        outcome.Remedy.Should().Be(Rt.ActivationRemedy.UpgradeHost);
+        manager.MarkedRequiresRestartIds.Should().BeEmpty(
+            "restarting re-runs the same version comparison, so promising it helps is a lie");
+    }
+
+    [Fact]
+    public void A_target_framework_refusal_maps_to_host_upgrade()
+    {
+        var outcome = Rt.ActivationOutcome.Ran(
+            Target,
+            [Registration(new Rt.CallResult.Failed("target_framework_unsupported", Target))],
+            hostFailure: null,
+            stopping: false);
+
+        Rt.ActivationRemedyFunction.Classify(outcome, Rt.ActivationLane.Native, bootOnlyPartsPending: false)
+            .Remedy.Should().Be(Rt.ActivationRemedy.UpgradeHost);
+    }
+
+    [Fact]
+    public async Task A_version_floor_refusal_carries_the_floor_and_the_host_it_was_measured_against()
+    {
+        var instanceId = Guid.NewGuid();
+        var manager = new RecordingInstanceManager
+        {
+            RunningIds = { instanceId },
+            ReloadThrows = Preflight(instanceId, PreflightValidationFailure.Codes.MinBackendVersionFail, FloorDetail),
+        };
+
+        var result = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+            manager, instanceId, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None);
+
+        manager.MarkedHostUpgradeIds.Should().ContainSingle().Which.Should().Be(instanceId);
+        manager.HostUpgradeReasons.Should().ContainSingle()
+            .Which.Should().Contain("2.39.0").And.Contain("2.37.1");
+        result.Reason.Should().Contain("2.39.0").And.Contain("2.37.1");
+    }
+
+    [Fact]
+    public async Task A_preflight_failure_that_is_not_a_version_floor_still_asks_for_a_restart()
+    {
+        var instanceId = Guid.NewGuid();
+        var manager = new RecordingInstanceManager
+        {
+            RunningIds = { instanceId },
+            ReloadThrows = Preflight(instanceId, PreflightValidationFailure.Codes.FactoryMissing, "no IPluginFactory"),
+        };
+
+        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+            manager, instanceId, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None);
+
+        outcome.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
+        manager.MarkedHostUpgradeIds.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task The_install_door_swaps_equal_blocks_after_the_reloads_and_needs_no_restart_for_them()
+    {
+        var instanceId = Guid.NewGuid();
+        var manager = new RecordingInstanceManager { RunningIds = { instanceId } };
+        var (registry, booted, registration) = PreparedBlocks(TestBlockFactory.Int(SwapBlock, "Count"));
+        var reloadsBeforeWrite = -1;
+
+        var result = await PluginRepositoryService.HotLoadNativeInstancesAsync(
+            manager, [instanceId], [instanceId], "com.example.native", Target, registration.Call, NullLogger.Instance,
+            CancellationToken.None, bootOnlyPartsPending: registration.BootOnlyPartsPending,
+            pendingBootOnlyParts: registration.PendingBootOnlyPartKinds,
+            afterLoads: loads =>
+            {
+                reloadsBeforeWrite = manager.ReloadedIds.Count;
+                return NativeActivationTail.AfterAsync(registration, registration.Call, loads, CancellationToken.None);
+            });
+
+        reloadsBeforeWrite.Should().Be(1);
+        registry.Find(SwapBlock).Should().NotBeSameAs(booted);
+        result.Remedy.Should().Be(Rt.ActivationRemedy.None);
+        manager.MarkedRequiresRestartIds.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task The_install_door_keeps_changed_blocks_and_names_the_block_on_the_restart_badge()
+    {
+        var instanceId = Guid.NewGuid();
+        var manager = new RecordingInstanceManager { RunningIds = { instanceId } };
+        var (registry, booted, registration) = PreparedBlocks(TestBlockFactory.String(SwapBlock, "Count"));
+
+        var result = await PluginRepositoryService.HotLoadNativeInstancesAsync(
+            manager, [instanceId], [instanceId], "com.example.native", Target, registration.Call, NullLogger.Instance,
+            CancellationToken.None, bootOnlyPartsPending: registration.BootOnlyPartsPending,
+            pendingBootOnlyParts: registration.PendingBootOnlyPartKinds,
+            afterLoads: loads => NativeActivationTail.AfterAsync(registration, registration.Call, loads, CancellationToken.None));
+
+        registry.Find(SwapBlock).Should().BeSameAs(booted);
+        result.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
+        manager.RequiresRestartReasons.Should().ContainSingle().Which.Should().Contain(SwapBlock);
+    }
+
+    [Fact]
+    public async Task The_install_door_writes_no_blocks_when_a_reload_failed()
+    {
+        var instanceId = Guid.NewGuid();
+        var manager = new RecordingInstanceManager
+        {
+            RunningIds = { instanceId },
+            ReloadThrows = new InvalidOperationException("the assembly file is locked"),
+        };
+        var (registry, booted, registration) = PreparedBlocks(TestBlockFactory.Int(SwapBlock, "Count"));
+
+        var result = await PluginRepositoryService.HotLoadNativeInstancesAsync(
+            manager, [instanceId], [instanceId], "com.example.native", Target, registration.Call, NullLogger.Instance,
+            CancellationToken.None, bootOnlyPartsPending: registration.BootOnlyPartsPending,
+            pendingBootOnlyParts: registration.PendingBootOnlyPartKinds,
+            afterLoads: loads => NativeActivationTail.AfterAsync(registration, registration.Call, loads, CancellationToken.None));
+
+        registry.Find(SwapBlock).Should().BeSameAs(booted);
+        result.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
+    }
+
+    [Fact]
+    public async Task The_install_door_names_alert_subscribers_that_could_not_be_built_on_the_restart_badge()
+    {
+        var instanceId = Guid.NewGuid();
+        var manager = new RecordingInstanceManager { RunningIds = { instanceId } };
+        var slots = new Reeve.Tests.Shared.Fakes.FakeAlertSubscriberSlots
+        {
+            Answer = new Reeve.Infrastructure.Plugins.Repairs.AlertSubscriberReplacement(
+                Reeve.Infrastructure.Plugins.Repairs.AlertSubscriberReplacementResult.Failed, "`Notify` could not be built: boom"),
+        };
+        var ledger = new Rt.NativeBootLedger();
+        ledger.RecordBootOnlyParts("com.example.native", Rt.BootOnlyPartKinds.AlertSubscribers, "1.0.0");
+        var load = new PluginLoader.NativeFactoryLoadResult(null, null)
+        {
+            BootOnlyParts = Rt.BootOnlyPartKinds.AlertSubscribers,
+            AlertSubscribers = [new PluginAlertSubscriberType(typeof(object), "com.example.native", PluginManifestPermissions.Empty)],
+        };
+        var registration = new NativeRegisterOutcome(true, "com.example.native", null)
+        {
+            Result = new Rt.CallResult.Ok(Target),
+            BootOnlyPartsPending = true,
+            PendingBootOnlyPartKinds = Rt.BootOnlyPartKinds.AlertSubscribers,
+            AlertSubscribers = NativeAlertSubscriberSwap.Prepare(
+                "com.example.native", Target, load, slots, ledger, Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(), NullLogger.Instance),
+        };
+
+        var result = await PluginRepositoryService.HotLoadNativeInstancesAsync(
+            manager, [instanceId], [instanceId], "com.example.native", Target, registration.Call, NullLogger.Instance,
+            CancellationToken.None, bootOnlyPartsPending: registration.BootOnlyPartsPending,
+            pendingBootOnlyParts: registration.PendingBootOnlyPartKinds,
+            afterLoads: loads => NativeActivationTail.AfterAsync(registration, registration.Call, loads, CancellationToken.None));
+
+        result.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
+        manager.RequiresRestartReasons.Should().ContainSingle().Which.Should().Contain("alert subscribers after restart").And.Contain("boom");
+    }
+
+    private const string SwapBlock = "com.example.block";
+
+    private static (Reeve.Infrastructure.Automations.WorkflowBlockRegistry Registry, ReeveWorkflow.Abstractions.IWorkflowBlockFactory Booted, NativeRegisterOutcome Registration)
+        PreparedBlocks(ReeveWorkflow.Abstractions.IWorkflowBlockFactory incoming)
+    {
+        var registry = new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], []);
+        var booted = TestBlockFactory.Int(SwapBlock, "Count");
+        registry.ReplaceOwnedBlocks("com.example.native", [booted]);
+        var ledger = new Rt.NativeBootLedger();
+        ledger.RecordBootOnlyParts("com.example.native", Rt.BootOnlyPartKinds.WorkflowBlocks, "1.0.0");
+        var swap = new NativeBlockSwap(
+            "com.example.native", Target, [incoming], Rt.BootOnlyPartKinds.WorkflowBlocks, registry, ledger,
+            Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(), NullLogger.Instance);
+        var verdict = swap.Verdict();
+        return (registry, booted, new NativeRegisterOutcome(true, "com.example.native", null)
+        {
+            Result = new Rt.CallResult.Ok(Target),
+            BootOnlyPartsPending = verdict.Pending,
+            PendingBootOnlyPartKinds = verdict.NamedKinds,
+            Blocks = swap,
+        });
+    }
+
+    private sealed class RecordingInstanceManager : IPluginInstanceManager
+    {
+        public IDeviceEventSink? GetDeviceEventSink(Guid instanceId) => null;
+        public HashSet<Guid> RunningIds { get; } = new();
+        public List<Guid> StartedIds { get; } = new();
+        public List<Guid> ReloadedIds { get; } = new();
+        public List<Guid> MarkedRequiresRestartIds { get; } = new();
+        public List<Guid> MarkedHostUpgradeIds { get; } = new();
+        public List<string?> HostUpgradeReasons { get; } = new();
+        public List<Guid> MarkedArtifactRejectedIds { get; } = new();
+        public List<string?> ArtifactRejectedReasons { get; } = new();
+        public Exception? ReloadThrows { get; set; }
+        public Reeve.Infrastructure.Plugins.Runtime.CallResult? ReloadResult { get; set; }
+        public Exception? StartThrows { get; set; }
+        public string? LoadedVersion { get; set; } = Target;
+
+        public bool IsInstanceRunning(Guid instanceId) => RunningIds.Contains(instanceId);
+
+        public Task StartInstanceAsync(Guid instanceId, CancellationToken cancellationToken)
+        {
+            StartedIds.Add(instanceId);
+            if (StartThrows is not null) throw StartThrows;
+            return Task.CompletedTask;
+        }
+
+        public Reeve.Infrastructure.Plugins.Runtime.CallResult? StartResult { get; set; }
+
+        public Task<Reeve.Infrastructure.Plugins.Runtime.CallResult> StartInstanceWithResultAsync(Guid instanceId, CancellationToken cancellationToken)
+        {
+            StartedIds.Add(instanceId);
+            return Task.FromResult(StartResult ?? ResultOf(StartThrows));
+        }
+
+        public Task<Reeve.Infrastructure.Plugins.Runtime.CallResult> StopInstanceWithResultAsync(Guid instanceId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<Reeve.Infrastructure.Plugins.Runtime.CallResult> ReloadPluginInstanceWithResultAsync(Guid instanceId, CancellationToken cancellationToken)
+        {
+            ReloadedIds.Add(instanceId);
+            return Task.FromResult(ReloadResult ?? ResultOf(ReloadThrows));
+        }
+
+        private Reeve.Infrastructure.Plugins.Runtime.CallResult ResultOf(Exception? failure) => failure switch
+        {
+            null => new Reeve.Infrastructure.Plugins.Runtime.CallResult.Ok(LoadedVersion),
+            PluginPreflightException preflight => new Reeve.Infrastructure.Plugins.Runtime.CallResult.Failed(
+                $"{preflight.Failure.Code}: {string.Join("; ", preflight.Failure.Details)}", Target),
+            _ => new Reeve.Infrastructure.Plugins.Runtime.CallResult.Failed(failure.Message, Target),
+        };
+
+        public Task ReloadPluginInstanceAsync(Guid instanceId, CancellationToken cancellationToken)
+        {
+            ReloadedIds.Add(instanceId);
+            if (ReloadThrows is not null) throw ReloadThrows;
+            return Task.CompletedTask;
+        }
+
+        public List<string?> RequiresRestartReasons { get; } = [];
+
+        public void MarkRequiresRestart(Guid instanceId, string? reason)
+        {
+            MarkedRequiresRestartIds.Add(instanceId);
+            RequiresRestartReasons.Add(reason);
+        }
+
+        public void MarkHostUpgradeRequired(Guid instanceId, string? reason)
+        {
+            MarkedHostUpgradeIds.Add(instanceId);
+            HostUpgradeReasons.Add(reason);
+        }
+
+        public void MarkArtifactRejected(Guid instanceId, string? reason)
+        {
+            MarkedArtifactRejectedIds.Add(instanceId);
+            ArtifactRejectedReasons.Add(reason);
+        }
+
+        public List<Guid> ClearedRemedyIds { get; } = [];
+
+        public void ClearRemedy(Guid instanceId) => ClearedRemedyIds.Add(instanceId);
+
+        public Task StopInstanceAsync(Guid instanceId, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task RestartInstanceAsync(Guid instanceId, CancellationToken cancellationToken) => Task.CompletedTask;
+        public ValueTask<IAsyncDisposable> BeginSwapAsync(IReadOnlyCollection<Guid> instanceIds, CancellationToken cancellationToken)
+            => ValueTask.FromResult<IAsyncDisposable>(NoPluginReloadGuard.Nothing);
+        public IInputPlugin? GetInputPlugin(Guid instanceId) => null;
+        public IOutputPlugin? GetOutputPlugin(Guid instanceId) => null;
+        public IReadOnlyCollection<(Guid InstanceId, IOutputPlugin Plugin)> GetOutputPlugins() => Array.Empty<(Guid, IOutputPlugin)>();
+        public IReadOnlyCollection<(Guid InstanceId, string PluginTypeId, IPeerCallHandler Handler)> GetPeerCallableInstances() => Array.Empty<(Guid, string, IPeerCallHandler)>();
+        public IReadOnlyCollection<IDiscoveryProvider> GetDiscoveryProviders() => Array.Empty<IDiscoveryProvider>();
+        public PluginHealthReport GetHealth(Guid instanceId) => new(PluginHealthStatus.Unknown, null, DateTimeOffset.UtcNow);
+        public PluginRuntimeHealthSnapshot GetHealthSnapshot(Guid instanceId) => new(PluginHealthStatus.Unknown, null, null, 0, null, null, null);
+        public string? GetPluginTypeId(Guid instanceId) => null;
+        public Task<string?> GetPluginTypeIdAsync(Guid instanceId, CancellationToken ct = default) => Task.FromResult<string?>(null);
+        public IReadOnlyCollection<Guid> GetRunningInstanceIds(string pluginTypeId) => RunningIds;
+        public Task StopAllAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        public string? GetLoadedAssemblySha(string assemblyPath) => null;
+        public IEnumerable<string> GetLoadedAssemblyPaths() => Array.Empty<string>();
+        public string? GetRequiresRestart(Guid instanceId) => null;
+        public string? GetHostUpgradeRequired(Guid instanceId) => null;
+        public string? GetArtifactRejected(Guid instanceId) => null;
+        public IReevePlugin? GetPlugin(Guid instanceId) => null;
+        public PluginIncarnation? GetPluginIncarnation(Guid instanceId) => null;
+        public Reeve.PluginAbstractions.Repairs.IRepairFlowFactory? GetRepairFlowFactory(Guid instanceId) => null;
+        public IHttpEndpointPlugin? GetRunningEndpointPlugin(string pluginTypeId) => null;
+    }
+}

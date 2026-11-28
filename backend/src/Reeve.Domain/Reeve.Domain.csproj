@@ -1,0 +1,17 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\Reeve.Contracts\Reeve.Contracts.csproj" />
+    <InternalsVisibleTo Include="Reeve.Domain.Tests" />
+    <InternalsVisibleTo Include="Reeve.Infrastructure" />
+    <InternalsVisibleTo Include="Reeve.Infrastructure.Tests" />
+    <PackageReference Include="Reeve.Workloads.Abstractions" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <TargetFramework>$(ReeveTargetFramework)</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+</Project>

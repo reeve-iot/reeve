@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:shapes="clr-namespace:Microsoft.Maui.Controls.Shapes;assembly=Microsoft.Maui.Controls"
+             x:Class="Reeve.Mobile.Controls.QrPlateView">
+
+    <Border x:Name="Plate"
+            Padding="14"
+            HorizontalOptions="Center"
+            StrokeThickness="1"
+            BackgroundColor="#FFFFFF"
+            Stroke="#D4D4D8">
+        <Border.StrokeShape>
+            <shapes:RoundRectangle CornerRadius="20" />
+        </Border.StrokeShape>
+        <VerticalStackLayout x:Name="PlateContent" Spacing="0">
+            <GraphicsView x:Name="PlateCanvas"
+                          WidthRequest="248"
+                          HeightRequest="248"
+                          HorizontalOptions="Center"
+                          VerticalOptions="Center" />
+            <Label x:Name="Fallback"
+                   IsVisible="False"
+                   FontSize="15"
+                   TextColor="#18181B"
+                   Margin="12"
+                   MaximumWidthRequest="224"
+                   HorizontalOptions="Center"
+                   HorizontalTextAlignment="Center" />
+        </VerticalStackLayout>
+    </Border>
+</ContentView>

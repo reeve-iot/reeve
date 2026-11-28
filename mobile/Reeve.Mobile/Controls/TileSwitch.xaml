@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<ContentView
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:devices="clr-namespace:Reeve.Mobile.Core.Devices;assembly=Reeve.Mobile.Core"
+    x:Class="Reeve.Mobile.Controls.TileSwitch"
+    x:Name="Root"
+    HorizontalOptions="End"
+    VerticalOptions="Start"
+    WidthRequest="60"
+    HeightRequest="48">
+
+    <ContentView.Resources>
+        <Style x:Key="OnTrackStyle" TargetType="Border">
+            <Style.Triggers>
+                <DataTrigger TargetType="Border" Binding="{Binding Tone, Source={x:Reference Root}}" Value="{x:Static devices:TileTone.None}">
+                    <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource BrandLight}, Dark={StaticResource BrandDark}}" />
+                </DataTrigger>
+                <DataTrigger TargetType="Border" Binding="{Binding Tone, Source={x:Reference Root}}" Value="{x:Static devices:TileTone.Warn}">
+                    <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource WarnTextLight}, Dark={StaticResource WarnTextDark}}" />
+                </DataTrigger>
+                <DataTrigger TargetType="Border" Binding="{Binding Tone, Source={x:Reference Root}}" Value="{x:Static devices:TileTone.Ok}">
+                    <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource OkTextLight}, Dark={StaticResource OkTextDark}}" />
+                </DataTrigger>
+                <DataTrigger TargetType="Border" Binding="{Binding Tone, Source={x:Reference Root}}" Value="{x:Static devices:TileTone.Err}">
+                    <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource ErrTextLight}, Dark={StaticResource ErrTextDark}}" />
+                </DataTrigger>
+                <DataTrigger TargetType="Border" Binding="{Binding Tone, Source={x:Reference Root}}" Value="{x:Static devices:TileTone.Info}">
+                    <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource InfoTextLight}, Dark={StaticResource InfoTextDark}}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="ThumbStyle" TargetType="Border">
+            <Style.Triggers>
+                <DataTrigger TargetType="Border" Binding="{Binding IsOn, Source={x:Reference Root}}" Value="False">
+                    <Setter Property="HorizontalOptions" Value="Start" />
+                    <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                </DataTrigger>
+                <DataTrigger TargetType="Border" Binding="{Binding IsOn, Source={x:Reference Root}}" Value="True">
+                    <Setter Property="HorizontalOptions" Value="End" />
+                    <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource BrandInkLight}, Dark={StaticResource BrandInkDark}}" />
+                </DataTrigger>
+                <DataTrigger TargetType="Border" Binding="{Binding IsEnabled, Source={x:Reference Root}}" Value="False">
+                    <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource MicLight}, Dark={StaticResource MicDark}}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+    </ContentView.Resources>
+
+    <Grid BackgroundColor="Transparent">
+        <Grid.GestureRecognizers>
+            <TapGestureRecognizer Tapped="OnTapped" />
+        </Grid.GestureRecognizers>
+
+        <Grid WidthRequest="46" HeightRequest="28" HorizontalOptions="Center" VerticalOptions="Center">
+            <Border StrokeThickness="0"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}">
+                <Border.StrokeShape>
+                    <RoundRectangle CornerRadius="14" />
+                </Border.StrokeShape>
+            </Border>
+
+            <Border Style="{StaticResource OnTrackStyle}"
+                    IsVisible="{Binding IsOn, Source={x:Reference Root}}"
+                    StrokeThickness="0">
+                <Border.StrokeShape>
+                    <RoundRectangle CornerRadius="14" />
+                </Border.StrokeShape>
+            </Border>
+
+            <Border Style="{StaticResource ThumbStyle}"
+                    WidthRequest="20"
+                    HeightRequest="20"
+                    Margin="4,0"
+                    StrokeThickness="0"
+                    VerticalOptions="Center">
+                <Border.StrokeShape>
+                    <RoundRectangle CornerRadius="10" />
+                </Border.StrokeShape>
+            </Border>
+        </Grid>
+    </Grid>
+</ContentView>

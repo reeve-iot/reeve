@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>$(ReeveSdkTargetFramework)</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <AssemblyName>Reeve.Plugins.ConfigSchemaFixture</AssemblyName>
+    <!-- A well-formed native plugin exported via IPluginRegistration that declares
+         a REQUIRED configuration field. Used by NativeHotInstallTypeVisibilityTests to prove a hot-installed
+         native plugin's type AND its config field schema reach GET /api/plugins/types without a restart —
+         the field schema being exactly what the admin UI needs to render the configuration form. -->
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\Reeve.PluginAbstractions\Reeve.PluginAbstractions.csproj" />
+  </ItemGroup>
+
+</Project>

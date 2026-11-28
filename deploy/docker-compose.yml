@@ -1,0 +1,253 @@
+services:
+  timescaledb:
+    secrets: [postgres_password]
+    image: timescale/timescaledb:2.32.1-pg18
+    restart: unless-stopped
+    stop_grace_period: 1m
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      PGDATA: /var/lib/postgresql/data/pgdata
+    command: >
+      postgres
+      -c max_connections=100
+      -c shared_buffers=128MB
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+
+  redis:
+    image: redis:8.12.0-alpine
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+    command: >
+      redis-server
+      --bind 0.0.0.0
+      --protected-mode no
+      --save 900 1
+      --save 300 10
+      --appendonly yes
+      --appendfsync everysec
+      --maxmemory 256mb
+      --maxmemory-policy noeviction
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    secrets: [postgres_password, jwt_signing_key, bootstrap_admin_password, oidc_state_signing_key]
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    stop_grace_period: 214s
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+    environment:
+      ASPNETCORE_URLS: http://+:8080
+      Hosting__ShutdownTimeoutSeconds: "204"
+      Database__Password_FILE: /run/secrets/postgres_password
+      ConnectionStrings__PrimaryDatabase: Host=timescaledb;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=
+      Redis__ConnectionString: redis:6379,abortConnect=false
+      Tls__TrustedCaCertificates: ${TLS_TRUSTED_CA_CERTIFICATES:-}
+      Authentication__Jwt__SigningKey_FILE: /run/secrets/jwt_signing_key
+      Authentication__WebAuthn__RpId: ${AUTHENTICATION__WEBAUTHN__RPID:-localhost}
+      Authentication__WebAuthn__RpName: Reeve
+      Authentication__WebAuthn__AllowedOrigins__0: ${AUTHENTICATION__WEBAUTHN__ORIGIN:-http://localhost:5173}
+      Authentication__WebAuthn__AllowedOrigins__1: ${AUTHENTICATION__WEBAUTHN__LOOPBACKORIGIN-http://127.0.0.1:5173}
+      Authentication__WebAuthn__AllowedOrigins__2: ${AUTHENTICATION__WEBAUTHN__ANDROIDOWNBUILDORIGIN:-}
+      Authentication__WebAuthn__AllowedOrigins__3: ${AUTHENTICATION__WEBAUTHN__ANDROIDDEBUGORIGIN:-}
+      Authentication__Oidc__StateSigningKey_FILE: /run/secrets/oidc_state_signing_key
+      AUTHENTICATION__OIDC__CALLBACKBASEURL: ${AUTHENTICATION__OIDC__CALLBACKBASEURL:-http://localhost:5173}
+      AUTHENTICATION__OIDC__ALLOWINSECUREMETADATA: ${AUTHENTICATION__OIDC__ALLOWINSECUREMETADATA:-false}
+      AUTHENTICATION__OIDC__ALLOWPRIVATEMETADATA: ${AUTHENTICATION__OIDC__ALLOWPRIVATEMETADATA:-false}
+      ForwardedHeaders__Enabled: "true"
+      ForwardedHeaders__TrustedNetworks: ${TRUST_SUBNETS:-}
+      Coordination__Clustered: ${COORDINATION_CLUSTERED:-false}
+      REPLICA_ID: ${REPLICA_ID:-reeve-backend}
+      ForwardedHeaders__ForwardLimit: ${FORWARDEDHEADERS__FORWARDLIMIT:-1}
+      ForwardedHeaders__ForwardedForHeaderName: ${FORWARDEDHEADERS__FORWARDEDFORHEADERNAME:-X-Forwarded-For}
+      BootstrapAdmin__InitialPassword_FILE: /run/secrets/bootstrap_admin_password
+      Bootstrap__DemoMode__Enabled: ${BOOTSTRAP__DEMOMODE__ENABLED:-false}
+      MatterBridge__WorkloadToken: ${MATTER_BRIDGE_WORKLOAD_TOKEN:-}
+      Features__MatterBridge: ${FEATURES_MATTER_BRIDGE:-false}
+      Cameras__MediaPlane__Enabled: ${CAMERAS_MEDIA_PLANE_ENABLED:-false}
+      Cameras__MediaPlane__ControlAddress: http://media-plane:9997/
+      Cameras__MediaPlane__SignallingAddress: http://media-plane:8889/
+      Cameras__MediaPlane__Username: reeve
+      Cameras__MediaPlane__Password: ${CAMERAS_MEDIA_PLANE_PASSWORD:-}
+      Cameras__MediaPlane__PlaneReadTimeout: "00:00:${CAMERAS_MEDIA_PLANE_READ_TIMEOUT_SECONDS:-14}"
+      Cameras__MediaPlane__ViewerStunUrls__0: ${CAMERAS_MEDIA_PLANE_VIEWER_STUN_URL_0:-}
+      Cameras__MediaPlane__ViewerStunUrls__1: ${CAMERAS_MEDIA_PLANE_VIEWER_STUN_URL_1:-}
+      Cameras__MediaPlane__RemuxAddress: http://media-plane:1984/
+      Cameras__MediaPlane__RtspAddress: rtsp://127.0.0.1:8554/
+      Cameras__MediaPlane__IngestAddress: http://backend:8080/
+      Cameras__MediaPlane__IngestSecret: ${CAMERAS_MEDIA_PLANE_INGEST_SECRET:-}
+      VIRTUAL_DEVICES_BASE_URL: ${VIRTUAL_DEVICES_BASE_URL:-}
+      OpenTelemetry__TracesEndpoint: ${OTEL_TRACES_ENDPOINT:-}
+      OpenTelemetry__MetricsEndpoint: ${OTEL_METRICS_ENDPOINT:-}
+      Metrics__PrometheusEnabled: ${METRICS_PROMETHEUS_ENABLED:-false}
+      ErrorReporting__Environment: ${ERROR_REPORTING_ENVIRONMENT:-production}
+      ErrorReporting__Backend__Enabled: ${ERROR_REPORTING_BACKEND_ENABLED:-false}
+      ErrorReporting__Backend__Dsn: ${ERROR_REPORTING_BACKEND_DSN:-}
+      ErrorReporting__Frontend__Enabled: ${ERROR_REPORTING_FRONTEND_ENABLED:-false}
+      ErrorReporting__Frontend__Dsn: ${ERROR_REPORTING_FRONTEND_DSN:-}
+      ErrorReporting__Frontend__Tunnel: ${ERROR_REPORTING_FRONTEND_TUNNEL:-}
+      Analytics__RawRetentionDays: ${ANALYTICS__RAWRETENTIONDAYS:-90}
+      Analytics__HourlyRetentionDays: ${ANALYTICS__HOURLYRETENTIONDAYS:-1825}
+      Analytics__RoutingThresholdDays: ${ANALYTICS__ROUTINGTHRESHOLDDAYS:-7}
+      CameraMotion__PtzQuietSeconds: ${CAMERAMOTION__PTZQUIETSECONDS:-10}
+      Database__Pool__MaxSize: ${DATABASE__POOL__MAXSIZE:-20}
+      Plugins__CustomPluginsDirectory: /var/lib/reeve/plugins
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8080}:8080"
+    volumes:
+      - reeve-plugins:/var/lib/reeve/plugins
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile
+      additional_contexts:
+        repo: ..
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-}
+    volumes:
+      - ${ASSETLINKS_OVERRIDE_FILE:-../frontend/public/.well-known/assetlinks.json}:/usr/share/nginx/html/.well-known/assetlinks.json:ro
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 64M
+    ports:
+      - "${FRONTEND_BIND:-127.0.0.1}:${FRONTEND_PORT:-5173}:80"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    depends_on:
+      backend:
+        condition: service_started
+
+  matter-bridge:
+    build:
+      context: ..
+      dockerfile: services/matter-bridge/Dockerfile
+    network_mode: ${MATTER_BRIDGE_NETWORK_MODE:-host}
+    profiles: ["matter-bridge"]
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+    environment:
+      REEVE_GATEWAY_URL: ${MATTER_BRIDGE_GATEWAY_URL:-ws://127.0.0.1:${BACKEND_PORT:-8080}/ws/workloads/a1b2c3d4-0003-4e5f-8a9b-000000000003}
+      REEVE_BACKEND_URL: ${MATTER_BRIDGE_BACKEND_URL:-http://127.0.0.1:${BACKEND_PORT:-8080}}
+      REEVE_WORKLOAD_TOKEN: ${MATTER_BRIDGE_WORKLOAD_TOKEN:-}
+      REEVE_SPEC_HASH: ${MATTER_BRIDGE_SPEC_HASH:-matter-bridge}
+      MATTER_BRIDGE_PORT: "5540"
+      MATTER_BRIDGE_MEDIA_PORT: ${MATTER_BRIDGE_MEDIA_PORT:-5541}
+      MATTER_BRIDGE_VENDOR_ID: "0xFFF1"
+      MATTER_BRIDGE_PRODUCT_ID: "0x8001"
+      MATTER_BRIDGE_DEVICE_NAME: "Reeve Bridge"
+      MATTER_BRIDGE_STORAGE_PATH: /data/matter-bridge
+      HOME: /data/matter-bridge
+      MATTER_BRIDGE_HEALTH_PORT: ${MATTER_BRIDGE_HEALTH_PORT:-8090}
+    volumes:
+      - matter-bridge-fabric:/data/matter-bridge
+    depends_on:
+      backend:
+        condition: service_started
+
+  media-plane:
+    image: bluenviron/mediamtx:1.21.4
+    profiles: ["media-plane"]
+    restart: unless-stopped
+    volumes:
+      - ./mediamtx/mediamtx.yml:/mediamtx.yml:ro
+    environment:
+      MTX_AUTHINTERNALUSERS_0_USER: reeve
+      MTX_AUTHINTERNALUSERS_0_PASS: ${CAMERAS_MEDIA_PLANE_PASSWORD:-}
+      MTX_READTIMEOUT: "${CAMERAS_MEDIA_PLANE_READ_TIMEOUT_SECONDS:-14}s"
+      MTX_WEBRTCHANDSHAKETIMEOUT: "${CAMERAS_MEDIA_PLANE_READ_TIMEOUT_SECONDS:-14}s"
+      MTX_PATHDEFAULTS_SOURCEONDEMANDSTARTTIMEOUT: "${CAMERAS_MEDIA_PLANE_READ_TIMEOUT_SECONDS:-14}s"
+    ports:
+      - "8189:8189/udp"
+      - "8189:8189/tcp"
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  media-remux:
+    image: alexxit/go2rtc:1.9.15
+    profiles: ["media-plane"]
+    restart: unless-stopped
+    network_mode: "service:media-plane"
+    depends_on:
+      media-plane:
+        condition: service_started
+    volumes:
+      - ./mediamtx/go2rtc.yaml:/seed/go2rtc.yaml:ro
+    tmpfs:
+      - /config:uid=1000,gid=1000,mode=0700
+    command: ["/bin/sh", "-c", "cp /seed/go2rtc.yaml /config/go2rtc.yaml && exec go2rtc -config /config/go2rtc.yaml"]
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+volumes:
+  postgres-data:
+  redis-data:
+  matter-bridge-fabric:
+  reeve-plugins:
+
+secrets:
+  postgres_password:
+    file: ./secrets/postgres-password
+  jwt_signing_key:
+    file: ./secrets/jwt-signing-key
+  bootstrap_admin_password:
+    file: ./secrets/bootstrap-admin-password
+  oidc_state_signing_key:
+    file: ./secrets/oidc-state-signing-key

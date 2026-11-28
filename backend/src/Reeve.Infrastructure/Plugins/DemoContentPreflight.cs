@@ -1,0 +1,115 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Reeve.Application.Repositories;
+using Reeve.Contracts;
+using Reeve.Infrastructure.Persistence;
+using Reeve.Workloads.EntityFrameworkCore.Persistence;
+
+namespace Reeve.Infrastructure.Plugins;
+
+public interface IDemoContentPreflight
+{
+    Task<DemoContentPreflightResponse> CheckAsync(CancellationToken cancellationToken);
+}
+
+public sealed class DemoContentPreflight(
+    ReeveDbContext dbContext,
+    WorkloadsDbContext workloadsDbContext,
+    IResourceIndexService resourceIndexService,
+    IDemoWorkloadPreflight workloadPreflight,
+    Reeve.Application.Versioning.IHostRuntimeVersion hostRuntime,
+    Reeve.Application.Versioning.ICompatibilityEnforcer compatibilityEnforcer,
+    ILogger<DemoContentPreflight> logger) : IDemoContentPreflight
+{
+    public static readonly TimeSpan Deadline = TimeSpan.FromSeconds(30);
+
+    public async Task<DemoContentPreflightResponse> CheckAsync(CancellationToken cancellationToken)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(Deadline);
+        try
+        {
+            return await CheckCoreAsync(deadline.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning("The demo-content preflight did not finish within {Seconds:0} s.", Deadline.TotalSeconds);
+            throw new TimeoutException($"The demo-content check did not finish within {Deadline.TotalSeconds:0} s.");
+        }
+    }
+
+    private async Task<DemoContentPreflightResponse> CheckCoreAsync(CancellationToken cancellationToken)
+    {
+        if (await VirtualDevicesRelease.FindInstanceAsync(dbContext, cancellationToken) is { } instance)
+        {
+            var workloads = await workloadsDbContext.WorkloadInstances
+                .AsNoTracking()
+                .Where(workload => workload.GroupInstanceId == instance.Id)
+                .ToListAsync(cancellationToken);
+            if (workloads.Count == 0)
+            {
+                return NotReady("The Virtual Devices plugin is installed, but its simulator workload has not been created yet.");
+            }
+
+            return VirtualDevicesRelease.DescribeUnhealthyWorkloads(workloads) is { } unhealthy
+                ? NotReady($"The Virtual Devices plugin is installed, but its simulator is not healthy: {unhealthy}.")
+                : new DemoContentPreflightResponse(Ready: true);
+        }
+
+        var administratorId = await VirtualDevicesRelease.FindInstallingAdministratorAsync(dbContext, cancellationToken);
+        if (administratorId == Guid.Empty)
+        {
+            return NotReady("No built-in administrator exists to authorize the virtual-devices plugin install.");
+        }
+
+        if (await VirtualDevicesRelease.FindInstallationAsync(dbContext, cancellationToken) is { } installed)
+        {
+            return await JudgeAsync(installed.RepositoryId, installed.InstalledVersion, cancellationToken).ConfigureAwait(false);
+        }
+
+        var officialIndexId = await VirtualDevicesRelease.FindOfficialIndexAsync(dbContext, cancellationToken);
+        if (officialIndexId == Guid.Empty)
+        {
+            return NotReady("The official plugin index is not configured, so the virtual-devices plugin cannot be installed.");
+        }
+
+        var latest = await FindLatestAsync(officialIndexId, cancellationToken);
+        if (latest.RepositoryId is null)
+        {
+            try
+            {
+                await resourceIndexService.SyncIndexAsync(administratorId, officialIndexId, cancellationToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            {
+                logger.LogWarning(ex, "Syncing the official plugin index for the demo-content preflight failed.");
+                return NotReady($"Syncing the official plugin index failed: {ex.Message}");
+            }
+
+            latest = await FindLatestAsync(officialIndexId, cancellationToken);
+            if (latest.RepositoryId is null)
+            {
+                return NotReady("The official plugin index does not advertise the virtual-devices plugin.");
+            }
+        }
+
+        if (latest.Version is null)
+        {
+            return NotReady($"No virtual-devices release in the official index runs on this backend: {latest.HostRefusal}");
+        }
+
+        return await JudgeAsync(latest.RepositoryId.Value, latest.Version, cancellationToken).ConfigureAwait(false);
+    }
+
+    private Task<VirtualDevicesRelease.LatestLoadable> FindLatestAsync(Guid officialIndexId, CancellationToken cancellationToken) =>
+        VirtualDevicesRelease.FindLatestAsync(
+            dbContext, officialIndexId, release => VirtualDevicesRelease.HostRefusal(release, hostRuntime, compatibilityEnforcer), cancellationToken);
+
+    private async Task<DemoContentPreflightResponse> JudgeAsync(Guid repositoryId, string version, CancellationToken cancellationToken)
+    {
+        var blocker = await workloadPreflight.FindBlockerAsync(repositoryId, version, cancellationToken).ConfigureAwait(false);
+        return blocker is null ? new DemoContentPreflightResponse(Ready: true) : NotReady(blocker);
+    }
+
+    private static DemoContentPreflightResponse NotReady(string reason) => new(Ready: false, Reason: reason);
+}

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="widget_background_radius">16dp</dimen>
+    <dimen name="widget_inner_radius">12dp</dimen>
+
+    <dimen name="widget_padding">16dp</dimen>
+    <dimen name="widget_gutter">12dp</dimen>
+    <dimen name="widget_gap">8dp</dimen>
+    <dimen name="widget_gap_tight">4dp</dimen>
+
+    <dimen name="widget_rule_height">6dp</dimen>
+
+    <dimen name="widget_icon_size">24dp</dimen>
+
+    <dimen name="widget_row_min_height">48dp</dimen>
+    <dimen name="widget_cell_min_height">96dp</dimen>
+
+    <dimen name="widget_text_title">22sp</dimen>
+    <dimen name="widget_text_body">15sp</dimen>
+    <dimen name="widget_text_meta">13sp</dimen>
+    <dimen name="widget_text_micro">12sp</dimen>
+</resources>

@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<ContentView
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:shapes="clr-namespace:Microsoft.Maui.Controls.Shapes;assembly=Microsoft.Maui.Controls"
+    xmlns:vm="clr-namespace:Reeve.Mobile.Core.ViewModels;assembly=Reeve.Mobile.Core"
+    x:Class="Reeve.Mobile.Controls.MoveToRoomSheet"
+    x:Name="Root"
+    x:DataType="vm:MoveToRoomViewModel"
+    HorizontalOptions="Fill">
+
+    <VerticalStackLayout Spacing="12" Padding="20,16,20,20">
+
+        <Label Text="Move to room"
+               FontSize="19"
+               FontAttributes="Bold"
+               TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+
+        <Label Text="{Binding ErrorMessage}"
+               IsVisible="{Binding ErrorMessage, Converter={StaticResource StringNotEmptyConverter}}"
+               FontSize="13"
+               TextColor="{AppThemeBinding Light={StaticResource ErrTextLight}, Dark={StaticResource ErrTextDark}}" />
+
+        <CollectionView ItemsSource="{Binding Rooms}"
+                        SelectionMode="None"
+                        HeightRequest="360"
+                        VerticalScrollBarVisibility="Default">
+            <CollectionView.ItemTemplate>
+                <DataTemplate x:DataType="vm:RoomOption">
+                    <Grid MinimumHeightRequest="56"
+                          ColumnDefinitions="*,24"
+                          ColumnSpacing="12"
+                          Padding="4,0">
+                        <Grid.GestureRecognizers>
+                            <TapGestureRecognizer
+                                Command="{Binding BindingContext.MoveToCommand, Source={x:Reference Root}}"
+                                CommandParameter="{Binding .}" />
+                        </Grid.GestureRecognizers>
+
+                        <Label Grid.Column="0"
+                               Text="{Binding Name}"
+                               FontSize="16"
+                               VerticalOptions="Center"
+                               MaxLines="1"
+                               LineBreakMode="TailTruncation"
+                               TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+
+                        <Path Grid.Column="1"
+                              IsVisible="{Binding IsSelected}"
+                              Data="{StaticResource IconCheck}"
+                              Aspect="Uniform"
+                              HeightRequest="20"
+                              WidthRequest="20"
+                              VerticalOptions="Center"
+                              HorizontalOptions="End"
+                              Fill="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                    </Grid>
+                </DataTemplate>
+            </CollectionView.ItemTemplate>
+        </CollectionView>
+
+    </VerticalStackLayout>
+</ContentView>

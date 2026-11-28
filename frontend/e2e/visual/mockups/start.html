@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reeve Start, Basic mode</title>
+<style>
+body{margin:0;background:#F6F2EA}
+a{color:#1F4D3A}a:hover{color:#143326}
+</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+</head>
+<body>
+<div style="font-family: Inter, system-ui, sans-serif; color: #1F2A24; background: #F6F2EA; display: flex; flex-wrap: wrap; align-items: stretch; min-height: 1180px">
+
+<nav aria-label="Primary" style="flex: 1 1 232px; max-width: 100%; background: #173A2B; color: #E9F0EA; padding: 24px 16px; box-sizing: border-box; display: flex; flex-direction: column; gap: 28px">
+<div style="display: flex; align-items: center; gap: 10px; padding: 0 8px">
+<svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#D9B46A" stroke-width="1.8" stroke-linecap="round"><path d="M5 4v16M9 4v16M13 8v12M17 4v16M3 10h4M11 12h4M15 9h4"></path></svg>
+<span style="font-size: 19px; font-weight: 700; letter-spacing: -0.01em">Reeve</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 2px">
+<a href="#" style="display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px; background: #2A5A44; color: #FFFFFF; text-decoration: none; font-size: 15px; font-weight: 600"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"></path></svg>Home</a>
+<a href="#" style="display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px; color: #CFDDD3; text-decoration: none; font-size: 15px; font-weight: 500"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="1.5"></rect><rect x="14" y="3" width="7" height="7" rx="1.5"></rect><rect x="3" y="14" width="7" height="7" rx="1.5"></rect><rect x="14" y="14" width="7" height="7" rx="1.5"></rect></svg>Dashboards</a>
+<a href="#" style="display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px; color: #CFDDD3; text-decoration: none; font-size: 15px; font-weight: 500"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"></path></svg>Scenes</a>
+<a href="#" style="display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px; color: #CFDDD3; text-decoration: none; font-size: 15px; font-weight: 500"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h4l3-6 4 12 3-6h2"></path></svg>Automations</a>
+<a href="#" style="display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px; color: #CFDDD3; text-decoration: none; font-size: 15px; font-weight: 500"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 21s7-6.3 7-12a7 7 0 0 0-14 0c0 5.7 7 12 7 12z"></path><circle cx="12" cy="9" r="2.5"></circle></svg>Map</a>
+<a href="#" style="display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px; color: #CFDDD3; text-decoration: none; font-size: 15px; font-weight: 500"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M13 2L4 14h7l-1 8 9-12h-7z"></path></svg>Energy</a>
+</div>
+<div style="margin-top: auto; display: flex; align-items: center; gap: 10px; padding: 8px">
+<span style="width: 36px; height: 36px; border-radius: 50%; background: #D9B46A; color: #173A2B; font-weight: 700; display: flex; align-items: center; justify-content: center">A</span>
+<div style="display: flex; flex-direction: column; min-width: 0">
+<span style="font-size: 14px; font-weight: 600">Alex</span>
+<span style="font-size: 12px; color: #B5C7BA">Administrator</span>
+</div>
+</div>
+</nav>
+
+<main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 32px clamp(16px, 3vw, 48px) 56px">
+<div style="max-width: 1440px; margin: 0 auto; display: flex; flex-direction: column; gap: 32px">
+
+<header style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px">
+<div style="display: flex; flex-direction: column; gap: 4px">
+<p style="margin: 0; font-size: 14px; color: #5F6B63">Tuesday, October 27</p>
+<h1 style="margin: 0; font-size: 32px; font-weight: 700; letter-spacing: -0.02em">Good afternoon</h1>
+</div>
+<div style="display: flex; gap: 8px; flex-wrap: wrap">
+<button type="button" style="font: inherit; font-size: 14px; font-weight: 600; padding: 10px 16px; min-height: 44px; border-radius: 12px; border: 1px solid #D9D1C3; background: #FFFFFF; color: #1F2A24">Good night</button>
+<button type="button" style="font: inherit; font-size: 14px; font-weight: 600; padding: 10px 16px; min-height: 44px; border-radius: 12px; border: 1px solid #D9D1C3; background: #FFFFFF; color: #1F2A24">Leaving home</button>
+<button type="button" style="font: inherit; font-size: 14px; font-weight: 600; padding: 10px 16px; min-height: 44px; border-radius: 12px; border: 1px solid #D9D1C3; background: #FFFFFF; color: #1F2A24">Movie</button>
+</div>
+</header>
+
+<section aria-label="Home summary" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px">
+
+<div style="background: #FFFFFF; border-radius: 16px; padding: 16px 18px; display: flex; align-items: center; gap: 14px; box-shadow: 0 1px 2px rgba(31,42,36,0.06)">
+<span style="width: 40px; height: 40px; border-radius: 12px; background: #FFF4D6; color: #8A5A00; display: flex; align-items: center; justify-content: center; flex: none">
+<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"></path></svg>
+</span>
+<div style="display: flex; flex-direction: column; min-width: 0">
+<span style="font-size: 18px; font-weight: 700">3 lights on</span>
+<span style="font-size: 13px; color: #5F6B63">Living room, Bedroom</span>
+</div>
+</div>
+
+<div style="background: #FFFFFF; border-radius: 16px; padding: 16px 18px; display: flex; align-items: center; gap: 14px; box-shadow: 0 1px 2px rgba(31,42,36,0.06)">
+<span style="width: 40px; height: 40px; border-radius: 12px; background: #FCE7DA; color: #A3460F; display: flex; align-items: center; justify-content: center; flex: none">
+<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 14.8V5a2 2 0 0 0-4 0v9.8a4 4 0 1 0 4 0z"></path></svg>
+</span>
+<div style="display: flex; flex-direction: column; min-width: 0">
+<span style="font-size: 18px; font-weight: 700">24.6 °C</span>
+<span style="font-size: 13px; color: #5F6B63">Average inside</span>
+</div>
+</div>
+
+<div style="background: #FFFFFF; border-radius: 16px; padding: 16px 18px; display: flex; align-items: center; gap: 14px; box-shadow: 0 1px 2px rgba(31,42,36,0.06)">
+<span style="width: 40px; height: 40px; border-radius: 12px; background: #E3EFE7; color: #1F4D3A; display: flex; align-items: center; justify-content: center; flex: none">
+<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L4 14h7l-1 8 9-12h-7z"></path></svg>
+</span>
+<div style="display: flex; flex-direction: column; min-width: 0">
+<span style="font-size: 18px; font-weight: 700">323 W</span>
+<span style="font-size: 13px; color: #5F6B63">3.88 kWh today</span>
+</div>
+</div>
+
+<div style="background: #FFFFFF; border-radius: 16px; padding: 16px 18px; display: flex; align-items: center; gap: 14px; box-shadow: 0 1px 2px rgba(31,42,36,0.06)">
+<span style="width: 40px; height: 40px; border-radius: 12px; background: #FFF4D6; color: #8A5A00; display: flex; align-items: center; justify-content: center; flex: none">
+<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 21V3h12v18M3 21h18M14 12h.01"></path></svg>
+</span>
+<div style="display: flex; flex-direction: column; min-width: 0">
+<span style="font-size: 18px; font-weight: 700">Front door open</span>
+<span style="font-size: 13px; color: #5F6B63">for 12 min</span>
+</div>
+</div>
+
+<div style="background: #FFFFFF; border-radius: 16px; padding: 16px 18px; display: flex; align-items: center; gap: 14px; box-shadow: 0 1px 2px rgba(31,42,36,0.06)">
+<span style="width: 40px; height: 40px; border-radius: 12px; background: #E1ECF7; color: #1E4E80; display: flex; align-items: center; justify-content: center; flex: none">
+<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"></path></svg>
+</span>
+<div style="display: flex; flex-direction: column; min-width: 0">
+<span style="font-size: 18px; font-weight: 700">62 %</span>
+<span style="font-size: 13px; color: #5F6B63">Balcony humidity</span>
+</div>
+</div>
+
+</section>
+
+
+<section style="display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; align-items: baseline; gap: 12px">
+<h2 style="margin: 0; font-size: 20px; font-weight: 700">Living room</h2>
+<span style="font-size: 14px; color: #5F6B63">24.9 °C · 2 on</span>
+</div>
+<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(208px, 1fr)); grid-auto-rows: 120px; gap: 12px">
+
+
+
+<div style="border-radius: 20px; padding: 16px; background: #FFF4D6; display: flex; flex-direction: column; justify-content: space-between; box-shadow: 0 1px 2px rgba(31,42,36,0.06); opacity: 1">
+<div style="display: flex; justify-content: space-between; align-items: flex-start">
+<span style="width: 40px; height: 40px; border-radius: 50%; background: #F5C451; color: #5C3D00; display: flex; align-items: center; justify-content: center">
+<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"></path></svg>
+</span>
+
+<button type="button" role="switch" aria-checked="true" aria-label="Ceiling light" style="width: 44px; height: 26px; border-radius: 999px; border: none; padding: 3px; background: #C98A12; display: flex; justify-content: flex-end">
+<span style="width: 20px; height: 20px; border-radius: 50%; background: #FFFFFF; box-shadow: 0 1px 2px rgba(0,0,0,0.2)"></span>
+</button>
+
+</div>
+<div style="display: flex; flex-direction: column; gap: 2px; min-width: 0">
+<span style="font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Ceiling light</span>
+<span style="font-size: 13px; color: #6E4C10; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">On · 80 %</span>
+</div>
+</div>
+
+
+
+
+<div style="border-radius: 20px; padding: 16px; background: #FFFFFF; display: flex; flex-direction: column; justify-content: space-between; box-shadow: 0 1px 2px rgba(31,42,36,0.06); opacity: 1">
+<div style="display: flex; justify-content: space-between; align-items: flex-start">
+<span style="width: 40px; height: 40px; border-radius: 50%; background: #EFEAE0; color: #4A564F; display: flex; align-items: center; justify-content: center">
+<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18v8H3zM7 18l1-2M12 19v-3M17 18l-1-2M7 10h10"></path></svg>
+</span>
+
+<button type="button" role="switch" aria-checked="false" aria-label="Air conditioner" style="width: 44px; height: 26px; border-radius: 999px; border: none; padding: 3px; background: #B9B2A5; display: flex; justify-content: flex-start">
+<span style="width: 20px; height: 20px; border-radius: 50%; background: #FFFFFF; box-shadow: 0 1px 2px rgba(0,0,0,0.2)"></span>
+</button>
+
+</div>
+<div style="display: flex; flex-direction: column; gap: 2px; min-width: 0">
+<span style="font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Air conditioner</span>
+<span style="font-size: 13px; color: #5F6B63; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Off · set to 26 °C</span>
+</div>
+</div>
+
+
+
+
+<div style="border-radius: 20px; padding: 16px; background: #FCE7DA; display: flex; flex-direction: column; justify-content: space-between; box-shadow: 0 1px 2px rgba(31,42,36,0.06); opacity: 1">
+<div style="display: flex; justify-content: space-between; align-items: flex-start">
+<span style="width: 40px; height: 40px; border-radius: 50%; background: #C2571B; color: #FFFFFF; display: flex; align-items: center; justify-content: center">
+<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 14.8V5a2 2 0 0 0-4 0v9.8a4 4 0 1 0 4 0z"></path></svg>
+</span>
+
+</div>
+<div style="display: flex; flex-direction: column; gap: 2px; min-width: 0">
+<span style="font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Thermostat</span>
+<span style="font-size: 13px; color: #8A3A0F; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Heating to 26.5 °C</span>
+</div>
+</div>
+
+
+
+
+<div style="border-radius: 20px; padding: 16px; background: #E3EFE7; display: flex; flex-direction: column; justify-content: space-between; box-shadow: 0 1px 2px rgba(31,42,36,0.06); opacity: 1">
+<div style="display: flex; justify-content: space-between; align-items: flex-start">
+<span style="width: 40px; height: 40px; border-radius: 50%; background: #2E7D57; color: #FFFFFF; display: flex; align-items: center; justify-content: center">
+<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2v6M15 2v6M6 8h12v3a6 6 0 0 1-12 0V8zM12 17v5"></path></svg>
+</span>
+
+<button type="button" role="switch" aria-checked="true" aria-label="TV" style="width: 44px; height: 26px; border-radius: 999px; border: none; padding: 3px; background: #2E7D57; display: flex; justify-content: flex-end">
+<span style="width: 20px; height: 20px; border-radius: 50%; background: #FFFFFF; box-shadow: 0 1px 2px rgba(0,0,0,0.2)"></span>
+</button>
+
+</div>
+<div style="display: flex; flex-direction: column; gap: 2px; min-width: 0">
+<span style="font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">TV</span>
+<span style="font-size: 13px; color: #1F4D3A; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">On · 15 W</span>
+</div>
+</div>
+
+
+
+
+<div style="border-radius: 20px; padding: 16px; background: #FFFFFF; display: flex; flex-direction: column; justify-content: space-between; box-shadow: 0 1px 2px rgba(31,42,36,0.06); opacity: 1">
+<div style="display: flex; justify-content: space-between; align-items: flex-start">
+<span style="width: 40px; height: 40px; border-radius: 50%; background: #EFEAE0; color: #4A564F; display: flex; align-items: center; justify-content: center">
+<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 14.8V5a2 2 0 0 0-4 0v9.8a4 4 0 1 0 4 0z"></path></svg>
+</span>
+
+</div>
+<div style="display: flex; flex-direction: column; gap: 2px; min-width: 0">
+<span style="font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Server rack</span>
+<span style="font-size: 13px; color: #5F6B63; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">34.9 °C · 22 %</span>
+</div>
+</div>
+
+
+
+
+<div style="border-radius: 20px; padding: 16px; background: #FFFFFF; display: flex; flex-direction: column; justify-content: space-between; box-shadow: 0 1px 2px rgba(31,42,36,0.06); opacity: 1">
+<div style="display: flex; justify-content: space-between; align-items: flex-start">
+<span style="width: 40px; height: 40px; border-radius: 50%; background: #EFEAE0; color: #4A564F; display: flex; align-items: center; justify-content: center">
+<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"></path></svg>
+</span>
+
+<button type="button" role="switch" aria-checked="false" aria-label="Floor lamp" style="width: 44px; height: 26px; border-radius: 999px; border: none; padding: 3px; background: #B9B2A5; display: flex; justify-content: flex-start">
+<span style="width: 20px; height: 20px; border-radius: 50%; background: #FFFFFF; box-shadow: 0 1px 2px rgba(0,0,0,0.2)"></span>
+</button>
+
+</div>
+<div style="display: flex; flex-direction: column; gap: 2px; min-width: 0">
+<span style="font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Floor lamp</span>
+<span style="font-size: 13px; color: #5F6B63; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Off</span>
+</div>
+</div>
+
+
+</div>
+</section>
+
+<section style="display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; align-items: baseline; gap: 12px">
+<h2 style="margin: 0; font-size: 20px; font-weight: 700">Kids room</h2>
+<span style="font-size: 14px; color: #5F6B63">24.7 °C · 1 on</span>
+</div>
+<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(208px, 1fr)); grid-auto-rows: 120px; gap: 12px">
+
+
+<button type="button" aria-label="Open Nursery camera" style="font: inherit; text-align: left; grid-column: span 2; grid-row: span 2; border: none; border-radius: 20px; padding: 0; overflow: hidden; position: relative; background: #2B3530; color: #FFFFFF">
+<div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #7D8B83; flex-direction: column; gap: 8px">
+<svg aria-hidden="true" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M15 10l5-3v10l-5-3M3 7h12v10H3z"></path></svg>
+<span style="font-size: 13px">Latest snapshot</span>
+</div>
+<span style="position: absolute; top: 14px; left: 14px; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; padding: 4px 8px; border-radius: 6px; background: #C2402A">LIVE</span>
+<div style="position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 16px; background: rgba(20,26,23,0.72); display: flex; justify-content: space-between; align-items: center">
+<span style="font-size: 15px; font-weight: 600">Nursery camera</span>
+<span style="font-size: 13px; color: #D6DED9">Motion 2 min ago</span>
+</div>
+</button>
+
+
+
+
+
+<div style="border-radius: 20px; padding: 16px; background: #FFF4D6; display: flex; flex-direction: column; justify-content: space-between; box-shadow: 0 1px 2px rgba(31,42,36,0.06); opacity: 1">
+<div style="display: flex; justify-content: space-between; align-items: flex-start">
+<span style="width: 40px; height: 40px; border-radius: 50%; background: #F5C451; color: #5C3D00; display: flex; align-items: center; justify-content: center">
+<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"></path></svg>
+</span>
+
+<button type="button" role="switch" aria-checked="true" aria-label="Night light" style="width: 44px; height: 26px; border-radius: 999px; border: none; padding: 3px; background: #C98A12; display: flex; justify-content: flex-end">
+<span style="width: 20px; height: 20px; border-radius: 50%; background: #FFFFFF; box-shadow: 0 1px 2px rgba(0,0,0,0.2)"></span>
+</button>
+
+</div>
+<div style="display: flex; flex-direction: column; gap: 2px; min-width: 0">
+<span style="font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Night light</span>
+<span style="font-size: 13px; color: #6E4C10; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">On · 20 %</span>
+</div>
+</div>
+
+
+
+
+<div style="border-radius: 20px; padding: 16px; background: #FFFFFF; display: flex; flex-direction: column; justify-content: space-between; box-shadow: 0 1px 2px rgba(31,42,36,0.06); opacity: 1">
+<div style="display: flex; justify-content: space-between; align-items: flex-start">
+<span style="width: 40px; height: 40px; border-radius: 50%; background: #EFEAE0; color: #4A564F; display: flex; align-items: center; justify-content: center">
+<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 14.8V5a2 2 0 0 0-4 0v9.8a4 4 0 1 0 4 0z"></path></svg>
+</span>
+
+</div>
+<div style="display: flex; flex-direction: column; gap: 2px; min-width: 0">
+<span style="font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Thermometer</span>
+<span style="font-size: 13px; color: #5F6B63; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">24.7 °C · 45 %</span>
+</div>
+</div>
+
+
+
+
+<div style="border-radius: 20px; padding: 16px; background: #FFFFFF; display: flex; flex-direction: column; justify-content: space-between; box-shadow: 0 1px 2px rgba(31,42,36,0.06); opacity: 0.55">
+<div style="display: flex; justify-content: space-between; align-items: flex-start">
+<span style="width: 40px; height: 40px; border-radius: 50%; background: #EFEAE0; color: #4A564F; display: flex; align-items: center; justify-content: center">
+<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 14.8V5a2 2 0 0 0-4 0v9.8a4 4 0 1 0 4 0z"></path></svg>
+</span>
+
+</div>
+<div style="display: flex; flex-direction: column; gap: 2px; min-width: 0">
+<span style="font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Thermostat</span>
+<span style="font-size: 13px; color: #5F6B63; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Unavailable</span>
+</div>
+</div>
+
+
+
+
+<div style="border-radius: 20px; padding: 16px; background: #E3EFE7; display: flex; flex-direction: column; justify-content: space-between; box-shadow: 0 1px 2px rgba(31,42,36,0.06); opacity: 1">
+<div style="display: flex; justify-content: space-between; align-items: flex-start">
+<span style="width: 40px; height: 40px; border-radius: 50%; background: #2E7D57; color: #FFFFFF; display: flex; align-items: center; justify-content: center">
+<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2v6M15 2v6M6 8h12v3a6 6 0 0 1-12 0V8zM12 17v5"></path></svg>
+</span>
+
+<button type="button" role="switch" aria-checked="true" aria-label="Camera outlet" style="width: 44px; height: 26px; border-radius: 999px; border: none; padding: 3px; background: #2E7D57; display: flex; justify-content: flex-end">
+<span style="width: 20px; height: 20px; border-radius: 50%; background: #FFFFFF; box-shadow: 0 1px 2px rgba(0,0,0,0.2)"></span>
+</button>
+
+</div>
+<div style="display: flex; flex-direction: column; gap: 2px; min-width: 0">
+<span style="font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Camera outlet</span>
+<span style="font-size: 13px; color: #1F4D3A; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">On · 3 W</span>
+</div>
+</div>
+
+
+</div>
+</section>
+
+<section style="display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; align-items: baseline; gap: 12px">
+<h2 style="margin: 0; font-size: 20px; font-weight: 700">Kitchen</h2>
+<span style="font-size: 14px; color: #5F6B63">25.6 °C</span>
+</div>
+<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(208px, 1fr)); grid-auto-rows: 120px; gap: 12px">
+
+
+
+<div style="border-radius: 20px; padding: 16px; background: #FFFFFF; display: flex; flex-direction: column; justify-content: space-between; box-shadow: 0 1px 2px rgba(31,42,36,0.06); opacity: 1">
+<div style="display: flex; justify-content: space-between; align-items: flex-start">
+<span style="width: 40px; height: 40px; border-radius: 50%; background: #EFEAE0; color: #4A564F; display: flex; align-items: center; justify-content: center">
+<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"></path></svg>
+</span>
+
+<button type="button" role="switch" aria-checked="false" aria-label="Kitchen light" style="width: 44px; height: 26px; border-radius: 999px; border: none; padding: 3px; background: #B9B2A5; display: flex; justify-content: flex-start">
+<span style="width: 20px; height: 20px; border-radius: 50%; background: #FFFFFF; box-shadow: 0 1px 2px rgba(0,0,0,0.2)"></span>
+</button>
+
+</div>
+<div style="display: flex; flex-direction: column; gap: 2px; min-width: 0">
+<span style="font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Kitchen light</span>
+<span style="font-size: 13px; color: #5F6B63; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Off</span>
+</div>
+</div>
+
+
+
+
+<div style="border-radius: 20px; padding: 16px; background: #E3EFE7; display: flex; flex-direction: column; justify-content: space-between; box-shadow: 0 1px 2px rgba(31,42,36,0.06); opacity: 1">
+<div style="display: flex; justify-content: space-between; align-items: flex-start">
+<span style="width: 40px; height: 40px; border-radius: 50%; background: #2E7D57; color: #FFFFFF; display: flex; align-items: center; justify-content: center">
+<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2v6M15 2v6M6 8h12v3a6 6 0 0 1-12 0V8zM12 17v5"></path></svg>
+</span>
+
+<button type="button" role="switch" aria-checked="true" aria-label="Dishwasher" style="width: 44px; height: 26px; border-radius: 999px; border: none; padding: 3px; background: #2E7D57; display: flex; justify-content: flex-end">
+<span style="width: 20px; height: 20px; border-radius: 50%; background: #FFFFFF; box-shadow: 0 1px 2px rgba(0,0,0,0.2)"></span>
+</button>
+
+</div>
+<div style="display: flex; flex-direction: column; gap: 2px; min-width: 0">
+<span style="font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Dishwasher</span>
+<span style="font-size: 13px; color: #1F4D3A; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">On · idle</span>
+</div>
+</div>
+
+
+
+
+<div style="border-radius: 20px; padding: 16px; background: #E1ECF7; display: flex; flex-direction: column; justify-content: space-between; box-shadow: 0 1px 2px rgba(31,42,36,0.06); opacity: 1">
+<div style="display: flex; justify-content: space-between; align-items: flex-start">
+<span style="width: 40px; height: 40px; border-radius: 50%; background: #2F6FB0; color: #FFFFFF; display: flex; align-items: center; justify-content: center">
+<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18v8H3zM7 18l1-2M12 19v-3M17 18l-1-2M7 10h10"></path></svg>
+</span>
+
+</div>
+<div style="display: flex; flex-direction: column; gap: 2px; min-width: 0">
+<span style="font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Thermostat</span>
+<span style="font-size: 13px; color: #1E4E80; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Cooling to 22 °C</span>
+</div>
+</div>
+
+
+
+
+<div style="border-radius: 20px; padding: 16px; background: #FFFFFF; display: flex; flex-direction: column; justify-content: space-between; box-shadow: 0 1px 2px rgba(31,42,36,0.06); opacity: 1">
+<div style="display: flex; justify-content: space-between; align-items: flex-start">
+<span style="width: 40px; height: 40px; border-radius: 50%; background: #EFEAE0; color: #4A564F; display: flex; align-items: center; justify-content: center">
+<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4a8 8 0 1 0 0 16a8 8 0 1 0 0-16zM12 7a2 2 0 1 0 0 4a2 2 0 1 0 0-4z"></path></svg>
+</span>
+
+</div>
+<div style="display: flex; flex-direction: column; gap: 2px; min-width: 0">
+<span style="font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Robot vacuum</span>
+<span style="font-size: 13px; color: #5F6B63; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Docked · 100 %</span>
+</div>
+</div>
+
+
+</div>
+</section>
+
+
+</div>
+</main>
+</div>
+</body>
+</html>

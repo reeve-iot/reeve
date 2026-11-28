@@ -1,0 +1,362 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:shapes="clr-namespace:Microsoft.Maui.Controls.Shapes;assembly=Microsoft.Maui.Controls"
+             xmlns:controls="clr-namespace:Reeve.Mobile.Controls"
+             xmlns:vm="clr-namespace:Reeve.Mobile.Core.ViewModels;assembly=Reeve.Mobile.Core"
+             x:Class="Reeve.Mobile.Pages.OnboardingPage"
+             x:Name="Page"
+             x:DataType="vm:OnboardingViewModel"
+             Title="Add device"
+             BackgroundColor="{AppThemeBinding Light={StaticResource InkLight}, Dark={StaticResource InkDark}}">
+
+    <Grid RowDefinitions="Auto,Auto,Auto,*">
+
+        <Grid Grid.Row="0" ColumnDefinitions="48,*" ColumnSpacing="4" Padding="4,0,16,0" MinimumHeightRequest="56">
+            <Border Grid.Column="0"
+                    StrokeThickness="0"
+                    BackgroundColor="Transparent"
+                    MinimumHeightRequest="48"
+                    MinimumWidthRequest="48"
+                    VerticalOptions="Center">
+                <Border.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="OnCloseTapped" />
+                </Border.GestureRecognizers>
+                <Path Data="{StaticResource IconChevron}"
+                      Aspect="Uniform"
+                      HeightRequest="20"
+                      WidthRequest="20"
+                      Rotation="180"
+                      HorizontalOptions="Center"
+                      VerticalOptions="Center"
+                      Fill="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+            </Border>
+            <Label Grid.Column="1"
+                   Text="Add something to your home"
+                   Style="{StaticResource MetaText}"
+                   MaxLines="1"
+                   LineBreakMode="TailTruncation"
+                   VerticalOptions="Center" />
+        </Grid>
+
+        <controls:StepSpine x:Name="Spine" Grid.Row="1" />
+
+        <Label Grid.Row="2"
+               Text="{Binding StepLabel}"
+               Style="{StaticResource MicroText}"
+               Margin="16,10,16,0" />
+
+        <Grid Grid.Row="3">
+
+            <Grid IsVisible="{Binding IsChoosing}" RowDefinitions="Auto,*">
+
+                <VerticalStackLayout Grid.Row="0">
+                    <Label Text="What are you adding?"
+                           Style="{StaticResource DisplayText}"
+                           Margin="16,16,16,0" />
+                    <Label Text="Pick the kind of thing you want to add. Reeve walks you through the rest."
+                           Style="{StaticResource BodyText}"
+                           Margin="16,10,16,0"
+                           MaximumWidthRequest="344"
+                           HorizontalOptions="Start"
+                           TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+
+                    <Label Text="{Binding PreparingDetail}"
+                           IsVisible="{Binding IsPreparing}"
+                           Style="{StaticResource BodyText}"
+                           Margin="16,14,16,0"
+                           MaximumWidthRequest="344"
+                           HorizontalOptions="Start"
+                           TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                </VerticalStackLayout>
+
+                <RefreshView Grid.Row="1"
+                             Command="{Binding LoadOffersCommand}"
+                             IsRefreshing="{Binding IsBusy}"
+                             Margin="0,16,0,0">
+                    <CollectionView ItemsSource="{Binding Offers}"
+                                    IsEnabled="{Binding CanStart}"
+                                    SelectionMode="None">
+                        <CollectionView.EmptyView>
+                            <Label Text="There is nothing to add from this phone yet."
+                                   Style="{StaticResource BodyText}"
+                                   Margin="16"
+                                   HorizontalTextAlignment="Center"
+                                   VerticalOptions="Center"
+                                   TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                        </CollectionView.EmptyView>
+                        <CollectionView.ItemTemplate>
+                            <DataTemplate x:DataType="vm:OnboardingOfferItem">
+                                <Grid RowDefinitions="Auto,1">
+                                    <Grid Grid.Row="0"
+                                          MinimumHeightRequest="56"
+                                          ColumnDefinitions="*,24"
+                                          ColumnSpacing="12"
+                                          Padding="16,8"
+                                          Opacity="{Binding RowOpacity}">
+                                        <Grid.GestureRecognizers>
+                                            <TapGestureRecognizer
+                                                Command="{Binding Source={RelativeSource AncestorType={x:Type vm:OnboardingViewModel}}, Path=StartCommand}"
+                                                CommandParameter="{Binding .}" />
+                                        </Grid.GestureRecognizers>
+                                        <VerticalStackLayout Grid.Column="0" Spacing="2" VerticalOptions="Center">
+                                            <Label Text="{Binding Label}"
+                                                   Style="{StaticResource BodyText}" />
+                                            <Label Text="{Binding UnavailableReason}"
+                                                   IsVisible="{Binding IsUnavailable}"
+                                                   Style="{StaticResource MetaText}"
+                                                   LineBreakMode="WordWrap" />
+                                        </VerticalStackLayout>
+                                        <Path Grid.Column="1"
+                                              Data="{StaticResource IconChevron}"
+                                              Aspect="Uniform"
+                                              HeightRequest="16"
+                                              WidthRequest="16"
+                                              IsVisible="{Binding IsAvailable}"
+                                              VerticalOptions="Center"
+                                              HorizontalOptions="End"
+                                              Fill="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                                    </Grid>
+                                    <BoxView Grid.Row="1"
+                                             HeightRequest="1"
+                                             Color="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}" />
+                                </Grid>
+                            </DataTemplate>
+                        </CollectionView.ItemTemplate>
+                    </CollectionView>
+                </RefreshView>
+            </Grid>
+
+            <Grid IsVisible="{Binding ShowsClock}" RowDefinitions="*,Auto">
+
+                <ScrollView Grid.Row="0">
+                    <VerticalStackLayout>
+
+                        <VerticalStackLayout IsVisible="{Binding IsFindingIt}">
+                            <Label Text="Looking for your new device"
+                                   Style="{StaticResource DisplayText}"
+                                   Margin="16,16,16,0" />
+                            <Label Text="Hold the button on the device until its light blinks quickly, and keep the phone within a metre of it."
+                                   Style="{StaticResource BodyText}"
+                                   Margin="16,10,16,0"
+                                   MaximumWidthRequest="344"
+                                   HorizontalOptions="Start"
+                                   TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                        </VerticalStackLayout>
+
+                        <VerticalStackLayout IsVisible="{Binding IsSettingItUp}">
+                            <Label Text="Setting it up"
+                                   Style="{StaticResource DisplayText}"
+                                   Margin="16,16,16,0" />
+                            <Label Text="Your home server is finishing up and matching the device to your home. This is the part that takes longest."
+                                   Style="{StaticResource BodyText}"
+                                   Margin="16,10,16,0"
+                                   MaximumWidthRequest="344"
+                                   HorizontalOptions="Start"
+                                   TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                        </VerticalStackLayout>
+
+                        <controls:ElapsedClock Text="{Binding ElapsedText}"
+                                               Caption="Elapsed"
+                                               Calibration="{x:Static vm:OnboardingViewModel.UsualDurationText}" />
+
+                        <Label Text="{x:Static vm:OnboardingViewModel.TakingLongerNote}"
+                               IsVisible="{Binding IsTakingLonger}"
+                               Style="{StaticResource MetaText}"
+                               Margin="16,18,16,0" />
+
+                        <VerticalStackLayout Margin="0,20,0,0">
+                            <BoxView HeightRequest="1"
+                                     Color="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}" />
+                            <Grid MinimumHeightRequest="56"
+                                  ColumnDefinitions="*,24"
+                                  ColumnSpacing="12"
+                                  Padding="16,0">
+                                <Grid.GestureRecognizers>
+                                    <TapGestureRecognizer Tapped="OnDisclosureTapped" />
+                                </Grid.GestureRecognizers>
+                                <Label Grid.Column="0"
+                                       Text="{x:Static vm:OnboardingViewModel.DisclosureTitle}"
+                                       Style="{StaticResource BodyText}"
+                                       VerticalOptions="Center" />
+                                <Path x:Name="DisclosureChevron"
+                                      Grid.Column="1"
+                                      Data="{StaticResource IconChevron}"
+                                      Aspect="Uniform"
+                                      HeightRequest="16"
+                                      WidthRequest="16"
+                                      Rotation="90"
+                                      VerticalOptions="Center"
+                                      HorizontalOptions="End"
+                                      Fill="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                            </Grid>
+                            <Label x:Name="DisclosureBody"
+                                   IsVisible="False"
+                                   Text="{Binding DisclosureDetail}"
+                                   Style="{StaticResource MetaText}"
+                                   Margin="16,0,16,14" />
+                            <BoxView HeightRequest="1"
+                                     Color="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}" />
+                        </VerticalStackLayout>
+
+                    </VerticalStackLayout>
+                </ScrollView>
+
+                <VerticalStackLayout Grid.Row="1" Margin="0,16,0,22">
+
+                    <Border IsVisible="{Binding CanStop}"
+                            Margin="16,0"
+                            MinimumHeightRequest="56"
+                            StrokeThickness="1"
+                            Stroke="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}"
+                            BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}">
+                        <Border.StrokeShape>
+                            <shapes:RoundRectangle CornerRadius="16" />
+                        </Border.StrokeShape>
+                        <Border.GestureRecognizers>
+                            <TapGestureRecognizer Command="{Binding StopCommand}" />
+                        </Border.GestureRecognizers>
+                        <Label Text="Stop searching"
+                               FontFamily="sans-serif-medium"
+                               FontSize="16"
+                               HorizontalOptions="Center"
+                               VerticalOptions="Center"
+                               TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                    </Border>
+
+                    <Label Text="{Binding WaitingReassurance}"
+                           FontFamily="sans-serif-medium"
+                           FontSize="12"
+                           CharacterSpacing="0"
+                           TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}"
+                           HorizontalTextAlignment="Center"
+                           Margin="16,10,16,0" />
+                </VerticalStackLayout>
+            </Grid>
+
+            <Grid IsVisible="{Binding IsWhereItLives}" RowDefinitions="Auto,*,Auto">
+
+                <VerticalStackLayout Grid.Row="0">
+                    <Label Text="Where does it live?"
+                           Style="{StaticResource DisplayText}"
+                           Margin="16,16,16,0" />
+                    <Label Text="Pick a room so it turns up in the right place. You can change this later."
+                           Style="{StaticResource BodyText}"
+                           Margin="16,10,16,0"
+                           MaximumWidthRequest="344"
+                           HorizontalOptions="Start"
+                           TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                </VerticalStackLayout>
+
+                <Grid x:Name="RoomPickerHost"
+                      x:DataType="vm:MoveToRoomViewModel"
+                      Grid.Row="1"
+                      RowDefinitions="Auto,*"
+                      Margin="0,16,0,0">
+
+                    <Label Grid.Row="0"
+                           Text="{Binding ErrorMessage}"
+                           IsVisible="{Binding ErrorMessage, Converter={StaticResource StringNotEmptyConverter}}"
+                           Style="{StaticResource MetaText}"
+                           Margin="16,0,16,8"
+                           TextColor="{AppThemeBinding Light={StaticResource ErrTextLight}, Dark={StaticResource ErrTextDark}}" />
+
+                    <CollectionView Grid.Row="1"
+                                    ItemsSource="{Binding Rooms}"
+                                    SelectionMode="None">
+                        <CollectionView.ItemTemplate>
+                            <DataTemplate x:DataType="vm:RoomOption">
+                                <Grid MinimumHeightRequest="56"
+                                      ColumnDefinitions="*,24"
+                                      ColumnSpacing="12"
+                                      Padding="16,0">
+                                    <Grid.GestureRecognizers>
+                                        <TapGestureRecognizer
+                                            Command="{Binding BindingContext.MoveToCommand, Source={x:Reference RoomPickerHost}}"
+                                            CommandParameter="{Binding .}" />
+                                    </Grid.GestureRecognizers>
+                                    <Label Grid.Column="0"
+                                           Text="{Binding Name}"
+                                           Style="{StaticResource BodyText}"
+                                           FontSize="16"
+                                           VerticalOptions="Center"
+                                           MaxLines="1"
+                                           LineBreakMode="TailTruncation" />
+                                    <Path Grid.Column="1"
+                                          IsVisible="{Binding IsSelected}"
+                                          Data="{StaticResource IconCheck}"
+                                          Aspect="Uniform"
+                                          HeightRequest="20"
+                                          WidthRequest="20"
+                                          VerticalOptions="Center"
+                                          HorizontalOptions="End"
+                                          Fill="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                                </Grid>
+                            </DataTemplate>
+                        </CollectionView.ItemTemplate>
+                    </CollectionView>
+                </Grid>
+
+                <VerticalStackLayout Grid.Row="2" Margin="0,16,0,22">
+                    <Border Margin="16,0"
+                            MinimumHeightRequest="56"
+                            StrokeThickness="1"
+                            Stroke="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}"
+                            BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}">
+                        <Border.StrokeShape>
+                            <shapes:RoundRectangle CornerRadius="16" />
+                        </Border.StrokeShape>
+                        <Border.GestureRecognizers>
+                            <TapGestureRecognizer Command="{Binding FinishCommand}" />
+                        </Border.GestureRecognizers>
+                        <Label Text="Skip for now"
+                               FontFamily="sans-serif-medium"
+                               FontSize="16"
+                               HorizontalOptions="Center"
+                               VerticalOptions="Center"
+                               TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                    </Border>
+                </VerticalStackLayout>
+            </Grid>
+
+            <Grid IsVisible="{Binding HasOutcome}"
+                  RowDefinitions="Auto,*,Auto"
+                  BackgroundColor="{AppThemeBinding Light={StaticResource InkLight}, Dark={StaticResource InkDark}}">
+
+                <VerticalStackLayout Grid.Row="0">
+                    <Label Text="{Binding Outcome.Title}"
+                           Style="{StaticResource DisplayText}"
+                           Margin="16,16,16,0" />
+                    <Label Text="{Binding Outcome.Cause}"
+                           Style="{StaticResource BodyText}"
+                           Margin="16,10,16,0"
+                           MaximumWidthRequest="344"
+                           HorizontalOptions="Start"
+                           TextColor="{AppThemeBinding Light={StaticResource MutLight}, Dark={StaticResource MutDark}}" />
+                </VerticalStackLayout>
+
+                <VerticalStackLayout Grid.Row="2" Margin="0,16,0,22">
+                    <Border Margin="16,0"
+                            MinimumHeightRequest="56"
+                            StrokeThickness="1"
+                            Stroke="{AppThemeBinding Light={StaticResource LineLight}, Dark={StaticResource LineDark}}"
+                            BackgroundColor="{AppThemeBinding Light={StaticResource SurLight}, Dark={StaticResource SurDark}}">
+                        <Border.StrokeShape>
+                            <shapes:RoundRectangle CornerRadius="16" />
+                        </Border.StrokeShape>
+                        <Border.GestureRecognizers>
+                            <TapGestureRecognizer Command="{Binding OutcomeActionCommand}" />
+                        </Border.GestureRecognizers>
+                        <Label Text="{Binding Outcome.ActionLabel}"
+                               FontFamily="sans-serif-medium"
+                               FontSize="16"
+                               HorizontalOptions="Center"
+                               VerticalOptions="Center"
+                               TextColor="{AppThemeBinding Light={StaticResource TxtLight}, Dark={StaticResource TxtDark}}" />
+                    </Border>
+                </VerticalStackLayout>
+            </Grid>
+
+        </Grid>
+    </Grid>
+</ContentPage>
