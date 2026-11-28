@@ -17,7 +17,7 @@ namespace Reeve.Infrastructure.Tests.Plugins;
 public sealed class OfficialPublisherKeyTests
 {
     private const string FirstPartySignature =
-        "oYzLgkO5a8Vlmllpw7wnyv2ZqPapn3J1LyyYX722X8K6Vb+6TTxWT4TQ5VDjd4T4exoaCY1UKXXs4c0ZtOkuAA==";
+        "c7aQJvboIXXMfEGt4FA8bkVr7dR9zd15Ob8UQu21OU0DmKl/T/5c/lDVqcu2MozIcda3WwgXgNQcaBBxZFFUAA==";
 
     private static readonly string FirstPartyRelease =
         Path.Combine(AppContext.BaseDirectory, "Plugins", "fixtures", "official-release", "Reeve.Plugins.Nut.dll");
