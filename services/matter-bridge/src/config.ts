@@ -134,7 +134,14 @@ export function normaliseBackendUrl(raw: string | undefined): string | undefined
         "This is an ordinary HTTP origin, not the ws(s) session plane — REEVE_GATEWAY_URL is the other one.",
     );
   }
-  return value.replace(/\/+$/, "");
+  return withoutTrailingSlashes(value);
+}
+
+/** Drops trailing slashes in one pass; a `/\/+$/` replace is quadratic on a long run of slashes. */
+function withoutTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 0x2f) end--;
+  return value.slice(0, end);
 }
 
 export function loadConfig(

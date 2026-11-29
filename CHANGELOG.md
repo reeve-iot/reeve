@@ -40,6 +40,9 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   `\n` in the log, so it can no longer start a forged log line. The cluster library moves to Reeve.Cluster 1.0.2, which
   does the same for the keys a caller passes to it, and the workflow packages move to ReeveWorkflow 1.1.2, whose HTTP
   client no longer takes quadratic time on a base URL with many slashes.
+- The Matter bridge and the Node workload client trim the trailing slashes of the backend URL in one pass; the regular
+  expression they used took quadratic time on a URL with many slashes. A custom widget's log message can no longer
+  steer the browser console's format string.
 
 ## [1.0.0] - 2026-11-28
 

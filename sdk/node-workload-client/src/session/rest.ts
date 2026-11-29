@@ -110,6 +110,13 @@ function parseSelfConfig(body: unknown, status: number): WorkloadSelfConfig {
   return body as WorkloadSelfConfig;
 }
 
+/** Drops trailing slashes in one pass; a `/\/+$/` replace is quadratic on a long run of slashes. */
+function withoutTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 0x2f) end--;
+  return value.slice(0, end);
+}
+
 /** The reference client for the self-scoped sidecar→backend surface. Header-only auth; token never logged. */
 export class WorkloadRestClient {
   private readonly baseUrl: string;
@@ -133,7 +140,7 @@ export class WorkloadRestClient {
       );
     }
 
-    this.baseUrl = backendBaseUrl.replace(/\/+$/, '');
+    this.baseUrl = withoutTrailingSlashes(backendBaseUrl);
     this.token = options.token;
     this.fetchImpl = resolvedFetch;
   }
