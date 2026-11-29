@@ -28,6 +28,10 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   it unless its SHA-256 matches the pinned one.
 - Updated npm dependencies with published advisories in the web app, the Matter bridge and the Node workload client:
   `ws`, `vite`, `@babel/core` and `ip-address`.
+- A line break in a value from a request, such as a route id, a request field or the request path, is written as `\r` or
+  `\n` in the log, so it can no longer start a forged log line. The cluster library moves to Reeve.Cluster 1.0.2, which
+  does the same for the keys a caller passes to it, and the workflow packages move to ReeveWorkflow 1.1.2, whose HTTP
+  client no longer takes quadratic time on a base URL with many slashes.
 
 ## [1.0.0] - 2026-11-28
 
