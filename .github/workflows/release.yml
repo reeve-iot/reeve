@@ -4,15 +4,25 @@ on:
   push:
     tags:
       - "v[0-9]+.[0-9]+.[0-9]+*"
+  # Finishes a release whose tag run published the images, chart and packages but failed before the npm package or
+  # the GitHub Release. Builds the npm package, the APK and the notes from the given tag and runs only those two
+  # publish jobs. The tag itself is never moved.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to finish, e.g. v1.0.1"
+        required: true
+        type: string
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
   cancel-in-progress: false
 
 permissions:
   contents: read
 
 env:
+  RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
   DOTNET_NOLOGO: "1"
   DOTNET_CLI_TELEMETRY_OPTOUT: "1"
   DOTNET_VERSION: 11.0.x
@@ -20,7 +30,28 @@ env:
   ORAS_SHA256: b4efc97a91f471f323f193ea4b4d63d8ff443ca3aab514151a30751330852827
 
 jobs:
+  resolve-tag:
+    name: Resolve the release tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      ref: ${{ steps.tag.outputs.ref }}
+    steps:
+      - name: Check the tag exists
+        id: tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$RELEASE_TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' \
+            || { echo "'$RELEASE_TAG' is not a vX.Y.Z release tag"; exit 1; }
+          gh api "repos/$GH_REPO/git/ref/tags/$RELEASE_TAG" --silent \
+            || { echo "the tag $RELEASE_TAG does not exist"; exit 1; }
+          echo "ref=refs/tags/$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+
   build-images:
+    if: github.event_name == 'push'
     name: Build image reeve-${{ matrix.name }} (${{ matrix.arch }})
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     timeout-minutes: 90
@@ -95,6 +126,7 @@ jobs:
           retention-days: 7
 
   build-chart:
+    if: github.event_name == 'push'
     name: Build Helm chart
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -113,6 +145,7 @@ jobs:
           retention-days: 7
 
   build-nuget:
+    if: github.event_name == 'push'
     name: Build NuGet packages
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -151,6 +184,7 @@ jobs:
 
   build-npm:
     name: Build npm @reeve-iot/workload-client
+    needs: resolve-tag
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -158,6 +192,8 @@ jobs:
         working-directory: sdk/node-workload-client
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.resolve-tag.outputs.ref }}
       - uses: actions/setup-node@v7
         with:
           node-version: 26
@@ -165,7 +201,7 @@ jobs:
       - name: Pack
         run: |
           set -euo pipefail
-          npm version "${GITHUB_REF_NAME#v}" --no-git-tag-version --allow-same-version
+          npm version "${RELEASE_TAG#v}" --no-git-tag-version --allow-same-version
           mkdir -p "$RUNNER_TEMP/npm"
           npm pack --pack-destination "$RUNNER_TEMP/npm"
       - uses: actions/upload-artifact@v7
@@ -176,6 +212,7 @@ jobs:
           retention-days: 7
 
   build-wit:
+    if: github.event_name == 'push'
     name: Build WIT package
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -198,6 +235,7 @@ jobs:
 
   build-android:
     name: Build Android APK
+    needs: resolve-tag
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -213,6 +251,8 @@ jobs:
             [ -n "${!name}" ] || { echo "the $name secret is not set"; exit 1; }
           done
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.resolve-tag.outputs.ref }}
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
@@ -230,7 +270,7 @@ jobs:
         run: |
           set -euo pipefail
           csproj=mobile/Reeve.Mobile/Reeve.Mobile.csproj
-          display_version="${GITHUB_REF_NAME#v}"
+          display_version="${RELEASE_TAG#v}"
           keystore="$RUNNER_TEMP/reeve-release.keystore"
           printf '%s' "$ANDROID_KEYSTORE_B64" | base64 -d > "$keystore"
           dotnet build "$csproj" -c Release \
@@ -257,14 +297,17 @@ jobs:
 
   build-notes:
     name: Build release notes
+    needs: resolve-tag
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.resolve-tag.outputs.ref }}
       - name: Extract the CHANGELOG section
         run: |
           set -euo pipefail
-          version="${GITHUB_REF_NAME#v}"
+          version="${RELEASE_TAG#v}"
           mkdir -p notes
           awk -v heading="## [$version]" '
             index($0, heading) == 1 { found = 1; next }
@@ -281,6 +324,7 @@ jobs:
           retention-days: 7
 
   publish-images:
+    if: github.event_name == 'push'
     name: Publish images
     needs: [build-images, build-chart, build-nuget, build-npm, build-wit, build-android, build-notes]
     runs-on: ubuntu-latest
@@ -336,6 +380,7 @@ jobs:
           done
 
   publish-chart:
+    if: github.event_name == 'push'
     name: Publish Helm chart
     needs: [build-images, build-chart, build-nuget, build-npm, build-wit, build-android, build-notes]
     runs-on: ubuntu-latest
@@ -360,6 +405,7 @@ jobs:
           helm push chart/reeve-*.tgz oci://ghcr.io/reeve-iot/charts
 
   publish-nuget:
+    if: github.event_name == 'push'
     name: Publish NuGet packages
     needs: [build-images, build-chart, build-nuget, build-npm, build-wit, build-android, build-notes]
     runs-on: ubuntu-latest
@@ -392,6 +438,15 @@ jobs:
   publish-npm:
     name: Publish npm @reeve-iot/workload-client
     needs: [build-images, build-chart, build-nuget, build-npm, build-wit, build-android, build-notes]
+    # On a tag push every build must succeed. A dispatch skips the image, chart, NuGet and WIT builds, so it needs
+    # only the three builds it runs.
+    if: >-
+      !cancelled()
+      && needs.build-npm.result == 'success' && needs.build-android.result == 'success'
+      && needs.build-notes.result == 'success'
+      && (github.event_name == 'workflow_dispatch'
+          || (needs.build-images.result == 'success' && needs.build-chart.result == 'success'
+              && needs.build-nuget.result == 'success' && needs.build-wit.result == 'success'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -411,7 +466,7 @@ jobs:
       - name: Publish
         run: |
           set -euo pipefail
-          version="${GITHUB_REF_NAME#v}"
+          version="${RELEASE_TAG#v}"
           status="$(curl -s -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/@reeve-iot%2Fworkload-client/$version")"
           case "$status" in
             200) echo "@reeve-iot/workload-client $version is already published"; exit 0 ;;
@@ -422,9 +477,10 @@ jobs:
             *-*) tag=(--tag next) ;;
             *) tag=() ;;
           esac
-          npm publish npm/*.tgz --provenance --access public "${tag[@]}"
+          npm publish ./npm/*.tgz --provenance --access public "${tag[@]}"
 
   publish-wit:
+    if: github.event_name == 'push'
     name: Publish WIT package
     needs: [build-images, build-chart, build-nuget, build-npm, build-wit, build-android, build-notes]
     runs-on: ubuntu-latest
@@ -469,6 +525,12 @@ jobs:
   release:
     name: GitHub Release
     needs: [publish-images, publish-chart, publish-nuget, publish-npm, publish-wit]
+    if: >-
+      !cancelled()
+      && needs.publish-npm.result == 'success'
+      && (github.event_name == 'workflow_dispatch'
+          || (needs.publish-images.result == 'success' && needs.publish-chart.result == 'success'
+              && needs.publish-nuget.result == 'success' && needs.publish-wit.result == 'success'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -488,12 +550,12 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          version="${GITHUB_REF_NAME#v}"
-          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" dist/*.apk --clobber
+          version="${RELEASE_TAG#v}"
+          if gh release view "$RELEASE_TAG" > /dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" dist/*.apk --clobber
           else
             flags=()
             case "$version" in *-*) flags+=(--prerelease) ;; esac
-            gh release create "$GITHUB_REF_NAME" --verify-tag --title "Reeve $version" \
+            gh release create "$RELEASE_TAG" --verify-tag --title "Reeve $version" \
               --notes-file notes/notes.md "${flags[@]}" dist/*.apk
           fi
