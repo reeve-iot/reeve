@@ -268,6 +268,12 @@ jobs:
           set -euo pipefail
           feed="$RUNNER_TEMP/local-feed"
           mkdir -p "$feed"
+          # Pack at the SDK version the template references, so the generated
+          # projects restore this commit's SDK from the local feed.
+          version=$(sed -n 's/.*Include="Reeve.PluginAbstractions" Version="\([^"]*\)".*/\1/p' \
+            templates/Reeve.PluginTemplate/content/Input/MyPlugin.csproj)
+          test -n "$version"
+          echo "SDK version: $version"
           for proj in \
             backend/src/Reeve.Contracts/Reeve.Contracts.csproj \
             backend/src/Reeve.PluginAbstractions/Reeve.PluginAbstractions.csproj \
@@ -279,7 +285,7 @@ jobs:
             services/adapter-protocol/Reeve.Adapters.Protocol.MockGateway/Reeve.Adapters.Protocol.MockGateway.csproj
           do
             echo "--- Packing $proj ---"
-            dotnet pack "$proj" -c Release -o "$feed" -p:Version=1.0.0 -p:ContinuousIntegrationBuild=true
+            dotnet pack "$proj" -c Release -o "$feed" -p:Version="$version" -p:ContinuousIntegrationBuild=true
           done
           ls -l "$feed"
       - name: Write the NuGet configuration for the generated projects
