@@ -6,6 +6,8 @@ Reeve is a self-hosted platform for running a home: devices, automations, scenes
 people who use them. It is built the way you would build a system at work — typed contracts, real
 access control, audited administration, multi-replica deployment, tests against real infrastructure.
 
+Documentation and the product overview: [reeve-iot.dev](https://reeve-iot.dev).
+
 A reeve was the medieval estate manager: the trusted operator who ran a manor day to day, kept the
 records and enforced the rules. That is the role this software plays — you should not notice it when
 it is working.
