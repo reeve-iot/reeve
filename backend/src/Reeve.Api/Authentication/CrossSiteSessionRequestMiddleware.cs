@@ -44,7 +44,7 @@ public sealed class CrossSiteSessionRequestMiddleware(
 
         logger.LogWarning(
             "Refused {Method} {Path}: it carried the session cookie from a {FetchSite} page with origin {Origin}, which Cors:AllowedOrigins does not list.",
-            LogValue.Safe(request.Method), LogValue.Safe(request.Path.Value), LogValue.Safe(fetchSite), LogValue.Safe(origin));
+            LogValue.Safe(request.Method), LogValue.Safe(request.Path.ToString()), LogValue.Safe(fetchSite), LogValue.Safe(origin));
 
         var problem = new ProblemDetails
         {

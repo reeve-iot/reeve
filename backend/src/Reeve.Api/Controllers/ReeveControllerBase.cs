@@ -84,7 +84,7 @@ public abstract class ReeveControllerBase : ControllerBase
     {
         var logger = HttpContext.RequestServices
             .GetService(typeof(ILogger<ReeveControllerBase>)) as ILogger<ReeveControllerBase>;
-        logger?.LogWarning("auth.permission_denied: {Detail} (path={Path})", ex.Message, LogValue.Safe(HttpContext.Request.Path.Value));
+        logger?.LogWarning("auth.permission_denied: {Detail} (path={Path})", ex.Message, LogValue.Safe(HttpContext.Request.Path.ToString()));
         return StatusCode(StatusCodes.Status403Forbidden, CreateProblem(StatusCodes.Status403Forbidden, GenericForbiddenMessage));
     }
 
