@@ -1033,6 +1033,20 @@ public sealed class PluginLoader(
         string? signedBy = doc.RootElement.TryGetProperty("signedBy", out var sb) && sb.ValueKind == System.Text.Json.JsonValueKind.String
             ? sb.GetString()
             : null;
+        var candidates = SigningCandidatesOf(installation, repository, trusted);
+
+        return new DllSigningInfo(
+            installation.Id, installation.SignatureStatus, SignatureOfSelectedBuild(manifestJson, selected), signedBy, candidates);
+    }
+
+    /// <summary>
+    /// The keys an installed artefact may verify under, native or WASM alike: the repository's pin and the operator's
+    /// trusted keys, minus the revoked ones, and for a sideloaded install with no repository the key it verified under at
+    /// install unless that key has since been revoked. Never a key the artefact's own manifest names.
+    /// </summary>
+    internal static List<SigningKeyCandidate> SigningCandidatesOf(
+        PluginInstallation installation, PluginRepository? repository, TrustedKeysConfig trusted)
+    {
         var candidates = PluginSigningKeyResolver.Resolve(repository?.PublicKeyEd25519, repository?.SignedByIdentifier, trusted).ToList();
         if (repository is null
             && installation.VerifyingPublicKeyEd25519?.Trim() is { Length: > 0 } storedRaw
@@ -1043,8 +1057,7 @@ public sealed class PluginLoader(
             candidates.Insert(0, new SigningKeyCandidate(stored, null));
         }
 
-        return new DllSigningInfo(
-            installation.Id, installation.SignatureStatus, SignatureOfSelectedBuild(manifestJson, selected), signedBy, candidates);
+        return candidates;
     }
 
     internal static string? SignatureOfSelectedBuild(string releaseManifestJson, Reeve.Application.Versioning.PluginEntry.Resolved selected)
@@ -1114,7 +1127,7 @@ public sealed class PluginLoader(
             return true;
         }
 
-        var result = PluginSignatureVerifier.Verify(
+        var result = PluginSignatureVerifier.VerifyBuild(
             assemblyPath,
             info.ManifestSignature,
             info.ManifestSignedBy,

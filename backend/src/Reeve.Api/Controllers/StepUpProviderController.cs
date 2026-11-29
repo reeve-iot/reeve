@@ -206,6 +206,7 @@ public sealed class StepUpProviderController(
 
         var token = await stepUpService.MintAfterProviderProofAsync(
             sessionUserId,
+            state.ProviderId,
             state.StepUpPurpose,
             state.StepUpChallengeToken,
             request.BindingVerifier,

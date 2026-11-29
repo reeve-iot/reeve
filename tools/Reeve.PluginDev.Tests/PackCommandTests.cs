@@ -86,8 +86,11 @@ public sealed class PackCommandTests : IAsyncLifetime
             var hash = Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(dllPath))).ToLowerInvariant();
             build.GetProperty("sha256").GetString().Should().Be(hash);
             build.GetProperty("minBackendVersion").GetString().Should().Be("1.0.2");
+            PluginSignatureVerifier.VerifyBuild(dllPath, build.GetProperty("signature").GetString(), null,
+                    [new SigningKeyCandidate(publicKey, null, Pinned: true)])
+                .Status.Should().Be(SignatureStatus.Verified, "the signature covers every file of the build, Direct.Package.dll included");
             PluginSignatureVerifier.Verify(dllPath, build.GetProperty("signature").GetString(), null, publicKey, null)
-                .Status.Should().Be(SignatureStatus.Verified);
+                .Status.Should().NotBe(SignatureStatus.Verified, "the signature is over the build listing, not the entry alone");
         }
 
         var entries = ReadTar(Path.Combine(output, "layer.tar"));

@@ -15,6 +15,7 @@ public sealed class PluginInstallSignatureStatusTests : IDisposable
 
     private readonly Key _key;
     private readonly string _publicKeyBase64;
+    private readonly string _buildDir;
     private readonly string _dllPath;
     private static readonly byte[] DllBytes = Encoding.UTF8.GetBytes("pretend-this-is-a-managed-assembly");
 
@@ -25,15 +26,16 @@ public sealed class PluginInstallSignatureStatusTests : IDisposable
             ExportPolicy = KeyExportPolicies.AllowPlaintextExport,
         });
         _publicKeyBase64 = Convert.ToBase64String(_key.PublicKey.Export(KeyBlobFormat.RawPublicKey));
-        _dllPath = Path.Combine(Path.GetTempPath(), $"reeve-install-sig-{Guid.NewGuid():N}.dll");
+        _buildDir = Path.Combine(Path.GetTempPath(), $"reeve-install-sig-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(_buildDir);
+        _dllPath = Path.Combine(_buildDir, "Reeve.Plugins.Fixture.dll");
         File.WriteAllBytes(_dllPath, DllBytes);
     }
 
     public void Dispose()
     {
         _key.Dispose();
-        if (File.Exists(_dllPath))
-            File.Delete(_dllPath);
+        try { Directory.Delete(_buildDir, recursive: true); } catch (IOException) { }
     }
 
     private string Sign(byte[] bytes)

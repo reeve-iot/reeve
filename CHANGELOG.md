@@ -6,6 +6,31 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 
 ## [Unreleased]
 
+### Security
+
+- A native plugin's signature now covers every file of its build: the entry assembly, its third-party assemblies,
+  `.deps.json` and the native libraries of every runtime identifier. Before, only the entry assembly was signed, so
+  whoever could publish to a plugin's repository could swap a dependency under a valid signature. A build that holds
+  more than its entry and is signed over the entry alone now reads `Unsigned` (`signature_entry_only`); re-pack it with
+  `reeve-plugindev pack` or sign the build directory with `tools/sign-plugin.sh`. A single-file build keeps verifying
+  under its existing signature.
+- `Plugins:RequireSignatureWasm` verifies a WASM module at registration against the installation's repository pin and
+  the trusted, non-revoked keys. It used to trust a `publicKey` named in the module's own manifest, so a revoked key
+  kept loading and a correctly signed module without that field was refused.
+- Camera snapshots, event clips and streams pass on the upstream's Content-Type only when it is an image (snapshots)
+  or video (clips and streams) type; anything else goes out as `application/octet-stream`. The responses carry a
+  sandboxing Content-Security-Policy, so a camera or recorder that answers HTML or JavaScript cannot run script on the
+  Reeve origin.
+- A step-up through an identity provider no longer mints a token for an account that owns a second factor, unless that
+  provider has `SkipTwoFactor` set and so stands in for the factor at sign-in too.
+- A password sign-in on an account that still owes its bootstrap password rotation asks for the account's second factor
+  first, and the new password is held to the password policy.
+- Claiming a webhook id that no trigger holds deletes the invocation history recorded for its previous owner, so it is
+  never listed or replayed by the next owner.
+- Every GitHub Action in the workflows is pinned to a commit, and Renovate keeps the pins current. The Matter bridge
+  image pins its Node base image by digest, installs `cmake-js` and `node-addon-api` from the lockfile and refuses a
+  libdatachannel tag that does not resolve to its pinned commit.
+
 ## [1.0.1] - 2026-11-29
 
 Upgrading from 1.0.0:

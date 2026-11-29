@@ -46,11 +46,62 @@ public sealed class CameraStreamResultTests
     {
         var (context, body) = Context();
 
-        await new CameraStreamResult(Upstream(Jpeg([1, 2, 3]))).ExecuteResultAsync(context);
+        await new CameraStreamResult(Upstream(Jpeg([1, 2, 3])), CameraMediaKind.Image).ExecuteResultAsync(context);
 
         context.HttpContext.Response.StatusCode.Should().Be(200);
         context.HttpContext.Response.ContentType.Should().Be("image/jpeg");
         body.ToArray().Should().Equal(1, 2, 3);
+    }
+
+    [Theory]
+    [InlineData("text/html", false)]
+    [InlineData("text/html; charset=utf-8", true)]
+    [InlineData("application/javascript", false)]
+    [InlineData("text/javascript", true)]
+    [InlineData("image/svg+xml", false)]
+    [InlineData("application/xhtml+xml", false)]
+    [InlineData("video/mp4", false)]
+    [InlineData("image/jpeg", true)]
+    [InlineData("not a media type", false)]
+    public async Task An_upstream_type_the_route_does_not_serve_goes_out_as_opaque_bytes(string upstreamType, bool video)
+    {
+        var (context, body) = Context();
+        var content = new StringContent("<script src=\"/api/devices/x/camera/events/b/snapshot.jpg\"></script>");
+        content.Headers.Remove("Content-Type");
+        content.Headers.TryAddWithoutValidation("Content-Type", upstreamType);
+
+        await new CameraStreamResult(Upstream(content), video ? CameraMediaKind.Video : CameraMediaKind.Image).ExecuteResultAsync(context);
+
+        context.HttpContext.Response.StatusCode.Should().Be(200);
+        context.HttpContext.Response.ContentType.Should().Be("application/octet-stream");
+        body.Length.Should().BeGreaterThan(0, "the bytes still reach the viewer; only their type is not the upstream's to choose");
+    }
+
+    [Theory]
+    [InlineData("image/jpeg", false, "image/jpeg")]
+    [InlineData("IMAGE/PNG", false, "image/png")]
+    [InlineData("video/mp4; codecs=\"avc1.640028\"", true, "video/mp4")]
+    public async Task A_media_type_the_route_serves_is_passed_on_without_its_parameters(string upstreamType, bool video, string expected)
+    {
+        var (context, _) = Context();
+        var content = new ByteArrayContent([1]);
+        content.Headers.TryAddWithoutValidation("Content-Type", upstreamType);
+
+        await new CameraStreamResult(Upstream(content), video ? CameraMediaKind.Video : CameraMediaKind.Image).ExecuteResultAsync(context);
+
+        context.HttpContext.Response.ContentType.Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task The_response_is_a_sandboxed_document_that_runs_no_script()
+    {
+        var (context, _) = Context();
+
+        await new CameraStreamResult(Upstream(Jpeg([1])), CameraMediaKind.Image).ExecuteResultAsync(context);
+
+        var policy = context.HttpContext.Response.Headers.ContentSecurityPolicy.ToString();
+        policy.Should().StartWith("sandbox").And.Contain("default-src 'none'").And.NotContain("script-src");
+        context.HttpContext.Response.Headers.XContentTypeOptions.ToString().Should().Be("nosniff");
     }
 
     [Fact]
@@ -58,7 +109,7 @@ public sealed class CameraStreamResultTests
     {
         var (context, _) = Context();
 
-        await new CameraStreamResult(Upstream(Jpeg([1, 2, 3]))).ExecuteResultAsync(context);
+        await new CameraStreamResult(Upstream(Jpeg([1, 2, 3])), CameraMediaKind.Image).ExecuteResultAsync(context);
 
         context.HttpContext.Response.Headers.CacheControl.ToString().Should().Contain("no-store");
         context.HttpContext.Response.Headers.Pragma.ToString().Should().Contain("no-cache");
@@ -77,7 +128,7 @@ public sealed class CameraStreamResultTests
     {
         var (context, _) = Context();
 
-        await new CameraStreamResult(Upstream(Jpeg([]), upstream)).ExecuteResultAsync(context);
+        await new CameraStreamResult(Upstream(Jpeg([]), upstream), CameraMediaKind.Image).ExecuteResultAsync(context);
 
         context.HttpContext.Response.StatusCode.Should().Be(expected);
     }
@@ -89,7 +140,7 @@ public sealed class CameraStreamResultTests
         var content = new StringContent("streams: not found: cam-1\n  at go2rtc/streams.go:118");
         content.Headers.ContentType = new("text/plain");
 
-        await new CameraStreamResult(Upstream(content, HttpStatusCode.NotFound)).ExecuteResultAsync(context);
+        await new CameraStreamResult(Upstream(content, HttpStatusCode.NotFound), CameraMediaKind.Image).ExecuteResultAsync(context);
 
         var written = System.Text.Encoding.UTF8.GetString(body.ToArray());
         written.Should().NotContain("go2rtc").And.NotContain("cam-1");
@@ -127,7 +178,7 @@ public sealed class CameraStreamResultTests
         var (context, _) = Context();
         var slot = new Slot();
 
-        await new CameraStreamResult(Upstream(Jpeg([1])), slot.Lease())
+        await new CameraStreamResult(Upstream(Jpeg([1])), CameraMediaKind.Image, slot.Lease())
             .ExecuteResultAsync(context);
 
         slot.Released.Should().BeTrue();
@@ -141,7 +192,7 @@ public sealed class CameraStreamResultTests
         var slot = new Slot();
         var upstream = Upstream(new StreamContent(new BlockingStream(disconnect)));
 
-        var act = async () => await new CameraStreamResult(upstream, slot.Lease())
+        var act = async () => await new CameraStreamResult(upstream, CameraMediaKind.Image, slot.Lease())
             .ExecuteResultAsync(context);
 
         await act.Should().NotThrowAsync("a closed tab is not an error");
@@ -154,7 +205,7 @@ public sealed class CameraStreamResultTests
         using var disconnect = new CancellationTokenSource();
         var (context, _) = Context(disconnect.Token);
         var slot = new Slot();
-        var running = new CameraStreamResult(Upstream(new StreamContent(new HeldStream())), slot.Lease())
+        var running = new CameraStreamResult(Upstream(new StreamContent(new HeldStream())), CameraMediaKind.Image, slot.Lease())
             .ExecuteResultAsync(context);
 
         (await slot.RenewalAfterOnePeriodAsync()).Should().Be(1);
@@ -172,7 +223,7 @@ public sealed class CameraStreamResultTests
         using var disconnect = new CancellationTokenSource();
         var (context, body) = Context(disconnect.Token);
         var slot = new Slot { RenewalResult = CameraSlotRenewalResult.Refused };
-        var running = new CameraStreamResult(Upstream(new StreamContent(new HeldStream())), slot.Lease())
+        var running = new CameraStreamResult(Upstream(new StreamContent(new HeldStream())), CameraMediaKind.Image, slot.Lease())
             .ExecuteResultAsync(context);
 
         await slot.RenewalAfterOnePeriodAsync();
@@ -200,7 +251,7 @@ public sealed class CameraStreamResultTests
             RenewEvery,
             clock);
         var body = new HeldStream();
-        var running = new CameraStreamResult(Upstream(new StreamContent(body)), slot).ExecuteResultAsync(context);
+        var running = new CameraStreamResult(Upstream(new StreamContent(body)), CameraMediaKind.Image, slot).ExecuteResultAsync(context);
 
         clock.Advance(RenewEvery);
         await renewalThrew.Task.WaitAsync(HangGuard);
@@ -219,7 +270,7 @@ public sealed class CameraStreamResultTests
         http.Response.Body = new MemoryStream();
         var upstream = Upstream(new StreamContent(new CutAfterFirstChunkStream()));
 
-        await new CameraStreamResult(upstream)
+        await new CameraStreamResult(upstream, CameraMediaKind.Image)
             .ExecuteResultAsync(new ActionContext(http, new RouteData(), new ActionDescriptor()));
 
         response.Aborted.Should().BeTrue();
@@ -234,7 +285,7 @@ public sealed class CameraStreamResultTests
         http.Response.Body = new MemoryStream();
         var upstream = Upstream(new StreamContent(new BlockingStream(disconnect)));
 
-        await new CameraStreamResult(upstream)
+        await new CameraStreamResult(upstream, CameraMediaKind.Image)
             .ExecuteResultAsync(new ActionContext(http, new RouteData(), new ActionDescriptor()));
 
         response.Aborted.Should().BeFalse();
@@ -274,7 +325,7 @@ public sealed class CameraStreamResultTests
         var (context, _) = Context();
         var slot = new Slot();
         var body = new HeldStream();
-        var running = new CameraStreamResult(Upstream(new StreamContent(body)), slot.Lease())
+        var running = new CameraStreamResult(Upstream(new StreamContent(body)), CameraMediaKind.Image, slot.Lease())
             .ExecuteResultAsync(context);
         await slot.RenewalAfterOnePeriodAsync();
 

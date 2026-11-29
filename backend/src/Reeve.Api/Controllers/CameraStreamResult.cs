@@ -14,10 +14,45 @@ internal sealed record CameraViewerSlot(
     TimeSpan RenewEvery,
     TimeProvider Clock);
 
+/// <summary>What a camera route serves, and so which response types it may pass on.</summary>
+internal enum CameraMediaKind
+{
+    Image,
+    Video,
+}
+
+/// <summary>
+/// Copies a camera upstream's body to the response. The upstream (a camera, recorder or workload on the household
+/// network) is not trusted with the API origin: its Content-Type is passed on only when it is a media type the route
+/// serves, anything else goes out as <c>application/octet-stream</c>, and the response is a sandboxed document with no
+/// script, so an upstream that answers HTML or JavaScript cannot run it as the signed-in viewer.
+/// </summary>
 internal sealed class CameraStreamResult(
-    CameraUpstreamResponse upstream, CameraViewerSlot? slot = null, bool endsOnShutdown = false)
+    CameraUpstreamResponse upstream, CameraMediaKind kind, CameraViewerSlot? slot = null, bool endsOnShutdown = false)
     : IActionResult
 {
+    internal const string ContentSecurityPolicy =
+        "sandbox; default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'";
+
+    private const string Fallback = "application/octet-stream";
+
+    private static readonly string[] ImageTypes = ["image/jpeg", "image/png", "image/webp", "image/gif", "image/avif"];
+
+    private static readonly string[] VideoTypes = ["video/mp4", "video/webm", "video/quicktime", "video/mp2t"];
+
+    internal static string SafeContentType(string? upstreamContentType, CameraMediaKind kind)
+    {
+        if (upstreamContentType is null
+            || !Microsoft.Net.Http.Headers.MediaTypeHeaderValue.TryParse(upstreamContentType, out var parsed)
+            || parsed.MediaType.Value is not { } mediaType)
+        {
+            return Fallback;
+        }
+
+        var allowed = kind == CameraMediaKind.Image ? ImageTypes : VideoTypes;
+        return allowed.FirstOrDefault(type => string.Equals(type, mediaType, StringComparison.OrdinalIgnoreCase)) ?? Fallback;
+    }
+
     public async Task ExecuteResultAsync(ActionContext context)
     {
         var http = context.HttpContext;
@@ -41,10 +76,9 @@ internal sealed class CameraStreamResult(
             }
 
             response.StatusCode = (int)upstream.StatusCode;
-            if (upstream.ContentType is { } contentType)
-            {
-                response.ContentType = contentType;
-            }
+            response.ContentType = SafeContentType(upstream.ContentType, kind);
+            response.Headers.ContentSecurityPolicy = ContentSecurityPolicy;
+            response.Headers.XContentTypeOptions = "nosniff";
 
             await upstream.Body.CopyToAsync(response.Body, cancellationToken).ConfigureAwait(false);
         }

@@ -366,7 +366,7 @@ public sealed class StepUpServiceTests
             "backup_code" => await service.VerifyBackupCodeAsync(
                 fixture.UserId, begin.ChallengeToken, StepUpFixture.Verifier, fixture.RawBackupCodes[0]),
             _ => await service.MintAfterProviderProofAsync(
-                fixture.UserId, nameof(StepUpPurpose.DisableTwoFactor), begin.ChallengeToken, StepUpFixture.Verifier),
+                fixture.UserId, StepUpFixture.TrustedProviderId, nameof(StepUpPurpose.DisableTwoFactor), begin.ChallengeToken, StepUpFixture.Verifier),
         };
 
         racing.Fired.Should().BeTrue();
@@ -374,9 +374,65 @@ public sealed class StepUpServiceTests
         minted.Should().BeNull("the rival already turned the challenge into a step-up token");
     }
 
+    private static SignInMethodSnapshot LinkedTo(Guid providerId) =>
+        new(false, [new UsableProviderLink(Guid.NewGuid(), providerId, "IdP", "https://idp.example", "subject")]);
+
+    [Fact]
+    public async Task A_provider_that_does_not_stand_in_for_the_second_factor_is_not_offered_to_an_account_that_owns_one()
+    {
+        await using var fixture = await StepUpFixture.WithConfirmedTotpAsync(unusedBackupCodes: 3);
+        fixture.SignInMethods.ReadAsync(fixture.UserId, Arg.Any<CancellationToken>())
+            .Returns(LinkedTo(StepUpFixture.UntrustedProviderId));
+
+        var begin = await fixture.Service.BeginAsync(fixture.UserId, StepUpPurpose.AddFactor, StepUpFixture.Verifier);
+
+        begin.AvailableMethods.Should().Contain("totp").And.NotContain("provider").And.NotContain("password");
+        (await fixture.Service.BeginProviderAsync(fixture.UserId, begin.ChallengeToken, StepUpFixture.Verifier))
+            .Should().BeNull("a provider sign-in that asks for the account's factor at login cannot replace it at step-up");
+    }
+
+    [Fact]
+    public async Task A_provider_proof_does_not_mint_for_an_account_with_a_factor_unless_the_provider_stands_in_for_it()
+    {
+        await using var fixture = await StepUpFixture.WithConfirmedTotpAsync(unusedBackupCodes: 3);
+        var begin = await fixture.Service.BeginAsync(fixture.UserId, StepUpPurpose.DisableTwoFactor, StepUpFixture.Verifier);
+
+        var minted = await fixture.Service.MintAfterProviderProofAsync(
+            fixture.UserId, StepUpFixture.UntrustedProviderId, nameof(StepUpPurpose.DisableTwoFactor), begin.ChallengeToken, StepUpFixture.Verifier);
+
+        minted.Should().BeNull();
+        await fixture.Audit.Received().WriteAsync(
+            Arg.Is<AppAuditEntry>(entry => entry.Action == "auth.step_up.failure"), Arg.Any<CancellationToken>());
+        (await fixture.Service.VerifyTotpAsync(fixture.UserId, begin.ChallengeToken, StepUpFixture.Verifier, fixture.CurrentTotpCode()))
+            .Should().NotBeNullOrEmpty("the refused provider proof leaves the challenge for the account's own factor");
+    }
+
+    [Fact]
+    public async Task A_provider_that_stands_in_for_the_second_factor_is_offered_and_mints_like_at_sign_in()
+    {
+        await using var fixture = await StepUpFixture.WithConfirmedTotpAsync(unusedBackupCodes: 3);
+        fixture.SignInMethods.ReadAsync(fixture.UserId, Arg.Any<CancellationToken>())
+            .Returns(LinkedTo(StepUpFixture.TrustedProviderId));
+
+        var begin = await fixture.Service.BeginAsync(fixture.UserId, StepUpPurpose.DisableTwoFactor, StepUpFixture.Verifier);
+        begin.AvailableMethods.Should().Contain("provider").And.NotContain("password");
+
+        (await fixture.Service.MintAfterProviderProofAsync(
+                fixture.UserId, StepUpFixture.TrustedProviderId, nameof(StepUpPurpose.DisableTwoFactor), begin.ChallengeToken, StepUpFixture.Verifier))
+            .Should().NotBeNullOrEmpty("the operator trusts that provider's own authentication in place of the factor");
+    }
+
     private sealed class StepUpFixture : IAsyncDisposable
     {
         public const string Verifier = "step-up-fixture-binding-verifier";
+
+        /// <summary>A provider whose sign-in stands in for the second factor (<c>SkipTwoFactor</c>).</summary>
+        public static readonly Guid TrustedProviderId = Guid.Parse("5d1f0c4e-7a0b-4d8e-9f53-1a2b3c4d5e6f");
+
+        /// <summary>A provider whose sign-in still asks for the account's own second factor.</summary>
+        public static readonly Guid UntrustedProviderId = Guid.Parse("8c2e1b7a-3f4d-4e5a-b6c7-d8e9f0a1b2c3");
+
+        public ISignInMethodReader SignInMethods => signInMethodReader;
 
         private readonly ReeveDbContext dbContext;
         private readonly MemoryCache cache;
@@ -506,6 +562,8 @@ public sealed class StepUpServiceTests
                 .Returns(new SignInMethodSnapshot(false, []));
             var passwordVerifier = Substitute.For<IPasswordVerifier>();
             var authService = Substitute.For<IAuthService>();
+            authService.CanForceReauthenticationAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(true);
+            authService.ProviderStandsInForSecondFactorAsync(TrustedProviderId, Arg.Any<CancellationToken>()).Returns(true);
 
             var service = new StepUpService(
                 challengeStore, tokenStore, totpService, backupCodeService, webAuthnService, auditWriter,
