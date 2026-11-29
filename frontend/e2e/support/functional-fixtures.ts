@@ -229,7 +229,7 @@ export async function driveFeedTriggerUntil(
 
 export async function getMailhogMessages(virtualApi: APIRequestContext) {
   const mailhogBaseUrl = process.env.E2E_MAILHOG_BASE_URL ?? 'http://127.0.0.1:8025'
-  const response = await virtualApi.get(`${mailhogBaseUrl}/api/messages`)
+  const response = await virtualApi.get(`${mailhogBaseUrl}/api/v2/messages`)
   await expect(response, 'get mailhog messages').toBeOK()
   const body = await response.json() as { items: MailhogMessage[] }
   return body.items
@@ -342,7 +342,7 @@ export function defaultEmailNotificationConfig() {
     SmtpPort: process.env.E2E_SMTP_PORT_FOR_BACKEND ?? '1025',
     SmtpFrom: 'test@reeve.local',
     SmtpTo: 'user@example.com',
-    SmtpUseSsl: 'false',
+    SmtpSecurity: 'None',
   }
 }
 
@@ -351,6 +351,8 @@ export async function ensureNotificationsPlugin(
   config: Record<string, string> = defaultEmailNotificationConfig(),
   displayName = 'E2E Notifications',
 ) {
+  // SmtpSecurity is required. A create fills the declared default, an update checks the config as sent.
+  config = { SmtpSecurity: 'Auto', ...config }
   const instances = await json<Array<{ id: string; pluginTypeId: string; displayName: string }>>(
     await api.get('/api/plugins/instances'),
     'get plugin instances',

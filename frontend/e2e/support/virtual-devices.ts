@@ -42,6 +42,12 @@ const SIMULATOR_HOST_PORT = Number(new URL(VIRTUAL_DEVICES_BASE_URL).port || '51
 
 const RECYCLE_GRACE_MS = 45_000
 
+// Every spec resets the database, which restarts the plugin instance, and each start closes the simulator's
+// gateway session for a fresh snapshot. The session client resets its reconnect backoff only after a session that
+// served for 30 s, so between specs the simulator can wait up to 30 s before it reconnects. Waits that depend on that
+// session have to outlast the cap.
+const SESSION_RECONNECT_WAIT_MS = 45_000
+
 export async function ensureVirtualDevicesPlugin(
   api: APIRequestContext,
   options: { portWaitMs?: number } = {},
@@ -272,7 +278,7 @@ export async function waitForSimulatorWorkloadHealthy(api: APIRequestContext) {
     if (!response.ok()) return false
     const body = (await response.json()) as { instances: Array<{ workloadId: string; state?: string }> }
     return body.instances.some((instance) => instance.workloadId === 'simulator' && instance.state === 'Healthy')
-  })
+  }, SESSION_RECONNECT_WAIT_MS)
 }
 
 export async function resyncVirtualDevices(api: APIRequestContext, pluginInstanceId: string) {
@@ -281,7 +287,7 @@ export async function resyncVirtualDevices(api: APIRequestContext, pluginInstanc
     if (!response.ok()) return false
     const data = (await response.json()) as { healthStatus?: string }
     return data.healthStatus === 'Healthy'
-  })
+  }, SESSION_RECONNECT_WAIT_MS)
 
   await waitFor('resync virtual devices plugin', async () => {
     const response = await api.post(`/api/plugins/instances/${pluginInstanceId}/resync`)
@@ -300,7 +306,7 @@ export async function waitForDeviceBySourceId(api: APIRequestContext, sourceId: 
     }
     const devices = (await response.json()) as Array<{ id: string; sourceId: string; friendlyName: string; deviceType: string }>
     return devices.find((device) => device.sourceId === sourceId)
-  })
+  }, SESSION_RECONNECT_WAIT_MS)
 }
 
 export async function waitForDeviceHeardFrom(api: APIRequestContext, deviceId: string, since: Date) {
