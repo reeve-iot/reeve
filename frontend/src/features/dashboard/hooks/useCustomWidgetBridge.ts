@@ -217,7 +217,8 @@ export function useCustomWidgetBridge(
         }
 
         case 'widget:log':
-          console.log(`[Widget:${widgetId}] ${data.payload.level}:`, data.payload.message);
+          // The widget's values are arguments, never part of the format string a %s in them would steer.
+          console.log('[Widget:%s] %s:', widgetId, data.payload.level, data.payload.message);
           break;
 
         case 'widget:resize':

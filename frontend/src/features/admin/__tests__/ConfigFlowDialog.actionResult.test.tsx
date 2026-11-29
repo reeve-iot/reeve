@@ -161,7 +161,7 @@ describe('ConfigFlowDialog — action-flow result payload', () => {
     const pathsOf = (svg: Element) => Array.from(svg.querySelectorAll('path')).map((p) => p.getAttribute('d'))
     expect(pathsOf(drawn)).toEqual(pathsOf(expected))
     expect(drawn.getAttribute('viewBox')).toBe(expected.getAttribute('viewBox'))
-    expect(screen.queryAllByText(new RegExp(payload.replace(/\./g, '\\.'))).length).toBeGreaterThan(0)
+    expect(screen.queryAllByText(new RegExp(payload.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))).length).toBeGreaterThan(0)
   })
 
   it('does not turn an ordinary result value into a QR code', async () => {

@@ -155,7 +155,7 @@ describe("loadConfig — REEVE_BACKEND_URL (the media ticket's fetch origin)", (
   });
 
   it("drops a trailing slash so callers can concatenate a path without doubling it", () => {
-    const config = loadConfig({ ...base, REEVE_BACKEND_URL: "http://reeve-backend.reeve.svc:8080/" });
+    const config = loadConfig({ ...base, REEVE_BACKEND_URL: "http://reeve-backend.reeve.svc:8080///" });
     expect(config.backendUrl).toBe("http://reeve-backend.reeve.svc:8080");
   });
 
