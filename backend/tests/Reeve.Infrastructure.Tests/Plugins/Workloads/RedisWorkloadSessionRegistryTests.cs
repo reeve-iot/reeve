@@ -876,6 +876,35 @@ public sealed class RedisWorkloadSessionRegistryTests
     }
 
     [Fact]
+    public async Task Evacuating_sends_a_close_frame_before_it_closes_the_socket()
+    {
+        var registry = NewRegistry();
+        var handle = NewHandle(InstanceA);
+        await registry.RegisterAsync(handle);
+
+        await registry.EvacuateLocalAsync(InstanceA, "reloading matter 3.9.0");
+
+        handle.LastFrame.Should().NotBeNull();
+        handle.LastFrame!.Type.Should().Be(SessionFrameType.Close,
+            "the CLOSE frame tells the sidecar the reload is deliberate, so it reconnects without climbing its backoff");
+        handle.ClosedWhenLastFrameSent.Should().BeFalse("the frame has to reach the sidecar before the socket closes");
+        handle.Closed.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Terminating_a_local_session_sends_no_close_frame()
+    {
+        var registry = NewRegistry();
+        var handle = NewHandle(InstanceA);
+        await registry.RegisterAsync(handle);
+
+        await registry.TerminateAsync(InstanceA, "token revoked");
+
+        handle.Closed.Should().BeTrue();
+        handle.LastFrame.Should().BeNull("a revoked session must keep backing off, not reconnect at once");
+    }
+
+    [Fact]
     public async Task Evacuating_leaves_the_presence_entry_exactly_as_it_was()
     {
         var registry = NewRegistry();
@@ -1583,6 +1612,7 @@ public sealed class RedisWorkloadSessionRegistryTests
         public string? CloseReason { get; private set; }
         public AdapterCommand? LastCommand { get; private set; }
         public SessionEnvelope? LastFrame { get; private set; }
+        public bool? ClosedWhenLastFrameSent { get; private set; }
 
         private int _frameSendCount;
         public int FrameSendCount => Volatile.Read(ref _frameSendCount);
@@ -1598,6 +1628,7 @@ public sealed class RedisWorkloadSessionRegistryTests
         {
             if (!Writable) return ValueTask.FromResult(false);
             LastFrame = envelope;
+            ClosedWhenLastFrameSent = Closed;
             Interlocked.Increment(ref _frameSendCount);
             return ValueTask.FromResult(true);
         }

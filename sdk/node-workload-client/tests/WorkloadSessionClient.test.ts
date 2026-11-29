@@ -642,6 +642,29 @@ describe('backoff schedule (injected sample + delay)', () => {
   it('keeps climbing the backoff when the gateway ends each short session with a REAUTH frame', async () => {
     expect(await attemptsAfterSessionsLasting(1_000, 'reauth-frame')).toEqual([1, 2, 3]);
   });
+
+  it('keeps climbing the backoff when the gateway answers the hello with a CLOSE frame instead of a hello-ack', async () => {
+    const factory = new MockGatewayFactory({ ...defaultOptions(), autoAckHello: false });
+    const delays = new ManualDelays();
+    const attempts: number[] = [];
+    const client = track(
+      new WorkloadSessionClient({
+        ...baseOptions(factory, new RecordingOwner(), delays),
+        backoffMaxMs: 30_000,
+        observer: { onReconnectScheduled: (attempt) => attempts.push(attempt) },
+      }),
+    );
+    client.start();
+    for (let connection = 1; connection <= 3; connection++) {
+      await waitFor(
+        () => factory.connections.length === connection && factory.current!.acceptedHello !== undefined,
+      );
+      factory.current!.serverClose('fenced');
+      await waitFor(() => attempts.length === connection && delays.pendingCount === 1);
+      delays.fireNext();
+    }
+    expect(attempts).toEqual([1, 2, 3]);
+  });
 });
 
 describe('lifecycle', () => {

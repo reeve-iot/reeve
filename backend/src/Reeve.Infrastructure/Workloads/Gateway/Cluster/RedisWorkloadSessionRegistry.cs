@@ -664,10 +664,10 @@ public sealed class RedisWorkloadSessionRegistry : IWorkloadSessionRegistry, IWo
     }
 
     public async ValueTask<bool> EvacuateLocalAsync(Guid instanceId, string reason, CancellationToken cancellationToken = default)
-        => await CloseLocalAsync(instanceId, reason, null, cancellationToken).ConfigureAwait(false);
+        => await CloseLocalAsync(instanceId, reason, null, cancellationToken, askToReconnect: true).ConfigureAwait(false);
 
     private async ValueTask<bool> CloseLocalAsync(Guid instanceId, string reason, WorkloadSessionDisconnectCause? cause,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, bool askToReconnect = false)
     {
         _orphanStrikes.TryRemove(instanceId, out _);
         if (!_localSessions.TryRemove(instanceId, out var handle))
@@ -680,8 +680,30 @@ public sealed class RedisWorkloadSessionRegistry : IWorkloadSessionRegistry, IWo
         _logger.LogInformation(
             "Force-closing local workload session {SessionId} for instance {InstanceId}: {Reason}.",
             handle.SessionId, instanceId, reason);
+        if (askToReconnect)
+        {
+            await SafeSendReconnectAsync(handle, reason, cancellationToken).ConfigureAwait(false);
+        }
+
         await SafeCloseAsync(handle, reason, cause, cancellationToken).ConfigureAwait(false);
         return true;
+    }
+
+    // A CLOSE frame ahead of the socket close tells the sidecar this is a deliberate reload, not a failure, so its
+    // session client reconnects on the first backoff step instead of climbing. An older client reads it as a drop.
+    private async ValueTask SafeSendReconnectAsync(IWorkloadSessionHandle handle, string reason, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await handle.SendAsync(
+                SessionProtocol.CreateClose(new CloseFrame($"reeve: {reason}, reconnect")),
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogDebug(ex, "Could not ask workload session {SessionId} for instance {InstanceId} to reconnect before closing it.",
+                handle.SessionId, handle.InstanceId);
+        }
     }
 
     public async Task OnCommandNudgeAsync(WorkloadCommandNudge nudge, CancellationToken cancellationToken)

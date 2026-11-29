@@ -20,10 +20,13 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   installed or updated, as the documentation already said. Before, the checksum was required but never checked.
 - A device history request for one metric now filters with a plain equality on the metric name, so PostgreSQL can
   use its index.
-- A workload sidecar now reconnects within half a second when the backend closes its session to fetch a fresh
-  snapshot, which it does each time the plugin instance starts. Before, a few restarts in quick succession pushed the
-  reconnect delay of the session client in `Reeve.Adapters.Protocol` and `@reeve-iot/workload-client` up to 30 s, and
-  the plugin's devices stayed offline that long. A dropped connection or a refused handshake still backs off as before.
+- A workload sidecar now reconnects on the first backoff step, within half a second by default, after the backend
+  starts, restarts, reloads or reconfigures its plugin instance. The backend sends the session a CLOSE frame before it
+  closes it for a reload, and the session client in `Reeve.Adapters.Protocol` and `@reeve-iot/workload-client` resets
+  its backoff on that frame. Before, a few restarts in quick succession pushed the reconnect delay up to 30 s, and the
+  plugin's devices stayed offline that long. Reconnects the backend declines while a reload is still running back off
+  as usual, but only for that one reload. A dropped connection or a refused handshake backs off as before, and a sidecar
+  built on an older SDK keeps the old behaviour until it updates.
 
 ### Security
 
