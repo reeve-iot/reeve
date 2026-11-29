@@ -16,7 +16,7 @@
 
   <ItemGroup>
     <PackageReference Include="ReeveWorkflow.Abstractions" Version="1.1.2" />
-    <PackageReference Include="Reeve.PluginAbstractions" Version="1.0.0" />
+    <PackageReference Include="Reeve.PluginAbstractions" Version="1.0.1" />
   </ItemGroup>
 
 </Project>
