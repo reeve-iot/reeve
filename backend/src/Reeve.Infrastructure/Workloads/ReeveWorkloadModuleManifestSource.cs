@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Reeve.Application.Common;
 using Reeve.Application.Workloads;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins;
@@ -91,7 +92,7 @@ public sealed class ReeveWorkloadModuleManifestSource(
         logger.LogWarning(
             "On-disk manifest for module '{ModuleId}' version {Version} declares a deployment this build "
             + "refuses; its update axes will fail closed until the module is re-published.",
-            moduleId, version);
+            LogValue.Safe(moduleId), LogValue.Safe(version));
         return GroupManifestRead.Unreadable;
     }
 
@@ -116,12 +117,12 @@ public sealed class ReeveWorkloadModuleManifestSource(
                 logger.LogWarning(
                     "Release manifest for repository {RepositoryId} version {Version} declares a deployment this "
                     + "build refuses ({ErrorCount} error(s)); its update axes will fail closed.",
-                    repositoryId, version, parse.ErrorCount);
+                    repositoryId, LogValue.Safe(version), parse.ErrorCount);
                 return GroupManifestRead.Unreadable;
             case WorkloadManifestParseMemo.ReleaseOutcome.Unparseable:
                 logger.LogWarning(parse.Failure,
                     "Release manifest for repository {RepositoryId} version {Version} was unparseable; treating as refused.",
-                    repositoryId, version);
+                    repositoryId, LogValue.Safe(version));
                 return GroupManifestRead.Unreadable;
             default:
                 return GroupManifestRead.Absent;

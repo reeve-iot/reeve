@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Reeve.Application.Common;
 using Reeve.Application.Onboarding;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
@@ -129,7 +130,7 @@ public sealed class DeviceOnboardingService : IDeviceOnboardingService
         {
             _logger.LogWarning(ex,
                 "Onboarding initiate failed for instance {InstanceId} (kind {Kind}): provider context fetch failed.",
-                request.PluginInstanceId, request.Kind);
+                request.PluginInstanceId, LogValue.Safe(request.Kind));
             return InitiateOnboardingResult.TargetUnavailable();
         }
 

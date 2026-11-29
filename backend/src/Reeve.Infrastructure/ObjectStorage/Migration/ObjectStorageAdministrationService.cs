@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
+using Reeve.Application.Common;
 using Reeve.Application.Configuration;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Auditing;
@@ -114,7 +115,7 @@ internal sealed class ObjectStorageAdministrationService : IObjectStorageAdminis
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
 
-        _logger.LogInformation("Object storage provider '{Provider}' ({Kind}) added.", name, kind);
+        _logger.LogInformation("Object storage provider '{Provider}' ({Kind}) added.", LogValue.Safe(name), kind);
         return ToDto(provider with { Origin = ObjectStorageProviderOrigin.Database });
     }
 
@@ -158,7 +159,7 @@ internal sealed class ObjectStorageAdministrationService : IObjectStorageAdminis
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
 
-        _logger.LogInformation("Object storage provider '{Provider}' updated.", name);
+        _logger.LogInformation("Object storage provider '{Provider}' updated.", LogValue.Safe(name));
         return ToDto(updated with { Origin = ObjectStorageProviderOrigin.Database });
     }
 
@@ -179,7 +180,7 @@ internal sealed class ObjectStorageAdministrationService : IObjectStorageAdminis
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
 
-        _logger.LogInformation("Object storage provider '{Provider}' removed.", name);
+        _logger.LogInformation("Object storage provider '{Provider}' removed.", LogValue.Safe(name));
     }
 
     public async Task<SwitchBackendResult> StartSwitchAsync(SwitchBackendRequest request, CancellationToken ct = default, CapabilityCaller caller = CapabilityCaller.Actor)

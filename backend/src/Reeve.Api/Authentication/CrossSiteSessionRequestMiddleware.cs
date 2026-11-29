@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Reeve.Application.Common;
 using Reeve.Contracts;
 
 namespace Reeve.Api.Authentication;
@@ -43,7 +44,7 @@ public sealed class CrossSiteSessionRequestMiddleware(
 
         logger.LogWarning(
             "Refused {Method} {Path}: it carried the session cookie from a {FetchSite} page with origin {Origin}, which Cors:AllowedOrigins does not list.",
-            request.Method, request.Path, fetchSite, origin);
+            LogValue.Safe(request.Method), LogValue.Safe(request.Path.ToString()), LogValue.Safe(fetchSite), LogValue.Safe(origin));
 
         var problem = new ProblemDetails
         {

@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Alerts;
+using Reeve.Application.Common;
 using Reeve.Application.Repairs;
 using Reeve.Domain.Alerts;
 using Reeve.Infrastructure.Persistence;
@@ -180,7 +181,7 @@ public sealed class RepairFlowOrchestrator(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Repair flow {FlowId} SubmitAsync threw for step {StepId}.", session.FlowId, stepId);
+            logger.LogError(ex, "Repair flow {FlowId} SubmitAsync threw for step {StepId}.", LogValue.Safe(session.FlowId), LogValue.Safe(stepId));
             await store.RemoveAsOwnerAsync(session.FlowId, replicaRelay.Local, cancellationToken);
             return new RepairFlowSubmitResult.Error("An internal error occurred. Please try again.");
         }
@@ -295,7 +296,7 @@ public sealed class RepairFlowOrchestrator(
         if (change == FlowOwnerChange.Changed)
         {
             logger.LogInformation("Repair flow {FlowId} adopted by {ReplicaId} from {PreviousOwner}.",
-                flowId, local.ReplicaId, from?.ReplicaId ?? "no recorded owner");
+                LogValue.Safe(flowId), local.ReplicaId, from?.ReplicaId ?? "no recorded owner");
         }
 
         return change != FlowOwnerChange.OwnedByAnother;

@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Authorization;
+using Reeve.Application.Common;
 using Reeve.Contracts;
 using Reeve.Domain.Permissions;
 using Reeve.PluginAbstractions.Views;
@@ -65,7 +66,7 @@ public sealed class PluginViewService(
             {
                 logger.LogWarning(
                     "Plugin instance {InstanceId}: IPluginViewProvider.BuildViewAsync({ViewId}) exceeded the {Timeout}s budget; dropping view.",
-                    instanceId, viewId, timeoutSeconds);
+                    instanceId, LogValue.Safe(viewId), timeoutSeconds);
                 return null;
             }
             return await buildTask;
@@ -79,7 +80,7 @@ public sealed class PluginViewService(
             logger.LogWarning(
                 ex,
                 "Plugin instance {InstanceId}: IPluginViewProvider.BuildViewAsync({ViewId}) threw {ExceptionType}; dropping view.",
-                instanceId, viewId, ex.GetType().Name);
+                instanceId, LogValue.Safe(viewId), ex.GetType().Name);
             return null;
         }
     }

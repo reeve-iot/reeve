@@ -41,8 +41,8 @@ public sealed class HelloWorldPlugin : INotificationSink
         Guid? userId = null,
         CancellationToken cancellationToken = default)
     {
-        logger.LogInformation("[HelloWorld:{InstanceId}] {Title}: {Message}", instanceId, title, message);
-        Console.WriteLine($"[HelloWorld] {title}: {message}");
+        logger.LogInformation("[HelloWorld:{InstanceId}] {Title}: {Message}", instanceId, OneLine(title), OneLine(message));
+        Console.WriteLine($"[HelloWorld] {OneLine(title)}: {OneLine(message)}");
         return Task.CompletedTask;
     }
 
@@ -53,11 +53,14 @@ public sealed class HelloWorldPlugin : INotificationSink
         Guid? userId = null,
         CancellationToken cancellationToken = default)
     {
-        logger.LogInformation("[HelloWorld:{InstanceId}] Test: {Title}: {Message}", instanceId, title, message);
-        Console.WriteLine($"[HelloWorld] Test: {title}: {message}");
+        logger.LogInformation("[HelloWorld:{InstanceId}] Test: {Title}: {Message}", instanceId, OneLine(title), OneLine(message));
+        Console.WriteLine($"[HelloWorld] Test: {OneLine(title)}: {OneLine(message)}");
         var result = new NotificationChannelResult("HelloWorld", true, null);
         return Task.FromResult<IReadOnlyCollection<NotificationChannelResult>>([result]);
     }
+
+    // Keeps one log entry on one line: escapes CR/LF in caller-supplied text so it cannot forge extra entries.
+    private static string OneLine(string value) => value.Replace("\r", "\\r").Replace("\n", "\\n");
 
     public ValueTask DisposeAsync()
     {

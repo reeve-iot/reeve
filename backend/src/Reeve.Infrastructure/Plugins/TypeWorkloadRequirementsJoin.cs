@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Reeve.Application.Common;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Domain;
@@ -31,7 +32,7 @@ internal static class TypeWorkloadRequirementsJoin
                 {
                     combined.Remove(id);
                     unjoinable.Add(id);
-                    logger.LogWarning("Could not join judged workload consent requirements for {PluginTypeId}/{WorkloadId}; leaving it unrecorded.", pluginTypeId, id);
+                    logger.LogWarning("Could not join judged workload consent requirements for {PluginTypeId}/{WorkloadId}; leaving it unrecorded.", LogValue.Safe(pluginTypeId), id);
                 }
                 else combined[id] = joined;
             }

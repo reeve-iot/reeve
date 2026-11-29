@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Automations;
+using Reeve.Application.Common;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
@@ -32,7 +33,7 @@ public sealed class WebhookTriggerService(
             (secret, callback),
             (key, _) =>
             {
-                logger.LogWarning("Webhook {WebhookId} already registered; overwriting existing callback.", key);
+                logger.LogWarning("Webhook {WebhookId} already registered; overwriting existing callback.", LogValue.Safe(key));
                 return (secret, callback);
             });
     }
@@ -60,7 +61,7 @@ public sealed class WebhookTriggerService(
                 _ => FireNotArmedHere(target), cancellationToken);
         }
 
-        logger.LogWarning("Webhook {WebhookId} not found or not active.", webhookId);
+        logger.LogWarning("Webhook {WebhookId} not found or not active.", LogValue.Safe(webhookId));
         return null;
     }
 
@@ -77,11 +78,11 @@ public sealed class WebhookTriggerService(
         if (!SecretsMatch(expectedSecret, providedSecret))
         {
             logger.LogWarning("Webhook {WebhookId} was called from {SourceIp} with a missing or wrong secret; the call was refused and not stored.",
-                webhookId, sourceIp);
+                LogValue.Safe(webhookId), LogValue.Safe(sourceIp));
             return null;
         }
 
-        logger.LogInformation("Webhook {WebhookId} accepted; dispatching workflow in the background.", webhookId);
+        logger.LogInformation("Webhook {WebhookId} accepted; dispatching workflow in the background.", LogValue.Safe(webhookId));
         var invocationId = await LogInvocationAsync(webhookId, headers, body, sourceIp, 202, null, cancellationToken);
 
         var backgroundToken = appLifetime.ApplicationStopping;
@@ -99,11 +100,11 @@ public sealed class WebhookTriggerService(
                 catch (Exception ex) when (OfflineTargetRunFailure.Of(ex) is { } offline)
                 {
                     logger.LogWarning("Background execution of webhook {WebhookId} failed at node {NodeId}: {Reason}",
-                        webhookId, offline.NodeId, offline.Message);
+                        LogValue.Safe(webhookId), offline.NodeId, offline.Message);
                 }
                 catch (Exception ex)
                 {
-                    logger.LogError(ex, "Background execution of webhook {WebhookId} failed.", webhookId);
+                    logger.LogError(ex, "Background execution of webhook {WebhookId} failed.", LogValue.Safe(webhookId));
                 }
             },
             backgroundToken).ContinueWith(
@@ -251,7 +252,7 @@ public sealed class WebhookTriggerService(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Failed to log webhook invocation for {WebhookId}.", webhookId);
+            logger.LogError(ex, "Failed to log webhook invocation for {WebhookId}.", LogValue.Safe(webhookId));
         }
 
         return invocationId;

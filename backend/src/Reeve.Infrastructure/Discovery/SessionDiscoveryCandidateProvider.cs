@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Reeve.Application.Common;
 using Reeve.Discovery.Contracts;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.PluginAbstractions.Discovery;
@@ -34,7 +35,7 @@ public sealed class SessionDiscoveryCandidateProvider : IWorkloadDiscoveryCandid
         {
             _logger.LogDebug(
                 "Session discovery candidate rejected: type={Type} identifier={Identifier} reason={Reason}",
-                envelope.Type, envelope.Identifier, rejectionReason);
+                LogValue.Safe(envelope.Type), LogValue.Safe(envelope.Identifier), rejectionReason);
             return false;
         }
 

@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
+using Reeve.Application.Common;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Cluster;
 
@@ -61,11 +62,11 @@ public sealed class FlowSubmitRouter(
                     return ToResult(answered.Reply);
                 case ReplicaRelayOutcome.NotTaken:
                     logger.LogWarning("Flow {FlowId}: its owner {ReplicaId} did not take a forwarded submit: it was busy, or not reached in time.",
-                        envelope.FlowId, owner.ReplicaId);
+                        LogValue.Safe(envelope.FlowId), owner.ReplicaId);
                     return OwnerBusy();
                 case ReplicaRelayOutcome.NoAnswer:
                     logger.LogWarning("Flow {FlowId}: its owner {ReplicaId} took a forwarded submit and did not answer in time.",
-                        envelope.FlowId, owner.ReplicaId);
+                        LogValue.Safe(envelope.FlowId), owner.ReplicaId);
                     return ErrorResult(StatusCodes.Status504GatewayTimeout, ConfigFlowErrorCodes.FlowOwnerNoAnswer,
                         "The server running this flow did not finish the step in time. It may still complete; check before trying again.");
                 case ReplicaRelayOutcome.Failed:
@@ -111,13 +112,13 @@ public sealed class FlowSubmitRouter(
 
     private RetryLaterResult StoppingHere(string flowId)
     {
-        logger.LogInformation("Flow {FlowId}: not submitted, because this process is stopping.", flowId);
+        logger.LogInformation("Flow {FlowId}: not submitted, because this process is stopping.", LogValue.Safe(flowId));
         return OwnerBusy();
     }
 
     private RetryLaterResult FencedHere(string flowId)
     {
-        logger.LogInformation("Flow {FlowId}: not submitted, because this replica is fenced.", flowId);
+        logger.LogInformation("Flow {FlowId}: not submitted, because this replica is fenced.", LogValue.Safe(flowId));
         return OwnerBusy();
     }
 
