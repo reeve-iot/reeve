@@ -3,37 +3,55 @@
     The native Extism runtime (libextism.so, Wasmtime inside) that Extism.Sdk's DllImport("extism") loads.
 
     It is taken from the upstream GitHub release instead of the NuGet package Extism.runtime.linux-x64, whose newest
-    build (1.13.0) bundles Wasmtime 37 and has no successor. Linux x64 only, as the package was.
+    build (1.13.0) bundles Wasmtime 37 and has no successor. Linux x64 and linux arm64, selected by ReeveExtismRuntimeRid.
 
     Provenance: https://github.com/extism/extism/releases/tag/v1.41.0 (commit 051b765bb6abe4fe95d5e4f489f03ad7b137edbc),
-    asset libextism-x86_64-unknown-linux-gnu-v1.41.0.tar.gz, built by upstream CI with rustc 1.99.0. The tarball hash is
-    the one in the release's libextism-x86_64-unknown-linux-gnu-v1.41.0.checksum.txt, and was recomputed on the
-    downloaded file. The library hash is that of libextism.so inside the tarball. The licences of the crates linked into
+    assets libextism-x86_64-unknown-linux-gnu-v1.41.0.tar.gz and libextism-aarch64-unknown-linux-gnu-v1.41.0.tar.gz,
+    built by upstream CI with rustc 1.99.0. Each tarball hash is the one in the release's matching
+    libextism-<triple>-v1.41.0.checksum.txt, and was recomputed on the downloaded file. Each library hash is that of
+    libextism.so inside its tarball. The licences of the crates linked into
     it are listed in tools/third-party-notices/licenses/Extism.runtime-<version>-crates.txt, which
     tools/third-party-notices/extism-runtime/generate.sh produces.
 
-    ReeveExtismRuntimeVersion (in Directory.Build.props, so the notices can name the same version),
-    ReeveExtismRuntimeTarballSha256 and ReeveExtismRuntimeLibrarySha256 change together, and so do the pins in
+    ReeveExtismRuntimeVersion (in Directory.Build.props, so the notices can name the same version) and the tarball and
+    library hashes of both architectures change together, and so do the pins in
     generate.sh and the crate list. Renovate does not track this file.
 
     Reeve.Infrastructure is a library, so a RuntimeIdentifier given to the app being published does not reach it. The
     target runtime is ReeveExtismRuntimeRid, which the backend Dockerfile passes on the command line; Directory.Build.targets
     derives ReeveExtismRuntimeApplies from it, so the third-party notices list the runtime only where it is bundled.
 
-    The tarball is downloaded once into a cache beside the NuGet package folder and checked against the pinned hash;
+    The tarball is downloaded once per version and architecture into a cache beside the NuGet package folder and checked against the pinned hash;
     the extracted library is checked against its pinned hash on every build. The library lands in the output root of
     every project that references Reeve.Infrastructure (build, test and publish output), where the host probes first.
   -->
   <PropertyGroup>
+    <!-- Directory.Build.targets, which settles the runtime for the other projects, is evaluated after this file. -->
+    <_ReeveExtismRid>$(ReeveExtismRuntimeRid)</_ReeveExtismRid>
+    <_ReeveExtismRid Condition="'$(_ReeveExtismRid)' == ''">$(RuntimeIdentifier)</_ReeveExtismRid>
+    <_ReeveExtismRid Condition="'$(_ReeveExtismRid)' == ''">$(NETCoreSdkPortableRuntimeIdentifier)</_ReeveExtismRid>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(_ReeveExtismRid)' == 'linux-x64'">
+    <ReeveExtismRuntimeTriple>x86_64-unknown-linux-gnu</ReeveExtismRuntimeTriple>
     <ReeveExtismRuntimeTarballSha256>753cef478c853556212f6ad64b6e98adbc8b7908931c54b79678bb7c1fb2643b</ReeveExtismRuntimeTarballSha256>
     <ReeveExtismRuntimeLibrarySha256>44eb7ed56c6b5610b97b9aa62a436e6ff7e3175730e487c42bb67105185d7e01</ReeveExtismRuntimeLibrarySha256>
-    <ReeveExtismRuntimeTarball>libextism-x86_64-unknown-linux-gnu-v$(ReeveExtismRuntimeVersion).tar.gz</ReeveExtismRuntimeTarball>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(_ReeveExtismRid)' == 'linux-arm64'">
+    <ReeveExtismRuntimeTriple>aarch64-unknown-linux-gnu</ReeveExtismRuntimeTriple>
+    <ReeveExtismRuntimeTarballSha256>c8bf58093b036a6741408511c74ba27da1d6f5c9a48b2668fa7638a7028ad66c</ReeveExtismRuntimeTarballSha256>
+    <ReeveExtismRuntimeLibrarySha256>947efb5d680c2651f33021c28effe7f8516d71f9ce41d2412ec9807565b1b3ee</ReeveExtismRuntimeLibrarySha256>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <ReeveExtismRuntimeTarball>libextism-$(ReeveExtismRuntimeTriple)-v$(ReeveExtismRuntimeVersion).tar.gz</ReeveExtismRuntimeTarball>
     <ReeveExtismRuntimeUrl>https://github.com/extism/extism/releases/download/v$(ReeveExtismRuntimeVersion)/$(ReeveExtismRuntimeTarball)</ReeveExtismRuntimeUrl>
 
     <ReeveExtismRuntimePackagesRoot>$(NuGetPackageRoot)</ReeveExtismRuntimePackagesRoot>
     <ReeveExtismRuntimePackagesRoot Condition="'$(ReeveExtismRuntimePackagesRoot)' == '' and '$(NUGET_PACKAGES)' != ''">$(NUGET_PACKAGES)</ReeveExtismRuntimePackagesRoot>
     <ReeveExtismRuntimePackagesRoot Condition="'$(ReeveExtismRuntimePackagesRoot)' == ''">$([System.Environment]::GetFolderPath(SpecialFolder.UserProfile))/.nuget/packages</ReeveExtismRuntimePackagesRoot>
-    <ReeveExtismRuntimeCacheDir>$([MSBuild]::NormalizeDirectory('$(ReeveExtismRuntimePackagesRoot)', '..', 'reeve-extism-runtime', '$(ReeveExtismRuntimeVersion)'))</ReeveExtismRuntimeCacheDir>
+    <ReeveExtismRuntimeCacheDir>$([MSBuild]::NormalizeDirectory('$(ReeveExtismRuntimePackagesRoot)', '..', 'reeve-extism-runtime', '$(ReeveExtismRuntimeVersion)', '$(_ReeveExtismRid)'))</ReeveExtismRuntimeCacheDir>
     <ReeveExtismRuntimeLibrary>$(ReeveExtismRuntimeCacheDir)libextism.so</ReeveExtismRuntimeLibrary>
 
   </PropertyGroup>
@@ -50,7 +68,7 @@
           BeforeTargets="BeforeBuild"
           Condition="'$(ReeveExtismRuntimeApplies)' != 'true'">
     <Message Importance="high"
-             Text="Reeve pins the Extism runtime $(ReeveExtismRuntimeVersion) for linux-x64 only; not bundling libextism.so for $(ReeveExtismRuntimeRid), so WASM plugins cannot load there." />
+             Text="Reeve pins the Extism runtime $(ReeveExtismRuntimeVersion) for linux-x64 and linux-arm64 only; not bundling libextism.so for $(ReeveExtismRuntimeRid), so WASM plugins cannot load there." />
   </Target>
 
   <Target Name="ReeveFetchExtismRuntime"

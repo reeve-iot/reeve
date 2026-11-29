@@ -4,7 +4,7 @@
   <PropertyGroup>
     <ReeveExtismRuntimeRid Condition="'$(ReeveExtismRuntimeRid)' == ''">$(RuntimeIdentifier)</ReeveExtismRuntimeRid>
     <ReeveExtismRuntimeRid Condition="'$(ReeveExtismRuntimeRid)' == ''">$(NETCoreSdkPortableRuntimeIdentifier)</ReeveExtismRuntimeRid>
-    <ReeveExtismRuntimeApplies Condition="'$(ReeveExtismRuntimeRid)' == 'linux-x64'">true</ReeveExtismRuntimeApplies>
+    <ReeveExtismRuntimeApplies Condition="'$(ReeveExtismRuntimeRid)' == 'linux-x64' or '$(ReeveExtismRuntimeRid)' == 'linux-arm64'">true</ReeveExtismRuntimeApplies>
   </PropertyGroup>
 
   <Import Project="$(MSBuildThisFileDirectory)tools/third-party-notices/ThirdPartyNotices.targets"

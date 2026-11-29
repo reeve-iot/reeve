@@ -120,7 +120,7 @@ function render() {
     "",
     "## Not distributed",
     "",
-    "These appear in `package-lock.json` but are **not installed** on the image's platform (`linux-x64-gnu`), so",
+    `These appear in \`package-lock.json\` but are **not installed** on the image's platform (\`linux-${process.arch}-gnu\`), so`,
     "they are not distributed and no notice is owed for them:",
     "",
     ...notInstalled.map((n) => `- \`${n}\``),

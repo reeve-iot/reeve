@@ -46,8 +46,8 @@ Each ecosystem joins as its own fabric. The fabric and credential state lives on
 - Per ecosystem, the hub needed for remote access and voice (see [Hub requirements](#hub-requirements)).
   Control on the same network needs only the controller app.
 
-The published image is linux/amd64, runs `node dist/main.js` as the non-root `node` user and has a
-read-only root filesystem with a writable `/tmp`.
+The published image is available for linux/amd64 and linux/arm64, runs `node dist/main.js` as the non-root
+`node` user and has a read-only root filesystem with a writable `/tmp`.
 
 ## Deploying it
 

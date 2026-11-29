@@ -166,8 +166,8 @@ topologies, see the [operator guide](docs/operations/README.md).
 | `ghcr.io/reeve-iot/reeve-frontend` | The web application behind nginx |
 | `ghcr.io/reeve-iot/reeve-matter-bridge` | The optional Matter bridge |
 
-Tags are `1.0.0`, `1.0`, `1` and `latest`. Images are published for linux/amd64. The Android companion is an APK
-attached to each [GitHub release](https://github.com/reeve-iot/reeve/releases).
+Tags are `1.0.0`, `1.0`, `1` and `latest`. Images are published for linux/amd64 and linux/arm64. The Android
+companion is an APK attached to each [GitHub release](https://github.com/reeve-iot/reeve/releases).
 
 ### Backup
 
@@ -249,8 +249,8 @@ The full index is [docs/README.md](docs/README.md).
 
 ## Platforms and licence
 
-Official images are published for linux/amd64. ARM64 is not published but builds locally with
-`docker buildx build --platform linux/arm64`. The mobile companion is Android.
+Official images are published for linux/amd64 and linux/arm64, and WebAssembly plugins run on both. The mobile
+companion is Android.
 
 Reeve is MIT-licensed but needs TimescaleDB Community edition: it uses compression, retention policies and continuous
 aggregates, which are Timescale License features, so the Apache-2.0-only `-oss` edition is not enough. Self-hosting
