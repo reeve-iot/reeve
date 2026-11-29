@@ -494,7 +494,7 @@ Declining the workload session for instance 0c73170d…: the plugin instance …
 replica. The adapter will reconnect.
 ```
 
-A plugin update reloads one replica at a time, so an adapter the reloading replica refuses reconnects to another one. An install that is not an update, a configuration edit and a WASM activation reload every replica at once. The recycle is then fleet-wide, and observation stops for the assembly swap plus the adapter's reconnect delay. Each refusal counts as a failed attempt on the adapter side and advances its jittered backoff (500 ms doubling toward a 30 s cap), so the gap is longer than the swap itself and still shorter than a pod restart.
+A plugin update reloads one replica at a time, so an adapter the reloading replica refuses reconnects to another one. An install that is not an update, a configuration edit and a WASM activation reload every replica at once. The recycle is then fleet-wide, and observation stops for the assembly swap plus the adapter's reconnect delay. The reload first tries to send each session it evacuates a CLOSE frame (best effort, bounded at 2 s), so an adapter on a current SDK starts its backoff again from the first step. Each refusal during the reload then counts as a failed attempt and advances its jittered backoff (500 ms doubling toward a 30 s cap), so the gap is longer than the swap itself and still shorter than a pod restart.
 
 **If a session will not close, the reload goes ahead anyway** after `Workloads:Gateway:InstallEvacuationTimeoutSeconds` (15 s) and names the instance that was still live. Its owner will not vouch for the rest of that session.
 

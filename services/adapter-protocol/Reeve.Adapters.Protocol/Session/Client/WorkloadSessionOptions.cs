@@ -34,9 +34,9 @@ public sealed class WorkloadSessionOptions
     /// <summary>Reconnect base delay.</summary>
     public TimeSpan BackoffBaseDelay { get; init; } = ReconnectBackoff.DefaultBaseDelay;
 
-    /// <summary>Reconnect delay cap. A session that served at least this long resets the backoff to its base
-    /// delay; one the gateway closes sooner keeps climbing, so a server that keeps closing fresh sessions is
-    /// retried no faster than the backoff allows.</summary>
+    /// <summary>Reconnect delay cap. A session that served at least this long, or one the gateway ended with a
+    /// CLOSE frame after the handshake, resets the backoff to its base delay. One that drops sooner keeps climbing,
+    /// so a server that keeps dropping fresh sessions is retried no faster than the backoff allows.</summary>
     public TimeSpan BackoffMaxDelay { get; init; } = ReconnectBackoff.DefaultMaxDelay;
 
     /// <summary>The clock that times a session against <see cref="BackoffMaxDelay"/>.</summary>

@@ -229,7 +229,11 @@ public sealed class WorkloadSessionClient : IAsyncDisposable
             await Task.WhenAll(Swallow(send), Swallow(receive), Swallow(heartbeat));
         }
 
-        return options.Time.GetElapsedTime(servingSince) >= options.BackoffMaxDelay;
+        // A CLOSE frame after the handshake is the gateway asking for a reconnect (a plugin instance start wants a
+        // fresh snapshot), not a failure, so it does not climb the backoff. A drop, a reauth or a rejection still does
+        // until a session has served for the backoff cap.
+        var closedByGateway = receive.IsCompletedSuccessfully && receive.Result;
+        return closedByGateway || options.Time.GetElapsedTime(servingSince) >= options.BackoffMaxDelay;
     }
 
     private readonly record struct HandshakeOutcome(HelloAckFrame Ack, IReadOnlyList<SessionEnvelope> PreHandshakeFrames);
@@ -365,7 +369,8 @@ public sealed class WorkloadSessionClient : IAsyncDisposable
         }
     }
 
-    private async Task ReceiveLoopAsync(
+    /// <summary>Returns true when the session ended on a CLOSE frame from the gateway.</summary>
+    private async Task<bool> ReceiveLoopAsync(
         IWorkloadClientTransport transport,
         SemaphoreSlim sendLock,
         MessageDeduplicator deduplicator,
@@ -379,7 +384,7 @@ public sealed class WorkloadSessionClient : IAsyncDisposable
             {
                 if (token.IsCancellationRequested)
                 {
-                    return;
+                    return false;
                 }
 
                 await DispatchAsync(transport, sendLock, deduplicator, commands, buffered, token);
@@ -390,7 +395,7 @@ public sealed class WorkloadSessionClient : IAsyncDisposable
                 var raw = await transport.ReceiveAsync(token);
                 if (raw is null)
                 {
-                    return;
+                    return false;
                 }
 
                 var parsed = SessionProtocol.Parse(raw);
@@ -402,6 +407,10 @@ public sealed class WorkloadSessionClient : IAsyncDisposable
                 await DispatchAsync(transport, sendLock, deduplicator, commands, envelope, token);
             }
         }
+        catch (SessionClosedByPeerException)
+        {
+            return true;
+        }
         catch (OperationCanceledException)
         {
         }
@@ -412,6 +421,8 @@ public sealed class WorkloadSessionClient : IAsyncDisposable
         {
             await commands.DrainAsync();
         }
+
+        return false;
     }
 
     private async Task DispatchAsync(

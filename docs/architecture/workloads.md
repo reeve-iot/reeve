@@ -375,12 +375,15 @@ freshly read token instead of the socket dropping.
 
 During a plugin reload this replica declines new session registrations for the instance. The WebSocket is
 accepted and closed with 1001 (`EndpointUnavailable`), and the adapter reconnects on its own backoff.
+Before it closes each session it evacuates, the reload tries to send a CLOSE frame (best effort, bounded at
+2 s), so the session client starts that backoff again from the first step. The declines during the fence
+climb it only for that one reload.
 
 The fence is per process, not in Redis, so a replica that dies holding one wedges no install. It is
 raised before evacuation and lifted only after the swap, because a session registered in between would
 bind to the object about to be unloaded. A wedged socket does not stop the reload. After an instance
-starts, session resync closes the sockets this replica holds so each sidecar reconnects with a full
-snapshot. How the swap is placed across replicas is on [cluster](cluster.md).
+starts, session resync sends a CLOSE frame to each session this replica holds so each sidecar reconnects
+with a full snapshot. How the swap is placed across replicas is on [cluster](cluster.md).
 
 ### Presence is shared; the socket is local
 
@@ -455,7 +458,10 @@ carries the sidecar's obligations so a workload author does not re-derive them.
   snapshot above the gateway's 1 MiB frame cap goes out as several SNAPSHOT frames, and an entry too large
   for a frame of its own fails the session. The outbound queue is bounded and drops the newest frame when
   full, reporting the drop to the caller. Every SNAPSHOT is followed by the last health the adapter
-  published. Backoff is bounded exponential with jitter.
+  published. Backoff is bounded exponential with jitter, and a session that served for the backoff cap
+  resets it. A CLOSE frame from the gateway after the handshake, such as the resync after an instance start
+  or the evacuation before a reload, also resets it, so the sidecar's first reconnect attempt comes within the
+  first backoff step.
 - Private data kinds: `PublishAsync(payload, dataKind, typeInfo)` (`publishData(payload, dataKind)` in
   Node) sends a kind the gateway hands to the plugin's `IAdapterDataFrameIngestor` and replicates to the
   replicas listing it in `ObservedDataKinds`. A blank kind, a well-known one (`state`, `discovered`,
