@@ -23,7 +23,7 @@
     "@matter/main": "0.18.1",
     "@matter/nodejs": "0.18.1",
     "@reeve-iot/workload-client": "file:../../sdk/node-workload-client",
-    "node-datachannel": "0.33.6",
+    "node-datachannel": "0.33.7",
     "ws": "^8.18.0"
   },
   "devDependencies": {
