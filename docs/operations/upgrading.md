@@ -17,7 +17,7 @@ Every backend assembly reports one host version, set in `backend/Directory.Build
 
 A build also carries `ReeveRollFrom`, the oldest host build it may serve beside. It is a plain `X.Y.Z` at or below the build's own core, and the build fails to compile otherwise. Empty means the exact build only. A build accepts every build whose version is at least its `ReeveRollFrom`, with build metadata ignored. The window has no upper bound.
 
-A release sets it with a `<ReeveRollFrom>` property in `backend/Directory.Build.props`, or with the `REEVE_ROLL_FROM` build argument of the backend Dockerfile, and states it in its [changelog](../../CHANGELOG.md) entry. Release 1.0.0 has no predecessor, leaves it unset, and runs only beside builds of its own version. Release 1.0.1 sets it to its own core, 1.0.1, so an upgrade from 1.0.0 is a full stop.
+A release sets it with a `<ReeveRollFrom>` property in `backend/Directory.Build.props`, or with the `REEVE_ROLL_FROM` build argument of the backend Dockerfile, and states it in its [changelog](../../CHANGELOG.md) entry. Release 1.0.0 has no predecessor, leaves it unset, and runs only beside builds of its own version. Release 1.0.1 sets it to 1.0.0, so an upgrade from 1.0.0 rolls. Because 1.0.0 serves only beside its own build, going back from 1.0.1 to 1.0.0 is a full stop, and a 1.0.0 replica that restarts during that roll refuses until it is replaced.
 
 Whether a release rolls follows from that window:
 

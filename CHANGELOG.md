@@ -8,10 +8,18 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 
 ## [1.0.1] - 2026-11-29
 
-An upgrade from 1.0.0 is a [full stop](docs/operations/upgrading.md#the-full-stop): `ReeveRollFrom` is 1.0.1, so every
-1.0.0 replica stops before a 1.0.1 replica starts. On Helm, set `cluster.fullStopUpgrade: true` for the upgrade. A
-single-replica install only restarts. The release has no database migration. A workload sidecar gets the reconnect fix
-below once it is rebuilt on `Reeve.Adapters.Protocol` 1.0.1 or `@reeve-iot/workload-client` 1.0.1.
+Upgrading from 1.0.0:
+
+- The upgrade rolls replica by replica. `ReeveRollFrom` is 1.0.0, and the release has no database migration.
+- The host roll harness has not run for this window. Nothing since 1.0.0 changes the database schema, the messages
+  between replicas or the bus channels.
+- 1.0.0 serves only beside its own build. A 1.0.0 pod that restarts during the roll refuses to start (exit 76) until
+  the roll replaces it.
+- Going back to 1.0.0 is a [full stop](https://github.com/reeve-iot/reeve/blob/v1.0.1/docs/operations/upgrading.md#the-full-stop):
+  stop every 1.0.1 replica before a 1.0.0 one starts. No restore is needed, because 1.0.1 leaves the version floor at
+  1.0.0.
+- A workload sidecar gets the reconnect fix below once it is rebuilt on `Reeve.Adapters.Protocol` 1.0.1 or
+  `@reeve-iot/workload-client` 1.0.1.
 
 ### Added
 
@@ -20,8 +28,9 @@ below once it is rebuilt on `Reeve.Adapters.Protocol` 1.0.1 or `@reeve-iot/workl
 
 ### Changed
 
-- A blueprint whose input default does not fit the input's selector is now refused when it is imported or synced, and
-  the error names the input. Before, it was accepted.
+- A blueprint whose input default does not fit the input's selector is now refused, and the error names the input.
+  A repository sync that meets one fails as a whole and keeps the repository's catalogue as it was, and installing,
+  updating or repairing such a blueprint is refused. Before, it was accepted.
 
 ### Fixed
 

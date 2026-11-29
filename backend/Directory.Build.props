@@ -3,7 +3,7 @@
 
   <PropertyGroup>
     <Version>1.0.1</Version>
-    <ReeveRollFrom>1.0.1</ReeveRollFrom>
+    <ReeveRollFrom>1.0.0</ReeveRollFrom>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
 </Project>
