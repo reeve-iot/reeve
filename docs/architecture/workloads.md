@@ -375,8 +375,9 @@ freshly read token instead of the socket dropping.
 
 During a plugin reload this replica declines new session registrations for the instance. The WebSocket is
 accepted and closed with 1001 (`EndpointUnavailable`), and the adapter reconnects on its own backoff.
-Each session the reload evacuates gets a CLOSE frame before its socket closes, so the session client starts
-that backoff again from the first step. The declines during the fence climb it only for that one reload.
+Before it closes each session it evacuates, the reload tries to send a CLOSE frame (best effort, bounded at
+2 s), so the session client starts that backoff again from the first step. The declines during the fence
+climb it only for that one reload.
 
 The fence is per process, not in Redis, so a replica that dies holding one wedges no install. It is
 raised before evacuation and lifted only after the swap, because a session registered in between would

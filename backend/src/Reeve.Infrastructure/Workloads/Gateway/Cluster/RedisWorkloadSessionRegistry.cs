@@ -689,17 +689,24 @@ public sealed class RedisWorkloadSessionRegistry : IWorkloadSessionRegistry, IWo
         return true;
     }
 
+    /// <summary>How long an evacuation waits to hand the session its CLOSE frame before it closes the socket anyway.</summary>
+    internal TimeSpan ReconnectFrameTimeout { get; set; } = TimeSpan.FromSeconds(2);
+
     // A CLOSE frame ahead of the socket close tells the sidecar this is a deliberate reload, not a failure, so its
-    // session client reconnects on the first backoff step instead of climbing. An older client reads it as a drop.
+    // session client starts its backoff again from the first step. An older client reads it as a drop. The frame is
+    // best effort: a wedged or cancelled send must not keep the socket open or hold up the reload, so every failure,
+    // cancellation included, is swallowed and the socket close follows.
     private async ValueTask SafeSendReconnectAsync(IWorkloadSessionHandle handle, string reason, CancellationToken cancellationToken)
     {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(ReconnectFrameTimeout);
         try
         {
             await handle.SendAsync(
                 SessionProtocol.CreateClose(new CloseFrame($"reeve: {reason}, reconnect")),
-                cancellationToken).ConfigureAwait(false);
+                timeout.Token).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex)
         {
             _logger.LogDebug(ex, "Could not ask workload session {SessionId} for instance {InstanceId} to reconnect before closing it.",
                 handle.SessionId, handle.InstanceId);

@@ -172,6 +172,7 @@ public sealed class RedisWorkloadSessionRegistryTests
         first.Closed.Should().BeTrue();
         first.CloseReason.Should().Contain("superseded");
         first.CloseCause.Should().Be(WorkloadSessionDisconnectCause.Superseded);
+        first.LastFrame.Should().BeNull("a superseded session gets no CLOSE frame, so it does not reset its backoff");
         second.Closed.Should().BeFalse();
         (await presence.TryGetAsync(InstanceA))!.SessionId.Should().Be(second.SessionId);
     }
@@ -892,6 +893,39 @@ public sealed class RedisWorkloadSessionRegistryTests
     }
 
     [Fact]
+    public async Task Evacuating_still_closes_the_socket_when_the_close_frame_send_is_cancelled()
+    {
+        var registry = NewRegistry();
+        var handle = NewHandle(InstanceA);
+        handle.OnSend = _ => throw new OperationCanceledException();
+        await registry.RegisterAsync(handle);
+
+        var closed = await registry.EvacuateLocalAsync(InstanceA, "reloading");
+
+        closed.Should().BeTrue();
+        handle.Closed.Should().BeTrue("a failed CLOSE frame must not leave the session open with no local handle");
+    }
+
+    [Fact]
+    public async Task Evacuating_cuts_a_wedged_close_frame_send_short_and_closes_the_socket()
+    {
+        var registry = NewRegistry();
+        registry.ReconnectFrameTimeout = TimeSpan.FromMilliseconds(50);
+        var handle = NewHandle(InstanceA);
+        handle.OnSend = async token =>
+        {
+            await Task.Delay(Timeout.Infinite, token);
+            return true;
+        };
+        await registry.RegisterAsync(handle);
+
+        var closed = await registry.EvacuateLocalAsync(InstanceA, "reloading");
+
+        closed.Should().BeTrue();
+        handle.Closed.Should().BeTrue("a wedged socket must not hold up the reload");
+    }
+
+    [Fact]
     public async Task Terminating_a_local_session_sends_no_close_frame()
     {
         var registry = NewRegistry();
@@ -970,6 +1004,7 @@ public sealed class RedisWorkloadSessionRegistryTests
 
         handle.Closed.Should().BeTrue();
         handle.CloseCause.Should().Be(WorkloadSessionDisconnectCause.Superseded);
+        handle.LastFrame.Should().BeNull("only an evacuation for a reload sends a CLOSE frame");
     }
 
     [Fact]
@@ -1624,8 +1659,11 @@ public sealed class RedisWorkloadSessionRegistryTests
             return ValueTask.FromResult(true);
         }
 
+        public Func<CancellationToken, ValueTask<bool>>? OnSend { get; set; }
+
         public ValueTask<bool> SendAsync(SessionEnvelope envelope, CancellationToken cancellationToken = default)
         {
+            if (OnSend is { } onSend) return onSend(cancellationToken);
             if (!Writable) return ValueTask.FromResult(false);
             LastFrame = envelope;
             ClosedWhenLastFrameSent = Closed;

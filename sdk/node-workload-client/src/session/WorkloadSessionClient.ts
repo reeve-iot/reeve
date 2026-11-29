@@ -50,9 +50,9 @@ export interface WorkloadSessionClientOptions {
 
   /** Reconnect base delay in ms (default ~500). */
   backoffBaseMs?: number;
-  /** Reconnect delay cap in ms (default 30000). A session that served at least this long resets the backoff to
-   * its base delay; one the gateway closes sooner keeps climbing, so a server that keeps closing fresh sessions is
-   * retried no faster than the backoff allows. */
+  /** Reconnect delay cap in ms (default 30000). A session that served at least this long, or one the gateway ended
+   * with a CLOSE frame after the handshake, resets the backoff to its base delay. One that drops sooner keeps
+   * climbing, so a server that keeps dropping fresh sessions is retried no faster than the backoff allows. */
   backoffMaxMs?: number;
   /** How long (ms) to wait for the server's HELLO_ACK before treating the attempt as failed. Default 10000. */
   helloAckTimeoutMs?: number;
