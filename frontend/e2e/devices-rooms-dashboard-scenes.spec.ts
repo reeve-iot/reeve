@@ -117,7 +117,7 @@ test.describe.serial('UI devices, rooms, dashboards and scenes', () => {
     }
 
     await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('Saved')).toBeVisible()
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible()
 
     await page.getByRole('button', { name: 'Browse shared dashboards' }).click()
     const sharedDialog = page.getByRole('dialog', { name: 'Browse shared dashboards' })

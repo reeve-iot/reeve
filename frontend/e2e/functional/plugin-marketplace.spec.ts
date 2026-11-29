@@ -151,7 +151,7 @@ test.describe('Plugin Marketplace E2E', () => {
       await loginThroughUi(page)
       await page.goto(`/app/admin/plugin-marketplace/${seed.repositoryId}`)
 
-      await expect(page.getByRole('heading', { name: /pm-a-1 detail/i })).toBeVisible({ timeout: 10_000 })
+      await expect(page.getByRole('heading', { level: 1, name: 'Marketplace Detail' })).toBeVisible({ timeout: 10_000 })
       await expect(page.getByRole('tab', { name: /overview/i })).toBeVisible()
       await expect(page.getByRole('tab', { name: /versions/i })).toBeVisible()
       await expect(page.getByRole('tab', { name: /manifest/i })).toBeVisible()
@@ -239,7 +239,7 @@ test.describe('Plugin Marketplace E2E', () => {
 
       await loginThroughUi(page)
       await page.goto(`/app/admin/plugin-marketplace/${seed.repositoryId}`)
-      await expect(page.getByRole('heading', { name: /pm-a-1 auto-update/i })).toBeVisible({ timeout: 10_000 })
+      await expect(page.getByRole('heading', { level: 1, name: 'Marketplace Auto-Update' })).toBeVisible({ timeout: 10_000 })
 
       await simulateUpstreamRelease(api, seed.repositoryId, '1.0.1')
 

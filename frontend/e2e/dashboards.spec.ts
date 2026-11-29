@@ -55,7 +55,7 @@ test.describe('Dashboards', () => {
 
     await expect(page.getByText(friendlyName).first()).toBeVisible()
     await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('Saved')).toBeVisible()
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible()
 
     const toggleButton = page.locator('[data-testid="device-toggle-input"]').first()
     await toggleButton.click({ force: true })
@@ -122,7 +122,7 @@ test.describe('Dashboards', () => {
     await expect(page.getByTestId('dashboard-widget-link')).toHaveCount(1)
 
     await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('Saved')).toBeVisible()
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible()
 
     await page.reload()
     await page.getByText(`Multi Widget Dashboard ${suffix}`).click()
@@ -210,7 +210,7 @@ test.describe('Dashboards', () => {
     await expect(configDialog).not.toBeVisible()
 
     await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('Saved')).toBeVisible()
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible()
 
     const sceneButton = page.getByRole('button', { name: `Test Scene ${suffix}` }).first()
     await sceneButton.click()
@@ -356,7 +356,7 @@ test.describe('Dashboards', () => {
     await expect(page.getByTestId('dashboard-widget-text')).toHaveCount(3)
 
     await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('Saved')).toBeVisible()
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible()
 
     await page.reload()
     await page.getByText(`Layout Dashboard ${suffix}`).click()

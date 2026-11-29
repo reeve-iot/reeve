@@ -62,8 +62,8 @@ test.describe('Suite: First-run onboarding wizard', () => {
     const api = await newApiContext(baseRequest)
     const suffix = `${RUN_ID}-r${testInfo.retry}-wizard`
 
-    await ensureVirtualDevicesPlugin(api)
-    await waitForSimulatorWorkloadHealthy(api)
+    const pluginId = await ensureVirtualDevicesPlugin(api)
+    await waitForSimulatorWorkloadHealthy(api, pluginId)
 
     await loginThroughUi(page, undefined, undefined, { dismissOnboarding: false })
 

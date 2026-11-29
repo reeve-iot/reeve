@@ -34,8 +34,8 @@ default before a spec run.
 
 ### One pinned version
 
-`VIRTUAL_DEVICES_VERSION` is the only pin. The preflight `docker pull` of the CI job, `fetch-device-source.sh` and
-`mirror-artifacts.sh` all read it and must agree, because a mismatch is invisible from inside the stack: the boot
+`VIRTUAL_DEVICES_VERSION` is the only pin. The preflight `docker pull` of the CI job, `fetch-device-source.sh`,
+`mirror-artifacts.sh` and `tools/visual-stack.sh` all read it and must agree, because a mismatch is invisible from inside the stack: the boot
 check greps for `Loaded plugin type 'virtual-devices'`, which any version satisfies. What surfaces instead is
 `virtual-devices releases in the mirror: Expected > 0, Received 0` in the suite's global setup, long after the
 mirrored release was refused at sync.

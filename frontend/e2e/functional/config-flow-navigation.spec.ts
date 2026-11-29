@@ -135,7 +135,7 @@ test.describe('Suite: Config-flow multi-step navigation integrity', () => {
     await page.getByRole('button', { name: /cancel/i }).click()
     await expect(page.getByRole('dialog')).not.toBeVisible()
 
-    expect(abortCallCount).toBe(1)
+    await expect.poll(() => abortCallCount).toBe(1)
     expect(startCallCount).toBe(1)
 
     await pluginCard.getByRole('button', { name: /add instance/i }).click()

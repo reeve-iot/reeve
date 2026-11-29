@@ -42,6 +42,12 @@ const SIMULATOR_HOST_PORT = Number(new URL(VIRTUAL_DEVICES_BASE_URL).port || '51
 
 const RECYCLE_GRACE_MS = 45_000
 
+// Every spec resets the database, which restarts the plugin instance, and each start closes the simulator's
+// gateway session for a fresh snapshot. The session client resets its reconnect backoff only after a session that
+// served for 30 s, so between specs the simulator can wait up to 30 s before it reconnects. Waits that depend on that
+// session have to outlast the cap.
+const SESSION_RECONNECT_WAIT_MS = 45_000
+
 export async function ensureVirtualDevicesPlugin(
   api: APIRequestContext,
   options: { portWaitMs?: number } = {},
@@ -266,22 +272,43 @@ async function publishSimulatorPort(api: APIRequestContext, portWaitMs = 120_000
   }, portWaitMs)
 }
 
-export async function waitForSimulatorWorkloadHealthy(api: APIRequestContext) {
-  await waitFor('the simulator workload to read Healthy', async () => {
+// The plugin instance starts some time after the enable call returns, and its start closes the simulator's session
+// for a fresh snapshot. A Healthy read before that drop is stale, so wait for the instance to run first, then count
+// Healthy only once it has held across reads this far apart.
+const SIMULATOR_HEALTHY_HOLD_MS = 3_000
+
+export async function waitForSimulatorWorkloadHealthy(api: APIRequestContext, pluginInstanceId: string) {
+  await waitForVirtualDevicesPluginHealthy(api, pluginInstanceId)
+
+  let healthySince: number | null = null
+  await waitFor('the simulator workload to stay Healthy', async () => {
     const response = await api.get('/api/workloads')
-    if (!response.ok()) return false
-    const body = (await response.json()) as { instances: Array<{ workloadId: string; state?: string }> }
-    return body.instances.some((instance) => instance.workloadId === 'simulator' && instance.state === 'Healthy')
-  })
+    const body = response.ok()
+      ? ((await response.json()) as { instances: Array<{ workloadId: string; state?: string; stateMessage?: string | null }> })
+      : { instances: [] }
+    const simulator = body.instances.find((instance) => instance.workloadId === 'simulator')
+    if (simulator?.state !== 'Healthy') {
+      healthySince = null
+      throw new Error(simulator
+        ? `simulator reads ${simulator.state ?? 'no state'}: ${simulator.stateMessage ?? 'no message'}`
+        : `no simulator workload (GET /api/workloads ${response.status()})`)
+    }
+    healthySince ??= Date.now()
+    return Date.now() - healthySince >= SIMULATOR_HEALTHY_HOLD_MS
+  }, SESSION_RECONNECT_WAIT_MS + SIMULATOR_HEALTHY_HOLD_MS)
 }
 
-export async function resyncVirtualDevices(api: APIRequestContext, pluginInstanceId: string) {
+async function waitForVirtualDevicesPluginHealthy(api: APIRequestContext, pluginInstanceId: string) {
   await waitFor('plugin to be healthy', async () => {
     const response = await api.get(`/api/plugins/instances/${pluginInstanceId}`)
     if (!response.ok()) return false
     const data = (await response.json()) as { healthStatus?: string }
     return data.healthStatus === 'Healthy'
-  })
+  }, SESSION_RECONNECT_WAIT_MS)
+}
+
+export async function resyncVirtualDevices(api: APIRequestContext, pluginInstanceId: string) {
+  await waitForVirtualDevicesPluginHealthy(api, pluginInstanceId)
 
   await waitFor('resync virtual devices plugin', async () => {
     const response = await api.post(`/api/plugins/instances/${pluginInstanceId}/resync`)
@@ -300,7 +327,7 @@ export async function waitForDeviceBySourceId(api: APIRequestContext, sourceId: 
     }
     const devices = (await response.json()) as Array<{ id: string; sourceId: string; friendlyName: string; deviceType: string }>
     return devices.find((device) => device.sourceId === sourceId)
-  })
+  }, SESSION_RECONNECT_WAIT_MS)
 }
 
 export async function waitForDeviceHeardFrom(api: APIRequestContext, deviceId: string, since: Date) {
