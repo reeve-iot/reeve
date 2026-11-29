@@ -6,18 +6,40 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-11-29
+
+Upgrading from 1.0.0:
+
+- The upgrade rolls replica by replica. `ReeveRollFrom` is 1.0.0, and the release has no database migration.
+- The host roll harness has not run for this window. Nothing since 1.0.0 changes the database schema, the messages
+  between replicas or the bus channels.
+- 1.0.0 serves only beside its own build. A 1.0.0 pod that restarts during the roll refuses to start (exit 76) until
+  the roll replaces it.
+- Going back to 1.0.0 is a [full stop](https://github.com/reeve-iot/reeve/blob/v1.0.1/docs/operations/upgrading.md#the-full-stop):
+  stop every 1.0.1 replica before a 1.0.0 one starts. No restore is needed, because 1.0.1 leaves the version floor at
+  1.0.0.
+- A workload sidecar gets the reconnect fix below once it is rebuilt on `Reeve.Adapters.Protocol` 1.0.1 or
+  `@reeve-iot/workload-client` 1.0.1.
+
 ### Added
 
 - Images for linux/arm64 alongside linux/amd64 for the backend, the web app and the Matter bridge, and WebAssembly
   plugins on arm64.
+
+### Changed
+
+- A blueprint whose input default does not fit the input's selector is now refused, and the error names the input.
+  A repository sync that meets one fails as a whole and keeps the repository's catalogue as it was, and installing,
+  updating or repairing such a blueprint is refused. Before, it was accepted.
 
 ### Fixed
 
 - Installing a blueprint with an input that has a default no longer puts the placeholder text, such as `{{input.on}}`,
   into the generated workflow. An input left unbound now takes its declared default, and a required on/off input without
   a default starts switched off so you can install straight away.
-- A widget whose bundle files do not match the `checksum` in its manifest is now marked tampered and cannot be
-  installed or updated, as the documentation already said. Before, the checksum was required but never checked.
+- A widget whose bundle files do not match the `checksum` in its manifest is now marked tampered at the next repository
+  sync and cannot be installed or updated, as the documentation already said. Before, the checksum was required but
+  never checked.
 - A device history request for one metric now filters with a plain equality on the metric name, so PostgreSQL can
   use its index.
 - A workload sidecar's reconnect backoff now starts again from the first step each time the backend starts, restarts,
@@ -81,5 +103,6 @@ First public release.
 - Container images `ghcr.io/reeve-iot/reeve-backend`, `ghcr.io/reeve-iot/reeve-frontend` and
   `ghcr.io/reeve-iot/reeve-matter-bridge` for linux/amd64.
 
-[Unreleased]: https://github.com/reeve-iot/reeve/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/reeve-iot/reeve/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/reeve-iot/reeve/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/reeve-iot/reeve/releases/tag/v1.0.0

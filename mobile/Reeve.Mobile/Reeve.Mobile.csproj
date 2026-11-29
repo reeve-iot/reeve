@@ -9,7 +9,7 @@
     <Nullable>enable</Nullable>
     <ApplicationTitle>Reeve Mobile</ApplicationTitle>
     <ApplicationId>dev.reeve_iot.mobile</ApplicationId>
-    <ApplicationDisplayVersion>1.0.0</ApplicationDisplayVersion>
+    <ApplicationDisplayVersion>1.0.1</ApplicationDisplayVersion>
     <ApplicationVersion>1</ApplicationVersion>
     <SupportedOSPlatformVersion>26.0</SupportedOSPlatformVersion>
     <ReeveThirdPartyNotices>android-asset</ReeveThirdPartyNotices>

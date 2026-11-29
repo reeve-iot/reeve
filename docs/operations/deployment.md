@@ -243,12 +243,12 @@ therefore refused while the replica is not serving, and plugins retry; the MQTT 
 ### Installing the chart
 
 ```bash
-helm install reeve oci://ghcr.io/reeve-iot/charts/reeve --version 1.0.0 \
+helm install reeve oci://ghcr.io/reeve-iot/charts/reeve --version 1.0.1 \
   --namespace <namespace> --create-namespace \
   -f values.yaml
 ```
 
-`helm show values oci://ghcr.io/reeve-iot/charts/reeve --version 1.0.0` prints every value with its default,
+`helm show values oci://ghcr.io/reeve-iot/charts/reeve --version 1.0.1` prints every value with its default,
 and `deploy/helm/reeve/values.example.yaml` in the repository is a starting point for your own `values.yaml`.
 Every value is described in [Helm chart values](configuration.md#helm-chart-values). The chart bundles no
 PostgreSQL: it points at a database you run. To install from a checkout instead, pass `./deploy/helm/reeve`
@@ -479,7 +479,7 @@ spec:
   source:
     repoURL: ghcr.io/reeve-iot/charts
     chart: reeve
-    targetRevision: 1.0.0
+    targetRevision: 1.0.1
     helm:
       valuesObject:
         argocd:
