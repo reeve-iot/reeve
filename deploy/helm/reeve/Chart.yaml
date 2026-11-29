@@ -2,8 +2,8 @@ apiVersion: v2
 name: reeve
 description: A Helm chart for deploying the Reeve application to Kubernetes
 type: application
-version: 1.0.0
-appVersion: "1.0.0"
+version: 1.0.1
+appVersion: "1.0.1"
 kubeVersion: ">=1.30.0-0"
 keywords:
   - home-automation

@@ -2,7 +2,7 @@
 
 How to move a Reeve installation to another release and back. This page holds the rules that apply to every upgrade. What a particular release changes, and any step it needs, is in [the changelog](../../CHANGELOG.md). Read the entries of every release between the running build and the target before you start.
 
-Reeve 1.0.0 is the first release, so there is nothing to upgrade from yet. The rules below describe how later releases move: which roll replica by replica, which need every replica stopped first, and what the backend does on its own at boot.
+The rules below describe how later releases move: which roll replica by replica, which need every replica stopped first, and what the backend does on its own at boot.
 
 ## Version compatibility
 
@@ -17,7 +17,7 @@ Every backend assembly reports one host version, set in `backend/Directory.Build
 
 A build also carries `ReeveRollFrom`, the oldest host build it may serve beside. It is a plain `X.Y.Z` at or below the build's own core, and the build fails to compile otherwise. Empty means the exact build only. A build accepts every build whose version is at least its `ReeveRollFrom`, with build metadata ignored. The window has no upper bound.
 
-A release sets it with a `<ReeveRollFrom>` property in `backend/Directory.Build.props`, or with the `REEVE_ROLL_FROM` build argument of the backend Dockerfile, and states it in its [changelog](../../CHANGELOG.md) entry. Release 1.0.0 has no predecessor, leaves it unset, and runs only beside builds of its own version.
+A release sets it with a `<ReeveRollFrom>` property in `backend/Directory.Build.props`, or with the `REEVE_ROLL_FROM` build argument of the backend Dockerfile, and states it in its [changelog](../../CHANGELOG.md) entry. Release 1.0.0 has no predecessor, leaves it unset, and runs only beside builds of its own version. Release 1.0.1 sets it to 1.0.0, so an upgrade from 1.0.0 rolls.
 
 Whether a release rolls follows from that window:
 

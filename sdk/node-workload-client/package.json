@@ -1,6 +1,6 @@
 {
   "name": "@reeve-iot/workload-client",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "TypeScript session client for the Reeve workload gateway: lets a Node.js sidecar connect to the Reeve host over WebSocket, keep the session alive and exchange data messages.",
   "license": "MIT",
   "homepage": "https://github.com/reeve-iot/reeve/tree/main/sdk/node-workload-client#readme",

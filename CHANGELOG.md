@@ -6,6 +6,12 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-11-29
+
+Rolls replica by replica from 1.0.0: `ReeveRollFrom` is 1.0.0, and the release has no database migration. A workload
+sidecar gets the reconnect fix below once it is rebuilt on `Reeve.Adapters.Protocol` 1.0.1 or
+`@reeve-iot/workload-client` 1.0.1.
+
 ### Added
 
 - Images for linux/arm64 alongside linux/amd64 for the backend, the web app and the Matter bridge, and WebAssembly
@@ -81,5 +87,6 @@ First public release.
 - Container images `ghcr.io/reeve-iot/reeve-backend`, `ghcr.io/reeve-iot/reeve-frontend` and
   `ghcr.io/reeve-iot/reeve-matter-bridge` for linux/amd64.
 
-[Unreleased]: https://github.com/reeve-iot/reeve/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/reeve-iot/reeve/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/reeve-iot/reeve/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/reeve-iot/reeve/releases/tag/v1.0.0
