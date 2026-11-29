@@ -272,13 +272,24 @@ async function publishSimulatorPort(api: APIRequestContext, portWaitMs = 120_000
   }, portWaitMs)
 }
 
+// A plugin start closes the simulator's session just after the start call returns, so a Healthy read taken right
+// then can predate the drop. Healthy counts once it has held across reads this far apart.
+const SIMULATOR_HEALTHY_HOLD_MS = 3_000
+
 export async function waitForSimulatorWorkloadHealthy(api: APIRequestContext) {
-  await waitFor('the simulator workload to read Healthy', async () => {
+  let healthySince: number | null = null
+  await waitFor('the simulator workload to stay Healthy', async () => {
     const response = await api.get('/api/workloads')
-    if (!response.ok()) return false
-    const body = (await response.json()) as { instances: Array<{ workloadId: string; state?: string }> }
-    return body.instances.some((instance) => instance.workloadId === 'simulator' && instance.state === 'Healthy')
-  }, SESSION_RECONNECT_WAIT_MS)
+    const body = response.ok()
+      ? ((await response.json()) as { instances: Array<{ workloadId: string; state?: string }> })
+      : { instances: [] }
+    if (!body.instances.some((instance) => instance.workloadId === 'simulator' && instance.state === 'Healthy')) {
+      healthySince = null
+      return false
+    }
+    healthySince ??= Date.now()
+    return Date.now() - healthySince >= SIMULATOR_HEALTHY_HOLD_MS
+  }, SESSION_RECONNECT_WAIT_MS + SIMULATOR_HEALTHY_HOLD_MS)
 }
 
 export async function resyncVirtualDevices(api: APIRequestContext, pluginInstanceId: string) {
