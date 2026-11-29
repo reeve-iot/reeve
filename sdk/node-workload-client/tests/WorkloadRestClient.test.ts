@@ -68,10 +68,10 @@ describe('WorkloadRestClient.getSelf (sidecar→backend REST)', () => {
     expect(result.siblingWorkloadHosts.paired).toBe('acme-zwave-paired-0a1b2c3d');
   });
 
-  it('tolerates a trailing slash on backendBaseUrl (no doubled path)', async () => {
+  it('tolerates trailing slashes on backendBaseUrl (no doubled path)', async () => {
     let seenUrl = '';
     const client = new WorkloadRestClient({
-      backendBaseUrl: 'https://reeve.example.com/',
+      backendBaseUrl: 'https://reeve.example.com///',
       token: TOKEN,
       fetch: async (url) => {
         seenUrl = url;
