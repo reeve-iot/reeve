@@ -8,22 +8,29 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 
 ## [1.0.1] - 2026-11-29
 
-Rolls replica by replica from 1.0.0: `ReeveRollFrom` is 1.0.0, and the release has no database migration. A workload
-sidecar gets the reconnect fix below once it is rebuilt on `Reeve.Adapters.Protocol` 1.0.1 or
-`@reeve-iot/workload-client` 1.0.1.
+An upgrade from 1.0.0 is a [full stop](docs/operations/upgrading.md#the-full-stop): `ReeveRollFrom` is 1.0.1, so every
+1.0.0 replica stops before a 1.0.1 replica starts. On Helm, set `cluster.fullStopUpgrade: true` for the upgrade. A
+single-replica install only restarts. The release has no database migration. A workload sidecar gets the reconnect fix
+below once it is rebuilt on `Reeve.Adapters.Protocol` 1.0.1 or `@reeve-iot/workload-client` 1.0.1.
 
 ### Added
 
 - Images for linux/arm64 alongside linux/amd64 for the backend, the web app and the Matter bridge, and WebAssembly
   plugins on arm64.
 
+### Changed
+
+- A blueprint whose input default does not fit the input's selector is now refused when it is imported or synced, and
+  the error names the input. Before, it was accepted.
+
 ### Fixed
 
 - Installing a blueprint with an input that has a default no longer puts the placeholder text, such as `{{input.on}}`,
   into the generated workflow. An input left unbound now takes its declared default, and a required on/off input without
   a default starts switched off so you can install straight away.
-- A widget whose bundle files do not match the `checksum` in its manifest is now marked tampered and cannot be
-  installed or updated, as the documentation already said. Before, the checksum was required but never checked.
+- A widget whose bundle files do not match the `checksum` in its manifest is now marked tampered at the next repository
+  sync and cannot be installed or updated, as the documentation already said. Before, the checksum was required but
+  never checked.
 - A device history request for one metric now filters with a plain equality on the metric name, so PostgreSQL can
   use its index.
 - A workload sidecar's reconnect backoff now starts again from the first step each time the backend starts, restarts,
