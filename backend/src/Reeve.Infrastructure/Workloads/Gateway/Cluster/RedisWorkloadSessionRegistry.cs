@@ -700,16 +700,28 @@ public sealed class RedisWorkloadSessionRegistry : IWorkloadSessionRegistry, IWo
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(ReconnectFrameTimeout);
+        var sent = false;
         try
         {
-            await handle.SendAsync(
+            sent = await handle.SendAsync(
                 SessionProtocol.CreateClose(new CloseFrame($"reeve: {reason}, reconnect")),
                 timeout.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
         }
         catch (Exception ex)
         {
             _logger.LogDebug(ex, "Could not ask workload session {SessionId} for instance {InstanceId} to reconnect before closing it.",
                 handle.SessionId, handle.InstanceId);
+        }
+
+        if (!sent && timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogInformation(
+                "Workload session {SessionId} for instance {InstanceId} did not take its CLOSE frame within {Timeout}; "
+                + "closing it without one, so its sidecar backs off as after a drop.",
+                handle.SessionId, handle.InstanceId, ReconnectFrameTimeout);
         }
     }
 

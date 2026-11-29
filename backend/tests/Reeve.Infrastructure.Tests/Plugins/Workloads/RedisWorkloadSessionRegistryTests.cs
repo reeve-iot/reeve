@@ -919,7 +919,7 @@ public sealed class RedisWorkloadSessionRegistryTests
         };
         await registry.RegisterAsync(handle);
 
-        var closed = await registry.EvacuateLocalAsync(InstanceA, "reloading");
+        var closed = await registry.EvacuateLocalAsync(InstanceA, "reloading").AsTask().WaitAsync(TimeSpan.FromSeconds(5));
 
         closed.Should().BeTrue();
         handle.Closed.Should().BeTrue("a wedged socket must not hold up the reload");
