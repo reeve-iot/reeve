@@ -455,7 +455,9 @@ carries the sidecar's obligations so a workload author does not re-derive them.
   snapshot above the gateway's 1 MiB frame cap goes out as several SNAPSHOT frames, and an entry too large
   for a frame of its own fails the session. The outbound queue is bounded and drops the newest frame when
   full, reporting the drop to the caller. Every SNAPSHOT is followed by the last health the adapter
-  published. Backoff is bounded exponential with jitter.
+  published. Backoff is bounded exponential with jitter, and a session that served for the backoff cap
+  resets it. A CLOSE frame from the gateway after the handshake, such as the resync after an instance start,
+  also resets it, so the sidecar reconnects within the first backoff step.
 - Private data kinds: `PublishAsync(payload, dataKind, typeInfo)` (`publishData(payload, dataKind)` in
   Node) sends a kind the gateway hands to the plugin's `IAdapterDataFrameIngestor` and replicates to the
   replicas listing it in `ObservedDataKinds`. A blank kind, a well-known one (`state`, `discovered`,

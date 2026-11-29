@@ -594,7 +594,9 @@ describe('backoff schedule (injected sample + delay)', () => {
     expect(seen[3]).toBeLessThanOrEqual(4000);
   });
 
-  async function attemptsAfterSessionsLasting(sessionMs: number): Promise<number[]> {
+  type SessionEnding = 'drop' | 'close-frame' | 'reauth-frame';
+
+  async function attemptsAfterSessionsLasting(sessionMs: number, ending: SessionEnding = 'drop'): Promise<number[]> {
     const factory = new MockGatewayFactory(defaultOptions());
     const owner = new RecordingOwner();
     const delays = new ManualDelays();
@@ -612,7 +614,13 @@ describe('backoff schedule (injected sample + delay)', () => {
     for (let session = 1; session <= 3; session++) {
       await waitFor(() => owner.snapshotCalls === session);
       clock += sessionMs;
-      factory.current!.serverDisconnect();
+      if (ending === 'close-frame') {
+        factory.current!.serverClose('reconnect for a fresh snapshot');
+      } else if (ending === 'reauth-frame') {
+        factory.current!.serverReauth('token near expiry');
+      } else {
+        factory.current!.serverDisconnect();
+      }
       await waitFor(() => attempts.length === session && delays.pendingCount === 1);
       delays.fireNext();
     }
@@ -623,8 +631,16 @@ describe('backoff schedule (injected sample + delay)', () => {
     expect(await attemptsAfterSessionsLasting(30_000)).toEqual([1, 1, 1]);
   });
 
-  it('keeps climbing the backoff when the gateway closes each session right after it opens', async () => {
+  it('keeps climbing the backoff when each session drops right after it opens', async () => {
     expect(await attemptsAfterSessionsLasting(1_000)).toEqual([1, 2, 3]);
+  });
+
+  it('resets the backoff when the gateway ends a session with a CLOSE frame', async () => {
+    expect(await attemptsAfterSessionsLasting(1_000, 'close-frame')).toEqual([1, 1, 1]);
+  });
+
+  it('keeps climbing the backoff when the gateway ends each short session with a REAUTH frame', async () => {
+    expect(await attemptsAfterSessionsLasting(1_000, 'reauth-frame')).toEqual([1, 2, 3]);
   });
 });
 

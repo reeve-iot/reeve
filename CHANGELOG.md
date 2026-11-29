@@ -20,6 +20,10 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   installed or updated, as the documentation already said. Before, the checksum was required but never checked.
 - A device history request for one metric now filters with a plain equality on the metric name, so PostgreSQL can
   use its index.
+- A workload sidecar now reconnects within half a second when the backend closes its session to fetch a fresh
+  snapshot, which it does each time the plugin instance starts. Before, a few restarts in quick succession pushed the
+  reconnect delay of the session client in `Reeve.Adapters.Protocol` and `@reeve-iot/workload-client` up to 30 s, and
+  the plugin's devices stayed offline that long. A dropped connection or a refused handshake still backs off as before.
 
 ### Security
 

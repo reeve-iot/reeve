@@ -274,6 +274,7 @@ export class WorkloadSessionClient {
       const receive = this.receiveLoop(transport, sendState, deduplicator, sessionSignal);
       const heartbeat = this.selfHeartbeatLoop(transport, sendState, heartbeatMs, sessionSignal);
 
+      let closedByGateway = false;
       try {
         await Promise.race([send, receive, heartbeat]);
       } finally {
@@ -281,10 +282,14 @@ export class WorkloadSessionClient {
         stoppingSignal.removeEventListener('abort', linkedAbort);
         this.wakeOutbound();
         await transport.close(1000, 'session ending');
-        await Promise.allSettled([send, receive, heartbeat]);
+        const [, received] = await Promise.allSettled([send, receive, heartbeat]);
+        closedByGateway = received.status === 'fulfilled' && received.value;
       }
 
-      return this.now() - servingSince >= this.healthySessionMs;
+      // A CLOSE frame after the handshake is the gateway asking for a reconnect (a plugin instance start wants a
+      // fresh snapshot), not a failure, so it does not climb the backoff. A drop, a reauth or a rejection still does
+      // until a session has served for the backoff cap.
+      return closedByGateway || this.now() - servingSince >= this.healthySessionMs;
     } finally {
       await transport.dispose();
     }
@@ -383,12 +388,12 @@ export class WorkloadSessionClient {
     sendState: SendState,
     deduplicator: MessageDeduplicator,
     signal: AbortSignal,
-  ): Promise<void> {
+  ): Promise<boolean> {
     try {
       while (!signal.aborted) {
         const raw = await transport.receive(signal);
         if (raw === null) {
-          return;
+          return false;
         }
         const parsed = SessionProtocol.parseBytes(raw);
         if (!parsed.isSuccess) {
@@ -396,8 +401,12 @@ export class WorkloadSessionClient {
         }
         await this.dispatch(transport, sendState, deduplicator, parsed.envelope, signal);
       }
-    } catch {
+    } catch (error) {
+      if (error instanceof SessionClosedByPeerError) {
+        return true;
+      }
     }
+    return false;
   }
 
   private async dispatch(

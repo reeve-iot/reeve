@@ -18,7 +18,8 @@ lifecycle, so a sidecar only implements a small owner interface and publishes da
 - self-**heartbeats** at the negotiated cadence and answers server heartbeats;
 - **acks + de-dupes** inbound frames (`messageId`, at-least-once), routes **COMMAND → COMMAND_RESPONSE**,
   and reconnects on `reauth`/`close`;
-- **reconnects** with exponential backoff + full jitter (start ~500 ms, cap 30 s);
+- **reconnects** with exponential backoff + full jitter (start ~500 ms, cap 30 s), reset by a session that served for
+  the cap or ended on a gateway CLOSE frame;
 - has a bounded outbound queue (1024 frames, drop-on-full; a fresh snapshot follows once the backlog drains).
 - bounds inbound transport buffering by pausing socket reads at 64 queued frames / 256 KiB and resuming
   below 16 frames / 64 KiB; it closes only past 1024 frames / 4 MiB, and caps each inbound message at 4 MiB.
