@@ -9,6 +9,7 @@ using Npgsql;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
 using Reeve.Application.Authorization;
+using Reeve.Application.Common;
 using Reeve.Application.Configuration;
 using Reeve.Application.Devices;
 using Reeve.Application.Devices.ModelChanges;
@@ -1145,7 +1146,7 @@ public sealed class PluginManagementService(
         {
             logger.LogWarning(ex,
                 "Reclaiming the stored artifacts of uninstalled plugin type '{PluginTypeId}' failed; the objects stay in storage.",
-                trimmedTypeId);
+                LogValue.Safe(trimmedTypeId));
         }
 
         return retirement is null

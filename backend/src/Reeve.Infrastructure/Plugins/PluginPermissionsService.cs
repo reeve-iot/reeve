@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
 using Reeve.Application.Authorization;
+using Reeve.Application.Common;
 using Reeve.Application.Configuration;
 using Reeve.Application.Generations;
 using Reeve.Application.Plugins;
@@ -102,7 +103,7 @@ public sealed class PluginPermissionsService(
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                logger.LogWarning(ex, "Enforcing workload consent after a permission change of '{PluginTypeId}' failed.", pluginTypeId);
+                logger.LogWarning(ex, "Enforcing workload consent after a permission change of '{PluginTypeId}' failed.", LogValue.Safe(pluginTypeId));
             }
         }
 

@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Auditing;
+using Reeve.Application.Common;
 using Reeve.Application.Plugins.ConfigFlow;
 using Reeve.Application.Secrets;
 using Reeve.Infrastructure.Plugins.OAuth;
@@ -49,7 +50,7 @@ public sealed class PluginOAuthCallbackController(
                 logger.LogInformation("OAuth callback carried a provider error for no pending state; ignored.");
                 return RenderErrorPage(error!, errorDescription, null);
             }
-            logger.LogWarning("OAuth provider returned error {Error} for flow {FlowId}.", Bounded(error), pendingState.FlowId);
+            logger.LogWarning("OAuth provider returned error {Error} for flow {FlowId}.", LogValue.Safe(Bounded(error)), LogValue.Safe(pendingState.FlowId));
             await EmitAuditAsync("plugin.oauth.callback_provider_error", null,
                 new { flowId = pendingState.FlowId, error = Bounded(error), errorDescription = Bounded(errorDescription) }, cancellationToken);
             return RenderErrorPage(error!, errorDescription, pendingState);
@@ -72,7 +73,7 @@ public sealed class PluginOAuthCallbackController(
         {
             await EmitAuditAsync("plugin.oauth.callback_state_invalid", stateRecord.PluginInstanceId == Guid.Empty ? null : stateRecord.PluginInstanceId,
                 new { reason = "flow_binding_mismatch", expected = stateRecord.FlowId, actual = Bounded(flowId) }, cancellationToken);
-            logger.LogWarning("OAuth callback state-to-flow binding mismatch. Expected {Expected}, got {Actual}.", stateRecord.FlowId, Bounded(flowId));
+            logger.LogWarning("OAuth callback state-to-flow binding mismatch. Expected {Expected}, got {Actual}.", LogValue.Safe(stateRecord.FlowId), LogValue.Safe(Bounded(flowId)));
             return BadRequest("Callback flow binding does not match the stored state.");
         }
 

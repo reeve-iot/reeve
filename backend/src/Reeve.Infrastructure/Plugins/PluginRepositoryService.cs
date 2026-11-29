@@ -1,3 +1,4 @@
+using Reeve.Application.Common;
 using Reeve.Application.Configuration;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -5421,12 +5422,12 @@ public sealed partial class PluginRepositoryService(
                 if (ex is null)
                     logger.LogInformation(
                         "Plugin uninstall: deleted on-disk artifact directory '{Dir}' for evicted plugin type '{PluginTypeId}'.",
-                        dir, pluginTypeId);
+                        dir, LogValue.Safe(pluginTypeId));
                 else
                     logger.LogWarning(
                         ex,
                         "Plugin uninstall: failed to delete on-disk artifact directory '{Dir}' for plugin type '{PluginTypeId}'; a boot rescan/reconcile may re-register it until the directory is removed.",
-                        dir, pluginTypeId);
+                        dir, LogValue.Safe(pluginTypeId));
             });
 
     public int TryDeleteInstalledArtifactsBefore(string pluginTypeId, DateTimeOffset artifactAgeCutoffUtc)
@@ -5442,7 +5443,7 @@ public sealed partial class PluginRepositoryService(
         var bundledRoot = PluginOrphanArtifactBootReporter.NormalizeRoot(ResolveLoadRoots(options)[0]);
         if (PluginOrphanArtifactBootReporter.RootsOverlap(root, bundledRoot))
         {
-            logger?.LogInformation("Plugin uninstall sweep: install root '{InstallRoot}' overlaps bundled root '{BundledRoot}'; preserving artifacts for '{PluginTypeId}'.", root, bundledRoot, pluginTypeId);
+            logger?.LogInformation("Plugin uninstall sweep: install root '{InstallRoot}' overlaps bundled root '{BundledRoot}'; preserving artifacts for '{PluginTypeId}'.", root, bundledRoot, LogValue.Safe(pluginTypeId));
             return -1;
         }
 
@@ -5453,7 +5454,7 @@ public sealed partial class PluginRepositoryService(
             && LatestArtifactPathWriteUtc(manifest) > artifactAgeCutoffUtc.UtcDateTime);
         if (tooNew is not null)
         {
-            logger?.LogInformation("Plugin uninstall sweep: preserving '{Directory}' for '{PluginTypeId}' because its artifact timestamp is newer than the uninstall safety cutoff '{CutoffUtc}'.", tooNew.DirectoryPath, pluginTypeId, artifactAgeCutoffUtc);
+            logger?.LogInformation("Plugin uninstall sweep: preserving '{Directory}' for '{PluginTypeId}' because its artifact timestamp is newer than the uninstall safety cutoff '{CutoffUtc}'.", tooNew.DirectoryPath, LogValue.Safe(pluginTypeId), artifactAgeCutoffUtc);
             return -1;
         }
 
@@ -5466,11 +5467,11 @@ public sealed partial class PluginRepositoryService(
             {
                 Directory.Delete(manifest.DirectoryPath, recursive: true);
                 deleted++;
-                logger?.LogInformation("Plugin uninstall: deleted on-disk artifact directory '{Dir}' for evicted plugin type '{PluginTypeId}'.", manifest.DirectoryPath, pluginTypeId);
+                logger?.LogInformation("Plugin uninstall: deleted on-disk artifact directory '{Dir}' for evicted plugin type '{PluginTypeId}'.", manifest.DirectoryPath, LogValue.Safe(pluginTypeId));
             }
             catch (Exception ex)
             {
-                logger?.LogWarning(ex, "Plugin uninstall: failed to delete on-disk artifact directory '{Dir}' for plugin type '{PluginTypeId}'.", manifest.DirectoryPath, pluginTypeId);
+                logger?.LogWarning(ex, "Plugin uninstall: failed to delete on-disk artifact directory '{Dir}' for plugin type '{PluginTypeId}'.", manifest.DirectoryPath, LogValue.Safe(pluginTypeId));
                 throw;
             }
         }

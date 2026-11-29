@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Reeve.Application.Common;
 using Reeve.Application.Workflows;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Plugins.Runtime;
@@ -89,7 +90,7 @@ public sealed class NativeBlockRetirements
 
         _logger.LogInformation(
             "Plugin uninstall: '{PluginTypeId}' is retiring its {BlockCount} native block(s) on this replica; new starts that use them are refused.",
-            pluginTypeId, blockTypeIds.Count);
+            LogValue.Safe(pluginTypeId), blockTypeIds.Count);
         return retirement.Settled;
     }
 
@@ -134,7 +135,7 @@ public sealed class NativeBlockRetirements
                     unread = $"the live runs could not be read: {exception.Message}";
                     _logger.LogWarning(exception,
                         "Plugin uninstall: the live runs that use the blocks of '{PluginTypeId}' could not be read; trying again.",
-                        retirement.PluginTypeId);
+                        LogValue.Safe(retirement.PluginTypeId));
                 }
 
                 if (unread is null && runs.Count == 0)
@@ -171,7 +172,7 @@ public sealed class NativeBlockRetirements
 
             _logger.LogInformation(
                 "Plugin uninstall: no live run uses the blocks of '{PluginTypeId}'; removed {BlockCount} block(s) on this replica.",
-                retirement.PluginTypeId, removed.Count);
+                LogValue.Safe(retirement.PluginTypeId), removed.Count);
             return retirement.Outcome(BlockRetirementOutcome.Removed);
         }
     }
@@ -187,7 +188,7 @@ public sealed class NativeBlockRetirements
 
         _logger.LogWarning(
             "Plugin uninstall: '{PluginTypeId}' on this replica: {Outcome}; starts that use them stay refused until the restart.",
-            retirement.PluginTypeId, kept.Describe());
+            LogValue.Safe(retirement.PluginTypeId), kept.Describe());
         return kept;
     }
 

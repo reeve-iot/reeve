@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Reeve.Application.Common;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.PluginAbstractions;
@@ -213,7 +214,7 @@ internal sealed class WasmRegistrar(
             pluginRegistry.Unregister(pluginTypeId);
             logger.LogInformation(
                 "Kind change for WASM plugin '{PluginTypeId}': removed its stale factory-lane registration after registering the new kind.",
-                pluginTypeId);
+                LogValue.Safe(pluginTypeId));
         }
 
         if (incomingKind is not WasmPluginKind.Trigger
@@ -222,7 +223,7 @@ internal sealed class WasmRegistrar(
             triggerPluginRegistry.Unregister(pluginTypeId);
             logger.LogInformation(
                 "Kind change for WASM plugin '{PluginTypeId}': removed its stale trigger-lane registration after registering the new kind.",
-                pluginTypeId);
+                LogValue.Safe(pluginTypeId));
         }
 
         if (incomingKind is not WasmPluginKind.Block && _blockIdsByPlugin.TryRemove(pluginTypeId, out var priorBlockIds))
@@ -230,7 +231,7 @@ internal sealed class WasmRegistrar(
             workflowBlockRegistry.RemoveOwnedBlocks(pluginTypeId, priorBlockIds);
             logger.LogInformation(
                 "Kind change for WASM plugin '{PluginTypeId}': removed its stale block-lane registration(s) after registering the new kind.",
-                pluginTypeId);
+                LogValue.Safe(pluginTypeId));
         }
     }
 
@@ -401,7 +402,7 @@ internal sealed class WasmRegistrar(
             runtime.Evict(module);
 
         if (evicted)
-            logger.LogInformation("WASM eviction: unregistered uninstalled plugin type '{PluginTypeId}' from the live registries.", pluginTypeId);
+            logger.LogInformation("WASM eviction: unregistered uninstalled plugin type '{PluginTypeId}' from the live registries.", LogValue.Safe(pluginTypeId));
 
         return evicted;
     }

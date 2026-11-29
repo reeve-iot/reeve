@@ -1,5 +1,6 @@
 using System.Diagnostics.Metrics;
 using Microsoft.Extensions.Logging;
+using Reeve.Application.Common;
 
 namespace Reeve.Infrastructure.Plugins;
 
@@ -26,7 +27,7 @@ internal static class UnloadRecheck
             try
             {
                 logger.LogInformation("Plugin ALC ({Subject}) stays loaded by design: {Reason}.",
-                    subject, keptReason ?? "a boot-only registration remains until restart");
+                    LogValue.Safe(subject), keptReason ?? "a boot-only registration remains until restart");
             }
             catch (Exception) { }
             return;
@@ -35,7 +36,7 @@ internal static class UnloadRecheck
         try
         {
             logger.LogDebug("Scheduled plugin ALC unload re-check for {Subject}; first check in {DelaySeconds}s.",
-                subject, (int)(schedule ?? DefaultSchedule)[0].TotalSeconds);
+                LogValue.Safe(subject), (int)(schedule ?? DefaultSchedule)[0].TotalSeconds);
         }
         catch (Exception) { }
 
@@ -77,20 +78,20 @@ internal static class UnloadRecheck
                     continue;
 
                 logger.LogInformation("Re-checked unloaded plugin ALC ({Subject}). Collected: True after {ElapsedSeconds}s.",
-                    subject, (int)elapsed.TotalSeconds);
+                    LogValue.Safe(subject), (int)elapsed.TotalSeconds);
                 return;
             }
 
             AlcUnloadMetrics.Retained(pluginType, kind);
             logger.LogWarning("Unloaded plugin ALC for plugin {PluginType} version {Version} ({Subject}) retained after {ElapsedSeconds}s.",
-                pluginType, version, subject, (int)elapsed.TotalSeconds);
+                LogValue.Safe(pluginType), LogValue.Safe(version), LogValue.Safe(subject), (int)elapsed.TotalSeconds);
         }
         catch (OperationCanceledException) when (stopping.IsCancellationRequested)
         {
         }
         catch (Exception ex)
         {
-            try { logger.LogDebug(ex, "Re-checking unloaded plugin ALC ({Subject}) failed.", subject); }
+            try { logger.LogDebug(ex, "Re-checking unloaded plugin ALC ({Subject}) failed.", LogValue.Safe(subject)); }
             catch (Exception) { }
         }
         finally

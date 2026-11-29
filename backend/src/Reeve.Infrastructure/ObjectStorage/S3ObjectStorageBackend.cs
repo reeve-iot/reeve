@@ -9,6 +9,7 @@ using Amazon.Runtime;
 using Amazon.S3;
 using Amazon.S3.Model;
 using Microsoft.Extensions.Logging;
+using Reeve.Application.Common;
 using Reeve.Infrastructure.ObjectStorage.Providers;
 using Reeve.Infrastructure.Security;
 using Reeve.PluginAbstractions;
@@ -216,7 +217,7 @@ internal sealed class S3ObjectStorageBackend : IObjectStorageBackend, IDisposabl
             {
                 _logger.LogWarning(
                     "S3 write ({Bucket}/{Key}): caller size hint {Hint} diverged from the {Observed} bytes actually streamed; correcting stored size metadata.",
-                    cfg.Bucket, objectKey, writtenSize, streamingUpload.TotalRead);
+                    cfg.Bucket, LogValue.Safe(objectKey), writtenSize, streamingUpload.TotalRead);
 
                 writtenSize = streamingUpload.TotalRead;
                 await UpdateSizeMetadataAsync(client, cfg.Bucket, objectKey, writtenSize, ct).ConfigureAwait(false);
@@ -261,7 +262,7 @@ internal sealed class S3ObjectStorageBackend : IObjectStorageBackend, IDisposabl
         {
             _logger.LogWarning(ex,
                 "S3 write ({Bucket}/{Key}): failed to correct stored size metadata to {Observed} bytes; body is intact but the size header remains the caller's hint.",
-                bucket, objectKey, observedSize);
+                bucket, LogValue.Safe(objectKey), observedSize);
         }
     }
 

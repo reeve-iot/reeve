@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Reeve.Application.Common;
 using Reeve.Application.Workloads;
 using Reeve.Contracts.Workloads;
 using Reeve.Domain.Workloads;
@@ -90,7 +91,7 @@ public sealed class WorkloadInstallPreviewService : IWorkloadInstallPreviewServi
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.LogWarning(ex, "Consent preview for {RepositoryId}@{Version} failed to resolve — blocking.", repositoryId, version);
+            _logger.LogWarning(ex, "Consent preview for {RepositoryId}@{Version} failed to resolve — blocking.", repositoryId, LogValue.Safe(version));
             return WorkloadConsentPreviewResponse.Blocked(
                 $"The deployment could not be previewed: {ex.Message}", repositoryId, version);
         }
@@ -190,7 +191,7 @@ public sealed class WorkloadInstallPreviewService : IWorkloadInstallPreviewServi
             {
                 _logger.LogInformation(
                     "Preflight preview provider pinned to the effective provider {Effective} (client requested {Requested}) for {RepositoryId}@{Version}.",
-                    settings.EffectiveProvider, provider, repositoryId, version);
+                    settings.EffectiveProvider, provider, repositoryId, LogValue.Safe(version));
                 provider = settings.EffectiveProvider;
             }
         }
@@ -198,7 +199,7 @@ public sealed class WorkloadInstallPreviewService : IWorkloadInstallPreviewServi
         {
             _logger.LogWarning(ex,
                 "Could not resolve the effective provider to pin the preflight preview for {RepositoryId}@{Version} — using the requested provider {Requested} (advisory only).",
-                repositoryId, version, provider);
+                repositoryId, LogValue.Safe(version), provider);
         }
 
         ResolvedPreview resolved;
@@ -208,7 +209,7 @@ public sealed class WorkloadInstallPreviewService : IWorkloadInstallPreviewServi
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.LogWarning(ex, "Preflight preview for {RepositoryId}@{Version} failed to resolve — blocking.", repositoryId, version);
+            _logger.LogWarning(ex, "Preflight preview for {RepositoryId}@{Version} failed to resolve — blocking.", repositoryId, LogValue.Safe(version));
             return WorkloadPreflightPreviewResponse.Blocked(provider, $"The deployment could not be previewed: {ex.Message}");
         }
 
@@ -247,7 +248,7 @@ public sealed class WorkloadInstallPreviewService : IWorkloadInstallPreviewServi
             {
                 _logger.LogWarning(ex,
                     "Preflight for workload {WorkloadId} of {RepositoryId}@{Version} on provider {Provider} threw — blocking.",
-                    wl.Manifest.Id, repositoryId, version, provider);
+                    wl.Manifest.Id, repositoryId, LogValue.Safe(version), provider);
                 return WorkloadPreflightPreviewResponse.Blocked(provider,
                     $"Preflight for '{wl.Manifest.Id}' could not run: {ex.Message}");
             }

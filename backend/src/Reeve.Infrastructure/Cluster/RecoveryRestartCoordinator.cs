@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Bootstrap;
+using Reeve.Application.Common;
 using Reeve.Application.Configuration;
 using Reeve.Infrastructure.Plugins.Mqtt;
 
@@ -47,7 +48,7 @@ public sealed class RecoveryRestartCoordinator(
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            logger.LogWarning(ex, "Recovery restart of {TargetReplicaId}: the cluster roster could not be read.", target);
+            logger.LogWarning(ex, "Recovery restart of {TargetReplicaId}: the cluster roster could not be read.", LogValue.Safe(target));
             return new RecoveryRestartOutcome(RecoveryRestartOutcomeKind.TargetUnreachable, target);
         }
 
@@ -65,7 +66,7 @@ public sealed class RecoveryRestartCoordinator(
 
         if (!running.Contains(target))
         {
-            logger.LogWarning("Recovery restart refused: no running replica is named {TargetReplicaId} (this replica is {SelfReplicaId}).", target, self);
+            logger.LogWarning("Recovery restart refused: no running replica is named {TargetReplicaId} (this replica is {SelfReplicaId}).", LogValue.Safe(target), self);
             return new RecoveryRestartOutcome(RecoveryRestartOutcomeKind.ReplicaNotRunning, target);
         }
 
@@ -82,7 +83,7 @@ public sealed class RecoveryRestartCoordinator(
             _ => RecoveryRestartOutcomeKind.TargetFailed,
         };
 
-        logger.LogWarning("Recovery restart of {TargetReplicaId} requested via {SelfReplicaId}: {Outcome}.", target, self, kind);
+        logger.LogWarning("Recovery restart of {TargetReplicaId} requested via {SelfReplicaId}: {Outcome}.", LogValue.Safe(target), self, kind);
         return new RecoveryRestartOutcome(kind, target);
     }
 

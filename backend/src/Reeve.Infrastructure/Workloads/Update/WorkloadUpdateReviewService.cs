@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.EntityFrameworkCore;
+using Reeve.Application.Common;
 using Reeve.Infrastructure.Workloads.Consent;
 using Reeve.Infrastructure.Workloads.Extension;
 using Reeve.Workloads.Abstractions;
@@ -108,7 +109,7 @@ public sealed class WorkloadUpdateReviewService(
         {
             logger.LogWarning(ex,
                 "Update review for instance {InstanceId} → {Version} could not be built; returning a blocked result.",
-                pluginInstanceId, candidateVersion);
+                pluginInstanceId, LogValue.Safe(candidateVersion));
             return Blocked(CandidateUnreadable, pluginInstanceId, candidateVersion);
         }
     }

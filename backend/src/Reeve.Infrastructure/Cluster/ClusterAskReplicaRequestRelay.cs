@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Abstractions;
+using Reeve.Application.Common;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Cluster.Ask;
 
@@ -99,11 +100,11 @@ public sealed class ClusterAskReplicaRequestRelay(
         {
             answer = envelope.OpenAnswer(result.Response, request.Id);
             if (answer is null)
-                logger.LogError("The answer of {ReplicaId} to replica request {RequestId} ({Kind}) did not open.", replicaId, request.Id, kind);
+                logger.LogError("The answer of {ReplicaId} to replica request {RequestId} ({Kind}) did not open.", LogValue.Safe(replicaId), request.Id, kind);
         }
         else if (result is { Outcome: AskOutcome.Answered })
         {
-            logger.LogError("Replica request {RequestId} ({Kind}) to {ReplicaId} ended with a transport error.", request.Id, kind, replicaId);
+            logger.LogError("Replica request {RequestId} ({Kind}) to {ReplicaId} ended with a transport error.", request.Id, kind, LogValue.Safe(replicaId));
         }
 
         return ReplicaRelayOutcomes.FromAsk(result, answer);

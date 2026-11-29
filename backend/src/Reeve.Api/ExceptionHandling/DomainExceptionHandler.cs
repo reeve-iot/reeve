@@ -9,6 +9,7 @@ using Reeve.Application.Authorization;
 using Reeve.Application.Automations;
 using Reeve.Application.BabyMonitor;
 using Reeve.Application.Blueprints;
+using Reeve.Application.Common;
 using Reeve.Application.Configuration;
 using Reeve.Application.Dashboard;
 using Reeve.Application.Devices;
@@ -72,26 +73,26 @@ internal sealed class DomainExceptionHandler(ILogger<DomainExceptionHandler> log
         {
             if (exception is RedisTimeoutException)
                 logger.LogWarning(exception, "A Redis command timed out; {Method} {Path} answered 503.",
-                    httpContext.Request.Method, httpContext.Request.Path);
+                    LogValue.Safe(httpContext.Request.Method), LogValue.Safe(httpContext.Request.Path.Value));
             else
                 logger.LogWarning("Redis is unreachable; {Method} {Path} answered 503: {Reason}",
-                    httpContext.Request.Method, httpContext.Request.Path, exception.Message);
+                    LogValue.Safe(httpContext.Request.Method), LogValue.Safe(httpContext.Request.Path.Value), exception.Message);
             httpContext.Response.Headers.RetryAfter = RedisRetryAfterSeconds;
         }
         else if (statusCode == StatusCodes.Status500InternalServerError)
         {
             logger.LogError(exception, "Unhandled exception on {Method} {Path}",
-                httpContext.Request.Method, httpContext.Request.Path);
+                LogValue.Safe(httpContext.Request.Method), LogValue.Safe(httpContext.Request.Path.Value));
         }
         else if (isBclUnauthorized)
         {
             logger.LogWarning(exception, "Non-domain UnauthorizedAccessException mapped to {StatusCode} on {Method} {Path}",
-                statusCode, httpContext.Request.Method, httpContext.Request.Path);
+                statusCode, LogValue.Safe(httpContext.Request.Method), LogValue.Safe(httpContext.Request.Path.Value));
         }
         else
         {
             logger.LogInformation("{ExceptionType} mapped to {StatusCode} on {Method} {Path}: {Reason} {Constraint}",
-                exception.GetType().Name, statusCode, httpContext.Request.Method, httpContext.Request.Path, exception.Message,
+                exception.GetType().Name, statusCode, LogValue.Safe(httpContext.Request.Method), LogValue.Safe(httpContext.Request.Path.Value), exception.Message,
                 DatabaseContention.FindProviderException<PostgresException>(exception)?.ConstraintName);
         }
 

@@ -9,6 +9,7 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
 using Reeve.Application.Alerts;
 using Reeve.Application.Bootstrap;
+using Reeve.Application.Common;
 using Reeve.Application.Configuration;
 using Reeve.Application.ReplicaStatus;
 using Reeve.Application.Versioning;
@@ -317,7 +318,7 @@ public sealed class SystemStatusController(
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
-            logger.LogWarning(exception, "Could not read the running replicas for the log request of {ReplicaId}.", replicaId);
+            logger.LogWarning(exception, "Could not read the running replicas for the log request of {ReplicaId}.", LogValue.Safe(replicaId));
             return StatusCode(StatusCodes.Status503ServiceUnavailable,
                 CreateProblem(StatusCodes.Status503ServiceUnavailable, "Replica log relay is unavailable."));
         }

@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Automations;
+using Reeve.Application.Common;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Persistence;
@@ -87,7 +88,7 @@ public sealed class WebhookManagementService(
 
         if (!belongsToWebhook)
         {
-            logger.LogWarning("Webhook invocation {InvocationId} not found for webhook {WebhookId}.", invocationId, webhookId);
+            logger.LogWarning("Webhook invocation {InvocationId} not found for webhook {WebhookId}.", invocationId, LogValue.Safe(webhookId));
             return false;
         }
 

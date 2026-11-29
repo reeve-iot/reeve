@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
+using Reeve.Application.Common;
 using Reeve.Application.Plugins.ConfigFlow;
 using StackExchange.Redis;
 
@@ -74,7 +75,7 @@ public sealed class RedisConfigFlowStore(
     private FlowOwnerLostException Refused(string flowId, string write, ReplicaProcess? stored, ReplicaProcess owner)
     {
         logger.LogWarning("Config flow {FlowId}: a {Write} was refused. The recorded owner is {StoredOwner}; this process is {Owner}.",
-            flowId, write, stored, owner);
+            LogValue.Safe(flowId), write, stored, owner);
         return new FlowOwnerLostException(flowId);
     }
 
@@ -114,7 +115,7 @@ public sealed class RedisConfigFlowStore(
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Failed to deserialize config flow state for flow {FlowId}. Treating as missing.", flowId);
+            logger.LogWarning(ex, "Failed to deserialize config flow state for flow {FlowId}. Treating as missing.", LogValue.Safe(flowId));
             return null;
         }
     }
@@ -192,7 +193,7 @@ public sealed class RedisConfigFlowStore(
         }
 
         logger.LogWarning("Reservation for user {UserId} flow {FlowId} spent every attempt on a rejected EXEC.",
-            userId, flowId);
+            userId, LogValue.Safe(flowId));
         return false;
     }
 
@@ -215,7 +216,7 @@ public sealed class RedisConfigFlowStore(
 
         logger.LogWarning(lastFault,
             "Failed to release the config flow slot for user {UserId} flow {FlowId} on every attempt. Reconciliation frees it.",
-            userId, flowId);
+            userId, LogValue.Safe(flowId));
     }
 
     private async Task ReleaseSlotOnceAsync(Guid userId, string flowId)
@@ -226,7 +227,7 @@ public sealed class RedisConfigFlowStore(
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Failed to hand back the config flow slot for user {UserId} flow {FlowId}.", userId, flowId);
+            logger.LogWarning(ex, "Failed to hand back the config flow slot for user {UserId} flow {FlowId}.", userId, LogValue.Safe(flowId));
         }
     }
 

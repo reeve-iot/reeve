@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Abstractions;
+using Reeve.Application.Common;
 using Reeve.Application.Repairs;
 using Reeve.Contracts.Serialization;
 using StackExchange.Redis;
@@ -46,7 +47,7 @@ public sealed class RedisRepairFlowSessionStore(
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Failed to deserialize repair-flow session {FlowId}. Treating as missing.", flowId);
+            logger.LogWarning(ex, "Failed to deserialize repair-flow session {FlowId}. Treating as missing.", LogValue.Safe(flowId));
             return null;
         }
     }
@@ -71,7 +72,7 @@ public sealed class RedisRepairFlowSessionStore(
     private FlowOwnerLostException Refused(string flowId, string write, ReplicaProcess? stored, ReplicaProcess owner)
     {
         logger.LogWarning("Repair flow {FlowId}: a {Write} was refused. The recorded owner is {StoredOwner}; this process is {Owner}.",
-            flowId, write, stored, owner);
+            LogValue.Safe(flowId), write, stored, owner);
         return new FlowOwnerLostException(flowId);
     }
 

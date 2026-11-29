@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Auditing;
+using Reeve.Application.Common;
 using Reeve.Application.Plugins.ConfigFlow;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Configuration;
@@ -137,7 +138,7 @@ public sealed class OAuthStepHandler(
 
         logger.LogInformation(
             "OAuth flow {FlowId} for plugin type {PluginTypeId}: built authorisation URL (PKCE={Pkce}, scopes={Scopes}).",
-            binding.FlowId, binding.PluginTypeId, definition.Pkce, string.Join(',', definition.Scopes));
+            LogValue.Safe(binding.FlowId), LogValue.Safe(binding.PluginTypeId), definition.Pkce, string.Join(',', definition.Scopes));
 
         return url;
     }
@@ -200,7 +201,7 @@ public sealed class OAuthStepHandler(
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "OAuth state record at key {Key} could not be deserialised.", key);
+            logger.LogWarning(ex, "OAuth state record at key {Key} could not be deserialised.", LogValue.Safe(key));
             return null;
         }
     }
@@ -228,7 +229,7 @@ public sealed class OAuthStepHandler(
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Pending OAuth tokens for flow {FlowId} step {StepId} could not be deserialised.", flowId, stepId);
+            logger.LogWarning(ex, "Pending OAuth tokens for flow {FlowId} step {StepId} could not be deserialised.", LogValue.Safe(flowId), LogValue.Safe(stepId));
             return null;
         }
     }

@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Abstractions;
+using Reeve.Application.Common;
 
 namespace Reeve.Infrastructure.Automations;
 
@@ -96,7 +97,7 @@ public sealed class TriggerConfigProtector
                 {
                     logger.LogError(
                         "Sensitive field {Field} of trigger {TriggerId} ({TriggerType}) cannot be decrypted; the data-protection key may have been lost. The secret must be re-entered.",
-                        name, triggerId, triggerTypeId);
+                        name, triggerId, LogValue.Safe(triggerTypeId));
                     throw new ArgumentException(
                         $"Stored secret for trigger {triggerId} ({triggerTypeId}) could not be decrypted. Re-enter the secret before saving this trigger.",
                         nameof(configurationJson));

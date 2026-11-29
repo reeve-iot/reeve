@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
+using Reeve.Application.Common;
 using Reeve.Application.Configuration;
 using Reeve.Application.Plugins;
 using Reeve.Application.Plugins.ConfigFlow;
@@ -123,7 +124,7 @@ public sealed class ConfigFlowOrchestrator(
         {
             logger.LogWarning(ex,
                 "Could not resolve marketplace requested-set for '{PluginTypeId}' in config flow; using an empty grant.",
-                pluginTypeId);
+                LogValue.Safe(pluginTypeId));
             return (Reeve.Domain.Entities.PluginGrant.BundledRepositoryId, PluginManifestPermissions.Empty);
         }
     }
@@ -200,7 +201,7 @@ public sealed class ConfigFlowOrchestrator(
             new { flowId, pluginTypeId }), ct);
 
         logger.LogInformation("Config flow {FlowId} started for plugin {PluginTypeId} by user {UserId}.",
-            flowId, pluginTypeId, userId);
+            LogValue.Safe(flowId), LogValue.Safe(pluginTypeId), userId);
 
         return (flowId, resolvedStartStep);
     }
@@ -267,7 +268,7 @@ public sealed class ConfigFlowOrchestrator(
             }
             else if (!string.Equals(state.OAuthTokensStepId, stepId, StringComparison.Ordinal))
             {
-                logger.LogDebug("OAuth2 step {StepId} for flow {FlowId} not yet completed by user; returning Poll.", stepId, flowId);
+                logger.LogDebug("OAuth2 step {StepId} for flow {FlowId} not yet completed by user; returning Poll.", LogValue.Safe(stepId), LogValue.Safe(flowId));
                 return new ConfigFlowSubmitResult.Poll(stepId, 2000);
             }
         }
@@ -284,7 +285,7 @@ public sealed class ConfigFlowOrchestrator(
             }
             catch (Exception ex)
             {
-                logger.LogError(ex, "Failed to decrypt pending OAuth tokens for flow {FlowId} step {StepId}.", flowId, stepId);
+                logger.LogError(ex, "Failed to decrypt pending OAuth tokens for flow {FlowId} step {StepId}.", LogValue.Safe(flowId), LogValue.Safe(stepId));
                 await EndFlowAsync(state, userId, ConfigFlowEndReason.Failed, ct);
                 return new ConfigFlowSubmitResult.Error("OAuth token decryption failed. Please restart the flow.");
             }
@@ -348,7 +349,7 @@ public sealed class ConfigFlowOrchestrator(
             catch (Exception ex) when (ex is not FlowOwnerLostException)
             {
                 logger.LogError(ex, "Unhandled exception in SubmitAsync for flow {FlowId} step {StepId}. Type: {ExceptionType}.",
-                    flowId, stepId, ex.GetType().Name);
+                    LogValue.Safe(flowId), LogValue.Safe(stepId), ex.GetType().Name);
                 var claim = await ClaimStepEndAsync(state);
                 if (claim != EndClaim.Lost)
                     await auditWriter.WriteAsync(ConfigFlowAudit.End(userId, "crashed", state,
@@ -461,7 +462,7 @@ public sealed class ConfigFlowOrchestrator(
         catch (Exception ex) when (ex is not FlowOwnerLostException)
         {
             logger.LogError(ex, "Unhandled exception in action-flow SubmitAsync for flow {FlowId} step {StepId}. Type: {ExceptionType}.",
-                flowId, stepId, ex.GetType().Name);
+                LogValue.Safe(flowId), LogValue.Safe(stepId), ex.GetType().Name);
             var claim = await ClaimStepEndAsync(state);
             if (claim != EndClaim.Lost)
                 await auditWriter.WriteAsync(ConfigFlowAudit.End(userId, "crashed", state,
@@ -497,7 +498,7 @@ public sealed class ConfigFlowOrchestrator(
         if (change == FlowOwnerChange.Changed)
         {
             logger.LogInformation("Config flow {FlowId} adopted by {ReplicaId} from {PreviousOwner}.",
-                flowId, local.ReplicaId, from?.ReplicaId ?? "no recorded owner");
+                LogValue.Safe(flowId), local.ReplicaId, from?.ReplicaId ?? "no recorded owner");
         }
 
         return change != FlowOwnerChange.OwnedByAnother;
@@ -518,7 +519,7 @@ public sealed class ConfigFlowOrchestrator(
             : new { flowId, pluginTypeId = state.PluginTypeId };
         await auditWriter.WriteAsync(ConfigFlowAudit.End(userId, "aborted", state, abortMetadata), ct);
         logger.LogInformation("{FlowKind} {FlowId} aborted by user {UserId}.",
-            state.IsActionFlow ? "Action flow" : "Config flow", flowId, userId);
+            state.IsActionFlow ? "Action flow" : "Config flow", LogValue.Safe(flowId), userId);
         if (claim == EndClaim.Won)
         {
             endNotifier.Deliver(ConfigFlowEndTarget.From(state), ConfigFlowEndReason.Aborted, state.Owner);
@@ -667,7 +668,7 @@ public sealed class ConfigFlowOrchestrator(
         await auditWriter.WriteAsync(new AuditEntry(userId, "pluginactionflow.started", "PluginInstance", instanceId,
             new { flowId, pluginTypeId, actionId }), ct);
         logger.LogInformation("Action flow {FlowId} ({ActionId}) started for instance {InstanceId} (plugin {PluginTypeId}) by user {UserId}.",
-            flowId, actionId, instanceId, pluginTypeId, userId);
+            LogValue.Safe(flowId), LogValue.Safe(actionId), instanceId, LogValue.Safe(pluginTypeId), userId);
 
         return (flowId, startStep);
     }
@@ -739,7 +740,7 @@ public sealed class ConfigFlowOrchestrator(
         var ct = CancellationToken.None;
         var claim = await ClaimStepEndAsync(state);
         logger.LogWarning("Config flow {FlowId} SubmitAsync timed out after {TimeoutMs}ms for step {StepId}.",
-            flowId, opts.SubmitTimeoutMs, stepId);
+            LogValue.Safe(flowId), opts.SubmitTimeoutMs, LogValue.Safe(stepId));
         if (claim != EndClaim.Lost)
             await auditWriter.WriteAsync(ConfigFlowAudit.End(userId, "timeout", state,
                 new
@@ -771,19 +772,19 @@ public sealed class ConfigFlowOrchestrator(
             {
                 logger.LogWarning(t.Exception?.GetBaseException(),
                     "Abandoned config-flow plugin task for flow {FlowId} step {StepId} eventually faulted. Type: {ExceptionType}.",
-                    flowId, stepId, t.Exception?.GetBaseException().GetType().Name);
+                    LogValue.Safe(flowId), LogValue.Safe(stepId), t.Exception?.GetBaseException().GetType().Name);
             }
             else if (t.IsCanceled)
             {
                 logger.LogInformation(
                     "Abandoned config-flow plugin task for flow {FlowId} step {StepId} eventually observed cancellation.",
-                    flowId, stepId);
+                    LogValue.Safe(flowId), LogValue.Safe(stepId));
             }
             else
             {
                 logger.LogWarning(
                     "Abandoned config-flow plugin task for flow {FlowId} step {StepId} eventually completed normally — plugin is non-cooperative (ignored cancellation token).",
-                    flowId, stepId);
+                    LogValue.Safe(flowId), LogValue.Safe(stepId));
             }
         }
         finally
