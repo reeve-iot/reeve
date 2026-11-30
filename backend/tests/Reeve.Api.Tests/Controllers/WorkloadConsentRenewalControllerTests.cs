@@ -1,6 +1,6 @@
 using System.Reflection;
 using System.Security.Claims;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Api.Controllers;

@@ -1,6 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net.WebSockets;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Time.Testing;
 using Reeve.Adapters.Protocol.Session;
 using Reeve.Adapters.Protocol.Session.Client;

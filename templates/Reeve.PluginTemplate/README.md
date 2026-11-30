@@ -19,7 +19,7 @@ Each variant generates:
   Add a framework to `TargetFrameworks` to publish a second build with `reeve-plugindev pack`.
 - `MyPlugin.cs`, `MyPluginFactory.cs` and `MyPluginRegistration.cs`, with the primary interface for the variant.
 - `reeve-plugin.json`, a manifest stub with `pluginTypeId` and the `capabilities[]` of the variant.
-- `tests/MyPlugin.Tests.csproj`, an xUnit smoke test that uses `Reeve.PluginAuthoring.TestKit` to load the DLL in the test
+- `tests/MyPlugin.Tests.csproj`, an xUnit v3 smoke test that uses `Reeve.PluginAuthoring.TestKit` to load the DLL in the test
   process and exercise the factory and lifecycle. It does not use the host's load context; use
   `reeve-plugindev validate` and a development backend for that.
 - `Properties/launchSettings.json`, a debugger configuration.

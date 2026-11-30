@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.ContractsCodegen;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;

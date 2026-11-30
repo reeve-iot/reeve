@@ -1,5 +1,5 @@
 using System.Text;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -20,7 +20,7 @@ public sealed class S3CrossBackendMigrationTests : IAsyncLifetime
     private readonly MinioContainerFixture _minio = new();
     private string _bucket = string.Empty;
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         await _minio.InitializeAsync().ConfigureAwait(false);
         if (!_minio.Started)
@@ -31,7 +31,7 @@ public sealed class S3CrossBackendMigrationTests : IAsyncLifetime
         await S3TestHelpers.EnsureBucketAsync(_minio.Endpoint, MinioContainerFixture.AccessKey, MinioContainerFixture.SecretKey, _bucket).ConfigureAwait(false);
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         if (_minio.Started)
         {
@@ -46,7 +46,7 @@ public sealed class S3CrossBackendMigrationTests : IAsyncLifetime
         await _minio.DisposeAsync().ConfigureAwait(false);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task DB_to_S3_migration_preserves_sensitive_flag_round_trip_decrypts()
     {
         _minio.SkipIfUnavailable();

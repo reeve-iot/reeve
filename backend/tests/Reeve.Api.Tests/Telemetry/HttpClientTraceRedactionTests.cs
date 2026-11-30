@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
-using FluentAssertions;
+using AwesomeAssertions;
 using OpenTelemetry;
 using OpenTelemetry.Trace;
 using Reeve.Api.Telemetry;

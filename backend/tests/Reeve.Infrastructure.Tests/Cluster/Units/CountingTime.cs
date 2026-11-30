@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Time.Testing;
 
 namespace Reeve.Infrastructure.Tests.Cluster.Units;

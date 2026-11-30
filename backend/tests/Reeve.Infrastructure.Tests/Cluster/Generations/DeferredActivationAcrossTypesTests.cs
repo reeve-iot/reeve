@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Xunit;
 using Reeve.Infrastructure.Cluster.Generations;
 

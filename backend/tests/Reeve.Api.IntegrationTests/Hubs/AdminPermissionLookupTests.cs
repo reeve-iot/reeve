@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Api.Hubs;
 using Reeve.Domain.Entities;

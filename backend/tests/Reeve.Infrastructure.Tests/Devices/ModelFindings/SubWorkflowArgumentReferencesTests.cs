@@ -1,6 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Application.Devices.ModelFindings;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Infrastructure.Devices.ModelFindings;
@@ -244,7 +244,7 @@ public sealed class SubWorkflowArgumentReferencesTests
         var references = Read(CallerOf(Id(1), new { Lamp = Lamp.ToString() }), (Id(1), Hands(Id(2))), (Id(2), SetsChannel3()));
 
         references.Select(r => r.Reference).Should().BeEquivalentTo(["node:call:input:Lamp", $"node:call:input:Lamp:{Channel3}"]);
-        references.Should().OnlyContain(r => r.ObjectId == CallerId);
+        references.Should().NotBeEmpty().And.OnlyContain(r => r.ObjectId == CallerId);
     }
 
     [Fact]
@@ -666,7 +666,7 @@ public sealed class SubWorkflowArgumentReferencesTests
         var references = ReadWith(TwoSwitches, CallerOf(Id(1), new { Lamp = Lamp.ToString(), Channel = Channel3 }), (Id(1), child));
 
         references.Select(reference => reference.Reference).Should().BeEquivalentTo(["node:call:input:Lamp", $"node:call:input:Lamp:{Channel3}"]);
-        references.Should().OnlyContain(reference => reference.DeviceId == Lamp);
+        references.Should().NotBeEmpty().And.OnlyContain(reference => reference.DeviceId == Lamp);
     }
 
     [Fact]

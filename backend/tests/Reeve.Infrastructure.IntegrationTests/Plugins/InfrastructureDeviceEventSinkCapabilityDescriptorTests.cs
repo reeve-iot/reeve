@@ -1,5 +1,5 @@
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
@@ -248,7 +248,7 @@ public sealed class InfrastructureDeviceEventSinkCapabilityDescriptorTests
         await sink.WaitForSinkFlushAsync();
 
         captured.Should().NotBeEmpty();
-        captured.Should().OnlyContain(push => push.LastSeenAtUtc == lastHeard);
+        captured.Should().NotBeEmpty().And.OnlyContain(push => push.LastSeenAtUtc == lastHeard);
     }
 
     [Fact]

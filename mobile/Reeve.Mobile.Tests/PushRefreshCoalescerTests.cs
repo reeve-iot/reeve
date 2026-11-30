@@ -1,6 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Mobile.Core.Android;
 
 namespace Reeve.Mobile.Tests;

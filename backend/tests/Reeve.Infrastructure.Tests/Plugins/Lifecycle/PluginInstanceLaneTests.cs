@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using System.Collections.Concurrent;
 using System.Reflection;
 using Microsoft.AspNetCore.DataProtection;

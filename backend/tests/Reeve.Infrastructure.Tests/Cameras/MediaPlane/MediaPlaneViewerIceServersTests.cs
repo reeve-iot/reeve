@@ -1,5 +1,5 @@
 using Reeve.Application.Cameras.MediaPlane;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Options;
 using Reeve.Infrastructure.Cameras.MediaPlane;
 using Reeve.Infrastructure.Configuration;

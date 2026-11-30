@@ -1,7 +1,7 @@
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Application.Plugins;
 using Reeve.Infrastructure.Plugins;
 

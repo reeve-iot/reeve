@@ -1,5 +1,5 @@
 using Microsoft.Extensions.Logging;
-using FluentAssertions;
+using AwesomeAssertions;
 using NSubstitute;
 using Reeve.Infrastructure.Automations.Triggers;
 using Reeve.PluginAbstractions;

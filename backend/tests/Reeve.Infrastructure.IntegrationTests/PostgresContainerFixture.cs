@@ -18,7 +18,7 @@ public sealed class PostgresContainerFixture : IAsyncLifetime
     private readonly string containerName = $"reeve-infra-it-{Guid.NewGuid():N}";
     private int postgresPort;
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         string host;
         int port;
@@ -111,7 +111,7 @@ public sealed class PostgresContainerFixture : IAsyncLifetime
         await TestDbContextFactory.EnsureTemplateAsync(adminConnectionString);
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         await TestDbContextFactory.DropCreatedDatabasesAsync();
 

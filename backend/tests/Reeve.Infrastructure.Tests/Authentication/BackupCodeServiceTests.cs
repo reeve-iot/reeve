@@ -1,5 +1,5 @@
 using Reeve.Infrastructure.Configuration.Managed;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using NSubstitute;

@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Workloads.HostBootstrap;
 using Reeve.Infrastructure.Workloads.HostSettings;

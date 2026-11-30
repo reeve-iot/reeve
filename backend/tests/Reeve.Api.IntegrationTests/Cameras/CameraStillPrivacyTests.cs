@@ -1,7 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Api.IntegrationTests.Fixtures;
 using Reeve.Contracts.Devices.Canonical;
@@ -26,9 +26,9 @@ public sealed class CameraStillPrivacyTests : IAsyncLifetime
         client = factory.CreateClient();
     }
 
-    public async Task InitializeAsync() => workload = await FakeCameraWorkload.StartAsync();
+    public async ValueTask InitializeAsync() => workload = await FakeCameraWorkload.StartAsync();
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         foreach (var instanceId in registeredPlugins)
         {

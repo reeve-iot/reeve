@@ -2,7 +2,7 @@ using System.Formats.Tar;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
 using Reeve.Application.Abstractions;

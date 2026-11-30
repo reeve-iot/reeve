@@ -1,5 +1,5 @@
 using System.Globalization;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Plugins;
 using Xunit;
@@ -24,7 +24,7 @@ public sealed class TelemetryAppendPlannerTests
             .Select(i => Reading(Delta, 5, At.AddTicks(i))).ToArray());
 
         plan.Rows.Should().HaveCount(3);
-        plan.Rows.Select(row => row.Sample.NumericValue).Should().OnlyContain(value => value == 5d);
+        plan.Rows.Select(row => row.Sample.NumericValue).Should().NotBeEmpty().And.OnlyContain(value => value == 5d);
     }
 
     [Fact]

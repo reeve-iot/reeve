@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
@@ -109,7 +109,7 @@ public sealed class PluginUpdateAnomalyDetectorTests
             Snap(dllAssetName: "New.dll", signedBy: "evil"));
         Codes(anomalies).Should().Contain(new[] { PluginAnomalyCodes.DllNameChanged, PluginAnomalyCodes.SignedByChanged });
         anomalies.Where(a => a.Code is PluginAnomalyCodes.DllNameChanged or PluginAnomalyCodes.SignedByChanged)
-            .Should().OnlyContain(a => a.Severity == PluginAnomalySeverity.Warning);
+            .Should().NotBeEmpty().And.OnlyContain(a => a.Severity == PluginAnomalySeverity.Warning);
     }
 
     [Fact]

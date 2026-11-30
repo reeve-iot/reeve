@@ -1,6 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -48,7 +48,7 @@ public sealed class ObservationHandoverTests : ObservationStoreTestBase, IAsyncL
         _plugin = new FakePlugin(_events);
     }
 
-    public new async Task DisposeAsync()
+    public new async ValueTask DisposeAsync()
     {
         _probe.Dispose();
         await base.DisposeAsync();

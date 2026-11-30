@@ -1,5 +1,5 @@
 using System.Reflection;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Application.Telemetry;
 using Reeve.Infrastructure.Automations.Seams;
 using ReeveWorkflow.Core.Hosting;

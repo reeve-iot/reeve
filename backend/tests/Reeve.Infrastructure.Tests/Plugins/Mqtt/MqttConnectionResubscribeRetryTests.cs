@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -255,8 +255,8 @@ public sealed class MqttConnectionResubscribeRetryTests
 
         var warnings = logger.Entries.Where(e => e.Level == LogLevel.Warning).ToArray();
         warnings.Should().HaveCount(4);
-        warnings.Should().AllSatisfy(w => w.Exception.Should().BeNull());
-        warnings.Should().AllSatisfy(w => w.Message.Should().Contain("frigate/events").And.Contain(nameof(MqttClientSubscribeResultCode.NotAuthorized)));
+        warnings.Should().NotBeEmpty().And.AllSatisfy(w => w.Exception.Should().BeNull());
+        warnings.Should().NotBeEmpty().And.AllSatisfy(w => w.Message.Should().Contain("frigate/events").And.Contain(nameof(MqttClientSubscribeResultCode.NotAuthorized)));
     }
 
     [Fact]

@@ -1,7 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Contracts;
@@ -69,7 +69,7 @@ public sealed class AdminPersonalAccessTokensApiTests
         var tokens = await response.Content.ReadFromJsonAsync<List<PersonalAccessTokenResponse>>();
         tokens.Should().NotBeNull();
         tokens!.Should().HaveCount(2);
-        tokens.Should().AllSatisfy(t => t.Should().NotBeNull());
+        tokens.Should().NotBeEmpty().And.AllSatisfy(t => t.Should().NotBeNull());
 
         tokens.Should().NotContain(t => t.Id == otherResult!.Id);
     }
@@ -183,7 +183,7 @@ public sealed class AdminPersonalAccessTokensApiTests
         TestAuthHandler.UserId = targetUserId;
         var tokensAfter = await (await targetClient.GetAsync("/api/users/me/tokens")).Content
             .ReadFromJsonAsync<List<PersonalAccessTokenResponse>>();
-        tokensAfter!.Should().AllSatisfy(t => t.RevokedAtUtc.Should().NotBeNull());
+        tokensAfter!.Should().NotBeEmpty().And.AllSatisfy(t => t.RevokedAtUtc.Should().NotBeNull());
 
         using var scope = factory.Services.CreateScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();

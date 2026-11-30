@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -40,7 +40,7 @@ public sealed class LocationServicePresenceAcrossReplicasTests : IAsyncLifetime
         _redisFixture = redisFixture;
     }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         _mux = await _redisFixture.ConnectAsync();
         var seed = TestDbContextFactory.Create(_dbName);
@@ -51,7 +51,7 @@ public sealed class LocationServicePresenceAcrossReplicasTests : IAsyncLifetime
         await seed.SaveChangesAsync();
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         foreach (var context in _contexts) await context.DisposeAsync();
         _rigs.ForEach(rig => rig.Dispose());
@@ -88,7 +88,7 @@ public sealed class LocationServicePresenceAcrossReplicasTests : IAsyncLifetime
 
         var arrivals = Arrivals(a, b);
         arrivals.Should().HaveCount(2, "each arrival is its own change, emitted by the replica that served it");
-        arrivals.Should().OnlyContain(snapshot => !FireDedupKey.IsPayloadNamed(FireDedupKey.ForState(snapshot)),
+        arrivals.Should().NotBeEmpty().And.OnlyContain(snapshot => !FireDedupKey.IsPayloadNamed(FireDedupKey.ForState(snapshot)),
             "the emitter's time names the change");
         Runs(a, b).Should().Be(2, "an identical presence payload on another replica is a new change, not a copy");
     }

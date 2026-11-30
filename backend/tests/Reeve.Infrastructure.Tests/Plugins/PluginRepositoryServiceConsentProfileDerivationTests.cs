@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Contracts.Workloads;
 using Reeve.Domain.Workloads;
 using Reeve.Infrastructure.Plugins;

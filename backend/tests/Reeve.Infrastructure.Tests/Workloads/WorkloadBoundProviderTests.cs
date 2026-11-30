@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.Workloads;
 using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Workloads.Providers.Kubernetes;

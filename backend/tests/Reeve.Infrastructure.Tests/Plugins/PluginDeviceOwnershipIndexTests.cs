@@ -1,5 +1,5 @@
 using System.Collections.Concurrent;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Plugins;
 using Xunit;

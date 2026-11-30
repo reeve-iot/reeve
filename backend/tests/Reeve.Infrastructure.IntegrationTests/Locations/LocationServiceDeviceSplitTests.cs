@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
@@ -104,7 +104,7 @@ public class LocationServiceDeviceSplitTests
         var mine = await service.GetLatestUserLocationsAsync(userId: userId, cancellationToken: CancellationToken.None);
 
         mine.Should().HaveCount(2);
-        mine.Should().OnlyContain(fix => fix.UserId == userId);
+        mine.Should().NotBeEmpty().And.OnlyContain(fix => fix.UserId == userId);
     }
 
     [Fact]

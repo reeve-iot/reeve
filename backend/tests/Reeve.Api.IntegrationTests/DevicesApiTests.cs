@@ -1,6 +1,6 @@
 using System.Net.Http.Json;
 using Microsoft.Extensions.DependencyInjection;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Persistence.SeedData;
 

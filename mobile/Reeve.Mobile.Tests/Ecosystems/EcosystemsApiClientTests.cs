@@ -1,6 +1,6 @@
 using System.Net;
 using System.Text;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Mobile.Core.Services.Ecosystems;
 
 namespace Reeve.Mobile.Tests;

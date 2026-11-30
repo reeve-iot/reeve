@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
 using Reeve.Application.Automations;
@@ -141,7 +141,7 @@ public sealed class SendNotificationBlockTests
     {
         var factory = new SendNotificationBlockFactory();
 
-        factory.ConfigurationSchema.Should().OnlyContain(f => !f.Required);
-        factory.Inputs.Where(i => i.Name is "Title" or "Message").Should().OnlyContain(i => i.IsRequired);
+        factory.ConfigurationSchema.Should().NotBeEmpty().And.OnlyContain(f => !f.Required);
+        factory.Inputs.Where(i => i.Name is "Title" or "Message").Should().NotBeEmpty().And.OnlyContain(i => i.IsRequired);
     }
 }

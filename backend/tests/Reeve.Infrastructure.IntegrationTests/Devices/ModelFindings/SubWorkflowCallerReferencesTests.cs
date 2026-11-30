@@ -1,5 +1,5 @@
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Application.Devices.ModelFindings;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices.ModelFindings;
@@ -81,7 +81,7 @@ public sealed class SubWorkflowCallerReferencesTests
         var forObject = await source.ReadForObjectAsync(caller, CancellationToken.None);
 
         forDevice.Select(r => r.Reference).Should().BeEquivalentTo(["node:call:input:Lamp", $"node:call:input:Lamp:{Channel3}"]);
-        forDevice.Should().OnlyContain(r => r.ObjectId == caller);
+        forDevice.Should().NotBeEmpty().And.OnlyContain(r => r.ObjectId == caller);
         forObject.Select(r => r.Reference).Should().BeEquivalentTo(forDevice.Select(r => r.Reference));
         (await source.ReadForObjectAsync(child, CancellationToken.None)).Should().BeEmpty();
     }

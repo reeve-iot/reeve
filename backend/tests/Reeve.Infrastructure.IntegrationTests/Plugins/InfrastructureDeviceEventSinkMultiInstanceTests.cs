@@ -16,7 +16,7 @@ using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Utility;
 using Reeve.PluginAuthoring.Building;
 using Reeve.PluginAbstractions;
-using FluentAssertions;
+using AwesomeAssertions;
 using CanonicalContracts = Reeve.Contracts.Devices.Canonical;
 using CanonicalDeviceType = Reeve.Contracts.Devices.Canonical.DeviceType;
 using Reeve.Infrastructure.Cluster.Mutex;
@@ -134,7 +134,7 @@ public sealed class InfrastructureDeviceEventSinkMultiInstanceTests
         var rows = await db.TelemetrySamples.Where(t => t.LogicalDeviceId == deviceId).ToListAsync();
         rows.Select(r => r.MetricName).Should().BeEquivalentTo(["temperature", "online", "mode"],
             "a number, a flag and a label reading each land once however many replicas deliver them");
-        rows.Should().OnlyContain(r => r.RecordedAtUtc == observed);
+        rows.Should().NotBeEmpty().And.OnlyContain(r => r.RecordedAtUtc == observed);
     }
 
     [Fact]

@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -147,7 +147,7 @@ public sealed class ObservationMetricsTests : IDisposable
         var needed = _probe.Latest(ObservationMetrics.BudgetNeededBytesGauge);
         needed.Select(m => m.Tag("knob")).Should().BeEquivalentTo(
             [ObservationMetrics.MaxmemoryKnob, ObservationMetrics.TotalBudgetKnob, ObservationMetrics.PerStreamBudgetKnob]);
-        needed.Should().OnlyContain(m => m.Value == 0);
+        needed.Should().NotBeEmpty().And.OnlyContain(m => m.Value == 0);
     }
 
     [Fact]
@@ -298,7 +298,7 @@ public sealed class ObservationMetricsTests : IDisposable
         _probe.Collect();
 
         _probe.TagValues().Should().NotBeEmpty();
-        _probe.TagValues().Should().OnlyContain(value => !IsInstanceId(value));
+        _probe.TagValues().Should().NotBeEmpty().And.OnlyContain(value => !IsInstanceId(value));
     }
 
     [Fact]

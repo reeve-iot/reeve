@@ -1,5 +1,5 @@
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -45,7 +45,7 @@ public sealed class FeedTriggerMultiReplicaTests : IAsyncLifetime, IClassFixture
         _ = pgFixture;
     }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         _mux = await _redisFixture.ConnectAsync();
         _dbName = nameof(FeedTriggerMultiReplicaTests) + Guid.NewGuid().ToString("N");
@@ -89,7 +89,7 @@ public sealed class FeedTriggerMultiReplicaTests : IAsyncLifetime, IClassFixture
         await db.DisposeAsync();
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         foreach (var trigger in _triggers) await trigger.DisposeAsync();
         _engines.ForEach(engine => engine.Dispose());

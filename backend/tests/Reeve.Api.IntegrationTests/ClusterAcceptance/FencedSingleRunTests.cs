@@ -1,5 +1,5 @@
 using System.Diagnostics;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Npgsql;
@@ -74,7 +74,7 @@ public sealed class FencedSingleRunTests(ClusterAcceptanceFactory factory) : IDi
             var lastStep = old.Ticks[^1];
             Stopwatch.GetElapsedTime(fencedAt, lastStep).Should().BeLessThanOrEqualTo(
                 stepsBound, "a Single run's non-dispatch steps go on until its next heartbeat, plus the step in flight");
-            old.Dispatches.Should().OnlyContain(at => at < dispatchClosedAt, "a fenced host dispatches nothing from step 4");
+            old.Dispatches.Should().NotBeEmpty().And.OnlyContain(at => at < dispatchClosedAt, "a fenced host dispatches nothing from step 4");
 
             var next = await peerRun;
             Stopwatch.GetElapsedTime(fencedAt, next.EnteredAt).Should().BeGreaterThan(

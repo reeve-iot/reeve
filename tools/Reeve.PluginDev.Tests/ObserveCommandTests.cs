@@ -1,5 +1,5 @@
 using System.Text.Json.Nodes;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.PluginDev.Observe;
 using Reeve.PluginDev.TestSupport;
 

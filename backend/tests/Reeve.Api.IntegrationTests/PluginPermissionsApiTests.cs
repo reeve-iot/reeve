@@ -2,7 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Application.Abstractions;
@@ -289,7 +289,7 @@ public sealed class PluginPermissionsApiTests : IDisposable
         getResp.StatusCode.Should().Be(HttpStatusCode.OK);
         var before = await getResp.Content.ReadFromJsonAsync<PluginPermissionsResponse>();
         before!.RepositoryId.Should().Be(repoId);
-        before.Permissions.Should().OnlyContain(p => p.Granted);
+        before.Permissions.Should().NotBeEmpty().And.OnlyContain(p => p.Granted);
 
         var putResp = await client.PutAsJsonAsync(
             $"/api/plugins/types/{fixturePluginTypeId}/permissions",

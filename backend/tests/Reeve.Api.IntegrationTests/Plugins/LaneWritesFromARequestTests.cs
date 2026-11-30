@@ -1,6 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Reeve.Api.IntegrationTests.ClusterAcceptance;
@@ -29,7 +29,7 @@ public sealed class LaneWritesFromARequestTests : IAsyncLifetime
         probe = new SavingOnStopFactory(factory.Services);
     }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         await factory.ResetDatabaseAsync();
         TestAuthHandler.UserId = await factory.CreateUserAsync(
@@ -38,11 +38,11 @@ public sealed class LaneWritesFromARequestTests : IAsyncLifetime
             .TryRegister(probe, PluginFactoryOrigin.HotNativeInstall, "1.0.0").Should().BeTrue();
     }
 
-    public Task DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         factory.Services.GetRequiredService<PluginRegistry>().Unregister(probe.PluginTypeId);
         TestAuthHandler.UserId = defaultUserId;
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     [Fact]

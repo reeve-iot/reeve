@@ -23,7 +23,7 @@ dotnet test mobile/Reeve.Mobile.Tests
 
 `Reeve.slnx` references the Core and test projects. The Android head is not in the solution, so build it explicitly as above. Mobile builds need JDK 21 in `JAVA_HOME`.
 
-Tests use xUnit, FluentAssertions and hand-written fakes (the shared ones are in `mobile/Reeve.Mobile.Tests/TestDoubles.cs`, plus `FakeTimeProvider` for time). There is no mocking library.
+Tests use xUnit v3, AwesomeAssertions and hand-written fakes (the shared ones are in `mobile/Reeve.Mobile.Tests/TestDoubles.cs`, plus `FakeTimeProvider` for time). There is no mocking library.
 
 CI does not build the Android head. The release workflow builds the signed Release APK on a version tag (`vX.Y.Z` or `vX.Y.Z-rc.N`) and attaches it to the GitHub Release. The tag sets the app version and the workflow run number is the Android `versionCode`. A local build has no release signature, because the release keystore is a repository secret. A green CI run says nothing about the head. Build it locally in Release configuration and run it on a device or emulator, uninstalling the previous build first.
 

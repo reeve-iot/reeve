@@ -1,6 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using static Reeve.Api.IntegrationTests.Authentication.StepUpTestHelpers;
 
 namespace Reeve.Api.IntegrationTests.Authentication;

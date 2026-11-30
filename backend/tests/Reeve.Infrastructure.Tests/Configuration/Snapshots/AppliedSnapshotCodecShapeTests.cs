@@ -1,5 +1,5 @@
 using System.Text.Json.Nodes;
-using FluentAssertions;
+using AwesomeAssertions;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Secrets;

@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
 using Reeve.Application.Utility;
@@ -99,7 +99,7 @@ public sealed class UtilityAggregationServiceTests : IDisposable
         var result = await _service.GetAggregationAsync(Guid.NewGuid(), request);
 
         result.Rows.Sum(r => r.EstimatedFixedCost).Should().Be(fixedCost, "fixed cost must appear once regardless of meter count");
-        result.Rows.Should().OnlyContain(r => r.EstimatedTotalCost == 85 + fixedCost / 2);
+        result.Rows.Should().NotBeEmpty().And.OnlyContain(r => r.EstimatedTotalCost == 85 + fixedCost / 2);
         result.EstimatedTotalCost.Should().Be(85 + fixedCost);
     }
 
@@ -201,7 +201,7 @@ public sealed class UtilityAggregationServiceTests : IDisposable
             DateTimeOffset.Parse(fromStr), DateTimeOffset.Parse(toStr), granularity, warsaw);
 
         buckets.Should().HaveCount(expectedBuckets);
-        buckets.Should().OnlyContain(b => TimeZoneInfo.ConvertTime(b.From, warsaw).TimeOfDay == TimeSpan.Zero
+        buckets.Should().NotBeEmpty().And.OnlyContain(b => TimeZoneInfo.ConvertTime(b.From, warsaw).TimeOfDay == TimeSpan.Zero
             && TimeZoneInfo.ConvertTime(b.To, warsaw).TimeOfDay == TimeSpan.Zero);
     }
 

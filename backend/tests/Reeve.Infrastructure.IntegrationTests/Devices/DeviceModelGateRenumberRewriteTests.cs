@@ -1,6 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -153,7 +153,7 @@ public sealed class DeviceModelGateRenumberRewriteTests
         automation.IsEnabled.Should().BeTrue();
         automation.ModelDisabledAtUtc.Should().BeNull();
         (await check.DeviceModelJobs.AsNoTracking().Where(item => item.DeviceId == rig.DeviceId).ToListAsync())
-            .Should().OnlyContain(item => item.State == DeviceModelJobStates.Done);
+            .Should().NotBeEmpty().And.OnlyContain(item => item.State == DeviceModelJobStates.Done);
     }
 
     [Fact]

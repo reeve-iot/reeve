@@ -1,6 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Adapters.Protocol;
 using Reeve.Adapters.Protocol.Session;
 using Xunit;

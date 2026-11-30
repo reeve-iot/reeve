@@ -1,5 +1,5 @@
 using System.Reflection;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Mobile.Core.Abstractions;
 
 namespace Reeve.Mobile.Tests;
@@ -90,7 +90,7 @@ public sealed class DefaultInterfaceBodyGuardTests
         Allowlist.Should().HaveCount(1,
             "exactly one default body is sanctioned in mobile production. Growing this set is the thing the guard "
             + "exists to make visible, so the count is asserted rather than left implicit");
-        Allowlist.Values.Should().OnlyContain(r => r.Length > 80,
+        Allowlist.Values.Should().NotBeEmpty().And.OnlyContain(r => r.Length > 80,
             "an allowlist entry must carry a real reason and name what contains it — a bare member name is an "
             + "exemption with no argument behind it");
     }

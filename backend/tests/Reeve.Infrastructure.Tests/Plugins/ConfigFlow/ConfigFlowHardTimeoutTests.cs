@@ -1,5 +1,5 @@
 using Reeve.Infrastructure.Integrations;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
@@ -22,7 +22,6 @@ using Reeve.PluginAbstractions.Configuration;
 using StackExchange.Redis;
 using System.Collections.Concurrent;
 using System.Net.Http;
-using Xunit.Abstractions;
 
 namespace Reeve.Infrastructure.Tests.Plugins.ConfigFlow;
 

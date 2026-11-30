@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Contracts;
 using BasicTilePresentation = Reeve.Contracts.Devices.BasicTilePresentation;
 using BasicTilePreferencesDto = Reeve.Contracts.Devices.BasicTilePreferencesDto;

@@ -8,7 +8,7 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
-using FluentAssertions;
+using AwesomeAssertions;
 
 namespace Reeve.Infrastructure.IntegrationTests.Plugins;
 

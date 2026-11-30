@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.Extensions.Logging;
@@ -38,7 +38,7 @@ public sealed class PluginPreflightValidatorTests
     [Fact]
     public async Task Manifest_requiring_a_newer_backend_is_refused()
     {
-        SkipIfFixtureMissing();
+        RequireFixture();
 
         var manifest = new PreflightManifest(
             PluginTypeId: "preflight-fixture-input",
@@ -60,7 +60,7 @@ public sealed class PluginPreflightValidatorTests
     [InlineData("1.x")]
     public async Task Manifest_floor_that_is_not_a_version_is_refused(string floor)
     {
-        SkipIfFixtureMissing();
+        RequireFixture();
 
         var manifest = new PreflightManifest(
             PluginTypeId: "preflight-fixture-input",
@@ -78,7 +78,7 @@ public sealed class PluginPreflightValidatorTests
     [Fact]
     public async Task Manifest_requiring_an_older_backend_passes()
     {
-        SkipIfFixtureMissing();
+        RequireFixture();
 
         var manifest = new PreflightManifest(
             PluginTypeId: "preflight-fixture-input",
@@ -94,7 +94,7 @@ public sealed class PluginPreflightValidatorTests
     [Fact]
     public async Task ValidDll_with_matching_manifest_passes()
     {
-        SkipIfFixtureMissing();
+        RequireFixture();
 
         var manifest = new PreflightManifest(
             PluginTypeId: "preflight-fixture-input",
@@ -110,7 +110,7 @@ public sealed class PluginPreflightValidatorTests
     [Fact]
     public async Task ValidDll_without_bundled_host_sdk_still_resolves_factory()
     {
-        SkipIfFixtureMissing();
+        RequireFixture();
 
         var strippedDir = Path.Combine(Path.GetTempPath(), $"pma4-nosdk-{Guid.NewGuid():N}");
         Directory.CreateDirectory(strippedDir);
@@ -151,7 +151,7 @@ public sealed class PluginPreflightValidatorTests
     [Fact]
     public async Task Plugin_contributing_a_workflow_block_without_bundling_the_workflow_sdk_passes()
     {
-        Skip.If(!File.Exists(WorkflowBlockFixtureDllPath),
+        Assert.True(File.Exists(WorkflowBlockFixtureDllPath),
             $"Fixture DLL not found at {WorkflowBlockFixtureDllPath}. Build the PluginWithWorkflowBlock fixture project first.");
 
         var strippedDir = Path.Combine(Path.GetTempPath(), $"preflight-nosdk-{Guid.NewGuid():N}");
@@ -185,7 +185,7 @@ public sealed class PluginPreflightValidatorTests
     [Fact]
     public async Task Plugin_bundling_its_own_copy_of_a_shared_assembly_still_passes()
     {
-        Skip.If(!File.Exists(WorkflowBlockFixtureDllPath),
+        Assert.True(File.Exists(WorkflowBlockFixtureDllPath),
             $"Fixture DLL not found at {WorkflowBlockFixtureDllPath}. Build the PluginWithWorkflowBlock fixture project first.");
 
         var dir = Path.Combine(Path.GetTempPath(), $"preflight-bundled-{Guid.NewGuid():N}");
@@ -217,7 +217,7 @@ public sealed class PluginPreflightValidatorTests
     public async Task Plugin_referencing_a_shared_assembly_newer_than_the_hosts_is_refused(bool bundleTheNewerCopy)
     {
         var fixtureDll = Path.Combine(NewerSdkFixtureDir, "Reeve.Plugins.NewerSdkFixture.dll");
-        Skip.If(!File.Exists(fixtureDll), $"Fixture DLL not found at {fixtureDll}. Build the PluginWithNewerSharedSdk fixture project first.");
+        Assert.True(File.Exists(fixtureDll), $"Fixture DLL not found at {fixtureDll}. Build the PluginWithNewerSharedSdk fixture project first.");
 
         var dir = Path.Combine(Path.GetTempPath(), $"preflight-newer-{Guid.NewGuid():N}");
         Directory.CreateDirectory(dir);
@@ -268,7 +268,7 @@ public sealed class PluginPreflightValidatorTests
         var noFactoryDllPath = Path.GetFullPath(Path.Combine(
             FixturesRoot, "PluginWithJson12", "bin", BuildConfig, TestBuildOutput.FixtureTargetFramework, "PluginWithJson12.dll"));
 
-        Skip.If(!File.Exists(noFactoryDllPath),
+        Assert.True(File.Exists(noFactoryDllPath),
             $"PluginWithJson12.dll not found at {noFactoryDllPath}; build with PluginWithJson12 fixture project.");
 
         var manifest = new PreflightManifest("any-type-id", [], null);
@@ -283,7 +283,7 @@ public sealed class PluginPreflightValidatorTests
     [Fact]
     public async Task MinBackendVersion_too_high_fails_with_version_fail_code()
     {
-        SkipIfFixtureMissing();
+        RequireFixture();
 
         var tempDllPath = await BuildSingleFactoryValidDll();
         try
@@ -503,17 +503,17 @@ namespace TestEmit
             .Should().Be(PreflightValidationFailure.Codes.AssemblyMissing);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task An_assembly_the_host_cannot_open_fails_with_assembly_missing()
     {
-        Skip.If(OperatingSystem.IsWindows(), "file modes are a Unix notion");
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "file modes are a Unix notion");
         var directory = Directory.CreateTempSubdirectory("preflight_unreadable_").FullName;
         var path = Path.Combine(directory, "plugin.dll");
         try
         {
             await File.WriteAllBytesAsync(path, [0x4d, 0x5a]);
             File.SetUnixFileMode(path, UnixFileMode.None);
-            Skip.If(CanRead(path), "running as a user who reads any file");
+            Assert.SkipWhen(CanRead(path), "running as a user who reads any file");
 
             var result = await sut.ValidateAsync(path, new PreflightManifest("any", [], null), HostVersion, CancellationToken.None);
 
@@ -527,12 +527,12 @@ namespace TestEmit
         }
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task A_partial_type_load_is_refused_rather_than_passed()
     {
         var fixtureDll = Path.GetFullPath(Path.Combine(
             FixturesRoot, "PluginWithPartialTypeLoad", "bin", BuildConfig, TestBuildOutput.FixtureTargetFramework, "PluginWithPartialTypeLoad.dll"));
-        Skip.If(!File.Exists(fixtureDll), $"PluginWithPartialTypeLoad.dll not found at {fixtureDll}");
+        Assert.SkipWhen(!File.Exists(fixtureDll), $"PluginWithPartialTypeLoad.dll not found at {fixtureDll}");
 
         var dir = Directory.CreateTempSubdirectory("preflight_partial_").FullName;
         try
@@ -692,9 +692,9 @@ namespace TestEmit
         catch { }
     }
 
-    private void SkipIfFixtureMissing()
+    private void RequireFixture()
     {
-        Skip.If(!File.Exists(FixtureDllPath),
+        Assert.True(File.Exists(FixtureDllPath),
             $"Fixture DLL not found at {FixtureDllPath}. Build the PluginForPreflight fixture project first.");
     }
 }

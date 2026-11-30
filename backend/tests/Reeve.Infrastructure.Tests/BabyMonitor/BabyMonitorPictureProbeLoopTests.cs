@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Reeve.Application.BabyMonitor.Evaluation;
@@ -309,7 +309,7 @@ public sealed class BabyMonitorPictureProbeLoopTests
         }
 
         rig.Probe.Calls.Where(call => call.Route == route).Select(call => call.Warmup).Should().Equal(true, true, true, true, true, true, false);
-        rig.Probe.Calls.Where(call => call.Route == otherRoute).Should().OnlyContain(call => !call.Warmup);
+        rig.Probe.Calls.Where(call => call.Route == otherRoute).Should().NotBeEmpty().And.OnlyContain(call => !call.Warmup);
     }
 
     [Fact]

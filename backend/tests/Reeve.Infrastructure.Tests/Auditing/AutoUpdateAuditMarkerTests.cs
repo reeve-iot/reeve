@@ -1,5 +1,5 @@
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.Auditing;
 using Xunit;
 using AuditEntry = Reeve.Application.Auditing.AuditEntry;

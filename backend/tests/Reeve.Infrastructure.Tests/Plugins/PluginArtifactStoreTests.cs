@@ -1,5 +1,5 @@
 using System.Runtime.CompilerServices;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.ObjectStorage;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions.ObjectStorage;

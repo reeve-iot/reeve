@@ -2,7 +2,7 @@ using System;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Automations;
 using Reeve.Application.Telemetry;

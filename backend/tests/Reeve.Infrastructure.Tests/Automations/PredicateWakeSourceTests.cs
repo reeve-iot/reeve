@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Contracts.Devices.Canonical;
@@ -177,7 +177,7 @@ public sealed class PredicateWakeSourceTests
             Device, Report(Key, new(CapabilityKind.Number, Number: 19)), Reeve.Tests.Shared.TestTriggerSync.EveryDeviceVisible, CancellationToken.None);
 
         wakes.Select(wake => wake.SuspensionId).Should().Equal(onThisKey.SuspensionId);
-        store.Calls.Select(call => call.Key).Should().OnlyContain(key => key == DeviceKey(Device));
+        store.Calls.Select(call => call.Key).Should().NotBeEmpty().And.OnlyContain(key => key == DeviceKey(Device));
     }
 
     [Fact]

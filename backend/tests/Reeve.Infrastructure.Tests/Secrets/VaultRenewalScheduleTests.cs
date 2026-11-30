@@ -1,6 +1,6 @@
 using System.Net;
 using System.Text;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Time.Testing;
 using Reeve.Application.Secrets;
 using Reeve.Infrastructure.Secrets;
@@ -172,7 +172,7 @@ public sealed class VaultRenewalScheduleTests
                 .Should().ThrowAsync<SecretProviderException>()).Which.Kind)).ToArray();
         var kinds = await Task.WhenAll(reads);
 
-        kinds.Should().OnlyContain(kind => kind == SecretProviderFailureKind.Forbidden);
+        kinds.Should().NotBeEmpty().And.OnlyContain(kind => kind == SecretProviderFailureKind.Forbidden);
         lookups.Should().Be(1);
     }
 

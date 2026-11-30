@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using FluentAssertions;
+using AwesomeAssertions;
 using NSubstitute;
 using System.Security.Cryptography;
 using System.Text;

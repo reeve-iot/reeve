@@ -1,5 +1,5 @@
 using System.Globalization;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Automations.Triggers;
 using Reeve.PluginAbstractions;

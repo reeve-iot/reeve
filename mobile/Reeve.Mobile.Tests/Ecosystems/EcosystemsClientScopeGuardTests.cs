@@ -1,6 +1,6 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Mobile.Core.Services.Ecosystems;
 
 namespace Reeve.Mobile.Tests;

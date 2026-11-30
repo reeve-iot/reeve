@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Infrastructure.Plugins;
 using Xunit;
@@ -51,10 +51,10 @@ public sealed class PluginInstanceManagerReloadVersionResolutionTests : IDisposa
         return Path.Combine(installDir, entryDll);
     }
 
-    [SkippableFact]
+    [Fact]
     public void Resolver_picks_the_newer_version_directory_after_an_update_is_installed()
     {
-        Skip.IfNot(FixtureAvailable(),
+        Assert.SkipUnless(FixtureAvailable(),
             "fixture DLL not built in this configuration — the resolver requires a real managed assembly.");
 
         var repoDir = Path.Combine(_root, Guid.NewGuid().ToString("D"));
@@ -69,10 +69,10 @@ public sealed class PluginInstanceManagerReloadVersionResolutionTests : IDisposa
             + "version — this is the resolver Fix A now calls instead of reusing the loaded (old) path");
     }
 
-    [SkippableFact]
+    [Fact]
     public void Resolver_returns_the_only_installed_version_when_no_update_is_present()
     {
-        Skip.IfNot(FixtureAvailable(),
+        Assert.SkipUnless(FixtureAvailable(),
             "fixture DLL not built in this configuration — the resolver requires a real managed assembly.");
 
         var repoDir = Path.Combine(_root, Guid.NewGuid().ToString("D"));
@@ -103,10 +103,10 @@ public sealed class PluginInstanceManagerReloadVersionResolutionTests : IDisposa
             .Should().Be(loaded, "a manifest-less manual drop must still reload from where it was loaded");
     }
 
-    [SkippableFact]
+    [Fact]
     public void Resolver_picks_the_exact_pinned_version_even_when_a_newer_dir_is_on_disk()
     {
-        Skip.IfNot(FixtureAvailable(),
+        Assert.SkipUnless(FixtureAvailable(),
             "fixture DLL not built in this configuration — the resolver requires a real managed assembly.");
 
         var repoDir = Path.Combine(_root, Guid.NewGuid().ToString("D"));
@@ -121,10 +121,10 @@ public sealed class PluginInstanceManagerReloadVersionResolutionTests : IDisposa
             + "2.8.0 is lexicographically newer — loading the wrong version breaks rollback");
     }
 
-    [SkippableFact]
+    [Fact]
     public void Resolver_matches_the_pinned_version_by_directory_name_when_the_manifest_version_has_drifted()
     {
-        Skip.IfNot(FixtureAvailable(),
+        Assert.SkipUnless(FixtureAvailable(),
             "fixture DLL not built in this configuration — the resolver requires a real managed assembly.");
 
         var repoDir = Path.Combine(_root, Guid.NewGuid().ToString("D"));
@@ -141,10 +141,10 @@ public sealed class PluginInstanceManagerReloadVersionResolutionTests : IDisposa
             + "assembly path on a cold start and fault the instance, defeating the pin/rollback purpose");
     }
 
-    [SkippableFact]
+    [Fact]
     public void Resolver_returns_null_when_the_pinned_version_dir_is_absent_on_disk()
     {
-        Skip.IfNot(FixtureAvailable(),
+        Assert.SkipUnless(FixtureAvailable(),
             "fixture DLL not built in this configuration — the resolver requires a real managed assembly.");
 
         var repoDir = Path.Combine(_root, Guid.NewGuid().ToString("D"));
@@ -158,10 +158,10 @@ public sealed class PluginInstanceManagerReloadVersionResolutionTests : IDisposa
             + "version (loading the wrong one is worse than not resolving); the caller decides what to do");
     }
 
-    [SkippableFact]
+    [Fact]
     public void Resolver_with_null_target_version_selects_the_newest_installed_directory()
     {
-        Skip.IfNot(FixtureAvailable(),
+        Assert.SkipUnless(FixtureAvailable(),
             "fixture DLL not built in this configuration — the resolver requires a real managed assembly.");
 
         var repoDir = Path.Combine(_root, Guid.NewGuid().ToString("D"));
@@ -174,10 +174,10 @@ public sealed class PluginInstanceManagerReloadVersionResolutionTests : IDisposa
         result.Should().BeOfType<PluginInstalledAssemblyResolution.Found>().Which.Path.Should().Be(expectedNewest);
     }
 
-    [SkippableFact]
+    [Fact]
     public void Resolver_with_null_target_version_still_reaches_the_naming_convention_fallback()
     {
-        Skip.IfNot(FixtureAvailable(),
+        Assert.SkipUnless(FixtureAvailable(),
             "fixture DLL not built in this configuration — the resolver requires a real managed assembly.");
 
         var installDir = Path.Combine(_root, Guid.NewGuid().ToString("D"), "1.0.0");

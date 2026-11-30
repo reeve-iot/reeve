@@ -1,6 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Domain.Permissions;
 using ReeveWorkflow.Editor;
 
@@ -98,7 +98,7 @@ public sealed class WorkflowPortTypesApiTests : IDisposable
             "SwitchDevice", "LightDevice", "OutletDevice", "SensorDevice", "ClimateDevice", "CoverDevice", "LockDevice", "FanDevice",
             "SmokeCoDetectorDevice", "GasDetectorDevice", "ValveDevice", "CoordinatorDevice", "SirenDevice", "HumidifierDevice",
             "WaterHeaterDevice", "VacuumDevice", "SceneControllerDevice", "MediaPlayerDevice", "AlarmControlPanelDevice", "CameraDevice");
-        subtypes.Should().OnlyContain(t => t.WidensTo.SequenceEqual(new[] { "Device" }));
+        subtypes.Should().NotBeEmpty().And.OnlyContain(t => t.WidensTo.SequenceEqual(new[] { "Device" }));
     }
 
     private static void GrantOnlyBlueprintsInstall()

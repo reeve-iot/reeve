@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.PluginAbstractions.Discovery;
 using Xunit;
 

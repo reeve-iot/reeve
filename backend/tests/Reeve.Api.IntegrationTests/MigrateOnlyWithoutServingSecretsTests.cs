@@ -1,6 +1,6 @@
 using System.Diagnostics;
 using System.Text;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Api.IntegrationTests.MultiReplicaTotp;
 using Xunit;
 
@@ -10,9 +10,9 @@ public sealed class MigrateOnlyWithoutServingSecretsTests : IAsyncLifetime
 {
     private readonly MultiReplicaTotpTestFixture fixture = new();
 
-    public async Task InitializeAsync() => await fixture.InitializeAsync();
+    public async ValueTask InitializeAsync() => await fixture.InitializeAsync();
 
-    public async Task DisposeAsync() => await fixture.DisposeAsync();
+    public async ValueTask DisposeAsync() => await fixture.DisposeAsync();
 
     [Fact]
     public async Task Migrate_only_in_production_runs_without_the_jwt_and_oidc_state_keys()

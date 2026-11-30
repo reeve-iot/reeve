@@ -1,7 +1,7 @@
 using System.Net.Security;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.Security;
 using Reeve.PluginAbstractions;
 using Xunit;

@@ -1,5 +1,5 @@
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Application.Devices.ModelFindings;
 using Reeve.Infrastructure.Devices.ModelFindings;
 
@@ -34,7 +34,7 @@ public sealed class WorkflowNodeReferenceIdentityTests
         var references = Read(definition).Where(reference => reference.Kind != DeviceReferenceKind.Device && reference.CapabilityKey == "light.isOn").ToList();
 
         references.Select(reference => reference.Reference).Should().OnlyHaveUniqueItems();
-        references.Where(reference => reference.DeviceId == second || reference.DeviceId == third).Should().OnlyContain(reference => reference.Kind == DeviceReferenceKind.Write);
+        references.Where(reference => reference.DeviceId == second || reference.DeviceId == third).Should().NotBeEmpty().And.OnlyContain(reference => reference.Kind == DeviceReferenceKind.Write);
         references.Select(reference => reference.DeviceId).Should().BeEquivalentTo([first, second, third]);
     }
 

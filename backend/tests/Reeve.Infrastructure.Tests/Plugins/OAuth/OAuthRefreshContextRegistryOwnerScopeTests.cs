@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.Plugins.OAuth;
 using Reeve.PluginAbstractions;
 using Xunit;

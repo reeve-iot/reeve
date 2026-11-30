@@ -1,6 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -9,7 +9,6 @@ using Reeve.Contracts.Devices.Canonical.Generated;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
 using Reeve.PluginAbstractions.Devices;
-using Xunit.Abstractions;
 
 namespace Reeve.Api.IntegrationTests;
 

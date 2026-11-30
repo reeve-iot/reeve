@@ -1,5 +1,5 @@
 using System.Collections.Concurrent;
-using FluentAssertions;
+using AwesomeAssertions;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
 

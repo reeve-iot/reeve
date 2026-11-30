@@ -1,6 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Contracts;
 
 namespace Reeve.Api.IntegrationTests.Ssrf;

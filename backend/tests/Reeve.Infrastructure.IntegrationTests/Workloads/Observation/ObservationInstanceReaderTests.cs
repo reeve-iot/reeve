@@ -1,6 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -32,7 +32,7 @@ public sealed class ObservationInstanceReaderTests(RedisContainerFixture redis) 
     private readonly ObservationMeterProbe _probe = new();
     private ObservationDispatchGate _gate = null!;
 
-    public new async Task DisposeAsync()
+    public new async ValueTask DisposeAsync()
     {
         _probe.Dispose();
         await base.DisposeAsync();
@@ -54,15 +54,15 @@ public sealed class ObservationInstanceReaderTests(RedisContainerFixture redis) 
 
             var gaps = _probe.Seen(ObservationMetrics.GapsTotal);
             gaps.Select(m => m.Tag("reason")).Should().Equal("cold-start", "writer-overflow");
-            gaps.Should().OnlyContain(m => m.Tag("workload") == WorkloadId);
+            gaps.Should().NotBeEmpty().And.OnlyContain(m => m.Tag("workload") == WorkloadId);
             var behind = _probe.Seen(ObservationMetrics.BehindOwnerSeconds);
             behind.Should().NotBeEmpty("a replicated view measures how far it stands behind the owner");
-            behind.Should().OnlyContain(m => m.Tag("workload") == WorkloadId && m.Value >= 0);
+            behind.Should().NotBeEmpty().And.OnlyContain(m => m.Tag("workload") == WorkloadId && m.Value >= 0);
 
             _probe.Collect();
             _probe.Latest(ObservationMetrics.IncompleteGauge).Should().ContainSingle(m =>
                 m.Tag("workload") == WorkloadId && m.Tag("side") == ObservationMetrics.ReplicaSide && m.Value == 1);
-            _probe.TagValues().Should().OnlyContain(value => !IsInstanceId(value));
+            _probe.TagValues().Should().NotBeEmpty().And.OnlyContain(value => !IsInstanceId(value));
         }
         finally
         {
@@ -911,7 +911,7 @@ public sealed class ObservationInstanceReaderTests(RedisContainerFixture redis) 
         await PumpAsync(reader, () => consumer.Observations.Count > 2);
 
         plugin.Restores.Should().HaveCount(2, "a checkpoint of another session may only be taken whole");
-        journal.Runs.Should().OnlyContain(run => run.Distinct().Count() == run.Count);
+        journal.Runs.Should().NotBeEmpty().And.OnlyContain(run => run.Distinct().Count() == run.Count);
     }
 
     [Fact]

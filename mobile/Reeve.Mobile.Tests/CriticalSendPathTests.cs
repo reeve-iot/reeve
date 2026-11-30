@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Mobile.Core.Devices;
@@ -615,7 +615,7 @@ public sealed partial class CriticalSendPathTests
         sheet.Colour.Should().BeNull();
         sheet.Others.Select(row => row.Key).Should().Equal(
             ClimateKeys.Target, ClimateKeys.Mode, ClimateKeys.Fan, ClimateKeys.Swing, ClimateKeys.SwingHorizontal, ClimateKeys.Preset, ClimateKeys.HeatingSetpoint);
-        sheet.Others.Should().OnlyContain(row => !row.IsControllable);
+        sheet.Others.Should().NotBeEmpty().And.OnlyContain(row => !row.IsControllable);
 
         var mode = sheet.Others.OfType<EnumControlRow>().First();
         await rig.Sut.PressEnumOptionAsync(mode, "heat");

@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Time.Testing;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
@@ -403,7 +403,7 @@ public sealed class ClimateSheetModelTests
         answer.SetResult(new ClimateSendResult(true));
 
         rig.Expect(() => rig.Sent.Count == 2);
-        rig.SentTo.Should().OnlyContain(id => id == first);
+        rig.SentTo.Should().NotBeEmpty().And.OnlyContain(id => id == first);
         rig.Sent[1].Should().Be(DeviceCommandValue.Number(ClimateKeys.Target, 27));
     }
 
@@ -466,7 +466,7 @@ public sealed class ClimateSheetModelTests
         var modes = rig.Model.Modes!;
 
         modes.IsControllable.Should().BeFalse();
-        modes.Options.Should().OnlyContain(option => !option.IsControllable);
+        modes.Options.Should().NotBeEmpty().And.OnlyContain(option => !option.IsControllable);
         modes.Options.Single(option => option.Token == "heat").SelectCommand.CanExecute(null).Should().BeFalse();
         modes.Select("heat");
 

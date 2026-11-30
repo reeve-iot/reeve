@@ -1,5 +1,5 @@
 using Microsoft.Extensions.Time.Testing;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Mobile.Core.Abstractions;
 using Reeve.Mobile.Core.Services;
 

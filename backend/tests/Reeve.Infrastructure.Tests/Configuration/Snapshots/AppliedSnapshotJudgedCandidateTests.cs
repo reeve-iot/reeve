@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Infrastructure.Configuration.Snapshots;
 using Reeve.Tests.Shared;

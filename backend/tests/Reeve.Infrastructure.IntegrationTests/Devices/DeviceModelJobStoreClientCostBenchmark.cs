@@ -1,5 +1,5 @@
 using System.Diagnostics;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Infrastructure.Devices.ModelChanges;
 using Reeve.Infrastructure.Persistence;

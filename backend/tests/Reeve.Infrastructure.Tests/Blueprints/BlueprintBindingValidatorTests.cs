@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using NSubstitute;
 using Reeve.Application.Blueprints;
 using Reeve.Contracts.Devices.Canonical;

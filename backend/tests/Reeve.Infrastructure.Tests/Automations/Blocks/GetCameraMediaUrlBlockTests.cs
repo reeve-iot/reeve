@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.Configuration.Managed;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -170,7 +170,7 @@ public sealed class GetCameraMediaUrlBlockTests
 
         new GetCameraMediaUrlBlockFactory().Outputs
             .Where(port => nulled.Contains(port.Name))
-            .Should().OnlyContain(port => !port.IsRequired);
+            .Should().NotBeEmpty().And.OnlyContain(port => !port.IsRequired);
     }
 
     [Fact]
@@ -245,7 +245,7 @@ public sealed class GetCameraMediaUrlBlockTests
         factory.Inputs.Should().Contain(p => p.Name == "Device" && p.Type == ReevePorts.Device && p.IsRequired);
         factory.Inputs.Should().Contain(p => p.Name == "EventId" && p.Type == PortValueType.String);
         factory.Outputs.Select(p => p.Name).Should().Equal("SnapshotUrl", "ClipUrl");
-        factory.Outputs.Should().OnlyContain(p => p.Type == PortValueType.Of("String?"));
+        factory.Outputs.Should().NotBeEmpty().And.OnlyContain(p => p.Type == PortValueType.Of("String?"));
     }
 
     [Fact]

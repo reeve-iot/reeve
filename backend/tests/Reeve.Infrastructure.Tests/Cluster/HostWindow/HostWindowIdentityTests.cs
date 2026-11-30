@@ -1,6 +1,6 @@
 using System.Reflection;
 using System.Reflection.Emit;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.Cluster.HostWindow;
 using Xunit;
 

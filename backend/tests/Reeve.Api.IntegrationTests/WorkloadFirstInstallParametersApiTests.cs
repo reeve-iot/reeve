@@ -2,7 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -52,15 +52,15 @@ public sealed class WorkloadFirstInstallParametersApiTests : IAsyncLifetime
         this.factory = factory;
     }
 
-    public Task InitializeAsync() => factory.ResetDatabaseAsync();
+    public ValueTask InitializeAsync() => new ValueTask(factory.ResetDatabaseAsync());
 
-    public Task DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         TestAuthHandler.UserId = defaultUserId;
         TestAuthHandler.ExcludedPermissions.Remove(Reeve.Domain.Permissions.PermissionCodes.SecretsBind);
         factory.GitHubHttpResponder = null;
         foreach (var derived in derivedFactories) derived.Dispose();
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     [Fact]

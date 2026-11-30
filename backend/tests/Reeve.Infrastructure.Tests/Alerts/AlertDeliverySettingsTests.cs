@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using NSubstitute;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Alerts.Delivery;

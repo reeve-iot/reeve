@@ -1,7 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Web;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -30,16 +30,16 @@ public sealed class ConfigFlowDeferredTests : IAsyncLifetime
         this.factory = factory;
     }
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync()
     {
         client = factory.CreateClient();
-        return factory.ResetDatabaseAsync();
+        return new ValueTask(factory.ResetDatabaseAsync());
     }
 
-    public Task DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         client.Dispose();
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     [Fact]

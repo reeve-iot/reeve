@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.Configuration.Managed;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;

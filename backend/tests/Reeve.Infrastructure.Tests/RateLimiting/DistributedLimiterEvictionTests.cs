@@ -1,5 +1,5 @@
 using System.Threading.RateLimiting;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Time.Testing;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.RateLimiting;

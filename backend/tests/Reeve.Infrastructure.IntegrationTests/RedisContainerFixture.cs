@@ -19,7 +19,7 @@ public sealed class RedisContainerFixture : IAsyncLifetime
 
     public string ConnectionString => $"{Host}:{Port}";
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         if (!UseCiServices)
         {
@@ -88,7 +88,7 @@ public sealed class RedisContainerFixture : IAsyncLifetime
         return multiplexer;
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         if (!UseCiServices)
         {

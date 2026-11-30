@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Mobile.Core.ViewModels.Controls;
 
 namespace Reeve.Mobile.Tests;

@@ -1,8 +1,7 @@
 using System.Diagnostics;
-using FluentAssertions;
+using AwesomeAssertions;
 using Npgsql;
 using Reeve.Api.IntegrationTests.MultiReplicaTotp;
-using Xunit.Abstractions;
 
 namespace Reeve.Api.IntegrationTests.Bootstrap;
 
@@ -12,9 +11,9 @@ public sealed class ClusterStartupTests(ITestOutputHelper output) : IAsyncLifeti
 
     private readonly MultiReplicaTotpTestFixture fixture = new();
 
-    public async Task InitializeAsync() => await fixture.InitializeAsync();
+    public async ValueTask InitializeAsync() => await fixture.InitializeAsync();
 
-    public async Task DisposeAsync() => await fixture.DisposeAsync();
+    public async ValueTask DisposeAsync() => await fixture.DisposeAsync();
 
     [Fact]
     public async Task The_migration_job_creates_the_cluster_schema_and_exits_0_with_no_redis()

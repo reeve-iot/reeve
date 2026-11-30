@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.Cluster.HostWindow;
 using Xunit;
 
@@ -71,7 +71,7 @@ public sealed class StartupWindowTests
 
         await StartupWindow.RunAsync(check, Step("cluster"), Step("host"), cancel.Token);
 
-        check.Tokens.Should().OnlyContain(token => token == cancel.Token).And.HaveCount(2);
+        check.Tokens.Should().NotBeEmpty().And.OnlyContain(token => token == cancel.Token).And.HaveCount(2);
     }
 
     private sealed class RecordingCheck(List<string> calls) : IHostWindowCheck

@@ -1,5 +1,5 @@
 using System.Collections.Concurrent;
-using FluentAssertions;
+using AwesomeAssertions;
 using NSubstitute;
 using Reeve.Infrastructure.Plugins;
 using StackExchange.Redis;

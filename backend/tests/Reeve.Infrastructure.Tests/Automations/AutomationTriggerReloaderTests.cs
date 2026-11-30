@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using System.Runtime.ExceptionServices;
 using Reeve.Infrastructure.Automations;
 using Reeve.Tests.Shared;

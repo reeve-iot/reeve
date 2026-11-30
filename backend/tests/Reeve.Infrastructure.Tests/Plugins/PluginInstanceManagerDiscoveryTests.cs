@@ -1,6 +1,6 @@
 using System.Collections.Concurrent;
 using System.Reflection;
-using FluentAssertions;
+using AwesomeAssertions;
 using NSubstitute;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;

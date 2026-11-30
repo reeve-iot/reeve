@@ -1,6 +1,6 @@
 using System.Net.Http.Json;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Persistence.SeedData;
 
@@ -16,12 +16,12 @@ public sealed class OidcKeycloakIntegrationTests
     private const string ClientId = "reeve-web";
     private const string ClientSecret = "test-client-secret-change-in-production";
 
-    [SkippableFact]
+    [Fact]
     public async Task OidcFlow_with_Keycloak_authenticates_user_with_ROPC_grant()
     {
         var keycloakBaseUrl = Environment.GetEnvironmentVariable("CI_KEYCLOAK_URL") ?? "http://localhost:8081";
         var isAvailable = await IsKeycloakHealthyAsync(keycloakBaseUrl);
-        Skip.IfNot(isAvailable, "Keycloak is not available. Set CI_KEYCLOAK_URL or start with: docker compose --profile keycloak up -d");
+        Assert.SkipUnless(isAvailable, "Keycloak is not available. Set CI_KEYCLOAK_URL or start with: docker compose --profile keycloak up -d");
         var issuerUrl = $"{keycloakBaseUrl}/realms/{RealmName}";
 
         await using var factory = new ReeveApiFactory();

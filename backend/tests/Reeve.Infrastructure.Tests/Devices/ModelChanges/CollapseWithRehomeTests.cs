@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using NSubstitute;
 using Reeve.Application.Devices.ModelChanges;
 using Reeve.Infrastructure.Devices.ModelChanges;

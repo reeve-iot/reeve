@@ -1,6 +1,6 @@
 using System.Linq;
 using System.Reflection;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Application.Telemetry;
 using ReeveWorkflow.Core.Hosting;
 using Xunit;

@@ -1,7 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using Docker.DotNet;
-using FluentAssertions;
+using AwesomeAssertions;
 using k8s;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
@@ -35,9 +35,9 @@ public sealed class WorkloadNetworkAttachmentEnumerationApiTests : IAsyncLifetim
         this.factory = factory;
     }
 
-    public Task InitializeAsync() => factory.ResetDatabaseAsync();
+    public ValueTask InitializeAsync() => new ValueTask(factory.ResetDatabaseAsync());
 
-    public Task DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         TestAuthHandler.ExcludedPermissions.Remove(PermissionCodes.IntegrationsManage);
 
@@ -51,7 +51,7 @@ public sealed class WorkloadNetworkAttachmentEnumerationApiTests : IAsyncLifetim
             derived.Dispose();
         }
 
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     [Theory]

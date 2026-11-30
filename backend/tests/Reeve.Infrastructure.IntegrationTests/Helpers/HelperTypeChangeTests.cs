@@ -1,5 +1,5 @@
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -37,7 +37,7 @@ public sealed class HelperTypeChangeTests : IAsyncLifetime
     private Guid _userId;
     private readonly InfrastructureDeviceStateFeed _feed = new(NullLogger<InfrastructureDeviceStateFeed>.Instance);
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         var databaseName = "helper-type-change-" + Guid.NewGuid().ToString("n")[..12];
         _seed = TestDbContextFactory.Create(databaseName);
@@ -74,7 +74,7 @@ public sealed class HelperTypeChangeTests : IAsyncLifetime
             new HelperTypedTreeCache(),
             HomeConfigs.Default);
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         await _helpers.DisposeAsync();
         await _services.DisposeAsync();

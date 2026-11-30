@@ -1,6 +1,6 @@
 #pragma warning disable CS0618 // ISystemClock used for parity with ReeveApiFactory
 using System.Net.Http.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Api.IntegrationTests.MultiReplicaTotp;
 using Reeve.Application.Devices;
@@ -20,7 +20,7 @@ public sealed class DeviceAccessRevocationCrossReplicaApiTests : IAsyncLifetime
     private Guid userId;
     private Guid deviceId;
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         await fixture.InitializeAsync();
         replicas = [new TotpReplicaApiFactory(fixture, sharedEncryptor: null), new TotpReplicaApiFactory(fixture, sharedEncryptor: null)];
@@ -43,7 +43,7 @@ public sealed class DeviceAccessRevocationCrossReplicaApiTests : IAsyncLifetime
         await db.SaveChangesAsync();
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         TestAuthHandler.UserId = defaultUserId;
         foreach (var replica in replicas)

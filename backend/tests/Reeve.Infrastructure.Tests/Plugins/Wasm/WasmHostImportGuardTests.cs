@@ -1,6 +1,6 @@
 using System.Text;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -228,7 +228,7 @@ public sealed class WasmHostImportGuardTests
         var replies = Enumerable.Range(0, WasmCapabilityHostFunctions.MaxDistinctIssueCodes + 1)
             .Select(i => ParseEnvelope(sut.InvokeCapability("issue_raise", Raise(i)))).ToList();
 
-        replies.Take(WasmCapabilityHostFunctions.MaxDistinctIssueCodes).Should().OnlyContain(r => r.Ok);
+        replies.Take(WasmCapabilityHostFunctions.MaxDistinctIssueCodes).Should().NotBeEmpty().And.OnlyContain(r => r.Ok);
         replies[^1].Ok.Should().BeFalse();
         replies[^1].Error.Should().Be("host_error");
         ParseEnvelope(sut.InvokeCapability("issue_raise", Raise(0))).Ok.Should().BeTrue("a code already raised is not a new one");
@@ -253,7 +253,7 @@ public sealed class WasmHostImportGuardTests
 
         var variants = Enumerable.Range(0, 3).Select(i => ParseEnvelope(sut.InvokeCapability("issue_raise", Raise($"X{i}"))).Ok).ToList();
 
-        variants.Should().OnlyContain(ok => !ok);
+        variants.Should().NotBeEmpty().And.OnlyContain(ok => !ok);
         logger.Messages.Count(m => m.Contains("distinct issue codes")).Should().Be(1);
     }
 

@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Contracts.Common;
 using Reeve.Contracts.Devices;
 using Reeve.Mobile.Core.ViewModels;

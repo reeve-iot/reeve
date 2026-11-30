@@ -1,8 +1,7 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Infrastructure.Helpers;
 using Xunit;
-using Xunit.Abstractions;
 
 namespace Reeve.Infrastructure.Tests.Helpers;
 

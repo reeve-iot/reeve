@@ -5,7 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using AuditEntry = Reeve.Application.Auditing.AuditEntry;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -186,7 +186,7 @@ public sealed class PluginRepositoryServiceAutoUpdateHostConsentTests : IDisposa
         var installRows = written.Where(row => row.Action.StartsWith("plugin.install.", StringComparison.Ordinal)
             || row.Action == "plugin.permissions.granted").ToList();
         installRows.Should().Contain(row => row.Action == "plugin.install.started");
-        installRows.Should().OnlyContain(row => row.AutoUpdate);
+        installRows.Should().NotBeEmpty().And.OnlyContain(row => row.AutoUpdate);
         Reeve.Infrastructure.Auditing.AutoUpdateAuditScope.IsActive.Should().BeFalse();
     }
 

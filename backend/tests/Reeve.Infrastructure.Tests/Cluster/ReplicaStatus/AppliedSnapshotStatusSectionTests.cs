@@ -1,5 +1,5 @@
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Application.ReplicaStatus;
 using Reeve.Infrastructure.Cluster.ReplicaStatus;
 

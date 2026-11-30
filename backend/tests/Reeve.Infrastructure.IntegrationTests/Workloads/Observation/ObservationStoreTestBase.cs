@@ -19,14 +19,14 @@ public abstract class ObservationStoreTestBase : IAsyncLifetime
 
     protected virtual int? OwnDatabase => null;
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         Multiplexer = await ConnectAsync();
         Store = new RedisObservationStore(Multiplexer, ObservationTestTelemetry.Metrics(), NullLogger<RedisObservationStore>.Instance);
         await EmptyOwnDatabaseAsync();
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         await Db.KeyDeleteAsync(ObservationKeys.All(Instance));
         await Db.SetRemoveAsync(ObservationKeys.Instances, Instance.ToString("N"));

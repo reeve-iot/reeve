@@ -1,7 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.Text.RegularExpressions;
 using ContractsCodegen.Tests.Fixtures;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.ContractsCodegen.Zod;
 
 namespace ContractsCodegen.Tests;

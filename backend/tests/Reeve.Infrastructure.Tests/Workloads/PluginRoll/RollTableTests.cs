@@ -1,5 +1,5 @@
 using System.Globalization;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Application.Abstractions;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Workloads.PluginRoll;

@@ -1,6 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
@@ -134,7 +134,7 @@ public sealed class WorkflowEngineSleepHeartbeatTests : IDisposable
             .ToList();
         heartbeats.Should().NotBeEmpty(
             "a live long-sleep must renew last_transition_utc so the 5-min stale-reclaim never fires on it");
-        heartbeats.Should().OnlyContain(t => t.OwnedByReplicaId == "replica-alive",
+        heartbeats.Should().NotBeEmpty().And.OnlyContain(t => t.OwnedByReplicaId == "replica-alive",
             "each heartbeat must re-assert ownership by the live replica");
 
         var finalRow = await store.GetAsync(store.RowId, CancellationToken.None);

@@ -1,5 +1,5 @@
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -174,7 +174,7 @@ public sealed class DevicePipelineWorkloadSessionSinkTests
         await sink.OnDeviceStateAsync(WorkloadInstance, state);
         await sink.OnDiscoveredDeviceAsync(WorkloadInstance, new DiscoveredDeviceMessage("dev-x", "acme"));
 
-        logger.Entries.Should().OnlyContain(e => e.Level == LogLevel.Warning);
+        logger.Entries.Should().NotBeEmpty().And.OnlyContain(e => e.Level == LogLevel.Warning);
         logger.Entries.Count(e => e.Level == LogLevel.Warning).Should().Be(1);
         logger.Entries.Should().Contain(e => e.Message.Contains(WorkloadInstance.ToString()));
     }

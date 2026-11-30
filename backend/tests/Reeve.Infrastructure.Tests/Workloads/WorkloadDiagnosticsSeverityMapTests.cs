@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Application.Workloads;
 using Reeve.Infrastructure.Workloads;
 using Reeve.PluginAbstractions.Repairs;
@@ -22,7 +22,7 @@ public sealed class WorkloadDiagnosticsSeverityMapTests
     {
         var members = Enum.GetValues<WorkloadDiagnosticSeverity>();
 
-        members.Should().OnlyContain(m => Expected.ContainsKey(m),
+        members.Should().NotBeEmpty().And.OnlyContain(m => Expected.ContainsKey(m),
             "a severity added without a mapping decision would silently fall to the default arm");
 
         foreach (var member in members)

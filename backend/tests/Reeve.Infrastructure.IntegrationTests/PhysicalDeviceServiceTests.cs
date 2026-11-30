@@ -1,6 +1,6 @@
 using System.Security.Claims;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Hosting;
@@ -64,7 +64,7 @@ public sealed class PhysicalDeviceServiceTests
         rows.Should().HaveCount(2, "each DeviceSource is its own physical device");
         rows.Select(r => r.DeviceSourceId).Should().BeEquivalentTo(new[] { active, standby });
         rows.Select(r => r.ExternalId).Should().BeEquivalentTo(new[] { "ext-active", "ext-standby" });
-        rows.Should().OnlyContain(r => r.LogicalDeviceId == deviceId);
+        rows.Should().NotBeEmpty().And.OnlyContain(r => r.LogicalDeviceId == deviceId);
 
         var activeRow = rows.Single(r => r.DeviceSourceId == active);
         var standbyRow = rows.Single(r => r.DeviceSourceId == standby);
@@ -534,7 +534,7 @@ public sealed class PhysicalDeviceServiceTests
         survivingSources.Should().Be(0, "outcomes: {0}", diagnostics);
         outcomes.Count(o => o.Response?.RemovedLogicalDeviceId == deviceId).Should().Be(
             1, "exactly one of the two removals is the one that took the LAST source, and it must report the cascade");
-        outcomes.Should().OnlyContain(
+        outcomes.Should().NotBeEmpty().And.OnlyContain(
             o => o.Error == null,
             "serializing the two removals must let both succeed, never surface a raw Postgres error");
     }

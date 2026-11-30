@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Npgsql;
@@ -22,7 +22,7 @@ public sealed class PostgresPluginRollTurnsTests : PluginRollTurnsContract, IAsy
 
     protected override IPluginRollTurns Turns => _turns;
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         _db = await TestDbContextFactory.CreateAsync(_name);
         _turns = new PostgresPluginRollTurns(
@@ -34,7 +34,7 @@ public sealed class PostgresPluginRollTurnsTests : PluginRollTurnsContract, IAsy
             Options.Create(new WorkloadGatewayOptions { InstallFenceMaxHoldSeconds = (int)MaxHold.TotalSeconds }));
     }
 
-    public async Task DisposeAsync() => await _db.DisposeAsync();
+    public async ValueTask DisposeAsync() => await _db.DisposeAsync();
 
     protected override Task AgeAsync(string type, TimeSpan by) =>
         _db.Database.ExecuteSqlRawAsync(

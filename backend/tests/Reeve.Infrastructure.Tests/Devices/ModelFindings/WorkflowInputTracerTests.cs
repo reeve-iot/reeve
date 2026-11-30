@@ -1,5 +1,5 @@
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Application.Automations;
 using Reeve.Infrastructure.Devices.ModelFindings;
 using ReeveWorkflow.Core.Compilation;
@@ -173,7 +173,7 @@ public sealed class WorkflowInputTracerTests
 
         var trace = WorkflowInputTracer.Trace(canvas);
 
-        trace.Reaches.Should().OnlyContain(r => r.Node.NodeId == "set");
+        trace.Reaches.Should().NotBeEmpty().And.OnlyContain(r => r.Node.NodeId == "set");
     }
 
     [Fact]

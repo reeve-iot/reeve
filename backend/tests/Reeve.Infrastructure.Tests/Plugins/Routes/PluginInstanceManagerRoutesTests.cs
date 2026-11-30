@@ -1,5 +1,5 @@
 using System.Net;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -21,7 +21,7 @@ public sealed class PluginInstanceManagerRoutesTests : PluginInstanceManagerExit
     private readonly RoutedFactory _factory = new();
     private PluginRouteHost _host = null!;
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         _host = await PluginRouteHost.StartAsync();
         using var db = new ReeveDbContext(
@@ -30,7 +30,21 @@ public sealed class PluginInstanceManagerRoutesTests : PluginInstanceManagerExit
         db.SaveChanges();
     }
 
-    public async Task DisposeAsync() => await _host.DisposeAsync();
+    // xUnit v3 calls only DisposeAsync when a class has both, so the base cleanup in Dispose runs from here.
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (_host is not null)
+            {
+                await _host.DisposeAsync();
+            }
+        }
+        finally
+        {
+            Dispose();
+        }
+    }
 
     protected override IServiceScopeFactory ScopeFactory(IServiceCollection services)
     {

@@ -1,5 +1,5 @@
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Adapters.Protocol.Session;
 using Reeve.Infrastructure.Workloads.Gateway.Observation;
 using Reeve.PluginAbstractions;

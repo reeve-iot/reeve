@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.Plugins;
 using Xunit;
 
@@ -63,7 +63,7 @@ public sealed class PluginLayerStagingTests : IDisposable
         InstalledPluginManifest.FindConventionAssemblies(bundled, [], null).Select(Path.GetFileName).Should().Equal("Reeve.Plugins.Live.dll");
         var walked = InstalledPluginManifestCache.Walk(bundled, afterListing: null);
         walked.ManifestPaths.Should().ContainSingle().Which.Should().StartWith(live);
-        walked.Directories.Should().OnlyContain(stamp => !stamp.Path.Contains(PluginLayerStaging.DirectoryName));
+        walked.Directories.Should().NotBeEmpty().And.OnlyContain(stamp => !stamp.Path.Contains(PluginLayerStaging.DirectoryName));
     }
 
     private void WriteLeftover(string name, DateTime lastWrite)
@@ -88,9 +88,9 @@ public sealed class PluginLayerStagingTests : IDisposable
         InstalledPluginManifest.ScanInstallRoot(InstallRoot).Select(m => m.PluginTypeId).Should().Equal("live.type");
         InstalledPluginManifest.FindConventionAssemblies(InstallRoot, [], null).Select(Path.GetFileName).Should().Equal("Reeve.Plugins.Live.dll");
         InstalledPluginManifestCache.Walk(InstallRoot, afterListing: null).ManifestPaths
-            .Should().OnlyContain(path => !PluginLayerStaging.IsStaging(InstallRoot, path)).And.HaveCount(1);
+            .Should().NotBeEmpty().And.OnlyContain(path => !PluginLayerStaging.IsStaging(InstallRoot, path)).And.HaveCount(1);
         InstalledPluginManifestCache.Walk(InstallRoot, afterListing: null).Directories
-            .Should().OnlyContain(stamp => !PluginLayerStaging.IsStaging(InstallRoot, stamp.Path));
+            .Should().NotBeEmpty().And.OnlyContain(stamp => !PluginLayerStaging.IsStaging(InstallRoot, stamp.Path));
     }
 
     [Fact]
@@ -258,11 +258,11 @@ public sealed class PluginLayerStagingTests : IDisposable
         Directory.Exists(recent).Should().BeTrue("another install may be extracting into it right now");
     }
 
-    [SkippableFact]
+    [Fact]
     public void An_empty_directory_that_cannot_be_removed_after_the_swap_does_not_fail_the_install()
     {
-        Skip.IfNot(OperatingSystem.IsLinux(), "a read-only directory is how this test makes removal fail, and it is POSIX modes");
-        Skip.If(Environment.IsPrivilegedProcess, "a privileged process removes a read-only directory, so removal would not fail");
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "a read-only directory is how this test makes removal fail, and it is POSIX modes");
+        Assert.SkipWhen(Environment.IsPrivilegedProcess, "a privileged process removes a read-only directory, so removal would not fail");
 
         Write(VersionDir, "reeve-plugin.json", "{}");
         Directory.CreateDirectory(Path.Combine(VersionDir, "net9.0", "left"));

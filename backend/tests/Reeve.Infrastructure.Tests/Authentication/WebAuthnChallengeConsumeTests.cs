@@ -1,5 +1,5 @@
 using Reeve.Infrastructure.Configuration.Managed;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Tests.Shared.Fakes;

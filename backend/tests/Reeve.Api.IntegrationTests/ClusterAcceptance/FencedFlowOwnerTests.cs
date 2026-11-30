@@ -1,5 +1,5 @@
 using System.Net;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Contracts;
 
 namespace Reeve.Api.IntegrationTests.ClusterAcceptance;

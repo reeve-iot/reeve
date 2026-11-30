@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.Household;
 
 namespace Reeve.Infrastructure.Tests.Household;

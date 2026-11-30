@@ -1,5 +1,5 @@
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Authentication;
 
@@ -82,7 +82,7 @@ public sealed class OidcRoleSyncAuditTests
         metadata.GetProperty("claimValueCount").GetInt32().Should().Be(50, "the count is the diagnosis and must stay honest");
         var recorded = Strings(metadata, "claimValues");
         recorded.Should().HaveCount(20);
-        recorded.Should().OnlyContain(value => value.Length == 64);
+        recorded.Should().NotBeEmpty().And.OnlyContain(value => value.Length == 64);
     }
 
     [Fact]

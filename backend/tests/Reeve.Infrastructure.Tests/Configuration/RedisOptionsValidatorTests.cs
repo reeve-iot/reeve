@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.Authentication;
 using Reeve.Infrastructure.Configuration;
 

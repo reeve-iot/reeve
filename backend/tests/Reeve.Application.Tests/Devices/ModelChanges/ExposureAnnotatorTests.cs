@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Application.Devices.ModelChanges;
 using Reeve.Contracts.Devices.Canonical;
 using DeviceType = Reeve.Contracts.Devices.Canonical.DeviceType;
@@ -57,7 +57,7 @@ public sealed class ExposureAnnotatorTests
     {
         var first = BridgeEndpointSet.Of(Sw(1, 2, 3), A);
         first.Should().HaveCount(3);
-        first.Values.Should().OnlyContain(e => e.Kind == BridgeEndpointKind.Channel);
+        first.Values.Should().NotBeEmpty().And.OnlyContain(e => e.Kind == BridgeEndpointKind.Channel);
         first.Keys.Should().BeEquivalentTo(BridgeEndpointSet.Of(Sw(3, 2, 1), A).Keys);
         first.Keys.Should().NotIntersectWith(BridgeEndpointSet.Of(Sw(1, 2, 3), B).Keys);
     }

@@ -1,5 +1,5 @@
 using System.Diagnostics.Metrics;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Infrastructure.Plugins.Wasm;
@@ -69,7 +69,7 @@ public sealed class ExtismWasmRuntimeEvictionTests : IDisposable
             runtime.CachedModuleCount.Should().Be(1);
         }
 
-        replaced.Should().OnlyContain(m => ((ExtismWasmRuntime.ModuleHandle)m).IsDisposed);
+        replaced.Should().NotBeEmpty().And.OnlyContain(m => ((ExtismWasmRuntime.ModuleHandle)m).IsDisposed);
         var act = () => runtime.CallAsync(replaced[0], "describe", string.Empty, CancellationToken.None);
         await act.Should().ThrowAsync<ObjectDisposedException>();
         (await runtime.DescribeAsync(previous!, CancellationToken.None)).Should().NotBeNull();

@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.Plugins;
 using Xunit;
 
@@ -15,8 +15,8 @@ public sealed class PluginRecoveryBackoffTests
         var waits = Enumerable.Range(1, 8).Select(attempts => PluginRecoveryBackoff.DelayAfter(attempts, Sweep)).ToArray();
 
         waits[0].Should().Be(TimeSpan.Zero);
-        waits.Zip(waits.Skip(1)).Should().OnlyContain(pair => pair.Second >= pair.First);
-        waits.Should().OnlyContain(wait => wait <= PluginRecoveryBackoff.Cap);
+        waits.Zip(waits.Skip(1)).Should().NotBeEmpty().And.OnlyContain(pair => pair.Second >= pair.First);
+        waits.Should().NotBeEmpty().And.OnlyContain(wait => wait <= PluginRecoveryBackoff.Cap);
         waits[^1].Should().Be(PluginRecoveryBackoff.Cap);
         (waits[2] - waits[1]).Should().Be(2 * (waits[1] - waits[0]));
     }

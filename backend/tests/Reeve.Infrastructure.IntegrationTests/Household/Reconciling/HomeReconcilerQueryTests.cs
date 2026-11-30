@@ -1,6 +1,6 @@
 using Reeve.Infrastructure.Configuration.Managed;
 using System.Data;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;

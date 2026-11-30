@@ -1,9 +1,8 @@
 using System.Diagnostics;
 using System.Text;
-using FluentAssertions;
+using AwesomeAssertions;
 using Npgsql;
 using Reeve.Api.IntegrationTests.MultiReplicaTotp;
-using Xunit.Abstractions;
 
 namespace Reeve.Api.IntegrationTests.Bootstrap;
 
@@ -20,14 +19,14 @@ public sealed class RedisKeyBootRefusalTests : IAsyncLifetime
         this.output = output;
     }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         await fixture.InitializeAsync();
         using var migration = ChildHost.Start(ChildHostEnvironment.MigrationJob(fixture, "redis-key-migrate"), ["--migrate-only"]);
         (await migration.WaitForExitAsync(TimeSpan.FromMinutes(3))).Should().Be(0, migration.Log);
     }
 
-    public async Task DisposeAsync() => await fixture.DisposeAsync();
+    public async ValueTask DisposeAsync() => await fixture.DisposeAsync();
 
     [Theory]
     [InlineData(null)]

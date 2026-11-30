@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Application.Versioning;
 using Xunit;
 
@@ -29,7 +29,7 @@ public sealed class PluginBuildsReaderTests
         reading.Builds.Select(b => b.Sha256).Should().Equal(Hash10, Hash11);
         reading.Builds.Select(b => b.Signature).Should().Equal("sig10", "sig11");
         reading.Builds.Select(b => b.Compatibility.MinInclusive).Should().Equal(new SemVer(7, 5, 0), new SemVer(8, 0, 0));
-        reading.Builds.Should().OnlyContain(b => b.Compatibility.MaxExclusive == null, "a list manifest has no ceiling");
+        reading.Builds.Should().NotBeEmpty().And.OnlyContain(b => b.Compatibility.MaxExclusive == null, "a list manifest has no ceiling");
     }
 
     [Fact]

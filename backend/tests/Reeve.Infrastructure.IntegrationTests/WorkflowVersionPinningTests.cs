@@ -1,6 +1,6 @@
 using System.Text.Json;
 using Reeve.Infrastructure.Configuration.Managed;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -676,7 +676,7 @@ public sealed class WorkflowVersionPinningTests
             .Where(e => e.WorkflowId == parentWorkflow.Id)
             .ToListAsync();
         logs.Should().NotBeEmpty("ResumeAsync must have started a new execution");
-        logs.Should().OnlyContain(e => e.Status == WorkflowExecutionStatus.Failed,
+        logs.Should().NotBeEmpty().And.OnlyContain(e => e.Status == WorkflowExecutionStatus.Failed,
             "the run must have failed at the SubWorkflow block (child absent from manifest), not succeeded silently");
     }
 

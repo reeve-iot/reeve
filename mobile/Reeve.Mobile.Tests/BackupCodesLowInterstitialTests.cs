@@ -1,6 +1,6 @@
 using System.Reflection;
-using FluentAssertions;
-using FluentAssertions.Execution;
+using AwesomeAssertions;
+using AwesomeAssertions.Execution;
 using Reeve.Contracts;
 using Reeve.Mobile.Core.Navigation;
 using Reeve.Mobile.Core.Services;

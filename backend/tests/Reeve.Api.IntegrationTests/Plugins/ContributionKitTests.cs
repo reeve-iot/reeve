@@ -1,7 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
@@ -29,16 +29,16 @@ public sealed class ContributionKitTests : IAsyncLifetime
         this.factory = factory;
     }
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync()
     {
         client = factory.CreateClient();
-        return factory.ResetDatabaseAsync();
+        return new ValueTask(factory.ResetDatabaseAsync());
     }
 
-    public Task DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         client.Dispose();
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     [Fact]
@@ -152,19 +152,19 @@ public sealed class ContributionKitTests : IAsyncLifetime
         }
     }
 
-    [SkippableFact]
+    [Fact]
     public void DevWatch_ac_f3_documented_as_manual_verification()
     {
-        Skip.If(string.IsNullOrEmpty(Environment.GetEnvironmentVariable("REEVE_IT_BACKEND_URL")),
+        Assert.SkipWhen(string.IsNullOrEmpty(Environment.GetEnvironmentVariable("REEVE_IT_BACKEND_URL")),
             "reeve plugin dev watch requires a running backend. Set REEVE_IT_BACKEND_URL to enable.");
 
         Assert.Fail("CLI integration test not yet automated.");
     }
 
-    [SkippableFact]
+    [Fact]
     public void Gh_actions_workflow_ac_f10_documented_as_manual_verification()
     {
-        Skip.If(!File.Exists("/usr/local/bin/act") && !File.Exists("/usr/bin/act"),
+        Assert.SkipWhen(!File.Exists("/usr/local/bin/act") && !File.Exists("/usr/bin/act"),
             "GitHub Actions workflow verification requires `act` CLI. Install act to enable.");
 
         Assert.Fail("Requires act or a real GitHub Actions run.");

@@ -1,6 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.Reflection;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Contracts;
 
 namespace Reeve.Application.Tests.Contracts;
@@ -82,7 +82,7 @@ public sealed class DeviceEventConfidenceRangeTests
             .Select(p => p.Name)
             .ToHashSet(StringComparer.Ordinal);
 
-        payloadMembers.Should().OnlyContain(
+        payloadMembers.Should().NotBeEmpty().And.OnlyContain(
             name => responseMembers.Contains(name),
             "DeviceEventLogResponse is the flattened mirror of DeviceEventPayload — a payload member with "
             + "no counterpart is detail that reaches automations and vanishes from history");

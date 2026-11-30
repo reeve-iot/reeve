@@ -1,6 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Infrastructure.IntegrationTests.Plugins.Mqtt;
@@ -16,9 +16,9 @@ public sealed class WasmMqttPublishE2ETests : IAsyncLifetime
 
     private readonly MosquittoBrokerFixture _broker = new();
 
-    public Task InitializeAsync() => _broker.InitializeAsync();
+    public ValueTask InitializeAsync() => _broker.InitializeAsync();
 
-    public Task DisposeAsync() => _broker.DisposeAsync();
+    public ValueTask DisposeAsync() => _broker.DisposeAsync();
 
     private IReadOnlyDictionary<string, string> BrokerConfig() => new Dictionary<string, string>
     {

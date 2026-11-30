@@ -1,5 +1,5 @@
 using Reeve.Contracts.Devices.Canonical;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.PluginAbstractions;
 
 namespace Reeve.Domain.Tests;

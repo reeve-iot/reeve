@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using NSubstitute;
 using Reeve.Infrastructure.Workloads.Consent;
 using Reeve.Workloads.Abstractions.Contracts;

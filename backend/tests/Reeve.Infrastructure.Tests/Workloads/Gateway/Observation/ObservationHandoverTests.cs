@@ -1,6 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Adapters.Protocol.Session;
@@ -93,7 +93,7 @@ public sealed class ObservationHandoverTests : IDisposable
         await running.WaitAsync(Deadline);
 
         Outcome().Should().Be(ObservationHandover.ForcedOutcome);
-        _probe.TagValues().Should().OnlyContain(value => !IsInstanceId(value));
+        _probe.TagValues().Should().NotBeEmpty().And.OnlyContain(value => !IsInstanceId(value));
     }
 
     [Fact]

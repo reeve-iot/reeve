@@ -1,9 +1,8 @@
 using System.Diagnostics;
 using System.Text;
-using FluentAssertions;
+using AwesomeAssertions;
 using Npgsql;
 using Reeve.Api.IntegrationTests.MultiReplicaTotp;
-using Xunit.Abstractions;
 
 namespace Reeve.Api.IntegrationTests.Bootstrap;
 
@@ -20,9 +19,9 @@ public sealed class WatchdogTests : IAsyncLifetime
         this.output = output;
     }
 
-    public async Task InitializeAsync() => await fixture.InitializeAsync();
+    public async ValueTask InitializeAsync() => await fixture.InitializeAsync();
 
-    public async Task DisposeAsync() => await fixture.DisposeAsync();
+    public async ValueTask DisposeAsync() => await fixture.DisposeAsync();
 
     [Fact]
     public async Task Watchdog_exits_75_and_increments_consecutive_failures_when_boot_hangs_past_max_startup_seconds()

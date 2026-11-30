@@ -1,5 +1,5 @@
 using System.Reflection;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -257,7 +257,7 @@ public sealed class WorkloadLogStreamHubTests
         var collected = await Collect(provider, tailLines: 10, count: 5);
 
         collected.Select(l => l.AtUtc!.Value.ToUnixTimeSeconds()).Should().Equal(1, 2, 3, 4, 5);
-        collected.Should().OnlyContain(l => !l.IsGapMarker);
+        collected.Should().NotBeEmpty().And.OnlyContain(l => !l.IsGapMarker);
     }
 
     [Fact]
@@ -289,6 +289,6 @@ public sealed class WorkloadLogStreamHubTests
         var collected = await Collect(provider, tailLines: 4, count: 4);
 
         collected.Select(l => l.AtUtc!.Value.ToUnixTimeSeconds()).Should().Equal(2, 3, 4, 5);
-        collected.Should().OnlyContain(l => !l.IsGapMarker);
+        collected.Should().NotBeEmpty().And.OnlyContain(l => !l.IsGapMarker);
     }
 }

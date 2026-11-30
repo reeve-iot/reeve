@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Maui.Graphics;
 using Reeve.Mobile.Converters;
 

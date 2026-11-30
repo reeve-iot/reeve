@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Application.Secrets;
 
 namespace Reeve.Application.Tests.Secrets;

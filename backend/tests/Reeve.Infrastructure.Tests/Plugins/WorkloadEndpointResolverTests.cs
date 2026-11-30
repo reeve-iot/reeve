@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Application.Workloads;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Workloads;
@@ -77,7 +77,7 @@ public sealed class WorkloadEndpointResolverTests
             .TryResolveWorkloadHostAsync("simulator");
 
         host.Should().BeNull("the facade lists ONLY the caller's own instances — no cross-plugin resolution");
-        repo.ListedInstanceIds.Should().OnlyContain(id => id == callerInstanceId,
+        repo.ListedInstanceIds.Should().NotBeEmpty().And.OnlyContain(id => id == callerInstanceId,
             "the resolver must only ever list the caller's own instance id");
     }
 

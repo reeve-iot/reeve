@@ -1,5 +1,5 @@
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Application.Automations;
 using Reeve.Contracts.Devices.Canonical;
 using ReeveWorkflow.Core.Hosting;
@@ -89,7 +89,7 @@ public sealed class DeviceSubtypeCheckTests
     public void A_subtype_atom_exists_for_every_concrete_type_and_none_for_unknown()
     {
         DeviceSubtypes.Types.Should().BeEquivalentTo(Enum.GetValues<DeviceType>().Where(t => t != DeviceType.Unknown));
-        DeviceSubtypes.Types.Should().OnlyContain(type => DeviceSubtypes.NameOf(type).EndsWith("Device", StringComparison.Ordinal));
+        DeviceSubtypes.Types.Should().NotBeEmpty().And.OnlyContain(type => DeviceSubtypes.NameOf(type).EndsWith("Device", StringComparison.Ordinal));
         var unknown = () => DeviceSubtypes.NameOf(DeviceType.Unknown);
 
         unknown.Should().Throw<ArgumentOutOfRangeException>();

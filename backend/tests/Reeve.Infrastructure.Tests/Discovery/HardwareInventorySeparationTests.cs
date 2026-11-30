@@ -1,6 +1,6 @@
 using System;
 using System.Linq;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Discovery.Contracts;
 using Xunit;
 using AdoptionCandidateEntity = Reeve.Domain.Entities.DiscoveredCandidate;

@@ -1,6 +1,6 @@
 using System.Collections.Generic;
 using System.Text.Json.Nodes;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.Automations;
 using Xunit;
 using ReeveWorkflow.Core.Execution;

@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -114,11 +114,11 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
         SingleOccurrence("garbage").Key.Version.Should().Be(Version);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task An_entry_dll_the_host_cannot_read_fails_at_no_version()
     {
-        Skip.If(OperatingSystem.IsWindows(), "Unix file modes");
-        Skip.If(Environment.UserName == "root", "root reads any file");
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix file modes");
+        Assert.SkipWhen(Environment.UserName == "root", "root reads any file");
         var dir = StageFixture("PluginWithLazyDependency", FixtureDll, FixtureTypeId);
         File.SetUnixFileMode(Path.Combine(dir, FixtureDll), UnixFileMode.None);
 

@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Application.Abstractions;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Cluster.Ask;

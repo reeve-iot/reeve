@@ -1,5 +1,5 @@
 using System.Net.WebSockets;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
@@ -21,7 +21,7 @@ public sealed class HubCrossReplicaApiTests : IAsyncLifetime
     private TotpReplicaApiFactory[] replicas = null!;
     private Guid userId;
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         await fixture.InitializeAsync();
         replicas = [new TotpReplicaApiFactory(fixture, sharedEncryptor: null), new TotpReplicaApiFactory(fixture, sharedEncryptor: null)];
@@ -35,7 +35,7 @@ public sealed class HubCrossReplicaApiTests : IAsyncLifetime
         TestAuthHandler.UserId = userId;
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         TestAuthHandler.UserId = defaultUserId;
         foreach (var replica in replicas)

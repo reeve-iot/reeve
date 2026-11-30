@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -186,8 +186,8 @@ public sealed class ManagedIndexRowsTests : IDisposable
 
         await Rows(new DeclaredIndexes(declared)).EnsureAsync(Creator, default);
 
-        (await StateAsync(moving.Item1, moving.Item2, moving.Item3)).Should().OnlyContain(state => state.Owner == declared.Id && state.Enabled);
-        (await StateAsync(staying.Item1, staying.Item2, staying.Item3)).Should().OnlyContain(state => state.Owner == bystander.Id && !state.Enabled);
+        (await StateAsync(moving.Item1, moving.Item2, moving.Item3)).Should().NotBeEmpty().And.OnlyContain(state => state.Owner == declared.Id && state.Enabled);
+        (await StateAsync(staying.Item1, staying.Item2, staying.Item3)).Should().NotBeEmpty().And.OnlyContain(state => state.Owner == bystander.Id && !state.Enabled);
     }
 
     [Fact]
@@ -199,8 +199,8 @@ public sealed class ManagedIndexRowsTests : IDisposable
 
         await Rows(new DeclaredIndexes()).EnsureAsync(Creator, default);
 
-        (await StateAsync(owned.Item1, owned.Item2, owned.Item3)).Should().OnlyContain(state => !state.Enabled);
-        (await StateAsync(manual.Item1, manual.Item2, manual.Item3)).Should().OnlyContain(state => state.Owner == null && state.Enabled);
+        (await StateAsync(owned.Item1, owned.Item2, owned.Item3)).Should().NotBeEmpty().And.OnlyContain(state => !state.Enabled);
+        (await StateAsync(manual.Item1, manual.Item2, manual.Item3)).Should().NotBeEmpty().And.OnlyContain(state => state.Owner == null && state.Enabled);
     }
 
     [Fact]

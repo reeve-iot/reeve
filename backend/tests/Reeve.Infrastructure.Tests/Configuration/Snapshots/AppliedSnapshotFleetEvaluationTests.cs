@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Application.ReplicaStatus;
 using Reeve.Infrastructure.Configuration.Snapshots;
 

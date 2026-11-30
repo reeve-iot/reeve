@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using System.Runtime.Loader;
 using NSubstitute;
 using Reeve.Infrastructure.Discovery.Matchers;

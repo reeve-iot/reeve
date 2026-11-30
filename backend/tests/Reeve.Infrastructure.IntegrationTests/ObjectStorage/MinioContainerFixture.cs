@@ -20,7 +20,7 @@ public sealed class MinioContainerFixture : IAsyncLifetime
 
     public bool Started { get; private set; }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         if (!DockerAvailable())
         {
@@ -51,7 +51,7 @@ public sealed class MinioContainerFixture : IAsyncLifetime
         Started = true;
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         if (Started && !UseCiServices)
         {
@@ -89,7 +89,7 @@ public sealed class MinioContainerFixture : IAsyncLifetime
 
     public void SkipIfUnavailable()
     {
-        Xunit.Skip.IfNot(Started,
+        Assert.SkipUnless(Started,
             "MinIO container is not available — Docker not installed or container failed to start. "
             + "S3 integration tests require Docker locally; CI provides MinIO via CI_MINIO_ENDPOINT.");
     }

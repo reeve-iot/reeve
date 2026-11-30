@@ -2,7 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Web;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -36,7 +36,7 @@ public sealed class PluginConfigFlowOAuthApiTests : IAsyncLifetime
         this.factory = factory;
     }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         mockProvider = await MockOAuthProviderServer.StartAsync(MockClientId, MockClientSecret);
 
@@ -76,7 +76,7 @@ public sealed class PluginConfigFlowOAuthApiTests : IAsyncLifetime
         });
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         client.Dispose();
         derivedFactory?.Dispose();

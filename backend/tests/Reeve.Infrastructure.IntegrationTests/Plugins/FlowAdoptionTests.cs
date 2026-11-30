@@ -1,6 +1,6 @@
 using System.Reflection;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -23,7 +23,7 @@ public sealed class FlowAdoptionTests(RedisContainerFixture redisFixture) : IAsy
     private RedisConfigFlowStore configFlows = null!;
     private RedisRepairFlowSessionStore repairFlows = null!;
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         redis = await redisFixture.ConnectAsync();
         configFlows = new RedisConfigFlowStore(
@@ -32,10 +32,10 @@ public sealed class FlowAdoptionTests(RedisContainerFixture redisFixture) : IAsy
         repairFlows = new RedisRepairFlowSessionStore(redis, NullLogger<RedisRepairFlowSessionStore>.Instance);
     }
 
-    public Task DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         redis.Dispose();
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     [Fact]
@@ -48,7 +48,7 @@ public sealed class FlowAdoptionTests(RedisContainerFixture redisFixture) : IAsy
         var changes = await Task.WhenAll(contenders.Select(c => configFlows.ChangeOwnerAsync(flow.FlowId, gone, c, default)));
 
         changes.Count(c => c == FlowOwnerChange.Changed).Should().Be(1);
-        changes.Where(c => c != FlowOwnerChange.Changed).Should().OnlyContain(c => c == FlowOwnerChange.OwnedByAnother);
+        changes.Where(c => c != FlowOwnerChange.Changed).Should().NotBeEmpty().And.OnlyContain(c => c == FlowOwnerChange.OwnedByAnother);
         var winner = contenders[Array.IndexOf(changes, FlowOwnerChange.Changed)];
         (await configFlows.GetAsync(flow.FlowId, default))!.Owner.Should().Be(winner);
     }
