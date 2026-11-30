@@ -54,7 +54,7 @@ public sealed class WaitForPropertyWakeTests
         services.AddScoped<IAuditWriter>(_ => Substitute.For<IAuditWriter>());
         services.AddLogging();
         services.AddScoped<IWorkflowAuditSink, ReeveWorkflowAuditSink>();
-        services.AddScoped(_ => Substitute.For<IWorkflowAuthorization>());
+        services.AddScoped(_ => TestWorkflowEngine.NoCapabilities);
         services.AddScoped<IAuthorizationService>(provider =>
         {
             var scoped = provider.GetRequiredService<ReeveDbContext>();
