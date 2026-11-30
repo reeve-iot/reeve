@@ -102,6 +102,10 @@ public sealed class WorkloadCrossReplicaFailureTests(RedisContainerFixture redis
         _harness.SecondDevice.Emit(1);
         await EventuallyAsync(() => _harness.SecondDevice.AckedBy(sessionTwo).Count == 1,
             "the second instance's new owner acked the frame the process budget had no room for");
+        // The ack reaches the device before the receive loop offers that frame to the handover, so the release below
+        // must wait until the overflow has actually let the held drain go.
+        await EventuallyAsync(() => b.HandoverOutcomes().Contains(ObservationHandover.BufferFullOutcome),
+            "the frame the process budget had no room for released the second handover while its drain was still held");
 
         drainTwo.Release();
         await EventuallyAsync(() => b.SecondPlugin.Gaps.Contains(ObservationGapReason.OwnerIncomplete),
