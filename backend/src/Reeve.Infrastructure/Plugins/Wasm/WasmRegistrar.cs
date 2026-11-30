@@ -1,8 +1,10 @@
 using System.Collections.Concurrent;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Common;
+using Reeve.Application.Plugins;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.PluginAbstractions;
@@ -98,8 +100,11 @@ internal sealed class WasmRegistrar(
 
     private async Task<WasmPrepared> PrepareAsync(InstalledPluginManifest manifest, string? version, CancellationToken ct)
     {
+        var candidates = _options.RequireSignatureWasm
+            ? await SigningCandidatesAsync(manifest.PluginTypeId, ct)
+            : null;
         var gate = await WasmManifestGate.EvaluateAsync(
-            manifest, runtime, _options.RequireSignatureWasm, logger, ct);
+            manifest, runtime, _options.RequireSignatureWasm, logger, ct, candidates);
         if (!gate.Passed)
             return WasmPrepared.OfDecline(Decline(manifest, gate.Kind, gate.DeclineReason!, gate.JudgesArtifact ? version : null, gate.RepeatsOnBoot));
 
@@ -121,6 +126,37 @@ internal sealed class WasmRegistrar(
         }
 
         return prepared;
+    }
+
+    private async Task<IReadOnlyList<SigningKeyCandidate>> SigningCandidatesAsync(string pluginTypeId, CancellationToken ct)
+    {
+        try
+        {
+            using var scope = scopeFactory.CreateScope();
+            var services = scope.ServiceProvider;
+            if (services.GetService<IPluginInstallationRecords>() is not { } records
+                || services.GetService<ITrustedKeysSource>() is not { } trustedKeys)
+                return [];
+
+            var installation = Reeve.Domain.Entities.PluginInstallationPrecedence.Pick(
+                await records.ReadAllAsync(ct).ConfigureAwait(false), pluginTypeId);
+            if (installation is null)
+                return [];
+
+            var trusted = await trustedKeys.ReadAsync(ct).ConfigureAwait(false);
+            var repository = services.GetService<Reeve.Infrastructure.Persistence.ReeveDbContext>() is { } db
+                ? await db.PluginRepositories.AsNoTracking()
+                    .FirstOrDefaultAsync(r => r.Id == installation.RepositoryId, ct).ConfigureAwait(false)
+                : null;
+            return PluginLoader.SigningCandidatesOf(installation, repository, trusted);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            logger.LogWarning(ex,
+                "Could not read the signing keys of WASM plugin '{PluginTypeId}'; under RequireSignatureWasm it is not registered.",
+                pluginTypeId);
+            return [];
+        }
     }
 
     private WasmRegisterOutcome? PrepareBlock(WasmPrepared prepared)

@@ -43,18 +43,15 @@ public sealed class StepUpService(
 
         var ownsAFactor = await HasAnySecondFactorAsync(userId, cancellationToken);
 
-        if (!ownsAFactor)
-        {
-            var signInMethods = await signInMethodReader.ReadAsync(userId, cancellationToken);
-            if (signInMethods.HasPassword) { methods.Add("password"); }
+        var signInMethods = await signInMethodReader.ReadAsync(userId, cancellationToken);
+        if (!ownsAFactor && signInMethods.HasPassword) { methods.Add("password"); }
 
-            foreach (var link in signInMethods.Providers)
+        foreach (var link in signInMethods.Providers)
+        {
+            if (await ProviderMayProveAsync(link.ProviderId, ownsAFactor, cancellationToken))
             {
-                if (await authService.CanForceReauthenticationAsync(link.ProviderId, cancellationToken))
-                {
-                    methods.Add("provider");
-                    break;
-                }
+                methods.Add("provider");
+                break;
             }
         }
 
@@ -123,6 +120,17 @@ public sealed class StepUpService(
 
         return tokenStore.Mint(userId, purpose.Value);
     }
+
+    /// <summary>
+    /// A provider round trip proves what a sign-in through that provider proves. For an account without a second
+    /// factor that is the primary credential, the same floor as a password. For an account with one it is enough only
+    /// when the provider stands in for the second factor (<c>SkipTwoFactor</c>), because its sign-in then skips the
+    /// account's own factor too; otherwise the factor is asked, exactly as at sign-in, and a provider login never
+    /// stands in for it.
+    /// </summary>
+    private async Task<bool> ProviderMayProveAsync(Guid providerId, bool ownsAFactor, CancellationToken cancellationToken) =>
+        await authService.CanForceReauthenticationAsync(providerId, cancellationToken)
+        && (!ownsAFactor || await authService.ProviderStandsInForSecondFactorAsync(providerId, cancellationToken));
 
     public async Task<string?> VerifyPasswordAsync(Guid userId, string challengeToken, string? bindingVerifier, string password, CancellationToken cancellationToken = default)
     {
@@ -194,10 +202,11 @@ public sealed class StepUpService(
         }
 
         var signInMethods = await signInMethodReader.ReadAsync(userId, cancellationToken);
+        var ownsAFactor = await HasAnySecondFactorAsync(userId, cancellationToken);
 
         foreach (var link in signInMethods.Providers)
         {
-            if (!await authService.CanForceReauthenticationAsync(link.ProviderId, cancellationToken))
+            if (!await ProviderMayProveAsync(link.ProviderId, ownsAFactor, cancellationToken))
             {
                 continue;
             }
@@ -216,6 +225,7 @@ public sealed class StepUpService(
 
     public async Task<string?> MintAfterProviderProofAsync(
         Guid userId,
+        Guid providerId,
         string sealedPurposeName,
         string challengeToken,
         string? bindingVerifier,
@@ -224,6 +234,15 @@ public sealed class StepUpService(
         var purpose = await ResolvePurposeAsync(challengeToken, userId, bindingVerifier, cancellationToken);
         if (purpose is null)
         {
+            return null;
+        }
+
+        if (!await authService.ProviderStandsInForSecondFactorAsync(providerId, cancellationToken)
+            && await HasAnySecondFactorAsync(userId, cancellationToken))
+        {
+            await auditWriter.WriteAsync(
+                new AppAuditEntry(userId, "auth.step_up.failure", "User", userId,
+                    new { method = "provider", reason = "second_factor_available" }), cancellationToken);
             return null;
         }
 

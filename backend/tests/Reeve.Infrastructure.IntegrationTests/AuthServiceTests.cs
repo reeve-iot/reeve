@@ -45,6 +45,25 @@ public sealed class AuthServiceTests
     }
 
     [Fact]
+    public async Task LoginAsync_asks_for_the_second_factor_before_the_bootstrap_rotation_of_an_account_that_enrolled_one()
+    {
+        using var dbContext = TestDbContextFactory.Create(nameof(LoginAsync_asks_for_the_second_factor_before_the_bootstrap_rotation_of_an_account_that_enrolled_one));
+        var context = await SeedUserAsync(dbContext, "admin", "ChangeMeNow!123", mustChangePassword: true, SeedIds.AdministratorRoleId);
+        var totp = Substitute.For<ITotpService>();
+        totp.HasConfirmedEnrollmentAsync(context.User.Id, Arg.Any<CancellationToken>()).Returns(true);
+        totp.CreateChallengeAsync(default, default!, default, default, default).ReturnsForAnyArgs("second-factor-challenge");
+        var service = context.CreateAuthService(totpService: totp);
+
+        var response = await service.LoginAsync(new LoginRequest("admin", "ChangeMeNow!123") { BindingVerifier = "binding-verifier" }, Home);
+
+        response.RequiresPasswordChange.Should().BeFalse("the bootstrap password alone must not open a rotation on an account with a second factor");
+        response.ChangePasswordToken.Should().BeNull();
+        response.Session.Should().BeNull();
+        response.TotpChallengeToken.Should().Be("second-factor-challenge");
+        dbContext.AuditEntries.Should().NotContain(entry => entry.EventType == "auth.login.password_change_required");
+    }
+
+    [Fact]
     public async Task LoginAsync_returns_session_when_password_change_is_not_required()
     {
         using var dbContext = TestDbContextFactory.Create(nameof(LoginAsync_returns_session_when_password_change_is_not_required));
@@ -97,6 +116,23 @@ public sealed class AuthServiceTests
         context.PasswordHasher.VerifyPassword("NewPassword!456", credential.PasswordHash).Should().BeTrue();
         session.AccessToken.Should().NotBeNullOrWhiteSpace();
         session.User.MustChangePassword.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("x")]
+    [InlineData("short1!")]
+    [InlineData("alllowercaseletters")]
+    public async Task ChangeBootstrapPasswordAsync_holds_the_new_password_to_the_password_policy(string weak)
+    {
+        using var dbContext = TestDbContextFactory.Create(nameof(ChangeBootstrapPasswordAsync_holds_the_new_password_to_the_password_policy) + weak.Length);
+        var context = await SeedUserAsync(dbContext, "admin", "ChangeMeNow!123", mustChangePassword: true, SeedIds.AdministratorRoleId);
+        var authService = context.CreateAuthService();
+        var loginResponse = await authService.LoginAsync(new LoginRequest("admin", "ChangeMeNow!123"), Home);
+
+        var action = () => authService.ChangeBootstrapPasswordAsync(loginResponse.ChangePasswordToken!, "ChangeMeNow!123", weak);
+
+        await action.Should().ThrowAsync<PasswordPolicyViolationException>();
+        dbContext.LocalCredentials.Single().MustChangePassword.Should().BeTrue();
     }
 
     [Fact]

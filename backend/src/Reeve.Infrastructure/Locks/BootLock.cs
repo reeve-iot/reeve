@@ -34,10 +34,10 @@ public sealed class BootLock : IBootLockProvider
         try
         {
             await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
-            if (await AdvisorySessionLock.TryLockAsync(
-                    connection, AdvisoryLockKey.FromRaw(KeyOf(name)), cancellationToken: cancellationToken).ConfigureAwait(false))
+            var key = AdvisoryLockKey.FromRaw(KeyOf(name));
+            if (await AdvisorySessionLock.TryLockAsync(connection, key, cancellationToken: cancellationToken).ConfigureAwait(false))
             {
-                return new Held(connection);
+                return new Held(connection, key);
             }
         }
         catch
@@ -50,9 +50,25 @@ public sealed class BootLock : IBootLockProvider
         return null;
     }
 
-    private sealed class Held(NpgsqlConnection connection) : IAsyncDisposable
+    // The server frees a session lock only once the backend process has exited, which happens after the client's
+    // close returns. Unlocking first frees the key before DisposeAsync returns, so the next replica's try sees it free.
+    private sealed class Held(NpgsqlConnection connection, AdvisoryLockKey key) : IAsyncDisposable
     {
-        public ValueTask DisposeAsync() => connection.DisposeAsync();
+        public async ValueTask DisposeAsync()
+        {
+            try
+            {
+                await AdvisorySessionLock.UnlockAsync(connection, key).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is NpgsqlException or InvalidOperationException)
+            {
+                // A broken connection has no session left to hold the key; closing it is all that remains.
+            }
+            finally
+            {
+                await connection.DisposeAsync().ConfigureAwait(false);
+            }
+        }
     }
 }
 

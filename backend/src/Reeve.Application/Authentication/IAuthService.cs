@@ -29,6 +29,12 @@ public interface IAuthService
 
     Task<bool> CanForceReauthenticationAsync(Guid providerId, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Whether a sign-in through this provider stands in for the account's own second factor: the provider is enabled
+    /// and its <c>SkipTwoFactor</c> is set, so the operator trusts the provider's own authentication instead.
+    /// </summary>
+    Task<bool> ProviderStandsInForSecondFactorAsync(Guid providerId, CancellationToken cancellationToken = default);
+
     Task<OidcChallengeResponse> CreateStepUpOidcChallengeAsync(
         Guid providerId,
         Guid userId,

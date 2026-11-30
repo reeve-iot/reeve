@@ -4,6 +4,7 @@
     "config:recommended",
     ":semanticCommits",
     ":separateMultipleMajorReleases",
+    "helpers:pinGitHubActionDigests",
     "github>reeve-iot/reeve:renovate-licenses"
   ],
   "dependencyDashboard": false,
@@ -57,6 +58,13 @@
       "groupName": "container images"
     },
     {
+      "description": "Dockerfile base images are pinned by digest, so a moved tag cannot change what a release image is built from.",
+      "matchManagers": [
+        "dockerfile"
+      ],
+      "pinDigests": true
+    },
+    {
       "description": "Plugin fixtures pin old versions on purpose.",
       "matchFileNames": [
         "backend/tests/Fixtures/**"
@@ -78,12 +86,14 @@
       "groupName": ".NET runtime and SDK images"
     },
     {
-      "description": "node-datachannel is BUILT FROM SOURCE in services/matter-bridge/Dockerfile so the shipped binary links the image's OpenSSL 3 instead of the prebuilt's end-of-life OpenSSL 1.1.1w. A bump therefore recompiles it, and the image build asserts on the resulting bytes — if a release reintroduces an OpenSSL 1.x, or changes the build inputs, the pipeline fails rather than shipping it. Review the build log, not just the diff.",
+      "description": "node-datachannel is BUILT FROM SOURCE in services/matter-bridge/Dockerfile so the shipped binary links the image's OpenSSL 3 instead of the prebuilt's end-of-life OpenSSL 1.1.1w. A bump therefore recompiles it, and the image build asserts on the resulting bytes — if a release reintroduces an OpenSSL 1.x, or changes the build inputs, the pipeline fails rather than shipping it. Review the build log, not just the diff. cmake-js and node-addon-api are the build's own exact devDependencies and move with it; a node-datachannel release that names a new libdatachannel tag also needs that tag's commit added to services/matter-bridge/scripts/build-native.sh, or the image build refuses to clone it.",
       "matchManagers": [
         "npm"
       ],
       "matchPackageNames": [
-        "node-datachannel"
+        "node-datachannel",
+        "cmake-js",
+        "node-addon-api"
       ],
       "groupName": "matter-bridge media stack"
     },

@@ -110,18 +110,32 @@ public sealed class AdvisoryLockKeyEquivalenceTests
                 $"Host={TestDbContextFactory.PostgresHost};Port={TestDbContextFactory.PostgresPort};Database=reeve;" +
                 "Username=reeve;Password=reeve;Pooling=false",
         }).Build();
-        var name = $"key-boot-{Guid.NewGuid():N}";
         await using var oldSession = new NpgsqlConnection(configuration.GetConnectionString("PrimaryDatabase"));
         await oldSession.OpenAsync();
 
-        await using (var held = await new BootLock(configuration).TryAcquireAsync(name))
+        // Repeated because the server frees a lock left to the session's end only after the client's close returns:
+        // a release that leaned on the close passed most single rounds and failed a few percent of them.
+        for (var round = 0; round < 100; round++)
         {
-            held.Should().NotBeNull();
-            (await TryOldStatementAsync(oldSession, name)).Should().BeFalse();
-        }
+            var name = $"key-boot-{Guid.NewGuid():N}";
+            await using (var held = await new BootLock(configuration).TryAcquireAsync(name))
+            {
+                held.Should().NotBeNull();
+                (await TryOldStatementAsync(oldSession, name)).Should().BeFalse();
+            }
 
-        (await TryOldStatementAsync(oldSession, name)).Should().BeTrue("closing the boot lock's connection ended its session");
-        (await new BootLock(configuration).TryAcquireAsync(name)).Should().BeNull("the old statement's session holds the key now");
+            (await TryOldStatementAsync(oldSession, name)).Should().BeTrue("disposing the boot lock released the key");
+            (await new BootLock(configuration).TryAcquireAsync(name)).Should().BeNull("the old statement's session holds the key now");
+            await UnlockOldStatementAsync(oldSession, name);
+        }
+    }
+
+    private static async Task UnlockOldStatementAsync(NpgsqlConnection connection, string name)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT pg_advisory_unlock(@key)";
+        command.Parameters.AddWithValue("key", BootLock.KeyOf(name));
+        await command.ExecuteScalarAsync();
     }
 
     private static async Task<bool> TryOldStatementAsync(NpgsqlConnection connection, string name)

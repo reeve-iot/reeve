@@ -128,6 +128,10 @@ public sealed partial class AuthController(
         {
             return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, exception.Message));
         }
+        catch (PasswordPolicyViolationException exception)
+        {
+            return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, exception.Message));
+        }
         catch (ArgumentException exception)
         {
             return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, exception.Message));

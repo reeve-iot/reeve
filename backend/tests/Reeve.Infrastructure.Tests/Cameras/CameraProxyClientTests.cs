@@ -113,16 +113,25 @@ public class CameraProxyClientTests
     [Fact]
     public async Task Gives_up_on_a_workload_that_never_answers_the_connect()
     {
-        var handler = new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromMilliseconds(300) };
+        // The connect never completes on its own, as against a host that drops the SYN, without depending on how the
+        // machine's network treats a real unroutable address.
+        var handler = new SocketsHttpHandler
+        {
+            ConnectTimeout = TimeSpan.FromMilliseconds(300),
+            ConnectCallback = async (_, ct) =>
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+                throw new UnreachableException();
+            },
+        };
         var client = new CameraProxyClient(
             new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan },
             NullLogger<CameraProxyClient>.Instance);
-        var stopwatch = Stopwatch.StartNew();
 
-        var act = async () => await client.OpenAsync(new Uri("http://192.0.2.1:1984/x"), null, CancellationToken.None);
+        var act = async () => await client.OpenAsync(new Uri("http://wl:1984/x"), null, CancellationToken.None)
+            .WaitAsync(Patience);
 
         await act.Should().ThrowAsync<CameraUpstreamUnavailableException>();
-        stopwatch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(5));
     }
 
     [Fact]

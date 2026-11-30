@@ -147,7 +147,11 @@ internal static partial class PackCommand
                     ["minBackendVersion"] = CompareVersions(committedFloor, sdkVersion) >= 0 ? committedFloor : sdkVersion
                 };
                 if (signingKey is not null)
-                    build["signature"] = Convert.ToBase64String(Ed25519.Sign(signingKey, Encoding.UTF8.GetBytes(hash)));
+                {
+                    var listing = Reeve.Application.Versioning.PluginBuildDigest.Compute(publishDir, entryName);
+                    build["signature"] = Convert.ToBase64String(
+                        Ed25519.Sign(signingKey, Reeve.Application.Versioning.PluginBuildDigest.Payload(listing.Digest)));
+                }
                 builds.Add(build);
             }
 
@@ -182,7 +186,8 @@ internal static partial class PackCommand
             return 0;
         }
         catch (Exception ex) when (ex is PackException or ArgumentException or FormatException or JsonException or IOException
-            or InvalidOperationException or KeyNotFoundException or CryptographicException or UnauthorizedAccessException or Win32Exception)
+            or InvalidOperationException or KeyNotFoundException or CryptographicException or UnauthorizedAccessException or Win32Exception
+            or Reeve.Application.Versioning.PluginBuildDigestException)
         {
             Console.Error.WriteLine($"pack: {ex.Message}");
             return 1;
