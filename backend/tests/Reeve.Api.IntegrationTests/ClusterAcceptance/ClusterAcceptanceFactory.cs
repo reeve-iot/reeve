@@ -389,7 +389,9 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
                         await redis.PingAsync();
                         return true;
                     }
-                    catch (RedisException)
+                    // A command queued while the multiplexer reconnects fails with RedisTimeoutException, a
+                    // TimeoutException rather than a RedisException: it has not answered yet, so ask again.
+                    catch (Exception ex) when (ex is RedisException or RedisTimeoutException)
                     {
                         return false;
                     }
