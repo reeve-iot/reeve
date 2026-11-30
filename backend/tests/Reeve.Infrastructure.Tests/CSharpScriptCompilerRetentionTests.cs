@@ -1,10 +1,9 @@
 using System.Runtime.CompilerServices;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Infrastructure.Automations.Scripting;
 using Reeve.PluginAbstractions;
-using Xunit.Abstractions;
 
 namespace Reeve.Infrastructure.Tests;
 

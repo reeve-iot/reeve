@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using System.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Reeve.Api.Logging;

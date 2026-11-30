@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization.Metadata;
-using FluentAssertions;
+using AwesomeAssertions;
 using MQTTnet;
 using Reeve.Adapters.Protocol;
 using Reeve.Contracts.Devices.Canonical;

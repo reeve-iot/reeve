@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Application;
 using Reeve.Application.Administration;
 using Reeve.Application.Household;

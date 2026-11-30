@@ -1,6 +1,6 @@
 using System.Security.Cryptography;
 using System.Collections.Generic;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Contracts;

@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Api.Configuration;
 
 namespace Reeve.Api.Tests.Configuration;

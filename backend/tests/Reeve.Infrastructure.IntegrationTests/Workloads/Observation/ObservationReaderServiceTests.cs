@@ -1,6 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -726,7 +726,7 @@ public sealed class ObservationReaderServiceTests(RedisContainerFixture redis)
         h.Consumer.Release();
     }
 
-    public new async Task DisposeAsync()
+    public new async ValueTask DisposeAsync()
     {
         foreach (var instanceId in _extraInstances)
         {

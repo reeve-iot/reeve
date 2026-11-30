@@ -1,6 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.Reflection;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Contracts;
 
 namespace Reeve.Application.Tests.Contracts;

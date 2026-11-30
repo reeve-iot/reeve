@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.Workloads.Gateway.Observation;
 using Reeve.PluginAbstractions;
 using static Reeve.Infrastructure.IntegrationTests.Workloads.CrossReplicaObservationHarness;
@@ -10,9 +10,9 @@ public sealed class WorkloadCrossReplicaChainTests(RedisContainerFixture redis) 
 {
     private readonly CrossReplicaObservationHarness _harness = new(redis);
 
-    public Task InitializeAsync() => _harness.InitializeAsync();
+    public ValueTask InitializeAsync() => new ValueTask(_harness.InitializeAsync());
 
-    public Task DisposeAsync() => _harness.DisposeAsync();
+    public ValueTask DisposeAsync() => new ValueTask(_harness.DisposeAsync());
 
     [Fact]
     public async Task A_predecessor_whose_presence_entry_is_already_gone_is_still_drained_through_the_chain()

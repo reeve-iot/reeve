@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.Automations.Triggers;
 using StackExchange.Redis;
 using Xunit;
@@ -19,13 +19,13 @@ public sealed class ClusterCooldownGateIntegrationTests : IAsyncLifetime
         _redisFixture = redisFixture;
     }
 
-    public async Task InitializeAsync() => _mux = await _redisFixture.ConnectAsync();
+    public async ValueTask InitializeAsync() => _mux = await _redisFixture.ConnectAsync();
 
-    public Task DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         _rigs.ForEach(rig => rig.Dispose());
         _mux.Dispose();
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     private ClusterCooldownGate Gate()

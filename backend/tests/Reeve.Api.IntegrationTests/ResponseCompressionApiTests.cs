@@ -1,10 +1,9 @@
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Persistence.SeedData;
-using Xunit.Abstractions;
 
 namespace Reeve.Api.IntegrationTests;
 

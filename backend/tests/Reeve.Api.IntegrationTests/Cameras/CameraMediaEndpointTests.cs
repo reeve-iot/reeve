@@ -6,7 +6,7 @@ using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -36,9 +36,9 @@ public sealed class CameraMediaEndpointTests : IAsyncLifetime
         client = factory.CreateClient();
     }
 
-    public async Task InitializeAsync() => workload = await FakeCameraWorkload.StartAsync();
+    public async ValueTask InitializeAsync() => workload = await FakeCameraWorkload.StartAsync();
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         foreach (var instanceId in registeredPlugins)
         {

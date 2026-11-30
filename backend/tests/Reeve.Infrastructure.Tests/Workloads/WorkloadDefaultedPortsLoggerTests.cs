@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Workloads;
 using Reeve.Workloads.Abstractions;

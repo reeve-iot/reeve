@@ -1,7 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Contracts;
@@ -24,14 +24,14 @@ public sealed class HelperExpressionSchemaApiTests : IAsyncLifetime, IDisposable
         _client = factory.CreateClient();
     }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         await _factory.ResetDatabaseAsync();
         await _factory.SeedHouseholdMemberAsync();
         _factory.Clock.Reset();
     }
 
-    public Task DisposeAsync() => Task.CompletedTask;
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
     public void Dispose() => TestAuthHandler.UserId = _defaultUserId;
 

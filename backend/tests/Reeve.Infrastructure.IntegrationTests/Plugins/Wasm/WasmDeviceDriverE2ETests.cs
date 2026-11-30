@@ -1,6 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Contracts.Devices.Canonical;
@@ -22,9 +22,9 @@ public sealed class WasmDeviceDriverE2ETests : IAsyncLifetime
     private readonly MosquittoBrokerFixture _broker = new();
     private readonly List<BrokerEgressGrant> _grants = [];
 
-    public Task InitializeAsync() => _broker.InitializeAsync();
+    public ValueTask InitializeAsync() => _broker.InitializeAsync();
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         foreach (var grant in _grants) await grant.DisposeAsync();
         await _broker.DisposeAsync();

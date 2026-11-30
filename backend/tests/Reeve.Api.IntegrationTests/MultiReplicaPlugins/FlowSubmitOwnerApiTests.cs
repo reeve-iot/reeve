@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Reeve.Api.IntegrationTests.MultiReplicaTotp;
@@ -31,7 +31,7 @@ public sealed class FlowSubmitOwnerApiTests : IAsyncLifetime
     private TotpReplicaApiFactory a = null!;
     private TotpReplicaApiFactory b = null!;
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         await fixture.InitializeAsync();
         a = CreateReplica("a");
@@ -44,7 +44,7 @@ public sealed class FlowSubmitOwnerApiTests : IAsyncLifetime
         TestAuthHandler.UserId = adminId;
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         TestAuthHandler.UserId = defaultUserId;
         try { await a.DisposeAsync(); } catch (TaskCanceledException) { } catch (ObjectDisposedException) { }

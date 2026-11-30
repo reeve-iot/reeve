@@ -1,5 +1,5 @@
 using Reeve.Api.Hubs;
-using FluentAssertions;
+using AwesomeAssertions;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Authentication;

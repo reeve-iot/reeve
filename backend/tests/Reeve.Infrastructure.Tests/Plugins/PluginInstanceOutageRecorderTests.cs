@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -28,9 +28,9 @@ public sealed class PluginInstanceOutageRecorderTests : IAsyncLifetime
     private PluginInstanceOutageRecorder? _recorder;
     private PluginRuntimeRecords _records = null!;
 
-    public Task InitializeAsync() => Task.CompletedTask;
+    public ValueTask InitializeAsync() => ValueTask.CompletedTask;
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         if (_recorder is not null)
             await _recorder.StopAsync(CancellationToken.None);

@@ -28,7 +28,7 @@ public sealed class MosquittoBrokerFixture : IAsyncLifetime
 
     public int Port { get; }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         await _container.StartAsync();
         Host = await ResolveReachableHostAsync();
@@ -92,7 +92,7 @@ public sealed class MosquittoBrokerFixture : IAsyncLifetime
         return null;
     }
 
-    public async Task DisposeAsync() => await _container.DisposeAsync();
+    public async ValueTask DisposeAsync() => await _container.DisposeAsync();
 
     public async Task RestartAsync()
     {

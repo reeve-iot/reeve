@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Contracts.Devices.Canonical;
 
 namespace Reeve.PluginAuthoring.Tests.Commands;

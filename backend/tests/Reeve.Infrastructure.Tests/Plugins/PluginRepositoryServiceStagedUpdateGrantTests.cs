@@ -5,7 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -223,7 +223,7 @@ public sealed class PluginRepositoryServiceStagedUpdateGrantTests : IDisposable
 
     private sealed class FixedClock(DateTimeOffset now) : ISystemClock { public DateTimeOffset UtcNow => now; }
 
-    private Task<Exception?> StageUpdateAsync() => Record.ExceptionAsync(() => CreateService().InstallAsync(actorId, repoBId,
+    private ValueTask<Exception?> StageUpdateAsync() => Record.ExceptionAsync(() => CreateService().InstallAsync(actorId, repoBId,
         new InstallPluginFromRepositoryRequest(NewVersion, "Acme agent",
             AcknowledgedAnomalies: ["unsigned_install"], GrantedPermissions: ["http.outbound"],
             GrantedDeviceTypes: [], GrantedHosts: ["api.example.com"], InstanceId: instanceId),

@@ -2,7 +2,7 @@ using System.Collections;
 using System.Reflection;
 using System.Windows.Input;
 using CommunityToolkit.Mvvm.Input;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Mobile.Core.Navigation;
 
 namespace Reeve.Mobile.Tests;

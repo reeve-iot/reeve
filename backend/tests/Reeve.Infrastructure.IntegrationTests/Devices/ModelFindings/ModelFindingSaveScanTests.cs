@@ -1,7 +1,7 @@
 using System.Data.Common;
 using System.Text.Json;
 using CmdScale.EntityFrameworkCore.TimescaleDB;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using NSubstitute;

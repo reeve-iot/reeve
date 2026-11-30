@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.Configuration;
 using Reeve.PluginAbstractions.Cameras;
 using Xunit;

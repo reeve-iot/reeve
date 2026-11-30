@@ -340,7 +340,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     public const string IngestSecret = "an-integration-ingest-secret";
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         mediaPlane = await FakeMediaPlane.StartAsync(mediaPlanePort);
         if (!UseCiServices)
@@ -373,7 +373,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         await Services.WaitUntilServingAsync();
     }
 
-    public new async Task DisposeAsync()
+    public new async ValueTask DisposeAsync()
     {
         if (mediaPlane is not null)
         {

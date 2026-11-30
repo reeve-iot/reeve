@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Domain.Authorization;
 using Reeve.Domain.Entities;

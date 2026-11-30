@@ -1,6 +1,6 @@
 using System.Linq;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Infrastructure.Authentication;
 using StackExchange.Redis;
@@ -18,15 +18,15 @@ public sealed class RedisTotpStrengthTests : IAsyncLifetime
         _redisFixture = redisFixture;
     }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         _multiplexer = await _redisFixture.ConnectAsync();
     }
 
-    public Task DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         _multiplexer.Dispose();
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     private RedisTotpChallengeStore CreateStore() =>

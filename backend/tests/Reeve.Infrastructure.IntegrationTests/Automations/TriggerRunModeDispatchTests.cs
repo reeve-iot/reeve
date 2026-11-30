@@ -1,5 +1,5 @@
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Reeve.Infrastructure.Configuration;
@@ -30,9 +30,9 @@ public sealed class TriggerRunModeDispatchTests : IAsyncLifetime
     private TriggerRunDispatcher _dispatcher = null!;
     private WorkflowEngine? _engine;
 
-    public async Task InitializeAsync() => _dispatcher = await TestTriggerRunDispatcher.StartedAsync(maxConcurrent: 2);
+    public async ValueTask InitializeAsync() => _dispatcher = await TestTriggerRunDispatcher.StartedAsync(maxConcurrent: 2);
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         foreach (var run in Runs()) run.Release();
         await _dispatcher.StopAndDisposeAsync();

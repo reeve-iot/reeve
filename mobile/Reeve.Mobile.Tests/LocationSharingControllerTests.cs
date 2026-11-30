@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Mobile.Core.Abstractions;
 using Reeve.Mobile.Core.Services;
 using Xunit;

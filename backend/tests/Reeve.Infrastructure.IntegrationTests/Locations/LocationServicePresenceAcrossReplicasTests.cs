@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -40,7 +40,7 @@ public sealed class LocationServicePresenceAcrossReplicasTests : IAsyncLifetime
         _redisFixture = redisFixture;
     }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         _mux = await _redisFixture.ConnectAsync();
         var seed = TestDbContextFactory.Create(_dbName);
@@ -51,7 +51,7 @@ public sealed class LocationServicePresenceAcrossReplicasTests : IAsyncLifetime
         await seed.SaveChangesAsync();
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         foreach (var context in _contexts) await context.DisposeAsync();
         _rigs.ForEach(rig => rig.Dispose());

@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Application.Utility;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Analytics;

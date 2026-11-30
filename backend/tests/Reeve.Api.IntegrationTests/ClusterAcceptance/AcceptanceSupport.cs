@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Net;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Npgsql;
 using Reeve.Infrastructure.Persistence.SeedData;
 

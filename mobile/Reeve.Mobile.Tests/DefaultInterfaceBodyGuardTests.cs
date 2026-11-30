@@ -1,5 +1,5 @@
 using System.Reflection;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Mobile.Core.Abstractions;
 
 namespace Reeve.Mobile.Tests;

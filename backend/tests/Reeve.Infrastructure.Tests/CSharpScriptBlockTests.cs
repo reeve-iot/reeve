@@ -10,7 +10,7 @@ using Reeve.Infrastructure.Automations.Triggers;
 using Reeve.Infrastructure.Automations.Scripting;
 using Reeve.PluginAbstractions;
 using Xunit;
-using FluentAssertions;
+using AwesomeAssertions;
 using ReeveWorkflow.Abstractions;
 
 namespace Reeve.Infrastructure.Tests;

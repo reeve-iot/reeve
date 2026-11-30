@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Reeve.Infrastructure.Authentication;
@@ -22,7 +22,7 @@ public sealed class ChallengeStoreConcurrencyTests : IAsyncLifetime
         _redisFixture = redisFixture;
     }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         for (var i = 0; i < Replicas; i++)
         {
@@ -30,14 +30,14 @@ public sealed class ChallengeStoreConcurrencyTests : IAsyncLifetime
         }
     }
 
-    public Task DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         foreach (var connection in _connections)
         {
             connection.Dispose();
         }
 
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     [Fact]

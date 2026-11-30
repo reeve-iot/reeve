@@ -1,5 +1,5 @@
 using Extism.Sdk;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Infrastructure.Plugins.Wasm;

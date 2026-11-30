@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.Tests.Workloads.Update;
 using Reeve.Infrastructure.Workloads.Extension;
 using Reeve.Infrastructure.Workloads.Update;

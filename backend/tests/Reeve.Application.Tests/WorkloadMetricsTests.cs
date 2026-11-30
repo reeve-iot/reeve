@@ -1,5 +1,5 @@
 using System.Diagnostics.Metrics;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Application.Telemetry;
 using Reeve.Domain.Entities;
 using Reeve.Workloads.Abstractions.Domain.Entities;

@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.AspNetCore.SignalR;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;

@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Application.Blueprints;
 
 namespace Reeve.Infrastructure.Tests.Blueprints;

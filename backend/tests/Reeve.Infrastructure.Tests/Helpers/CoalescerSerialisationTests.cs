@@ -1,5 +1,5 @@
 #pragma warning disable CA1861 // Avoid constant arrays as arguments
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Infrastructure.Helpers;
 using Xunit;

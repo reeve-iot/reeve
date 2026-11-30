@@ -1,5 +1,5 @@
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Application.Devices.ModelFindings;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Devices.ModelFindings;

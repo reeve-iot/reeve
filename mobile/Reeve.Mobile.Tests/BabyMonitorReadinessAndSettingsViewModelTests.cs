@@ -1,5 +1,5 @@
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Contracts;
 using Reeve.Mobile.Core.BabyMonitor;
 using Reeve.Mobile.Core.ViewModels.BabyMonitor;

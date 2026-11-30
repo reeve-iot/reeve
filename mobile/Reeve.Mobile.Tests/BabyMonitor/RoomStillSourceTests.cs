@@ -1,6 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Mobile.Core.BabyMonitor;
 
 namespace Reeve.Mobile.Tests.BabyMonitor;

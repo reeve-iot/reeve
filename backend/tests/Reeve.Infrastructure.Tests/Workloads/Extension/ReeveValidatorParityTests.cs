@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.Workloads.Extension;
 using static Reeve.Infrastructure.Tests.Workloads.Extension.ReeveValidatorCorpus;
 

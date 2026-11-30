@@ -1,6 +1,6 @@
 #pragma warning disable CA1861 // Avoid constant arrays as arguments
 using System.Diagnostics.Metrics;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Application.Helpers;
 using Reeve.Infrastructure.Helpers;

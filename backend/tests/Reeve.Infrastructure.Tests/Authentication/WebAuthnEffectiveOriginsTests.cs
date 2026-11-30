@@ -1,6 +1,6 @@
 using Reeve.Infrastructure.Configuration.Managed;
 using System.Reflection;
-using FluentAssertions;
+using AwesomeAssertions;
 using Fido2NetLib;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;

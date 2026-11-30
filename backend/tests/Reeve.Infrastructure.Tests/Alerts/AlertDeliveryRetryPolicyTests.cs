@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.Alerts.Delivery;
 
 namespace Reeve.Infrastructure.Tests.Alerts;

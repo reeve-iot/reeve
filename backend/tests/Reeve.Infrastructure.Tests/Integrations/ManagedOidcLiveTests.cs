@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Caching.Memory;
 using Reeve.Application.Configuration;
 using Reeve.Infrastructure.Authentication;

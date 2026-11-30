@@ -1,5 +1,5 @@
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.AspNetCore.Http;
 using Reeve.Api.ClusterHost;
 using Reeve.Cluster.AspNetCore;

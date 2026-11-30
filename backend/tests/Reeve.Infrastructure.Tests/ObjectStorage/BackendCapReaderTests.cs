@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.ObjectStorage;
 using Reeve.PluginAbstractions.ObjectStorage;
 using Xunit;

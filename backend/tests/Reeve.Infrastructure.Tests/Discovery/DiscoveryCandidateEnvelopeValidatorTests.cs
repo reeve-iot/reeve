@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Discovery.Contracts;
 using Reeve.Infrastructure.Discovery;
 

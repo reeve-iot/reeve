@@ -1,5 +1,5 @@
 using System.Net;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Contracts;
 using Reeve.Mobile.Core.Abstractions;
 using Reeve.Mobile.Core.Models;

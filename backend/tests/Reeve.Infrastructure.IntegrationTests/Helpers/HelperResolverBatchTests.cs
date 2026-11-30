@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -19,7 +19,7 @@ public sealed class HelperResolverBatchTests : IAsyncLifetime
     private HelperResolver _resolver = null!;
     private string _databaseName = null!;
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         _databaseName = "helper-resolver-batch-" + Guid.NewGuid().ToString("n")[..12];
         var userId = Guid.NewGuid();
@@ -36,7 +36,7 @@ public sealed class HelperResolverBatchTests : IAsyncLifetime
 
     private Guid _userId;
 
-    public async Task DisposeAsync() => await _services.DisposeAsync();
+    public async ValueTask DisposeAsync() => await _services.DisposeAsync();
 
     private static HelperPath Path(params string[] segments) => new(segments);
 

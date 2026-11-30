@@ -3,7 +3,7 @@ using Reeve.Infrastructure.IntegrationTests.Locks;
 using System.Data.Common;
 using System.Security.Claims;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;

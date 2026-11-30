@@ -2,7 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Fido2NetLib;
-using FluentAssertions;
+using AwesomeAssertions;
 using AssertionOptions = Fido2NetLib.AssertionOptions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;

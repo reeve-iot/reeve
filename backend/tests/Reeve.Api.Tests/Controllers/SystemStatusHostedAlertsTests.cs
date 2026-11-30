@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Api.Controllers;
 using Reeve.Contracts;
 using Reeve.Domain.Alerts;

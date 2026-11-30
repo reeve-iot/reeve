@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Repairs;
@@ -21,17 +21,17 @@ public sealed class RedisRepairFlowSessionStoreTests : IAsyncLifetime
         _redisFixture = redisFixture;
     }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         _replicaA = await _redisFixture.ConnectAsync();
         _replicaB = await _redisFixture.ConnectAsync();
     }
 
-    public Task DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         _replicaA.Dispose();
         _replicaB.Dispose();
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     private static RedisRepairFlowSessionStore StoreOn(IConnectionMultiplexer multiplexer) =>

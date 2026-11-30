@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -34,7 +34,7 @@ public sealed class ObservationCheckpointerTests(RedisContainerFixture redis) : 
     private (long Q, StreamId? ResumeId) _position;
     private long _pluginIncarnation;
 
-    public new async Task DisposeAsync()
+    public new async ValueTask DisposeAsync()
     {
         _probe.Dispose();
         await base.DisposeAsync();

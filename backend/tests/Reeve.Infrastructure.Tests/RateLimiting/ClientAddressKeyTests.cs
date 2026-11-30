@@ -1,5 +1,5 @@
 using System.Net;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.RateLimiting;
 
 namespace Reeve.Infrastructure.Tests.RateLimiting;

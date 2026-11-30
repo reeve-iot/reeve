@@ -1,5 +1,5 @@
 using System.Runtime.Loader;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
@@ -222,10 +222,10 @@ public sealed class PluginInstanceManagerReloadStopExitsTests : PluginInstanceMa
         manager.IsInstanceRunning(_instanceId).Should().BeFalse();
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task A_reload_whose_start_its_row_refuses_leaves_no_load_context_behind()
     {
-        Skip.IfNot(FixturesBuilt(), "fixture DLLs not built in this configuration");
+        Assert.SkipUnless(FixturesBuilt(), "fixture DLLs not built in this configuration");
         Install("1.0.0", WithFactory);
         Pin("1.0.0");
         var manager = NewManager();
@@ -277,10 +277,10 @@ public sealed class PluginInstanceManagerReloadStopExitsTests : PluginInstanceMa
         Occurrences().Should().BeEmpty();
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task A_preflight_rejection_on_the_targets_artifact_fails_at_the_target_and_keeps_the_old_instance_running()
     {
-        Skip.IfNot(FixturesBuilt(), "fixture DLLs not built in this configuration");
+        Assert.SkipUnless(FixturesBuilt(), "fixture DLLs not built in this configuration");
         var manager = await RunningManager();
         Install("4.0.0", WithFactory);
         Pin("4.0.0");
@@ -296,10 +296,10 @@ public sealed class PluginInstanceManagerReloadStopExitsTests : PluginInstanceMa
             .Should().ThrowAsync<PluginPreflightException>();
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task A_preflight_on_a_missing_file_fails_without_a_version()
     {
-        Skip.IfNot(FixturesBuilt(), "fixture DLLs not built in this configuration");
+        Assert.SkipUnless(FixturesBuilt(), "fixture DLLs not built in this configuration");
         var manager = await RunningManager();
         Install("4.0.0", WithFactory);
         Pin("4.0.0");

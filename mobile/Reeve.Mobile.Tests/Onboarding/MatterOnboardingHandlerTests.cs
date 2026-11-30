@@ -1,5 +1,5 @@
 using System.Net.Http;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Contracts;
 using Reeve.Mobile.Core;
 using Reeve.Mobile.Core.Services;

@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.Plugins.Mqtt;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Mqtt;

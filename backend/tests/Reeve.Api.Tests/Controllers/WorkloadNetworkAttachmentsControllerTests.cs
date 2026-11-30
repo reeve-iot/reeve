@@ -2,7 +2,7 @@ using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Docker.DotNet;
-using FluentAssertions;
+using AwesomeAssertions;
 using k8s;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;

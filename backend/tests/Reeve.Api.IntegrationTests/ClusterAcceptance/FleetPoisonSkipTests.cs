@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.RegularExpressions;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Api.IntegrationTests.Bootstrap;
 using Reeve.Cluster;
 using Reeve.Contracts;

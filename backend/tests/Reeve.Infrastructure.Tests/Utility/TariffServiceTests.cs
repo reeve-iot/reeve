@@ -4,7 +4,7 @@ using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Utility;
-using FluentAssertions;
+using AwesomeAssertions;
 using NSubstitute;
 using System.Text.Json;
 

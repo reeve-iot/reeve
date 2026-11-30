@@ -1,5 +1,5 @@
 using System.Diagnostics;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Api.IntegrationTests.ClusterHost;
 using Reeve.Infrastructure.Cluster.Mutex;

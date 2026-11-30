@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Reeve.Infrastructure.Configuration;
@@ -42,7 +42,7 @@ public sealed class TriggerRearmAcrossReplicasTests : IAsyncLifetime, IClassFixt
         _ = pgFixture;
     }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         dbName = nameof(TriggerRearmAcrossReplicasTests) + Guid.NewGuid().ToString("N");
         userId = Guid.NewGuid();
@@ -52,7 +52,7 @@ public sealed class TriggerRearmAcrossReplicasTests : IAsyncLifetime, IClassFixt
         secondWorkflowId = await SeedWorkflowAsync(db, "Porch siren");
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         for (var i = disposables.Count - 1; i >= 0; i--)
             await disposables[i].DisposeAsync();

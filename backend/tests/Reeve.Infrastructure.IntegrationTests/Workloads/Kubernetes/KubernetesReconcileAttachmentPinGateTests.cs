@@ -4,7 +4,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
-using FluentAssertions;
+using AwesomeAssertions;
 using k8s;
 using k8s.Models;
 using Microsoft.Extensions.Configuration;
@@ -33,7 +33,6 @@ using Reeve.Workloads.DependencyInjection;
 using Reeve.Workloads.Providers.Kubernetes;
 using Reeve.Workloads.Testing;
 using Xunit;
-using Xunit.Abstractions;
 
 using Reeve.Workloads.Domain.DesiredSpec;
 using Reeve.Workloads.Domain.Network;
@@ -68,16 +67,16 @@ public sealed class KubernetesReconcileAttachmentPinGateTests
 
     private void SkipUnlessLive()
     {
-        Skip.If(
+        Assert.SkipWhen(
             string.IsNullOrWhiteSpace(KubeconfigPath),
             "Set REEVE_E2E_KUBECONFIG=<kubeconfig> (a live k3s cluster with a 'reeve' namespace) to run the "
                 + "apply-time attachment pin gate against a real operator network.");
-        Skip.If(
+        Assert.SkipWhen(
             string.IsNullOrWhiteSpace(MultusGate),
             $"Set REEVE_E2E_MULTUS=1 to confirm a NAD named {NadName} exists in the '{Namespace}' namespace on that cluster.");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task A_pin_naming_an_existing_attachment_lets_the_reconciler_apply_onto_the_operator_network()
     {
         SkipUnlessLive();

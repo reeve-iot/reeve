@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Cluster;
 using StackExchange.Redis;
 using Xunit;

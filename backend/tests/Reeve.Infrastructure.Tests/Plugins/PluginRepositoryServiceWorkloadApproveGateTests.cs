@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Domain.Workloads;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;

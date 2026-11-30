@@ -1,5 +1,5 @@
 using System.Collections.Concurrent;
-using FluentAssertions;
+using AwesomeAssertions;
 using Xunit;
 using Reeve.Infrastructure.Cluster.Generations;
 

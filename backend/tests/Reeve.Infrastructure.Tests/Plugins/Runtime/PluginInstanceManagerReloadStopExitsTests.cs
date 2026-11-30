@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Application.Plugins;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Xunit;

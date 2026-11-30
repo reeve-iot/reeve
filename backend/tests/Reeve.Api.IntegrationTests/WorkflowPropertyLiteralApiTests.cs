@@ -1,7 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Contracts;
 using CreateWorkflowRequest = Reeve.Contracts.CreateWorkflowRequest;
 using UpdateWorkflowRequest = Reeve.Contracts.UpdateWorkflowRequest;

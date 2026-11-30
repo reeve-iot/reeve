@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.Cluster;
 
 namespace Reeve.Infrastructure.Tests.Cluster;

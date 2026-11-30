@@ -2,7 +2,7 @@ using System.Text.Json;
 using Reeve.Infrastructure.Configuration.Managed;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;

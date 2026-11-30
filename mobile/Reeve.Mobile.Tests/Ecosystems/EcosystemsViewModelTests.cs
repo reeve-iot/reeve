@@ -1,6 +1,6 @@
 using System.Net;
 using System.Text;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Mobile.Core.Services;
 using Reeve.Mobile.Core.Services.Ecosystems;
 using Reeve.Mobile.Core.ViewModels;

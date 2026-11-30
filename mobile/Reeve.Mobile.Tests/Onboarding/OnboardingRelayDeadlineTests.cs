@@ -1,5 +1,5 @@
 using System.Text.RegularExpressions;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Mobile.Core.Services.Onboarding;
 
 namespace Reeve.Mobile.Tests;

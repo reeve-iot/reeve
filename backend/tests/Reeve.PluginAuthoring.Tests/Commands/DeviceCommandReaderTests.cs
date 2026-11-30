@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAuthoring.Commands;
 using Reeve.PluginAuthoring.Units;

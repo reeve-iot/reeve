@@ -1,6 +1,6 @@
 using System.Net.Security;
 using System.Security.Cryptography.X509Certificates;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.Security;
 
 namespace Reeve.Infrastructure.Tests.Security;

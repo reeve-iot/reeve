@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.Plugins;
 using Xunit;
 
@@ -258,11 +258,11 @@ public sealed class PluginLayerStagingTests : IDisposable
         Directory.Exists(recent).Should().BeTrue("another install may be extracting into it right now");
     }
 
-    [SkippableFact]
+    [Fact]
     public void An_empty_directory_that_cannot_be_removed_after_the_swap_does_not_fail_the_install()
     {
-        Skip.IfNot(OperatingSystem.IsLinux(), "a read-only directory is how this test makes removal fail, and it is POSIX modes");
-        Skip.If(Environment.IsPrivilegedProcess, "a privileged process removes a read-only directory, so removal would not fail");
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "a read-only directory is how this test makes removal fail, and it is POSIX modes");
+        Assert.SkipWhen(Environment.IsPrivilegedProcess, "a privileged process removes a read-only directory, so removal would not fail");
 
         Write(VersionDir, "reeve-plugin.json", "{}");
         Directory.CreateDirectory(Path.Combine(VersionDir, "net9.0", "left"));

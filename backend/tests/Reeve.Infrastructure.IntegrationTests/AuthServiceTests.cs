@@ -1,7 +1,7 @@
 using System.Net;
 using Reeve.Infrastructure.Configuration.Managed;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;

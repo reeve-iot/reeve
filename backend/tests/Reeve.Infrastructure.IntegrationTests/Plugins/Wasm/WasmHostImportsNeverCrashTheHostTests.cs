@@ -1,10 +1,9 @@
 using System.Net;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Infrastructure.Plugins.Wasm;
 using Reeve.PluginAbstractions;
-using Xunit.Abstractions;
 
 namespace Reeve.Infrastructure.IntegrationTests.Plugins.Wasm;
 

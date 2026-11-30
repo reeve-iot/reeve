@@ -1,7 +1,7 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Mobile.Core.Navigation;
 using Reeve.Mobile.Core.Services;
 using Reeve.Mobile.Core.ViewModels;

@@ -1,6 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Application.BabyMonitor;
 using Reeve.Application.BabyMonitor.Evaluation;
 using Reeve.Contracts;

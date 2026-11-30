@@ -2,7 +2,7 @@ using System.Reflection;
 using System.Reflection.Emit;
 using System.Security.Cryptography;
 using System.Text;
-using FluentAssertions;
+using AwesomeAssertions;
 using NSec.Cryptography;
 using Reeve.Application.Plugins;
 using Reeve.Domain.Entities;

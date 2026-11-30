@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Application.Devices.ModelChanges;
 using Reeve.Contracts.Devices.Canonical;
 using DeviceType = Reeve.Contracts.Devices.Canonical.DeviceType;

@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.Workloads.Gateway.Observation;
 using static Reeve.Infrastructure.IntegrationTests.Workloads.CrossReplicaObservationHarness;
 
@@ -12,9 +12,9 @@ public sealed class WorkloadCrossReplicaReaderModeTests(RedisContainerFixture re
 
     private readonly CrossReplicaObservationHarness _harness = new(redis);
 
-    public Task InitializeAsync() => _harness.InitializeAsync();
+    public ValueTask InitializeAsync() => new ValueTask(_harness.InitializeAsync());
 
-    public Task DisposeAsync() => _harness.DisposeAsync();
+    public ValueTask DisposeAsync() => new ValueTask(_harness.DisposeAsync());
 
     [Fact]
     public async Task Interrupt_replicas_read_what_the_owner_appends_on_its_hint_without_a_full_round()

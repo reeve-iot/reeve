@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Net.Codecrete.QrCodeGenerator;
 using Reeve.Mobile.Core.Qr;
 

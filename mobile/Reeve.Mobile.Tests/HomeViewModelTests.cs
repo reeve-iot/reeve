@@ -1,6 +1,6 @@
 using System.Collections.Specialized;
 using System.Net;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Contracts;
 using Reeve.Mobile.Core.Models;
 using Reeve.Mobile.Core.Navigation;

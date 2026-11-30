@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -15,12 +15,12 @@ public sealed class ConfigFlowReconciliationSlotScanTests(RedisContainerFixture 
 {
     private IConnectionMultiplexer redis = null!;
 
-    public async Task InitializeAsync() => redis = await redisFixture.ConnectAsync();
+    public async ValueTask InitializeAsync() => redis = await redisFixture.ConnectAsync();
 
-    public Task DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         redis.Dispose();
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     [Fact]

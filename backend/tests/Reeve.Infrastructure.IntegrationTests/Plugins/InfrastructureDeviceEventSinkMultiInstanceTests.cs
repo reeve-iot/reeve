@@ -16,7 +16,7 @@ using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Utility;
 using Reeve.PluginAuthoring.Building;
 using Reeve.PluginAbstractions;
-using FluentAssertions;
+using AwesomeAssertions;
 using CanonicalContracts = Reeve.Contracts.Devices.Canonical;
 using CanonicalDeviceType = Reeve.Contracts.Devices.Canonical.DeviceType;
 using Reeve.Infrastructure.Cluster.Mutex;

@@ -1,6 +1,6 @@
 using System.Reflection;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -23,7 +23,7 @@ public sealed class FlowAdoptionTests(RedisContainerFixture redisFixture) : IAsy
     private RedisConfigFlowStore configFlows = null!;
     private RedisRepairFlowSessionStore repairFlows = null!;
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         redis = await redisFixture.ConnectAsync();
         configFlows = new RedisConfigFlowStore(
@@ -32,10 +32,10 @@ public sealed class FlowAdoptionTests(RedisContainerFixture redisFixture) : IAsy
         repairFlows = new RedisRepairFlowSessionStore(redis, NullLogger<RedisRepairFlowSessionStore>.Instance);
     }
 
-    public Task DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         redis.Dispose();
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     [Fact]

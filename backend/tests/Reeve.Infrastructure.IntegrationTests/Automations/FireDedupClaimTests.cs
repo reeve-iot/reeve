@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Infrastructure.Automations.Seams;
 using Reeve.Infrastructure.Automations.Triggers;
@@ -20,16 +20,16 @@ public sealed class FireDedupClaimTests : IAsyncLifetime
         _redisFixture = redisFixture;
     }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         _mux = await _redisFixture.ConnectAsync();
     }
 
-    public Task DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         _rigs.ForEach(rig => rig.Dispose());
         _mux.Dispose();
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     private ReeveWorkflowFireDedup Gate()

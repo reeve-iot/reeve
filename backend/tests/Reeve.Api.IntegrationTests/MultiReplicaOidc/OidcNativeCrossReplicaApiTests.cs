@@ -1,6 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Api.IntegrationTests.MultiReplicaTotp;
@@ -27,7 +27,7 @@ public sealed class OidcNativeCrossReplicaApiTests : IAsyncLifetime
     private TotpReplicaApiFactory replicaB = null!;
     private TotpReplicaApiFactory replicaC = null!;
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         await fixture.InitializeAsync();
 
@@ -49,7 +49,7 @@ public sealed class OidcNativeCrossReplicaApiTests : IAsyncLifetime
         _ = replicaC.Services;
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         try { await replicaA.DisposeAsync(); } catch (TaskCanceledException) { } catch (ObjectDisposedException) { }
         try { await replicaB.DisposeAsync(); } catch (TaskCanceledException) { } catch (ObjectDisposedException) { }

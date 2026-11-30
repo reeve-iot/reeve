@@ -1,6 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -32,7 +32,7 @@ public sealed class ObservationInstanceReaderTests(RedisContainerFixture redis) 
     private readonly ObservationMeterProbe _probe = new();
     private ObservationDispatchGate _gate = null!;
 
-    public new async Task DisposeAsync()
+    public new async ValueTask DisposeAsync()
     {
         _probe.Dispose();
         await base.DisposeAsync();

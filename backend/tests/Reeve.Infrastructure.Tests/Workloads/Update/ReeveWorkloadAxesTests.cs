@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Domain.Workloads;
 using static Reeve.Infrastructure.Tests.Workloads.Update.ReeveDeploymentScenarios;
 using Reeve.Infrastructure.Workloads.Update;

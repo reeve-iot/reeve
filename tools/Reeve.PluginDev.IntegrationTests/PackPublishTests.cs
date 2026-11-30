@@ -1,6 +1,6 @@
 using System.IO.Compression;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.PluginDev.TestSupport;
 using Reeve.Tests.Shared;
 using static Reeve.PluginDev.TestSupport.PackHarness;
@@ -15,18 +15,18 @@ public sealed class PackPublishTests : IAsyncLifetime
     private const string FixtureSdkVersion = "1.0.0-fixture";
     private readonly string root = Path.Combine(Path.GetTempPath(), "ReevePluginPublishTests_" + Guid.NewGuid().ToString("N"));
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync()
     {
         Directory.CreateDirectory(root);
         File.WriteAllText(Path.Combine(root, "Directory.Build.props"),
             $"<Project><PropertyGroup><RestorePackagesPath>{Path.Combine(root, "packages")}</RestorePackagesPath></PropertyGroup></Project>");
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
-    public Task DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         try { Directory.Delete(root, recursive: true); } catch (IOException) { }
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     [Fact]

@@ -1,5 +1,5 @@
 using System.Net;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Time.Testing;
 using Reeve.Mobile.Core.Services;
 using Reeve.Mobile.Core.Services.ActionFlows;

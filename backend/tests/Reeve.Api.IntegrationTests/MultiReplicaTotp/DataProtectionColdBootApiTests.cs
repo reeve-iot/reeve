@@ -1,6 +1,6 @@
 using System.Diagnostics;
 using System.Text;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.AspNetCore.DataProtection.KeyManagement.Internal;
 using Microsoft.EntityFrameworkCore;
@@ -20,9 +20,9 @@ public sealed class DataProtectionColdBootApiTests : IAsyncLifetime
     private readonly MultiReplicaTotpTestFixture fixture = new();
     private readonly List<TotpReplicaApiFactory> replicas = [];
 
-    public async Task InitializeAsync() => await fixture.InitializeAsync();
+    public async ValueTask InitializeAsync() => await fixture.InitializeAsync();
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         foreach (var replica in replicas)
         {

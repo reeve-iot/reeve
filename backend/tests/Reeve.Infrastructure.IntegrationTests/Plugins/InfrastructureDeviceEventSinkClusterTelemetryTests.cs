@@ -1,5 +1,5 @@
 using System.Data.Common;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
@@ -27,9 +27,9 @@ public sealed class InfrastructureDeviceEventSinkClusterTelemetryTests : IAsyncL
         _ = postgres;
     }
 
-    public async Task InitializeAsync() => redis = await redisFixture.ConnectAsync();
+    public async ValueTask InitializeAsync() => redis = await redisFixture.ConnectAsync();
 
-    public async Task DisposeAsync() => await redis.DisposeAsync();
+    public async ValueTask DisposeAsync() => await redis.DisposeAsync();
 
     [Fact]
     public async Task A_single_sink_stores_each_open_closed_transition_within_the_claim_window()

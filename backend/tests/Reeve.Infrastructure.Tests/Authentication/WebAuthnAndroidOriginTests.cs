@@ -1,7 +1,7 @@
 using Reeve.Infrastructure.Configuration.Managed;
 using System.Security.Cryptography;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Fido2NetLib;
 using Fido2NetLib.Objects;
 using AssertionOptions = Fido2NetLib.AssertionOptions;

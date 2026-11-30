@@ -1,7 +1,7 @@
 using System.Text.Json.Nodes;
 using Reeve.Application.BabyMonitor.Evaluation;
 using Reeve.Infrastructure.BabyMonitor;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.BabyMonitor;

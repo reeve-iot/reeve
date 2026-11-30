@@ -1,5 +1,5 @@
 #pragma warning disable CA1861 // Avoid constant arrays as arguments
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;

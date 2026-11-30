@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Infrastructure.Workloads.Gateway.Cluster;
@@ -19,12 +19,12 @@ public sealed class RedisWorkloadPresenceStoreTests : IAsyncLifetime
         _redisFixture = redisFixture;
     }
 
-    public async Task InitializeAsync() => _multiplexer = await _redisFixture.ConnectAsync();
+    public async ValueTask InitializeAsync() => _multiplexer = await _redisFixture.ConnectAsync();
 
-    public Task DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         _multiplexer.Dispose();
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     private RedisWorkloadPresenceStore NewStore() =>

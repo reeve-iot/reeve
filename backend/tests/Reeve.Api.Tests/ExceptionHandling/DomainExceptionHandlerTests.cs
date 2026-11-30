@@ -1,7 +1,7 @@
 using System.Reflection;
 using System.Text.Json;
 using Contoso.Reeve.Plugin;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;

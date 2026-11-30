@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.Automations.Blocks;
 
 namespace Reeve.Infrastructure.Tests.Automations.Blocks;

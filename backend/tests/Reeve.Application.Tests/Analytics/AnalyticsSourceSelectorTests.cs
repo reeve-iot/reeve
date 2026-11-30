@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Application.Analytics;
 
 namespace Reeve.Application.Tests.Analytics;

@@ -1,5 +1,5 @@
 using CmdScale.EntityFrameworkCore.TimescaleDB;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;

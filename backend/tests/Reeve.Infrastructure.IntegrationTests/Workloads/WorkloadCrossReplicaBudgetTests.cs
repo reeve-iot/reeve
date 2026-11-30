@@ -1,6 +1,6 @@
 using System.Globalization;
 using System.Text;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -27,13 +27,13 @@ public sealed class WorkloadCrossReplicaBudgetTests(RedisContainerFixture redis)
     private readonly List<IConnectionMultiplexer> _connections = [];
     private IConnectionMultiplexer _raw = null!;
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         _raw = Owned(await redis.ConnectAsync());
         await _harness.InitializeAsync();
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         await _harness.DisposeAsync();
         foreach (var connection in _connections) connection.Dispose();

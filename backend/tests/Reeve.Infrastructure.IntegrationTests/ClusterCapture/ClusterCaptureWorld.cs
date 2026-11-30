@@ -103,7 +103,7 @@ public sealed class ClusterCaptureWorld : IAsyncLifetime
         ex is not null
         && ((ex is InvalidOperationException && ex.Message.Contains("made to fail by the test", StringComparison.Ordinal)) || IsInjected(ex.InnerException));
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         var databaseName = $"cluster_capture_{Guid.NewGuid():N}";
         await SeedAsync(databaseName);
@@ -113,7 +113,7 @@ public sealed class ClusterCaptureWorld : IAsyncLifetime
         await provider.GetRequiredService<IClusterMigrationRunner>().MigrateAsync();
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         if (provider is not null)
         {

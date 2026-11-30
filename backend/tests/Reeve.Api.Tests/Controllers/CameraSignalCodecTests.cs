@@ -1,6 +1,6 @@
 using Reeve.Application.Cameras.MediaPlane;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Api.Controllers;
 using Reeve.Infrastructure.Cameras.MediaPlane;
 using Reeve.PluginAbstractions.Cameras;

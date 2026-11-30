@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Contracts;
 using Reeve.Infrastructure.BabyMonitor;
@@ -12,17 +12,17 @@ public sealed class BabyMonitorSoundIngestRedisTests(RedisContainerFixture fixtu
     private StackExchange.Redis.IConnectionMultiplexer _firstRedis = null!;
     private StackExchange.Redis.IConnectionMultiplexer _secondRedis = null!;
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         _firstRedis = await fixture.ConnectAsync();
         _secondRedis = await fixture.ConnectAsync();
     }
 
-    public Task DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         _firstRedis.Dispose();
         _secondRedis.Dispose();
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     [Theory]

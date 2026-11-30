@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics.Metrics;
 using System.Linq;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Abstractions;
@@ -115,7 +115,7 @@ public sealed class WorkloadClusterBusWireKeyFreezeTests
     public void Every_workload_channel_has_a_frozen_payload_key_set()
     {
         var covered = WorkloadPayloads()
-            .Select(row => (string)row[0]!)
+            .Select(row => row.Data.Item1)
             .ToHashSet(StringComparer.Ordinal);
 
         var workloadChannels = ClusterChannels.All

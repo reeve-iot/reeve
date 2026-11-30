@@ -3,7 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
@@ -36,7 +36,7 @@ public sealed class PluginInstanceCrossReplicaApiTests : IAsyncLifetime
     private TotpReplicaApiFactory peer = null!;
     private byte[] dllBytes = null!;
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         await fixture.InitializeAsync();
         dllBytes = await File.ReadAllBytesAsync(
@@ -52,7 +52,7 @@ public sealed class PluginInstanceCrossReplicaApiTests : IAsyncLifetime
         TestAuthHandler.UserId = adminId;
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         TestAuthHandler.UserId = defaultUserId;
         peerGate.Release();

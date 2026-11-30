@@ -1,7 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Api.IntegrationTests.Fixtures;
 using Reeve.Infrastructure.Cameras.MediaPlane;
@@ -26,9 +26,9 @@ public sealed class CameraPlaneIngestEndpointTests : IAsyncLifetime
         client = factory.CreateClient();
     }
 
-    public Task InitializeAsync() => Task.CompletedTask;
+    public ValueTask InitializeAsync() => ValueTask.CompletedTask;
 
-    public Task DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         foreach (var instanceId in registeredPlugins)
         {
@@ -36,7 +36,7 @@ public sealed class CameraPlaneIngestEndpointTests : IAsyncLifetime
         }
 
         client.Dispose();
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     [Fact]

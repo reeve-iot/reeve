@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Adapters.Protocol.Session.Client;
 using Xunit;
 

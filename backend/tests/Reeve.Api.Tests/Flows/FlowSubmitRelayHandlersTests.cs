@@ -1,6 +1,6 @@
 using System.Security.Claims;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -26,7 +26,7 @@ public sealed class FlowSubmitRelayHandlersTests : IAsyncLifetime
     private readonly HttpContextAccessor accessor = new();
     private FlowSubmitRelayHandlers hosted = null!;
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         var relay = Substitute.For<IReplicaRequestRelay>();
         relay.Handle(Arg.Any<string>(), Arg.Any<Func<string, CancellationToken, Task<string>>>())
@@ -48,10 +48,10 @@ public sealed class FlowSubmitRelayHandlersTests : IAsyncLifetime
         await hosted.StartAsync(CancellationToken.None);
     }
 
-    public Task DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         hosted.Dispose();
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     [Fact]

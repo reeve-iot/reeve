@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Application.BabyMonitor.Evaluation;
 using Reeve.Infrastructure.BabyMonitor;
 using StackExchange.Redis;
@@ -9,8 +9,8 @@ namespace Reeve.Infrastructure.IntegrationTests.BabyMonitor;
 public sealed class RedisBabyMonitorStateStoreTests(RedisContainerFixture fixture) : IAsyncLifetime
 {
     private IConnectionMultiplexer _redis = null!;
-    public async Task InitializeAsync() => _redis = await fixture.ConnectAsync();
-    public Task DisposeAsync() { _redis.Dispose(); return Task.CompletedTask; }
+    public async ValueTask InitializeAsync() => _redis = await fixture.ConnectAsync();
+    public ValueTask DisposeAsync() { _redis.Dispose(); return ValueTask.CompletedTask; }
 
     [Fact]
     public async Task Initial_conditional_commit_writes_a_readable_state()

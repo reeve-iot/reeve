@@ -1,6 +1,6 @@
 using System.Collections.Frozen;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -313,13 +313,13 @@ public sealed class MatterBridgeLiveStateAcrossReplicasTests(RedisContainerFixtu
     private static DeviceEventSnapshot PressOf(Guid id, int button, DateTimeOffset? observedAt = null) => new(
         id, DeviceEventTypeTokens.ButtonSingleClick, new DeviceEventPayload(ButtonIndex: button), DateTimeOffset.UtcNow, null, observedAt);
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         var redis = await redisFixture.ConnectAsync();
         connections.Add(redis);
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         foreach (var bus in buses) bus.Dispose();
         foreach (var connection in connections) connection.Dispose();

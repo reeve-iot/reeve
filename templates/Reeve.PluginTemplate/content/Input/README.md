@@ -25,7 +25,7 @@ dotnet test ./tests
 - `MyPlugin.csproj` is the plugin project. It produces `Reeve.Plugins.MyPlugin.dll`.
 - `MyPlugin.cs`, `MyPluginFactory.cs` and `MyPluginRegistration.cs` are the integration surface.
 - `reeve-plugin.json` is the manifest the host validates before it loads the plugin (`pluginTypeId`, `capabilities`, `minBackendVersion` and so on).
-- `tests/` holds an xUnit smoke test using `Reeve.PluginAuthoring.TestKit` (`PluginHarness`, `FakePluginHostServices`).
+- `tests/` holds an xUnit v3 smoke test using `Reeve.PluginAuthoring.TestKit` (`PluginHarness`, `FakePluginHostServices`).
 - `Properties/launchSettings.json` is a debugger configuration for VS Code, Rider and Visual Studio.
 - `.github/workflows/build-and-publish.yml` is a sample GitHub Actions release workflow that packs the plugin and pushes it to the registry.
 

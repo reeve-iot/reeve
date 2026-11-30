@@ -1,5 +1,5 @@
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Application.Abstractions;
@@ -15,11 +15,11 @@ namespace Reeve.Infrastructure.Tests.Plugins;
 public sealed class InfrastructurePluginDeviceMetadataScopeTests
 {
     private static readonly DateTimeOffset At = new(2026, 11, 20, 8, 0, 0, TimeSpan.Zero);
-    private static readonly Guid Me = Guid.NewGuid();
-    private static readonly Guid Other = Guid.NewGuid();
-    private static readonly Guid OwnSensor = Guid.NewGuid();
-    private static readonly Guid OtherClimate = Guid.NewGuid();
-    private static readonly Guid OtherLock = Guid.NewGuid();
+    private static readonly Guid Me = new("00000000-0000-0000-0000-000000000001");
+    private static readonly Guid Other = new("00000000-0000-0000-0000-000000000002");
+    private static readonly Guid OwnSensor = new("00000000-0000-0000-0000-000000000003");
+    private static readonly Guid OtherClimate = new("00000000-0000-0000-0000-000000000004");
+    private static readonly Guid OtherLock = new("00000000-0000-0000-0000-000000000005");
 
     public static TheoryData<Guid, bool> Devices => new()
     {

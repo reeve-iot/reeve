@@ -1,5 +1,5 @@
 using System.Buffers.Binary;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.Cameras;
 
 namespace Reeve.Infrastructure.Tests.Cameras;

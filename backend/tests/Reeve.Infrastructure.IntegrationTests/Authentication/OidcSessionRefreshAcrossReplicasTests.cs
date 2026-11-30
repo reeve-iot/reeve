@@ -1,5 +1,5 @@
 using System.Collections.Concurrent;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Authentication;
@@ -36,7 +36,7 @@ public sealed class OidcSessionRefreshAcrossReplicasTests(RedisContainerFixture 
     private SharedOidcRefreshLeases.ReplicaLease firstLease = null!;
     private SharedOidcRefreshLeases.ReplicaLease secondLease = null!;
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         firstLease = leases.Replica();
         secondLease = leases.Replica();
@@ -47,11 +47,11 @@ public sealed class OidcSessionRefreshAcrossReplicasTests(RedisContainerFixture 
         secondStore = new RedisSessionStore(secondConnection, options, NSubstitute.Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>());
     }
 
-    public Task DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         firstConnection.Dispose();
         secondConnection.Dispose();
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     [Fact]

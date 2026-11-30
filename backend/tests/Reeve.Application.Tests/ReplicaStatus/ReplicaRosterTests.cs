@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Application.Bootstrap;
 using Reeve.Application.ReplicaStatus;
 

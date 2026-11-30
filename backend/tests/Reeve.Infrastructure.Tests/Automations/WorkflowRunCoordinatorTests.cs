@@ -1,7 +1,7 @@
 using System.Diagnostics.Metrics;
 using System.Linq;
 using System.Threading.Channels;
-using FluentAssertions;
+using AwesomeAssertions;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Automations;

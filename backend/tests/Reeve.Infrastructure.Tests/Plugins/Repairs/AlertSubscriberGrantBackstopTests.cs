@@ -1,5 +1,5 @@
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -53,7 +53,7 @@ public sealed class AlertSubscriberGrantBackstopTests : IAsyncLifetime
     private SystemAlertBus _alertBus = null!;
     private PluginGrantReconciler _reconciler = null!;
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync()
     {
         RecordingSubscriber.Reset();
 
@@ -88,10 +88,10 @@ public sealed class AlertSubscriberGrantBackstopTests : IAsyncLifetime
 
         _reconciler = new PluginGrantReconciler(
             NoRunningInstances.Instance, NoArmedTriggers.Instance, _alertBus, _logs);
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         await _db.DisposeAsync();
         await _provider.DisposeAsync();

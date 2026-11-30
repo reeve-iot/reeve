@@ -1,7 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using Reeve.Contracts.Workloads;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;

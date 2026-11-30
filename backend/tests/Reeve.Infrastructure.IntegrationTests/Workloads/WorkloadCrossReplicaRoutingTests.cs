@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -35,7 +35,7 @@ public sealed class WorkloadCrossReplicaRoutingTests : IAsyncLifetime
     private RedisWorkloadSessionRegistry _replicaA = null!;
     private RedisWorkloadSessionRegistry _replicaB = null!;
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         await _redisFixture.InitializeAsync();
         _redis = await _redisFixture.ConnectAsync();
@@ -51,7 +51,7 @@ public sealed class WorkloadCrossReplicaRoutingTests : IAsyncLifetime
         await _listenerB.StartAsync(CancellationToken.None);
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         await _listenerA.StopAsync(CancellationToken.None);
         await _listenerB.StopAsync(CancellationToken.None);

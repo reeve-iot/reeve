@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 
 namespace Reeve.Adapters.Protocol.Tests.Session.Client;
 

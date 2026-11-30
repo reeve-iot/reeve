@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Domain.Alerts;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;

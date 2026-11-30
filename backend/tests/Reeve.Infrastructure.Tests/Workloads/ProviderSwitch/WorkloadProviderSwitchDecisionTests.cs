@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.Workloads.ProviderSwitch;
 using Reeve.Workloads.Abstractions.Contracts;
 using Xunit;

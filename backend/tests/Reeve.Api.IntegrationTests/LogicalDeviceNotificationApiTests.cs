@@ -1,5 +1,5 @@
 using System.Net.Http.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using NSubstitute;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Contracts.Devices;
@@ -24,7 +24,7 @@ public sealed class LogicalDeviceNotificationApiTests : IAsyncLifetime, IDisposa
         _factory.Clock.Reset();
     }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         await _factory.ResetDatabaseAsync();
         await _factory.SeedHouseholdMemberAsync();
@@ -32,7 +32,7 @@ public sealed class LogicalDeviceNotificationApiTests : IAsyncLifetime, IDisposa
         _factory.Notifier.ClearReceivedCalls();
     }
 
-    public Task DisposeAsync() => Task.CompletedTask;
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
     [Fact]
     public async Task Rename_calls_notifier_with_changed_event()
