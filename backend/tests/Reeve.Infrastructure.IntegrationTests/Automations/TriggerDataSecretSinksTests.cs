@@ -58,7 +58,7 @@ public sealed class TriggerDataSecretSinksTests
         services.AddScoped<IAuditWriter>(_ => Substitute.For<IAuditWriter>());
         services.AddLogging();
         services.AddScoped<IWorkflowAuditSink, ReeveWorkflowAuditSink>();
-        services.AddScoped(_ => Substitute.For<IWorkflowAuthorization>());
+        services.AddScoped(_ => TestWorkflowEngine.NoCapabilities);
         var scopeFactory = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
 
         var userId = Guid.NewGuid();
