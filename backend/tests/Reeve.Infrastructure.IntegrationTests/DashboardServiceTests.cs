@@ -249,7 +249,7 @@ public sealed class DashboardServiceTests
         {
             ("device", removedDevice), ("helper", removedHelper),
         });
-        result.MissingReferences.Should().OnlyContain(item => item.Location.StartsWith("widget:"));
+        result.MissingReferences.Should().NotBeEmpty().And.OnlyContain(item => item.Location.StartsWith("widget:"));
     }
 
     [Fact]
@@ -286,7 +286,7 @@ public sealed class DashboardServiceTests
         var sharedUpdated = await service.UpdateSharedDashboardAsync(shared.Id, new UpdateSharedDashboardRequest("Hall", definition));
 
         new[] { created.MissingReferences, updated.MissingReferences, published.MissingReferences, shared.MissingReferences, sharedUpdated.MissingReferences }
-            .Should().AllSatisfy(missing => missing.Should().ContainSingle().Which.Kind.Should().Be("device"));
+            .Should().NotBeEmpty().And.AllSatisfy(missing => missing.Should().ContainSingle().Which.Kind.Should().Be("device"));
     }
 
     private static string Definition(params (string Type, string Property, Guid Id)[] widgets) =>

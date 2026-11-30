@@ -151,7 +151,7 @@ public sealed class WorkloadGatewayDiagnosticsRecordingTests
         var mismatch = new CapturingRecorder();
         await WorkloadGatewayEndpoint.HandleForTestAsync(BuildContext(mismatch, resolvedToken: TokenBoundTo(OtherInstance), authorizationHeader: "Bearer rwt_ok", RouteInstance));
 
-        new[] { missing, invalid, mismatch }.SelectMany(recorder => recorder.Attempts).Should().OnlyContain(attempt => !attempt.TokenVerified,
+        new[] { missing, invalid, mismatch }.SelectMany(recorder => recorder.Attempts).Should().NotBeEmpty().And.OnlyContain(attempt => !attempt.TokenVerified,
             "the route id of a dial without a token bound to it is the caller's claim, so it must pass the known-id check");
     }
 

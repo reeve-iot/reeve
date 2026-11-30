@@ -186,7 +186,7 @@ public sealed class PluginRepositoryServiceAutoUpdateHostConsentTests : IDisposa
         var installRows = written.Where(row => row.Action.StartsWith("plugin.install.", StringComparison.Ordinal)
             || row.Action == "plugin.permissions.granted").ToList();
         installRows.Should().Contain(row => row.Action == "plugin.install.started");
-        installRows.Should().OnlyContain(row => row.AutoUpdate);
+        installRows.Should().NotBeEmpty().And.OnlyContain(row => row.AutoUpdate);
         Reeve.Infrastructure.Auditing.AutoUpdateAuditScope.IsActive.Should().BeFalse();
     }
 

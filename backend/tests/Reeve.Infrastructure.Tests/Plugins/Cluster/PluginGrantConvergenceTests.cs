@@ -139,7 +139,7 @@ public sealed class PluginGrantConvergenceTests : IDisposable
         await firstRun.WaitAsync(Bound);
         await Verified(Run(second));
 
-        _running.Running.Where(r => r.InstanceId != v.InstanceId).Should().OnlyContain(
+        _running.Running.Where(r => r.InstanceId != v.InstanceId).Should().NotBeEmpty().And.OnlyContain(
             r => r.Grant.Effective.Codes.Count == 0, "what the cancelled walk left unsettled is settled by the one that cancelled it");
     }
 

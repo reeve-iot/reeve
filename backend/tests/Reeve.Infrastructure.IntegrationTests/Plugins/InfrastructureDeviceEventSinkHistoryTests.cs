@@ -70,7 +70,7 @@ public sealed class InfrastructureDeviceEventSinkHistoryTests
             DeviceEventTypeTokens.ButtonDoubleClick, DeviceEventTypeTokens.SceneControllerScene);
         events.Should().Contain(e => e.EventType == DeviceEventTypeTokens.ButtonDoubleClick && e.ButtonIndex == 1);
         events.Should().Contain(e => e.EventType == DeviceEventTypeTokens.SceneControllerScene && e.SceneId == "movie");
-        events.Should().OnlyContain(e => e.DeviceId == logicalDevice.Id);
+        events.Should().NotBeEmpty().And.OnlyContain(e => e.DeviceId == logicalDevice.Id);
     }
 
     [Fact]

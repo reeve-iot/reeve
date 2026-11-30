@@ -87,7 +87,7 @@ public sealed class ManagedCapabilitiesTests
     {
         var capabilities = DeploymentCapabilities.Read(Config(("Managed:Capabilities", value)));
 
-        Declared.Should().OnlyContain(capability => capabilities.IsOn(capability));
+        Declared.Should().NotBeEmpty().And.OnlyContain(capability => capabilities.IsOn(capability));
         capabilities.IsManaged.Should().BeTrue();
     }
 
@@ -172,7 +172,7 @@ public sealed class ManagedCapabilitiesTests
         declared.AfterRestart.Should().NotBeNull();
         declared.AfterRestart!.IsOn(CapabilitySwitches.CSharpScripting).Should().BeFalse();
         Declared.Where(capability => capability != CapabilitySwitches.CSharpScripting)
-            .Should().OnlyContain(capability => declared.AfterRestart.IsOn(capability));
+            .Should().NotBeEmpty().And.OnlyContain(capability => declared.AfterRestart.IsOn(capability));
     }
 
     [Fact]
@@ -186,7 +186,7 @@ public sealed class ManagedCapabilitiesTests
 
         var afterRestart = provider.GetRequiredService<IDeclaredCapabilities>().AfterRestart;
         afterRestart.Should().NotBeNull();
-        Declared.Should().OnlyContain(capability => afterRestart!.IsOn(capability));
+        Declared.Should().NotBeEmpty().And.OnlyContain(capability => afterRestart!.IsOn(capability));
     }
 
     [Theory]

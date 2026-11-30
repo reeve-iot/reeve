@@ -323,7 +323,7 @@ public sealed class ObservationChainFollowerTests
         var run = new[] { follower.Apply(Unreadable(90), NothingProducedHere), follower.Apply(Unreadable(91), NothingProducedHere) };
         var after = follower.Apply(next, NothingProducedHere);
 
-        run.Should().OnlyContain(r => r.Gap == ObservationGapReason.ChainBroken);
+        run.Should().NotBeEmpty().And.OnlyContain(r => r.Gap == ObservationGapReason.ChainBroken);
         after.Gap.Should().BeNull();
         after.Deliver.Should().BeSameAs(next);
         follower.OpenGapAt.Should().Be(new StreamId(90, 0), "the first hole is the one a checkpoint must reach");

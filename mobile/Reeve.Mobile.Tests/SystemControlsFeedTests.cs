@@ -59,7 +59,7 @@ public sealed class SystemControlsFeedTests
 
         h.Sink.BatchCount.Should().Be(1);
         h.Sink.LastBatch.Select(d => d.ControlId).Should().BeEquivalentTo(ids);
-        h.Sink.LastBatch.Should().OnlyContain(d =>
+        h.Sink.LastBatch.Should().NotBeEmpty().And.OnlyContain(d =>
             d.Status == SystemControlStatus.Disabled &&
             d.StatusText == SessionSurfaceCoordinator.SignedOutMessage &&
             d.AuthRequired);
@@ -137,7 +137,7 @@ public sealed class SystemControlsFeedTests
             new[] { previousUsersLamp, previousUsersBoiler },
             "an id that resolves to nothing must still be PUBLISHED — that emission is what evicts SystemUI's copy");
 
-        h.Sink.LastBatch.Should().OnlyContain(d =>
+        h.Sink.LastBatch.Should().NotBeEmpty().And.OnlyContain(d =>
             d.Title == SystemControlsFeed.UnavailableControlMessage &&
             d.StatusText == SystemControlsFeed.UnavailableControlMessage &&
             d.Subtitle == string.Empty &&
@@ -213,7 +213,7 @@ public sealed class SystemControlsFeedTests
 
         catalogue.Select(d => d.ControlId).Should().BeEquivalentTo(
             new[] { LightId.ToString(), GangControlId(OutletId, 1), GangControlId(OutletId, 2) });
-        catalogue.Should().OnlyContain(d => d.Structure == HouseName + " (Reeve)");
+        catalogue.Should().NotBeEmpty().And.OnlyContain(d => d.Structure == HouseName + " (Reeve)");
     }
 
     [Fact]
@@ -755,7 +755,7 @@ public sealed class SystemControlsFeedTests
         await subscription.DrainAsync();
 
         h.Sink.LastBatch.Should().HaveCount(2);
-        h.Sink.LastBatch.Should().OnlyContain(d => d.CriticalCapabilityKeys.Count == 1 && d.AuthRequired);
+        h.Sink.LastBatch.Should().NotBeEmpty().And.OnlyContain(d => d.CriticalCapabilityKeys.Count == 1 && d.AuthRequired);
 
         h.Updates.RaiseDeviceStateChanged(StateEvent(
             TwoGangOutlet(),
@@ -769,8 +769,8 @@ public sealed class SystemControlsFeedTests
         batch.Should().HaveCount(2, "the coalesce preserves the GANG LIST — blanking it would drop both tiles");
         batch.Select(d => d.ControlId).Should().BeEquivalentTo(
             new[] { GangControlId(OutletId, 1), GangControlId(OutletId, 2) });
-        batch.Should().OnlyContain(d => !d.IsOn, "the pushed canonical values still apply");
-        batch.Should().OnlyContain(
+        batch.Should().NotBeEmpty().And.OnlyContain(d => !d.IsOn, "the pushed canonical values still apply");
+        batch.Should().NotBeEmpty().And.OnlyContain(
             d => d.CriticalCapabilityKeys.Count == 1 && d.AuthRequired,
             "the coalesce also preserves IsCritical — blanking it would disable the gate on a flagged device");
     }
@@ -1002,13 +1002,13 @@ public sealed class SystemControlsFeedTests
         using var subscription = h.Subscribe(ids);
         await subscription.DrainAsync();
 
-        h.Sink.LastBatch.Should().OnlyContain(d => d.Title == "Server socket" || d.Title == "Left" || d.Title == "Right");
+        h.Sink.LastBatch.Should().NotBeEmpty().And.OnlyContain(d => d.Title == "Server socket" || d.Title == "Left" || d.Title == "Right");
 
         await ((ISignedOutControlsPublisher)h.Feed).PublishSignedOutAsync();
 
         h.Sink.BatchCount.Should().Be(2);
         h.Sink.LastBatch.Select(d => d.ControlId).Should().BeEquivalentTo(ids);
-        h.Sink.LastBatch.Should().OnlyContain(d =>
+        h.Sink.LastBatch.Should().NotBeEmpty().And.OnlyContain(d =>
             d.Title == SessionSurfaceCoordinator.SignedOutMessage &&
             d.StatusText == SessionSurfaceCoordinator.SignedOutMessage &&
             d.Status == SystemControlStatus.Disabled);
@@ -1062,7 +1062,7 @@ public sealed class SystemControlsFeedTests
             "five — and the coordinator's chained sign-out transition — open for HttpClient's configured 130-second timeout");
 
         h.Sink.LastBatch.Select(d => d.ControlId).Should().BeEquivalentTo(ids);
-        h.Sink.LastBatch.Should().OnlyContain(d =>
+        h.Sink.LastBatch.Should().NotBeEmpty().And.OnlyContain(d =>
             d.Title == SessionSurfaceCoordinator.SignedOutMessage &&
             d.Status == SystemControlStatus.Disabled);
         h.Sink.Batches.Should().NotContain(
@@ -1112,7 +1112,7 @@ public sealed class SystemControlsFeedTests
             afterTheScrub,
             "a push arriving after sign-out must publish nothing: re-projecting it would put user A's device name " +
             "and room back on the lock screen, after the placeholders");
-        h.Sink.LastBatch.Should().OnlyContain(d => d.Title == SessionSurfaceCoordinator.SignedOutMessage);
+        h.Sink.LastBatch.Should().NotBeEmpty().And.OnlyContain(d => d.Title == SessionSurfaceCoordinator.SignedOutMessage);
         h.Feed.TryGetPublished(LightId.ToString(), out _).Should().BeFalse();
     }
 
@@ -1148,7 +1148,7 @@ public sealed class SystemControlsFeedTests
             "fresh-cache branch, with no re-read");
 
         await ((ISignedOutControlsPublisher)h.Feed).PublishSignedOutAsync();
-        h.Sink.LastBatch.Should().OnlyContain(d => d.Title == SessionSurfaceCoordinator.SignedOutMessage);
+        h.Sink.LastBatch.Should().NotBeEmpty().And.OnlyContain(d => d.Title == SessionSurfaceCoordinator.SignedOutMessage);
     }
 
     [Fact]
@@ -1318,7 +1318,7 @@ public sealed class SystemControlsFeedTests
             "open here also delays the NEXT sign-in's EnablePinnedAsync/ScheduleAsync");
         await scrub;
 
-        h.Sink.LastBatch.Should().OnlyContain(d => d.Title == SessionSurfaceCoordinator.SignedOutMessage);
+        h.Sink.LastBatch.Should().NotBeEmpty().And.OnlyContain(d => d.Title == SessionSurfaceCoordinator.SignedOutMessage);
         h.DeviceListReads.Should().Be(0, "the load gave up inside the start; it never reached the catalogue read");
         h.Sink.Errors.Should().BeEmpty("a load the sign-out cancelled is not a permanently broken tile");
 
@@ -1348,7 +1348,7 @@ public sealed class SystemControlsFeedTests
         h.DeviceListReads.Should().Be(0, "the budget expired inside the start, before the catalogue read");
 
         h.Sink.Errors.Should().BeEmpty("a slow backend is not a permanently broken panel entry");
-        h.Sink.LastBatch.Should().OnlyContain(d =>
+        h.Sink.LastBatch.Should().NotBeEmpty().And.OnlyContain(d =>
             d.Status == SystemControlStatus.Error && d.StatusText == SystemControlsFeed.OfflineStatusMessage);
         subscription.IsCancelled.Should().BeFalse();
 
@@ -1449,7 +1449,7 @@ public sealed class SystemControlsFeedTests
 
         h.Session.IsAuthenticated = false;
         await ((ISignedOutControlsPublisher)h.Feed).PublishSignedOutAsync();
-        h.Sink.LastBatch.Should().OnlyContain(d => d.Title == SessionSurfaceCoordinator.SignedOutMessage);
+        h.Sink.LastBatch.Should().NotBeEmpty().And.OnlyContain(d => d.Title == SessionSurfaceCoordinator.SignedOutMessage);
 
         h.Session.IsAuthenticated = true;
         await ((ISignedOutControlsPublisher)h.Feed).PublishSignedInAsync();
@@ -1493,7 +1493,7 @@ public sealed class SystemControlsFeedTests
         SignedOutLatch(h.Feed).Should().BeTrue(
             "a load that is no longer authenticated when it takes the lock must not clear the latch");
         h.Feed.TryGetPublished(LightId.ToString(), out _).Should().BeFalse();
-        h.Sink.LastBatch.Should().OnlyContain(d => d.Title == SessionSurfaceCoordinator.SignedOutMessage);
+        h.Sink.LastBatch.Should().NotBeEmpty().And.OnlyContain(d => d.Title == SessionSurfaceCoordinator.SignedOutMessage);
 
         await ((ISignedOutControlsPublisher)h.Feed).PublishSignedInAsync();
         SignedOutLatch(h.Feed).Should().BeTrue(

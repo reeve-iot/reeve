@@ -392,6 +392,6 @@ public sealed class HelperCycleDetectionTests
         worker.GetEvaluationsForHelper(ids[0]).Should().Be(25);
         var current = graph.View.TryGet();
         current.Should().NotBeNull();
-        ids.Should().OnlyContain(id => !current!.IsCycleMember(id));
+        ids.Should().NotBeEmpty().And.OnlyContain(id => !current!.IsCycleMember(id));
     }
 }

@@ -46,7 +46,7 @@ public sealed class ManagedOidcTests : IDisposable
         harness.Oidc.IsManaged.Should().BeTrue();
         config.Enabled.Should().BeTrue();
         config.Providers.Select(provider => provider.Id).Should().Equal(Guid.Parse(First), Guid.Parse(Second));
-        config.Providers.Should().OnlyContain(provider => provider.ClientSecret == Secret);
+        config.Providers.Should().NotBeEmpty().And.OnlyContain(provider => provider.ClientSecret == Secret);
         config.Providers[0].Scope.Should().NotBeNullOrWhiteSpace();
         config.Providers[0].MetadataAddress.Should().EndWith("/.well-known/openid-configuration");
         harness.Oidc.Invoking(feature => feature.EnsureWritable()).Should().Throw<FeatureManagedException>();
@@ -58,7 +58,7 @@ public sealed class ManagedOidcTests : IDisposable
         var reasons = await RefusalAsync(Document("\"Enabled\": true,", Provider(First, ", \"ClientSecret\": \"" + Secret + "\", \"Colour\": \"red\"")));
 
         reasons.Should().Contain(reason => reason.Contains("Providers:0:Colour"));
-        reasons.Should().OnlyContain(reason => !reason.Contains(Secret));
+        reasons.Should().NotBeEmpty().And.OnlyContain(reason => !reason.Contains(Secret));
     }
 
     [Fact]

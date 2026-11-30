@@ -142,7 +142,7 @@ public sealed class RedisTotpStrengthTests : IAsyncLifetime
             var introduced = keysAfter.Except(keysBefore).ToList();
 
             introduced.Should().NotBeEmpty("the live challenge must produce at least one new key");
-            introduced.Should().OnlyContain(
+            introduced.Should().NotBeEmpty().And.OnlyContain(
                 k => k.StartsWith("totp:challenge:", StringComparison.Ordinal),
                 "RedisTotpChallengeStore must not write keys outside the totp:challenge: namespace");
 

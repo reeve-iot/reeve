@@ -47,7 +47,7 @@ public sealed class FireHolderAcrossReplicasTests
         await BroadcastAsync([b, a], WasmMotion(true));
 
         _claims.Runs.Should().Be(2, "each edge runs once across the replicas, and an identical later edge still runs");
-        _claims.Keys.Should().OnlyContain(key => !string.IsNullOrEmpty(key), "an unkeyed fire would run on every replica");
+        _claims.Keys.Should().NotBeEmpty().And.OnlyContain(key => !string.IsNullOrEmpty(key), "an unkeyed fire would run on every replica");
     }
 
     [Fact]

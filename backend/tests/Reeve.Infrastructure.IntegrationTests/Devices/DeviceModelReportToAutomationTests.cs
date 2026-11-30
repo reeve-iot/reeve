@@ -49,7 +49,7 @@ public sealed class DeviceModelReportToAutomationTests
         open[0].Severity.Should().Be(FindingSeverity.Error);
         open[0].Code.Should().Be("device.capability.missing");
         (await db.DeviceModelJobs.AsNoTracking().Where(item => item.DeviceId == seeded.DeviceId).ToListAsync())
-            .Should().OnlyContain(item => item.State == DeviceModelJobStates.Done);
+            .Should().NotBeEmpty().And.OnlyContain(item => item.State == DeviceModelJobStates.Done);
     }
 
     [Fact]
@@ -106,7 +106,7 @@ public sealed class DeviceModelReportToAutomationTests
         var automation = await db.Automations.AsNoTracking().SingleAsync();
         automation.IsEnabled.Should().BeFalse();
         automation.ModelDisabledAtUtc.Should().NotBeNull();
-        (await db.DeviceModelJobs.AsNoTracking().ToListAsync()).Should().OnlyContain(item => item.State == DeviceModelJobStates.Done);
+        (await db.DeviceModelJobs.AsNoTracking().ToListAsync()).Should().NotBeEmpty().And.OnlyContain(item => item.State == DeviceModelJobStates.Done);
     }
 
     [Fact]

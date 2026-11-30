@@ -101,7 +101,7 @@ public sealed class DeviceServiceTests
             });
 
         history.Telemetry.Should().HaveCount(2);
-        history.Telemetry.Select(entity => entity.MetricName).Should().OnlyContain(metric => metric == "temperature");
+        history.Telemetry.Select(entity => entity.MetricName).Should().NotBeEmpty().And.OnlyContain(metric => metric == "temperature");
         history.StateEvents.Should().ContainSingle();
     }
 
@@ -145,7 +145,7 @@ public sealed class DeviceServiceTests
             });
 
         history.Telemetry.Should().HaveCount(2);
-        history.Telemetry.Select(entity => entity.MetricName).Should().OnlyContain(metric => metric == "sensor.soilMoisture");
+        history.Telemetry.Select(entity => entity.MetricName).Should().NotBeEmpty().And.OnlyContain(metric => metric == "sensor.soilMoisture");
     }
 
     [Fact]

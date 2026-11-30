@@ -72,7 +72,7 @@ public sealed class ObservationReaderServiceTests(RedisContainerFixture redis)
 
         await h.Service.PollRoundAsync(CancellationToken.None);
 
-        new[] { Instance, second }.Should().OnlyContain(id => h.Service.Find(id)!.Position != StreamId.Zero);
+        new[] { Instance, second }.Should().NotBeEmpty().And.OnlyContain(id => h.Service.Find(id)!.Position != StreamId.Zero);
     }
 
     [Fact]
@@ -88,7 +88,7 @@ public sealed class ObservationReaderServiceTests(RedisContainerFixture redis)
         await h.Service.RefreshIfDueAsync(CancellationToken.None);
         await h.Service.PollRoundAsync(CancellationToken.None);
 
-        new[] { Instance, second }.Should().OnlyContain(id => h.Service.Find(id)!.Position != StreamId.Zero);
+        new[] { Instance, second }.Should().NotBeEmpty().And.OnlyContain(id => h.Service.Find(id)!.Position != StreamId.Zero);
     }
 
     [Fact]

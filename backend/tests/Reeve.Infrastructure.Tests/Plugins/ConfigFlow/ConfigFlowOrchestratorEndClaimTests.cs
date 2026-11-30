@@ -378,7 +378,7 @@ public sealed partial class ConfigFlowOrchestratorTests
 
         claims.Sets.Should().Contain(set => set.Key == ConfigFlowOrchestrator.TombstoneKey(flowId))
             .And.Contain(set => set.Key == ConfigFlowEndHookRunner.HookInvokedKey(flowId));
-        claims.Sets.Should().OnlyContain(set => set.Ttl == new ConfigFlowOptions().EndClaimTtl());
+        claims.Sets.Should().NotBeEmpty().And.OnlyContain(set => set.Ttl == new ConfigFlowOptions().EndClaimTtl());
     }
 
     [Theory]

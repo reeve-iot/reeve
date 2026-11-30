@@ -88,7 +88,7 @@ public sealed class ReeveSuspensionParkIdentityTests
         parks.Select(park => park.Id).Should().OnlyHaveUniqueItems();
         var rows = await RowsAsync(wired, run.ExecutionLogId);
         rows.Select(row => row.Id).Should().Equal(parks.Select(park => park.Id));
-        rows.Should().OnlyContain(row => row.BlockId == Node && row.Status == WorkflowSuspensionStatus.Resumed);
+        rows.Should().NotBeEmpty().And.OnlyContain(row => row.BlockId == Node && row.Status == WorkflowSuspensionStatus.Resumed);
     }
 
     [Fact]

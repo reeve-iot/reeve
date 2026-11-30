@@ -181,7 +181,7 @@ public sealed class TriggerDataEnvelopeTests
                 new Dictionary<string, object?> { ["nested"] = nested }, 1024)));
         }
 
-        results.Should().OnlyContain(result =>
+        results.Should().NotBeEmpty().And.OnlyContain(result =>
             !result.Result.ToJsonString().Contains("DEEP-SECRET", StringComparison.Ordinal));
         results.Where(result => result.Result.ToJsonString().Contains("[unserializable]", StringComparison.Ordinal))
             .Select(result => result.Depth).Should().NotBeEmpty("depths the sanitizer cannot safely walk must fail closed");

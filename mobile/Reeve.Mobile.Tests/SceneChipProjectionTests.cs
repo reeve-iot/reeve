@@ -48,7 +48,7 @@ public sealed class SceneChipProjectionTests
     {
         var chips = SceneChipProjection.Project(new[] { Scene(Movie, "Movie night"), Scene(Away, "Away") });
 
-        chips.Should().OnlyContain(c => !c.IsRunning);
+        chips.Should().NotBeEmpty().And.OnlyContain(c => !c.IsRunning);
     }
 
     [Fact]

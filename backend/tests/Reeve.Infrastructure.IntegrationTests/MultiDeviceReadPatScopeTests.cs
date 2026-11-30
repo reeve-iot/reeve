@@ -162,7 +162,7 @@ public sealed class MultiDeviceReadPatScopeTests
 
         var result = await service.GetNumericPropertiesAsync(user.Id);
 
-        result.Should().OnlyContain(p => p.LogicalDeviceId == inScope);
+        result.Should().NotBeEmpty().And.OnlyContain(p => p.LogicalDeviceId == inScope);
         result.Should().NotBeEmpty("the in-scope device's own numeric capability must survive the filter");
         result.Should().NotContain(p => p.LogicalDeviceId == outOfScope);
     }

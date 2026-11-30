@@ -108,7 +108,7 @@ public sealed class WaitTemplateBlockTests
         var deps = walker.DependenciesFromSource("expr:${helper.vacation_mode} == true");
 
         deps.Should().NotBeEmpty();
-        deps.Should().AllSatisfy(d => d.Should().StartWith("helper:"));
+        deps.Should().NotBeEmpty().And.AllSatisfy(d => d.Should().StartWith("helper:"));
     }
 
     [Fact]
@@ -118,7 +118,7 @@ public sealed class WaitTemplateBlockTests
         var deps = walker.DependenciesFromSource("expr:${device.kitchen.temperature} > 22");
 
         deps.Should().NotBeEmpty();
-        deps.Should().AllSatisfy(d => d.Should().NotStartWith("helper:"));
+        deps.Should().NotBeEmpty().And.AllSatisfy(d => d.Should().NotStartWith("helper:"));
     }
 
     [Fact]

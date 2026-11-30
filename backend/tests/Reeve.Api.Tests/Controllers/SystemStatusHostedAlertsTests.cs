@@ -65,7 +65,7 @@ public sealed class SystemStatusHostedAlertsTests
         var built = SystemStatusBoxAccess.Filter(new HashSet<string>(AlertKindCatalog.All.Values.Select(kind => kind.ViewPermission), StringComparer.Ordinal))
             .Concat(BuiltByTheSpa).ToHashSet(StringComparer.Ordinal);
 
-        AlertKindCatalog.All.Values.Select(kind => kind.BoxId).Distinct().Should().OnlyContain(id => built.Contains(id));
+        AlertKindCatalog.All.Values.Select(kind => kind.BoxId).Distinct().Should().NotBeEmpty().And.OnlyContain(id => built.Contains(id));
     }
 
     [Fact]

@@ -218,7 +218,7 @@ public sealed class DeviceModelGateRenumberDraftTests
         var findings = await check.DeviceModelFindings.AsNoTracking().Where(item => item.ClearedAtUtc == null && item.ObjectType == "workflow").ToListAsync();
         findings.Should().Contain(item => item.ObjectId == rig.Drafted && item.Code == DeviceModelFindingCodes.ChannelRenumbered);
         findings.Should().Contain(item => item.ObjectId == rig.PublishedOnly && item.Code == DeviceModelFindingCodes.ChannelRenumbered);
-        findings.Should().OnlyContain(item => item.ObjectId != rig.Unrelated);
+        findings.Should().NotBeEmpty().And.OnlyContain(item => item.ObjectId != rig.Unrelated);
         var automation = await check.Automations.AsNoTracking().SingleAsync(item => item.Id == rig.Automation);
         automation.ModelDisabledAtUtc.Should().NotBeNull("the workflow it runs stays broken until a repaired version is published");
     }

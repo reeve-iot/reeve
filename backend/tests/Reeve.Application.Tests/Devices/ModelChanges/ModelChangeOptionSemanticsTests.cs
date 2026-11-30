@@ -160,7 +160,7 @@ public sealed class ModelChangeOptionSemanticsTests
         var stored = D(DeviceType.Switch, Channels(new ChannelDeclaration(1, "d", "A"), new ChannelDeclaration(2, "d", "B")));
         var incoming = D(DeviceType.Switch, Channels(new ChannelDeclaration(1, null, "A"), new ChannelDeclaration(2, null, "B")));
         var match = ChannelMatcher.Match(stored, incoming);
-        match.Descriptor.Capabilities[0].Channels!.Select(x => x.SourceId).Should().OnlyContain(x => x == null);
+        match.Descriptor.Capabilities[0].Channels!.Select(x => x.SourceId).Should().NotBeEmpty().And.OnlyContain(x => x == null);
         var diff = DescriptorDiff.Compute(stored, incoming, DeviceType.Switch);
         diff.CanonicallyEqual.Should().BeTrue();
         diff.Deltas.Should().BeEmpty();

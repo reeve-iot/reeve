@@ -291,7 +291,7 @@ public sealed class SystemControlProjectionTests
         }
 
         controls.Should().NotBeEmpty($"'{token}' is published by the Device Controls panel");
-        controls.Should().OnlyContain(
+        controls.Should().NotBeEmpty().And.OnlyContain(
             c => c.AuthRequired == !lockScreenOperable,
             $"'{token}' lock-screen-operable == {lockScreenOperable}");
     }
@@ -595,7 +595,7 @@ public sealed class SystemControlProjectionTests
             Single(Cover("blind")).Range!.Format,
         };
 
-        formats.Should().OnlyContain(f => !f.Contains('{'));
+        formats.Should().NotBeEmpty().And.OnlyContain(f => !f.Contains('{'));
         formats.Should().Equal("%.0f", "%.1f°C", "%.0f%%");
     }
 
@@ -731,7 +731,7 @@ public sealed class SystemControlProjectionTests
         controls[1].Title.Should().Be("Right");
         controls[1].IsOn.Should().BeFalse();
 
-        controls.Should().OnlyContain(c => c.Structure == "Willow Cottage (Reeve)" && c.Zone == "Study");
+        controls.Should().NotBeEmpty().And.OnlyContain(c => c.Structure == "Willow Cottage (Reeve)" && c.Zone == "Study");
     }
 
     [Fact]

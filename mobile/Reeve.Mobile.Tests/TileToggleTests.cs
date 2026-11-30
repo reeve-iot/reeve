@@ -214,9 +214,9 @@ public sealed class TileToggleTests
     {
         var anyOn = TileToggle.Build(Gangs(gangs: [(true, true), (true, false)]))!;
         anyOn.Values.Select(v => v.Key).Should().Equal("outlet.channels[1].isOn", "outlet.channels[2].isOn");
-        anyOn.Values.Should().OnlyContain(v => v.BoolValue == false);
+        anyOn.Values.Should().NotBeEmpty().And.OnlyContain(v => v.BoolValue == false);
 
-        TileToggle.Build(Gangs(gangs: [(true, false), (true, false)]))!.Values.Should().OnlyContain(v => v.BoolValue == true);
+        TileToggle.Build(Gangs(gangs: [(true, false), (true, false)]))!.Values.Should().NotBeEmpty().And.OnlyContain(v => v.BoolValue == true);
     }
 
     [Fact]
@@ -227,7 +227,7 @@ public sealed class TileToggleTests
         TileToggle.Resolve(outlet)!.IsOn.Should().BeFalse();
         var command = TileToggle.Build(outlet)!;
         command.Values.Select(v => v.Key).Should().Equal("outlet.channels[1].isOn", "outlet.channels[2].isOn");
-        command.Values.Should().OnlyContain(v => v.BoolValue == true);
+        command.Values.Should().NotBeEmpty().And.OnlyContain(v => v.BoolValue == true);
     }
 
     [Fact]
@@ -296,7 +296,7 @@ public sealed class TileToggleTests
 
         var some = Gangs(gangs: [(true, null), (true, true)]);
         TileToggle.IsEnabled(some).Should().BeTrue();
-        TileToggle.Build(some)!.Values.Should().OnlyContain(v => v.BoolValue == false);
+        TileToggle.Build(some)!.Values.Should().NotBeEmpty().And.OnlyContain(v => v.BoolValue == false);
     }
 
     [Fact]

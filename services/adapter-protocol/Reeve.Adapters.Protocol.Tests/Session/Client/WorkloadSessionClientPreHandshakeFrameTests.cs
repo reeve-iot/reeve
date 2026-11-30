@@ -84,7 +84,7 @@ public class WorkloadSessionClientPreHandshakeFrameTests
 
         owner.HandledCommands.Should().HaveCount(budget, "the buffer is bounded so a wedged server cannot allocate without bound");
         observer.Dropped.Should().HaveCount(overflow)
-            .And.OnlyContain(d => d.Type == SessionFrameType.Command,
+            .And.NotBeEmpty().And.OnlyContain(d => d.Type == SessionFrameType.Command,
                 "what the budget refuses must still be visible to the adapter — a dropped command is a data-plane loss, not a delay");
     }
 

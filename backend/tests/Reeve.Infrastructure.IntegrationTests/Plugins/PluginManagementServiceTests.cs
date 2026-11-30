@@ -2392,7 +2392,7 @@ public sealed class PluginManagementServiceTests
 
         var result = await service.GetNavigationEntriesAsync(actorUserId, CancellationToken.None);
 
-        result.Should().OnlyContain(e => e.InstanceId == goodId);
+        result.Should().NotBeEmpty().And.OnlyContain(e => e.InstanceId == goodId);
         result.Should().HaveCount(2);
     }
 

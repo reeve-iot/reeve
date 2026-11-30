@@ -104,7 +104,7 @@ public sealed class DeviceEventLogQueryServiceTests : IDisposable
         var result = await _sut.GetRecentEventsAsync(CallerId, deviceId: deviceA);
 
         result.Should().HaveCount(2);
-        result.Should().OnlyContain(e => e.DeviceId == deviceA);
+        result.Should().NotBeEmpty().And.OnlyContain(e => e.DeviceId == deviceA);
         result.Should().Contain(e => e.EventType == "sceneController.scene" && e.SceneId == "movie");
     }
 
@@ -179,7 +179,7 @@ public sealed class DeviceEventLogQueryServiceTests : IDisposable
 
         var result = await _sut.GetRecentEventsAsync(CallerId);
 
-        result.Should().OnlyContain(e => e.DeviceId == visible);
+        result.Should().NotBeEmpty().And.OnlyContain(e => e.DeviceId == visible);
         result.Should().NotContain(e => e.DeviceId == hidden);
     }
 

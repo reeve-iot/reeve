@@ -143,7 +143,7 @@ public sealed class AdminDiagnosticsApiTests : IDisposable
         body.Lines.Should().Contain(line =>
                 line.Message.Contains("test-since-marker", StringComparison.Ordinal),
             "the marker we just emitted must appear in the since-filtered window");
-        body.Lines.Should().OnlyContain(line => line.TimestampUtc > cutoff,
+        body.Lines.Should().NotBeEmpty().And.OnlyContain(line => line.TimestampUtc > cutoff,
             "since is an exclusive filter — older entries must not leak through");
     }
 

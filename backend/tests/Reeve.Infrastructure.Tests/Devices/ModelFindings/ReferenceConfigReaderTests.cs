@@ -76,7 +76,7 @@ public sealed class WorkflowReferenceDefinitionReaderTests
         var result = WorkflowReferenceDefinitionReader.Read(workflowId, json);
 
         result.Should().HaveCount(2);
-        result.Should().OnlyContain(reference => reference.DeviceId == deviceId && reference.ObjectId == workflowId);
+        result.Should().NotBeEmpty().And.OnlyContain(reference => reference.DeviceId == deviceId && reference.ObjectId == workflowId);
         result.Select(reference => reference.Kind == DeviceReferenceKind.Write).Should().BeEquivalentTo([false, true]);
     }
 
@@ -203,7 +203,7 @@ public sealed class WorkflowReferenceDefinitionReaderTests
         var result = WorkflowReferenceDefinitionReader.Read(workflowId, json);
 
         result.Should().HaveCount(1);
-        result.Should().OnlyContain(r => r.DeviceId == Guid.Parse("11111111-1111-1111-1111-111111111111"));
+        result.Should().NotBeEmpty().And.OnlyContain(r => r.DeviceId == Guid.Parse("11111111-1111-1111-1111-111111111111"));
     }
 
     [Fact]

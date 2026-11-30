@@ -42,8 +42,8 @@ public sealed class ObservationCrossReplicaTests(RedisContainerFixture redis) : 
         await PumpAsync(follower, reader, () => consumer.Observations.Count == 3);
 
         consumer.Observations.Select(o => o.Sequence).Should().Equal(1, 2, 3);
-        consumer.Observations.Should().OnlyContain(o => o.SessionId == SessionA);
-        consumer.Observations.Should().OnlyContain(o => o.Instance == new WorkloadInstanceRef(Instance, WorkloadId));
+        consumer.Observations.Should().NotBeEmpty().And.OnlyContain(o => o.SessionId == SessionA);
+        consumer.Observations.Should().NotBeEmpty().And.OnlyContain(o => o.Instance == new WorkloadInstanceRef(Instance, WorkloadId));
         consumer.Observations.Select(o => o.FrameKind).Should().Equal("state", "matterClusterEvent", "k");
         consumer.Observations.Select(o => o.MessageId).Should().Equal("msg-1", "msg-2", "msg-3");
         consumer.Observations.Select(o => o.ReceivedAtUtc).Should().Equal(

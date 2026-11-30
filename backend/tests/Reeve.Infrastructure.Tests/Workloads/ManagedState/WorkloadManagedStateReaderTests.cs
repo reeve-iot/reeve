@@ -159,7 +159,7 @@ public sealed class WorkloadManagedStateReaderTests
             ("Docker:RegistryCredentials:1:Token", "file", "/run/secrets/registry-token"),
             ("Docker:RegistryCredentials:2:Token", "reference", "ref:vault/quay#token"),
             ("Kubernetes:Kubeconfig", "inline", null));
-        state.Secrets.Should().OnlyContain(secret => secret.Feature == "workload-providers");
+        state.Secrets.Should().NotBeEmpty().And.OnlyContain(secret => secret.Feature == "workload-providers");
         var wire = JsonSerializer.Serialize(state);
         wire.Should().NotContain(inlineToken).And.NotContain(inlineKubeconfig);
     }

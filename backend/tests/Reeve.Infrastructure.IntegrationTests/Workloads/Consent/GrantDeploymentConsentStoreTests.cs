@@ -203,7 +203,7 @@ public sealed class GrantDeploymentConsentStoreTests : IDisposable
         (await Store().WidenProfileAsync(SourceId, ModuleId, Required(("camera", Service())), At.AddHours(1), default))
             .Should().BeTrue();
 
-        db.ChangeTracker.Entries<PluginGrant>().Should().OnlyContain(e => e.State == EntityState.Unchanged);
+        db.ChangeTracker.Entries<PluginGrant>().Should().NotBeEmpty().And.OnlyContain(e => e.State == EntityState.Unchanged);
         await db.SaveChangesAsync();
         var grant = await db.PluginGrants.AsNoTracking().SingleAsync();
         grant.UpdatedAtUtc.Should().Be(At);
@@ -235,7 +235,7 @@ public sealed class GrantDeploymentConsentStoreTests : IDisposable
 
         var grants = await db.PluginGrants.AsNoTracking().ToListAsync();
         grants.Should().HaveCount(4);
-        grants.Where(g => g.PluginTypeId == ModuleId).Should().OnlyContain(g => g.ConsentedProfile == null);
+        grants.Where(g => g.PluginTypeId == ModuleId).Should().NotBeEmpty().And.OnlyContain(g => g.ConsentedProfile == null);
         grants.Single(g => g.PluginTypeId == "reeve.other").ConsentedProfile.Should().NotBeNull();
     }
 

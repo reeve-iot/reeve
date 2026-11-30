@@ -134,7 +134,7 @@ public sealed class InfrastructureDeviceEventSinkMultiInstanceTests
         var rows = await db.TelemetrySamples.Where(t => t.LogicalDeviceId == deviceId).ToListAsync();
         rows.Select(r => r.MetricName).Should().BeEquivalentTo(["temperature", "online", "mode"],
             "a number, a flag and a label reading each land once however many replicas deliver them");
-        rows.Should().OnlyContain(r => r.RecordedAtUtc == observed);
+        rows.Should().NotBeEmpty().And.OnlyContain(r => r.RecordedAtUtc == observed);
     }
 
     [Fact]

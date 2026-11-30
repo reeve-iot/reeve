@@ -127,7 +127,7 @@ public sealed class InstalledPluginTypeResolverTests
         await registered.Task.WaitAsync(PromptAnswer);
         var factories = await DriveAsync(Task.WhenAll(requests)).WaitAsync(PromptAnswer);
 
-        factories.Should().AllSatisfy(f => f.PluginTypeId.Should().Be(TypeId));
+        factories.Should().NotBeEmpty().And.AllSatisfy(f => f.PluginTypeId.Should().Be(TypeId));
         await applier.ReceivedWithAnyArgs(1).ApplyInstallAsync(default!, default);
     }
 

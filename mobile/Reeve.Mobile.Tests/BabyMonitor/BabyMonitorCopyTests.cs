@@ -29,7 +29,7 @@ public sealed class BabyMonitorCopyTests
 
         title.Should().NotBeNullOrWhiteSpace();
         Enum.GetValues<RuntimeNotice>().Where(other => other != kind)
-            .Should().OnlyContain(other => BabyMonitorCopy.Notice(other, "07:30").Title != title);
+            .Should().NotBeEmpty().And.OnlyContain(other => BabyMonitorCopy.Notice(other, "07:30").Title != title);
     }
 
     [Fact]
@@ -75,7 +75,7 @@ public sealed class BabyMonitorCopyTests
             .ToList();
         var many = BabyMonitorCopy.Problem([.. kinds.Select(loss => new BabyMonitorProblemItem(Guid.NewGuid(), "Nursery", loss, true))]);
 
-        lines.Should().OnlyHaveUniqueItems().And.OnlyContain(title => !string.IsNullOrWhiteSpace(title));
+        lines.Should().OnlyHaveUniqueItems().And.NotBeEmpty().And.OnlyContain(title => !string.IsNullOrWhiteSpace(title));
         many.Title.Should().NotBeNullOrWhiteSpace();
         lines.Should().NotContain(many.Title);
         many.Body.Split('\n').Should().HaveCount(kinds.Length);

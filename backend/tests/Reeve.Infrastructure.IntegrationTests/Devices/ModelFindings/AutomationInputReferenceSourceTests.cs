@@ -49,7 +49,7 @@ public sealed class AutomationInputReferenceSourceTests
 
         var references = await new AutomationInputReferenceSource(db, db.WorkflowStore()).ReadForDeviceAsync(lamp.Id, CancellationToken.None);
 
-        references.Should().OnlyContain(reference => reference.ObjectId == bound.Id && reference.DeviceId == lamp.Id);
+        references.Should().NotBeEmpty().And.OnlyContain(reference => reference.ObjectId == bound.Id && reference.DeviceId == lamp.Id);
         references.Should().Contain(reference => reference.Kind == DeviceReferenceKind.Device);
         references.Should().ContainSingle(reference => reference.CapabilityKey == "light.brightness").Which.Kind.Should().Be(DeviceReferenceKind.Write);
     }

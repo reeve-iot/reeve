@@ -142,7 +142,7 @@ public sealed class WorkloadSettingsAcrossThreeReplicasTests(ClusterAcceptanceFa
         await AdministratorAsync("plugin-grant");
         var instance = await RunningInstanceAsync(peers);
         var before = peers.Select(peer => Manager(peer.Services).GetPlugin(instance)).ToArray();
-        before.Should().OnlyContain(plugin => plugin != null, "every peer runs the instance on the grant it started with");
+        before.Should().NotBeEmpty().And.OnlyContain(plugin => plugin != null, "every peer runs the instance on the grant it started with");
         foreach (var peer in peers)
         {
             HoldsHttpOutbound(peer.Services, instance).Should().BeTrue("the instance started on what the type requests");
@@ -301,7 +301,7 @@ public sealed class WorkloadSettingsAcrossThreeReplicasTests(ClusterAcceptanceFa
             await engine.ExecuteAsync(workflow, fire: null, inputParameters: null);
         }
 
-        engines.Select(engine => engine.CoordinatorCount).Should().OnlyContain(count => count >= 1);
+        engines.Select(engine => engine.CoordinatorCount).Should().NotBeEmpty().And.OnlyContain(count => count >= 1);
         var coordinators = engines.Select(engine => engine.CoordinatorCount).ToArray();
         foreach (var peer in peers)
         {

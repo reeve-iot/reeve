@@ -256,8 +256,8 @@ public sealed class ObservationLocalSessionsTests
 
         foreach (var session in produced) sessions.Enter(Instance, session).Dispose();
 
-        produced.Take(4).Should().OnlyContain(s => !sessions.Produced(Instance, s), "the oldest are forgotten first");
-        produced.Skip(4).Should().OnlyContain(s => sessions.Produced(Instance, s));
+        produced.Take(4).Should().NotBeEmpty().And.OnlyContain(s => !sessions.Produced(Instance, s), "the oldest are forgotten first");
+        produced.Skip(4).Should().NotBeEmpty().And.OnlyContain(s => sessions.Produced(Instance, s));
     }
 
     [Fact]
@@ -272,7 +272,7 @@ public sealed class ObservationLocalSessionsTests
 
         sessions.Produced(Instance, live).Should().BeTrue("the oldest session is the live one and its entries are its own");
         sessions.Produced(Instance, ended[0]).Should().BeFalse("the oldest ended session made the room instead");
-        ended.Skip(1).Should().OnlyContain(s => sessions.Produced(Instance, s));
+        ended.Skip(1).Should().NotBeEmpty().And.OnlyContain(s => sessions.Produced(Instance, s));
     }
 
     [Fact]
@@ -287,7 +287,7 @@ public sealed class ObservationLocalSessionsTests
         foreach (var other in others) sessions.Enter(Instance, other).Dispose();
 
         sessions.Produced(Instance, session).Should().BeTrue();
-        others.Should().OnlyContain(s => sessions.Produced(Instance, s));
+        others.Should().NotBeEmpty().And.OnlyContain(s => sessions.Produced(Instance, s));
     }
 
     [Fact]

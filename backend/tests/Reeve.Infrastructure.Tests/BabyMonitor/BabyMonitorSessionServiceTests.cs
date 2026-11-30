@@ -105,7 +105,7 @@ public sealed class BabyMonitorSessionServiceTests : IDisposable
 
         await second.Should().ThrowAsync<BabyMonitorTestAlertRateLimitedException>();
         await _stream.Received(1).AppendTestAsync(_profile, _session, _user, Arg.Any<CancellationToken>());
-        _claims.Calls.Should().AllSatisfy(call => call.Ttl.Should().Be(TimeSpan.FromSeconds(new BabyMonitorOptions().TestAlertCooldownSeconds)));
+        _claims.Calls.Should().NotBeEmpty().And.AllSatisfy(call => call.Ttl.Should().Be(TimeSpan.FromSeconds(new BabyMonitorOptions().TestAlertCooldownSeconds)));
     }
 
     [Fact]

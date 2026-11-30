@@ -616,7 +616,7 @@ public sealed class RedisClusterBusTests
         await IdleAsync(bus);
 
         queuedAtSubscribe.Should().Be(queuedBefore, "a re-read queued before the SUBSCRIBE lands would miss hints published in between");
-        observed.Skip(1).Should().OnlyContain(registered => registered == 1);
+        observed.Skip(1).Should().NotBeEmpty().And.OnlyContain(registered => registered == 1);
         observed.Count.Should().BeGreaterThan(1, "the resubscribe is followed by a re-read");
     }
 

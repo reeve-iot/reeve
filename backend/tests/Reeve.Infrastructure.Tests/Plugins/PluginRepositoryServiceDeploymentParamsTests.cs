@@ -289,7 +289,7 @@ public sealed class PluginRepositoryServiceDeploymentParamsTests
         });
 
         var rows = await h.Repository.ListByPluginInstanceAsync(pluginInstanceId);
-        rows.Should().OnlyContain(r => !r.RestoreBindingUnresolved,
+        rows.Should().NotBeEmpty().And.OnlyContain(r => !r.RestoreBindingUnresolved,
             "with the ambiguity-filtered map the hold is NOT pre-set for the shared-volume workloads — no permanent PendingConfiguration wedge");
     }
 

@@ -68,7 +68,7 @@ public sealed class DeviceModelLockOrderTests
         await WaitUntilSomeoneWaitsOnALockAsync(seed.Connection);
         parkAtSave.Release();
 
-        (await Task.WhenAll(pluginRemoval, operatorChange)).Should().OnlyContain(error => error == null,
+        (await Task.WhenAll(pluginRemoval, operatorChange)).Should().NotBeEmpty().And.OnlyContain(error => error == null,
             "a lock-order cycle would have ended one side with a deadlock error");
         await using var check = Context(seed);
         (await SourcesOfAsync(check, seed.DeviceD)).Should().BeEquivalentTo(op switch
@@ -100,7 +100,7 @@ public sealed class DeviceModelLockOrderTests
 
         var errors = await Task.WhenAll(pluginRemoval, operatorChange);
         errors.Should().NotContain(error => IsDeadlock(error));
-        errors.Should().OnlyContain(error => error == null);
+        errors.Should().NotBeEmpty().And.OnlyContain(error => error == null);
         await using var check = Context(seed);
         (await check.DeviceModelEvents.AsNoTracking().Select(item => item.Origin + ":" + item.SourceId).ToListAsync())
             .Should().Contain($"source-removed:{seed.S2}");
@@ -122,7 +122,7 @@ public sealed class DeviceModelLockOrderTests
 
         var errors = await Task.WhenAll(pluginRemoval, operatorChange);
         errors.Should().NotContain(error => IsDeadlock(error));
-        errors.Should().OnlyContain(error => error == null);
+        errors.Should().NotBeEmpty().And.OnlyContain(error => error == null);
         await using var check = Context(seed);
         (await SourcesOfAsync(check, seed.DeviceD)).Should().BeEquivalentTo(new[] { "a-3" });
     }
@@ -159,7 +159,7 @@ public sealed class DeviceModelLockOrderTests
         parkGateAtRow.Release();
         var outcomes = await Task.WhenAll(returnTask, removeTask);
 
-        outcomes.Should().OnlyContain(error => error == null);
+        outcomes.Should().NotBeEmpty().And.OnlyContain(error => error == null);
         removalLocks.Asked.Count.Should().BeGreaterThan(1, "the device acquired a source after the remover's pre-read");
         await using var verify = Context(seed);
         (await verify.DeviceSources.AsNoTracking().AnyAsync(row => row.Id == source.Id)).Should().BeFalse();
@@ -274,7 +274,7 @@ public sealed class DeviceModelLockOrderTests
 
         var errors = await Task.WhenAll(deletion, apply);
         errors.Should().NotContain(error => IsDeadlock(error));
-        errors.Should().OnlyContain(error => error == null);
+        errors.Should().NotBeEmpty().And.OnlyContain(error => error == null);
         await using var check = Context(seed);
         (await SourcesOfAsync(check, seed.DeviceD)).Should().BeEquivalentTo(new[] { "a-2", "a-3" });
         (await check.LogicalDevices.AsNoTracking().AnyAsync(device => device.Id == seed.DeviceX)).Should().BeFalse();
@@ -303,7 +303,7 @@ public sealed class DeviceModelLockOrderTests
 
         var errors = await Task.WhenAll(merge, apply);
         errors.Should().NotContain(error => IsDeadlock(error));
-        errors.Should().OnlyContain(error => error == null);
+        errors.Should().NotBeEmpty().And.OnlyContain(error => error == null);
         await using var check = Context(seed);
         (await SourcesOfAsync(check, seed.DeviceD)).Should().BeEquivalentTo(new[] { "b-1", "a-2", "a-3", "b-x", "a-y" });
     }

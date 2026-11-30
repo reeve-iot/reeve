@@ -172,7 +172,7 @@ public sealed class VaultRenewalScheduleTests
                 .Should().ThrowAsync<SecretProviderException>()).Which.Kind)).ToArray();
         var kinds = await Task.WhenAll(reads);
 
-        kinds.Should().OnlyContain(kind => kind == SecretProviderFailureKind.Forbidden);
+        kinds.Should().NotBeEmpty().And.OnlyContain(kind => kind == SecretProviderFailureKind.Forbidden);
         lookups.Should().Be(1);
     }
 

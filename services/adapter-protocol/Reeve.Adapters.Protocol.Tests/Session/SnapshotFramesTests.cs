@@ -45,7 +45,7 @@ public sealed class SnapshotFramesTests
         var frames = SessionProtocol.CreateSnapshotFrames(new SnapshotPayload(devices, states), cap);
 
         frames.Should().HaveCountGreaterThan(1);
-        frames.Should().OnlyContain(f => f.Type == SessionFrameType.Snapshot && Bytes(f) <= cap);
+        frames.Should().NotBeEmpty().And.OnlyContain(f => f.Type == SessionFrameType.Snapshot && Bytes(f) <= cap);
         frames.SelectMany(f => Payload(f).Devices).Select(d => d.ExternalId).Should().Equal(devices.Select(d => d.ExternalId));
         frames.SelectMany(f => Payload(f).States).Select(s => s.ExternalId).Should().Equal(states.Select(s => s.ExternalId));
         frames.Select(f => f.MessageId).Should().OnlyHaveUniqueItems();

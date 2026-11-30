@@ -112,7 +112,7 @@ public sealed class PluginDataFrameRouterTests
         await pipeline.DidNotReceiveWithAnyArgs().DeviceStateChangedAsync(default!, default(string)!, default);
         await pipeline.DidNotReceiveWithAnyArgs().DeviceDiscoveredAsync(default!, default);
 
-        logger.Entries.Should().OnlyContain(e => e.Level == LogLevel.Warning);
+        logger.Entries.Should().NotBeEmpty().And.OnlyContain(e => e.Level == LogLevel.Warning);
         logger.Entries.Count(e => e.Level == LogLevel.Warning).Should().Be(1, "the drop warning is de-duped per instance");
         logger.Entries.Should().Contain(e => e.Message.Contains(WorkloadInstanceId.ToString()));
         logger.AllText.Should().NotContain(SecretExternalId).And.NotContain(SecretPayload);

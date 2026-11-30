@@ -293,7 +293,7 @@ public sealed class TriggerFireDispatchTests : IAsyncLifetime
             .Select(call => (string)call.GetArguments()[0]!)
             .ToList();
         keys.Should().HaveCount(2);
-        keys.Should().OnlyContain(key => key.Contains($"trigger:{_triggerId:N}|") && key.Contains("|arm:"));
+        keys.Should().NotBeEmpty().And.OnlyContain(key => key.Contains($"trigger:{_triggerId:N}|") && key.Contains("|arm:"));
         FireDedupKey.IsPayloadNamed(keys[0]).Should().BeTrue("the untimed edge names only its payload");
         FireDedupKey.IsPayloadNamed(keys[1]).Should().BeFalse("the observed edge names its occurrence");
     }

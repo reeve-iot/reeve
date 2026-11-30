@@ -128,7 +128,7 @@ public sealed class ObservationSessionWriterTests(RedisContainerFixture redis) :
         await EventuallyAsync(() => Task.FromResult(h.Probe.Total(ObservationMetrics.AppendedTotal) >= 3), "three appends counted");
 
         var appended = h.Probe.Seen(ObservationMetrics.AppendedTotal);
-        appended.Should().OnlyContain(m => m.Tag("workload") == ObservationTestTelemetry.Workload);
+        appended.Should().NotBeEmpty().And.OnlyContain(m => m.Tag("workload") == ObservationTestTelemetry.Workload);
         appended.Where(m => m.Tag("kind") == "alpha").Sum(m => m.Value).Should().Be(1);
         appended.Where(m => m.Tag("kind") == "beta").Sum(m => m.Value).Should().Be(2);
 
@@ -138,7 +138,7 @@ public sealed class ObservationSessionWriterTests(RedisContainerFixture redis) :
         bytes.Value.Should().BeGreaterThan(0, "the trim after the append measured what the stream now holds");
         var share = ObservationBudget.Share(Fast(), ObservationBudget.Total(Fast(), replicas: 1), 1);
         h.Probe.Latest(ObservationMetrics.ShareBytesGauge).Should().ContainSingle().Which.Value.Should().Be(share);
-        h.Probe.TagValues().Should().OnlyContain(value => !IsInstanceId(value));
+        h.Probe.TagValues().Should().NotBeEmpty().And.OnlyContain(value => !IsInstanceId(value));
 
         await h.Writer.CloseAsync(CancellationToken.None);
         h.Probe.Collect(fresh: true);
@@ -649,7 +649,7 @@ public sealed class ObservationSessionWriterTests(RedisContainerFixture redis) :
         await Db.KeyDeleteAsync(ObservationKeys.Cur(Instance));
 
         await EventuallyAsync(async () => (await EntriesAsync()).Count(e => Field(e, "g") == "open") == 2, "the session re-opened");
-        (await EntriesAsync()).Should().OnlyContain(e => Field(e, "g") == "open" && Field(e, "s") == A.ToString("N"));
+        (await EntriesAsync()).Should().NotBeEmpty().And.OnlyContain(e => Field(e, "g") == "open" && Field(e, "s") == A.ToString("N"));
         h.RegisteredCalls.Should().BeGreaterThan(0);
         h.CloseReasons.Should().BeEmpty();
         await EventuallyAsync(() => Task.FromResult(h.Writer.State == ObservationWriterState.Open), "the writer is open again");
@@ -1475,7 +1475,7 @@ public sealed class ObservationSessionWriterTests(RedisContainerFixture redis) :
     private static IReadOnlyList<string> SupersededPaths(Harness h)
     {
         var closes = h.Probe.Seen(ObservationMetrics.SupersededClosesTotal);
-        closes.Should().OnlyContain(m => m.Tag("workload") == ObservationTestTelemetry.Workload);
+        closes.Should().NotBeEmpty().And.OnlyContain(m => m.Tag("workload") == ObservationTestTelemetry.Workload);
         return [.. closes.Select(m => m.Tag("path"))];
     }
 

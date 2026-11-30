@@ -111,12 +111,12 @@ public sealed class ObjectStorageMigrationClaimCasTests
                 .Select(o => new { o.Namespace, o.Key, o.Size, o.Copied })
                 .ToListAsync();
             snapKeys.Should().HaveCount(2);
-            snapKeys.Should().OnlyContain(o => o.Copied);
+            snapKeys.Should().NotBeEmpty().And.OnlyContain(o => o.Copied);
             snapKeys.Should().NotContain(o => o.Namespace == "ghost");
             snapKeys.Should().Contain(o => o.Namespace == "p" && o.Key == "a");
             snapKeys.Should().Contain(o => o.Namespace == "p" && o.Key == "b");
 
-            snapKeys.Should().OnlyContain(o => o.Size > 0);
+            snapKeys.Should().NotBeEmpty().And.OnlyContain(o => o.Size > 0);
             snapKeys.Single(o => o.Key == "a").Size.Should().Be(3);
             snapKeys.Single(o => o.Key == "b").Size.Should().Be(4);
 
@@ -275,7 +275,7 @@ public sealed class ObjectStorageMigrationClaimCasTests
                 .ToListAsync();
             snap.Should().HaveCount(3);
             snap.Should().NotContain(o => o.Namespace == "ghost");
-            snap.Should().OnlyContain(o => o.Copied);
+            snap.Should().NotBeEmpty().And.OnlyContain(o => o.Copied);
 
             var setting = await verify.RuntimeSettings.AsNoTracking()
                 .FirstOrDefaultAsync(r => r.Category == MigrationStatusCache.RuntimeSettingsCategory

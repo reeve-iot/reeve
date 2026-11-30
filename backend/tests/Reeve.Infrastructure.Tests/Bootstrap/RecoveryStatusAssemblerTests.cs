@@ -57,7 +57,7 @@ public sealed class RecoveryStatusAssemblerTests
         var response = RecoveryStatusAssembler.Build(
             "reeve-backend-0", false, null, FleetGlobal, [Row("reeve-backend-0", 1)], autoEngageThreshold: 2, runningSafeMode: null);
 
-        response.Replicas.Should().OnlyContain(r => !r.AtAutoEngageThreshold);
+        response.Replicas.Should().NotBeEmpty().And.OnlyContain(r => !r.AtAutoEngageThreshold);
         response.AutoEngageThreshold.Should().Be(2);
     }
 
@@ -67,7 +67,7 @@ public sealed class RecoveryStatusAssemblerTests
         var response = RecoveryStatusAssembler.Build(
             "reeve-backend-0", false, null, FleetGlobal, [Row("reeve-backend-0", 0)], autoEngageThreshold: 0, runningSafeMode: null);
 
-        response.Replicas.Should().OnlyContain(r => !r.AtAutoEngageThreshold);
+        response.Replicas.Should().NotBeEmpty().And.OnlyContain(r => !r.AtAutoEngageThreshold);
     }
 
     [Fact]

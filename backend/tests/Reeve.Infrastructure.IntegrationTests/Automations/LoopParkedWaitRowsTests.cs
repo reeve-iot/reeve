@@ -184,7 +184,7 @@ public sealed class LoopParkedWaitRowsTests
         journal.Status.Should().Be(WorkflowExecutionStatus.Succeeded, journal.ErrorMessage);
         var rows = await RowsAsync(wired, workflow.Id);
         rows.Should().HaveCount(Passes, "one park per pass, and no other");
-        rows.Should().OnlyContain(row => row.BlockId == "wait" && row.Kind == WorkflowSuspensionKind.WaitTemplate
+        rows.Should().NotBeEmpty().And.OnlyContain(row => row.BlockId == "wait" && row.Kind == WorkflowSuspensionKind.WaitTemplate
             && row.ExecutionLogId == journal.Id && row.Status == WorkflowSuspensionStatus.Resumed);
     }
 
@@ -230,9 +230,9 @@ public sealed class LoopParkedWaitRowsTests
         journal.Status.Should().Be(WorkflowExecutionStatus.Succeeded, journal.ErrorMessage);
         var rows = await RowsAsync(wired, parent.Id);
         rows.Should().HaveCount(Passes, "one park per pass, and no other");
-        rows.Should().OnlyContain(row => row.BlockId == "wait" && row.Kind == WorkflowSuspensionKind.SubWorkflow
+        rows.Should().NotBeEmpty().And.OnlyContain(row => row.BlockId == "wait" && row.Kind == WorkflowSuspensionKind.SubWorkflow
             && row.ExecutionLogId == journal.Id && row.Status == WorkflowSuspensionStatus.Resumed);
         (await JournalsAsync(wired, child.Id)).Should().HaveCount(Passes, "each pass started the child once")
-            .And.OnlyContain(log => log.Status == WorkflowExecutionStatus.Succeeded);
+            .And.NotBeEmpty().And.OnlyContain(log => log.Status == WorkflowExecutionStatus.Succeeded);
     }
 }

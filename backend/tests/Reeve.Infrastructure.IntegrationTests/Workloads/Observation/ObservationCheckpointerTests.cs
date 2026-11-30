@@ -62,7 +62,7 @@ public sealed class ObservationCheckpointerTests(RedisContainerFixture redis) : 
         var age = _probe.Seen(ObservationMetrics.CheckpointAgeSeconds)[0];
         age.Tag("workload").Should().Be(WorkloadId);
         age.Value.Should().BeGreaterThanOrEqualTo(0);
-        _probe.TagValues().Should().OnlyContain(value => !IsInstanceId(value));
+        _probe.TagValues().Should().NotBeEmpty().And.OnlyContain(value => !IsInstanceId(value));
     }
 
     [Fact]

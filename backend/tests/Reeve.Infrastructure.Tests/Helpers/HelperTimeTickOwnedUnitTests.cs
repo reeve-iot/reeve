@@ -27,7 +27,7 @@ public sealed class HelperTimeTickOwnedUnitTests
         await unit.RunTickAsync(CancellationToken.None);
 
         queue.EnqueuedRequests.Select(r => r.HelperId).Should().BeEquivalentTo([hourly, daily]);
-        queue.EnqueuedRequests.Should().OnlyContain(r => r.TriggerSource == HelperTriggerSource.Time);
+        queue.EnqueuedRequests.Should().NotBeEmpty().And.OnlyContain(r => r.TriggerSource == HelperTriggerSource.Time);
     }
 
     [Fact]

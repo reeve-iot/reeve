@@ -48,7 +48,7 @@ public sealed class FlowAdoptionTests(RedisContainerFixture redisFixture) : IAsy
         var changes = await Task.WhenAll(contenders.Select(c => configFlows.ChangeOwnerAsync(flow.FlowId, gone, c, default)));
 
         changes.Count(c => c == FlowOwnerChange.Changed).Should().Be(1);
-        changes.Where(c => c != FlowOwnerChange.Changed).Should().OnlyContain(c => c == FlowOwnerChange.OwnedByAnother);
+        changes.Where(c => c != FlowOwnerChange.Changed).Should().NotBeEmpty().And.OnlyContain(c => c == FlowOwnerChange.OwnedByAnother);
         var winner = contenders[Array.IndexOf(changes, FlowOwnerChange.Changed)];
         (await configFlows.GetAsync(flow.FlowId, default))!.Owner.Should().Be(winner);
     }

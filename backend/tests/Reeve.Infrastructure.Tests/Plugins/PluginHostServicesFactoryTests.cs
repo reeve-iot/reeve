@@ -322,7 +322,7 @@ public sealed class PluginHostServicesFactoryTests
         wiring.LastHosts!.AllowAnyHost.Should().BeFalse();
         wiring.LastHosts!.Admits("api.spotify.com", 443).Should().BeTrue();
         wiring.LastHosts!.Admits("evil.example.com", 443).Should().BeFalse();
-        wiring.LastHosts!.Entries.Should().OnlyContain(entry => entry.Origin == PluginEgressEntryOrigin.Fixed);
+        wiring.LastHosts!.Entries.Should().NotBeEmpty().And.OnlyContain(entry => entry.Origin == PluginEgressEntryOrigin.Fixed);
     }
 
     [Fact]

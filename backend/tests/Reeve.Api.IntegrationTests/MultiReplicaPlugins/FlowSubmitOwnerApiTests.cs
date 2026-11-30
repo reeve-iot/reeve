@@ -64,7 +64,7 @@ public sealed class FlowSubmitOwnerApiTests : IAsyncLifetime
 
         last!.Done.Should().BeTrue("the flow must finish once the plugin's work does");
         log.Starts(flowId).Should().Equal(["a"], "a poll served by the peer must not start the work a second time");
-        log.Submits(flowId).Should().OnlyContain(replica => replica == "a",
+        log.Submits(flowId).Should().NotBeEmpty().And.OnlyContain(replica => replica == "a",
             "every submit, whichever replica received it, must run on the replica holding the work");
     }
 

@@ -105,7 +105,7 @@ public sealed class MediaPlaneControllerTests
             await controller.GetHardware(refresh: false, CancellationToken.None),
         ];
 
-        results.Should().AllSatisfy(result => result.Should().BeOfType<UnauthorizedObjectResult>()
+        results.Should().NotBeEmpty().And.AllSatisfy(result => result.Should().BeOfType<UnauthorizedObjectResult>()
             .Which.StatusCode.Should().Be(StatusCodes.Status401Unauthorized));
         service.ReceivedCalls().Should().BeEmpty(
             "an unidentified caller must not reach a service whose only permission check is keyed on the user id");

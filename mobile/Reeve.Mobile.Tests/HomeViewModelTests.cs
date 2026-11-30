@@ -37,7 +37,7 @@ public sealed class HomeViewModelTests
         await sut.InitializeAsync();
 
         sut.SelectedRoomId.Should().Be(kitchenId.ToString(), "the pending Home→Devices room must pre-select that room");
-        sut.VisibleDevices.Should().OnlyContain(d => d.RoomId == kitchenId, "the initial render must be filtered to the chosen room, not the full list");
+        sut.VisibleDevices.Should().NotBeEmpty().And.OnlyContain(d => d.RoomId == kitchenId, "the initial render must be filtered to the chosen room, not the full list");
         filter.PendingRoomId.Should().BeNull("the pending carrier must be cleared once consumed");
     }
 
@@ -57,7 +57,7 @@ public sealed class HomeViewModelTests
         activation.OnHostTabActivated();
 
         sut.SelectedRoomId.Should().Be(livingId.ToString(), "a repeat activation must re-consume the newly pending room, not stay latched on the first");
-        sut.VisibleDevices.Should().OnlyContain(d => d.RoomId == livingId);
+        sut.VisibleDevices.Should().NotBeEmpty().And.OnlyContain(d => d.RoomId == livingId);
         filter.PendingRoomId.Should().BeNull();
     }
 

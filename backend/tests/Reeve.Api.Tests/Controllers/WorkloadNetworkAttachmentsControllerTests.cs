@@ -91,7 +91,7 @@ public sealed class WorkloadNetworkAttachmentsControllerTests
         body.Items.Select(item => item.Name).Should().Equal("iot-macvlan", "opaque-nad");
 
         var items = JsonNode.Parse(JsonSerializer.Serialize(body))!["items"]!.AsArray();
-        items.Select(i => i!.AsObject().Select(p => p.Key)).Should().AllSatisfy(keys => keys.Should().Equal("name"));
+        items.Select(i => i!.AsObject().Select(p => p.Key)).Should().NotBeEmpty().And.AllSatisfy(keys => keys.Should().Equal("name"));
     }
 
     [Fact]

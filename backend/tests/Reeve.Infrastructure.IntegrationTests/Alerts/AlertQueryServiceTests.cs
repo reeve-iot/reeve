@@ -104,7 +104,7 @@ public sealed class AlertQueryServiceTests
             counted.GetValueOrDefault(kind.Code).Should().Be(1, kind.Code);
             var inBox = await service.ListAsync(viewer, new AlertListQuery(BoxId: kind.BoxId, NeedsAttention: true));
             inBox.Items.Select(item => item.Alert.Kind).Should().Contain(kind.Code, $"{kind.Code} is filed under {kind.BoxId}");
-            inBox.Items.Select(item => item.Alert.Kind).Should().OnlyContain(code => AlertKindCatalog.All[code].BoxId == kind.BoxId);
+            inBox.Items.Select(item => item.Alert.Kind).Should().NotBeEmpty().And.OnlyContain(code => AlertKindCatalog.All[code].BoxId == kind.BoxId);
             (await service.ListAsync(viewer, new AlertListQuery(Box: kind.Box, NeedsAttention: true))).Items.Select(item => item.Alert.Kind)
                 .Should().Contain(kind.Code, "the tab's badge counts it");
         }

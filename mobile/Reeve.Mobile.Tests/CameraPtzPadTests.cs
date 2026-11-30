@@ -71,7 +71,7 @@ public sealed class CameraPtzPadTests
 
         var command = harness.Sent.Should().ContainSingle().Subject;
         command.Select(value => value.Key).Should().BeEquivalentTo(["camera.pan", "camera.tilt"]);
-        command.Should().OnlyContain(value => value.Kind == CapabilityKind.Number);
+        command.Should().NotBeEmpty().And.OnlyContain(value => value.Kind == CapabilityKind.Number);
     }
 
     [Fact]
@@ -204,7 +204,7 @@ public sealed class CameraPtzPadTests
 
         var command = harness.Sent.Should().ContainSingle().Subject;
         command.Should().HaveCount(2);
-        command.Should().OnlyContain(value => value.NumberValue == 0);
+        command.Should().NotBeEmpty().And.OnlyContain(value => value.NumberValue == 0);
     }
 
     [Fact]

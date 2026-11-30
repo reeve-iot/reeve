@@ -242,7 +242,7 @@ public sealed class EcosystemsViewModelTests
         await sut.Vm.InitializeAsync();
         await sut.Vm.InitializeAsync();
 
-        sut.Handler.Requests.Should().OnlyContain(
+        sut.Handler.Requests.Should().NotBeEmpty().And.OnlyContain(
             r => r.Method == HttpMethod.Get && r.Path == StatusPath,
             "backgrounding and returning re-reads; it must never re-open");
     }
@@ -430,7 +430,7 @@ public sealed class EcosystemsViewModelTests
 
         await sut.Vm.InitializeAsync();
 
-        sut.Handler.Requests.Should().OnlyContain(r => r.Method == HttpMethod.Get && r.Path == StatusPath);
+        sut.Handler.Requests.Should().NotBeEmpty().And.OnlyContain(r => r.Method == HttpMethod.Get && r.Path == StatusPath);
         sut.Vm.Phase.Should().Be(EcosystemsPhase.NotReadyYet, "the fixture's deadline is now behind the clock");
         sut.Vm.CauseTitle.Should().Be(EcosystemsViewModel.ExpiredTitle);
     }
@@ -579,7 +579,7 @@ public sealed class EcosystemsViewModelTests
 
         await sut.Vm.RunActionAsync();
 
-        sut.Handler.Requests.Should().OnlyContain(
+        sut.Handler.Requests.Should().NotBeEmpty().And.OnlyContain(
             r => r.Method == HttpMethod.Get && r.Path == StatusPath,
             "whatever the resting action does, it may not mint a window without the user having tapped a label saying so");
     }
@@ -750,7 +750,7 @@ public sealed class EcosystemsViewModelTests
 
         await sut.Vm.RunActionAsync();
 
-        sut.Handler.Requests.Should().OnlyContain(r => r.Method == HttpMethod.Get,
+        sut.Handler.Requests.Should().NotBeEmpty().And.OnlyContain(r => r.Method == HttpMethod.Get,
             "'Check again' is a read; a bridge that has not answered is not a reason to mint a code");
     }
 
@@ -1173,7 +1173,7 @@ public sealed class EcosystemsViewModelTests
         var carriers = AllCopy().Where(c => c.Contains("Matter", StringComparison.Ordinal)).ToList();
 
         carriers.Should().NotBeEmpty("the instructions are unfollowable without the name on the box");
-        carriers.Should().OnlyContain(
+        carriers.Should().NotBeEmpty().And.OnlyContain(
             c => c == EcosystemsViewModel.Intro || c == EcosystemsViewModel.GoogleCardBody,
             "the permission is scoped to the instructional copy, not sprayed through every state message");
     }

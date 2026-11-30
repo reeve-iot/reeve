@@ -82,7 +82,7 @@ public sealed class OidcSigningKeyRotationTests : IDisposable
         provider.ReleaseKeySet();
         var burst = await calls.WaitAsync(TimeSpan.FromSeconds(10));
 
-        burst.Should().AllSatisfy(result => result.User.Subject.Should().Be("subject-123"));
+        burst.Should().NotBeEmpty().And.AllSatisfy(result => result.User.Subject.Should().Be("subject-123"));
         provider.KeySetFetches.Should().Be(2);
     }
 

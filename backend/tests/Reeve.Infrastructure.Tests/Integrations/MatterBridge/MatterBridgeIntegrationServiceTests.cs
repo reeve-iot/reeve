@@ -509,7 +509,7 @@ public sealed class MatterBridgeIntegrationServiceTests
         var response = await h.Service.GetScenesAsync(actorUserId);
 
         response.Scenes.Should().HaveCount(2);
-        response.Scenes.Should().OnlyContain(scene => !scene.IsExposed);
+        response.Scenes.Should().NotBeEmpty().And.OnlyContain(scene => !scene.IsExposed);
         response.Scenes.Single(scene => scene.Name == "Away").IsEnabled.Should().BeFalse();
     }
 

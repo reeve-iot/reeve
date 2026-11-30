@@ -177,8 +177,8 @@ public sealed class CSharpScriptEnvironmentTests
         var list = members.Single(m => m.Name == "ListDevicesAsync");
         list.Signature.Should().Be("Task<IReadOnlyCollection<TypedDeviceSummaryResponse>> ListDevicesAsync()");
 
-        members.Should().OnlyContain(m => !m.Signature.Contains("Reeve.") && !m.Signature.Contains("ReeveWorkflow."));
-        members.Should().OnlyContain(m => !m.Signature.Contains("CancellationToken cancellationToken"));
+        members.Should().NotBeEmpty().And.OnlyContain(m => !m.Signature.Contains("Reeve.") && !m.Signature.Contains("ReeveWorkflow."));
+        members.Should().NotBeEmpty().And.OnlyContain(m => !m.Signature.Contains("CancellationToken cancellationToken"));
     }
 
     [Fact]

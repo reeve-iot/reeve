@@ -29,7 +29,7 @@ public sealed class MqttConnectionReconnectTests
         InRange(delays[1], 10, 15);
         InRange(delays[2], 20, 25);
         InRange(delays[3], 40, 45);
-        delays.Skip(4).Should().AllSatisfy(delay => InRange(delay, 60, 65));
+        delays.Skip(4).Should().NotBeEmpty().And.AllSatisfy(delay => InRange(delay, 60, 65));
     }
 
     [Fact]

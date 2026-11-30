@@ -255,7 +255,7 @@ public sealed class ContinuousAggregateTests
 
         rows.Should().NotBeEmpty(
             "a 30-day window containing inserted rows must return CA rows");
-        rows.Should().AllSatisfy(r =>
+        rows.Should().NotBeEmpty().And.AllSatisfy(r =>
             r.LogicalDeviceId.Should().Be(deviceId));
     }
 
@@ -282,7 +282,7 @@ public sealed class ContinuousAggregateTests
         var rows = await queries.GetHourlyAggregatesAsync(deviceId, metric, start, start.AddDays(30));
 
         rows.Should().NotBeEmpty("the CA must return the bucket for the inserted watt_hour rows");
-        rows.Should().AllSatisfy(r => r.Unit.Should().Be("watt_hour",
+        rows.Should().NotBeEmpty().And.AllSatisfy(r => r.Unit.Should().Be("watt_hour",
             "the continuous aggregate surfaces the canonical unit stored on the telemetry rows"));
     }
 

@@ -261,7 +261,7 @@ public sealed class PluginRepositoryServiceStagedUpdateGrantTests : IDisposable
         await autoUpdatePark.DidNotReceiveWithAnyArgs().ParkAsync(default!, default!, default!, default);
         await updateReview.DidNotReceiveWithAnyArgs().ReviewTypeAsync(default!, default, default!, default, default);
         rows.Select(row => row.Action).Should().Contain(["plugin.install.started", "plugin.permissions.granted"]);
-        rows.Should().OnlyContain(row => row.Metadata == null || !row.Metadata.Contains("\"autoUpdate\"", StringComparison.Ordinal),
+        rows.Should().NotBeEmpty().And.OnlyContain(row => row.Metadata == null || !row.Metadata.Contains("\"autoUpdate\"", StringComparison.Ordinal),
             "an operator's update never enters the auto-update audit scope, so none of its rows, the intent row included, is marked");
     }
 

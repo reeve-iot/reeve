@@ -562,7 +562,7 @@ public sealed class AutomationInputReferenceReaderTests
         var references = Read(Values(("lamp", Lamp.ToString()), ("key", "light.isOn")), Parameters(("lamp", "Device"), ("key", "String")), definition, types);
 
         references.Select(reference => reference.Reference).Should().BeEquivalentTo(["input:lamp", "input:lamp:light.isOn"]);
-        references.Should().OnlyContain(reference => reference.DeviceId == Lamp);
+        references.Should().NotBeEmpty().And.OnlyContain(reference => reference.DeviceId == Lamp);
     }
 
     [Fact]

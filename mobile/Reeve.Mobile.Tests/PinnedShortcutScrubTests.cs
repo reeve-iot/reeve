@@ -23,7 +23,7 @@ public sealed class PinnedShortcutScrubTests
         launcher.RelabelCalls.Single().Message.Should().Be(Neutral);
         launcher.DisableCalls.Single().Ids.Should().Equal("a", "b");
         launcher.DisableCalls.Single().Message.Should().Be(Neutral);
-        launcher.Labels.Should().AllSatisfy(label => label.Should().Be(Neutral));
+        launcher.Labels.Should().NotBeEmpty().And.AllSatisfy(label => label.Should().Be(Neutral));
     }
 
     [Fact]
@@ -278,7 +278,7 @@ public sealed class PinnedShortcutScrubTests
         }
 
         PinnedShortcutScrub.Disable(launcher, Neutral);
-        launcher.Labels.Should().AllSatisfy(label => label.Should().Be(Neutral));
+        launcher.Labels.Should().NotBeEmpty().And.AllSatisfy(label => label.Should().Be(Neutral));
 
         var visible = Enumerable.Range(1, 8).Select(n => Visible(n, $"Device {n}")).ToArray();
         PinnedShortcutScrub.Enable(launcher, Neutral, visible);
@@ -555,7 +555,7 @@ public sealed class PinnedShortcutScrubTests
         result.Unrestored.Should().Equal(
             Enumerable.Range(1, 8).Select(Control),
             "every one of them, not just the four a re-publish could ever reach");
-        launcher.Labels.Should().AllSatisfy(label => label.Should().Be(Neutral));
+        launcher.Labels.Should().NotBeEmpty().And.AllSatisfy(label => label.Should().Be(Neutral));
         log.Should().ContainSingle(line => line.Contains(
             "no device list to restore them from",
             StringComparison.Ordinal));
@@ -635,7 +635,7 @@ public sealed class PinnedShortcutScrubTests
         }
 
         PinnedShortcutScrub.Disable(launcher, Neutral).Failed.Should().BeFalse();
-        launcher.Labels.Should().AllSatisfy(label => label.Should().Be(Neutral));
+        launcher.Labels.Should().NotBeEmpty().And.AllSatisfy(label => label.Should().Be(Neutral));
         for (var n = 1; n <= 8; n++)
         {
             launcher.Enabled(Control(n)).Should().BeFalse();
@@ -671,7 +671,7 @@ public sealed class PinnedShortcutScrubTests
                 new ShortcutEntry(device, 3, "Socket — Gang 3", "Socket — Gang 3", 0),
             ]);
 
-        launcher.RestoreCalls.Single().Should().AllSatisfy(entry => entry.Id.Should().Be(
+        launcher.RestoreCalls.Single().Should().NotBeEmpty().And.AllSatisfy(entry => entry.Id.Should().Be(
             entry.ChannelIndex is int index
                 ? DeviceControlGangs.FormatControlId(entry.DeviceId, index)
                 : entry.DeviceId.ToString()));

@@ -132,13 +132,13 @@ public sealed class BabyMonitorViewModelTests
         var vm = h.Build();
         await vm.AppearingAsync();
         vm.Tiles.Should().HaveCount(2);
-        vm.Tiles.Should().OnlyContain(tile => tile.PictureUrl.StartsWith("https://", StringComparison.Ordinal));
+        vm.Tiles.Should().NotBeEmpty().And.OnlyContain(tile => tile.PictureUrl.StartsWith("https://", StringComparison.Ordinal));
 
         h.Visibility.Set(false);
-        vm.Tiles.Should().OnlyContain(tile => tile.PictureUrl == "about:blank");
+        vm.Tiles.Should().NotBeEmpty().And.OnlyContain(tile => tile.PictureUrl == "about:blank");
 
         h.Visibility.Set(true);
-        vm.Tiles.Should().OnlyContain(tile => tile.PictureUrl.StartsWith("https://", StringComparison.Ordinal));
+        vm.Tiles.Should().NotBeEmpty().And.OnlyContain(tile => tile.PictureUrl.StartsWith("https://", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -367,7 +367,7 @@ public sealed class BabyMonitorViewModelTests
         vm.Tiles[1].ToggleFullScreenCommand.Execute(null);
 
         vm.IsFullScreen.Should().BeFalse();
-        vm.Tiles.Should().OnlyContain(tile => tile.IsShown && !tile.IsFullScreen);
+        vm.Tiles.Should().NotBeEmpty().And.OnlyContain(tile => tile.IsShown && !tile.IsFullScreen);
     }
 
     [Fact]
@@ -571,7 +571,7 @@ public sealed class BabyMonitorViewModelTests
         h.Sessions.RaiseChanged();
 
         vm.IsFullScreen.Should().BeFalse();
-        vm.Tiles.Should().OnlyContain(tile => tile.IsShown);
+        vm.Tiles.Should().NotBeEmpty().And.OnlyContain(tile => tile.IsShown);
 
         vm.Tiles[0].ToggleFullScreenCommand.Execute(null);
         vm.IsFullScreen.Should().BeTrue();
@@ -605,7 +605,7 @@ public sealed class BabyMonitorViewModelTests
         await vm.AppearingAsync();
 
         vm.HasManyProfiles.Should().BeTrue();
-        vm.Profiles.Select(row => row.ActionLabel).Should().OnlyContain(label => label == "Start");
+        vm.Profiles.Select(row => row.ActionLabel).Should().NotBeEmpty().And.OnlyContain(label => label == "Start");
     }
 
     [Fact]
@@ -661,7 +661,7 @@ public sealed class BabyMonitorViewModelTests
         h.Mine(2);
         var vm = h.Build();
         await vm.AppearingAsync();
-        vm.Profiles.Should().OnlyContain(row => row.ShowStillPlaceholder && !row.ShowStill);
+        vm.Profiles.Should().NotBeEmpty().And.OnlyContain(row => row.ShowStillPlaceholder && !row.ShowStill);
 
         var failing = new Harness();
         failing.Mine(1);

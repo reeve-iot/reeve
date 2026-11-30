@@ -67,9 +67,9 @@ public sealed class FavouritesWidgetCacheGuardTests
         var signedOut = FavouritesWidgetSnapshot.SignedOut();
 
         signedOut.IsSignedOut.Should().BeTrue();
-        signedOut.Cells.Should().OnlyContain(cell => cell.IsSignInPrompt);
-        signedOut.Cells.Should().OnlyContain(cell => cell.Name == FavouritesWidgetSnapshot.SignedOutMessage);
-        signedOut.Cells.Should().OnlyContain(cell => cell.DeviceId == Guid.Empty && cell.TargetId == string.Empty);
-        signedOut.Cells.Should().OnlyContain(cell => cell.StatusLine == string.Empty);
+        signedOut.Cells.Should().NotBeEmpty().And.OnlyContain(cell => cell.IsSignInPrompt);
+        signedOut.Cells.Should().NotBeEmpty().And.OnlyContain(cell => cell.Name == FavouritesWidgetSnapshot.SignedOutMessage);
+        signedOut.Cells.Should().NotBeEmpty().And.OnlyContain(cell => cell.DeviceId == Guid.Empty && cell.TargetId == string.Empty);
+        signedOut.Cells.Should().NotBeEmpty().And.OnlyContain(cell => cell.StatusLine == string.Empty);
     }
 }

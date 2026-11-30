@@ -345,7 +345,7 @@ public sealed class WorkflowBlockRegistryTests
 
         seenWhileReplacing.Should().Contain(s => s.DroppedGone,
             "the probe also runs while the new set is written, after the dropped id is gone");
-        seenWhileReplacing.Should().OnlyContain(s => s.Generation == before,
+        seenWhileReplacing.Should().NotBeEmpty().And.OnlyContain(s => s.Generation == before,
             "a compiler reading the generation mid-replace must still see the label of the set before it");
         GenerationOf(registry).Should().NotBe(before);
         registry.Find("acme.dropped").Should().BeNull();

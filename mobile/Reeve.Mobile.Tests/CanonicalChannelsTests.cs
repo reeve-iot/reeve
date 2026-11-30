@@ -76,7 +76,7 @@ public sealed class CanonicalChannelsTests
 
         var result = CanonicalChannels.GetCanonicalChannels(entry, map);
 
-        result.Should().OnlyContain(channel => channel.IsOn == false);
+        result.Should().NotBeEmpty().And.OnlyContain(channel => channel.IsOn == false);
     }
 
     [Fact]

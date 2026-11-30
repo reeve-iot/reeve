@@ -140,7 +140,7 @@ public sealed class WorkflowBundleApiTests : IDisposable
         var imported = await ImportedByNameAsync();
         DefinitionOf(imported["Mutual A"]).Should().Contain(imported["Mutual B"].Id.ToString("D")).And.NotContain(sourceB.ToString("D"));
         DefinitionOf(imported["Mutual B"]).Should().Contain(imported["Mutual A"].Id.ToString("D")).And.NotContain(sourceA.ToString("D"));
-        imported.Values.Should().OnlyContain(w => w.CurrentVersionId == null, "a call cycle has no callee to publish first, so both stay drafts");
+        imported.Values.Should().NotBeEmpty().And.OnlyContain(w => w.CurrentVersionId == null, "a call cycle has no callee to publish first, so both stay drafts");
     }
 
     [Fact]
@@ -345,7 +345,7 @@ public sealed class WorkflowBundleApiTests : IDisposable
         response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
         var imported = await ImportedByNameAsync();
         imported.Should().HaveCount(3);
-        imported.Values.Should().OnlyContain(w => w.HostMetadata != null && w.HostMetadata["folderId"] == folder.ToString("D"),
+        imported.Values.Should().NotBeEmpty().And.OnlyContain(w => w.HostMetadata != null && w.HostMetadata["folderId"] == folder.ToString("D"),
             "the calls of A and B are pointed at the copies by a second save, which must carry the folder it already holds");
     }
 
@@ -358,7 +358,7 @@ public sealed class WorkflowBundleApiTests : IDisposable
         var response = await client.PostAsync("/api/workflows/bundle/import", content);
 
         response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
-        (await ImportedByNameAsync()).Values.Should().OnlyContain(w => w.HostMetadata == null);
+        (await ImportedByNameAsync()).Values.Should().NotBeEmpty().And.OnlyContain(w => w.HostMetadata == null);
     }
 
     [Theory]

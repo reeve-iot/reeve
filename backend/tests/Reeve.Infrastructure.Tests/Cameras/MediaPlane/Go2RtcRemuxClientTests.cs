@@ -333,7 +333,7 @@ public class Go2RtcRemuxClientTests
         var streams = await RemuxOver(handler).StreamsAsync(CancellationToken.None);
 
         streams.Should().HaveCount(2);
-        streams.Should().OnlyContain(s => !s.Transcoded && s.Hardware == null);
+        streams.Should().NotBeEmpty().And.OnlyContain(s => !s.Transcoded && s.Hardware == null);
     }
 
     [Fact]

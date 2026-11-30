@@ -67,7 +67,7 @@ public sealed class CapabilityOptionAuthoringTests
     {
         var (modes, drops) = Modes_(new("Vacuum", "1", ["vacuum"]), new("Mop", "1", ["mop"]));
 
-        modes.Options!.Select(o => o.SourceId).Should().AllSatisfy(id => id.Should().BeNull());
+        modes.Options!.Select(o => o.SourceId).Should().NotBeEmpty().And.AllSatisfy(id => id.Should().BeNull());
         modes.Options!.Select(o => o.Semantics![0]).Should().Equal("vacuum", "mop");
         drops.Should().ContainSingle().Which.Should().Contain("repeated");
     }
@@ -115,7 +115,7 @@ public sealed class CapabilityOptionAuthoringTests
             .TokenSet("vacuum.selectedAreas", true, Rooms)
             .OpenEnum("vacuum.fanSpeed", true, Modes);
 
-        builder.Build().Capabilities.Should().AllSatisfy(c => c.Options.Should().BeNull());
+        builder.Build().Capabilities.Should().NotBeEmpty().And.AllSatisfy(c => c.Options.Should().BeNull());
         builder.DroppedOptionMetadata.Should().BeEmpty();
     }
 

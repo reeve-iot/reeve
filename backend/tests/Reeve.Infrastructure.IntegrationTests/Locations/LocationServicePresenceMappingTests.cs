@@ -64,7 +64,7 @@ public class LocationServicePresenceMappingTests
 
         var mapping = await dbContext.UserPresenceDevices.SingleAsync();
         mapping.ReporterLabel.Should().BeNull();
-        (await dbContext.UserLocations.Select(fix => fix.ReporterLabel).ToListAsync()).Should().AllSatisfy(label => label.Should().BeNull());
+        (await dbContext.UserLocations.Select(fix => fix.ReporterLabel).ToListAsync()).Should().NotBeEmpty().And.AllSatisfy(label => label.Should().BeNull());
     }
 
     [Fact]

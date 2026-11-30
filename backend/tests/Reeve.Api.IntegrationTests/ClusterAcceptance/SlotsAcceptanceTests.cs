@@ -51,7 +51,7 @@ public sealed class SlotsAcceptanceTests(ClusterAcceptanceFactory factory) : IDi
                 () => held.Journal.Runs.Count >= Limit && triggers.Count(trigger => !trigger.IsCompleted) <= Limit,
                 "two runs enter their step and every trigger past the limit is dropped");
             held.Journal.Runs.Should().HaveCount(Limit, "nine triggers on three replicas start two runs");
-            triggers.Where(trigger => trigger.IsCompleted).Should().OnlyContain(trigger => trigger.IsCompletedSuccessfully, "a dropped trigger is not a failure");
+            triggers.Where(trigger => trigger.IsCompleted).Should().NotBeEmpty().And.OnlyContain(trigger => trigger.IsCompletedSuccessfully, "a dropped trigger is not a failure");
 
             var finished = held.Journal.Runs[0];
             held.Journal.Finish(finished);
@@ -185,12 +185,12 @@ public sealed class SlotsAcceptanceTests(ClusterAcceptanceFactory factory) : IDi
                 "the beat's re-acquire is refused on a host that is not serving, so the run ends with its budget lost");
             Stopwatch.GetElapsedTime(fencedAt, bRun.Ticks[^1]).Should().BeLessThanOrEqualTo(
                 stepsBound, "B's non-dispatch steps go on until its next heartbeat, plus the step in flight");
-            bRun.Dispatches.Should().OnlyContain(at => at < dispatchClosedAt, "a fenced host dispatches nothing from step 4");
+            bRun.Dispatches.Should().NotBeEmpty().And.OnlyContain(at => at < dispatchClosedAt, "a fenced host dispatches nothing from step 4");
 
             var next = await peerRun;
             Stopwatch.GetElapsedTime(fencedAt, next.EnteredAt).Should().BeGreaterThan(
                 -slack, "B's place is free only from fence step 3, so no peer's run entered before step 0");
-            OverLimit(held.Journal.Runs, Limit).Should().OnlyContain(
+            OverLimit(held.Journal.Runs, Limit).Should().NotBeEmpty().And.OnlyContain(
                 span => Stopwatch.GetElapsedTime(fencedAt, span.From) > -slack
                     && Stopwatch.GetElapsedTime(fencedAt, span.To) <= stepsBound + RunJournal.TickInterval,
                 "more than two run only from step 0 until B's run has ended at its next heartbeat");
@@ -456,7 +456,7 @@ public sealed class SlotsAcceptanceTests(ClusterAcceptanceFactory factory) : IDi
     {
         var round = hosts.Select(held.TriggerOn).ToArray();
         await Waits.UntilAsync(() => round.All(trigger => trigger.IsCompleted), because, Overrun);
-        round.Should().OnlyContain(trigger => trigger.IsCompletedSuccessfully, because);
+        round.Should().NotBeEmpty().And.OnlyContain(trigger => trigger.IsCompletedSuccessfully, because);
     }
 
     private static async Task AskUntilCancelledAsync(HeldWorkflow held, Func<IReadOnlyList<IServiceProvider>> hosts, CancellationToken cancellationToken)

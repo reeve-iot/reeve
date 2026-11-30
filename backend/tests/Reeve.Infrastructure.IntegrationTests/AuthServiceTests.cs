@@ -170,7 +170,7 @@ public sealed class AuthServiceTests
 
         await authService.LogoutAsync(context.User.Id);
 
-        dbContext.RefreshTokens.ToList().Should().OnlyContain(entity => entity.RevokedAtUtc != null);
+        dbContext.RefreshTokens.ToList().Should().NotBeEmpty().And.OnlyContain(entity => entity.RevokedAtUtc != null);
     }
 
     [Fact]

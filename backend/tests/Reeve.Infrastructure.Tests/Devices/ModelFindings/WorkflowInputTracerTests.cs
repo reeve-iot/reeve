@@ -173,7 +173,7 @@ public sealed class WorkflowInputTracerTests
 
         var trace = WorkflowInputTracer.Trace(canvas);
 
-        trace.Reaches.Should().OnlyContain(r => r.Node.NodeId == "set");
+        trace.Reaches.Should().NotBeEmpty().And.OnlyContain(r => r.Node.NodeId == "set");
     }
 
     [Fact]

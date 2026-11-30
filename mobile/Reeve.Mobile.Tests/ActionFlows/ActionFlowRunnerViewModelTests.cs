@@ -301,7 +301,7 @@ public sealed class ActionFlowRunnerViewModelTests
         submit.StepId.Should().Be("s1");
         submit.Answers.Should().ContainSingle().Which.Should().Be(new KeyValuePair<string, object?>("value", Secret));
         vm.Phase.Should().Be(ActionFlowPhase.Done);
-        Shown(vm).Should().OnlyContain(text => !text.Contains("SECRET"));
+        Shown(vm).Should().NotBeEmpty().And.OnlyContain(text => !text.Contains("SECRET"));
     }
 
     [Fact]
@@ -578,7 +578,7 @@ public sealed class ActionFlowRunnerViewModelTests
         api.Submits.Should().ContainSingle("the value is sent once, never retried on its own");
         vm.Phase.Should().Be(ActionFlowPhase.Failed);
         api.Aborts.Should().Equal("flow-1");
-        Shown(vm).Should().OnlyContain(text => !text.Contains("SECRET"));
+        Shown(vm).Should().NotBeEmpty().And.OnlyContain(text => !text.Contains("SECRET"));
     }
 
     [Fact]

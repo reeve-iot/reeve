@@ -82,7 +82,7 @@ public sealed class PluginBuildVerifierTests : IDisposable
         result.Builds.Select(b => b.Declaration.TargetFramework).Should().Equal("net10.0", "net11.0");
         result.Builds.Select(b => b.EntryPath).Should().Equal(
             Path.Combine(_layer, "net10.0", Entry), Path.Combine(_layer, "net11.0", Entry));
-        result.Builds.Should().OnlyContain(b => b.Signature.Status == SignatureStatus.Verified);
+        result.Builds.Should().NotBeEmpty().And.OnlyContain(b => b.Signature.Status == SignatureStatus.Verified);
         result.Signature.Status.Should().Be(SignatureStatus.Verified);
         result.Signature.VerifyingPublicKeyEd25519.Should().Be(Candidate(_key).PublicKeyEd25519);
     }

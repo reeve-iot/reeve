@@ -56,7 +56,7 @@ public sealed class AlertAccessTests
         var held = Holding(PermissionCodes.EgressView);
         var viewable = AlertAccess.ViewableKinds(held);
         viewable.Should().Contain("egress.denied");
-        viewable.Should().OnlyContain(code => AlertKindCatalog.All[code].ViewPermission == PermissionCodes.EgressView);
+        viewable.Should().NotBeEmpty().And.OnlyContain(code => AlertKindCatalog.All[code].ViewPermission == PermissionCodes.EgressView);
     }
 
     [Fact]

@@ -78,7 +78,7 @@ public sealed class AppliedSnapshotBoundedResolutionTests : IDisposable
         (await harness.Resolver.Entered.WaitAsync(TimeSpan.FromSeconds(10))).Should().BeTrue();
         (await harness.Resolver.Entered.WaitAsync(TimeSpan.FromSeconds(10))).Should().BeTrue();
         harness.Time.Advance(harness.Budget);
-        harness.Resolver.HangingTokens.Should().OnlyContain(token => !token.IsCancellationRequested, "the budget of the reconcile does not bound the pass");
+        harness.Resolver.HangingTokens.Should().NotBeEmpty().And.OnlyContain(token => !token.IsCancellationRequested, "the budget of the reconcile does not bound the pass");
         harness.Time.Advance(AppliedSnapshotExecutor.Interval);
         var verdict = await judge;
 
@@ -97,7 +97,7 @@ public sealed class AppliedSnapshotBoundedResolutionTests : IDisposable
         (await harness.Resolver.Entered.WaitAsync(TimeSpan.FromSeconds(10))).Should().BeTrue();
         (await harness.Resolver.Entered.WaitAsync(TimeSpan.FromSeconds(10))).Should().BeTrue();
         harness.Time.Advance(harness.Budget);
-        harness.Resolver.HangingTokens.Should().OnlyContain(token => !token.IsCancellationRequested, "the budget of the reconcile does not bound the pass");
+        harness.Resolver.HangingTokens.Should().NotBeEmpty().And.OnlyContain(token => !token.IsCancellationRequested, "the budget of the reconcile does not bound the pass");
         harness.Time.Advance(AppliedSnapshotExecutor.Interval);
 
         var failed = async () => await effects;

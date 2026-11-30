@@ -289,7 +289,7 @@ public sealed class DomainExceptionHandlerTests
 
         roots.Should().HaveCountGreaterThan(1,
             "the corpus must span the workflow-library split or this gate cannot see the prefix it exists to guard");
-        roots.Should().OnlyContain(root => DomainExceptionHandler.IsFirstPartyNamespace(root));
+        roots.Should().NotBeEmpty().And.OnlyContain(root => DomainExceptionHandler.IsFirstPartyNamespace(root));
     }
 
     [Fact]

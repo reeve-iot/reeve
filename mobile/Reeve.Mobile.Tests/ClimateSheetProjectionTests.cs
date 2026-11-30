@@ -28,7 +28,7 @@ public sealed class ClimateSheetProjectionTests
     {
         var view = ClimateFixtures.View(ClimateFixtures.AirConditioner());
 
-        view.Surface.Mode!.Options.Should().OnlyContain(option => option.GlyphKey != null);
+        view.Surface.Mode!.Options.Should().NotBeEmpty().And.OnlyContain(option => option.GlyphKey != null);
     }
 
     [Theory]
@@ -93,7 +93,7 @@ public sealed class ClimateSheetProjectionTests
 
         view.Surface.Setpoint!.IsControllable.Should().BeFalse();
         view.Surface.Mode!.IsControllable.Should().BeFalse();
-        view.Surface.Extras.Should().OnlyContain(extra => !extra.IsControllable);
+        view.Surface.Extras.Should().NotBeEmpty().And.OnlyContain(extra => !extra.IsControllable);
     }
 
     [Fact]
@@ -168,7 +168,7 @@ public sealed class ClimateSheetProjectionTests
         var viewOnly = ClimateFixtures.View(ClimateFixtures.AirConditioner(canControl: false, with: [ClimateKeys.HeatingSetpoint, ClimateKeys.TargetHumidity]));
         var readOnly = ClimateFixtures.View(ClimateFixtures.AirConditioner(readOnly: [ClimateKeys.CoolingSetpoint], with: [ClimateKeys.HeatingSetpoint, ClimateKeys.CoolingSetpoint]));
 
-        viewOnly.Surface.Numbers.Should().OnlyContain(n => !n.IsControllable);
+        viewOnly.Surface.Numbers.Should().NotBeEmpty().And.OnlyContain(n => !n.IsControllable);
         readOnly.Surface.Numbers.Single(n => n.Key == ClimateKeys.CoolingSetpoint).IsControllable.Should().BeFalse();
         readOnly.Surface.Numbers.Single(n => n.Key == ClimateKeys.HeatingSetpoint).IsControllable.Should().BeTrue();
     }

@@ -414,7 +414,7 @@ public class MediaPlaneWebRtcSessionOpenerTests
 
         await opened.Session!.SendAsync(new CameraSignal(CameraSignalKind.Offer, Sdp: ViewerOffer));
 
-        plane.Calls.Should().OnlyContain(call => call.Credential == "Basic cmVldmU6cGxhbmUtcGFzc3dvcmQ=");
+        plane.Calls.Should().NotBeEmpty().And.OnlyContain(call => call.Credential == "Basic cmVldmU6cGxhbmUtcGFzc3dvcmQ=");
     }
 
     [Fact]
@@ -565,7 +565,7 @@ public class MediaPlaneWebRtcSessionOpenerTests
         direct.Received.Should().ContainSingle(signal => signal.Kind == CameraSignalKind.Offer);
         sink.Signals.Should().ContainSingle(signal => signal.Kind == CameraSignalKind.Answer);
         sink.Signals.Should().NotContain(signal => signal.Kind == CameraSignalKind.End);
-        sink.Signals.Should().OnlyContain(signal => signal.Via == null);
+        sink.Signals.Should().NotBeEmpty().And.OnlyContain(signal => signal.Via == null);
     }
 
     [Fact]

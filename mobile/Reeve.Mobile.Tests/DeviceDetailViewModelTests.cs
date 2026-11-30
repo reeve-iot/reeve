@@ -1273,7 +1273,7 @@ public sealed class DeviceDetailViewModelTests
         await sut.TurnAllOffCommand.ExecuteAsync(null);
 
         commands.Should().HaveCount(2);
-        commands.Should().OnlyContain(command => command.Values[0].BoolValue == false);
+        commands.Should().NotBeEmpty().And.OnlyContain(command => command.Values[0].BoolValue == false);
         commands.Select(command => command.Values[0].Key).Should().BeEquivalentTo("switch.channels[0].isOn", "switch.channels[1].isOn");
         strip.Shown.Should().ContainSingle();
         strip.Shown[0].Message.Should().Contain("Turn both off").And.Contain("2 things changed");

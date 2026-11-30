@@ -627,7 +627,7 @@ public class MediaMtxControlClientTests
 
         var body = Added(plane).Body;
         body.Should().Contain("operator:has%C5%82o1@camera.invalid:554");
-        body.ToCharArray().Should().OnlyContain(c => c <= '\u007f');
+        body.ToCharArray().Should().NotBeEmpty().And.OnlyContain(c => c <= '\u007f');
     }
 
     [Fact]
@@ -1002,7 +1002,7 @@ public class MediaMtxControlClientTests
         await Client(plane).EnsurePathAsync("cam-1", ACamera(), CancellationToken.None);
 
         plane.Calls.Should().HaveCountGreaterThan(1);
-        plane.Calls.Should().OnlyContain(call => call.Credential == "Basic cmVldmU6cGxhbmUtcGFzc3dvcmQ=");
+        plane.Calls.Should().NotBeEmpty().And.OnlyContain(call => call.Credential == "Basic cmVldmU6cGxhbmUtcGFzc3dvcmQ=");
     }
 
     [Fact]

@@ -44,7 +44,7 @@ public sealed class RecoveryRequestTests : PluginInstanceManagerExitTestBase
         requested.Should().Be(2);
         var reads = new[] { await _rows.NextReadAsync(), await _rows.NextReadAsync() };
         reads.Select(read => read.Id).Should().BeEquivalentTo([a, b]);
-        reads.Should().OnlyContain(read => !read.Result.Task.IsCompleted);
+        reads.Should().NotBeEmpty().And.OnlyContain(read => !read.Result.Task.IsCompleted);
         foreach (var read in reads) read.Release(null);
         await Task.WhenAll(manager.SettledAsync(a), manager.SettledAsync(b)).WaitAsync(ScriptedRowStore.Guard);
     }

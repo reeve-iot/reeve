@@ -154,7 +154,7 @@ public sealed class WorkflowStartRefusalTests
         for (var start = 0; start < 3; start++)
             answers.Add(await StartAsync());
 
-        answers.Should().AllSatisfy(answer => answer.Should().BeOfType<WorkflowStartAnswer.Refused>()
+        answers.Should().NotBeEmpty().And.AllSatisfy(answer => answer.Should().BeOfType<WorkflowStartAnswer.Refused>()
             .Which.Refusal.Reason.Should().Be(reason));
         _log.At(LogLevel.Error).Should().BeEmpty("a refusal is a verdict about the workflow, not a fault of this start");
         var line = _log.At(LogLevel.Warning).Should().ContainSingle().Which;

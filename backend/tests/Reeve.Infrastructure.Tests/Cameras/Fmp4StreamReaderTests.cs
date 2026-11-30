@@ -142,7 +142,7 @@ public sealed class Fmp4StreamReaderTests
     {
         var head = Fmp4StreamReader.TryRead(Head(), contentType)!;
 
-        head.MimeTypes.Should().OnlyContain(m => m.StartsWith("video/mp4; codecs=", StringComparison.Ordinal));
+        head.MimeTypes.Should().NotBeEmpty().And.OnlyContain(m => m.StartsWith("video/mp4; codecs=", StringComparison.Ordinal));
     }
 
     [Fact]

@@ -505,7 +505,7 @@ public sealed class VacuumSheetTests
         await sut.LocateCommand.ExecuteAsync(null);
 
         sender.Sent.Select(value => value.TokenValue).Should().Equal("pause", "stop", "return_to_base", "locate");
-        sender.Sent.Should().OnlyContain(value => value.Key == "vacuum.command" && value.Kind == CapabilityKind.Enum);
+        sender.Sent.Should().NotBeEmpty().And.OnlyContain(value => value.Key == "vacuum.command" && value.Kind == CapabilityKind.Enum);
     }
 
     [Fact]
@@ -542,7 +542,7 @@ public sealed class VacuumSheetTests
         await sut.ChooseCommand.ExecuteAsync(sut.ChoiceChips[1]);
 
         sender.Sent.Should().BeEmpty();
-        sut.AreaChips.Should().OnlyContain(chip => !chip.IsSelected);
+        sut.AreaChips.Should().NotBeEmpty().And.OnlyContain(chip => !chip.IsSelected);
         sut.PrimaryEnabled.Should().BeFalse();
     }
 
@@ -658,7 +658,7 @@ public sealed class VacuumSheetTests
         await sut.Vacuum.CleanCommand.ExecuteAsync(null);
 
         commands.Should().HaveCount(2);
-        commands.Should().OnlyContain(command => command.DeviceType == DeviceType.Vacuum && command.Values.Count == 1);
+        commands.Should().NotBeEmpty().And.OnlyContain(command => command.DeviceType == DeviceType.Vacuum && command.Values.Count == 1);
         commands[0].Values[0].Key.Should().Be(Areas);
         commands[0].Values[0].TokensValue.Should().Equal("Lounge");
         commands[1].Values[0].TokenValue.Should().Be("start");
@@ -683,7 +683,7 @@ public sealed class VacuumSheetTests
 
         sut.StatusMessage.Should().NotBeNullOrWhiteSpace();
         reads.Should().BeGreaterThan(readsBefore);
-        sut.Vacuum.AreaChips.Should().OnlyContain(chip => !chip.IsSelected);
+        sut.Vacuum.AreaChips.Should().NotBeEmpty().And.OnlyContain(chip => !chip.IsSelected);
         sut.Vacuum.IsBusy.Should().BeFalse();
     }
 

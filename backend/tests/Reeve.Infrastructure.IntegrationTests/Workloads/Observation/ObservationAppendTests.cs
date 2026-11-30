@@ -264,6 +264,6 @@ public sealed class ObservationAppendTests(RedisContainerFixture redis) : Observ
 
         var drops = (await EntriesAsync()).Skip(1).ToList();
         drops.Select(e => Field(e, "g")).Should().Equal("too-large", "overflow", "paused");
-        drops.Should().OnlyContain(e => e["f"].IsNull);
+        drops.Should().NotBeEmpty().And.OnlyContain(e => e["f"].IsNull);
     }
 }

@@ -279,7 +279,7 @@ public class MatterOnboardingHandlerTests
 
         _apiClient.InitiateCallCount.Should().Be(1, "a retryable complete re-completes in place — it must NOT re-initiate");
         _apiClient.CompleteCallCount.Should().BeGreaterThanOrEqualTo(2);
-        completedSessionIds.Should().OnlyContain(id => id == "sess-retry", "every re-complete targets the SAME sessionId");
+        completedSessionIds.Should().NotBeEmpty().And.OnlyContain(id => id == "sess-retry", "every re-complete targets the SAME sessionId");
         (await _secureStorage.GetAsync(HoldKey)).Should().BeNull("a follow-up success settles and clears the hold");
     }
 
@@ -329,7 +329,7 @@ public class MatterOnboardingHandlerTests
 
         attemptTimes.Should().HaveCount(3);
         attemptTimes.Zip(attemptTimes.Skip(1), (earlier, later) => later - earlier)
-            .Should().OnlyContain(gap => gap >= TimeSpan.FromSeconds(1),
+            .Should().NotBeEmpty().And.OnlyContain(gap => gap >= TimeSpan.FromSeconds(1),
                 "a plugin restart lasts seconds, so back-to-back re-completes would all land inside it");
     }
 
@@ -829,7 +829,7 @@ public class MatterOnboardingHandlerTests
 
         reported.Select(p => p.Phase).Should().Equal(
             [OnboardingHandlerPhase.SessionCreated, OnboardingHandlerPhase.HandingOffToServer]);
-        reported.Should().OnlyContain(p => p.SessionId == "sess-phases", "both signals name the authoritative session");
+        reported.Should().NotBeEmpty().And.OnlyContain(p => p.SessionId == "sess-phases", "both signals name the authoritative session");
 
         phasesAtCommission.Should().Be(
             1,
@@ -1212,13 +1212,13 @@ public class MatterOnboardingHandlerTests
         }
 
         relayTokens.Should().NotBeEmpty("the entry point must actually have relayed, or this asserts nothing");
-        relayTokens.Should().AllSatisfy(cancellable => cancellable.Should().BeFalse(
+        relayTokens.Should().NotBeEmpty().And.AllSatisfy(cancellable => cancellable.Should().BeFalse(
             "aborting an in-flight POST /complete strands the row in `commissioning` with no node — the backend "
             + "rethrows the cancellation WITHOUT failing the row — for a device that may already be on the fabric"
             + ". No entry point may hand it a token anyone can fire"));
 
         ackTokens.Should().NotBeEmpty("the settled relay must actually have acked, or this asserts nothing");
-        ackTokens.Should().AllSatisfy(cancellable => cancellable.Should().BeFalse(
+        ackTokens.Should().NotBeEmpty().And.AllSatisfy(cancellable => cancellable.Should().BeFalse(
             "abandoning the ack leaves a hold whose complete has already succeeded: step 1b then refuses every "
             + "future add behind it, and every sweep re-POSTs the SECRET passcode from it"));
     }

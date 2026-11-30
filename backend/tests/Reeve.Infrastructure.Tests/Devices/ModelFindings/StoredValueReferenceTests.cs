@@ -399,6 +399,6 @@ public sealed class AutomationTriggerValueTests
     [Fact]
     public void A_trigger_of_another_type_carries_no_value()
     {
-        References("climate.mode", "cool", type: "DeviceEvent").Should().OnlyContain(reference => reference.StoredText == null);
+        References("climate.mode", "cool", type: "DeviceEvent").Should().NotBeEmpty().And.OnlyContain(reference => reference.StoredText == null);
     }
 }

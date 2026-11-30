@@ -97,7 +97,7 @@ public sealed class LogicalDeviceMergeReferenceTests
             .Concat(await db.SharedDashboards.AsNoTracking().Where(item => item.Id == sharedDashboard.Id).Select(item => new { item.Id, item.DefinitionJson }).ToListAsync())
             .ToList();
         dashboards.Should().HaveCount(2);
-        dashboards.Should().OnlyContain(item => item.DefinitionJson.Contains(target.ToString("D"), StringComparison.OrdinalIgnoreCase));
+        dashboards.Should().NotBeEmpty().And.OnlyContain(item => item.DefinitionJson.Contains(target.ToString("D"), StringComparison.OrdinalIgnoreCase));
         (await MissingReferenceReader.ForDashboardsAsync(db, dashboards.Select(item => (item.Id, (string?)item.DefinitionJson)), CancellationToken.None))
             .Should().BeEmpty();
         (await db.Helpers.AsNoTracking().SingleAsync(item => item.Id == helper.Id)).Should()
@@ -132,7 +132,7 @@ public sealed class LogicalDeviceMergeReferenceTests
 
         logger.Information.Should().Contain(line => line.Contains("'night_mode'") && line.Contains(absorbedHelper.Id.ToString()));
         var sharedActions = await db.SceneDeviceActions.AsNoTracking().Where(action => action.SceneId == shared.Id).ToListAsync();
-        sharedActions.Should().OnlyContain(action => action.LogicalDeviceId == target);
+        sharedActions.Should().NotBeEmpty().And.OnlyContain(action => action.LogicalDeviceId == target);
         sharedActions.Select(action => action.Id).Should().BeEquivalentTo([targetAction.Id, absorbedBrightness.Id]);
         sharedActions.Single(action => action.Id == targetAction.Id).TargetValueJson.Should().Contain("true");
         (await db.SceneDeviceActions.AsNoTracking().SingleAsync(action => action.SceneId == other.Id)).Should()

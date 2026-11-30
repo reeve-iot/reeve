@@ -56,7 +56,7 @@ public sealed class WorkloadMetricsTests : IDisposable
         act.Should().NotThrow();
 
         var observed = CollectByState();
-        observed.Values.Should().OnlyContain(v => v == 0);
+        observed.Values.Should().NotBeEmpty().And.OnlyContain(v => v == 0);
     }
 
     private Dictionary<string, int> CollectByState()

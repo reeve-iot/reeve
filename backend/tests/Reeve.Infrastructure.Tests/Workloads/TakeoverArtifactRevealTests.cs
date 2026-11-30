@@ -60,11 +60,11 @@ public sealed class TakeoverArtifactRevealTests
         composeContent.Should().Contain($"name: \"{expectedVolumeName}\"",
             "the takeover compose pins the EXACT live docker volume name so a manual re-run adopts the same volume");
 
-        h.Captured.Should().OnlyContain(c => c.RevealToken == false,
+        h.Captured.Should().NotBeEmpty().And.OnlyContain(c => c.RevealToken == false,
             "the takeover render is external-secret mode — it references the token, never reveals/mints it");
         composeContent.Should().Contain("REEVE_WORKLOAD_TOKEN",
             "the artifact references the EXISTING per-instance workload token (the operator supplies its value)");
-        h.Captured.Should().OnlyContain(c => c.Result.SecretsRevealed == false);
+        h.Captured.Should().NotBeEmpty().And.OnlyContain(c => c.Result.SecretsRevealed == false);
 
         h.Tokens.MintCount.Should().Be(0, "the switch does NOT mint a new token — the existing one is referenced");
         h.Tokens.RotateCount.Should().Be(0, "the switch does NOT rotate the token (rotation stays an explicit operator action)");
@@ -80,7 +80,7 @@ public sealed class TakeoverArtifactRevealTests
 
         h.Captured.Select(c => c.Format).Should().Equal(
             WorkloadArtifactFormatId.Parse("compose"), WorkloadArtifactFormatId.Parse("kubernetes"));
-        h.Captured.Should().OnlyContain(c => c.Result.Outcome == WorkloadArtifactRenderOutcome.Success);
+        h.Captured.Should().NotBeEmpty().And.OnlyContain(c => c.Result.Outcome == WorkloadArtifactRenderOutcome.Success);
     }
 
     [Fact]
@@ -93,8 +93,8 @@ public sealed class TakeoverArtifactRevealTests
         var takeoverAudits = h.Audit.Entries
             .Where(e => e.Action == WorkloadArtifactTakeoverRenderer.TakeoverAuditAction).ToList();
         takeoverAudits.Should().HaveCount(2, "one per-render audit entry per rendered format (compose + kubernetes)");
-        takeoverAudits.Should().OnlyContain(e => e.EntityId == h.Instance.Id);
-        takeoverAudits.Should().OnlyContain(e => e.EntityType == "workload-instance");
+        takeoverAudits.Should().NotBeEmpty().And.OnlyContain(e => e.EntityId == h.Instance.Id);
+        takeoverAudits.Should().NotBeEmpty().And.OnlyContain(e => e.EntityType == "workload-instance");
         h.Audit.Entries.Should().NotContain(e => e.Action == "workloads.artifact.revealed",
             "a takeover render is external-secret mode — it never writes a token-reveal audit");
     }

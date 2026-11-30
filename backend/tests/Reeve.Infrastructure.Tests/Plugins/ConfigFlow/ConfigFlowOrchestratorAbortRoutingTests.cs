@@ -234,7 +234,7 @@ public sealed partial class ConfigFlowOrchestratorTests
         await Settled(replicas.Owner);
         await Settled(replicas.Aborter);
         (replicas.OwnerPlugin.Ends.Count + replicas.AborterPlugin.Ends.Count).Should().Be(1);
-        replicas.OwnerPlugin.Ends.Should().OnlyContain(e => e.Reason == ConfigFlowEndReason.Aborted);
+        replicas.OwnerPlugin.Ends.Should().NotBeEmpty().And.OnlyContain(e => e.Reason == ConfigFlowEndReason.Aborted);
     }
 
     [Fact]

@@ -446,7 +446,7 @@ public sealed class ScriptHostServicesTests
         exceptions[0].Should().BeOfType<InvalidOperationException>()
             .Which.Message.Should().Contain("depth",
                 "the innermost engine re-entry must capture the depth-cap InvalidOperationException");
-        exceptions.Skip(1).Should().AllSatisfy(e => e.Should().BeNull(),
+        exceptions.Skip(1).Should().NotBeEmpty().And.AllSatisfy(e => e.Should().BeNull(),
             "all outer engine re-entries must succeed (the depth guard only fires at the deepest level)");
     }
 

@@ -96,7 +96,7 @@ public sealed class WorkloadsControllerTests
             "AwaitingApproval", "ApprovalStateUnavailable", "ResolutionFailed");
         body.Items.Select(item => item.ParameterName).Should().Equal(
             "database.password", "cache.password", "smtp.password");
-        body.Items.Should().OnlyContain(item => item.Reference != null
+        body.Items.Should().NotBeEmpty().And.OnlyContain(item => item.Reference != null
             && item.Reference.StartsWith("secret://", StringComparison.Ordinal));
         using var json = System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(body));
         foreach (var item in json.RootElement.GetProperty("items").EnumerateArray())

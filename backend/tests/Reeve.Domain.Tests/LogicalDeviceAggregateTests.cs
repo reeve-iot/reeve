@@ -773,7 +773,7 @@ public sealed class LogicalDeviceAggregateTests
 
         device.ReclassifySingleSource(s1.Id, "Climate", _now.AddMinutes(1));
         device.DeviceType.Should().Be("Light");
-        device.Sources.Select(source => source.DeviceType).Should().OnlyContain(type => type == "Light");
+        device.Sources.Select(source => source.DeviceType).Should().NotBeEmpty().And.OnlyContain(type => type == "Light");
     }
 
     [Fact]

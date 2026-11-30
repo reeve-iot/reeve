@@ -482,7 +482,7 @@ public sealed class ObservationWriteQueueTests
         }
 
         process.UsedBytes.Should().Be(0);
-        queues.Should().OnlyContain(q => q.QueuedBytes <= ObservationWriteQueue.MarkerAllowanceBytes && q.Count == 1);
+        queues.Should().NotBeEmpty().And.OnlyContain(q => q.QueuedBytes <= ObservationWriteQueue.MarkerAllowanceBytes && q.Count == 1);
     }
 
     [Fact]
@@ -1034,7 +1034,7 @@ public sealed class ObservationWriteQueueTests
         await producer;
 
         appended.Select(e => e.Q).Should().BeInAscendingOrder().And.OnlyHaveUniqueItems();
-        appended.Should().OnlyContain(e => e.Drop == ObservationDrop.None ? e.Payload != null : e.Payload == null);
+        appended.Should().NotBeEmpty().And.OnlyContain(e => e.Drop == ObservationDrop.None ? e.Payload != null : e.Payload == null);
         appended[^1].Q.Should().BeLessThanOrEqualTo(total);
         queue.AssignedQ.Should().Be(total);
         queue.QueuedBytes.Should().Be(0);

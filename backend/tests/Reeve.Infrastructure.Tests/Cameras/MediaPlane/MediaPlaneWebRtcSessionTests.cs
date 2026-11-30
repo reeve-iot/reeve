@@ -156,8 +156,8 @@ public class MediaPlaneWebRtcSessionTests
         patches.Select(request => request.Body).Should().ContainInOrder(
             "m=video 9 UDP/TLS/RTP/SAVPF 96\r\na=mid:0\r\na=candidate:one 1 udp 10 203.0.113.1 5000 typ srflx ufrag abcd\r\n",
             "m=video 9 UDP/TLS/RTP/SAVPF 96\r\na=mid:0\r\na=candidate:two 1 udp 9 203.0.113.2 5001 typ srflx\r\n");
-        patches.Should().OnlyContain(request => request.ContentType == "application/trickle-ice-sdpfrag");
-        patches.Should().OnlyContain(request => !request.Body.Contains("ice-ufrag", StringComparison.OrdinalIgnoreCase)
+        patches.Should().NotBeEmpty().And.OnlyContain(request => request.ContentType == "application/trickle-ice-sdpfrag");
+        patches.Should().NotBeEmpty().And.OnlyContain(request => !request.Body.Contains("ice-ufrag", StringComparison.OrdinalIgnoreCase)
             && !request.Body.Contains("ice-pwd", StringComparison.OrdinalIgnoreCase));
     }
 

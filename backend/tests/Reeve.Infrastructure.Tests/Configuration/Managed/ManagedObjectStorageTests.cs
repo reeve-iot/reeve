@@ -221,7 +221,7 @@ public sealed class ManagedObjectStorageTests
         var built = ManagedObjectStorage.Build(new ManagedObjectStorageOptions { Providers = [S3("zeta"), Fs("fs"), S3("alpha", "b2")] });
 
         built.Providers.Select(p => p.Name).Should().Equal("db", "alpha", "fs", "zeta");
-        built.Providers.Skip(1).Should().OnlyContain(p => p.Origin == ObjectStorageProviderOrigin.Managed);
+        built.Providers.Skip(1).Should().NotBeEmpty().And.OnlyContain(p => p.Origin == ObjectStorageProviderOrigin.Managed);
         built.Find("alpha")!.Region.Should().Be("us-east-1", "a provider without a region reads as the default region");
         built.Find("alpha")!.SecretKey.Should().Be("sk");
     }

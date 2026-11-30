@@ -201,7 +201,7 @@ public sealed class AlertSubscriberGrantBackstopTests : IAsyncLifetime
         await PublishAsync(ThirdAlert);
 
         EveryDelivery().Should().NotBeEmpty("the retry on the generation that carries the revocation delivers");
-        EveryDelivery().Should().OnlyContain(codes => codes.Count == 0,
+        EveryDelivery().Should().NotBeEmpty().And.OnlyContain(codes => codes.Count == 0,
             "a facade built before the revocation is refused at install and never serves an alert");
         ((IAlertSubscriberGrants)_alertBus).SubscriberGrants().Single().Grant.Effective.Codes.Should().BeEmpty();
     }

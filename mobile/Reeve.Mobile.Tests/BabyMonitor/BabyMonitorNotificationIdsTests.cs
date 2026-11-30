@@ -35,7 +35,7 @@ public sealed class BabyMonitorNotificationIdsTests
     public void Every_baby_monitor_notification_is_recognised_and_an_unrelated_one_is_not()
     {
         Slots.Select(BabyMonitorNotificationIds.Alarm).Append(BabyMonitorNotificationIds.Problem)
-            .Should().OnlyContain(id => BabyMonitorNotificationIds.IsBabyMonitor(id));
+            .Should().NotBeEmpty().And.OnlyContain(id => BabyMonitorNotificationIds.IsBabyMonitor(id));
         BabyMonitorNotificationIds.IsBabyMonitor(4201).Should().BeFalse("the background service's tile is not ours to cancel");
         BabyMonitorNotificationIds.IsBabyMonitor(5000).Should().BeFalse("automation notifications are not ours to cancel");
     }
@@ -43,8 +43,8 @@ public sealed class BabyMonitorNotificationIdsTests
     [Fact]
     public void Only_a_profiles_alarm_notification_is_recognised_as_an_alarm()
     {
-        Slots.Select(BabyMonitorNotificationIds.Alarm).Should().OnlyContain(id => BabyMonitorNotificationIds.IsAlarm(id));
-        Enumerable.Range(0, 100).Select(BabyMonitorNotificationIds.Notice).Should().OnlyContain(id => !BabyMonitorNotificationIds.IsAlarm(id));
+        Slots.Select(BabyMonitorNotificationIds.Alarm).Should().NotBeEmpty().And.OnlyContain(id => BabyMonitorNotificationIds.IsAlarm(id));
+        Enumerable.Range(0, 100).Select(BabyMonitorNotificationIds.Notice).Should().NotBeEmpty().And.OnlyContain(id => !BabyMonitorNotificationIds.IsAlarm(id));
         BabyMonitorNotificationIds.IsAlarm(BabyMonitorNotificationIds.Problem).Should().BeFalse();
     }
 

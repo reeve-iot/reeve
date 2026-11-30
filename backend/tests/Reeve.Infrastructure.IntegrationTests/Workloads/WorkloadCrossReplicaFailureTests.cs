@@ -121,7 +121,7 @@ public sealed class WorkloadCrossReplicaFailureTests(RedisContainerFixture redis
         await EventuallyAsync(() => b.HandoverOutcomes().Count(o => o == ObservationHandover.BufferFullOutcome) == 1,
             "exactly one of the two handovers recorded the process cap as what released it");
         b.HandoverOutcomes().Should().NotContain(ObservationHandover.TimeoutOutcome);
-        _harness.AllPlugins().Should().OnlyContain(p => p.MaxConcurrent == 1 && p.Duplicates.Count == 0);
+        _harness.AllPlugins().Should().NotBeEmpty().And.OnlyContain(p => p.MaxConcurrent == 1 && p.Duplicates.Count == 0);
         b.SecondPlugin.Duplicates.Should().BeEmpty("the second instance was called {0}", string.Join(",", b.SecondPlugin.Calls));
     }
 

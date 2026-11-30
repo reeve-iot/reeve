@@ -74,7 +74,7 @@ public class ResourceIndexMaterializationServiceTests : IDisposable
 
         var plugins = await db.PluginRepositories.ToListAsync();
         plugins.Should().HaveCount(2);
-        plugins.Should().AllSatisfy(p =>
+        plugins.Should().NotBeEmpty().And.AllSatisfy(p =>
         {
             p.OwnerIndexId.Should().Be(index.Id);
             p.OwnerIndexAdopted.Should().BeFalse();

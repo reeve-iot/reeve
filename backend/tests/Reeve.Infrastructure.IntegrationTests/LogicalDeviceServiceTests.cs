@@ -1125,7 +1125,7 @@ public sealed class LogicalDeviceServiceTests
             .ToListAsync();
         targetRows.Should().HaveCount(2);
         targetRows.Select(r => r.FriendlyName).Should().BeEquivalentTo(new[] { "Kitchen", "Pantry" });
-        targetRows.Should().OnlyContain(r => r.CapabilityKey == "outlet.channels");
+        targetRows.Should().NotBeEmpty().And.OnlyContain(r => r.CapabilityKey == "outlet.channels");
         (await freshContext.DeviceChannelLabels.AnyAsync(l => l.LogicalDeviceId == sourceId)).Should().BeFalse();
     }
 

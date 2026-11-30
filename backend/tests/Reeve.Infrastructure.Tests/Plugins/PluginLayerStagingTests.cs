@@ -63,7 +63,7 @@ public sealed class PluginLayerStagingTests : IDisposable
         InstalledPluginManifest.FindConventionAssemblies(bundled, [], null).Select(Path.GetFileName).Should().Equal("Reeve.Plugins.Live.dll");
         var walked = InstalledPluginManifestCache.Walk(bundled, afterListing: null);
         walked.ManifestPaths.Should().ContainSingle().Which.Should().StartWith(live);
-        walked.Directories.Should().OnlyContain(stamp => !stamp.Path.Contains(PluginLayerStaging.DirectoryName));
+        walked.Directories.Should().NotBeEmpty().And.OnlyContain(stamp => !stamp.Path.Contains(PluginLayerStaging.DirectoryName));
     }
 
     private void WriteLeftover(string name, DateTime lastWrite)
@@ -88,9 +88,9 @@ public sealed class PluginLayerStagingTests : IDisposable
         InstalledPluginManifest.ScanInstallRoot(InstallRoot).Select(m => m.PluginTypeId).Should().Equal("live.type");
         InstalledPluginManifest.FindConventionAssemblies(InstallRoot, [], null).Select(Path.GetFileName).Should().Equal("Reeve.Plugins.Live.dll");
         InstalledPluginManifestCache.Walk(InstallRoot, afterListing: null).ManifestPaths
-            .Should().OnlyContain(path => !PluginLayerStaging.IsStaging(InstallRoot, path)).And.HaveCount(1);
+            .Should().NotBeEmpty().And.OnlyContain(path => !PluginLayerStaging.IsStaging(InstallRoot, path)).And.HaveCount(1);
         InstalledPluginManifestCache.Walk(InstallRoot, afterListing: null).Directories
-            .Should().OnlyContain(stamp => !PluginLayerStaging.IsStaging(InstallRoot, stamp.Path));
+            .Should().NotBeEmpty().And.OnlyContain(stamp => !PluginLayerStaging.IsStaging(InstallRoot, stamp.Path));
     }
 
     [Fact]

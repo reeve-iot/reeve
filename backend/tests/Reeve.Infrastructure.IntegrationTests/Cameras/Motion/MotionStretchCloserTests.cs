@@ -512,7 +512,7 @@ public sealed class MotionStretchCloserTests(RedisContainerFixture redisFixture)
 
         racers.Sum(racer => racer.Edges.Of(DeviceEventTypeTokens.CameraMotionStopped).Count()).Should().Be(1);
         outcomes.Count(outcome => outcome == MotionCloseOutcome.Closed).Should().Be(1);
-        outcomes.Should().OnlyContain(outcome => outcome != MotionCloseOutcome.Failed);
+        outcomes.Should().NotBeEmpty().And.OnlyContain(outcome => outcome != MotionCloseOutcome.Failed);
         await ExpectNothingLeftOf(stretch);
     }
 

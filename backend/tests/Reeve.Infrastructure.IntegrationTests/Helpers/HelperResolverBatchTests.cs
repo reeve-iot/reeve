@@ -135,7 +135,7 @@ public sealed class HelperResolverBatchTests : IAsyncLifetime
         var values = await _resolver.ReadAsync([Path("Lamp", "x", "presses")], CancellationToken.None);
 
         (_queries.Total - before).Should().Be(0);
-        answers.Values.Should().OnlyContain(answer => answer.Equals(NamespacePathCheckAnswer.No));
+        answers.Values.Should().NotBeEmpty().And.OnlyContain(answer => answer.Equals(NamespacePathCheckAnswer.No));
         values.Should().BeEmpty();
     }
 

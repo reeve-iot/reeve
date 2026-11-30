@@ -145,7 +145,7 @@ public sealed class PluginConfigHostScopeTests
         await factory.CreateAsync(Ctx(new() { ["BrokerUrl"] = "mqtts://reeve:hunter2@broker.local/?token=abc" }, logger: log));
 
         log.Entries.Should().Contain(entry => entry.Message.Contains("broker.local:8883"));
-        log.Entries.Should().OnlyContain(entry => !entry.Message.Contains("hunter2") && !entry.Message.Contains("token=abc"));
+        log.Entries.Should().NotBeEmpty().And.OnlyContain(entry => !entry.Message.Contains("hunter2") && !entry.Message.Contains("token=abc"));
     }
 
     [Theory]

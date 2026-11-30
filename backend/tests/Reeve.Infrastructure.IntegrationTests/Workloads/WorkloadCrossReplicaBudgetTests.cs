@@ -146,7 +146,7 @@ public sealed class WorkloadCrossReplicaBudgetTests(RedisContainerFixture redis)
 
         (await _harness.OpensAsync()).Should().ContainSingle().Which.Should().Be($"open:{session.Tag}",
             "the stream Redis lost was started again by the owner it still names");
-        _harness.AllPlugins().Should().OnlyContain(p => p.MaxConcurrent == 1);
+        _harness.AllPlugins().Should().NotBeEmpty().And.OnlyContain(p => p.MaxConcurrent == 1);
     }
 
     [Fact]

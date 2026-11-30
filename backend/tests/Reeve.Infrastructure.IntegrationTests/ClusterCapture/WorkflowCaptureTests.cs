@@ -248,7 +248,7 @@ public sealed class WorkflowCaptureTests(ClusterCaptureWorld world) : IClassFixt
         }
 
         var entries = await world.EntriesAfterAsync(before);
-        entries.Should().OnlyContain(entry => entry.Type == "workflow");
+        entries.Should().NotBeEmpty().And.OnlyContain(entry => entry.Type == "workflow");
         entries.Should().Contain(("workflow", id.ToString()));
         entries.Count(entry => entry.Key is null).Should().BeGreaterThanOrEqualTo(2, "the create's commit and its promote each append one");
     }

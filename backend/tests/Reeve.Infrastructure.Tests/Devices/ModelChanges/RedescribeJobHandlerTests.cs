@@ -308,7 +308,7 @@ public sealed class RedescribeJobHandlerTests
         seen.Should().ContainSingle().Which.Should().Equal("plug-1");
         seen.Clear();
         await Run(strip, other);
-        seen.Should().OnlyContain(ids => ids == null);
+        seen.Should().NotBeEmpty().And.OnlyContain(ids => ids == null);
     }
 
     [Fact]

@@ -276,7 +276,7 @@ public sealed class VirtualDevicesFirstRunInstallTests
             .Where(d => d.Sources.Any(s => s.PluginInstanceId == instanceId))
             .ToListAsync();
         assigned.Should().HaveCount(catalog.Length);
-        assigned.Should().OnlyContain(d => d.RoomId != null, "every synced device gets its simulator-declared room");
+        assigned.Should().NotBeEmpty().And.OnlyContain(d => d.RoomId != null, "every synced device gets its simulator-declared room");
 
         var roomNames = await dbContext.Rooms.AsNoTracking()
             .Where(r => r.HomeId == SeedIds.HomeId)

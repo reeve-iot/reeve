@@ -408,7 +408,7 @@ public sealed class DistributedExecutionTests : IDisposable
         var runningOnly = await client.GetAsync("api/workflows/executions?status=Running");
         runningOnly.StatusCode.Should().Be(HttpStatusCode.OK);
         var runningRows = await runningOnly.Content.ReadFromJsonAsync<IReadOnlyList<Pm4SummaryResponse>>(JsonOptions);
-        runningRows!.Should().AllSatisfy(r => r.Status.Should().Be("Running"));
+        runningRows!.Should().NotBeEmpty().And.AllSatisfy(r => r.Status.Should().Be("Running"));
         runningRows.Should().Contain(r => r.ExecutionId == runningId);
         runningRows.Should().NotContain(r => r.ExecutionId == cancelledId);
     }

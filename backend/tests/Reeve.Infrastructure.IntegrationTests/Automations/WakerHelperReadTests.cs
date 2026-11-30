@@ -263,8 +263,8 @@ public sealed class WakerHelperReadTests
 
         moved.Should().BeTrue("50 exceeds 5 + 5");
         wired.WakerResolver.Reads.Should().BeGreaterThan(wakerReadsBefore, "the template reads a helper, so the candidate was read for it");
-        wired.WakerResolver.ReadPaths.Should().OnlyContain(paths => paths.Count == 1, "${helper.limit} is asked for once however often the template spells it");
-        wired.RunResolver.ReadPaths.Should().OnlyContain(paths => paths.Count == 1, "the resumed node reads the helper once as well");
+        wired.WakerResolver.ReadPaths.Should().NotBeEmpty().And.OnlyContain(paths => paths.Count == 1, "${helper.limit} is asked for once however often the template spells it");
+        wired.RunResolver.ReadPaths.Should().NotBeEmpty().And.OnlyContain(paths => paths.Count == 1, "the resumed node reads the helper once as well");
         wired.Queries.Synchronous.Should().Be(0, "no helper lookup blocks a thread");
         (wired.Queries.Total - queriesBefore).Should().Be(calls() - callsBefore, "the resolver answers each call it is given with one query");
         (await SuspensionsAsync(wired)).Single().Status.Should().Be(WorkflowSuspensionStatus.Resumed);

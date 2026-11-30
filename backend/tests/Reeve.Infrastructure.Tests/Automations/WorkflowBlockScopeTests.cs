@@ -165,9 +165,9 @@ public sealed class WorkflowBlockScopeTests : IDisposable
         var wrapped = sut.GetWorkflowBlockFactories().ToList();
         wrapped.Should().HaveCount(2);
         wrapped.Should().AllBeOfType<PluginScopedWorkflowBlockFactory>();
-        wrapped.Cast<IPluginScopedBlockFactory>().Should().OnlyContain(f => f.OwnerPluginTypeId == "acme.plugin");
+        wrapped.Cast<IPluginScopedBlockFactory>().Should().NotBeEmpty().And.OnlyContain(f => f.OwnerPluginTypeId == "acme.plugin");
         wrapped.Select(f => f.BlockTypeId).Should().BeEquivalentTo("b1", "b2");
-        wrapped.Should().OnlyContain(f => f.Source == "acme.plugin@1.2.0");
+        wrapped.Should().NotBeEmpty().And.OnlyContain(f => f.Source == "acme.plugin@1.2.0");
     }
 
     [Fact]

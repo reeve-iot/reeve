@@ -66,7 +66,7 @@ public sealed class UtilityMeterReferenceSourceTests
         var channel = UtilityMeterReferenceSource.Canonical([Meter("switch.channels[1].isOn")], new Dictionary<Guid, string> { [DeviceId] = "Switch" });
         var unknown = UtilityMeterReferenceSource.Canonical([Meter("sensor.energy")], new Dictionary<Guid, string> { [DeviceId] = "Unknown" });
 
-        channel.Concat(unknown).Should().OnlyContain(r => r.Kind == DeviceReferenceKind.Device);
+        channel.Concat(unknown).Should().NotBeEmpty().And.OnlyContain(r => r.Kind == DeviceReferenceKind.Device);
     }
 
     [Fact]

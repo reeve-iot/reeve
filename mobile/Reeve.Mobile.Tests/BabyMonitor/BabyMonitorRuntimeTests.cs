@@ -144,7 +144,7 @@ public sealed class BabyMonitorRuntimeTests
         await rig.StartAsync(one, two);
 
         rig.Store.Running.Select(entry => entry.ProfileId).Should().BeEquivalentTo([one.Id, two.Id]);
-        rig.Store.Running.Should().OnlyContain(entry => entry.SessionId != null, "the answered session ids are persisted for a fresh process");
+        rig.Store.Running.Should().NotBeEmpty().And.OnlyContain(entry => entry.SessionId != null, "the answered session ids are persisted for a fresh process");
         rig.Store.Running.Single(entry => entry.ProfileId == one.Id).SessionId.Should().Be(rig.Api.SessionOf(one.Id));
         rig.Store.LastRun.Should().BeEquivalentTo([one.Id, two.Id]);
     }
@@ -655,7 +655,7 @@ public sealed class BabyMonitorRuntimeTests
         await rig.PassAsync(TimeSpan.FromSeconds(30));
         await rig.Runtime.WhenIdleAsync();
 
-        rig.Runtime.Snapshot.Should().OnlyContain(view => view.Phase == MonitorPhase.Off && view.LastStop == StopReason.Disabled);
+        rig.Runtime.Snapshot.Should().NotBeEmpty().And.OnlyContain(view => view.Phase == MonitorPhase.Off && view.LastStop == StopReason.Disabled);
         var notice = BabyMonitorCopy.Notice(RuntimeNotice.Disabled);
         rig.Notifier.Infos.Count(info => info.Title == notice.Title).Should().Be(1);
         rig.Wake.Releases.Should().Be(1);
@@ -673,7 +673,7 @@ public sealed class BabyMonitorRuntimeTests
 
         await rig.Runtime.StopAllAsync(StopReason.SignOut, TimeSpan.FromSeconds(3));
 
-        rig.Runtime.Snapshot.Should().OnlyContain(view => view.Phase == MonitorPhase.Off && view.LastStop == StopReason.SignOut);
+        rig.Runtime.Snapshot.Should().NotBeEmpty().And.OnlyContain(view => view.Phase == MonitorPhase.Off && view.LastStop == StopReason.SignOut);
         rig.Api.Ends.Select(end => end.ProfileId).Should().BeEquivalentTo([one.Id, two.Id]);
         rig.Store.Running.Should().BeEmpty();
         rig.Notifier.CancelAllCalls.Should().BeGreaterThan(0);
@@ -962,11 +962,11 @@ public sealed class BabyMonitorRuntimeTests
         await rig.StartAsync(one, two);
 
         await rig.PassAsync(TimeSpan.FromMinutes(30) - TimeSpan.FromSeconds(1));
-        rig.Runtime.Snapshot.Should().OnlyContain(view => view.Phase == MonitorPhase.Active, "one second early");
+        rig.Runtime.Snapshot.Should().NotBeEmpty().And.OnlyContain(view => view.Phase == MonitorPhase.Active, "one second early");
 
         await rig.PassAsync(TimeSpan.FromSeconds(1));
 
-        rig.Runtime.Snapshot.Should().OnlyContain(view => view.Phase == MonitorPhase.Off && view.LastStop == StopReason.AutoStop);
+        rig.Runtime.Snapshot.Should().NotBeEmpty().And.OnlyContain(view => view.Phase == MonitorPhase.Off && view.LastStop == StopReason.AutoStop);
         rig.Notifier.Infos.Should().ContainSingle(info => info.Title == BabyMonitorCopy.Notice(RuntimeNotice.AutoStop, "07:30").Title);
         rig.Wake.Releases.Should().Be(1);
     }
