@@ -328,6 +328,44 @@ because a host started with another content root has no `appsettings.json`.
 | `Coordination:MissingReplicaWindow` | `1.00:00:00` | How long after it was last seen live a replica still counts as expected to report, so a replica that is restarting or has just stopped shows as missing and holds alert clears. After it, the replica is history on the Cluster tab (`N stopped`) and alarms nothing. Between 5 minutes and `BootStateRetention` |
 | `Coordination:BootStateRetention` | `7.00:00:00` | How long a replica that has stopped running keeps its boot-state row (the Cluster tab's history list), counted from the later of its last sign of life and its last boot attempt. Without `Coordination:Clustered` a replica stamps and expects only itself, yet the maintenance pass still ages every row, so a live peer of a misconfigured multi-replica setup can lose its row; set it. 1-3650 days |
 
+### Authenticating requests between replicas
+
+Replicas send each other requests over the cluster library's `Ask` relay in Redis
+([requests between replicas](running-multiple-replicas.md#requests-between-replicas)). Redis is not trusted with
+them: without a key, anyone who can write to Redis can publish a request that makes a replica run any `Ask` handler,
+and can overwrite the answer a caller returns. With `Cluster:Redis:AskAuthenticationKey`, every request, answer and
+decline carries an HMAC-SHA256 under that key. A replica runs a handler only for a request that verifies, was issued
+within 30 s of its own clock and has not been seen before, and a caller reports only an answer that verifies. The key
+authenticates; it does not encrypt. Reeve's own requests and answers are additionally sealed with the Data Protection
+key ring.
+
+| Setting | Default | Effect |
+|---|---|---|
+| `Cluster:Redis:AskAuthenticationKey` | none, required | The shared secret, at least 32 bytes (UTF-8), the same on every replica. Any [secret source](#secret-settings-and-their-sources); `openssl rand -hex 32` makes one. A serving host without it refuses to start naming the key, and so does one with a shorter key. `--migrate-only` does not read it |
+| `Cluster:Redis:AskAuthenticationPreviousKey` | unset | A key that still verifies but no longer signs, for a rotation. Any secret source, at least 32 bytes, and only beside `AskAuthenticationKey` |
+| `Cluster:Redis:AcceptUnauthenticatedAsks` | `false` | Also accept unsigned requests and answers, as an earlier release sends them. Only for the rollout that introduces the key; while it is on, the key protects nothing. Refused without a key |
+| `Cluster:Redis:AllowNoAskAuthenticationKey` | `false` | Run the relay without a key. The start then logs a warning. Only where nothing but the replicas can write to Redis |
+
+Development and E2E ship a fixed key in their `appsettings`; no other environment has one. Compose reads
+`secrets/cluster-ask-key` and the chart generates a key (see [Helm](#cluster-scaling-and-upgrades)).
+
+**Introducing the key on a running fleet.** A replica with a key refuses unsigned requests, and the release before
+this one does not sign. Upgrade with `Cluster:Redis:AcceptUnauthenticatedAsks=true` (Compose:
+`CLUSTER_ACCEPT_UNAUTHENTICATED_ASKS=true` in `.env`; Helm: `cluster.ask.acceptUnauthenticated: true`), then, once
+every replica runs the new release, roll out again with it off. A single replica, or a full-stop upgrade, needs no
+intermediate step. See [upgrading](upgrading.md#introducing-the-cluster-ask-key).
+
+**Rotating the key.** Three rollouts, each completed on every replica before the next starts, so that each pair of
+replicas verifies what the other signs:
+
+1. Put the new key in `AskAuthenticationPreviousKey`, keeping the old one as `AskAuthenticationKey`.
+2. Swap them: the new key becomes `AskAuthenticationKey` and the old one `AskAuthenticationPreviousKey`.
+3. Remove `AskAuthenticationPreviousKey`.
+
+A replica that cannot verify a request ignores it, and its caller ends `NotTaken`, the same as when Redis is down; the
+cluster library logs `Ignored an Ask request` on the receiving replica. A mismatched key therefore shows as requests
+between replicas that are never taken, not as an error at start.
+
 The replica-id conflict and workload alerts are raised and cleared every 30 seconds by the single replica
 that owns that kind. Running a fleet is described in [running multiple replicas](running-multiple-replicas.md).
 
@@ -1111,7 +1149,7 @@ test values; the product defaults are 250 ms and 60 s.
 
 ### Secret files
 
-`scripts/bootstrap-secrets.sh` creates the first five files below in a directory only its owner can enter and never
+`scripts/bootstrap-secrets.sh` creates the first six files below in a directory only its owner can enter and never
 replaces an existing file. You create the Matter bridge and media-plane files yourself.
 
 | File | Used as |
@@ -1121,6 +1159,7 @@ replaces an existing file. You create the Matter bridge and media-plane files yo
 | `secrets/bootstrap-admin-password` | `BootstrapAdmin__InitialPassword_FILE` |
 | `secrets/oidc-state-signing-key` | `Authentication__Oidc__StateSigningKey_FILE` |
 | `secrets/redis-password` | Redis's `requirepass` (fed to the server on stdin, never on its command line) and `Redis__Password_FILE` |
+| `secrets/cluster-ask-key` | `Cluster__Redis__AskAuthenticationKey_FILE`, the key that authenticates requests between replicas |
 | `secrets/matter-bridge-workload-token` | With the bridge secrets overlays |
 | `secrets/cameras-media-plane-password`, `secrets/cameras-media-plane-ingest-secret` | With the media-plane secrets overlays |
 
@@ -1478,6 +1517,10 @@ one.
 | `cluster.reconcileTimeoutSeconds` | `15` | `Cluster__ReconcileTimeout`. |
 | `cluster.proxyReadTimeoutSeconds` | `120` | `Cluster__ProxyReadTimeout`: the shortest read timeout of any proxy in front of a replica. The `/api` Ingress `proxy-read-timeout` follows it. At most 120, the read timeout of the frontend nginx and the Compose balancer. |
 | `cluster.actionTimeBudgetSeconds` | `55` | `Cluster__ActionTimeBudget`. |
+| `cluster.ask.keySource` | `null` | The key that authenticates requests between replicas, `Cluster__Redis__AskAuthenticationKey` ([details](#authenticating-requests-between-replicas)): `value`, `existingSecret`, `externalSecret`, `file` or `ref`, at least 32 bytes. With none the chart generates 64 characters into `<fullname>-cluster-ask` and reads them back on every upgrade. Under `argocd.enabled` it cannot read them back, so the render refuses until `keySource` names a Secret created out of band (the message gives the commands). |
+| `cluster.ask.previousKeySource` | `null` | The key being rotated out (`Cluster__Redis__AskAuthenticationPreviousKey`), same forms. Refused without a key. |
+| `cluster.ask.acceptUnauthenticated` | `false` | `Cluster__Redis__AcceptUnauthenticatedAsks`: only for the upgrade that introduces the key on a running fleet. Refused without a key. |
+| `cluster.ask.allowNoKey` | `false` | Generates no key and runs the relay unauthenticated (`Cluster__Redis__AllowNoAskAuthenticationKey`). Only where nothing but the backend can write to Redis. |
 | `cluster.checkSynchronousReplication` | `true` | `Cluster__CheckSynchronousReplication`: with a standby whose settings do not make a commit wait for it, the library warns in its log and in the `replication` status section that an acknowledged write may be lost on failover. Never affects readiness and needs no extra database role. `false` silences it. |
 | `podDisruptionBudget.enabled` | `null` | `null` renders the budget above one replica; `true` or `false` overrides. It limits evictions only: scaling to 0 and deleting pods, which the full stop does, ignore it. |
 | `podDisruptionBudget.minAvailable` | `1` | Minimum available backend pods during evictions. |

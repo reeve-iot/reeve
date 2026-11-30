@@ -23,4 +23,5 @@ write_secret jwt-signing-key 64
 write_secret bootstrap-admin-password 32
 write_secret oidc-state-signing-key 48
 write_secret redis-password 32
+write_secret cluster-ask-key 32
 echo "Initial administrator password: ${SECRET_DIR}/bootstrap-admin-password"

@@ -33,6 +33,8 @@ public sealed class SecretFileConfigurationTests
     [InlineData("Cameras__MediaPlane__Password")]
     [InlineData("Cameras__MediaPlane__IngestSecret")]
     [InlineData("DataProtection__Kek")]
+    [InlineData("Cluster__Redis__AskAuthenticationKey")]
+    [InlineData("Cluster__Redis__AskAuthenticationPreviousKey")]
     public void File_source_wins_over_appsettings_defaults(string envKey)
     {
         using var env = new SecretEnvironment(envKey + "_FILE");
@@ -154,6 +156,7 @@ public sealed class SecretFileConfigurationTests
             "Cameras__MediaPlane__Password_FILE", "Cameras__MediaPlane__IngestSecret_FILE",
             "DataProtection__Kek_REF", "DataProtection__Kek_FILE",
             "DataProtection__KekPrevious_REF", "DataProtection__KekPrevious_FILE",
+            "Cluster__Redis__AskAuthenticationKey_FILE", "Cluster__Redis__AskAuthenticationPreviousKey_FILE",
             "SecretProviders__0__Parameters__Auth__AppRole__RoleId__File",
             "SecretProviders__0__Parameters__Auth__AppRole__SecretId__File",
             "SecretProviders__0__Parameters__Auth__Token__File",

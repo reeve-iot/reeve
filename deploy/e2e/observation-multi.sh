@@ -149,7 +149,7 @@ TEARDOWN=true
 
 SECRET_DIR="${REPO_ROOT}/deploy/secrets"
 SECRETS_COMPLETE=true
-for name in postgres-password jwt-signing-key bootstrap-admin-password oidc-state-signing-key redis-password; do
+for name in postgres-password jwt-signing-key bootstrap-admin-password oidc-state-signing-key redis-password cluster-ask-key; do
   [[ -f "${SECRET_DIR}/${name}" ]] || SECRETS_COMPLETE=false
 done
 if [[ "${SECRETS_COMPLETE}" == true ]]; then
@@ -157,7 +157,7 @@ if [[ "${SECRETS_COMPLETE}" == true ]]; then
   echo "    (set E2E_ADMIN_PASSWORD to the content of deploy/secrets/bootstrap-admin-password)"
 else
   step "writing deploy/secrets (missing or incomplete)"
-  for name in postgres-password jwt-signing-key bootstrap-admin-password oidc-state-signing-key redis-password; do
+  for name in postgres-password jwt-signing-key bootstrap-admin-password oidc-state-signing-key redis-password cluster-ask-key; do
     [[ -e "${SECRET_DIR}/${name}" ]] || GENERATED_SECRETS+=("${SECRET_DIR}/${name}")
   done
   bash "${REPO_ROOT}/deploy/scripts/bootstrap-secrets.sh" >/dev/null

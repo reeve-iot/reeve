@@ -12,7 +12,8 @@ public static class SecretSettingNames
         "Plugins:OfficialIndexToken",
         "MatterBridge:WorkloadToken",
         "Cameras:MediaPlane:Password", "Cameras:MediaPlane:IngestSecret",
-        "DataProtection:Kek", "DataProtection:KekPrevious"
+        "DataProtection:Kek", "DataProtection:KekPrevious",
+        "Cluster:Redis:AskAuthenticationKey", "Cluster:Redis:AskAuthenticationPreviousKey"
     };
 
     public static IReadOnlyList<ListSecretPattern> ListPatterns { get; } =

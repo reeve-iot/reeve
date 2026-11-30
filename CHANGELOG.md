@@ -14,6 +14,17 @@ Upgrading:
   keeps it in `<fullname>-redis`; the first upgrade restarts Redis and the backend with it, so signed-in sessions survive
   but clients reconnect. Under `argocd.enabled` the render refuses until `redis.builtin.passwordSource` names a Secret
   created out of band (the message gives the commands). `redis.builtin.allowNoPassword: true` keeps the old behaviour.
+- **Requests between replicas** are authenticated (Reeve.Cluster 1.1.0), and a serving host refuses to start without
+  `Cluster:Redis:AskAuthenticationKey`, a secret of at least 32 bytes shared by every replica. Compose: run
+  `./scripts/bootstrap-secrets.sh` again; it adds `secrets/cluster-ask-key`. Helm: the chart generates the key into
+  `<fullname>-cluster-ask` unless `cluster.ask.keySource` names one; under `argocd.enabled` the render refuses until it
+  does (the message gives the commands). On a running multi-replica fleet, roll this release out with
+  `Cluster:Redis:AcceptUnauthenticatedAsks=true` (Compose `CLUSTER_ACCEPT_UNAUTHENTICATED_ASKS=true`, Helm
+  `cluster.ask.acceptUnauthenticated=true`), because the previous release does not sign its requests; once every
+  replica runs it, roll out again with the flag off. A single replica or a full stop needs only the key.
+  `Cluster:Redis:AllowNoAskAuthenticationKey=true` (Helm `cluster.ask.allowNoKey`) keeps the relay unauthenticated.
+  Rotating the key with `Cluster:Redis:AskAuthenticationPreviousKey` is described in
+  [configuration](docs/operations/configuration.md#authenticating-requests-between-replicas).
 - **Plugins:** a manifest whose deployment parameter declares a secret reference (`ref:`) or ciphertext (`enc:`) as its
   default is now refused as `invalid_manifest`.
 - **Plugin workloads** (Reeve.Workloads 1.3.0): every workload is re-applied once after the upgrade, so Docker containers
@@ -36,6 +47,12 @@ Upgrading:
 - Requests replicas send each other over the Redis relay carry the time they were issued and open once per replica, so a
   sealed request captured from Redis (a device command, a fabric removal, a restart) cannot be replayed.
 - Redis requires a password in the Compose stack and in the Helm chart's built-in Redis.
+- Requests replicas send each other over the cluster library's `Ask` relay carry an HMAC-SHA256 under a key every
+  replica shares (`Cluster:Redis:AskAuthenticationKey`). Before, anyone who could write to Redis could make a replica
+  run any `Ask` handler and forge the answer or decline its caller returned; Reeve's own requests were sealed, but the
+  library's outcomes and handler slots were not. A request that does not verify, is more than 30 s old or was seen
+  before is ignored. The key is required by default: Compose and the chart supply one, and a host without it refuses
+  to start unless `Cluster:Redis:AllowNoAskAuthenticationKey` is set.
 - The web app and Matter bridge pods no longer mount the backend ServiceAccount's token, and the chart refuses to bind
   the workloads Role to the namespace's `default` ServiceAccount, which plugin workload pods run under.
 - The shared libraries move to their audited releases: Reeve.EntityFrameworkCore.AdvisoryLocks 1.1.0, Reeve.Cluster

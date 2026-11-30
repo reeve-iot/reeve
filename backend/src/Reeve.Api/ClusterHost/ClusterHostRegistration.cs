@@ -87,12 +87,29 @@ internal static class ClusterHostRegistration
         if (!migrateOnly)
         {
             services.AddSingleton<IHostedService, Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotUnmanageService>();
-            services.AddReeveClusterRedis();
+            services.AddClusterAskAuthentication(configuration);
+            services.AddReeveClusterRedis(options => ReadAskAuthentication(configuration).ApplyTo(options));
             services.AddReeveClusterRedisClaims(OnRedisUnavailable.Grant);
         }
 
         services.AddSingleton<IHostedService>(new ResumeStartupWatchdog(watchdog));
         return services;
+    }
+
+    private static void AddClusterAskAuthentication(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddOptions<ClusterAskAuthenticationOptions>()
+            .Bind(configuration.GetSection(ClusterAskAuthenticationOptions.SectionName))
+            .ValidateOnStart();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<ClusterAskAuthenticationOptions>,
+            ClusterAskAuthenticationOptionsValidator>());
+    }
+
+    private static ClusterAskAuthenticationOptions ReadAskAuthentication(IConfiguration configuration)
+    {
+        var options = new ClusterAskAuthenticationOptions();
+        configuration.GetSection(ClusterAskAuthenticationOptions.SectionName).Bind(options);
+        return options;
     }
 
     private static void DecorateSlots(IServiceCollection services)

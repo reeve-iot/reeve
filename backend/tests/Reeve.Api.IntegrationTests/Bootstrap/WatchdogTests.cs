@@ -57,6 +57,7 @@ public sealed class WatchdogTests : IAsyncLifetime
             psi.Environment["DOTNET_CONTENTROOT"] = contentRoot;
             psi.Environment["ConnectionStrings__PrimaryDatabase"] = fixture.PostgresConnectionString;
             psi.Environment["Redis__ConnectionString"] = fixture.RedisConnectionString;
+            psi.Environment["Cluster__Redis__AskAuthenticationKey"] = "WatchdogTestAskAuthenticationKeyAtLeast32BytesLong0123";
             psi.Environment["BootstrapAdmin__InitialPassword"] = "WatchdogTestPassword123!";
             psi.Environment["Authentication__Jwt__SigningKey"] =
                 "WatchdogTestJwtSigningKeyMustBeAtLeast32CharsLong0123456789";

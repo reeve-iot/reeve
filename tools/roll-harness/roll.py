@@ -35,9 +35,16 @@ COMPOSE_FILES = ["deploy/docker-compose.yml", "deploy/docker-compose.multi.yml",
 REPLICAS = ["backend", "backend2", "backend3"]
 REPLICA_IDS = ["reeve-backend", "reeve-backend-2", "reeve-backend-3"]
 TRIGGER_ARM_SECONDS = 35
+LAST_RELEASE_WITHOUT_ASK_KEY = (1, 0, 1)
 SETTLE_SECONDS = 15
 CHECKS = {1: "sign-in and config write", 2: "event fires once", 3: "one owner per unit kind",
           4: "plugin update refused, then accepted", 5: "parameter encryption", 6: "outsider refused with reason"}
+
+
+def accepts_unauthenticated_asks(old_version: str) -> bool:
+    """An old side that predates the Ask key neither signs nor verifies, so the candidate takes its unsigned Asks."""
+    core = old_version.split("+", 1)[0].split("-", 1)[0]
+    return tuple(int(part) for part in core.split(".")) <= LAST_RELEASE_WITHOUT_ASK_KEY
 
 
 class Fault(Exception):
@@ -89,13 +96,15 @@ class Stack:
         env.update(extra_env or {})
         return sh(base + list(args), check=check, input_text=input_text, env=env, timeout=timeout)
 
-    def prepare(self) -> None:
+    def prepare(self, accept_unauthenticated_asks: bool) -> None:
         self.secret_env = {"ROLL_SECRET_POSTGRES_PASSWORD": secrets.token_hex(16), "ROLL_SECRET_JWT_SIGNING_KEY": secrets.token_hex(48),
                            "ROLL_SECRET_BOOTSTRAP_ADMIN_PASSWORD": self.admin_initial,
                            "ROLL_SECRET_OIDC_STATE_SIGNING_KEY": secrets.token_hex(48),
-                           "ROLL_SECRET_REDIS_PASSWORD": secrets.token_hex(32)}
+                           "ROLL_SECRET_REDIS_PASSWORD": secrets.token_hex(32),
+                           "ROLL_SECRET_CLUSTER_ASK_KEY": secrets.token_hex(32)}
         with open(self.env_file, "w") as handle:
-            handle.write(f"POSTGRES_DB={self.db}\nPOSTGRES_USER=reeve\nPOSTGRES_PORT=\nREDIS_PORT=\n")
+            handle.write(f"POSTGRES_DB={self.db}\nPOSTGRES_USER=reeve\nPOSTGRES_PORT=\nREDIS_PORT=\n"
+                         f"CLUSTER_ACCEPT_UNAUTHENTICATED_ASKS={str(accept_unauthenticated_asks).lower()}\n")
 
     def psql(self, sql: str) -> str:
         return self.compose("exec", "-T", "timescaledb", "psql", "-At", "-U", "reeve", "-d", self.db, "-c", sql).stdout.strip()
@@ -561,7 +570,8 @@ def main(argv: list[str]) -> int:
         env = dict(os.environ, ROLL_CANDIDATE_COMMIT=pair["candidate_commit"])
         sh([os.path.join(HERE, "build-candidate.sh"), candidate, pair["candidate_stamp"], pair["roll_from_arg"]], env=env, timeout=3000)
         sh(["docker", "pull", old_image], timeout=600)
-        stack.prepare()
+        stack.prepare(accepts_unauthenticated_asks(pair["old_version"]))
+        log(f"old side {pair['old_version']}: AcceptUnauthenticatedAsks={accepts_unauthenticated_asks(pair['old_version'])}")
         stack.compose("up", "-d", "--wait", "timescaledb", "redis", "mosquitto", "registry", timeout=900)
         stack.compose("up", "-d", *REPLICAS, timeout=900)
         if os.environ.get("ROLL_JOIN_NETWORK", "1") == "1":
@@ -630,6 +640,9 @@ def self_test() -> int:
             failures.append("a 200 answer lost its body")
     except Fault:
         failures.append("a 200 answer was taken as a fault")
+    for version, expected in (("1.0.0", True), ("1.0.1", True), ("1.0.2", False), ("1.1.0-rc.1", False), ("2.0.0+roll.3", False)):
+        if accepts_unauthenticated_asks(version) != expected:
+            failures.append(f"an old side of {version} should accept unauthenticated Asks: {expected}")
     for failure in failures:
         print(f"roll self-test FAIL: {failure}", file=sys.stderr)
     print(f"roll self-test: {'FAILED' if failures else 'passed'}")

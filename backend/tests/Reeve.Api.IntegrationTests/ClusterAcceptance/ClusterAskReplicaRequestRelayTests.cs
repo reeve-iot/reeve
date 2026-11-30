@@ -178,4 +178,53 @@ public sealed class ClusterAskReplicaRequestRelayTests(ClusterAcceptanceFactory 
             }
         }
     }
+
+    [Fact]
+    public async Task A_replica_with_another_ask_key_neither_runs_the_fleets_requests_nor_has_its_own_run()
+    {
+        await factory.PeersAsync();
+        await factory.AssertAllServingAsync(ServingBound);
+        FencedReplica? stranger = null;
+        Exception? failure = null;
+        try
+        {
+            stranger = await factory.StartReplicaAsync("relay-other-key", settings: new Dictionary<string, string>
+            {
+                ["Cluster:Redis:AskAuthenticationKey"] = "AnotherFleetsAskAuthenticationKeyAtLeast32BytesLong0123",
+            });
+            var onStranger = stranger.Services.GetRequiredService<IReplicaRequestRelay>();
+            var ran = 0;
+            using var strangerEcho = onStranger.Handle(Echo, (body, _) => { Interlocked.Increment(ref ran); return Task.FromResult(body); });
+            using var echoOnA = OnA.Handle(Echo, (body, _) => { Interlocked.Increment(ref ran); return Task.FromResult(body); });
+
+            (await OnA.SendAsync(onStranger.Local, Echo, "x", Budget, CancellationToken.None))
+                .Should().BeOfType<ReplicaRelayOutcome.NotTaken>("a request whose tag does not verify is not taken");
+            (await onStranger.SendAsync(OnA.Local, Echo, "x", Budget, CancellationToken.None))
+                .Should().BeOfType<ReplicaRelayOutcome.NotTaken>("the fleet ignores a request signed with another key");
+            Volatile.Read(ref ran).Should().Be(0);
+        }
+        catch (Exception exception)
+        {
+            failure = exception;
+            throw;
+        }
+        finally
+        {
+            try
+            {
+                if (stranger is not null)
+                {
+                    await factory.StopReplicaAsync(stranger);
+                }
+            }
+            catch (Exception stopFailure) when (failure is not null)
+            {
+                throw new AggregateException("A replica did not stop after the test failed.", failure, stopFailure);
+            }
+            finally
+            {
+                await factory.RestoreFleetAsync(failure);
+            }
+        }
+    }
 }
