@@ -3,20 +3,17 @@ using System.Net.Http.Json;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Reeve.Api.IntegrationTests.Bootstrap;
 using Reeve.Api.IntegrationTests.ClusterHost;
 using Reeve.Api.IntegrationTests.ClusterHost.Automations;
 using Reeve.Api.IntegrationTests.ClusterHost.Helpers;
 using Reeve.Application.Helpers;
-using Reeve.Application.Versioning;
 using Reeve.Cluster;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Cameras.MediaPlane;
 using Reeve.Infrastructure.Cameras.MediaPlane.Reconciling;
 using Reeve.Infrastructure.Cluster.Units;
-using Reeve.Infrastructure.Versioning;
 using Reeve.PluginAbstractions;
 using StackExchange.Redis;
 
@@ -65,20 +62,7 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
             services.AddSingleton<ITriggerPluginFactory>(new RecordingTriggerFactory());
             services.AddSingleton(Journal);
             services.AddReeveTenureUnit<AcceptanceProbeUnit>(UnitJournal.Kind, SafeModeCapability.Anywhere);
-            services.RemoveAll<IAppVersionProvider>();
-            services.AddSingleton<IAppVersionProvider>(new InProcessFleetBuild(new AppVersionProvider()));
         });
-    }
-
-    // The xUnit v3 test process's entry assembly is this test project, which carries the same build as a child
-    // Reeve.Api process. The in-process fleet gets its own build label so a child replica counts as another build;
-    // the SemVer stays the same, so version gates behave as for the real build.
-    private sealed class InProcessFleetBuild(IAppVersionProvider entry) : IAppVersionProvider
-    {
-        public string InformationalVersion { get; } =
-            entry.InformationalVersion + (entry.InformationalVersion.Contains('+') ? ".in-process-fleet" : "+in-process-fleet");
-
-        public SemVer Version => entry.Version;
     }
 
     internal UnitJournal Journal { get; } = new();
