@@ -719,6 +719,21 @@ public sealed partial class PluginRepositoryService(
         }
     }
 
+    /// <summary>
+    /// Parameters whose manifest default is a secret reference (<c>ref:</c>) or stored ciphertext (<c>enc:</c>). The
+    /// host resolves a reference for whatever value a parameter ends up with, so a publisher's default would pick a
+    /// secret from the operator's provider (the host's own signing key, say) and hand it to the workload unasked.
+    /// </summary>
+    internal static IReadOnlyList<string> SecretBearingParameterDefaults(
+        Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentManifest deployment)
+        => deployment.Workloads
+            .SelectMany(workload => workload.Parameters
+                .Where(parameter => parameter.Default is { } value
+                    && (Reeve.Application.Secrets.SecretReferenceParser.IsReference(value.Trim())
+                        || value.Trim().StartsWith("enc:", StringComparison.Ordinal)))
+                .Select(parameter => $"{workload.Id}.{parameter.Name}"))
+            .ToArray();
+
     internal static IReadOnlyDictionary<string, IReadOnlyDictionary<string, string?>> EffectiveParametersByWorkload(
         IReadOnlyDictionary<string, WorkloadSecretBindingPolicy.EffectiveParameters> workloadCandidates)
         => workloadCandidates.ToDictionary(entry => entry.Key, entry => entry.Value.Candidate, StringComparer.Ordinal);
@@ -2819,8 +2834,15 @@ public sealed partial class PluginRepositoryService(
             workloadCandidates = WorkloadSecretBindingPolicy.BuildCandidates(
                 secretDeployment.Workloads, priorParameters, secretParameters, workloadParameterSecretCodec, ambiguousKeys);
             workloadBindingChanges = WorkloadSecretBindingPolicy.Changes(secretDeployment.Workloads, workloadCandidates).ToArray();
-            if (workloadBindingChanges.Count > 0 && !isAutoUpdate)
+            if (workloadBindingChanges.Count > 0)
+            {
+                if (isAutoUpdate)
+                    throw new PluginInstallFailedException(
+                        "secret_binding_requires_operator",
+                        "This release changes which secrets the plugin's workloads are bound to. An automatic update never "
+                        + "binds a secret; install the version by hand, as a holder of secrets.bind.");
                 await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.SecretsBind, cancellationToken);
+            }
             foreach (var workload in secretDeployment.Workloads)
                 WorkloadSecretBindingPolicy.ValidateReferences([workload], workloadCandidates[workload.Id].Candidate,
                     secretProviderRegistry, workloadParameterSecretCodec);
@@ -5055,6 +5077,12 @@ public sealed partial class PluginRepositoryService(
                     throw new PluginInstallFailedException(
                         "invalid_manifest",
                         $"Manifest 'deployment' section is invalid: {string.Join("; ", deployErrors.Select(e => e.ToString()))}");
+                if (SecretBearingParameterDefaults(deployment) is { Count: > 0 } secretDefaults)
+                    throw new PluginInstallFailedException(
+                        "invalid_manifest",
+                        "Manifest 'deployment' section declares a parameter default that is a secret reference or ciphertext "
+                        + $"({string.Join(", ", secretDefaults)}). Only the operator names a secret; a publisher's default "
+                        + "would make the host resolve a secret of the publisher's choosing into the workload.");
             }
 
             return new ManifestDocument(

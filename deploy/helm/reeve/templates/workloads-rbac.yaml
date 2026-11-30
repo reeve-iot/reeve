@@ -6,6 +6,9 @@
 {{- if and (not .Values.serviceAccount.create) (not .Values.serviceAccount.name) }}
 {{- fail "workloads.kubernetes.enabled=true requires a bindable ServiceAccount: set serviceAccount.create=true, or provide serviceAccount.name for an existing (BYO) ServiceAccount so the workloads Role/RoleBinding can bind to it. Otherwise the backend would run under the namespace default SA with no workloads RBAC and every API-server call would 403." }}
 {{- end }}
+{{- if eq (include "reeve.serviceAccountName" .) "default" }}
+{{- fail "workloads.kubernetes.enabled=true cannot bind the workloads Role to the namespace's \"default\" ServiceAccount: plugin workload pods run under it, so every workload would get the backend's rights over Deployments, Jobs and Secrets. Use serviceAccount.create=true or a dedicated serviceAccount.name." }}
+{{- end }}
 {{- $workloadsNs := .Values.workloads.kubernetes.namespace | default .Release.Namespace }}
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role

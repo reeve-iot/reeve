@@ -285,4 +285,48 @@ public sealed class DeploymentManifestPlumbingTests : IDisposable
         parsed.Should().NotBeNull();
         parsed!.HasDeployment.Should().BeFalse();
     }
+    private static string ManifestWithParameterDefault(string defaultValue) => $$"""
+    {
+      "pluginTypeId": "my-plugin",
+      "version": "1.0.0",
+      "displayName": "My Plugin",
+      "dllAssetName": "MyPlugin.dll",
+      "sha256": "{{Sha256}}",
+      "deployment": {
+        "schemaVersion": 1,
+        "workloads": [
+          {
+            "id": "adapter",
+            "displayName": "Adapter",
+            "image": { "ref": "registry.example.com/reeve/adapter", "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000" },
+            "kind": "single-node",
+            "parameters": [ { "name": "token", "displayName": "Token", "type": "password", "default": "{{defaultValue}}" } ],
+            "env": [ { "name": "TOKEN", "from": "parameter:token" } ],
+            "health": { "mode": "adapter-session" },
+            "extensions": { "reeve": { "protocol": { "version": "1", "minSupported": "1" } } }
+          }
+        ]
+      }
+    }
+    """;
+
+    [Theory]
+    [InlineData("ref:home:reeve/authentication#jwt-signing-key")]
+    [InlineData("enc:v1:AAAA")]
+    public void ParseManifest_refuses_a_parameter_default_that_names_a_secret(string secretDefault)
+    {
+        var act = () => PluginRepositoryService.ParseManifest(ManifestWithParameterDefault(secretDefault));
+
+        act.Should().Throw<PluginInstallFailedException>()
+            .Where(ex => ex.Reason == "invalid_manifest" && ex.Message.Contains("adapter.token"),
+                "only the operator names a secret; a publisher's default would pick one from the operator's provider");
+    }
+
+    [Fact]
+    public void ParseManifest_keeps_a_parameter_default_that_is_a_plain_value()
+    {
+        var doc = PluginRepositoryService.ParseManifest(ManifestWithParameterDefault("change-me"));
+
+        doc.Deployment!.Workloads.Single().Parameters.Single().Default.Should().Be("change-me");
+    }
 }

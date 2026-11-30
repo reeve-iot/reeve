@@ -50,6 +50,9 @@ public sealed class HelpersController(
         if (request == null)
             return BadRequest(new HelperErrorResponse("bad_request", "Request body is required."));
 
+        if (await RefuseHiddenDeviceReadsAsync(request.ExpressionBody, cancellationToken) is { } refused)
+            return refused;
+
         var result = await expressionPreviewService.PreviewAsync(request.ExpressionBody ?? string.Empty, cancellationToken);
         return Ok(new PreviewHelperExpressionResponse(
             result.Ok,
@@ -114,6 +117,9 @@ public sealed class HelpersController(
 
         if (!TryGetCurrentUserId(out var userId))
             return Unauthorized();
+
+        if (await RefuseHiddenDeviceReadsAsync(request.ExpressionBody, cancellationToken) is { } refused)
+            return refused;
 
         try
         {
@@ -182,6 +188,9 @@ public sealed class HelpersController(
                 return BadRequest(typeError);
             newType = parsedType;
         }
+
+        if (await RefuseHiddenDeviceReadsAsync(request.ExpressionBody, cancellationToken) is { } refused)
+            return refused;
 
         try
         {
@@ -319,6 +328,33 @@ public sealed class HelpersController(
                 CreateProblem(StatusCodes.Status403Forbidden, "The helper's device cannot be controlled by this user.")),
             _ => null,
         };
+    }
+
+    /// <summary>
+    /// An expression reads live device state, and a helper's value is visible to every helpers holder, so an expression
+    /// may only name devices its author can see. Holding helpers.manage widens which helpers a user manages, never which
+    /// devices they may read: a per-device hide holds here as it does on the device API.
+    /// </summary>
+    private async Task<ActionResult?> RefuseHiddenDeviceReadsAsync(string? expressionBody, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(expressionBody))
+            return null;
+
+        var referenced = await helperService.ReferencedDeviceIdsAsync(expressionBody, cancellationToken);
+        if (referenced.Count == 0)
+            return null;
+
+        if (!TryGetCurrentUserId(out var userId))
+            return Unauthorized();
+
+        var context = await accessContexts.GetAsync(userId, cancellationToken);
+        var withinPatScope = await authorizationService.FilterDevicesWithinPatScopeAsync(User, [.. referenced], cancellationToken);
+        var now = systemClock.UtcNow;
+        var hidden = referenced.Any(id =>
+            !DeviceAccessContextProvider.ResolveAccess(context, id, now).CanView || !withinPatScope.Contains(id));
+        return hidden
+            ? BadRequest(new HelperErrorResponse("helper_invalid_value", "The expression names a device that does not exist."))
+            : null;
     }
 
     private async Task<DeviceReach> ReachOfAsync(Guid? attachedDeviceId, CancellationToken cancellationToken) =>

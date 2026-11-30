@@ -28,6 +28,37 @@ public sealed class HelpersApiTests : IDisposable
     }
 
     [Fact]
+    public async Task An_expression_cannot_read_a_device_hidden_from_its_author()
+    {
+        await _factory.ResetDatabaseAsync();
+        await _factory.SeedHouseholdMemberAsync();
+        var pluginId = await _factory.CreatePluginInstanceAsync("test", "Test");
+        var hiddenId = await _factory.CreateLogicalDeviceAsync("Light", "Hidden", null, pluginId, "ext-hidden");
+        await _factory.CreateLogicalDeviceAsync("Light", "Visible", null, pluginId, "ext-visible");
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+            dbContext.DeviceAccessOverrides.Add(
+                new DeviceAccessOverride(TestAuthHandler.UserId, hiddenId, DeviceAccessOverrideMode.Hidden, DateTimeOffset.UtcNow));
+            await dbContext.SaveChangesAsync();
+        }
+
+        var preview = await _client.PostAsJsonAsync(
+            "api/helpers/preview-expression", new PreviewHelperExpressionRequest("${device.Hidden.light.isOn}"));
+        preview.StatusCode.Should().Be(HttpStatusCode.BadRequest,
+            "holding helpers.manage widens which helpers a user manages, not which devices they may read");
+
+        var create = await _client.PostAsJsonAsync("api/helpers", new CreateHelperRequest(
+            "ExpressionDerived", "peek", "Peek", "null", "{}", null,
+            ExpressionBody: "${device.Hidden.light.isOn}", ResultType: "Boolean?"));
+        create.StatusCode.Should().Be(HttpStatusCode.BadRequest, "a saved helper would publish the hidden device's state to every helpers reader");
+
+        var visible = await _client.PostAsJsonAsync(
+            "api/helpers/preview-expression", new PreviewHelperExpressionRequest("${device.Visible.light.isOn}"));
+        visible.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
     public async Task Helper_Boolean_full_CRUD_round_trip()
     {
         await _factory.ResetDatabaseAsync();

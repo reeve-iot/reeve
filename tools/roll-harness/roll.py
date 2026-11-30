@@ -92,7 +92,8 @@ class Stack:
     def prepare(self) -> None:
         self.secret_env = {"ROLL_SECRET_POSTGRES_PASSWORD": secrets.token_hex(16), "ROLL_SECRET_JWT_SIGNING_KEY": secrets.token_hex(48),
                            "ROLL_SECRET_BOOTSTRAP_ADMIN_PASSWORD": self.admin_initial,
-                           "ROLL_SECRET_OIDC_STATE_SIGNING_KEY": secrets.token_hex(48)}
+                           "ROLL_SECRET_OIDC_STATE_SIGNING_KEY": secrets.token_hex(48),
+                           "ROLL_SECRET_REDIS_PASSWORD": secrets.token_hex(32)}
         with open(self.env_file, "w") as handle:
             handle.write(f"POSTGRES_DB={self.db}\nPOSTGRES_USER=reeve\nPOSTGRES_PORT=\nREDIS_PORT=\n")
 
