@@ -504,6 +504,17 @@ internal sealed class ObservationInstanceReader : IAsyncDisposable
                     BackOffRecovery();
                     return ObservationRestoreOutcome.Failed;
                 }
+
+                // The gate is still held: a delivery waiting behind the restore must find the queue already cleared,
+                // or it passes its generation check and lands on top of the state the plugin has just been given.
+                _localSessions.Forget(_instanceId);
+                _queue.Clear();
+                _follower.Restore(checkpoint);
+                SetPosition(checkpoint.ResumeId);
+                SeedOpt(_cursor);
+                _restored = (checkpoint.SessionId, checkpoint.Q, checkpoint.ResumeId, checkpoint.Complete);
+                if (!checkpoint.Complete) OpenReaderGap(standing ?? ObservationGapReason.ColdStart);
+                return ObservationRestoreOutcome.Restored;
             }
             finally
             {
@@ -511,15 +522,6 @@ internal sealed class ObservationInstanceReader : IAsyncDisposable
                 else _ = overrunning.ContinueWith(_ => lease.Dispose(), CancellationToken.None,
                     TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
             }
-
-            _localSessions.Forget(_instanceId);
-            _queue.Clear();
-            _follower.Restore(checkpoint);
-            SetPosition(checkpoint.ResumeId);
-            SeedOpt(_cursor);
-            _restored = (checkpoint.SessionId, checkpoint.Q, checkpoint.ResumeId, checkpoint.Complete);
-            if (!checkpoint.Complete) OpenReaderGap(standing ?? ObservationGapReason.ColdStart);
-            return ObservationRestoreOutcome.Restored;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
