@@ -173,6 +173,33 @@ describe('OnboardingWizard', () => {
     expect(onDemoStarted).not.toHaveBeenCalled()
   })
 
+  it('offers demo content once a refusing preflight reads ready on a later check', async () => {
+    let ready = false
+    server.use(
+      http.get('/api/users/me/onboarding/demo-preflight', () =>
+        HttpResponse.json(ready ? { ready: true } : { ready: false, reason: 'The simulator is reconnecting.' }),
+      ),
+    )
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      render(<OnboardingWizard serverSuggestions={defaultSuggestions} onClose={vi.fn()} />)
+
+      const user = setupUser()
+      await user.click(screen.getByRole('button', { name: /continue/i }))
+      await user.click(await screen.findByRole('button', { name: /continue/i }))
+      expect(await screen.findByTestId('demo-preflight-blocked')).toHaveTextContent('The simulator is reconnecting.')
+      expect(screen.getByTestId('demo-path-card')).toBeDisabled()
+
+      ready = true
+      await vi.advanceTimersByTimeAsync(5_000)
+
+      await waitFor(() => expect(screen.getByTestId('demo-path-card')).toBeEnabled())
+      expect(screen.queryByTestId('demo-preflight-blocked')).not.toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('keeps demo content on offer when the preflight itself cannot be asked', async () => {
     server.use(
       http.get('/api/users/me/onboarding/demo-preflight', () =>

@@ -6,6 +6,15 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 
 ## [Unreleased]
 
+### Fixed
+
+- A replica that finishes the database initializer now releases the boot lock before it closes the lock's connection.
+  The server dropped the lock only once the session's backend had exited, so a waiting replica could find it still
+  held and wait another 2 s.
+- The first-run wizard asks again every 5 s while the demo-content check says no, so the demo card enables once the
+  simulator is healthy again instead of staying disabled until the step is reopened.
+- The backend image build retries the apt steps of its runtime stage when a mirror fails for a moment.
+
 ### Security
 
 - A native plugin's signature now covers every file of its build: the entry assembly, its third-party assemblies,

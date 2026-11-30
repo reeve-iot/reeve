@@ -61,6 +61,8 @@ function getBrowserLocale(): { timezone: string; locale: string } {
   }
 }
 
+const DEMO_PREFLIGHT_RECHECK_MS = 5_000
+
 export function OnboardingWizard({ serverSuggestions, onClose, onToast, onDemoStarted }: OnboardingWizardProps) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -96,6 +98,9 @@ export function OnboardingWizard({ serverSuggestions, onClose, onToast, onDemoSt
     enabled: activeStep === 2,
     retry: false,
     refetchOnWindowFocus: false,
+    // A refusal can be momentary (the simulator reconnecting after a plugin restart), so ask again while it stands
+    // rather than leave the demo card disabled until the step is reopened.
+    refetchInterval: (query) => (query.state.data?.ready === false ? DEMO_PREFLIGHT_RECHECK_MS : false),
   })
   const demoBlocked = demoPreflight.data?.ready === false
   const demoForbidden = demoPreflight.error instanceof ApiError && demoPreflight.error.status === 403
