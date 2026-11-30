@@ -42,8 +42,8 @@ Upgrading:
   simulator is healthy again instead of staying disabled until the step is reopened.
 - The backend image build retries the apt steps of its runtime stage when a mirror fails for a moment.
 - A workload observation delivery that was waiting behind a checkpoint restore can no longer reach the plugin after
-  the restore. The restore released the delivery gate before it discarded the pending deliveries, so a delivery the restored
-  state already held could land on top of it.
+  the restore. The restore released the delivery gate before it discarded the pending deliveries, so a delivery the
+  restored state already held could land on top of it.
 
 ### Security
 
