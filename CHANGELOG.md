@@ -83,6 +83,9 @@ Upgrading:
 - Every GitHub Action in the workflows is pinned to a commit, and Renovate keeps the pins current. The Matter bridge
   image pins its Node base image by digest, installs `cmake-js` and `node-addon-api` from the lockfile and refuses a
   libdatachannel tag that does not resolve to its pinned commit.
+- A plugin request to an IPv6 address literal, such as `http://[::1%251]/`, is now judged by its address on a host
+  without IPv6. Before, the backend looked the literal up as a name, found nothing and refused it as unresolvable,
+  even when the operator had allowlisted the address.
 
 ## [1.0.1] - 2026-11-29
 

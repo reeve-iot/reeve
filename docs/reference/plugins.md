@@ -230,7 +230,8 @@ ungated no matter what the manifest declares — device I/O over a raw socket ne
 the host allowlist governs HTTP alone.
 
 Every resolved address is checked at connect, for the vended HTTP client and for `mqtt.outbound` broker
-connections; raw sockets are not covered. A granted host may resolve to a
+connections; raw sockets are not covered. An address literal such as `[::1%251]` is judged by its address, zone
+or not, without a DNS lookup. A granted host may resolve to a
 private LAN address (RFC 1918, `fc00::/7`) with no opt-in, and the Reeve host's own pod, node and in-cluster
 Service addresses are LAN addresses.
 Loopback, link-local, carrier-grade NAT, multicast and the unspecified addresses are always refused; the

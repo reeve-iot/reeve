@@ -116,7 +116,9 @@ public sealed class SsrfGuard(
 
     public async Task<Socket> ConnectCheckedAsync(string host, int port, PluginConnectPolicy? pluginEgress, bool privateNetworkOpen, CancellationToken cancellationToken)
     {
-        var addresses = await ResolveHost(host, cancellationToken);
+        var addresses = TryParseAddressLiteral(host, out var literal)
+            ? [literal]
+            : await ResolveHost(host, cancellationToken);
         if (addresses.Length == 0)
             throw new SsrfBlockedException(
                 SsrfBlockReason.DnsUnresolvable, host, port, resolvedIp: null,
@@ -143,7 +145,7 @@ public sealed class SsrfGuard(
             var candidate = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
             try
             {
-                await candidate.ConnectAsync(address, port, cancellationToken);
+                await candidate.ConnectAsync(ConnectTarget(address), port, cancellationToken);
                 return candidate;
             }
             catch (Exception ex)
@@ -157,6 +159,17 @@ public sealed class SsrfGuard(
 
         throw lastConnectError ?? new SocketException((int)SocketError.HostUnreachable);
     }
+
+    private static bool TryParseAddressLiteral(string host, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out IPAddress? address)
+    {
+        var literal = host.Length > 2 && host[0] == '[' && host[^1] == ']'
+            ? Uri.UnescapeDataString(host[1..^1])
+            : host;
+        return IPAddress.TryParse(literal, out address);
+    }
+
+    private static IPAddress ConnectTarget(IPAddress address)
+        => address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
 
     public SocketsHttpHandler CreateGuardedHandler(TimeSpan connectTimeout, TimeSpan overallTimeout, bool allowAutoRedirect = true, PluginConnectPolicy? pluginEgress = null, IReadOnlyDictionary<string, PluginTrustedCertificate>? trustedCertificates = null, string tlsSubsystem = "core:outbound", bool privateNetworkOpen = false)
     {

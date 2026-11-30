@@ -163,7 +163,9 @@ The egress guard covers the vended HTTP facade alone. A raw socket or a self-con
 - Every resolved address is checked at connect. Loopback, link-local, carrier-grade NAT, multicast and
   unspecified addresses are always closed to plugins, and only an exact address on the operator's allowlist
   opens one. RFC 1918 and unique-local addresses are open for any granted host unless
-  `Plugins:Egress:LanOnlyThroughOwnerAddresses` limits them to addresses the owner typed.
+  `Plugins:Egress:LanOnlyThroughOwnerAddresses` limits them to addresses the owner typed. An address literal,
+  with or without a zone, is judged by its address and never handed to the resolver, so the verdict does not depend
+  on the network stack of the machine the backend runs on.
 - The same address rule covers plugin broker connections under `mqtt.outbound`. Reeve runs no broker of its
   own, and a connection that names no broker is refused.
 - Nothing recorded about a plugin call (call log, trace span, issue, blocked-egress row) carries text from the
