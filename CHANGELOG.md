@@ -16,6 +16,12 @@ Upgrading:
   created out of band (the message gives the commands). `redis.builtin.allowNoPassword: true` keeps the old behaviour.
 - **Plugins:** a manifest whose deployment parameter declares a secret reference (`ref:`) or ciphertext (`enc:`) as its
   default is now refused as `invalid_manifest`.
+- **Plugin workloads** (Reeve.Workloads 1.3.0): every workload is re-applied once after the upgrade, so Docker containers
+  are recreated and Kubernetes pods roll. A Docker workload whose plugin did not get `runAsRoot` consent never runs as
+  root: an image that runs as root starts as `65532:65532`, and an image whose `USER` is a name rather than a numeric UID
+  is refused. Containers run with `no-new-privileges`. An air-gapped Docker host must load
+  `busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec`, which now sets volume
+  ownership for `fsGroup`.
 
 ### Security
 
@@ -32,6 +38,14 @@ Upgrading:
 - Redis requires a password in the Compose stack and in the Helm chart's built-in Redis.
 - The web app and Matter bridge pods no longer mount the backend ServiceAccount's token, and the chart refuses to bind
   the workloads Role to the namespace's `default` ServiceAccount, which plugin workload pods run under.
+- The shared libraries move to their audited releases: Reeve.EntityFrameworkCore.AdvisoryLocks 1.1.0, Reeve.Cluster
+  1.1.0, Reeve.Workloads 1.3.0 and ReeveWorkflow 1.2.0 (with `@reeve-iot/workflow-*` 1.2.0 in the web app and
+  `ReeveWorkflow.Abstractions` 1.2.0 in the plugin template). Among their fixes:
+  - a parked workflow run checks the scripting permission again before it resumes;
+  - expressions and node outputs are bounded in size;
+  - a sub-workflow owned by another user can no longer be resolved by its id;
+  - debug sessions are looked up per owner;
+  - workload containers are hardened as described under Upgrading.
 
 ### Fixed
 

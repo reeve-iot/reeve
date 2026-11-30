@@ -80,7 +80,7 @@ public sealed class RecoverySweepTests
         services.AddScoped<IAuditWriter>(_ => Substitute.For<IAuditWriter>());
         services.AddLogging();
         services.AddScoped<IWorkflowAuditSink, ReeveWorkflowAuditSink>();
-        services.AddScoped(_ => Substitute.For<IWorkflowAuthorization>());
+        services.AddScoped(_ => TestWorkflowEngine.NoCapabilities);
         var scopes = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
 
         var userId = Guid.NewGuid();

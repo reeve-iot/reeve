@@ -590,7 +590,7 @@ public sealed class HostBootstrapChainGoldenTests
         private static readonly Dictionary<string, string> Table = new(StringComparer.Ordinal)
         {
             ["runtime: docker, no workloadHost"] = """
-                controller on docker hash=38969568293c30fa6ed1842010447736e953dae44b9cd814ccca8a30ac317397
+                controller on docker hash=7fd6fbf43ec86284f6db2bcb7803ab38a4bb32b1ddfee081ca1c238e998a31e3
                   REEVE_GATEWAY_URL Literal value=ws://reeve-backend:8080/ws/workloads/0f8e1a52-6a4c-4d7e-b2f1-3c5d9e7a1b44
                   REEVE_BACKEND_URL Literal value=ws://reeve-backend:8080
                   REEVE_INSTANCE_ID Literal value=0f8e1a52-6a4c-4d7e-b2f1-3c5d9e7a1b44
@@ -599,14 +599,14 @@ public sealed class HostBootstrapChainGoldenTests
                   REEVE_API_SCHEMA Literal value=3
                   REEVE_APP_VERSION Literal value=1.0.0
                   material=
-                bridge on docker hash=576ceeb72dee4df609917600d041e124e8b52babe32990232b930b0bf54c3245
+                bridge on docker hash=572c26f856dfa2a85065cd0d2d797fb9fb96ebb4b2ca6b818ced16206745796b
                   BRIDGE_TOKEN SecretRef ref=reeve-wl-acme-zwave-bridge-7c3d2e19
                   REEVE_SPEC_HASH SpecHash (the spec hash)
                   REEVE_APP_VERSION Literal value=1.0.0
                   material=
                 """,
             ["runtime: docker, reads manual's url"] = """
-                controller on docker hash=cdd09fb59cd13642acbf5e0c41c35e3eed4e82838d3c16def6ce99854be21655
+                controller on docker hash=173181ad661fb58c1afa6248a44bf8577bd40b1c8bfa9ac05f0f5dce2ef197bd
                   REEVE_GATEWAY_URL Literal value=wss://GW.Example:443/base/ws/workloads/0f8e1a52-6a4c-4d7e-b2f1-3c5d9e7a1b44
                   REEVE_BACKEND_URL Literal value=wss://GW.Example:443/base/
                   REEVE_INSTANCE_ID Literal value=0f8e1a52-6a4c-4d7e-b2f1-3c5d9e7a1b44
@@ -616,14 +616,14 @@ public sealed class HostBootstrapChainGoldenTests
                   REEVE_API_SCHEMA Literal value=3
                   REEVE_APP_VERSION Literal value=1.0.0
                   material=
-                bridge on docker hash=576ceeb72dee4df609917600d041e124e8b52babe32990232b930b0bf54c3245
+                bridge on docker hash=572c26f856dfa2a85065cd0d2d797fb9fb96ebb4b2ca6b818ced16206745796b
                   BRIDGE_TOKEN SecretRef ref=reeve-wl-acme-zwave-bridge-7c3d2e19
                   REEVE_SPEC_HASH SpecHash (the spec hash)
                   REEVE_APP_VERSION Literal value=1.0.0
                   material=
                 """,
             ["runtime: kubernetes, namespace from the row"] = """
-                controller on kubernetes hash=00e4a1e68dd3276316a97fd08ea78b35a8b0fc1f83bb49f6dd60dad51b8d8c19
+                controller on kubernetes hash=36aa4d3e7f2b448ab01ffd58e0efa7ba682f7d56d2fda7f19ad614deaabc05bd
                   REEVE_GATEWAY_URL Literal value=ws://reeve-backend.home.svc.cluster.local/ws/workloads/0f8e1a52-6a4c-4d7e-b2f1-3c5d9e7a1b44
                   REEVE_BACKEND_URL Literal value=ws://reeve-backend.home.svc.cluster.local
                   REEVE_INSTANCE_ID Literal value=0f8e1a52-6a4c-4d7e-b2f1-3c5d9e7a1b44
@@ -633,14 +633,14 @@ public sealed class HostBootstrapChainGoldenTests
                   REEVE_API_SCHEMA Literal value=3
                   REEVE_APP_VERSION Literal value=1.0.0
                   material=
-                bridge on kubernetes hash=ebf3b6bf4c95e17885812a70ff36a405a6822393d894c074945edb301e8c62b2
+                bridge on kubernetes hash=f7a057fe3e713b07cd57f98d55df433be093d32cd0bbb846b1f0d013290c5fa2
                   BRIDGE_TOKEN SecretRef ref=reeve-wl-acme-zwave-bridge-7c3d2e19
                   REEVE_SPEC_HASH SpecHash (the spec hash)
                   REEVE_APP_VERSION Literal value=1.0.0
                   material=
                 """,
             ["runtime: docker, url override"] = """
-                controller on docker hash=374848d0bbd6d7a31089ecc82f7d616a940d2fbf11037712830618611b72311e
+                controller on docker hash=48583cd6c606ed705cdd54ed9d6939013b0657eed2540671a8eb229d9b99313b
                   REEVE_GATEWAY_URL Literal value=ws://docker-override:1234/ws/workloads/0f8e1a52-6a4c-4d7e-b2f1-3c5d9e7a1b44
                   REEVE_BACKEND_URL Literal value=ws://docker-override:1234
                   REEVE_INSTANCE_ID Literal value=0f8e1a52-6a4c-4d7e-b2f1-3c5d9e7a1b44
@@ -650,14 +650,14 @@ public sealed class HostBootstrapChainGoldenTests
                   REEVE_API_SCHEMA Literal value=3
                   REEVE_APP_VERSION Literal value=1.0.0
                   material=
-                bridge on docker hash=576ceeb72dee4df609917600d041e124e8b52babe32990232b930b0bf54c3245
+                bridge on docker hash=572c26f856dfa2a85065cd0d2d797fb9fb96ebb4b2ca6b818ced16206745796b
                   BRIDGE_TOKEN SecretRef ref=reeve-wl-acme-zwave-bridge-7c3d2e19
                   REEVE_SPEC_HASH SpecHash (the spec hash)
                   REEVE_APP_VERSION Literal value=1.0.0
                   material=
                 """,
             ["runtime: manual effective, no url"] = """
-                controller on manual hash=f7054134613f9a38533415434fc6368a85fc0bf36d3beb934bb5bff0884a9e1e
+                controller on manual hash=c5adb4751ff0e09fc8e95e2052dbc1f369c2dff12412ff3ca2ffa29b536c60d7
                   REEVE_GATEWAY_URL Literal value=(null)
                   REEVE_BACKEND_URL Literal value=(null)
                   REEVE_INSTANCE_ID Literal value=0f8e1a52-6a4c-4d7e-b2f1-3c5d9e7a1b44
@@ -667,14 +667,14 @@ public sealed class HostBootstrapChainGoldenTests
                   REEVE_API_SCHEMA Literal value=3
                   REEVE_APP_VERSION Literal value=1.0.0
                   material=
-                bridge on manual hash=087f6b7dfe14fe05675be43e2c7104062c57c23963eff7244c6d200d34cbc79e
+                bridge on manual hash=b18b18e0b106757e50fb2ae5db8f57b715d5cedf7ad03950ce02a2fc835a7a0c
                   BRIDGE_TOKEN SecretRef ref=reeve-wl-acme-zwave-bridge-7c3d2e19
                   REEVE_SPEC_HASH SpecHash (the spec hash)
                   REEVE_APP_VERSION Literal value=1.0.0
                   material=
                 """,
             ["runtime: manual effective"] = """
-                controller on manual hash=6dae9dc0076d4bf2d2282fde920553b68caef0222ae0676a248fc5d9ca995c3a
+                controller on manual hash=c53b08217e49ae920f432cb5c1ba90c4d4aaf0300d132cdba625f72a0d94eb69
                   REEVE_GATEWAY_URL Literal value=wss://GW.Example:443/base/ws/workloads/0f8e1a52-6a4c-4d7e-b2f1-3c5d9e7a1b44
                   REEVE_BACKEND_URL Literal value=wss://GW.Example:443/base/
                   REEVE_INSTANCE_ID Literal value=0f8e1a52-6a4c-4d7e-b2f1-3c5d9e7a1b44
@@ -684,14 +684,14 @@ public sealed class HostBootstrapChainGoldenTests
                   REEVE_API_SCHEMA Literal value=3
                   REEVE_APP_VERSION Literal value=1.0.0
                   material=
-                bridge on manual hash=087f6b7dfe14fe05675be43e2c7104062c57c23963eff7244c6d200d34cbc79e
+                bridge on manual hash=b18b18e0b106757e50fb2ae5db8f57b715d5cedf7ad03950ce02a2fc835a7a0c
                   BRIDGE_TOKEN SecretRef ref=reeve-wl-acme-zwave-bridge-7c3d2e19
                   REEVE_SPEC_HASH SpecHash (the spec hash)
                   REEVE_APP_VERSION Literal value=1.0.0
                   material=
                 """,
             ["runtime: docker"] = """
-                controller on docker hash=75f343c5d50720e8c80cbfec08fe2a68ab26270717a36d83ef99d63a9ca3cc25
+                controller on docker hash=475b8dd9e5e0efb8d297e7e67469b5d4b3331cf93171a1f555c8ceeef5667da2
                   REEVE_GATEWAY_URL Literal value=ws://reeve-backend:8080/ws/workloads/0f8e1a52-6a4c-4d7e-b2f1-3c5d9e7a1b44
                   REEVE_BACKEND_URL Literal value=ws://reeve-backend:8080
                   REEVE_INSTANCE_ID Literal value=0f8e1a52-6a4c-4d7e-b2f1-3c5d9e7a1b44
@@ -701,14 +701,14 @@ public sealed class HostBootstrapChainGoldenTests
                   REEVE_API_SCHEMA Literal value=3
                   REEVE_APP_VERSION Literal value=1.0.0
                   material=
-                bridge on docker hash=576ceeb72dee4df609917600d041e124e8b52babe32990232b930b0bf54c3245
+                bridge on docker hash=572c26f856dfa2a85065cd0d2d797fb9fb96ebb4b2ca6b818ced16206745796b
                   BRIDGE_TOKEN SecretRef ref=reeve-wl-acme-zwave-bridge-7c3d2e19
                   REEVE_SPEC_HASH SpecHash (the spec hash)
                   REEVE_APP_VERSION Literal value=1.0.0
                   material=
                 """,
             ["runtime: kubernetes, no apiSchema"] = """
-                controller on kubernetes hash=97d8f7f97a51c9ac1a97f1e2dc53d29ffc965216a8cb110f0c773298cc16f378
+                controller on kubernetes hash=72ab7aae683710759f8e3517c630756e8284d4d3123a1f7f25cce6b99b1d3378
                   REEVE_GATEWAY_URL Literal value=ws://reeve-backend.reeve-backend.svc.cluster.local/ws/workloads/0f8e1a52-6a4c-4d7e-b2f1-3c5d9e7a1b44
                   REEVE_BACKEND_URL Literal value=ws://reeve-backend.reeve-backend.svc.cluster.local
                   REEVE_INSTANCE_ID Literal value=0f8e1a52-6a4c-4d7e-b2f1-3c5d9e7a1b44
@@ -717,14 +717,14 @@ public sealed class HostBootstrapChainGoldenTests
                   BRIDGE_HOST Literal value=(null)
                   REEVE_APP_VERSION Literal value=1.0.0
                   material=
-                bridge on kubernetes hash=ebf3b6bf4c95e17885812a70ff36a405a6822393d894c074945edb301e8c62b2
+                bridge on kubernetes hash=f7a057fe3e713b07cd57f98d55df433be093d32cd0bbb846b1f0d013290c5fa2
                   BRIDGE_TOKEN SecretRef ref=reeve-wl-acme-zwave-bridge-7c3d2e19
                   REEVE_SPEC_HASH SpecHash (the spec hash)
                   REEVE_APP_VERSION Literal value=1.0.0
                   material=
                 """,
             ["runtime: docker, no workloadToken"] = """
-                controller on docker hash=a4313870d5456bd6f2a92a50db526b2580cbe5301ff90d6f6e173a073c90301b
+                controller on docker hash=325e16c7732b3bc9963e98f6cfa0d1f36b0d5f95627a935486b1a72a8323a8f0
                   REEVE_GATEWAY_URL Literal value=ws://reeve-backend:8080/ws/workloads/0f8e1a52-6a4c-4d7e-b2f1-3c5d9e7a1b44
                   REEVE_BACKEND_URL Literal value=ws://reeve-backend:8080
                   REEVE_INSTANCE_ID Literal value=0f8e1a52-6a4c-4d7e-b2f1-3c5d9e7a1b44
@@ -733,14 +733,14 @@ public sealed class HostBootstrapChainGoldenTests
                   REEVE_API_SCHEMA Literal value=3
                   REEVE_APP_VERSION Literal value=1.0.0
                   material=
-                bridge on docker hash=576ceeb72dee4df609917600d041e124e8b52babe32990232b930b0bf54c3245
+                bridge on docker hash=572c26f856dfa2a85065cd0d2d797fb9fb96ebb4b2ca6b818ced16206745796b
                   BRIDGE_TOKEN SecretRef ref=reeve-wl-acme-zwave-bridge-7c3d2e19
                   REEVE_SPEC_HASH SpecHash (the spec hash)
                   REEVE_APP_VERSION Literal value=1.0.0
                   material=
                 """,
             ["runtime: kubernetes"] = """
-                controller on kubernetes hash=0722fdf9580db5e77d1e141f08b5167a5b3998c65b4108dfe4537d0193e2bd7b
+                controller on kubernetes hash=1acd00a9f0a64d0c351480626bce73892ac0c1912f8ae7b0b64b6ccb2101e779
                   REEVE_GATEWAY_URL Literal value=ws://reeve-backend.reeve-backend.svc.cluster.local/ws/workloads/0f8e1a52-6a4c-4d7e-b2f1-3c5d9e7a1b44
                   REEVE_BACKEND_URL Literal value=ws://reeve-backend.reeve-backend.svc.cluster.local
                   REEVE_INSTANCE_ID Literal value=0f8e1a52-6a4c-4d7e-b2f1-3c5d9e7a1b44
@@ -750,14 +750,14 @@ public sealed class HostBootstrapChainGoldenTests
                   REEVE_API_SCHEMA Literal value=3
                   REEVE_APP_VERSION Literal value=1.0.0
                   material=
-                bridge on kubernetes hash=ebf3b6bf4c95e17885812a70ff36a405a6822393d894c074945edb301e8c62b2
+                bridge on kubernetes hash=f7a057fe3e713b07cd57f98d55df433be093d32cd0bbb846b1f0d013290c5fa2
                   BRIDGE_TOKEN SecretRef ref=reeve-wl-acme-zwave-bridge-7c3d2e19
                   REEVE_SPEC_HASH SpecHash (the spec hash)
                   REEVE_APP_VERSION Literal value=1.0.0
                   material=
                 """,
             ["runtime: docker, heartbeat 45"] = """
-                controller on docker hash=067faef343efec53860d5ddd862034d0343a8555c6c70f26cad41b2ca08fc244
+                controller on docker hash=ae9114d4dacbf88c309dae80085ab061bb32f9716189de9f274f9455fd48461e
                   REEVE_GATEWAY_URL Literal value=ws://reeve-backend:8080/ws/workloads/0f8e1a52-6a4c-4d7e-b2f1-3c5d9e7a1b44
                   REEVE_BACKEND_URL Literal value=ws://reeve-backend:8080
                   REEVE_INSTANCE_ID Literal value=0f8e1a52-6a4c-4d7e-b2f1-3c5d9e7a1b44
@@ -767,14 +767,14 @@ public sealed class HostBootstrapChainGoldenTests
                   REEVE_API_SCHEMA Literal value=3
                   REEVE_APP_VERSION Literal value=1.0.0
                   material=
-                bridge on docker hash=576ceeb72dee4df609917600d041e124e8b52babe32990232b930b0bf54c3245
+                bridge on docker hash=572c26f856dfa2a85065cd0d2d797fb9fb96ebb4b2ca6b818ced16206745796b
                   BRIDGE_TOKEN SecretRef ref=reeve-wl-acme-zwave-bridge-7c3d2e19
                   REEVE_SPEC_HASH SpecHash (the spec hash)
                   REEVE_APP_VERSION Literal value=1.0.0
                   material=
                 """,
             ["runtime: docker, no apiSchema"] = """
-                controller on docker hash=588694214150d0a8c46ec33da2724f7fb0b98e52c712beade105025072396439
+                controller on docker hash=0733505b24a01f296c00c1e6b6b95861bb10f41f3084b0074559387363419436
                   REEVE_GATEWAY_URL Literal value=ws://reeve-backend:8080/ws/workloads/0f8e1a52-6a4c-4d7e-b2f1-3c5d9e7a1b44
                   REEVE_BACKEND_URL Literal value=ws://reeve-backend:8080
                   REEVE_INSTANCE_ID Literal value=0f8e1a52-6a4c-4d7e-b2f1-3c5d9e7a1b44
@@ -783,24 +783,24 @@ public sealed class HostBootstrapChainGoldenTests
                   BRIDGE_HOST Literal value=(null)
                   REEVE_APP_VERSION Literal value=1.0.0
                   material=
-                bridge on docker hash=576ceeb72dee4df609917600d041e124e8b52babe32990232b930b0bf54c3245
+                bridge on docker hash=572c26f856dfa2a85065cd0d2d797fb9fb96ebb4b2ca6b818ced16206745796b
                   BRIDGE_TOKEN SecretRef ref=reeve-wl-acme-zwave-bridge-7c3d2e19
                   REEVE_SPEC_HASH SpecHash (the spec hash)
                   REEVE_APP_VERSION Literal value=1.0.0
                   material=
                 """,
             ["planner: docker, in place"] = """
-                target bridge on docker hash=5a488ba0b489b609388f715f54c98f249ff0d0bfd0a1960c244b77568165789e
+                target bridge on docker hash=a6ced6815e4d08a1b6221fbc0cc59de009db7a03604f7e8aa99d435a4cc7f0d3
                   BRIDGE_TOKEN SecretRef ref=reeve-wl-acme-zwave-bridge-7c3d2e19
                   REEVE_SPEC_HASH SpecHash (the spec hash)
                   REEVE_APP_VERSION Literal value=1.1.0
                   material=
-                previous bridge on docker hash=576ceeb72dee4df609917600d041e124e8b52babe32990232b930b0bf54c3245
+                previous bridge on docker hash=572c26f856dfa2a85065cd0d2d797fb9fb96ebb4b2ca6b818ced16206745796b
                   BRIDGE_TOKEN SecretRef ref=reeve-wl-acme-zwave-bridge-7c3d2e19
                   REEVE_SPEC_HASH SpecHash (the spec hash)
                   REEVE_APP_VERSION Literal value=1.0.0
                   material=
-                target controller on docker hash=febdae60b638abce5548d6a37e94e0aace1fdfd0398c284cb44b6023744f72c5
+                target controller on docker hash=e41a1c0ebb9bd3730b131aa517aaa9f5b2ba4a09cc8abeb4a152de15e228430c
                   REEVE_GATEWAY_URL Literal value=ws://reeve-backend:8080/ws/workloads/0f8e1a52-6a4c-4d7e-b2f1-3c5d9e7a1b44
                   REEVE_BACKEND_URL Literal value=ws://reeve-backend:8080
                   REEVE_INSTANCE_ID Literal value=0f8e1a52-6a4c-4d7e-b2f1-3c5d9e7a1b44
@@ -810,7 +810,7 @@ public sealed class HostBootstrapChainGoldenTests
                   REEVE_API_SCHEMA Literal value=3
                   REEVE_APP_VERSION Literal value=1.1.0
                   material=
-                previous controller on docker hash=588694214150d0a8c46ec33da2724f7fb0b98e52c712beade105025072396439
+                previous controller on docker hash=0733505b24a01f296c00c1e6b6b95861bb10f41f3084b0074559387363419436
                   REEVE_GATEWAY_URL Literal value=ws://reeve-backend:8080/ws/workloads/0f8e1a52-6a4c-4d7e-b2f1-3c5d9e7a1b44
                   REEVE_BACKEND_URL Literal value=ws://reeve-backend:8080
                   REEVE_INSTANCE_ID Literal value=0f8e1a52-6a4c-4d7e-b2f1-3c5d9e7a1b44
@@ -821,12 +821,12 @@ public sealed class HostBootstrapChainGoldenTests
                   material=
                 """,
             ["planner: docker, added workload"] = """
-                target bridge on docker hash=175b60b61fd085eeefd53673567b09d358efe657256d41fc80eff184b173eee3
+                target bridge on docker hash=bc4cb0dd1ffc7f8ec8b70df88eff09e6c60e4f68249e048896117ee98f058fa4
                   BRIDGE_TOKEN SecretRef ref=reeve-wl-acme-zwave-bridge-7eafa921
                   REEVE_SPEC_HASH SpecHash (the spec hash)
                   REEVE_APP_VERSION Literal value=1.1.0
                   material=
-                target controller on docker hash=febdae60b638abce5548d6a37e94e0aace1fdfd0398c284cb44b6023744f72c5
+                target controller on docker hash=e41a1c0ebb9bd3730b131aa517aaa9f5b2ba4a09cc8abeb4a152de15e228430c
                   REEVE_GATEWAY_URL Literal value=ws://reeve-backend:8080/ws/workloads/0f8e1a52-6a4c-4d7e-b2f1-3c5d9e7a1b44
                   REEVE_BACKEND_URL Literal value=ws://reeve-backend:8080
                   REEVE_INSTANCE_ID Literal value=0f8e1a52-6a4c-4d7e-b2f1-3c5d9e7a1b44
@@ -836,7 +836,7 @@ public sealed class HostBootstrapChainGoldenTests
                   REEVE_API_SCHEMA Literal value=3
                   REEVE_APP_VERSION Literal value=1.1.0
                   material=
-                previous controller on docker hash=38969568293c30fa6ed1842010447736e953dae44b9cd814ccca8a30ac317397
+                previous controller on docker hash=7fd6fbf43ec86284f6db2bcb7803ab38a4bb32b1ddfee081ca1c238e998a31e3
                   REEVE_GATEWAY_URL Literal value=ws://reeve-backend:8080/ws/workloads/0f8e1a52-6a4c-4d7e-b2f1-3c5d9e7a1b44
                   REEVE_BACKEND_URL Literal value=ws://reeve-backend:8080
                   REEVE_INSTANCE_ID Literal value=0f8e1a52-6a4c-4d7e-b2f1-3c5d9e7a1b44
@@ -847,17 +847,17 @@ public sealed class HostBootstrapChainGoldenTests
                   material=
                 """,
             ["planner: kubernetes, in place"] = """
-                target bridge on kubernetes hash=7e8818db7748f7d273f3900ba54e76af0c29f557a75416560c8cd0696bb70efd
+                target bridge on kubernetes hash=1ab307fca810f7e29087a5624e63c9de11cb4976b9e28577eac7dc1178a1fef3
                   BRIDGE_TOKEN SecretRef ref=reeve-wl-acme-zwave-bridge-7c3d2e19
                   REEVE_SPEC_HASH SpecHash (the spec hash)
                   REEVE_APP_VERSION Literal value=1.1.0
                   material=
-                previous bridge on kubernetes hash=ebf3b6bf4c95e17885812a70ff36a405a6822393d894c074945edb301e8c62b2
+                previous bridge on kubernetes hash=f7a057fe3e713b07cd57f98d55df433be093d32cd0bbb846b1f0d013290c5fa2
                   BRIDGE_TOKEN SecretRef ref=reeve-wl-acme-zwave-bridge-7c3d2e19
                   REEVE_SPEC_HASH SpecHash (the spec hash)
                   REEVE_APP_VERSION Literal value=1.0.0
                   material=
-                target controller on kubernetes hash=9cbfc57bc699e510866706704f06363742b2957b50e3516aa54c21f61b1279a8
+                target controller on kubernetes hash=e65f855873268669513f18b025c2442005146cfb301670aa504191a590fb8201
                   REEVE_GATEWAY_URL Literal value=ws://reeve-backend.reeve-backend.svc.cluster.local/ws/workloads/0f8e1a52-6a4c-4d7e-b2f1-3c5d9e7a1b44
                   REEVE_BACKEND_URL Literal value=ws://reeve-backend.reeve-backend.svc.cluster.local
                   REEVE_INSTANCE_ID Literal value=0f8e1a52-6a4c-4d7e-b2f1-3c5d9e7a1b44
@@ -867,7 +867,7 @@ public sealed class HostBootstrapChainGoldenTests
                   REEVE_API_SCHEMA Literal value=3
                   REEVE_APP_VERSION Literal value=1.1.0
                   material=
-                previous controller on kubernetes hash=0722fdf9580db5e77d1e141f08b5167a5b3998c65b4108dfe4537d0193e2bd7b
+                previous controller on kubernetes hash=1acd00a9f0a64d0c351480626bce73892ac0c1912f8ae7b0b64b6ccb2101e779
                   REEVE_GATEWAY_URL Literal value=ws://reeve-backend.reeve-backend.svc.cluster.local/ws/workloads/0f8e1a52-6a4c-4d7e-b2f1-3c5d9e7a1b44
                   REEVE_BACKEND_URL Literal value=ws://reeve-backend.reeve-backend.svc.cluster.local
                   REEVE_INSTANCE_ID Literal value=0f8e1a52-6a4c-4d7e-b2f1-3c5d9e7a1b44
@@ -879,12 +879,12 @@ public sealed class HostBootstrapChainGoldenTests
                   material=
                 """,
             ["artifact: takeover"] = """
-                compose bridge on manual hash=087f6b7dfe14fe05675be43e2c7104062c57c23963eff7244c6d200d34cbc79e
+                compose bridge on manual hash=b18b18e0b106757e50fb2ae5db8f57b715d5cedf7ad03950ce02a2fc835a7a0c
                   BRIDGE_TOKEN SecretRef ref=reeve-wl-acme-zwave-bridge-7c3d2e19
                   REEVE_SPEC_HASH SpecHash (the spec hash)
                   REEVE_APP_VERSION Literal value=1.0.0
                   material=
-                compose controller on manual hash=e25fc8a41e0679bf5af6de771526ce30685fedf2da7980ea13ce82e0e92ecccc
+                compose controller on manual hash=a62717ec04ddacc86c500a6c4af92ed381a9c18661ef9a1dec70547d6ee0c405
                   REEVE_GATEWAY_URL Literal value=wss://gw.example/base/ws/workloads/0f8e1a52-6a4c-4d7e-b2f1-3c5d9e7a1b44
                   REEVE_BACKEND_URL Literal value=wss://gw.example/base/
                   REEVE_INSTANCE_ID Literal value=0f8e1a52-6a4c-4d7e-b2f1-3c5d9e7a1b44
@@ -894,12 +894,12 @@ public sealed class HostBootstrapChainGoldenTests
                   REEVE_API_SCHEMA Literal value=3
                   REEVE_APP_VERSION Literal value=1.0.0
                   material=
-                kubernetes bridge on manual hash=087f6b7dfe14fe05675be43e2c7104062c57c23963eff7244c6d200d34cbc79e
+                kubernetes bridge on manual hash=b18b18e0b106757e50fb2ae5db8f57b715d5cedf7ad03950ce02a2fc835a7a0c
                   BRIDGE_TOKEN SecretRef ref=reeve-wl-acme-zwave-bridge-7c3d2e19
                   REEVE_SPEC_HASH SpecHash (the spec hash)
                   REEVE_APP_VERSION Literal value=1.0.0
                   material=
-                kubernetes controller on manual hash=e25fc8a41e0679bf5af6de771526ce30685fedf2da7980ea13ce82e0e92ecccc
+                kubernetes controller on manual hash=a62717ec04ddacc86c500a6c4af92ed381a9c18661ef9a1dec70547d6ee0c405
                   REEVE_GATEWAY_URL Literal value=wss://gw.example/base/ws/workloads/0f8e1a52-6a4c-4d7e-b2f1-3c5d9e7a1b44
                   REEVE_BACKEND_URL Literal value=wss://gw.example/base/
                   REEVE_INSTANCE_ID Literal value=0f8e1a52-6a4c-4d7e-b2f1-3c5d9e7a1b44
@@ -928,12 +928,12 @@ public sealed class HostBootstrapChainGoldenTests
                   material=
                 """,
             ["artifact: reveal True"] = """
-                compose bridge on manual hash=087f6b7dfe14fe05675be43e2c7104062c57c23963eff7244c6d200d34cbc79e
+                compose bridge on manual hash=b18b18e0b106757e50fb2ae5db8f57b715d5cedf7ad03950ce02a2fc835a7a0c
                   BRIDGE_TOKEN SecretRef ref=reeve-wl-acme-zwave-bridge-7c3d2e19
                   REEVE_SPEC_HASH SpecHash (the spec hash)
                   REEVE_APP_VERSION Literal value=1.0.0
                   material=
-                compose controller on manual hash=e25fc8a41e0679bf5af6de771526ce30685fedf2da7980ea13ce82e0e92ecccc
+                compose controller on manual hash=a62717ec04ddacc86c500a6c4af92ed381a9c18661ef9a1dec70547d6ee0c405
                   REEVE_GATEWAY_URL Literal value=wss://gw.example/base/ws/workloads/0f8e1a52-6a4c-4d7e-b2f1-3c5d9e7a1b44
                   REEVE_BACKEND_URL Literal value=wss://gw.example/base/
                   REEVE_INSTANCE_ID Literal value=0f8e1a52-6a4c-4d7e-b2f1-3c5d9e7a1b44
@@ -945,12 +945,12 @@ public sealed class HostBootstrapChainGoldenTests
                   material=
                 """,
             ["artifact: reveal False"] = """
-                compose bridge on manual hash=087f6b7dfe14fe05675be43e2c7104062c57c23963eff7244c6d200d34cbc79e
+                compose bridge on manual hash=b18b18e0b106757e50fb2ae5db8f57b715d5cedf7ad03950ce02a2fc835a7a0c
                   BRIDGE_TOKEN SecretRef ref=reeve-wl-acme-zwave-bridge-7c3d2e19
                   REEVE_SPEC_HASH SpecHash (the spec hash)
                   REEVE_APP_VERSION Literal value=1.0.0
                   material=
-                compose controller on manual hash=e25fc8a41e0679bf5af6de771526ce30685fedf2da7980ea13ce82e0e92ecccc
+                compose controller on manual hash=a62717ec04ddacc86c500a6c4af92ed381a9c18661ef9a1dec70547d6ee0c405
                   REEVE_GATEWAY_URL Literal value=wss://gw.example/base/ws/workloads/0f8e1a52-6a4c-4d7e-b2f1-3c5d9e7a1b44
                   REEVE_BACKEND_URL Literal value=wss://gw.example/base/
                   REEVE_INSTANCE_ID Literal value=0f8e1a52-6a4c-4d7e-b2f1-3c5d9e7a1b44

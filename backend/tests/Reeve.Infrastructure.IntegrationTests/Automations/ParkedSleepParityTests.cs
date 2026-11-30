@@ -37,7 +37,7 @@ public sealed class ParkedSleepParityTests
         services.AddLogging();
         services.AddScoped<ReeveWorkflow.Core.Hosting.IWorkflowAuditSink,
             Reeve.Infrastructure.Automations.Seams.ReeveWorkflowAuditSink>();
-        services.AddScoped(_ => Substitute.For<ReeveWorkflow.Core.Hosting.IWorkflowAuthorization>());
+        services.AddScoped(_ => TestWorkflowEngine.NoCapabilities);
         var scopeFactory = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
 
         var userId = Guid.NewGuid();

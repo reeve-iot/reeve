@@ -50,7 +50,7 @@ public sealed class HelperTypeChangeTests : IAsyncLifetime
         services.AddScoped<IAuditWriter>(_ => Substitute.For<IAuditWriter>());
         services.AddLogging();
         services.AddScoped<IWorkflowAuditSink, ReeveWorkflowAuditSink>();
-        services.AddScoped(_ => Substitute.For<IWorkflowAuthorization>());
+        services.AddScoped(_ => TestWorkflowEngine.NoCapabilities);
         services.AddSingleton<IHelperResolver>(sp => new HelperResolver(sp.GetRequiredService<IServiceScopeFactory>(), NullLogger<HelperResolver>.Instance));
         services.AddSingleton(sp => TestWorkflowEngine.Compiler(
             sp.GetRequiredService<IServiceScopeFactory>(),

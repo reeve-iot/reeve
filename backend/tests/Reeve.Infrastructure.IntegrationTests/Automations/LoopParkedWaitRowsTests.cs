@@ -49,7 +49,7 @@ public sealed class LoopParkedWaitRowsTests
         services.AddLogging();
         services.AddScoped<ReeveWorkflow.Core.Hosting.IWorkflowAuditSink,
             Reeve.Infrastructure.Automations.Seams.ReeveWorkflowAuditSink>();
-        services.AddScoped(_ => Substitute.For<ReeveWorkflow.Core.Hosting.IWorkflowAuthorization>());
+        services.AddScoped(_ => TestWorkflowEngine.NoCapabilities);
         services.AddScoped(_ => Substitute.For<IWorkflowService>());
         services.AddSingleton<IWorkflowEngine>(_ => engineHolder.Engine!);
         services.AddSingleton(TestWorkflowEnabledGate.AllEnabled);

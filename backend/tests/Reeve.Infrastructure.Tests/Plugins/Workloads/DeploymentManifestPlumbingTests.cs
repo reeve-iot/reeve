@@ -285,7 +285,7 @@ public sealed class DeploymentManifestPlumbingTests : IDisposable
         parsed.Should().NotBeNull();
         parsed!.HasDeployment.Should().BeFalse();
     }
-    private static string ManifestWithParameterDefault(string defaultValue) => $$"""
+    private static string ManifestWithParameterDefault(string defaultValue, string type = "password") => $$"""
     {
       "pluginTypeId": "my-plugin",
       "version": "1.0.0",
@@ -300,7 +300,7 @@ public sealed class DeploymentManifestPlumbingTests : IDisposable
             "displayName": "Adapter",
             "image": { "ref": "registry.example.com/reeve/adapter", "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000" },
             "kind": "single-node",
-            "parameters": [ { "name": "token", "displayName": "Token", "type": "password", "default": "{{defaultValue}}" } ],
+            "parameters": [ { "name": "token", "displayName": "Token", "type": "{{type}}", "default": "{{defaultValue}}" } ],
             "env": [ { "name": "TOKEN", "from": "parameter:token" } ],
             "health": { "mode": "adapter-session" },
             "extensions": { "reeve": { "protocol": { "version": "1", "minSupported": "1" } } }
@@ -313,9 +313,23 @@ public sealed class DeploymentManifestPlumbingTests : IDisposable
     [Theory]
     [InlineData("ref:home:reeve/authentication#jwt-signing-key")]
     [InlineData("enc:v1:AAAA")]
-    public void ParseManifest_refuses_a_parameter_default_that_names_a_secret(string secretDefault)
+    public void ParseManifest_refuses_a_password_default_that_names_a_secret(string secretDefault)
     {
+        // Reeve.Workloads refuses a password default like this itself, before the host's own check runs.
         var act = () => PluginRepositoryService.ParseManifest(ManifestWithParameterDefault(secretDefault));
+
+        act.Should().Throw<PluginInstallFailedException>()
+            .Where(ex => ex.Reason == "invalid_manifest" && ex.Message.Contains("'token'"),
+                "only the operator names a secret; a publisher's default would pick one from the operator's provider");
+    }
+
+    [Theory]
+    [InlineData("ref:home:reeve/authentication#jwt-signing-key")]
+    [InlineData("enc:v1:AAAA")]
+    public void ParseManifest_refuses_a_parameter_default_that_names_a_secret_whatever_its_type(string secretDefault)
+    {
+        // The library judges only password parameters; the host refuses a secret default on any type.
+        var act = () => PluginRepositoryService.ParseManifest(ManifestWithParameterDefault(secretDefault, type: "text"));
 
         act.Should().Throw<PluginInstallFailedException>()
             .Where(ex => ex.Reason == "invalid_manifest" && ex.Message.Contains("adapter.token"),

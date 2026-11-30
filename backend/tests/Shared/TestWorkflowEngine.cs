@@ -362,6 +362,20 @@ internal static class TestWorkflowEngine
 
     public static IWorkflowRunScopeFactory CompileOnlyScopes { get; } = new CompilerScopes(new NoWorkflows());
 
+    /// <summary>An <see cref="IWorkflowAuthorization"/> that grants no capability and keeps the library's own rule for
+    /// which workflows a principal may reference (only its own), as Reeve's <c>ReeveWorkflowAuthorization</c> does. A
+    /// substitute cannot stand in here: it would answer that default interface method too, with <c>false</c>, and so
+    /// leave every sub-workflow callee out of a run's manifest.</summary>
+    public static IWorkflowAuthorization NoCapabilities { get; } = new OwnWorkflowsAuthorization(refuseCapabilities: false);
+
+    private sealed class OwnWorkflowsAuthorization(bool refuseCapabilities) : IWorkflowAuthorization
+    {
+        public Task<bool> HasCapabilityAsync(Guid principalId, string capability, CancellationToken cancellationToken = default) =>
+            refuseCapabilities
+                ? throw new NotSupportedException($"This scope serves a compile only; nothing here answers capability '{capability}'.")
+                : Task.FromResult(false);
+    }
+
     private sealed class CompilerScopes(IWorkflowStore store) : IWorkflowRunScopeFactory
     {
         private static readonly IServiceProvider NoServices = new ServiceCollection().BuildServiceProvider();
@@ -378,7 +392,8 @@ internal static class TestWorkflowEngine
 
             public IWorkflowAuditSink Audit => throw Refused(nameof(Audit));
 
-            public IWorkflowAuthorization Authorization => throw Refused(nameof(Authorization));
+            // A compile asks only whether the root's owner may reference a callee; it never asks for a capability.
+            public IWorkflowAuthorization Authorization { get; } = new OwnWorkflowsAuthorization(refuseCapabilities: true);
 
             public void Dispose()
             {
