@@ -225,6 +225,35 @@ public sealed class PluginEgressAddressRuleTests
         }
     }
 
+    [Theory]
+    [InlineData("[::1%251]")]
+    [InlineData("[::%251]")]
+    [InlineData("[::ffff:127.0.0.1%251]")]
+    [InlineData("[fe80::1%251]")]
+    [InlineData("::1")]
+    [InlineData("127.0.0.1")]
+    public async Task A_plugin_connect_judges_an_address_literal_without_asking_the_resolver(string host)
+    {
+        var resolverAsked = false;
+        var guard = new SsrfGuard(Options.Create(new SsrfGuardOptions()), NullLogger<SsrfGuard>.Instance,
+            HostTlsTrust.None, CertificateRejectionAlertReporter.None,
+            allowlistProvider: TestEgressAllowlistProvider.FromOptions(new TestAllowlist()))
+        {
+            ResolveHost = (_, _) =>
+            {
+                resolverAsked = true;
+                return Task.FromResult(Array.Empty<IPAddress>());
+            },
+        };
+
+        var connect = () => guard.ConnectCheckedAsync(host, Port, new PluginConnectPolicy(
+            PluginEgressScope.FromGrant(PluginHostScope.FromTokens([PluginHostScope.AnyHostToken])),
+            LanOnlyThroughOwnerAddresses: false), CancellationToken.None);
+
+        (await connect.Should().ThrowAsync<SsrfBlockedException>()).Which.Reason.Should().Be(SsrfBlockReason.BlockedPrivateIp);
+        resolverAsked.Should().BeFalse();
+    }
+
     [Fact]
     public async Task A_plugin_handler_reaches_loopback_the_operator_lists_by_address()
     {
