@@ -451,7 +451,8 @@ shows. Secrets are mounted by the `RUN` step that needs them, never passed as bu
 ### The Matter bridge image build stops at a missing `napi.h`
 
 Cause: CMake's include path is unset. The headers come from `node-addon-api`, not from the published `node-datachannel`
-tarball, and `scripts/build-native.sh` installs it with `npm install --no-save`.
+tarball. `node-addon-api` and `cmake-js` are exact `devDependencies` of the bridge, installed by `npm ci` from
+`package-lock.json`, and `scripts/build-native.sh` refuses to start when either is missing.
 
-Fix: keep that install `--no-save`. The Dockerfile fails the build when the dependency step rewrites
-`package-lock.json`.
+Fix: run `npm ci` before the native build, and update both packages in `package.json` and `package-lock.json`
+together (`npm install --save-dev --save-exact cmake-js@<version> node-addon-api@<version>`).

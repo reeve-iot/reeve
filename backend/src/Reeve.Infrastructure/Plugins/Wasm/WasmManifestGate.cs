@@ -12,7 +12,8 @@ internal static class WasmManifestGate
         IWasmRuntime runtime,
         bool requireSignature,
         ILogger logger,
-        CancellationToken ct)
+        CancellationToken ct,
+        IReadOnlyList<SigningKeyCandidate>? signingCandidates = null)
     {
         if (manifest.LoaderKind != PluginLoaderKind.Wasm)
             return WasmGateResult.Decline("not_a_wasm_manifest", judgesArtifact: true);
@@ -76,12 +77,13 @@ internal static class WasmManifestGate
 
         if (requireSignature)
         {
+            // The keys come from the operator's trust (the repository pin and the trusted, non-revoked keys), never
+            // from the manifest on disk: a key the artefact names for itself would let a revoked signer keep loading.
             var sigResult = PluginSignatureVerifier.Verify(
                 wasmPath,
                 manifest.ManifestSignature,
                 manifest.ManifestSignedBy,
-                manifest.ManifestPublicKey,
-                repositorySignedByIdentifier: null);
+                signingCandidates ?? []);
 
             if (sigResult.Status != SignatureStatus.Verified)
             {

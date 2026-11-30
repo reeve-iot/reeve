@@ -29,6 +29,8 @@
   "devDependencies": {
     "@types/node": "^26.2.0",
     "@types/ws": "^8.18.0",
+    "cmake-js": "8.0.0",
+    "node-addon-api": "8.9.2",
     "typescript": "^7.0.0",
     "vitest": "^5.0.0"
   }

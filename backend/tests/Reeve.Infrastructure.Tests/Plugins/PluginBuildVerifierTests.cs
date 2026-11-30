@@ -5,6 +5,7 @@ using System.Text;
 using FluentAssertions;
 using NSec.Cryptography;
 using Reeve.Application.Plugins;
+using Reeve.Application.Versioning;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins;
 using Xunit;
@@ -304,5 +305,115 @@ public sealed class PluginBuildVerifierTests : IDisposable
         var act = () => Verify(manifest, _key);
 
         act.Should().Throw<PluginInstallFailedException>("an unreadable layer is refused like any other that does not check out");
+    }
+    private static string SignBuild(Key key, string directory) =>
+        Convert.ToBase64String(Ed25519.Sign(key, PluginBuildDigest.Payload(PluginBuildDigest.Compute(directory, Entry).Digest)));
+
+    private string WriteDependencyBuild(int major, Func<string, string> signature)
+    {
+        var bytes = Assembly("Fixture", $".NETCoreApp,Version=v{major}.0");
+        var dir = Path.Combine(_layer, $"net{major}.0");
+        Directory.CreateDirectory(Path.Combine(dir, "runtimes", "linux-arm64", "native"));
+        File.WriteAllBytes(Path.Combine(dir, Entry), bytes);
+        File.WriteAllText(Path.Combine(dir, "ThirdParty.Dependency.dll"), "third-party");
+        File.WriteAllText(Path.Combine(dir, "Fixture.deps.json"), "{}");
+        File.WriteAllText(Path.Combine(dir, "runtimes", "linux-arm64", "native", "libnative.so"), "arm64");
+        return $"{{\"targetFramework\":\"net{major}.0\",\"sha256\":\"{Hash(bytes)}\",\"signature\":\"{signature(dir)}\"}}";
+    }
+
+    [Fact]
+    public void A_build_signed_over_its_file_listing_verifies_with_its_dependencies_and_native_libraries()
+    {
+        var manifest = Manifest(WriteDependencyBuild(10, dir => SignBuild(_key, dir)));
+
+        var result = Verify(manifest, _key);
+
+        result.Signature.Status.Should().Be(SignatureStatus.Verified);
+        Revalidate(manifest, _key).Status.Should().Be(SignatureStatus.Verified);
+    }
+
+    [Theory]
+    [InlineData("ThirdParty.Dependency.dll")]
+    [InlineData("Fixture.deps.json")]
+    [InlineData("runtimes/linux-arm64/native/libnative.so")]
+    public void Replacing_any_file_of_a_signed_build_fails_verification_not_only_the_entry(string relative)
+    {
+        var manifest = Manifest(WriteDependencyBuild(10, dir => SignBuild(_key, dir)));
+        File.WriteAllText(Path.Combine(_layer, "net10.0", relative), "trojan");
+
+        Verify(manifest, _key).Signature.Status.Should().Be(SignatureStatus.VerificationFailed);
+        Revalidate(manifest, _key).Status.Should().Be(SignatureStatus.VerificationFailed);
+    }
+
+    [Fact]
+    public void Adding_a_file_to_a_signed_build_fails_verification()
+    {
+        var manifest = Manifest(WriteDependencyBuild(10, dir => SignBuild(_key, dir)));
+        File.WriteAllText(Path.Combine(_layer, "net10.0", "Extra.dll"), "planted");
+
+        Verify(manifest, _key).Signature.Status.Should().Be(SignatureStatus.VerificationFailed);
+    }
+
+    [Fact]
+    public void A_signature_over_the_entry_alone_does_not_vouch_for_the_files_beside_it()
+    {
+        var manifest = Manifest(WriteDependencyBuild(10, dir => Sign(_key, Hash(File.ReadAllBytes(Path.Combine(dir, Entry))))));
+
+        var result = Verify(manifest, _key).Signature;
+
+        result.Status.Should().Be(SignatureStatus.Unsigned);
+        result.Reason.Should().Be(PluginSignatureVerifier.EntryOnlySignature);
+    }
+
+    [Fact]
+    public void A_build_that_is_only_its_entry_still_verifies_under_a_signature_over_the_entry()
+    {
+        var manifest = Manifest(WriteBuild(10, _key));
+
+        Verify(manifest, _key).Signature.Status.Should().Be(SignatureStatus.Verified);
+    }
+
+    [Fact]
+    public void The_files_the_host_writes_at_the_top_of_a_flat_layer_are_outside_the_listing()
+    {
+        var bytes = Assembly("Flat", ".NETCoreApp,Version=v10.0");
+        File.WriteAllBytes(Path.Combine(_layer, Entry), bytes);
+        File.WriteAllText(Path.Combine(_layer, "Dependency.dll"), "dependency");
+        var signature = SignBuild(_key, _layer);
+        var json = $"{{\"dllAssetName\":\"{Entry}\",\"sha256\":\"{Hash(bytes)}\",\"signature\":\"{signature}\"}}";
+        File.WriteAllText(Path.Combine(_layer, "reeve-plugin.json"), json);
+        File.WriteAllText(Path.Combine(_layer, ".artifact-sha256"), new string('a', 64));
+
+        Verify(json, _key).Signature.Status.Should().Be(SignatureStatus.Verified);
+    }
+
+    [Fact]
+    public void A_build_holding_a_symbolic_link_cannot_be_hashed_and_fails_verification()
+    {
+        var manifest = Manifest(WriteDependencyBuild(10, dir => SignBuild(_key, dir)));
+        File.CreateSymbolicLink(Path.Combine(_layer, "net10.0", "Linked.dll"), "/etc/hostname");
+
+        var result = Verify(manifest, _key).Signature;
+
+        result.Status.Should().Be(SignatureStatus.VerificationFailed);
+        result.Reason.Should().Be(PluginSignatureVerifier.BuildUnhashable);
+    }
+
+    [Fact]
+    public void The_listing_is_the_one_sha256sum_prints_ordered_by_path_bytes()
+    {
+        var dir = Path.Combine(_layer, "listing");
+        Directory.CreateDirectory(Path.Combine(dir, "b"));
+        File.WriteAllText(Path.Combine(dir, "a.dll"), "a");
+        File.WriteAllText(Path.Combine(dir, "B.dll"), "B");
+        File.WriteAllText(Path.Combine(dir, "b", "c.so"), "c");
+        string Line(string content, string path) => $"{Hash(Encoding.UTF8.GetBytes(content))}  {path}\n";
+        var expected = Hash(Encoding.UTF8.GetBytes(Line("B", "B.dll") + Line("a", "a.dll") + Line("c", "b/c.so")));
+
+        var listing = PluginBuildDigest.Compute(dir, "a.dll");
+
+        listing.Digest.Should().Be(expected);
+        listing.FileCount.Should().Be(3);
+        listing.EntryOnly.Should().BeFalse();
     }
 }

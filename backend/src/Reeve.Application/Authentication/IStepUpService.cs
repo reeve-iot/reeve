@@ -54,6 +54,7 @@ public interface IStepUpService
 
     Task<string?> MintAfterProviderProofAsync(
         Guid userId,
+        Guid providerId,
         string sealedPurposeName,
         string challengeToken,
         string? bindingVerifier,

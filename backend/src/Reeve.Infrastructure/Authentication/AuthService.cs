@@ -142,16 +142,6 @@ public sealed class AuthService(
             var permissions = AuthorizationPolicyEvaluator.ResolvePermissions(roles);
             var orderedRoles = roles.Select(entity => entity.Name).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray();
 
-            if (credential!.MustChangePassword)
-            {
-                var bootstrapToken = tokenService.IssueBootstrapPasswordChangeToken(user, now);
-                dbContext.AuditEntries.Add(new AuditEntry(Guid.NewGuid(), user.Id, "auth.login.password_change_required", "auth", "Bootstrap password rotation required.", null, now));
-                await dbContext.SaveChangesAsync(cancellationToken);
-
-                domainMetrics.RecordAuthLogin("success");
-                return new LoginResponse(true, bootstrapToken.Token, null, null);
-            }
-
             var totpConfirmed = await totpService.HasConfirmedEnrollmentAsync(user.Id, cancellationToken);
             var webAuthnActive = await webAuthnService.HasActiveCredentialsAsync(user.Id, cancellationToken);
             if (totpConfirmed || webAuthnActive)
@@ -170,6 +160,19 @@ public sealed class AuthService(
                 domainMetrics.RecordAuthLogin("2fa_required");
 
                 return new LoginResponse(false, null, null, challengeToken, availableMethods);
+            }
+
+            // The rotation comes after the second factor: an account that enrolled one (say through an identity
+            // provider) while its bootstrap password was never changed must not get in on that password alone. With a
+            // factor, the rotation token is issued once the factor checks out (IssuePasswordRotationTokenAsync).
+            if (credential!.MustChangePassword)
+            {
+                var bootstrapToken = tokenService.IssueBootstrapPasswordChangeToken(user, now);
+                dbContext.AuditEntries.Add(new AuditEntry(Guid.NewGuid(), user.Id, "auth.login.password_change_required", "auth", "Bootstrap password rotation required.", null, now));
+                await dbContext.SaveChangesAsync(cancellationToken);
+
+                domainMetrics.RecordAuthLogin("success");
+                return new LoginResponse(true, bootstrapToken.Token, null, null);
             }
 
             var session = await CreateSessionAsync(user, orderedRoles, permissions, cancellationToken);
@@ -235,6 +238,8 @@ public sealed class AuthService(
         {
             throw new ArgumentException("The new password must be different from the current password.", nameof(newPassword));
         }
+
+        passwordPolicyValidator.Validate(newPassword);
 
         var now = systemClock.UtcNow;
         credential.ChangePassword(passwordHasher.HashPassword(newPassword), now);
@@ -598,6 +603,13 @@ public sealed class AuthService(
 
         return new StepUpProviderAssertion(
             provider.Issuer, exchangeResult.User.Subject, exchangeResult.AuthenticatedAtUtc);
+    }
+
+    public async Task<bool> ProviderStandsInForSecondFactorAsync(Guid providerId, CancellationToken cancellationToken = default)
+    {
+        var settings = await oidcSettings.ReadAsync(cancellationToken);
+        return settings.Enabled
+            && settings.Providers.SingleOrDefault(entity => entity.Id == providerId) is { SkipTwoFactor: true };
     }
 
     public async Task<bool> CanForceReauthenticationAsync(Guid providerId, CancellationToken cancellationToken = default)

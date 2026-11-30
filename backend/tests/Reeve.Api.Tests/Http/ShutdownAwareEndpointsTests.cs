@@ -233,7 +233,7 @@ public sealed class ShutdownAwareEndpointsTests
         await body.Writer.WriteAsync(new byte[] { 1, 2, 3 });
         var released = false;
         var result = new CameraStreamResult(
-            Upstream(body.Reader.AsStream(leaveOpen: true)), Slot(() => released = true), endsOnShutdown: true);
+            Upstream(body.Reader.AsStream(leaveOpen: true)), CameraMediaKind.Video, Slot(() => released = true), endsOnShutdown: true);
         var http = new DefaultHttpContext { RequestServices = host.Services() };
         var written = new FirstWriteSignalStream();
         http.Response.Body = written;
@@ -257,7 +257,7 @@ public sealed class ShutdownAwareEndpointsTests
         var written = new FirstWriteSignalStream();
         http.Response.Body = written;
         var running = ExecuteAsync(
-            new CameraStreamResult(Upstream(body.Reader.AsStream(leaveOpen: true)), endsOnShutdown: true), http);
+            new CameraStreamResult(Upstream(body.Reader.AsStream(leaveOpen: true)), CameraMediaKind.Video, endsOnShutdown: true), http);
         await written.FirstWrite.WaitAsync(Bound);
         response.Started = true;
 
@@ -275,7 +275,7 @@ public sealed class ShutdownAwareEndpointsTests
         var http = new DefaultHttpContext { RequestServices = host.Services() };
         http.Response.Body = new MemoryStream();
         var running = ExecuteAsync(
-            new CameraStreamResult(Upstream(body.Reader.AsStream(leaveOpen: true)), endsOnShutdown: true), http);
+            new CameraStreamResult(Upstream(body.Reader.AsStream(leaveOpen: true)), CameraMediaKind.Video, endsOnShutdown: true), http);
 
         host.StopApplication();
 
@@ -294,7 +294,7 @@ public sealed class ShutdownAwareEndpointsTests
         var http = response.Context(host.Services());
         var written = new FirstWriteSignalStream();
         http.Response.Body = written;
-        var running = ExecuteAsync(new CameraStreamResult(Upstream(body.Reader.AsStream(leaveOpen: true), "video/mp4")), http);
+        var running = ExecuteAsync(new CameraStreamResult(Upstream(body.Reader.AsStream(leaveOpen: true), "video/mp4"), CameraMediaKind.Video), http);
         await written.FirstWrite.WaitAsync(Bound);
         response.Started = true;
 

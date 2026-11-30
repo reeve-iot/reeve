@@ -1244,6 +1244,44 @@ public sealed class AutomationServiceTests
         await updateOwn.Should().NotThrowAsync();
     }
 
+    [Fact]
+    public async Task A_webhook_id_claimed_after_its_owner_let_it_go_does_not_inherit_the_previous_owners_invocations()
+    {
+        var factory = Substitute.For<ITriggerPluginFactory>();
+        factory.TriggerTypeId.Returns("Webhook");
+        factory.ConfigurationSchema.Returns(new[]
+        {
+            new PluginConfigField("webhookId", "Webhook ID", PluginConfigFieldType.Text, true, false, null, null),
+        });
+        var (service, db, _) = CreateService(nameof(A_webhook_id_claimed_after_its_owner_let_it_go_does_not_inherit_the_previous_owners_invocations), [factory]);
+
+        var userA = Guid.NewGuid();
+        var (_, autoA) = await SeedAutomationAsync(db, userA);
+        var userB = Guid.NewGuid();
+        db.SeedUser(userB);
+        var workflowB = SeededWorkflow.New(Guid.NewGuid(), "WF-B", null, "{}", null, null, true, userB, _clock.UtcNow, null);
+        await db.SeedWorkflowAsync(workflowB);
+        var autoB = new Automation(Guid.NewGuid(), "Auto-B", "Desc", workflowB.Id, null, true, false, userB, _clock.UtcNow, null);
+        db.Automations.Add(autoB);
+        await db.SaveChangesAsync();
+
+        const string config = """{"webhookId":"wh-reused"}""";
+        var addA = await service.AddTriggerAsync(userA, autoA.Id, new CreateAutomationTriggerRequest("Webhook", config));
+        db.WebhookInvocations.Add(new WebhookInvocation(
+            Guid.NewGuid(), "wh-reused", _clock.UtcNow, """{"Authorization":"Bearer owner-a"}""", "{}", "198.51.100.1", 202, null));
+        await db.SaveChangesAsync();
+
+        await service.UpdateTriggerAsync(userA, autoA.Id, addA.Id, new UpdateAutomationTriggerRequest("Webhook", config));
+        db.WebhookInvocations.Count(x => x.WebhookId == "wh-reused").Should().Be(1, "the owner re-saving its own trigger keeps its history");
+
+        await service.DeleteTriggerAsync(userA, autoA.Id, addA.Id);
+        await service.AddTriggerAsync(userB, autoB.Id, new CreateAutomationTriggerRequest("Webhook", config));
+
+        db.ChangeTracker.Clear();
+        db.WebhookInvocations.Count(x => x.WebhookId == "wh-reused").Should().Be(0,
+            "the history, headers included, was the previous owner's and must not reach whoever claims the id next");
+    }
+
     [Theory]
     [InlineData("@@@@")]
     [InlineData("99 99 99 99 99")]

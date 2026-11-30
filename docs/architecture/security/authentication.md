@@ -197,7 +197,11 @@ party unset) is gated on raw ownership, so a password never stands in for a hidd
 chooser offers only what the host can verify; an empty list carries a reason only when there is nothing to
 offer.
 
-**Step-up through an identity provider** is offered only for providers whose round trip can be forced. It
+**Step-up through an identity provider** is offered only for providers whose round trip can be forced, and
+proves what a sign-in through that provider proves. For an account with no second factor that is the primary
+credential, the same floor as a password. For an account that owns a factor it counts only when the provider has
+`SkipTwoFactor` set, so its sign-in skips the account's own factor too; otherwise the account steps up with its
+factor, as it signs in, and the provider is neither offered nor accepted at the callback. It
 uses a signed `HttpOnly` cookie carrying the PKCE payload, separate from the login flow's cookie so one
 ceremony cannot complete or destroy the other. Identity comes only from the assertion's issuer and subject
 pair, both compared because a subject is unique only within its issuer. The state must agree with the

@@ -130,7 +130,7 @@ public sealed class CameraMediaController(
                 return uri is null
                     ? NotFound(CreateProblem(StatusCodes.Status404NotFound, "This camera has no snapshot"))
                     : new CameraStreamResult(await proxy.OpenAsync(
-                        uri, origin.Headers, cancellationToken, options.Value.SnapshotTimeout));
+                        uri, origin.Headers, cancellationToken, options.Value.SnapshotTimeout), CameraMediaKind.Image);
             }));
 
     /// <summary>The still frame kept for ONE detection, addressed by the event id from the camera
@@ -146,7 +146,8 @@ public sealed class CameraMediaController(
             id, eventId, cancellationToken,
             (origin, validated) => origin.ResolveEventSnapshotUri(validated),
             "This camera keeps no snapshot for a detection",
-            options.Value.SnapshotTimeout);
+            options.Value.SnapshotTimeout,
+            CameraMediaKind.Image);
 
     /// <summary>The recorded clip for the same detection, on the same terms.</summary>
     [HttpGet("events/{eventId}/clip.mp4")]
@@ -161,7 +162,8 @@ public sealed class CameraMediaController(
             id, eventId, cancellationToken,
             (origin, validated) => origin.ResolveEventClipUri(validated),
             "This camera keeps no clip for a detection",
-            options.Value.EventClipTimeout);
+            options.Value.EventClipTimeout,
+            CameraMediaKind.Video);
 
     /// <summary>The only long-lived transport, and the only one that takes a viewer slot. No HLS sibling —
     /// see docs/architecture/camera-media.md.</summary>
@@ -187,7 +189,7 @@ public sealed class CameraMediaController(
             try
             {
                 var upstream = await proxy.OpenAsync(uri, origin.Headers, cancellationToken);
-                return Revocable(route, new CameraStreamResult(upstream, new CameraViewerSlot(
+                return Revocable(route, new CameraStreamResult(upstream, CameraMediaKind.Video, new CameraViewerSlot(
                     () => slots.RenewAsync(id, slotToken, options.Value.MaxViewers),
                     () => slots.ReleaseAsync(id, slotToken),
                     slots.RenewInterval, clock), endsOnShutdown: true));
@@ -289,7 +291,8 @@ public sealed class CameraMediaController(
         CancellationToken cancellationToken,
         Func<CameraMediaOrigin, string, Uri?> resolve,
         string missingDetail,
-        TimeSpan deadline)
+        TimeSpan deadline,
+        CameraMediaKind kind)
     {
         if (!CameraEventId.IsValid(eventId))
         {
@@ -315,7 +318,7 @@ public sealed class CameraMediaController(
             try
             {
                 var upstream = await proxy.OpenAsync(uri, origin.Headers, cancellationToken, deadline);
-                return new CameraStreamResult(upstream, new CameraViewerSlot(
+                return new CameraStreamResult(upstream, kind, new CameraViewerSlot(
                     () => slots.RenewAsync(id, slotToken, options.Value.MaxEventMedia, CameraSlotBudget.EventMedia),
                     () => slots.ReleaseAsync(id, slotToken, CameraSlotBudget.EventMedia),
                     slots.RenewInterval, clock));
