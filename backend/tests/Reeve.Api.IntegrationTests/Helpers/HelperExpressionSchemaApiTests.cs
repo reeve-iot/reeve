@@ -31,7 +31,12 @@ public sealed class HelperExpressionSchemaApiTests : IAsyncLifetime, IDisposable
         _factory.Clock.Reset();
     }
 
-    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    // xUnit v3 calls only DisposeAsync when a class has both, so the reset in Dispose runs from here.
+    public ValueTask DisposeAsync()
+    {
+        Dispose();
+        return ValueTask.CompletedTask;
+    }
 
     public void Dispose() => TestAuthHandler.UserId = _defaultUserId;
 

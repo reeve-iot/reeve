@@ -30,7 +30,21 @@ public sealed class PluginInstanceManagerRoutesTests : PluginInstanceManagerExit
         db.SaveChanges();
     }
 
-    public async ValueTask DisposeAsync() => await _host.DisposeAsync();
+    // xUnit v3 calls only DisposeAsync when a class has both, so the base cleanup in Dispose runs from here.
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (_host is not null)
+            {
+                await _host.DisposeAsync();
+            }
+        }
+        finally
+        {
+            Dispose();
+        }
+    }
 
     protected override IServiceScopeFactory ScopeFactory(IServiceCollection services)
     {

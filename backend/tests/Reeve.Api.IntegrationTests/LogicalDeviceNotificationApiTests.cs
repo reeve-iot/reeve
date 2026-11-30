@@ -32,7 +32,12 @@ public sealed class LogicalDeviceNotificationApiTests : IAsyncLifetime, IDisposa
         _factory.Notifier.ClearReceivedCalls();
     }
 
-    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    // xUnit v3 calls only DisposeAsync when a class has both, so the reset in Dispose runs from here.
+    public ValueTask DisposeAsync()
+    {
+        Dispose();
+        return ValueTask.CompletedTask;
+    }
 
     [Fact]
     public async Task Rename_calls_notifier_with_changed_event()
