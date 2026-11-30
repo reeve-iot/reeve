@@ -38,6 +38,8 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       serviceAccountName: {{ include "reeve.serviceAccountName" . }}
+      # The web app never calls the Kubernetes API; the backend's ServiceAccount may read Secrets, so its token stays out.
+      automountServiceAccountToken: false
       containers:
         - name: frontend
           {{- with .Values.securityContext }}

@@ -6,6 +6,33 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 
 ## [Unreleased]
 
+Upgrading:
+
+- **Compose:** run `./scripts/bootstrap-secrets.sh` once before `docker compose up`. It adds `secrets/redis-password`,
+  which Redis now requires; without the file Compose refuses to start the stack.
+- **Helm:** the built-in Redis now has a password. With no `redis.builtin.passwordSource` the chart generates one and
+  keeps it in `<fullname>-redis`; the first upgrade restarts Redis and the backend with it, so signed-in sessions survive
+  but clients reconnect. Under `argocd.enabled` the render refuses until `redis.builtin.passwordSource` names a Secret
+  created out of band (the message gives the commands). `redis.builtin.allowNoPassword: true` keeps the old behaviour.
+- **Plugins:** a manifest whose deployment parameter declares a secret reference (`ref:`) or ciphertext (`enc:`) as its
+  default is now refused as `invalid_manifest`.
+
+### Security
+
+- A workload parameter default can no longer name a secret. The host resolved a `ref:` default from the operator's
+  secret provider like an operator's own reference, so a plugin release could pick a secret (the host's JWT signing key,
+  under the shipped provider overlay) and receive it in its container's environment. An automatic update that would
+  change a workload's secret bindings is now refused instead of applied without the `secrets.bind` check.
+- The helper expression preview, and creating or editing an expression-derived helper, refuse an expression that names a
+  device hidden from its author. Holding `helpers.manage` no longer reads the live state of devices hidden from the user.
+- Two users saving the same webhook id at the same moment can no longer both claim it: the claim is checked again under a
+  cluster-wide lock inside the write's transaction.
+- Requests replicas send each other over the Redis relay carry the time they were issued and open once per replica, so a
+  sealed request captured from Redis (a device command, a fabric removal, a restart) cannot be replayed.
+- Redis requires a password in the Compose stack and in the Helm chart's built-in Redis.
+- The web app and Matter bridge pods no longer mount the backend ServiceAccount's token, and the chart refuses to bind
+  the workloads Role to the namespace's `default` ServiceAccount, which plugin workload pods run under.
+
 ### Fixed
 
 - A replica that finishes the database initializer now releases the boot lock before it closes the lock's connection.

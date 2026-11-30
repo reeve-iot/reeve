@@ -701,6 +701,38 @@ public sealed partial class HelperService : IHelperService, IAsyncDisposable
                 + "nullable or not, or a Collection of one.");
     }
 
+    public async Task<IReadOnlyCollection<Guid>> ReferencedDeviceIdsAsync(string expressionBody, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(expressionBody))
+            return [];
+
+        IReadOnlySet<string> dependencies;
+        try
+        {
+            dependencies = _dependencyWalker.DependenciesFromSource(expressionBody);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return [];
+        }
+
+        var names = HelperDependencyKeys.DeviceNames(dependencies);
+        foreach (var key in dependencies)
+            if (HelperDependencyKeys.HelperDeviceNameOf(key) is { Length: > 0 } name)
+                names.Add(name);
+        if (names.Count == 0)
+            return [];
+
+        using var scope = scopeFactory.CreateScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        return await dbContext.LogicalDevices
+            .AsNoTracking()
+            .Where(d => names.Contains(d.FriendlyName) && d.RetiredAtUtc == null)
+            .Select(d => d.Id)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+    }
+
     private async Task EnsureResultTermAsync(
         IServiceScope scope,
         ReeveDbContext dbContext,

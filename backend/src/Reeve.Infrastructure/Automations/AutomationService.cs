@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Cronos;
 using Microsoft.EntityFrameworkCore;
+using Reeve.EntityFrameworkCore.AdvisoryLocks;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Automations;
 using Reeve.Application.Common;
@@ -129,6 +130,9 @@ public sealed class AutomationService(
             await DeviceModelAdvisoryLocks.AcquireClosureOfAsync(db, [automation.WorkflowId], cancellationToken).ConfigureAwait(false);
             if (request.FolderId is { } folderId)
                 await AutomationFolderLock.TakeForMoveInAsync(db, userId, folderId, cancellationToken).ConfigureAwait(false);
+            await ClaimWebhookIdsAsync(userId,
+                (request.Triggers ?? []).Select(t => (t.TriggerTypeId, (string?)t.ConfigurationJson, (Guid?)null)),
+                cancellationToken).ConfigureAwait(false);
             await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             disabledNow.AddRange(await AutomationModelBlock.ApplyAsync(db, [automation.Id], now, cancellationToken).ConfigureAwait(false));
             await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
@@ -287,6 +291,8 @@ public sealed class AutomationService(
 
         await using (var write = await AutomationRowWrite.BeginAsync(db, [automationId], cancellationToken).ConfigureAwait(false))
         {
+            await ClaimWebhookIdsAsync(userId, [(request.TriggerTypeId, request.ConfigurationJson, null)], cancellationToken)
+                .ConfigureAwait(false);
             db.AutomationTriggers.Add(trigger);
             AutomationModelBlock.ClearResumeMarker(db, automation);
             await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
@@ -323,6 +329,8 @@ public sealed class AutomationService(
         var devicesBeforeWrite = await ReadReferencedDevicesAsync(automationId, cancellationToken).ConfigureAwait(false);
         await using (var write = await AutomationRowWrite.BeginAsync(db, [automationId], cancellationToken).ConfigureAwait(false))
         {
+            await ClaimWebhookIdsAsync(userId, [(request.TriggerTypeId, configurationJson, triggerId)], cancellationToken)
+                .ConfigureAwait(false);
             trigger.Update(request.TriggerTypeId, triggerConfigProtector.ProtectEdited(
                 trigger.Id, request.TriggerTypeId, configurationJson, trigger.ConfigurationJson));
             AutomationModelBlock.ClearResumeMarker(db, trigger.Automation);
@@ -471,6 +479,9 @@ public sealed class AutomationService(
             if (!existing.ContainsKey(claimedId)) throw new AutomationTriggerNotFoundException(claimedId);
         }
 
+        if (incoming.Any(item => IsWebhook(item.TriggerTypeId)))
+            await db.Database.AdvisoryXactLockAsync(WebhookIdClaimsKey, cancellationToken: cancellationToken).ConfigureAwait(false);
+
         var kept = new HashSet<Guid>();
         foreach (var item in incoming)
         {
@@ -553,6 +564,31 @@ public sealed class AutomationService(
             if (!folderExists)
                 throw new AutomationFolderNotFoundException(folderId.Value);
         }
+    }
+
+    private static readonly Reeve.EntityFrameworkCore.AdvisoryLocks.AdvisoryLockKey WebhookIdClaimsKey =
+        Reeve.EntityFrameworkCore.AdvisoryLocks.AdvisoryLockKey.FromHashedText("automation-webhook-id-claims");
+
+    private static bool IsWebhook(string triggerTypeId) =>
+        string.Equals(triggerTypeId, "Webhook", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The availability check is a read, so two users saving the same id at once would both pass it. Inside the write's
+    /// transaction this takes one cluster-wide lock for webhook claims and checks again: the second claimer waits for the
+    /// first to commit and then sees its trigger. Claims are rare, so one lock for all ids costs nothing.
+    /// </summary>
+    private async Task ClaimWebhookIdsAsync(
+        Guid userId,
+        IEnumerable<(string TriggerTypeId, string? ConfigurationJson, Guid? ExcludingTriggerId)> triggers,
+        CancellationToken cancellationToken)
+    {
+        var webhooks = triggers.Where(t => IsWebhook(t.TriggerTypeId)).ToArray();
+        if (webhooks.Length == 0)
+            return;
+
+        await db.Database.AdvisoryXactLockAsync(WebhookIdClaimsKey, cancellationToken: cancellationToken).ConfigureAwait(false);
+        foreach (var (typeId, configurationJson, excluding) in webhooks)
+            await EnsureWebhookIdAvailableAsync(userId, typeId, configurationJson, excluding, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task EnsureWebhookIdAvailableAsync(Guid userId, string triggerTypeId, string? configurationJson, Guid? excludingTriggerId, CancellationToken cancellationToken)

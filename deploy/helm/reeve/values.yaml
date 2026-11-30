@@ -318,7 +318,12 @@ redis:
     persistence:
       size: "2Gi"
       storageClassName: ""
+    # With no passwordSource the chart generates a password, stores it in the <fullname>-redis Secret and reuses it on
+    # upgrade (refused under argocd.enabled, where lookup cannot see the Secret). Redis holds the session store, so
+    # anyone who can write to it can mint a signed-in session.
     passwordSource: null
+    # Run the built-in Redis without a password. Only for a cluster where nothing but Reeve can reach the redis Service.
+    allowNoPassword: false
   external:
     enabled: false
     host: ""

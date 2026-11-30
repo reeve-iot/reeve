@@ -39,6 +39,8 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       serviceAccountName: {{ include "reeve.serviceAccountName" . }}
+      # The bridge only dials the backend; the backend's ServiceAccount may read Secrets, so its token stays out.
+      automountServiceAccountToken: false
       hostNetwork: {{ .Values.adapters.matterBridge.hostNetwork }}
       dnsPolicy: {{ if .Values.adapters.matterBridge.hostNetwork }}ClusterFirstWithHostNet{{ else }}ClusterFirst{{ end }}
       {{- with .Values.adapters.matterBridge.nodeSelector }}

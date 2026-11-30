@@ -1370,8 +1370,10 @@ mode). It authenticates with the backend's own password file, through REDISCLI_A
 {{- if or $builtin.file $builtin.ref -}}{{- fail "redis.builtin.passwordSource takes value, existingSecret or externalSecret: the built-in Redis server mounts the same Secret as the backend, so file and ref are refused." -}}{{- end -}}
 {{- if or $builtin.value $builtin.existingSecret $builtin.externalSecret -}}
 {{ toYaml $builtin }}
-{{- else -}}
+{{- else if .Values.redis.builtin.allowNoPassword -}}
 {}
+{{- else -}}
+{{ toYaml (dict "value" (include "reeve.redis.generatedPassword" .)) }}
 {{- end -}}
 {{- else if or $source.value $source.existingSecret $source.externalSecret $source.file -}}
 {{ toYaml $source }}
@@ -1382,6 +1384,29 @@ mode). It authenticates with the backend's own password file, through REDISCLI_A
 {{- else -}}
 {}
 {{- end -}}
+{{- end -}}
+
+{{- /*
+The built-in Redis holds the session store, so it is never left open: with no passwordSource the chart generates a
+password once, keeps it in the <fullname>-redis Secret and reads it back on upgrade. The value is memoised on .Values
+so every template in one render sees the same password. Under ArgoCD (and any `helm template` renderer) lookup returns
+nothing and a new password would be minted on every sync, so the chart refuses and asks for a passwordSource instead.
+*/ -}}
+{{- define "reeve.redis.generatedPassword" -}}
+{{- if not (hasKey .Values.redis.builtin "generatedPassword") -}}
+{{- if .Values.argocd.enabled -}}
+{{- fail (printf "redis.builtin is enabled with argocd.enabled=true and no redis.builtin.passwordSource.\nThe built-in Redis holds the session store and is not run without a password. Under ArgoCD `lookup` returns nothing, so the chart cannot keep a generated password across syncs.\nCreate it out of band (never commit it):\n  kubectl -n %s create secret generic %s-redis-auth --from-literal=password=\"$(openssl rand -hex 32)\"\nthen set:\n  redis:\n    builtin:\n      passwordSource:\n        existingSecret: { name: %s-redis-auth, key: password }\nor set redis.builtin.allowNoPassword=true to run it open (not recommended)." .Release.Namespace (include "reeve.fullname" .) (include "reeve.fullname" .)) -}}
+{{- end -}}
+{{- $existing := lookup "v1" "Secret" .Release.Namespace (printf "%s-redis" (include "reeve.fullname" .)) -}}
+{{- $password := "" -}}
+{{- if and $existing $existing.data (index $existing.data "password") -}}
+{{- $password = index $existing.data "password" | b64dec -}}
+{{- else -}}
+{{- $password = randAlphaNum 48 -}}
+{{- end -}}
+{{- $_ := set .Values.redis.builtin "generatedPassword" $password -}}
+{{- end -}}
+{{- .Values.redis.builtin.generatedPassword -}}
 {{- end -}}
 
 {{- define "reeve.redis.passwordSecretName" -}}
