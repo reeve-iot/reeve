@@ -4239,7 +4239,7 @@ public sealed partial class PluginRepositoryService(
                 var dllPath = selected.EntryPath;
                 if (!File.Exists(dllPath)) continue;
 
-                result = PluginSignatureVerifier.Verify(
+                result = PluginSignatureVerifier.VerifyBuild(
                     dllPath, resolved.Release.Signature, manifest.SignedBy, candidates);
             }
 
@@ -5794,11 +5794,9 @@ public sealed partial class PluginRepositoryService(
         bool requireSignature,
         bool requireSignatureWasm)
     {
-        var result = PluginSignatureVerifier.Verify(
-            artifactPath,
-            manifestSignature,
-            manifestSignedBy,
-            candidates);
+        var result = isWasm
+            ? PluginSignatureVerifier.Verify(artifactPath, manifestSignature, manifestSignedBy, candidates)
+            : PluginSignatureVerifier.VerifyBuild(artifactPath, manifestSignature, manifestSignedBy, candidates);
 
         var required = isWasm ? requireSignatureWasm : requireSignature;
         return (result, required && result.Status != SignatureStatus.Verified);

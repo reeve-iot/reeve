@@ -867,7 +867,10 @@ a fire through uncounted.
 
 **A webhook is a fire signal, not a data channel.** The body is **not** mapped into workflow input ports, and the
 workflow runs with its own defaults. For an accepted call, the body, headers (minus the secret) and source address are
-stored as an invocation record for inspection and replay only.
+stored as an invocation record for inspection and replay only. The records are kept under the id and shown only to
+the user whose trigger holds it. When an id that no trigger holds is claimed again (its owner deleted the trigger, the
+automation or the account), the history recorded under it is deleted first, so the next owner never sees the previous
+owner's calls.
 
 There is no body-signature scheme. The header secret is the whole auth model, and **an unconfigured secret leaves that
 id open to anyone who can reach the endpoint.** An unknown id, an inactive trigger and a wrong secret all return the

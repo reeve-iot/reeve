@@ -104,8 +104,26 @@ operator has approved by name. The built-in repository host allowlist is `github
 Signing is opt-in. Reeve runs no key infrastructure, and the takeover threat is handled by the update-review
 dialog.
 
-A manifest may carry a base64 Ed25519 `signature` over the UTF-8 lowercase hex of the artifact's SHA-256, not over
-the raw bytes.
+A manifest may carry a base64 Ed25519 `signature`. What it signs depends on what the artefact is:
+
+- **A native build** is every file the load context can reach: the entry assembly, its third-party assemblies, its
+  `.deps.json` and the native libraries of every runtime identifier. The signature is over the UTF-8 bytes of
+  `reeve-build-v1:` followed by the lowercase hex SHA-256 of the build's file listing. The listing has one line per
+  regular file below the build directory (`netN.0/` in a list, the layer's top for a flat release), in the format
+  `sha256sum` prints (`<hex>  <relative path>`, `/`-separated, each line ending in `\n`), ordered by the path's bytes.
+  `reeve-plugin.json` and `.artifact-sha256` at the top are left out, because the host writes them. A build holding
+  a symbolic link, or a path with a backslash or a line break, cannot be listed and fails verification.
+  `reeve-plugindev pack` and `tools/sign-plugin.sh <build-directory> <key>` produce it.
+- **A single file** (a WASM module, or a build that is its entry assembly and nothing else, as a GitHub or GitLab
+  release is) may instead be signed over the UTF-8 lowercase hex of the file's SHA-256, not over the raw bytes.
+
+A signature over the entry assembly alone, on a build that holds other files, vouches for none of them: whoever can
+publish to the repository could swap a dependency under it. Such a build reads `Unsigned` with the reason
+`signature_entry_only`, so `Plugins:RequireSignature` refuses it and a previously verified plugin's update raises
+the dropped-signature anomaly. Re-pack the release with a current `pack` to sign the whole build.
+
+The host checks the same listing at install, at every revalidation and every time it loads the plugin, so a file
+added, removed or replaced after install also fails verification.
 
 Verification always runs and is always recorded on the instance:
 
@@ -120,8 +138,8 @@ Whether a non-verified install is refused is a policy setting (`Plugins:RequireS
 ### One signature per build
 
 A release in the list format (see [one artefact, several builds](#one-artefact-several-builds)) signs
-every build separately: each build's `signature` is over the hex SHA-256 of that build's entry
-assembly, and every build is signed by the same key. The installation records one status and one key,
+every build separately: each build's `signature` covers that build's files as described above, and every build is
+signed by the same key. The installation records one status and one key,
 and only when every build agrees: a list whose builds verify to different statuses or by different keys
 is refused whole as `invalid_build`, so a release is never partly admitted. A list is signed in all its
 builds or in none; a mix is `invalid_build`.
@@ -212,8 +230,10 @@ Confirm the key verifies a real release first. A wrong key turns unsigned into v
 and raises a critical dropped-signature anomaly on the next update — it fails for every release and
 looks exactly like a wrong key.
 
-The signed payload is the manifest's artifact hash, not the release row's stored digest.
-Verifying against the wrong one produces the same symptom.
+For a single-file artefact the signed payload is the manifest's artifact hash, not the release row's stored digest.
+Verifying against the wrong one produces the same symptom. For a native build with more than its entry, build the
+payload from the build directory instead:
+`printf 'reeve-build-v1:%s' "$(cd <build-dir> && find . -type f ! -path ./reeve-plugin.json ! -path ./.artifact-sha256 -printf '%P\0' | LC_ALL=C sort -z | xargs -0 -r sha256sum -- | sha256sum | cut -d' ' -f1)" > payload.bin`.
 
 ```bash
 printf '302a300506032b6570032100' | xxd -r -p > pk.der && echo '<key-base64>' | base64 -d >> pk.der

@@ -66,7 +66,7 @@ internal static class PluginBuildVerifier
             var entry = Path.Combine(directory, dllAssetName);
             if (!directory.StartsWith(layerRoot, StringComparison.Ordinal) || !File.Exists(entry))
                 throw Invalid($"Build {declared.TargetFramework ?? "flat"}: '{dllAssetName}' is missing from its directory.");
-            results.Add((declared, PluginSignatureVerifier.Verify(entry, declared.Signature, signedBy, candidates)));
+            results.Add((declared, PluginSignatureVerifier.VerifyBuild(entry, declared.Signature, signedBy, candidates)));
         }
 
         var common = results[0].Result;
@@ -113,7 +113,7 @@ internal static class PluginBuildVerifier
             throw Invalid($"Build {label}: sha256 of '{dllAssetName}' is {actual}, the manifest declares {declared.Sha256}.");
 
         return new VerifiedBuild(declared, directory, entry,
-            PluginSignatureVerifier.Verify(entry, declared.Signature, signedBy, candidates));
+            PluginSignatureVerifier.VerifyBuild(entry, declared.Signature, signedBy, candidates));
     }
 
     public static void RefuseNestedManifests(string layerDirectory)

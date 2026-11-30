@@ -59,7 +59,12 @@ and badged. With `Plugins:RequireSignature` on, an unverified native install is 
 it comes from (a GitHub release, a GitLab release or an OCI registry), before the host inspects the
 assembly; the partial artefact is removed and no instance row is created. `Plugins:RequireSignatureWasm` is
 the same rule for the WASM lane, and it also applies when a replica re-pulls a WASM module, from the
-repository or from the cluster's stored copy. The digest an index names for an OCI artefact proves only that
+repository or from the cluster's stored copy, and every time the host registers a module at boot or after an
+install. At registration the keys come from the installation's repository pin and the trusted list, less the revoked
+keys, exactly as for a native plugin; a `publicKey` the module's own manifest names is never one of them, so revoking
+a key stops a module signed with it from loading on the next registration. A native signature covers every file of
+its build, not only the entry assembly, so a dependency or native library swapped by whoever can publish to the
+repository fails verification. The digest an index names for an OCI artefact proves only that
 the bytes are the ones the index meant; it says nothing about who built them, so it never stands in for a
 signature.
 

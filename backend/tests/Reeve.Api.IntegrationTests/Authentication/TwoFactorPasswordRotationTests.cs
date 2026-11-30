@@ -77,8 +77,15 @@ public sealed class TwoFactorPasswordRotationTests
             "the cookie must carry a genuine rotation token, not a session or an access token");
         claims["sub"].Should().Be(userId.ToString(), "the token must be bound to the verifying user");
 
+        var passwordOnly = await factory.CreateClient().PostAsJsonAsync(
+            "/api/auth/login", new LoginRequest(await UserNameOfAsync(userId), TestPassword) { BindingVerifier = BindingVerifier });
+        passwordOnly.EnsureSuccessStatusCode();
+        BootstrapCookie(passwordOnly).Should().BeNull(
+            "the password alone must not open the rotation on an account with a second factor; the factor comes first");
+
+        var noFactorUserId = await ArrangeUserOwingARotationAsync();
         var loginResponse = await factory.CreateClient().PostAsJsonAsync(
-            "/api/auth/login", new LoginRequest(await UserNameOfAsync(userId), TestPassword));
+            "/api/auth/login", new LoginRequest(await UserNameOfAsync(noFactorUserId), TestPassword));
         loginResponse.EnsureSuccessStatusCode();
 
         var loginCookie = BootstrapCookie(loginResponse);

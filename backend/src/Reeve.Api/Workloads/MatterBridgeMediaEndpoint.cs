@@ -177,7 +177,7 @@ public static class MatterBridgeMediaEndpoint
         {
             var upstream = await proxy.OpenAsync(upstreamUri, origin.Headers, context.RequestAborted).ConfigureAwait(false);
 
-            var result = new RevocableCameraStreamResult(new CameraStreamResult(upstream, new CameraViewerSlot(
+            var result = new RevocableCameraStreamResult(new CameraStreamResult(upstream, CameraMediaKind.Video, new CameraViewerSlot(
                 () => slots.RenewAsync(ticket.DeviceId, slotToken, options.MaxViewers),
                 () => slots.ReleaseAsync(ticket.DeviceId, slotToken),
                 slots.RenewInterval, clock), endsOnShutdown: true),

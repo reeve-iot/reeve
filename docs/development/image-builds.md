@@ -100,7 +100,14 @@ OpenSSL 3 is required. The compile pulls libdatachannel from GitHub, and GitHub 
 IP, which git reports as `could not read Username for 'https://github.com'`. The condition is intermittent and can
 last tens of minutes.
 
-`scripts/build-native.sh` therefore retries the clone, backing off 30 s longer each time. `REEVE_CLONE_ATTEMPTS`
+Every input of the native build is pinned. `cmake-js` and `node-addon-api` are exact `devDependencies` installed by
+`npm ci` with their lockfile integrity. The libdatachannel tag that `node-datachannel` names is cloned, and the build
+then refuses unless the tag resolved to the commit `scripts/build-native.sh` pins for it (its submodules are pinned
+by that commit), so a tag moved upstream fails the build instead of shipping. A `node-datachannel` update that names
+a new libdatachannel tag needs its commit added to the script:
+`git ls-remote https://github.com/paullouisageneau/libdatachannel.git 'refs/tags/<tag>^{}'`.
+
+`scripts/build-native.sh` retries the clone, backing off 30 s longer each time. `REEVE_CLONE_ATTEMPTS`
 sets the number of attempts (default 8). A `GITHUB_TOKEN` build secret authenticates the clone and lifts the
 anonymous limit; any token with read access to public repositories will do. The token is mounted only by the `RUN`
 step that clones, passes through a git configuration file deleted in the same step, and the cloned tree's `.git`
