@@ -1,5 +1,5 @@
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -31,7 +31,7 @@ public sealed class WorkflowClusterSeamReachTests : IAsyncLifetime, IClassFixtur
         _ = pgFixture;
     }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         _dbName = nameof(WorkflowClusterSeamReachTests) + Guid.NewGuid().ToString("N");
         _userId = Guid.NewGuid();
@@ -73,7 +73,7 @@ public sealed class WorkflowClusterSeamReachTests : IAsyncLifetime, IClassFixtur
         await db.DisposeAsync();
     }
 
-    public Task DisposeAsync() => Task.CompletedTask;
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
     [Fact]
     public async Task A_run_asks_the_cluster_run_lock_the_host_named()

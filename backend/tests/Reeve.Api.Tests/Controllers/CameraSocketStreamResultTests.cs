@@ -1,6 +1,6 @@
 using System.IO.Pipelines;
 using System.Net.WebSockets;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Api.Controllers;
 using Reeve.Infrastructure.Cameras;
 using Xunit;

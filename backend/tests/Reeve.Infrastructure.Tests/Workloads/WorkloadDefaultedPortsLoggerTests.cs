@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Workloads;
 using Reeve.Workloads.Abstractions;
@@ -45,8 +45,8 @@ public sealed class WorkloadDefaultedPortsLoggerTests
                 "{0} is answered by the library and the boot should say so", port.Name);
         }
 
-        named.Should().OnlyContain(m => m.Contains("library", StringComparison.Ordinal));
-        named.Should().OnlyContain(m => m.Contains("override", StringComparison.Ordinal));
+        named.Should().NotBeEmpty().And.OnlyContain(m => m.Contains("library", StringComparison.Ordinal));
+        named.Should().NotBeEmpty().And.OnlyContain(m => m.Contains("override", StringComparison.Ordinal));
         log.Entries.Should().NotContain(
             entry => entry.Message.Contains("supplies no implementation", StringComparison.Ordinal),
             "a port the library answers on purpose is an arrangement, and naming it a gap is what trains "

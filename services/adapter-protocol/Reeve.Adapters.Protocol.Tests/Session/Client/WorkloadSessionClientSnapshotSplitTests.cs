@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net.WebSockets;
 using System.Threading.Channels;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Adapters.Protocol;
 using Reeve.Adapters.Protocol.Session;
 using Reeve.Adapters.Protocol.Session.Client;
@@ -44,7 +44,7 @@ public sealed class WorkloadSessionClientSnapshotSplitTests
         await run;
 
         transport.Snapshots.Should().HaveCountGreaterThan(1);
-        transport.Snapshots.Should().OnlyContain(s => s.Bytes <= SessionProtocol.MaxFrameBytes);
+        transport.Snapshots.Should().NotBeEmpty().And.OnlyContain(s => s.Bytes <= SessionProtocol.MaxFrameBytes);
         transport.Snapshots
             .SelectMany(s => SessionProtocol.TryReadPayload<SnapshotPayload>(s.Frame).Payload!.Devices)
             .Select(d => d.ExternalId)

@@ -1,5 +1,5 @@
 using System.Runtime.CompilerServices;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Mobile.Core.Navigation;
 
 namespace Reeve.Mobile.Tests;

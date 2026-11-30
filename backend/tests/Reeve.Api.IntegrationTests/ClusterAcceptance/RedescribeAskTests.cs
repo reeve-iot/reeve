@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -69,7 +69,7 @@ public sealed class RedescribeAskTests(ClusterAcceptanceFactory factory) : IDisp
             job.Reason.Should().Be("not-supported", "only the owner's copy answers NotSupported, and its answer came back over the ask");
 
             var calls = plugin.Calls;
-            calls.Should().OnlyContain(call => call.SourceId == ExternalId, "every copy was asked about the job's source");
+            calls.Should().NotBeEmpty().And.OnlyContain(call => call.SourceId == ExternalId, "every copy was asked about the job's source");
             var asked = calls.Select(call => call.ReplicaId).ToList();
             asked.Should().OnlyHaveUniqueItems("the claimer asks itself once and each peer at most once");
             asked[0].Should().BeOneOf([ReplicaIdOf(factory.Services), b.ReplicaId, c.ReplicaId], "a host with a job worker claimed the job")

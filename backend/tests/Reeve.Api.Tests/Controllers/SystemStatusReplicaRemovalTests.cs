@@ -1,7 +1,7 @@
 using System.Security.Claims;
 using System.Text.Json;
 using Reeve.Infrastructure.Configuration.Managed;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;

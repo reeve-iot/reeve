@@ -2,7 +2,7 @@ using System.Text.Json;
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Application.Automations;
 using Reeve.Contracts;
@@ -95,7 +95,7 @@ public sealed class WorkflowReconcilerReplicaTests(ReeveApiFactory factory)
         var engines = new[] { first, second }.Select(replica => replica.Services.GetRequiredService<WorkflowEngine>()).ToArray();
         foreach (var engine in engines)
             await engine.ExecuteAsync(workflowId, fire: null, inputParameters: null);
-        engines.Select(engine => engine.CoordinatorCount).Should().OnlyContain(
+        engines.Select(engine => engine.CoordinatorCount).Should().NotBeEmpty().And.OnlyContain(
             count => count >= 1, "each replica ran the workflow, so each holds its coordinator");
         var before = engines.Select(engine => engine.CoordinatorCount).ToArray();
 

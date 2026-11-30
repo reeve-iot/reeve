@@ -1,10 +1,9 @@
 using System.Diagnostics;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Reeve.Application.Bootstrap;
-using Xunit.Abstractions;
 
 namespace Reeve.Api.IntegrationTests.Bootstrap;
 

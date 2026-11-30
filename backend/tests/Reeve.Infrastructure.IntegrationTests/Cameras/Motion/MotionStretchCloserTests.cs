@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -26,13 +26,13 @@ public sealed class MotionStretchCloserTests(RedisContainerFixture redisFixture)
 
     private IDatabase Db => connections[0].GetDatabase();
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         connections.Add(await redisFixture.ConnectAsync(Database));
         await Db.KeyDeleteAsync(MotionKeys.Due);
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         await Db.KeyDeleteAsync(MotionKeys.Due);
         foreach (var replica in replicas)
@@ -512,7 +512,7 @@ public sealed class MotionStretchCloserTests(RedisContainerFixture redisFixture)
 
         racers.Sum(racer => racer.Edges.Of(DeviceEventTypeTokens.CameraMotionStopped).Count()).Should().Be(1);
         outcomes.Count(outcome => outcome == MotionCloseOutcome.Closed).Should().Be(1);
-        outcomes.Should().OnlyContain(outcome => outcome != MotionCloseOutcome.Failed);
+        outcomes.Should().NotBeEmpty().And.OnlyContain(outcome => outcome != MotionCloseOutcome.Failed);
         await ExpectNothingLeftOf(stretch);
     }
 

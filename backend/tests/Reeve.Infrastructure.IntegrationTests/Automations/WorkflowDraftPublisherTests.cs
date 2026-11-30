@@ -1,5 +1,5 @@
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Automations.Blocks;
@@ -39,7 +39,7 @@ public sealed class WorkflowDraftPublisherTests
             .PublishAsync(userId, [a, b, c]);
 
         outcomes.Select(o => o.WorkflowId).Should().Equal([a, b, c], "outcomes answer in the order they were asked");
-        outcomes.Should().OnlyContain(o => o.VersionPublished && o.Diagnostics.Count == 0 && !o.PublishDeferred,
+        outcomes.Should().NotBeEmpty().And.OnlyContain(o => o.VersionPublished && o.Diagnostics.Count == 0 && !o.PublishDeferred,
             "given caller first, only a callee-first publish can publish every one of the three");
 
         db.ClearBoth();

@@ -9,6 +9,9 @@ real plugin instance — no mocks of the plugin under test, only of its environm
 The TestKit is intentionally pure: no `HttpClient`, no Docker, no Testcontainers, no network. A plugin author can run
 `dotnet test` on a laptop without internet.
 
+The scaffolded `tests/` project runs on xUnit v3 (the `xunit.v3.mtp-off` package, which keeps `dotnet test` on VSTest). The
+sample below is written for it.
+
 ## Public surface
 
 | Type | Purpose |

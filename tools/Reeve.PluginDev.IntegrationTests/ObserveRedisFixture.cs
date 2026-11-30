@@ -13,7 +13,7 @@ public sealed class ObserveRedisFixture : IAsyncLifetime
 
     public string Endpoint { get; private set; } = "";
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         var provided = Environment.GetEnvironmentVariable("REEVE_TEST_REDIS");
         if (!string.IsNullOrWhiteSpace(provided))
@@ -31,7 +31,7 @@ public sealed class ObserveRedisFixture : IAsyncLifetime
         await WaitForPortAsync(port);
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         if (started) await RunAsync("docker", "rm", "-f", "-v", container);
     }

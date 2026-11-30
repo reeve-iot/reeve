@@ -1,6 +1,6 @@
 using System.Windows.Input;
 using CommunityToolkit.Mvvm.Input;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Contracts;
 using Reeve.Mobile.Core.Abstractions;
 using Reeve.Mobile.Core.BabyMonitor;

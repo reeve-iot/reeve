@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Application.Devices.ModelFindings;
 
 namespace Reeve.Application.Tests.Devices.ModelFindings;

@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using NSubstitute;
 using Reeve.Application.Discovery;
 using Reeve.Application.Workloads;

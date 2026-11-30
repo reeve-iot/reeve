@@ -1,5 +1,5 @@
 using System.Diagnostics.Metrics;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using Reeve.Infrastructure.Plugins;
@@ -16,8 +16,8 @@ public sealed class UnloadRecheckTests
     {
         var clock = new FakeTimeProvider();
         var logger = new RecordingLogger<UnloadRecheckTests>();
-        var holder = new Holder { Target = new object() };
-        var weak = new WeakReference(holder.Target);
+        var holder = new Holder();
+        var weak = Track(holder);
         var scheduled = Channel.CreateUnbounded<int>();
         var recheck = UnloadRecheck.RunAsync(weak, "plugin", logger, CancellationToken.None, clock,
             "matter", "instance", UnloadRecheck.DefaultSchedule,
@@ -122,6 +122,14 @@ public sealed class UnloadRecheckTests
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     private static WeakReference WeaklyHeld() => new(new object());
+
+    // The target is created in a frame of its own so that no temporary of the test method keeps it reachable.
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static WeakReference Track(Holder holder)
+    {
+        holder.Target = new object();
+        return new WeakReference(holder.Target);
+    }
 
     private sealed class Holder
     {

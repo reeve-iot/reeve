@@ -1,6 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
-using FluentAssertions;
+using AwesomeAssertions;
 using NSec.Cryptography;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins;

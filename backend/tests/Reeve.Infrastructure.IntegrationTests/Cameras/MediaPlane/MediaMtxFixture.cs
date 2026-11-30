@@ -33,7 +33,7 @@ public sealed class MediaMtxFixture : IAsyncLifetime
 
     public Uri SignallingAddress => new($"http://{host}:{container.GetMappedPublicPort(WebRtcHttpPort)}/");
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         using var budget = new CancellationTokenSource(StartBudget);
         try
@@ -47,7 +47,7 @@ public sealed class MediaMtxFixture : IAsyncLifetime
         }
     }
 
-    public async Task DisposeAsync() => await container.DisposeAsync();
+    public async ValueTask DisposeAsync() => await container.DisposeAsync();
 
     private async Task<string> LogsAsync()
     {

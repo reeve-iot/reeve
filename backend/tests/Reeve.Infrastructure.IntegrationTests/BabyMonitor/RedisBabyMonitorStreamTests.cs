@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.BabyMonitor;
 
 namespace Reeve.Infrastructure.IntegrationTests.BabyMonitor;
@@ -7,8 +7,8 @@ namespace Reeve.Infrastructure.IntegrationTests.BabyMonitor;
 public sealed class RedisBabyMonitorStreamTests(RedisContainerFixture fixture) : IAsyncLifetime
 {
     private StackExchange.Redis.IConnectionMultiplexer _redis = null!;
-    public async Task InitializeAsync() => _redis = await fixture.ConnectAsync();
-    public Task DisposeAsync() { _redis.Dispose(); return Task.CompletedTask; }
+    public async ValueTask InitializeAsync() => _redis = await fixture.ConnectAsync();
+    public ValueTask DisposeAsync() { _redis.Dispose(); return ValueTask.CompletedTask; }
     [Fact]
     public async Task Appended_sound_round_trips_with_redis_entry_time()
     {

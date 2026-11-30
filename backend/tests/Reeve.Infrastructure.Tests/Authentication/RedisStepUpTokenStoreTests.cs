@@ -1,5 +1,5 @@
 using System.Collections.Concurrent;
-using FluentAssertions;
+using AwesomeAssertions;
 using NSubstitute;
 using Reeve.Application.Authentication;
 using Reeve.Infrastructure.Authentication;

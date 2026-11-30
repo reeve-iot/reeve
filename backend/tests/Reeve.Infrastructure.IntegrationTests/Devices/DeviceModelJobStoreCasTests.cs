@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Application.Devices.ModelChanges;
 using Reeve.Domain.Entities;

@@ -2,7 +2,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using FluentAssertions;
+using AwesomeAssertions;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Devices;
@@ -62,7 +62,7 @@ public sealed class DeviceCollapseThroughSinkTests
         db.ChangeTracker.Clear();
         var strip = await db.LogicalDevices.SingleAsync(device => device.Sources.Any(source => source.ExternalId == "strip"));
         var actions = await db.SceneDeviceActions.AsNoTracking().Where(action => action.SceneId == scene.Id).ToListAsync();
-        actions.Should().OnlyContain(action => action.LogicalDeviceId == strip.Id);
+        actions.Should().NotBeEmpty().And.OnlyContain(action => action.LogicalDeviceId == strip.Id);
         actions.Select(action => action.CapabilityKey).Should().BeEquivalentTo("outlet.channels[0].isOn", "outlet.channels[1].isOn");
         foreach (var oldId in new[] { plugA.Id, plugB.Id })
         {

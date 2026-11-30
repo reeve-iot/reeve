@@ -1,5 +1,5 @@
 using System.Net.Http.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Contracts;
 using ReeveWorkflow.Abstractions;
 

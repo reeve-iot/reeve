@@ -1,6 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Xunit;
@@ -99,7 +99,7 @@ public sealed class NativeBootLedgerTests
         await reader;
 
         lostWhileRead.Should().Be(0);
-        types.Should().OnlyContain(type => ledger.BootOnlyPartsOf(type)!.Loaded == all);
+        types.Should().NotBeEmpty().And.OnlyContain(type => ledger.BootOnlyPartsOf(type)!.Loaded == all);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

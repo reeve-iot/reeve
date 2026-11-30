@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Integrations.MatterBridge;

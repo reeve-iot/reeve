@@ -1,6 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Adapters.Protocol;
 using Reeve.Adapters.Protocol.Session;
 using Reeve.MatterBridge.Protocol;
@@ -310,6 +310,6 @@ public class SessionFrameParityTests
             MatterBridgeSessionFrames.CreateCanonicalCommandData(FromGolden<MatterBridgeCanonicalCommand>("MatterBridgeCanonicalCommand")),
             MatterBridgeSessionFrames.CreateExposeSnapshotCommand(FromGolden<MatterBridgeExposeSnapshot>("MatterBridgeExposeSnapshot")),
         };
-        frames.Should().OnlyContain(f => f.Type == SessionFrameType.Data || f.Type == SessionFrameType.Command);
+        frames.Should().NotBeEmpty().And.OnlyContain(f => f.Type == SessionFrameType.Data || f.Type == SessionFrameType.Command);
     }
 }

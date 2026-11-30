@@ -1,13 +1,12 @@
 using System.Net.Http.Json;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
-using Xunit.Abstractions;
 
 namespace Reeve.Api.IntegrationTests.Helpers;
 
@@ -25,14 +24,14 @@ public sealed class HelperExpressionPreviewProbeTests : IAsyncLifetime
         _output = output;
     }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         await _factory.ResetDatabaseAsync();
         await _factory.SeedHouseholdMemberAsync();
         _factory.Clock.Reset();
     }
 
-    public Task DisposeAsync() => Task.CompletedTask;
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
     [Fact]
     public async Task Preview_reports_what_it_can_resolve_for_a_helper_scoped_body()

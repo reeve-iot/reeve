@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -15,16 +15,16 @@ public sealed class RedisMotionStretchStoreTests(RedisContainerFixture redisFixt
     private readonly Guid camera = Guid.NewGuid();
     private readonly List<IConnectionMultiplexer> connections = [];
 
-    public Task InitializeAsync() => Task.CompletedTask;
+    public ValueTask InitializeAsync() => ValueTask.CompletedTask;
 
-    public Task DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         foreach (var connection in connections)
         {
             connection.Dispose();
         }
 
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     private async Task<RedisMotionStretchStore> NewStore()

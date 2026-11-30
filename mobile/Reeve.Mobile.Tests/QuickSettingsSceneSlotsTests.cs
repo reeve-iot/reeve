@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Contracts;
 using Reeve.Mobile.Core.Android;
 
@@ -86,7 +86,7 @@ public sealed class QuickSettingsSceneSlotsTests
         var states = await h.Sut.GetSlotStatesAsync();
         var armed = await h.Sut.ArmAsync(1);
 
-        states.Should().OnlyContain(s => s.Label == QuickSettingsSceneSlots.UnconfiguredLabel);
+        states.Should().NotBeEmpty().And.OnlyContain(s => s.Label == QuickSettingsSceneSlots.UnconfiguredLabel);
         armed.Should().Be(SceneSlotArmOutcome.Refused);
         h.SceneListFetches.Should().Be(0);
     }
@@ -112,11 +112,11 @@ public sealed class QuickSettingsSceneSlotsTests
 
         var states = await h.Sut.GetSlotStatesAsync();
 
-        states.Should().OnlyContain(s => s.TileState == TileState.Inactive,
+        states.Should().NotBeEmpty().And.OnlyContain(s => s.TileState == TileState.Inactive,
             "'Sign in to Reeve' is an instruction, and Tile.STATE_UNAVAILABLE gives the tile no click action — " +
             "painting it Unavailable makes the Post(OpenSettings) unreachable and leaves the user with a tile that " +
             "tells them what to do and does nothing when they do it");
-        states.Should().OnlyContain(s => s.Label == "Sign in to Reeve");
+        states.Should().NotBeEmpty().And.OnlyContain(s => s.Label == "Sign in to Reeve");
         h.SceneListFetches.Should().Be(0,
             "signed-out is detected from ISessionService.IsAuthenticated BEFORE any API call — a 401 reaching " +
             "the error path is exactly the bug this guards against");
@@ -177,7 +177,7 @@ public sealed class QuickSettingsSceneSlotsTests
         var armed = await h.Sut.ArmAsync(1);
 
         h.Session.InitializeCalls.Should().Be(2, "one authoritative re-read per entry point, and no more");
-        states.Should().OnlyContain(s => s.Label == QuickSettingsSceneSlots.SignedOutLabel,
+        states.Should().NotBeEmpty().And.OnlyContain(s => s.Label == QuickSettingsSceneSlots.SignedOutLabel,
             "the rehydration makes the read authoritative — it does not change the answer for a user who really is " +
             "signed out");
         armed.Should().Be(SceneSlotArmOutcome.Refused,
@@ -196,7 +196,7 @@ public sealed class QuickSettingsSceneSlotsTests
         var states = await h.Sut.GetSlotStatesAsync();
         var armed = await h.Sut.ArmAsync(1);
 
-        states.Should().OnlyContain(s => s.Label == QuickSettingsSceneSlots.SignedOutLabel,
+        states.Should().NotBeEmpty().And.OnlyContain(s => s.Label == QuickSettingsSceneSlots.SignedOutLabel,
             "a failed rehydration must not propagate out of a call that runs on the shade's binder thread — the " +
             "honest fallback is the signed-out tile");
         armed.Should().Be(SceneSlotArmOutcome.Refused);
@@ -222,7 +222,7 @@ public sealed class QuickSettingsSceneSlotsTests
             "130-second timeout an unreachable home server leaves the tile painted with whatever it last said, and " +
             "these tiles are passive (no META_DATA_ACTIVE_TILE) so nothing ever re-drives the repaint");
 
-        (await paint).Should().OnlyContain(s => s.Label == QuickSettingsSceneSlots.SignedOutLabel,
+        (await paint).Should().NotBeEmpty().And.OnlyContain(s => s.Label == QuickSettingsSceneSlots.SignedOutLabel,
             "a lapsed budget is not a cancellation of the caller — it falls through to the signed-out projection, " +
             "which is the honest answer for a tile that has to say something now");
         h.SceneListFetches.Should().Be(0, "the budget expired in the rehydration, before any API call");
@@ -307,11 +307,11 @@ public sealed class QuickSettingsSceneSlotsTests
 
         var states = await h.Sut.GetSlotStatesAsync();
 
-        states.Should().OnlyContain(s => s.TileState == TileState.Inactive,
+        states.Should().NotBeEmpty().And.OnlyContain(s => s.TileState == TileState.Inactive,
             "the enforcement half means the tile cannot RUN a scene — not that it cannot be tapped. The " +
             "collision resolves in favour of the tappable tile, because the preference is turned back on in Settings and a " +
             "STATE_UNAVAILABLE tile can never take the user there");
-        states.Should().OnlyContain(s => s.Label == QuickSettingsSceneSlots.QuickSettingsDisabledLabel);
+        states.Should().NotBeEmpty().And.OnlyContain(s => s.Label == QuickSettingsSceneSlots.QuickSettingsDisabledLabel);
         states.Should().NotContain(s => s.Label == "Movie night", "a disabled tile must not leak the configured scene name");
     }
 
@@ -406,11 +406,11 @@ public sealed class QuickSettingsSceneSlotsTests
 
         var states = await h.Sut.GetSlotStatesAsync();
 
-        states.Should().OnlyContain(s => s.Label == QuickSettingsSceneSlots.UnconfiguredLabel,
+        states.Should().NotBeEmpty().And.OnlyContain(s => s.Label == QuickSettingsSceneSlots.UnconfiguredLabel,
             "B's shade must not read A's configuration — not the scene names, and not even the fact that a slot is " +
             "configured. 'Choose a scene in Reeve' is the honest plate: B is signed in and can map their own");
-        states.Should().OnlyContain(s => s.TileState == TileState.Inactive, "Inactive keeps the call to action tappable");
-        states.Should().OnlyContain(s => !s.IsArmed);
+        states.Should().NotBeEmpty().And.OnlyContain(s => s.TileState == TileState.Inactive, "Inactive keeps the call to action tappable");
+        states.Should().NotBeEmpty().And.OnlyContain(s => !s.IsArmed);
         h.SceneListFetches.Should().Be(0,
             "the ownership check runs BEFORE the mapping read, so a mapping that is not this principal's costs no " +
             "round trip and cannot leak a label through one");
@@ -440,7 +440,7 @@ public sealed class QuickSettingsSceneSlotsTests
             "the coordinator's step is deliberately a no-clear on an unreadable principal — destroying the mapping " +
             "on a race is the data loss this guard exists to stop");
 
-        (await h.Sut.GetSlotStatesAsync()).Should().OnlyContain(
+        (await h.Sut.GetSlotStatesAsync()).Should().NotBeEmpty().And.OnlyContain(
             s => s.Label == QuickSettingsSceneSlots.UnconfiguredLabel,
             "…so the retained mapping has to be inert on its own, for as long as nobody can prove it is theirs");
         (await h.Sut.ArmAsync(1)).Should().Be(SceneSlotArmOutcome.Refused);
@@ -528,7 +528,7 @@ public sealed class QuickSettingsSceneSlotsTests
             "anything and is then shown 'Confirm?', and the Post(OpenSettings) — the only route to the place the " +
             "label points at — is taken only on Refused. Offenders:\n" + string.Join("\n", offenders));
 
-        labelsSeen.Should().OnlyContain(l =>
+        labelsSeen.Should().NotBeEmpty().And.OnlyContain(l =>
             l == QuickSettingsSceneSlots.SignedOutLabel
             || l == QuickSettingsSceneSlots.QuickSettingsDisabledLabel
             || l == QuickSettingsSceneSlots.UnconfiguredLabel);
@@ -1149,7 +1149,7 @@ public sealed class QuickSettingsSceneSlotsTests
             "the projection takes the `arm?.Slot == slot` branch off the SAME field, so a surviving arm paints " +
             "Confirm?/Active on a gate that will refuse every tap — the rendered affordance must match the gate");
         states.Should().NotContain(s => s.Label == QuickSettingsSceneSlots.ConfirmLabel);
-        states.Should().OnlyContain(s => !s.IsArmed);
+        states.Should().NotBeEmpty().And.OnlyContain(s => !s.IsArmed);
 
         h.Sut.Confirm(2).Should().BeNull("a disposed instance dispatches nothing, which was already true");
         h.Activated.Should().BeEmpty();
@@ -1172,7 +1172,7 @@ public sealed class QuickSettingsSceneSlotsTests
         (await h.Settings.GetSceneSlotAsync(3)).Should().BeNull();
 
         var states = await h.Sut.GetSlotStatesAsync();
-        states.Should().OnlyContain(s => s.TileState == TileState.Inactive,
+        states.Should().NotBeEmpty().And.OnlyContain(s => s.TileState == TileState.Inactive,
             "the scrubbed tiles read 'Sign in to Reeve' / 'Choose a scene in Reeve', and both are instructions the " +
             "user must be able to tap");
         states.Should().NotContain(s => s.Label == "Movie night" || s.Label == "Bedtime" || s.Label == "Away");

@@ -1,7 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Contracts;
@@ -78,7 +78,7 @@ public sealed class EgressSecurityApiTests : IDisposable
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var entries = await response.Content.ReadFromJsonAsync<List<EgressAllowlistEntryResponse>>();
         entries.Should().ContainSingle(e => e.Pattern == "config.example.com" && e.Source == "config" && e.Kind == "Host");
-        entries!.Should().OnlyContain(e => e.Source == "config");
+        entries!.Should().NotBeEmpty().And.OnlyContain(e => e.Source == "config");
     }
 
     [Fact]
@@ -445,7 +445,7 @@ public sealed class EgressSecurityApiTests : IDisposable
         var byReason = await client.GetFromJsonAsync<PaginatedBlockedEgressResponse>(
             "/api/admin/egress/blocked?reason=HostNotAllowlisted");
         byReason!.TotalCount.Should().Be(2);
-        byReason.Entries.Should().OnlyContain(e => e.Reason == "HostNotAllowlisted");
+        byReason.Entries.Should().NotBeEmpty().And.OnlyContain(e => e.Reason == "HostNotAllowlisted");
 
         var byHost = await client.GetFromJsonAsync<PaginatedBlockedEgressResponse>(
             "/api/admin/egress/blocked?host=c.example.com");

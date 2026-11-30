@@ -1,5 +1,5 @@
 using System.Text;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Infrastructure.ObjectStorage;
@@ -13,7 +13,7 @@ public sealed class S3ObjectStorageBackendIntegrationTests : IAsyncLifetime
     private S3ObjectStorageBackend? _backend;
     private string _bucket = string.Empty;
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         await _minio.InitializeAsync().ConfigureAwait(false);
         if (!_minio.Started)
@@ -27,7 +27,7 @@ public sealed class S3ObjectStorageBackendIntegrationTests : IAsyncLifetime
         _backend = S3TestHelpers.BuildBackend(_minio.Endpoint, MinioContainerFixture.AccessKey, MinioContainerFixture.SecretKey, _bucket, prefix: "reeve");
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         if (_minio.Started)
         {
@@ -42,7 +42,7 @@ public sealed class S3ObjectStorageBackendIntegrationTests : IAsyncLifetime
         await _minio.DisposeAsync().ConfigureAwait(false);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Round_trip_plain_payload()
     {
         _minio.SkipIfUnavailable();
@@ -64,7 +64,7 @@ public sealed class S3ObjectStorageBackendIntegrationTests : IAsyncLifetime
         rawOnS3.Should().Equal(payload);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Round_trip_sensitive_payload_stores_ciphertext_on_S3()
     {
         _minio.SkipIfUnavailable();
@@ -87,7 +87,7 @@ public sealed class S3ObjectStorageBackendIntegrationTests : IAsyncLifetime
         rawOnS3.Length.Should().BeGreaterThan(payload.Length, "data-protection framing adds a few bytes");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task EnumerateAsync_filters_by_namespace_and_surfaces_sensitive_flag()
     {
         _minio.SkipIfUnavailable();
@@ -123,7 +123,7 @@ public sealed class S3ObjectStorageBackendIntegrationTests : IAsyncLifetime
         allEntries.Should().HaveCount(3);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Delete_returns_false_for_absent_object_and_true_when_present()
     {
         _minio.SkipIfUnavailable();
@@ -140,7 +140,7 @@ public sealed class S3ObjectStorageBackendIntegrationTests : IAsyncLifetime
         (await backend.DeleteAsync("p1", "to-delete", CancellationToken.None)).Should().BeFalse();
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task GetMetadata_returns_null_for_missing_object()
     {
         _minio.SkipIfUnavailable();

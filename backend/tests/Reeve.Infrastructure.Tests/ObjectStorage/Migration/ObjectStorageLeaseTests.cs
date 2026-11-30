@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore.Storage;
 using NSubstitute;
 using Reeve.Infrastructure.ObjectStorage;

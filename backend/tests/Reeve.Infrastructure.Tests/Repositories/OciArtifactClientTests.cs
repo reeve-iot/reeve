@@ -1,7 +1,7 @@
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Repositories;
@@ -61,7 +61,7 @@ public class OciArtifactClientTests
         result.Content.Should().Equal(content);
         result.Digest.Should().Be(digest);
         result.MediaType.Should().Be("application/vnd.reeve.plugin.v1");
-        handler.Requests.Should().OnlyContain(r => r.Headers.Authorization!.Parameter == "my-token");
+        handler.Requests.Should().NotBeEmpty().And.OnlyContain(r => r.Headers.Authorization!.Parameter == "my-token");
     }
 
     [Fact]
@@ -118,7 +118,7 @@ public class OciArtifactClientTests
         var result = await client.PullArtifactAsync("registry.example.com:5000/acme/spotify:1.0.0", "t");
 
         result.Digest.Should().Be(digest);
-        handler.Requests.Should().OnlyContain(r => r.RequestUri!.Scheme == "http");
+        handler.Requests.Should().NotBeEmpty().And.OnlyContain(r => r.RequestUri!.Scheme == "http");
     }
 
     [Fact]
@@ -137,7 +137,7 @@ public class OciArtifactClientTests
         });
 
         await Client(handler).PullArtifactAsync("ghcr.io/acme/plugin:1.0.0", "t");
-        handler.Requests.Should().OnlyContain(r => r.RequestUri!.Scheme == "https");
+        handler.Requests.Should().NotBeEmpty().And.OnlyContain(r => r.RequestUri!.Scheme == "https");
     }
 
     [Fact]
@@ -220,7 +220,7 @@ public class OciArtifactClientTests
         rawPatSeenByRegistry.Should().BeFalse("the raw PAT must never be sent to a plain-HTTP registry");
         Encoding.UTF8.GetString(Convert.FromBase64String(realmBasic!)).Should().Be($"oauth2:{pat}");
         handler.Requests.Where(r => r.RequestUri!.Scheme == "http")
-            .Should().OnlyContain(r => r.Headers.Authorization == null || r.Headers.Authorization!.Parameter == "jwt");
+            .Should().NotBeEmpty().And.OnlyContain(r => r.Headers.Authorization == null || r.Headers.Authorization!.Parameter == "jwt");
     }
 
     [Fact]
@@ -560,7 +560,7 @@ public class OciArtifactClientTests
         var digest = await Client(handler).ResolveManifestDigestAsync(Reference, token: null);
 
         digest.Should().Be(ManifestDigest);
-        handler.Requests.Where(r => r.RequestUri!.AbsolutePath.Contains("/manifests/")).Should().OnlyContain(r => r.Method == HttpMethod.Head);
+        handler.Requests.Where(r => r.RequestUri!.AbsolutePath.Contains("/manifests/")).Should().NotBeEmpty().And.OnlyContain(r => r.Method == HttpMethod.Head);
     }
 
     [Fact]

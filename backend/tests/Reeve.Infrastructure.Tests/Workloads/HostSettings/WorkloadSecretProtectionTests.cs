@@ -1,7 +1,7 @@
 using Reeve.Workloads.Abstractions.Contracts;
 using NSubstitute;
 using System.Security.Cryptography;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Reeve.Infrastructure.Workloads.HostSettings;
 using Reeve.Workloads.Abstractions;

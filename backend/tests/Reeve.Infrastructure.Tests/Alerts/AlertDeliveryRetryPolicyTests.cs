@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.Alerts.Delivery;
 
 namespace Reeve.Infrastructure.Tests.Alerts;
@@ -12,7 +12,7 @@ public sealed class AlertDeliveryRetryPolicyTests
 
         retried.Should().NotBeEmpty();
         var delays = retried.Select(AlertDeliveryRetryPolicy.BackoffForAttempt).ToList();
-        delays.Should().OnlyContain(delay => delay > TimeSpan.Zero);
+        delays.Should().NotBeEmpty().And.OnlyContain(delay => delay > TimeSpan.Zero);
         delays.Should().BeInAscendingOrder();
     }
 
@@ -21,7 +21,7 @@ public sealed class AlertDeliveryRetryPolicyTests
     {
         var firstTerminal = Enumerable.Range(1, 20).First(AlertDeliveryRetryPolicy.ShouldFail);
 
-        Enumerable.Range(firstTerminal, 20 - firstTerminal).Should().OnlyContain(attempt => AlertDeliveryRetryPolicy.ShouldFail(attempt));
+        Enumerable.Range(firstTerminal, 20 - firstTerminal).Should().NotBeEmpty().And.OnlyContain(attempt => AlertDeliveryRetryPolicy.ShouldFail(attempt));
     }
 
     [Fact]

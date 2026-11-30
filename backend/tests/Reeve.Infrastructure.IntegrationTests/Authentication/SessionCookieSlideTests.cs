@@ -1,5 +1,5 @@
 using System.Text.Encodings.Web;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
@@ -35,7 +35,7 @@ public sealed class SessionCookieSlideTests(RedisContainerFixture redisFixture) 
     private RedisSessionStore store = null!;
     private SessionSlideThrottle throttle = null!;
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         multiplexer = await redisFixture.ConnectAsync();
         var options = Options.Create(new RedisOptions
@@ -47,12 +47,12 @@ public sealed class SessionCookieSlideTests(RedisContainerFixture redisFixture) 
         throttle = new SessionSlideThrottle(cache, options);
     }
 
-    public Task DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         multiplexer.Dispose();
         cache.Dispose();
         unusedDbContext.Dispose();
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     [Fact]

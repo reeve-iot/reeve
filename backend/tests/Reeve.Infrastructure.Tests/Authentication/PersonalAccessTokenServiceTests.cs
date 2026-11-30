@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
 using Reeve.Application.Abstractions;
@@ -522,7 +522,7 @@ public sealed class PersonalAccessTokenServiceTests
         await service.RevokeAllForUserAsync(userId, new PatAudit(userId, "auth.pat.admin_revoked"));
 
         var allTokens = await dbContext.PersonalAccessTokens.ToListAsync();
-        allTokens.Should().AllSatisfy(t => t.RevokedAtUtc.Should().NotBeNull());
+        allTokens.Should().NotBeEmpty().And.AllSatisfy(t => t.RevokedAtUtc.Should().NotBeNull());
     }
 
     [Fact]

@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Mobile.Core.Android;
@@ -383,8 +383,8 @@ public sealed class WidgetSnapshotTests
             isFromOfflineCache: true,
             nowUtc: JustAfter);
 
-        snapshot.Cells.Should().OnlyContain(cell => cell.IsStale);
-        snapshot.Cells.Should().OnlyContain(cell => !cell.StatusLine.Contains("Offline"));
+        snapshot.Cells.Should().NotBeEmpty().And.OnlyContain(cell => cell.IsStale);
+        snapshot.Cells.Should().NotBeEmpty().And.OnlyContain(cell => !cell.StatusLine.Contains("Offline"));
         snapshot.UpdatedLine.Should().Be("as of 21:02", "the header stamps the freshest value it is showing");
     }
 
@@ -612,12 +612,12 @@ public sealed class WidgetSnapshotTests
             homeRadiusMetres: 100,
             nowUtc: JustAfter);
 
-        snapshot.People.Should().OnlyContain(person => !person.IsStale,
+        snapshot.People.Should().NotBeEmpty().And.OnlyContain(person => !person.IsStale,
             "the home geofence is not a property of any person's reading: its age is not per-value evidence "
             + "about theirs, and IsStale is documented as 'THIS value is stale — per cell, never a widget-wide "
             + "wash'");
         snapshot.IsStale.Should().BeFalse("no row is stale, so the frame is not either");
-        snapshot.People.Should().OnlyContain(person => person.StatusLine == "as of 21:02",
+        snapshot.People.Should().NotBeEmpty().And.OnlyContain(person => person.StatusLine == "as of 21:02",
             "each row keeps re-stamping its OWN age");
     }
 
@@ -640,7 +640,7 @@ public sealed class WidgetSnapshotTests
             homeRadiusMetres: 100,
             nowUtc: JustAfter);
 
-        snapshot.People.Where(person => person.Name != "Sam").Should().OnlyContain(
+        snapshot.People.Where(person => person.Name != "Sam").Should().NotBeEmpty().And.OnlyContain(
             person => !person.IsStale,
             "each of these three fixes was read this tick and recorded a minute ago — another member's cancelled "
             + "read is not evidence about any of them (PresenceWidgetPerson.IsStale is 'per cell, never a "
@@ -650,7 +650,7 @@ public sealed class WidgetSnapshotTests
             "the row that really did fall back to a cached fix is the row that says so");
 
         snapshot.IsStale.Should().BeTrue("the frame is stale when ANY row is — that term is unchanged");
-        snapshot.People.Should().OnlyContain(person => person.StatusLine == "as of 21:02",
+        snapshot.People.Should().NotBeEmpty().And.OnlyContain(person => person.StatusLine == "as of 21:02",
             "every row keeps re-stamping its OWN age, including the one served from cache");
     }
 

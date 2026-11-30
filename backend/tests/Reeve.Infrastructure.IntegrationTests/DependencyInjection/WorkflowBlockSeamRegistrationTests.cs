@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -58,7 +58,7 @@ public sealed class WorkflowBlockSeamRegistrationTests
         var all = lookup.GetAll();
 
         all.Should().NotBeEmpty("an empty catalogue would make every assertion below vacuous");
-        all.Should().OnlyContain(f => lookup.Find(f.BlockTypeId) != null,
+        all.Should().NotBeEmpty().And.OnlyContain(f => lookup.Find(f.BlockTypeId) != null,
             "an offered block that resolves to nothing fails the run it starts, on the node the operator "
             + "picked from the palette");
     }

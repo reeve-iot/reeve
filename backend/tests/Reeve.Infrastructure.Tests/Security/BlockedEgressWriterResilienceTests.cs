@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
@@ -228,7 +228,7 @@ public sealed class BlockedEgressWriterResilienceTests
         await using var context = new ReeveDbContext(db);
         var hosts = await context.BlockedEgressEvents.AsNoTracking().Select(e => e.Host).ToListAsync();
         hosts.Should().HaveCount(2).And.Contain("fine.example");
-        hosts.Should().OnlyContain(host => host.Length <= 255);
+        hosts.Should().NotBeEmpty().And.OnlyContain(host => host.Length <= 255);
         await alerts.Received(1).RaiseAsync(Arg.Is<AlertRaiseRequest>(r => r.Fingerprint.Parameters["host"] == "fine.example"),
             Arg.Any<int>(), Arg.Any<CancellationToken>());
     }

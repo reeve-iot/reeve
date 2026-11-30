@@ -57,7 +57,7 @@ public sealed class MultiReplicaTotpTestFixture : IAsyncLifetime, Reeve.Api.Inte
         "Host={0};Port={1};Database=postgres;Username={2};Password={3};Include Error Detail=true;Command Timeout=120",
         PostgresHost, PostgresPort, PostgresUser, PostgresPassword);
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         if (!UseCiServices)
         {
@@ -96,7 +96,7 @@ public sealed class MultiReplicaTotpTestFixture : IAsyncLifetime, Reeve.Api.Inte
         }
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         if (!UseCiServices)
         {

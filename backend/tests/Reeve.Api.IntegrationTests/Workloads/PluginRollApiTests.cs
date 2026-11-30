@@ -1,7 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
@@ -40,7 +40,7 @@ public sealed class PluginRollApiTests : IAsyncLifetime
         this.factory = factory;
     }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         await factory.ResetDatabaseAsync();
         await factory.SeedHouseholdMemberAsync();
@@ -69,7 +69,7 @@ public sealed class PluginRollApiTests : IAsyncLifetime
             .AddAsync(WorkloadInstance.Create(Guid.NewGuid(), instanceId, type, "adapter", factory.Clock.UtcNow));
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         TestAuthHandler.UserId = defaultUserId;
         TestAuthHandler.ExcludedPermissions.Clear();

@@ -1,7 +1,7 @@
 using System.IO.Compression;
 using Reeve.Infrastructure.Configuration.Managed;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using NSubstitute;

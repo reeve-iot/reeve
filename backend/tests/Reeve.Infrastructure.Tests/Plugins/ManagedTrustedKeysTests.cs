@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Plugins;
@@ -43,7 +43,7 @@ public sealed class ManagedTrustedKeysTests
         problems.Should().HaveCount(2);
         problems[0].Should().StartWith("Trusted:1:Key");
         problems[1].Should().StartWith("Revoked:0:Key");
-        problems.Should().OnlyContain(problem => !problem.Contains(key));
+        problems.Should().NotBeEmpty().And.OnlyContain(problem => !problem.Contains(key));
     }
 
     [Theory]
@@ -103,7 +103,7 @@ public sealed class ManagedTrustedKeysTests
         var listing = ManagedTrustedKeys.ToListing(new TrustedKeysConfig([new(KeyA, "reeve", "note")], [KeyC]));
 
         listing.Should().HaveCount(2);
-        listing.Should().OnlyContain(key => key.Source == "config" && key.TrustedByUserId == null && key.TrustedAtUtc == null
+        listing.Should().NotBeEmpty().And.OnlyContain(key => key.Source == "config" && key.TrustedByUserId == null && key.TrustedAtUtc == null
             && key.RevokedAtUtc == null && key.RevokedByUserId == null);
         listing.Select(key => key.IsActive).Should().Equal(true, false);
         listing.Select(key => key.PublicKeyEd25519).Should().Equal(KeyA, KeyC);

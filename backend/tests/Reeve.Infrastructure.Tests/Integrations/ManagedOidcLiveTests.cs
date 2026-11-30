@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Caching.Memory;
 using Reeve.Application.Configuration;
 using Reeve.Infrastructure.Authentication;
@@ -147,7 +147,7 @@ public sealed class ManagedOidcLiveTests : IDisposable
         var boot = () => harness.ValidateAsync();
 
         var reasons = (await boot.Should().ThrowAsync<ManagedConfigurationException>()).Which.Reasons;
-        reasons.Should().OnlyContain(reason => reason.StartsWith("Providers:0") || reason.StartsWith("Enabled"));
+        reasons.Should().NotBeEmpty().And.OnlyContain(reason => reason.StartsWith("Providers:0") || reason.StartsWith("Enabled"));
         reasons.Should().Contain(reason => reason.StartsWith("Providers:0:Id"));
         reasons.Should().NotContain(reason => reason.StartsWith("Providers:1"));
     }
@@ -164,6 +164,6 @@ public sealed class ManagedOidcLiveTests : IDisposable
         var reasons = (await boot.Should().ThrowAsync<ManagedConfigurationException>()).Which.Reasons;
         reasons.Should().Contain(reason => reason.StartsWith("Providers:2:ClientSecret"));
         reasons.Should().NotContain(reason => reason.StartsWith("Providers:1"));
-        reasons.Should().OnlyContain(reason => !reason.Contains("secret-of-first"));
+        reasons.Should().NotBeEmpty().And.OnlyContain(reason => !reason.Contains("secret-of-first"));
     }
 }

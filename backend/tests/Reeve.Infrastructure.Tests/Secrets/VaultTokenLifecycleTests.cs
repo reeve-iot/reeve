@@ -3,7 +3,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Time.Testing;
@@ -118,7 +118,7 @@ public sealed class VaultTokenLifecycleTests
         (await provider.ReadAsync("home/db", "password")).Value.Should().Be("ok");
 
         logins.Should().Be(2);
-        dataTokens.Should().OnlyContain(value => value == "live-token");
+        dataTokens.Should().NotBeEmpty().And.OnlyContain(value => value == "live-token");
     }
 
     [Fact]
@@ -159,7 +159,7 @@ public sealed class VaultTokenLifecycleTests
         releaseRenew.TrySetResult();
         var results = await Task.WhenAll(reads);
 
-        results.Should().OnlyContain(value => value.Value == "ok");
+        results.Should().NotBeEmpty().And.OnlyContain(value => value.Value == "ok");
         logins.Should().Be(2);
         missingTokenRequests.Should().Be(0);
     }
@@ -211,7 +211,7 @@ public sealed class VaultTokenLifecycleTests
         (await provider.ReadAsync("home/db", "password")).Value.Should().Be("ok");
 
         logins.Should().Be(1);
-        usedTokens.Should().OnlyContain(value => value == "token-1");
+        usedTokens.Should().NotBeEmpty().And.OnlyContain(value => value == "token-1");
     }
 
     [Fact]
@@ -246,7 +246,7 @@ public sealed class VaultTokenLifecycleTests
         releaseReads.TrySetResult();
         var reads = await Task.WhenAll(pendingReads);
 
-        reads.Should().OnlyContain(value => value.Value == "ok");
+        reads.Should().NotBeEmpty().And.OnlyContain(value => value.Value == "ok");
         logins.Should().Be(2);
     }
 
@@ -341,7 +341,7 @@ public sealed class VaultTokenLifecycleTests
             await File.WriteAllTextAsync(file, "");
 
             (await provider.ReadAsync("home/db", "password")).Value.Should().Be("ok");
-            requests.Should().OnlyContain(value => value == "sink-token");
+            requests.Should().NotBeEmpty().And.OnlyContain(value => value == "sink-token");
         }
         finally { File.Delete(file); }
     }
@@ -614,7 +614,7 @@ public sealed class VaultTokenLifecycleTests
             clock.Advance(TimeSpan.FromSeconds(8));
             await session.MaintainAsync(default);
 
-            requests.Should().OnlyContain(request => request.Namespace == "team-a");
+            requests.Should().NotBeEmpty().And.OnlyContain(request => request.Namespace == "team-a");
             requests.First().Body.Should().Contain(projectedJwt).And.NotContain("audience");
             requests.Last().Path.Should().EndWith("/renew-self");
         }

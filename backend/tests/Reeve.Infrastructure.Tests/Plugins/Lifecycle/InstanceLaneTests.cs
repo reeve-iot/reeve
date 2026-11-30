@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Xunit;
@@ -41,7 +41,7 @@ public sealed class InstanceLaneTests
             new PluginInstanceManager.LaneOperation(PluginInstanceManager.LaneRequestKind.Stop) };
         lane.Pending.AddRange(pending);
         lane.SupersedeAll().Should().BeEquivalentTo(pending);
-        pending.Should().OnlyContain(op => op.Superseded);
+        pending.Should().NotBeEmpty().And.OnlyContain(op => op.Superseded);
         var later = new PluginInstanceManager.LaneOperation(PluginInstanceManager.LaneRequestKind.Start);
         lane.Pending.Add(later);
         later.Superseded.Should().BeFalse();

@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
 using Reeve.Workloads.Abstractions.Domain;
 using Reeve.Workloads.Domain;
@@ -58,7 +58,7 @@ public sealed class DeploymentPermitAxisTests
     {
         var kinds = Enum.GetValues<DeploymentParkReasonKind>();
 
-        kinds.Should().OnlyContain(k => Expected.ContainsKey(k),
+        kinds.Should().NotBeEmpty().And.OnlyContain(k => Expected.ContainsKey(k),
             "every park reason kind must have its axis decided explicitly — a new kind defaulting to Consent is how "
             + "the protocol floor became waivable by an operator click");
 

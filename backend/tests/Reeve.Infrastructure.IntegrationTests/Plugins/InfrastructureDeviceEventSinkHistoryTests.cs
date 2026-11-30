@@ -1,6 +1,6 @@
 using System.Linq.Expressions;
 using CmdScale.EntityFrameworkCore.TimescaleDB;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -70,7 +70,7 @@ public sealed class InfrastructureDeviceEventSinkHistoryTests
             DeviceEventTypeTokens.ButtonDoubleClick, DeviceEventTypeTokens.SceneControllerScene);
         events.Should().Contain(e => e.EventType == DeviceEventTypeTokens.ButtonDoubleClick && e.ButtonIndex == 1);
         events.Should().Contain(e => e.EventType == DeviceEventTypeTokens.SceneControllerScene && e.SceneId == "movie");
-        events.Should().OnlyContain(e => e.DeviceId == logicalDevice.Id);
+        events.Should().NotBeEmpty().And.OnlyContain(e => e.DeviceId == logicalDevice.Id);
     }
 
     [Fact]

@@ -1,5 +1,5 @@
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Application.Workflows;
@@ -56,7 +56,7 @@ public sealed class LiveRunsUsingBlocksTests
 
         runs.Select(run => run.ExecutionId).Should().BeEquivalentTo(live.Keys,
             "a suspended or pending run resumes on its pinned version later, so it still needs the block");
-        runs.Should().OnlyContain(run => run.WorkflowName == "Notify" && run.WorkflowId == holder.WorkflowId);
+        runs.Should().NotBeEmpty().And.OnlyContain(run => run.WorkflowName == "Notify" && run.WorkflowId == holder.WorkflowId);
         runs.Select(run => run.Status.ToString()).Should().BeEquivalentTo(live.Values);
     }
 

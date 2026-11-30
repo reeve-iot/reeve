@@ -1,5 +1,5 @@
 using System.Collections.Frozen;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
 using Reeve.Application.Abstractions;
@@ -269,7 +269,7 @@ public sealed class PluginPermissionsServiceTests : IDisposable
         resp.Permissions.Select(p => p.Code).Should().BeEquivalentTo(
             new[] { PluginPermissions.DevicesControl, PluginPermissions.DevicesRead },
             "the bundled requested set comes from the factory, not an empty grant row");
-        resp.Permissions.Should().OnlyContain(p => p.Requested);
+        resp.Permissions.Should().NotBeEmpty().And.OnlyContain(p => p.Requested);
 
         var narrowed = await Sut().UpdatePermissionsAsync(actor, "reeve.example",
             new UpdatePluginPermissionsRequest(GrantedCodes: new[] { PluginPermissions.DevicesRead }, GrantedDeviceTypes: null, GrantedHosts: null));

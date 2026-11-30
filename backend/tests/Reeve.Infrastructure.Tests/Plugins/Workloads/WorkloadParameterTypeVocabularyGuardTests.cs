@@ -2,7 +2,7 @@ using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Contracts.Workloads;
 using Reeve.Infrastructure.Plugins.Workloads;
 using Reeve.Workloads.Abstractions.Contracts;

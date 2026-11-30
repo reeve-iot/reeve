@@ -1,7 +1,7 @@
 using System.Diagnostics.Metrics;
 using System.Linq;
 using System.Threading.Channels;
-using FluentAssertions;
+using AwesomeAssertions;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Automations;
@@ -1040,7 +1040,7 @@ public sealed class WorkflowRunCoordinatorClusterNPermitTests : IDisposable
         all.Count(d => d.Lease == null).Should().Be(2,
             "the other 2 of the 4 acquisitions must be rejected cluster-wide");
         all.Where(d => d.Lease == null)
-            .Should().OnlyContain(d => d.Outcome == WorkflowAdmissionOutcomes.Dropped,
+            .Should().NotBeEmpty().And.OnlyContain(d => d.Outcome == WorkflowAdmissionOutcomes.Dropped,
                 "Parallel-mode cluster overflow follows the configured OverflowBehavior (Drop)");
         gate.HeldCount(workflowId).Should().Be(2, "exactly two execution slots are held cluster-wide");
 

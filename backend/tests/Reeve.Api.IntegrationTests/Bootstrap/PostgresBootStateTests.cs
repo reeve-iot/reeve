@@ -1,5 +1,5 @@
 using Reeve.Infrastructure.Cluster.HostWindow;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Configuration;
 using Npgsql;
 using Reeve.Application.Bootstrap;
@@ -16,14 +16,14 @@ public sealed class PostgresBootStateTests : IAsyncLifetime
 
     private readonly MultiReplicaTotpTestFixture fixture = new();
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         await fixture.InitializeAsync();
         using var migration = ChildHost.Start(ChildHostEnvironment.MigrationJob(fixture, "postgres-boot-migrate"), ["--migrate-only"]);
         (await migration.WaitForExitAsync(ProcessTimeout)).Should().Be(0, migration.Log);
     }
 
-    public async Task DisposeAsync() => await fixture.DisposeAsync();
+    public async ValueTask DisposeAsync() => await fixture.DisposeAsync();
 
     [Fact]
     public async Task Boots_that_outlast_or_outwait_a_postgres_outage_never_engage_safe_mode()

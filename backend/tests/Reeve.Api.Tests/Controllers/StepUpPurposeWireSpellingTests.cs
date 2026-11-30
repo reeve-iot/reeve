@@ -1,5 +1,5 @@
 using System.Reflection;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Api.Controllers;
 using Reeve.Application.Authentication;
 using Xunit;

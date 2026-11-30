@@ -2,7 +2,7 @@ using System.Formats.Tar;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using NSec.Cryptography;
@@ -23,16 +23,16 @@ public sealed class PackCommandTests : IAsyncLifetime
     private static string NextFramework => $"net{FixtureMajor + 1}.0";
     private readonly string root = Path.Combine(Path.GetTempPath(), "ReevePluginPackTests_" + Guid.NewGuid().ToString("N"));
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync()
     {
         Directory.CreateDirectory(root);
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
-    public Task DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         try { Directory.Delete(root, recursive: true); } catch (IOException) { }
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     [Theory]
@@ -98,7 +98,7 @@ public sealed class PackCommandTests : IAsyncLifetime
             .And.Contain($"{FixtureFramework}/FixturePlugin.dll").And.Contain($"{NextFramework}/FixturePlugin.dll")
             .And.BeInAscendingOrder(StringComparer.Ordinal);
         entries.Select(entry => entry.Name).Should().NotContain(name => name.EndsWith("/reeve-plugin.json", StringComparison.Ordinal));
-        entries.Should().OnlyContain(entry => entry.ModificationTime == DateTimeOffset.UnixEpoch && entry.Uid == 0 && entry.Gid == 0
+        entries.Should().NotBeEmpty().And.OnlyContain(entry => entry.ModificationTime == DateTimeOffset.UnixEpoch && entry.Uid == 0 && entry.Gid == 0
             && entry.Mode == (UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead));
         var extracted = Path.Combine(root, "extracted");
         (await OciTarExtractor.ExtractAsync(await File.ReadAllBytesAsync(Path.Combine(output, "layer.tar")), extracted,
@@ -167,7 +167,7 @@ public sealed class PackCommandTests : IAsyncLifetime
         result.ExitCode.Should().Be(0, result.Error);
         JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(output, "reeve-plugin.json")))
             .RootElement.GetProperty("version").GetString().Should().Be(expected);
-        mock.Publishes.Should().OnlyContain(call => call.Contains("-p:Version=" + expected) && call.Contains("-p:InformationalVersion=" + expected));
+        mock.Publishes.Should().NotBeEmpty().And.OnlyContain(call => call.Contains("-p:Version=" + expected) && call.Contains("-p:InformationalVersion=" + expected));
     }
 
     [Theory]
@@ -226,7 +226,7 @@ public sealed class PackCommandTests : IAsyncLifetime
 
         (await RunPackAsync(mock.Project, mock.Manifest, output, runner: mock.Runner)).ExitCode.Should().Be(0);
 
-        mock.PublishDirectories.Should().OnlyContain(dir => dir.StartsWith(output + Path.DirectorySeparatorChar, StringComparison.Ordinal));
+        mock.PublishDirectories.Should().NotBeEmpty().And.OnlyContain(dir => dir.StartsWith(output + Path.DirectorySeparatorChar, StringComparison.Ordinal));
         Directory.GetFileSystemEntries(output).Select(Path.GetFileName).Should().BeEquivalentTo("layer.tar", "reeve-plugin.json", FixtureFramework);
     }
 
@@ -409,7 +409,7 @@ public sealed class PackCommandTests : IAsyncLifetime
         result.ExitCode.Should().Be(0, result.Error);
         result.Error.Should().Contain("UNSIGNED");
         var manifest = PluginRepositoryService.ParseManifest(await File.ReadAllTextAsync(Path.Combine(output, "reeve-plugin.json")));
-        manifest.Builds.Should().OnlyContain(build => string.IsNullOrEmpty(build.Signature));
+        manifest.Builds.Should().NotBeEmpty().And.OnlyContain(build => string.IsNullOrEmpty(build.Signature));
     }
 
     [Theory]

@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
 using Reeve.Application.Alerts;
@@ -32,7 +32,7 @@ public sealed class AlertDeliveryOutboxTests
 
         var rows = await db.AlertDeliveryOutbox.AsNoTracking().ToListAsync();
         rows.Should().HaveCount(2);
-        rows.Should().AllSatisfy(r =>
+        rows.Should().NotBeEmpty().And.AllSatisfy(r =>
         {
             r.State.Should().Be("Pending");
             r.Level.Should().Be("error");
@@ -246,7 +246,7 @@ public sealed class AlertDeliveryOutboxTests
             .State.Should().Be("Pending", "a sink the raise did not select keeps its row");
         own.Single(r => r.Occurrence == 2).State.Should().Be("Pending", "another occurrence is not this raise's");
         own.Single(r => r.Occurrence == 1 && r.Severity == IssueSeverity.Critical).State.Should().Be("Pending", "only lower severities are stale");
-        rows.Where(r => r.Fingerprint != request.Fingerprint.Hash).Should().OnlyContain(r => r.State == "Pending", "another alert is untouched");
+        rows.Where(r => r.Fingerprint != request.Fingerprint.Hash).Should().NotBeEmpty().And.OnlyContain(r => r.State == "Pending", "another alert is untouched");
     }
 
     [Fact]
@@ -362,7 +362,7 @@ public sealed class AlertDeliveryOutboxTests
                 Task.Run(() => Registry(db2).RaiseAsync(request with { RaisedAtUtc = T0.AddMilliseconds(1) })));
         }
 
-        (await seed.AlertRows.AsNoTracking().Select(x => x.OccurrenceCount).ToListAsync()).Should().HaveCount(rounds).And.OnlyContain(count => count == 1, "a condition alert counts an occurrence on reopen, not on a repeat raise");
+        (await seed.AlertRows.AsNoTracking().Select(x => x.OccurrenceCount).ToListAsync()).Should().HaveCount(rounds).And.NotBeEmpty().And.OnlyContain(count => count == 1, "a condition alert counts an occurrence on reopen, not on a repeat raise");
         (await seed.AlertDeliveryOutbox.AsNoTracking().CountAsync()).Should().Be(rounds * sinks.Length);
     }
 

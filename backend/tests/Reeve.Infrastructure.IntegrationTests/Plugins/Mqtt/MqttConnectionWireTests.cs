@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.Plugins.Mqtt;
 using Reeve.PluginAbstractions.Mqtt;
 using static Reeve.Infrastructure.IntegrationTests.Plugins.Mqtt.MqttConnectionTestSupport;
@@ -9,9 +9,9 @@ public sealed class MqttConnectionWireTests : IAsyncLifetime
 {
     private readonly MosquittoBrokerFixture _broker = new();
 
-    public Task InitializeAsync() => _broker.InitializeAsync();
+    public ValueTask InitializeAsync() => _broker.InitializeAsync();
 
-    public Task DisposeAsync() => _broker.DisposeAsync();
+    public ValueTask DisposeAsync() => _broker.DisposeAsync();
 
     [Fact]
     public async Task Subscribe_then_publish_delivers_exact_payload_to_handler()

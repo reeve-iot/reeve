@@ -1,5 +1,5 @@
 using System.Net.Http.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Api.IntegrationTests.ClusterHost;
 using Reeve.Cluster;

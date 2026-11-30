@@ -1,6 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -389,7 +389,9 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
                         await redis.PingAsync();
                         return true;
                     }
-                    catch (RedisException)
+                    // A command queued while the multiplexer reconnects fails with RedisTimeoutException, a
+                    // TimeoutException rather than a RedisException: it has not answered yet, so ask again.
+                    catch (Exception ex) when (ex is RedisException or RedisTimeoutException)
                     {
                         return false;
                     }
@@ -418,7 +420,7 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
         }
     }
 
-    async Task IAsyncLifetime.DisposeAsync()
+    async ValueTask IAsyncDisposable.DisposeAsync()
     {
         FencedReplica[] hosts;
         lock (live)

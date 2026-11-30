@@ -1,5 +1,5 @@
 using System.Diagnostics.Metrics;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -85,6 +85,7 @@ public sealed class TriggerStartCancellationTests
         using var cancellation = new CancellationTokenSource();
         var startCount = 0;
         var disposeCount = 0;
+        var disposed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var logger = new RecordingLogger<TriggerSyncRunner>();
 
         Func<Task> act = async () => await RunAsync(cancellation, token =>
@@ -92,11 +93,18 @@ public sealed class TriggerStartCancellationTests
             startCount++;
             cancellation.Cancel();
             throw new OperationCanceledException(token);
-        }, triggerCount: 2, onDispose: () => disposeCount++, logger: logger);
+        }, triggerCount: 2, onDispose: () =>
+        {
+            Interlocked.Increment(ref disposeCount);
+            disposed.TrySetResult();
+        }, logger: logger);
 
         await act.Should().ThrowAsync<OperationCanceledException>();
+        // The cancellation can end the wait before the start task has finished; the runner then disposes the
+        // trigger once that task ends, on its own, as it does in the host (no synchronization context there either).
+        await disposed.Task.WaitAsync(TimeSpan.FromSeconds(10));
         logger.Entries.Where(entry => entry.Level is LogLevel.Error or LogLevel.Warning).Should().BeEmpty();
-        disposeCount.Should().Be(1);
+        Volatile.Read(ref disposeCount).Should().Be(1);
         startCount.Should().Be(1);
     }
 

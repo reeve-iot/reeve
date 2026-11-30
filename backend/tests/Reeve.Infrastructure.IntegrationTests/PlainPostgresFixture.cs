@@ -21,7 +21,7 @@ public sealed class PlainPostgresFixture : IAsyncLifetime
 
     public string AdminConnectionString { get; private set; } = string.Empty;
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         if (ServiceHost is { Length: > 0 } serviceHost)
         {
@@ -72,7 +72,7 @@ public sealed class PlainPostgresFixture : IAsyncLifetime
         await create.ExecuteNonQueryAsync();
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         if (ownsContainer)
         {

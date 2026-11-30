@@ -12,7 +12,7 @@ using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Tests.Devices;
 using Reeve.Infrastructure.Utility;
-using FluentAssertions;
+using AwesomeAssertions;
 using NSubstitute;
 
 namespace Reeve.Infrastructure.Tests.Utility;

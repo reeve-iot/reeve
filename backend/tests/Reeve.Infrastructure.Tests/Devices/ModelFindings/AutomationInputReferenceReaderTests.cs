@@ -1,5 +1,5 @@
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Application.Devices.ModelFindings;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Infrastructure.Devices.ModelFindings;
@@ -562,7 +562,7 @@ public sealed class AutomationInputReferenceReaderTests
         var references = Read(Values(("lamp", Lamp.ToString()), ("key", "light.isOn")), Parameters(("lamp", "Device"), ("key", "String")), definition, types);
 
         references.Select(reference => reference.Reference).Should().BeEquivalentTo(["input:lamp", "input:lamp:light.isOn"]);
-        references.Should().OnlyContain(reference => reference.DeviceId == Lamp);
+        references.Should().NotBeEmpty().And.OnlyContain(reference => reference.DeviceId == Lamp);
     }
 
     [Fact]

@@ -1,6 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -108,7 +108,7 @@ public sealed class InfrastructureDeviceEventSinkPerSourceStateTests
         temperatureSamples.Should().HaveCount(2,
             "two sources reporting the same metric value must each produce a sample — the per-source dedup key " +
             "(DeviceSourceId, Metric) prevents one source from suppressing the other");
-        temperatureSamples.Should().OnlyContain(s => s.NumericValue == 21.5);
+        temperatureSamples.Should().NotBeEmpty().And.OnlyContain(s => s.NumericValue == 21.5);
     }
 
     [Fact]

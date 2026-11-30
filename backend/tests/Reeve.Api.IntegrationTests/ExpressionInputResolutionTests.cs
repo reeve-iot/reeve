@@ -1,11 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.PluginAbstractions;
-using Xunit.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Expressions;
@@ -333,7 +332,7 @@ public sealed class ExpressionInputResolutionTests : IDisposable
             .And.OnlyContain(c => c.Description!.Contains("household's time zone"),
                 "a local field reads the household's zone, and the editor says so beside it");
         leaves.Where(c => c.Name != "epoch" && !c.Name.StartsWith("local", StringComparison.Ordinal))
-            .Should().OnlyContain(c => c.Description!.Contains("UTC"),
+            .Should().NotBeEmpty().And.OnlyContain(c => c.Description!.Contains("UTC"),
                 "every other field but epoch, which has no zone, reads UTC, and the editor says so beside it");
     }
 

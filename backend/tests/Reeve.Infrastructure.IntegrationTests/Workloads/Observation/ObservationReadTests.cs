@@ -1,5 +1,5 @@
 using System.Text;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.Workloads.Gateway.Observation;
 using StackExchange.Redis;
 
@@ -60,7 +60,7 @@ public sealed class ObservationReadTests(RedisContainerFixture redis) : Observat
             ]);
 
             batched.Keys.Should().BeEquivalentTo(new[] { Instance, second, unopened });
-            batched.Values.Should().OnlyContain(read => read.Failure == null);
+            batched.Values.Should().NotBeEmpty().And.OnlyContain(read => read.Failure == null);
             batched[Instance].Entries.Should().Equal(capped);
             batched[Instance].Entries.Should().HaveCount(2, "a request's count bounds its own reply");
             batched[second].Entries.Should().Equal(afterOpen);

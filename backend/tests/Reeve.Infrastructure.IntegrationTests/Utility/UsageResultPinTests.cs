@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Application.Utility;
@@ -17,9 +17,9 @@ public sealed class UsageResultPinTests : IAsyncLifetime
     private static readonly DateTimeOffset Day = new(2026, 3, 1, 0, 0, 0, TimeSpan.Zero);
     private ReeveDbContext db = null!;
 
-    public async Task InitializeAsync() => db = await TestDbContextFactory.CreateAsync();
+    public async ValueTask InitializeAsync() => db = await TestDbContextFactory.CreateAsync();
 
-    public async Task DisposeAsync() => await db.DisposeAsync();
+    public async ValueTask DisposeAsync() => await db.DisposeAsync();
 
     [Fact]
     public async Task Delta_without_samples_reports_missing_samples_and_the_normalised_unit()

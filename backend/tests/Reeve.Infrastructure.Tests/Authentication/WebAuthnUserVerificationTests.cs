@@ -1,5 +1,5 @@
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Fido2NetLib;
 using Reeve.Application.Authentication;
 using Reeve.Infrastructure.Authentication;

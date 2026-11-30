@@ -1,5 +1,5 @@
 using System.Reflection;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Domain.Workloads;
 using Reeve.Infrastructure.Workloads.Consent;
 using Reeve.Workloads.Abstractions.Contracts;

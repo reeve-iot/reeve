@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Domain.Entities;
 using Xunit;
@@ -60,7 +60,7 @@ public sealed class PluginInstallationArtifactSnapshotSchemaTests
             """).ToListAsync();
 
         columns.Should().HaveCount(2, "the migration is what puts them there");
-        columns.Should().AllSatisfy(column => column.IsNullable.Should().Be("YES"));
+        columns.Should().NotBeEmpty().And.AllSatisfy(column => column.IsNullable.Should().Be("YES"));
         var digest = columns.Single(column => column.Name == "ArtifactSha256");
         digest.DataType.Should().Be("character varying");
         digest.MaxLength.Should().Be(64, "a bare lowercase sha256 is exactly 64 hex characters");

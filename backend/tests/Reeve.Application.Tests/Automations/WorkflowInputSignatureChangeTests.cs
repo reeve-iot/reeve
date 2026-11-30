@@ -1,5 +1,5 @@
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Application.Automations;
 
 namespace Reeve.Application.Tests.Automations;
@@ -228,7 +228,7 @@ public sealed class WorkflowInputSignatureChangeTests
     [InlineData("renamed", "{\"Area\":\"kitchen\"}")]
     public void Each_disable_cause_clears_once_the_stored_inputs_no_longer_trip_it(string cause, string fixedInputs)
     {
-        var (before, after, broken) = DisableReasons.Select(row => ((string)row[0], (string)row[1], (string)row[2], (string)row[3]))
+        var (before, after, broken) = DisableReasons.Select(row => (row.Data.Item1, row.Data.Item2, row.Data.Item3, row.Data.Item4))
             .Where(row => row.Item1 == cause).Select(row => (row.Item2, row.Item3, row.Item4)).Single();
 
         WorkflowInputSignatureChange.WouldNotDisable(before, after, broken).Should().BeFalse();

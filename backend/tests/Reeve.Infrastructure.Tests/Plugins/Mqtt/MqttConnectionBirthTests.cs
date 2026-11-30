@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using MQTTnet;
 using MQTTnet.Protocol;
 using NSubstitute;

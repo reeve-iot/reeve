@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
@@ -19,12 +19,12 @@ public sealed class RedisWidgetPreviewSessionServiceTests : IAsyncLifetime
         _redisFixture = redisFixture;
     }
 
-    public async Task InitializeAsync() => _multiplexer = await _redisFixture.ConnectAsync();
+    public async ValueTask InitializeAsync() => _multiplexer = await _redisFixture.ConnectAsync();
 
-    public Task DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         _multiplexer.Dispose();
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     private RedisWidgetPreviewSessionService CreateService(

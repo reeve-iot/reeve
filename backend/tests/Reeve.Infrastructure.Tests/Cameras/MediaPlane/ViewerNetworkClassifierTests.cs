@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Application.Cameras.MediaPlane;
 using Reeve.Infrastructure.Cameras.MediaPlane;
 using Xunit;

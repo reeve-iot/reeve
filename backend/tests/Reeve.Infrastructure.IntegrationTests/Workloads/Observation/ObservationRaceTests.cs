@@ -1,8 +1,7 @@
 using System.Diagnostics;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.Workloads.Gateway.Observation;
 using StackExchange.Redis;
-using Xunit.Abstractions;
 
 namespace Reeve.Infrastructure.IntegrationTests.Workloads.Observation;
 

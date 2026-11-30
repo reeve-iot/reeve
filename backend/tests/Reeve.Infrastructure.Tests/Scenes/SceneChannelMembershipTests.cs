@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.Scenes;
 
 namespace Reeve.Infrastructure.Tests.Scenes;

@@ -1,6 +1,6 @@
 using System.Net.Http.Json;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Application.Helpers;
@@ -28,7 +28,7 @@ public sealed class HelperEvaluationOutcomeApiTests : IAsyncLifetime, IDisposabl
         _client = factory.CreateClient();
     }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         await _factory.ResetDatabaseAsync();
         await _factory.SeedHouseholdMemberAsync();
@@ -37,7 +37,12 @@ public sealed class HelperEvaluationOutcomeApiTests : IAsyncLifetime, IDisposabl
         GetWorker().ResumeForTest();
     }
 
-    public Task DisposeAsync() => Task.CompletedTask;
+    // xUnit v3 calls only DisposeAsync when a class has both, so the reset in Dispose runs from here.
+    public ValueTask DisposeAsync()
+    {
+        Dispose();
+        return ValueTask.CompletedTask;
+    }
 
     public void Dispose()
     {

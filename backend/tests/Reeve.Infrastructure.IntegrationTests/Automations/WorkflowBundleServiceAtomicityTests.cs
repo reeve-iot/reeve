@@ -2,7 +2,7 @@ using System.IO.Compression;
 using Reeve.Infrastructure.Configuration.Managed;
 using System.Text;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
 using Reeve.Application.Abstractions;
@@ -231,7 +231,7 @@ public sealed class WorkflowBundleServiceAtomicityTests
 
         result.WorkflowIds.Should().HaveCount(2);
         result.SceneIds.Should().HaveCount(1);
-        result.Workflows.Should().OnlyContain(w => w.VersionPublished, "each is published once the import commits");
+        result.Workflows.Should().NotBeEmpty().And.OnlyContain(w => w.VersionPublished, "each is published once the import commits");
 
         await using var verifyDb = await TestDbContextFactory.CreateAsync(
             nameof(Import_all_valid_commits_every_workflow_and_scene), ensureFresh: false);
@@ -305,7 +305,7 @@ public sealed class WorkflowBundleServiceAtomicityTests
             Task.Run(() => CreateBundleService(replicaB, CreateWorkflowService(replicaB))
                 .ImportBundleAsync(userId, bundle, BuildImportRequest(workflows, scenes))));
 
-        imports.Should().OnlyContain(r => r.Workflows.Count == 3 && r.Workflows.All(w => w.VersionPublished),
+        imports.Should().NotBeEmpty().And.OnlyContain(r => r.Workflows.Count == 3 && r.Workflows.All(w => w.VersionPublished),
             "each replica's import commits its own whole set and publishes every one of it");
         imports[0].WorkflowIds.Should().NotIntersectWith(imports[1].WorkflowIds);
 

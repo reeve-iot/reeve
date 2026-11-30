@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -30,7 +30,7 @@ public sealed class HelperEvaluationWorkerOverlapTests : IAsyncLifetime
     private ServiceProvider _services = null!;
     private HelperEvaluationWorker _worker = null!;
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         _services = new ServiceCollection()
             .AddDbContext<ReeveDbContext>(options => options.UseInMemoryDatabase(_databaseName))
@@ -55,7 +55,7 @@ public sealed class HelperEvaluationWorkerOverlapTests : IAsyncLifetime
             new HelperTypedTreeCache(), HomeConfigs.Default, NullLogger<HelperEvaluationWorker>.Instance);
     }
 
-    public async Task DisposeAsync() => await _services.DisposeAsync();
+    public async ValueTask DisposeAsync() => await _services.DisposeAsync();
 
 
     [Fact]

@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Api.Hubs;
 
 namespace Reeve.Api.Tests.Hubs;

@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Workloads;
 using Reeve.Workloads.Abstractions;

@@ -2,7 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Application.Abstractions;
@@ -47,13 +47,13 @@ public sealed class WorkloadNetworkParameterReseedApiTests : IAsyncLifetime
         this.factory = factory;
     }
 
-    public Task InitializeAsync() => factory.ResetDatabaseAsync();
+    public ValueTask InitializeAsync() => new ValueTask(factory.ResetDatabaseAsync());
 
-    public Task DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         TestAuthHandler.UserId = defaultUserId;
         factory.GitHubHttpResponder = null;
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     [Fact]

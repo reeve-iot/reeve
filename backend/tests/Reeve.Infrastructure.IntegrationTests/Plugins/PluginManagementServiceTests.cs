@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using ApplicationAuditEntry = Reeve.Application.Auditing.AuditEntry;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -2392,7 +2392,7 @@ public sealed class PluginManagementServiceTests
 
         var result = await service.GetNavigationEntriesAsync(actorUserId, CancellationToken.None);
 
-        result.Should().OnlyContain(e => e.InstanceId == goodId);
+        result.Should().NotBeEmpty().And.OnlyContain(e => e.InstanceId == goodId);
         result.Should().HaveCount(2);
     }
 

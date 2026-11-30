@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
 using Reeve.Application.Abstractions;
@@ -151,7 +151,7 @@ public sealed class SceneActivationBypassRoutingTests
         allIn.Task.IsCompletedSuccessfully.Should().BeTrue();
         result.DispatchedActionCount.Should().Be(0);
         result.SkippedActions.Select(a => a.DeviceId).Should().Equal(deviceIds);
-        result.SkippedActions.Should().OnlyContain(a => a.Reason == SkippedSceneActionReason.DeviceTimeout);
+        result.SkippedActions.Should().NotBeEmpty().And.OnlyContain(a => a.Reason == SkippedSceneActionReason.DeviceTimeout);
     }
 
     [Fact]

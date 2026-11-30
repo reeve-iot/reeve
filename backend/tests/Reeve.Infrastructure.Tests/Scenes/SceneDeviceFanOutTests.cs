@@ -1,5 +1,5 @@
 using System.Collections.Concurrent;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.Scenes;
 
 namespace Reeve.Infrastructure.Tests.Scenes;

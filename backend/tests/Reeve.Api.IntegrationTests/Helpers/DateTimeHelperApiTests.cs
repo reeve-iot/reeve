@@ -1,6 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Contracts;
@@ -24,14 +24,19 @@ public sealed class DateTimeHelperApiTests : IAsyncLifetime, IDisposable
         _client = factory.CreateClient();
     }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         await _factory.ResetDatabaseAsync();
         await _factory.SeedHouseholdMemberAsync();
         _factory.Clock.Reset();
     }
 
-    public Task DisposeAsync() => Task.CompletedTask;
+    // xUnit v3 calls only DisposeAsync when a class has both, so the reset in Dispose runs from here.
+    public ValueTask DisposeAsync()
+    {
+        Dispose();
+        return ValueTask.CompletedTask;
+    }
 
     public void Dispose() => TestAuthHandler.UserId = _defaultUserId;
 

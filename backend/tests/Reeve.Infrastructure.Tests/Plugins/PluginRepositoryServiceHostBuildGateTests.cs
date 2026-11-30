@@ -5,7 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -169,7 +169,7 @@ public sealed class PluginRepositoryServiceHostBuildGateTests : IDisposable
         => hostBuilds.FindSplitAsync(Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(split is null ? null : new HostBuildSplit(split, isReadFault)));
 
-    private Task<Exception?> InstallAsync(string version = NewVersion) => Record.ExceptionAsync(
+    private ValueTask<Exception?> InstallAsync(string version = NewVersion) => Record.ExceptionAsync(
         () => CreateService().InstallAsync(
             actorId, repoId,
             new InstallPluginFromRepositoryRequest(version, "Host Build Agent", AcknowledgedAnomalies: new[] { "unsigned_install" }),

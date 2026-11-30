@@ -2,7 +2,7 @@ using System.Text.Json;
 using Reeve.Infrastructure.Configuration.Managed;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
@@ -168,7 +168,7 @@ public sealed class DemoContentBuilderTests
         await build.Should().NotThrowAsync();
         var stored = await dbContext.WorkflowStore().Workflows.AsNoTracking().Include(w => w.CurrentVersion).ToListAsync();
         stored.Should().NotBeEmpty();
-        stored.Should().OnlyContain(w => w.CurrentVersion != null && !WorkflowScriptingSwitch.Holds(w.CurrentVersion.DefinitionJson));
+        stored.Should().NotBeEmpty().And.OnlyContain(w => w.CurrentVersion != null && !WorkflowScriptingSwitch.Holds(w.CurrentVersion.DefinitionJson));
     }
 
     [Fact]
@@ -192,13 +192,13 @@ public sealed class DemoContentBuilderTests
         var stored = await dbContext.WorkflowStore().Workflows.AsNoTracking().Include(w => w.CurrentVersion).ToListAsync();
         stored.Should().NotBeEmpty();
         secrets.Saves.Select(save => save.WorkflowId).Should().BeEquivalentTo(stored.Select(w => w.Id));
-        secrets.Saves.Should().OnlyContain(save => save.UserId == target.WorkflowOwnerUserId && save.Origin == WorkflowDefinitionOrigin.Edited);
-        stored.Should().OnlyContain(w => System.Text.Json.Nodes.JsonNode.DeepEquals(
+        secrets.Saves.Should().NotBeEmpty().And.OnlyContain(save => save.UserId == target.WorkflowOwnerUserId && save.Origin == WorkflowDefinitionOrigin.Edited);
+        stored.Should().NotBeEmpty().And.OnlyContain(w => System.Text.Json.Nodes.JsonNode.DeepEquals(
                 System.Text.Json.Nodes.JsonNode.Parse(w.CurrentVersion!.DefinitionJson), System.Text.Json.Nodes.JsonNode.Parse(secrets.Answers[w.Id])),
             "the version holds the definition the secret rules answered, not the one the seed wrote");
         var bound = audit.ReceivedCalls().Select(c => (Reeve.Application.Auditing.AuditEntry)c.GetArguments()[0]!).Where(e => e.Action == "secrets.bind").ToList();
-        bound.Should().HaveCount(stored.Count).And.OnlyContain(e => e.ActorUserId == target.WorkflowOwnerUserId);
-        committedWhenAudited.Should().OnlyContain(count => count >= stored.Count, "the bindings are audited once the seed has committed");
+        bound.Should().HaveCount(stored.Count).And.NotBeEmpty().And.OnlyContain(e => e.ActorUserId == target.WorkflowOwnerUserId);
+        committedWhenAudited.Should().NotBeEmpty().And.OnlyContain(count => count >= stored.Count, "the bindings are audited once the seed has committed");
     }
 
     [Fact]
@@ -274,7 +274,7 @@ public sealed class DemoContentBuilderTests
         createdRooms.Select(r => r.Name).Should().Contain(new[] { "Living Room", "Kitchen", "Bedroom", "Hallway", "Garage", "Garden", "Utility" });
 
         var devices = await dbContext.LogicalDevices.Where(d => inventory.Values.Contains(d.Id)).ToListAsync();
-        devices.Should().OnlyContain(d => d.RoomId != null, "every synced device is assigned to its simulator-declared room");
+        devices.Should().NotBeEmpty().And.OnlyContain(d => d.RoomId != null, "every synced device is assigned to its simulator-declared room");
     }
 
     [Fact]
@@ -297,8 +297,8 @@ public sealed class DemoContentBuilderTests
             doc.RootElement.TryGetProperty("kind", out _).Should().BeTrue();
         }
 
-        scenes.Should().OnlyContain(s => s.DeviceActions.Count > 0, "no empty scenes are persisted");
-        scenes.Should().OnlyContain(s => !s.BypassExecutorPermissions, "a demo scene runs with the permissions of whoever activates it");
+        scenes.Should().NotBeEmpty().And.OnlyContain(s => s.DeviceActions.Count > 0, "no empty scenes are persisted");
+        scenes.Should().NotBeEmpty().And.OnlyContain(s => !s.BypassExecutorPermissions, "a demo scene runs with the permissions of whoever activates it");
     }
 
     [Fact]
@@ -320,7 +320,7 @@ public sealed class DemoContentBuilderTests
         }
 
         var workflows = await dbContext.WorkflowStore().Workflows.ToListAsync();
-        workflows.Should().OnlyContain(w => w.CurrentVersionId != null, "each demo workflow has a current published version");
+        workflows.Should().NotBeEmpty().And.OnlyContain(w => w.CurrentVersionId != null, "each demo workflow has a current published version");
 
         var stateChangeTriggers = await dbContext.AutomationTriggers.Where(t => t.TriggerTypeId == "StateChange").ToListAsync();
         var leakTrigger = stateChangeTriggers.FirstOrDefault(t => t.ConfigurationJson.Contains("leakDetected", StringComparison.Ordinal));
@@ -387,7 +387,7 @@ public sealed class DemoContentBuilderTests
         var prefs = await dbContext.UserPreferences.FirstOrDefaultAsync(p => p.UserId == target.OwnerUserId);
         prefs.Should().NotBeNull();
         prefs!.FavoriteDeviceIds.Should().NotBeEmpty();
-        prefs.FavoriteDeviceIds.Should().OnlyContain(id => inventory.Values.Contains(id));
+        prefs.FavoriteDeviceIds.Should().NotBeEmpty().And.OnlyContain(id => inventory.Values.Contains(id));
     }
 
     [Fact]
@@ -943,7 +943,7 @@ public sealed class DemoContentBuilderTests
 
         valve.Plugin.ReceivedCommands.Should().HaveCount(2,
             "dry soil → the Then branch opens the valve, waits, then closes it across the wait");
-        valve.Plugin.ReceivedCommands.Should().OnlyContain(
+        valve.Plugin.ReceivedCommands.Should().NotBeEmpty().And.OnlyContain(
             c => c.SourceId == valve.ExternalId,
             "both the open and the forwarded close target the SAME valve, not a null/other device");
 
@@ -1259,7 +1259,7 @@ public sealed class DemoContentBuilderTests
             .ToListAsync();
         triggers.Should().HaveCountGreaterThanOrEqualTo(4,
             "the low-battery alert fires on at least 4 batteryLow state changes (lock, leak sensor, smoke-co, climate sensor)");
-        triggers.Should().OnlyContain(t => t.TriggerTypeId == "StateChange",
+        triggers.Should().NotBeEmpty().And.OnlyContain(t => t.TriggerTypeId == "StateChange",
             "all low-battery triggers are StateChange triggers");
 
         var inventorySet = inventory.Values.ToHashSet();

@@ -1,5 +1,5 @@
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.Plugins.Wasm;
 using ReeveWorkflow.Abstractions;
 using Xunit;

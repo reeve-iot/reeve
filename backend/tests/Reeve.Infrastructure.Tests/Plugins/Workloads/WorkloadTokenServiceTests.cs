@@ -1,5 +1,5 @@
 using AuditEntry = Reeve.Application.Auditing.AuditEntry;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
@@ -280,7 +280,7 @@ public sealed class WorkloadTokenServiceTests
         var listed = await service.ListForInstanceAsync(instanceId);
 
         listed.Should().HaveCount(2);
-        listed.Should().OnlyContain(t => t.Prefix.StartsWith("rwt_"));
+        listed.Should().NotBeEmpty().And.OnlyContain(t => t.Prefix.StartsWith("rwt_"));
         listed.Count(t => t.IsActive).Should().Be(1);
     }
 

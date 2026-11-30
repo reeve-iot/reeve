@@ -1,5 +1,5 @@
 using System.Collections.Concurrent;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -38,7 +38,7 @@ public sealed class CameraMotionTwoHostTests(RedisContainerFixture redisFixture)
 
     private IDatabase Db => connections[0].GetDatabase();
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         connections.Add(await redisFixture.ConnectAsync(Database));
         await Db.KeyDeleteAsync(MotionKeys.Due);
@@ -50,7 +50,7 @@ public sealed class CameraMotionTwoHostTests(RedisContainerFixture redisFixture)
         await seedContext.SaveChangesAsync();
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         foreach (var host in hosts)
         {

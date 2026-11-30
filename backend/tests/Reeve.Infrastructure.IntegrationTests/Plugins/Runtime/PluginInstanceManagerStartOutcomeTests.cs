@@ -1,5 +1,5 @@
 using System.Diagnostics.Metrics;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
@@ -102,10 +102,10 @@ public sealed class PluginInstanceManagerStartOutcomeTests : PluginInstanceManag
         _records.Get(_instanceId).Should().Be(new InstanceRecord(_instanceId, TypeId, Registered, InstanceStatus.Faulted));
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task A_registry_factory_reached_after_a_failed_load_is_judged_again_at_its_own_version()
     {
-        Skip.IfNot(FixturesBuilt(), "fixture DLLs not built in this configuration");
+        Assert.SkipUnless(FixturesBuilt(), "fixture DLLs not built in this configuration");
         Install("2.7.4", WithoutFactory);
         Pin("2.7.4");
         var evaluations = 0;
@@ -125,10 +125,10 @@ public sealed class PluginInstanceManagerStartOutcomeTests : PluginInstanceManag
         _records.Get(_instanceId).Should().Be(new InstanceRecord(_instanceId, TypeId, Registered, InstanceStatus.Faulted));
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task An_artifact_that_exports_no_factory_is_an_occurrence_at_its_pin_and_the_registry_factory_runs()
     {
-        Skip.IfNot(FixturesBuilt(), "fixture DLLs not built in this configuration");
+        Assert.SkipUnless(FixturesBuilt(), "fixture DLLs not built in this configuration");
         Install("2.7.4", WithoutFactory);
         Pin("2.7.4");
         var manager = NewManager(new StubFactory());
@@ -155,10 +155,10 @@ public sealed class PluginInstanceManagerStartOutcomeTests : PluginInstanceManag
         changes.Should().BeEmpty("the check comes before starting is written, so no start is ever shown");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task An_instanceless_native_type_with_its_dll_on_disk_is_skipped_before_it_loads()
     {
-        Skip.IfNot(FixturesBuilt(), "fixture DLLs not built in this configuration");
+        Assert.SkipUnless(FixturesBuilt(), "fixture DLLs not built in this configuration");
         Install("2.7.4", WithoutFactory);
         Pin("2.7.4");
         var manager = NewManager(instanceless: new HashSet<string>([TypeId], StringComparer.OrdinalIgnoreCase));
@@ -376,10 +376,10 @@ public sealed class PluginInstanceManagerStartOutcomeTests : PluginInstanceManag
         seen.Should().Be(new InstanceRecord(_instanceId, TypeId, Registered, InstanceStatus.Starting));
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task A_start_from_the_pinned_assembly_is_ok_at_the_pin()
     {
-        Skip.IfNot(FixturesBuilt(), "fixture DLLs not built in this configuration");
+        Assert.SkipUnless(FixturesBuilt(), "fixture DLLs not built in this configuration");
         Install("2.8.0", WithFactory);
         Install("2.7.4", WithFactory);
         Pin("2.7.4");

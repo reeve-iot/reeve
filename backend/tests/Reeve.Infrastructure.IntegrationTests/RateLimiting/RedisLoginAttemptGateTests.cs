@@ -1,5 +1,5 @@
 using System.Net;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Reeve.Infrastructure.Authentication;
@@ -26,17 +26,17 @@ public sealed class RedisLoginAttemptGateTests : IAsyncLifetime
         this.redisFixture = redisFixture;
     }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         replicaA = await redisFixture.ConnectAsync();
         replicaB = await redisFixture.ConnectAsync();
     }
 
-    public Task DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         replicaA.Dispose();
         replicaB.Dispose();
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     private LoginAttemptGate Gate(IConnectionMultiplexer replica) => new(

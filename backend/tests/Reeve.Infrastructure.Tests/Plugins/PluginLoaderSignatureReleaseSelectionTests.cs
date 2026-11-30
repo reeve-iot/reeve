@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins;
 using Xunit;

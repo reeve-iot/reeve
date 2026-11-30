@@ -1,5 +1,5 @@
 using System.Diagnostics.Metrics;
-using FluentAssertions;
+using AwesomeAssertions;
 using OpenTelemetry;
 using OpenTelemetry.Metrics;
 using Reeve.Api.Telemetry;

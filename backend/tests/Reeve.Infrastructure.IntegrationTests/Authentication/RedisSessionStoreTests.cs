@@ -1,5 +1,5 @@
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Authentication;
 using Reeve.Contracts;
@@ -17,12 +17,12 @@ public sealed class RedisSessionStoreTests(RedisContainerFixture redisFixture) :
 
     private IConnectionMultiplexer multiplexer = null!;
 
-    public async Task InitializeAsync() => multiplexer = await redisFixture.ConnectAsync();
+    public async ValueTask InitializeAsync() => multiplexer = await redisFixture.ConnectAsync();
 
-    public Task DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         multiplexer.Dispose();
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     [Fact]

@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Net.Sockets;
 
 namespace Reeve.Mobile.UiTests;
@@ -81,7 +82,8 @@ internal static class DeviceRequirements
 
 public sealed class RequiresDeviceFactAttribute : FactAttribute
 {
-    public RequiresDeviceFactAttribute()
+    public RequiresDeviceFactAttribute([CallerFilePath] string? sourceFilePath = null, [CallerLineNumber] int sourceLineNumber = -1)
+        : base(sourceFilePath, sourceLineNumber)
     {
         if (DeviceRequirements.UnmetReason() is { } reason)
         {

@@ -1,7 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Contracts.Devices;
 using Reeve.Contracts.Devices.Canonical;
 using Xunit;

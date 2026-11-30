@@ -1,6 +1,6 @@
 using Reeve.Contracts.Common;
 using Reeve.Contracts.Devices;
-using FluentAssertions;
+using AwesomeAssertions;
 
 namespace Reeve.Application.Tests;
 

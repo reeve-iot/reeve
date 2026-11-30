@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Application.Authentication;
 using Reeve.Infrastructure.Authentication;
 using StackExchange.Redis;
@@ -17,16 +17,16 @@ public sealed class RedisTotpResetTokenServiceTests : IAsyncLifetime
         this.redisFixture = redisFixture;
     }
 
-    public Task InitializeAsync() => Task.CompletedTask;
+    public ValueTask InitializeAsync() => ValueTask.CompletedTask;
 
-    public Task DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         foreach (var multiplexer in multiplexers)
         {
             multiplexer.Dispose();
         }
 
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     private async Task<RedisTotpResetTokenService> NewReplicaAsync()

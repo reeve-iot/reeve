@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Reeve.Infrastructure.Authentication;
@@ -22,7 +22,7 @@ public sealed class ChallengeStoreConcurrencyTests : IAsyncLifetime
         _redisFixture = redisFixture;
     }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         for (var i = 0; i < Replicas; i++)
         {
@@ -30,14 +30,14 @@ public sealed class ChallengeStoreConcurrencyTests : IAsyncLifetime
         }
     }
 
-    public Task DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         foreach (var connection in _connections)
         {
             connection.Dispose();
         }
 
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     [Fact]
@@ -50,7 +50,7 @@ public sealed class ChallengeStoreConcurrencyTests : IAsyncLifetime
 
             var burst = RunAtOnce(MaxAttempts, i => stores[i % Replicas].Resolve(token));
 
-            burst.Should().OnlyContain(r => r != null && !r.RateLimitExceeded,
+            burst.Should().NotBeEmpty().And.OnlyContain(r => r != null && !r.RateLimitExceeded,
                 "each of the {0} simultaneous guesses is within the limit", MaxAttempts);
             stores[round % Replicas].Resolve(token)!.RateLimitExceeded.Should().BeTrue(
                 "the burst spent all {0} attempts, so the next one is past the limit (round {1})", MaxAttempts, round);
@@ -152,7 +152,7 @@ public sealed class ChallengeStoreConcurrencyTests : IAsyncLifetime
             thread.Join();
         }
 
-        failures.Should().OnlyContain(f => f == null);
+        failures.Should().NotBeEmpty().And.OnlyContain(f => f == null);
         return results;
     }
 }

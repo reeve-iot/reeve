@@ -9,7 +9,7 @@ using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using Reeve.Application.Configuration;
 using Reeve.Application.ReplicaStatus;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Application.Alerts;
 using Reeve.Contracts;
 using Reeve.Domain.Alerts;

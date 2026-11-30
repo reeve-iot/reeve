@@ -1,5 +1,5 @@
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -88,7 +88,7 @@ public sealed class ReeveSuspensionParkIdentityTests
         parks.Select(park => park.Id).Should().OnlyHaveUniqueItems();
         var rows = await RowsAsync(wired, run.ExecutionLogId);
         rows.Select(row => row.Id).Should().Equal(parks.Select(park => park.Id));
-        rows.Should().OnlyContain(row => row.BlockId == Node && row.Status == WorkflowSuspensionStatus.Resumed);
+        rows.Should().NotBeEmpty().And.OnlyContain(row => row.BlockId == Node && row.Status == WorkflowSuspensionStatus.Resumed);
     }
 
     [Fact]

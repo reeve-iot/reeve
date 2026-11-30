@@ -1,6 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -1084,7 +1084,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
         await link.InvokeMessageAsync(MatterBridgeTopics.CommandsCanonical(link.Instance), command);
 
         responses.Should().HaveCount(2);
-        responses.Should().OnlyContain(r => r.CorrelationId == "dup-corr-2" && r.Success);
+        responses.Should().NotBeEmpty().And.OnlyContain(r => r.CorrelationId == "dup-corr-2" && r.Success);
     }
 
     [Fact]

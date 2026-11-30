@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Time.Testing;
 using Reeve.Application.Workflows;
 using Reeve.Infrastructure.Plugins;
@@ -172,7 +172,7 @@ public sealed class NativeBlockRetirementsTests
         _time.Advance(retirements.WaitBudget);
 
         var outcomes = await Task.WhenAll(first, second).WaitAsync(Guard);
-        outcomes.Should().AllSatisfy(outcome =>
+        outcomes.Should().NotBeEmpty().And.AllSatisfy(outcome =>
         {
             outcome.Result.Should().Be(BlockRetirementResult.Kept, "the type was not installed again, so no answer may say it was");
             outcome.Runs.Should().Equal([running]);

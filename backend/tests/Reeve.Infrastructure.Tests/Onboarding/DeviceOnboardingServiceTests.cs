@@ -1,6 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging;
@@ -41,7 +41,7 @@ public sealed class DeviceOnboardingServiceTests
         offers.Should().HaveCount(2);
         offers.Should().ContainSingle(o => o.PluginInstanceId == idA && o.Kind == "matter" && o.DisplayName == "Matter");
         offers.Should().ContainSingle(o => o.PluginInstanceId == idB && o.Kind == "zwave" && o.DisplayName == "Z-Wave");
-        offers.Should().OnlyContain(o => o.Context != null && o.Context.Thread == null);
+        offers.Should().NotBeEmpty().And.OnlyContain(o => o.Context != null && o.Context.Thread == null);
     }
 
     [Fact]
@@ -1270,7 +1270,7 @@ public sealed class DeviceOnboardingServiceTests
 
         result.Session!.Status.Should().Be(DeviceOnboardingSessionState.Commissioning);
         logs.Entries.Should().NotBeEmpty("the service should log the fault");
-        logs.Entries.Should().OnlyContain(e => !e.Contains(SecretPasscode), "the passcode must never be logged");
+        logs.Entries.Should().NotBeEmpty().And.OnlyContain(e => !e.Contains(SecretPasscode), "the passcode must never be logged");
     }
 
     [Fact]

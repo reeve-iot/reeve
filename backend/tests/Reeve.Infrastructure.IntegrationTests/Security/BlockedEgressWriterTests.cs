@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -100,7 +100,7 @@ public sealed class BlockedEgressWriterTests
 
         var hosts = await db.BlockedEgressEvents.AsNoTracking().Select(e => e.Host).ToListAsync();
         hosts.Should().HaveCount(2);
-        hosts.Should().OnlyContain(host => host.Length <= 255);
+        hosts.Should().NotBeEmpty().And.OnlyContain(host => host.Length <= 255);
         hosts.Should().Contain("fine.example");
     }
 

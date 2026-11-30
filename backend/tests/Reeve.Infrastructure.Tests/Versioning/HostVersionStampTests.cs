@@ -1,5 +1,5 @@
 using System.Reflection;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Application.Versioning;
 using Reeve.Infrastructure.Versioning;
 using Xunit;

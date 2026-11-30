@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Contracts;
 using Reeve.Mobile.Core.Abstractions;
 using Reeve.Mobile.Core.Navigation;
@@ -339,7 +339,7 @@ public sealed class SecurityViewModelPasskeyTests
             "Pixel 8",
             "Windows laptop");
         h.Sut.Passkeys[0].Id.Should().Be(Guid.Parse("11111111-1111-1111-1111-111111111111"));
-        h.Sut.Passkeys.Should().OnlyContain(
+        h.Sut.Passkeys.Should().NotBeEmpty().And.OnlyContain(
             p => !string.IsNullOrWhiteSpace(p.AddedCaption),
             "the date is formatted HERE, in Core: a XAML converter is trimmed away in Release, and a row that says "
             + "only a name cannot tell two phones with the same model apart");

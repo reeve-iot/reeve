@@ -1,6 +1,6 @@
 using System.Collections.Concurrent;
 using System.Reflection;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Reeve.Application.Abstractions;
@@ -512,9 +512,9 @@ public sealed class PluginInstanceManagerTests
             clock.Advance(delay);
         }
 
-        delays.Take(9).Zip(delays.Skip(1).Take(8)).Should().OnlyContain(pair => pair.Second > pair.First);
+        delays.Take(9).Zip(delays.Skip(1).Take(8)).Should().NotBeEmpty().And.OnlyContain(pair => pair.Second > pair.First);
         delays[8].Should().Be(TimeSpan.FromMinutes(5));
-        delays.Skip(8).Should().OnlyContain(delay => delay == TimeSpan.FromMinutes(5));
+        delays.Skip(8).Should().NotBeEmpty().And.OnlyContain(delay => delay == TimeSpan.FromMinutes(5));
 
         waits.Clear(instanceId).Should().BeTrue("a resolved reference clears its waiting state");
         waits.IsRetryDue(instanceId, clock.GetUtcNow()).Should().BeTrue("the recovered instance can be selected for start");

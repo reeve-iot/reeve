@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using NSubstitute;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Domain.Entities;

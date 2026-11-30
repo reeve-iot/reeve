@@ -1,5 +1,5 @@
 using System.Collections.Concurrent;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Authentication;
@@ -36,7 +36,7 @@ public sealed class OidcSessionRefreshAcrossReplicasTests(RedisContainerFixture 
     private SharedOidcRefreshLeases.ReplicaLease firstLease = null!;
     private SharedOidcRefreshLeases.ReplicaLease secondLease = null!;
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         firstLease = leases.Replica();
         secondLease = leases.Replica();
@@ -47,11 +47,11 @@ public sealed class OidcSessionRefreshAcrossReplicasTests(RedisContainerFixture 
         secondStore = new RedisSessionStore(secondConnection, options, NSubstitute.Substitute.For<Reeve.Application.Authentication.IHubCredentialRevocationNotifier>());
     }
 
-    public Task DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         firstConnection.Dispose();
         secondConnection.Dispose();
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     [Fact]
@@ -68,7 +68,7 @@ public sealed class OidcSessionRefreshAcrossReplicasTests(RedisContainerFixture 
         var outcomes = await Task.WhenAll(first, second);
 
         idp.Calls.Should().Be(1);
-        outcomes.Should().AllSatisfy(outcome => AssertSynced(outcome, read));
+        outcomes.Should().NotBeEmpty().And.AllSatisfy(outcome => AssertSynced(outcome, read));
         outcomes.Select(outcome => outcome.Session!.IdpRefreshToken).Should().AllBe("token-1");
         (await firstStore.GetSessionAsync(sessionId))!.IdpRefreshToken.Should().Be("token-1");
     }
@@ -89,7 +89,7 @@ public sealed class OidcSessionRefreshAcrossReplicasTests(RedisContainerFixture 
 
         var outcomes = await Task.WhenAll(holder, waiter);
 
-        outcomes.Select(outcome => outcome.Verdict).Should().OnlyContain(verdict => verdict == OidcSessionRefreshVerdict.Unavailable);
+        outcomes.Select(outcome => outcome.Verdict).Should().NotBeEmpty().And.OnlyContain(verdict => verdict == OidcSessionRefreshVerdict.Unavailable);
         idp.Calls.Should().Be(1);
 
         var stored = (await firstStore.GetSessionAsync(sessionId))!;
@@ -112,7 +112,7 @@ public sealed class OidcSessionRefreshAcrossReplicasTests(RedisContainerFixture 
 
         var outcomes = await Task.WhenAll(holder, waiter);
 
-        outcomes.Select(outcome => outcome.Verdict).Should().OnlyContain(verdict => verdict == OidcSessionRefreshVerdict.Unavailable);
+        outcomes.Select(outcome => outcome.Verdict).Should().NotBeEmpty().And.OnlyContain(verdict => verdict == OidcSessionRefreshVerdict.Unavailable);
         idp.Calls.Should().Be(1);
 
         var stored = (await firstStore.GetSessionAsync(sessionId))!;

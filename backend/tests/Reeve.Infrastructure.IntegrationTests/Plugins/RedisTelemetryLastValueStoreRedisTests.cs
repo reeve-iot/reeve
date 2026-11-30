@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Application.Abstractions;
 using Reeve.Infrastructure.Authentication;
@@ -14,9 +14,9 @@ public sealed class RedisTelemetryLastValueStoreRedisTests(RedisContainerFixture
 
     private IConnectionMultiplexer redis = null!;
 
-    public async Task InitializeAsync() => redis = await redisFixture.ConnectAsync();
+    public async ValueTask InitializeAsync() => redis = await redisFixture.ConnectAsync();
 
-    public async Task DisposeAsync() => await redis.DisposeAsync();
+    public async ValueTask DisposeAsync() => await redis.DisposeAsync();
 
     [Fact]
     public async Task A_store_can_reclaim_its_own_copy_key_but_a_second_store_cannot()

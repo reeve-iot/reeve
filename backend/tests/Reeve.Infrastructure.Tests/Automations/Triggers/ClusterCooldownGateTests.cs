@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Automations.Triggers;
 using StackExchange.Redis;

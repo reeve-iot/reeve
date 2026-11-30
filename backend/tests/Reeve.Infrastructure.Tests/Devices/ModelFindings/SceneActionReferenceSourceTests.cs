@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using System.Text.Json;
 using Reeve.Application.Devices.ModelFindings;
 using Reeve.Contracts.Devices.Canonical;
@@ -44,7 +44,7 @@ public sealed class SceneActionReferenceSourceTests
     {
         var types = new Dictionary<Guid, string> { [DeviceId] = "Unknown" };
 
-        SceneActionReferenceSource.Canonical([Action("light.isOn")], types).Should().OnlyContain(r => r.CapabilityKey == null);
+        SceneActionReferenceSource.Canonical([Action("light.isOn")], types).Should().NotBeEmpty().And.OnlyContain(r => r.CapabilityKey == null);
     }
 
     [Fact]

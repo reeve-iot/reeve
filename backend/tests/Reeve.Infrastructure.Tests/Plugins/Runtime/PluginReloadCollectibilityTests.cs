@@ -1,7 +1,7 @@
 using System.Net;
 using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -48,7 +48,7 @@ public sealed class PluginReloadCollectibilityTests : PluginInstanceManagerExitT
     protected override Reeve.Infrastructure.Plugins.Routes.PluginInstanceRoutes CreateInstanceRoutes() =>
         _routeHost?.Routes ?? base.CreateInstanceRoutes();
 
-    [SkippableFact]
+    [Fact]
     public async Task A_reload_of_an_instance_serving_routes_leaves_the_replaced_plugins_context_collectible()
     {
         await using var host = _routeHost = await PluginRouteHost.StartAsync();
@@ -71,7 +71,7 @@ public sealed class PluginReloadCollectibilityTests : PluginInstanceManagerExitT
         GC.KeepAlive(manager);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task A_stop_of_an_instance_serving_routes_answers_unavailable_and_leaves_its_context_collectible()
     {
         await using var host = _routeHost = await PluginRouteHost.StartAsync();
@@ -87,7 +87,7 @@ public sealed class PluginReloadCollectibilityTests : PluginInstanceManagerExitT
         GC.KeepAlive(manager);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task A_reload_leaves_the_replaced_plugins_context_collectible()
     {
         var (manager, replaced) = await StartedPluginAsync();
@@ -99,7 +99,7 @@ public sealed class PluginReloadCollectibilityTests : PluginInstanceManagerExitT
         GC.KeepAlive(manager);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task A_stop_leaves_the_stopped_plugins_context_collectible()
     {
         var (manager, stopped) = await StartedPluginAsync();
@@ -110,7 +110,7 @@ public sealed class PluginReloadCollectibilityTests : PluginInstanceManagerExitT
         GC.KeepAlive(manager);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task A_replaced_context_still_held_when_the_wait_ends_is_checked_again_and_logged()
     {
         var logger = new RecordingLogger<PluginInstanceManager>();
@@ -143,7 +143,7 @@ public sealed class PluginReloadCollectibilityTests : PluginInstanceManagerExitT
         GC.KeepAlive(manager);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task A_stopped_instances_context_is_checked_again_and_reported_collected()
     {
         var logger = new RecordingLogger<PluginInstanceManager>();
@@ -162,7 +162,7 @@ public sealed class PluginReloadCollectibilityTests : PluginInstanceManagerExitT
         GC.KeepAlive(manager);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task A_stopped_instances_context_the_host_still_holds_is_reported_retained()
     {
         var logger = new RecordingLogger<PluginInstanceManager>();
@@ -200,7 +200,7 @@ public sealed class PluginReloadCollectibilityTests : PluginInstanceManagerExitT
         logger.Entries.Where(entry => entry.Message.Contains(fragment, StringComparison.Ordinal))
             .Select(entry => ((LogLevel Level, string Message)?)entry).FirstOrDefault();
 
-    [SkippableFact]
+    [Fact]
     public async Task A_boot_factory_instance_leaves_the_boot_context_collectible_once_replaced()
     {
         var (manager, boot) = await StartedOnBootFactoryAsync();
@@ -221,7 +221,7 @@ public sealed class PluginReloadCollectibilityTests : PluginInstanceManagerExitT
 
     private async Task<(PluginInstanceManager Manager, WeakReference Assembly)> StartedOnBootFactoryAsync()
     {
-        Skip.IfNot(File.Exists(FixtureDll(Fixture)), "fixture DLLs not built in this configuration");
+        Assert.SkipUnless(File.Exists(FixtureDll(Fixture)), "fixture DLLs not built in this configuration");
         AddInstanceRow(installed: false);
         var manager = NewManager(registryFactory: LoadBootFactory(out var assembly));
         await manager.StartInstanceAsync(_instanceId, default);
@@ -257,7 +257,7 @@ public sealed class PluginReloadCollectibilityTests : PluginInstanceManagerExitT
     private async Task<(PluginInstanceManager Manager, WeakReference Assembly)> StartedPluginAsync(
         ILogger<PluginInstanceManager>? logger = null)
     {
-        Skip.IfNot(File.Exists(FixtureDll(Fixture)), "fixture DLLs not built in this configuration");
+        Assert.SkipUnless(File.Exists(FixtureDll(Fixture)), "fixture DLLs not built in this configuration");
         Install("1.0.0", Fixture);
         AddInstanceRow(installed: true);
 

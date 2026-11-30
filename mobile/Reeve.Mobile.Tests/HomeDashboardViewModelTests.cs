@@ -1,5 +1,5 @@
 using System.Globalization;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices;
 using Reeve.Contracts.Devices.Canonical;
@@ -450,7 +450,7 @@ public sealed class HomeDashboardViewModelTests
 
         vm.IsOffline.Should().BeTrue();
         vm.AsOfTime.Should().Be(LocalHhmm(Instant));
-        vm.Favourites.Should().OnlyContain(t => !t.Tile.IsOffline && t.Tile.Visual != DeviceTileVisualState.OfflineStale);
+        vm.Favourites.Should().NotBeEmpty().And.OnlyContain(t => !t.Tile.IsOffline && t.Tile.Visual != DeviceTileVisualState.OfflineStale);
     }
 
     private static DateTimeOffset ForeignOffsetCapture()
@@ -712,7 +712,7 @@ public sealed class HomeDashboardViewModelTests
         await vm.InitializeAsync();
 
         vm.Scenes.Select(s => s.Name).Should().Equal("Bedtime", "Movie");
-        vm.Scenes.Should().OnlyContain(s => s.IsRunning == false);
+        vm.Scenes.Should().NotBeEmpty().And.OnlyContain(s => s.IsRunning == false);
         vm.HasScenes.Should().BeTrue();
         vm.Scenes.Should().Equal(Reeve.Mobile.Core.Scenes.SceneChipProjection.Project(scenes, runningSceneId: null));
     }

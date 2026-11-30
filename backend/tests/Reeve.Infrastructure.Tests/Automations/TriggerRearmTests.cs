@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
@@ -54,7 +54,7 @@ public sealed class TriggerRearmTests : IAsyncLifetime
     private TriggerPluginRegistry _registry = null!;
     private TriggerSyncRunner _runner = null!;
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         _db.Automations.Add(new Automation(
             _automationId, "Porch", null, Guid.NewGuid(), "{\"Room\":\"porch\"}", true, false, Guid.NewGuid(), Now));
@@ -116,7 +116,7 @@ public sealed class TriggerRearmTests : IAsyncLifetime
         _plugin.Armed.Should().ContainSingle();
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         _wakeSubscription.Dispose();
         await _runner.StopLeaderOwnedTriggersAsync();

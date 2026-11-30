@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Application.Authentication;
 using Reeve.Infrastructure.Authentication;
 using StackExchange.Redis;
@@ -20,16 +20,16 @@ public sealed class RedisOidcHandoffStoreTests : IAsyncLifetime
         this.redisFixture = redisFixture;
     }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         multiplexer = await redisFixture.ConnectAsync();
         clock = new TestClock(new DateTimeOffset(2026, 4, 28, 10, 0, 0, TimeSpan.Zero));
     }
 
-    public Task DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         multiplexer.Dispose();
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     private RedisOidcHandoffStore NewReplica() => new(multiplexer, clock);

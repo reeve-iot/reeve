@@ -1,5 +1,5 @@
 using Reeve.Cluster;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -56,7 +56,7 @@ public sealed class TriggerFireDispatchTests : IAsyncLifetime
     private readonly RecordingLogger<TriggerSyncRunner> _runnerLog = new();
     private readonly HidingOwnerDeviceView _owners = new();
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         var dbOptions = new DbContextOptionsBuilder<ReeveDbContext>()
             .UseInMemoryDatabase($"trigger-fire-dispatch-{Guid.NewGuid():N}")
@@ -115,7 +115,7 @@ public sealed class TriggerFireDispatchTests : IAsyncLifetime
         await _runner.RunCycleAsync(CancellationToken.None);
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         _waiters.Dispose();
         await _runner.StopFeedDrivenTriggersAsync();
@@ -293,7 +293,7 @@ public sealed class TriggerFireDispatchTests : IAsyncLifetime
             .Select(call => (string)call.GetArguments()[0]!)
             .ToList();
         keys.Should().HaveCount(2);
-        keys.Should().OnlyContain(key => key.Contains($"trigger:{_triggerId:N}|") && key.Contains("|arm:"));
+        keys.Should().NotBeEmpty().And.OnlyContain(key => key.Contains($"trigger:{_triggerId:N}|") && key.Contains("|arm:"));
         FireDedupKey.IsPayloadNamed(keys[0]).Should().BeTrue("the untimed edge names only its payload");
         FireDedupKey.IsPayloadNamed(keys[1]).Should().BeFalse("the observed edge names its occurrence");
     }

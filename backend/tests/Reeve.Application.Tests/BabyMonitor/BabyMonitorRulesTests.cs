@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Application.BabyMonitor.Evaluation;
 using Reeve.Domain.Entities;
 

@@ -1,5 +1,5 @@
 using System.Runtime.ExceptionServices;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Application.Plugins;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Runtime;

@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices;
 using Reeve.Contracts.Devices.Canonical;
@@ -204,7 +204,7 @@ public sealed class SheetShellTests
     public void Declared_names_stand()
     {
         ChannelNaming.Resolve(["Left", "Right"]).Select(n => n.Text).Should().Equal("Left", "Right");
-        ChannelNaming.Resolve(["Left", "Right"]).Should().OnlyContain(n => !n.IsFallback);
+        ChannelNaming.Resolve(["Left", "Right"]).Should().NotBeEmpty().And.OnlyContain(n => !n.IsFallback);
     }
 
     [Fact]
@@ -274,7 +274,7 @@ public sealed class SheetShellTests
         var names = ChannelNaming.Resolve(["Lamp", "Lamp", "Door"]);
 
         names.Select(n => n.Text).Should().Equal("Lamp 1", "Lamp 2", "Door");
-        names.Should().OnlyContain(n => !n.IsFallback);
+        names.Should().NotBeEmpty().And.OnlyContain(n => !n.IsFallback);
     }
 
     [Fact]

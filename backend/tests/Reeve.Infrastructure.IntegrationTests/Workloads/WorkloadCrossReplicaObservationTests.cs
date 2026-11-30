@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.Workloads.Gateway.Observation;
 using Reeve.PluginAbstractions;
 using static Reeve.Infrastructure.IntegrationTests.Workloads.CrossReplicaObservationHarness;
@@ -10,9 +10,9 @@ public sealed class WorkloadCrossReplicaObservationTests(RedisContainerFixture r
 {
     private readonly CrossReplicaObservationHarness _harness = new(redis);
 
-    public Task InitializeAsync() => _harness.InitializeAsync();
+    public ValueTask InitializeAsync() => new ValueTask(_harness.InitializeAsync());
 
-    public Task DisposeAsync() => _harness.DisposeAsync();
+    public ValueTask DisposeAsync() => new ValueTask(_harness.DisposeAsync());
 
     [Fact]
     public async Task A_clean_supersede_hands_the_new_owner_its_predecessors_tail_first_and_a_third_replica_sees_it_in_order()
@@ -57,7 +57,7 @@ public sealed class WorkloadCrossReplicaObservationTests(RedisContainerFixture r
             $"open:{sessionA.Tag}", .. Enumerable.Range(1, 20).Select(q => $"data:{sessionA.Tag}:{q}"),
             $"close:{sessionA.Tag}:20", $"open:{sessionB.Tag}:prior={sessionA.Tag}:clean=1",
             .. Enumerable.Range(1, 5).Select(q => $"data:{sessionB.Tag}:{q}")]);
-        _harness.AllPlugins().Should().OnlyContain(p => p.MaxConcurrent == 1 && p.Duplicates.Count == 0);
+        _harness.AllPlugins().Should().NotBeEmpty().And.OnlyContain(p => p.MaxConcurrent == 1 && p.Duplicates.Count == 0);
     }
 
     [Fact]
@@ -108,7 +108,7 @@ public sealed class WorkloadCrossReplicaObservationTests(RedisContainerFixture r
             c.Time.SkipWallClock(TimeSpan.FromSeconds(30));
             return c.Plugin.State.SequenceEqual(Frames(1, 10)) && c.Readers.Find(_harness.Instance)!.Complete;
         }, "the third replica recovered from the owner's checkpoint");
-        _harness.AllPlugins().Should().OnlyContain(p => p.MaxConcurrent == 1 && p.Duplicates.Count == 0);
+        _harness.AllPlugins().Should().NotBeEmpty().And.OnlyContain(p => p.MaxConcurrent == 1 && p.Duplicates.Count == 0);
     }
 
     [Fact]

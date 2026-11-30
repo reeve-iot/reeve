@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -205,7 +205,7 @@ public sealed class ClusterHostRegistrationTests
             provider.GetRequiredService<IFeatureConfig<OidcConfig>>().IsManaged,
         };
 
-        managed.Should().OnlyContain(isManaged => !isManaged);
+        managed.Should().NotBeEmpty().And.OnlyContain(isManaged => !isManaged);
     }
 
     [Fact]

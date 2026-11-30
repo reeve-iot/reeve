@@ -1,6 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Application.Generations;
 using Reeve.Contracts;
@@ -30,7 +30,7 @@ public sealed class DeviceNameStateApiTests(ReeveApiFactory factory) : IAsyncLif
         return name;
     }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         await factory.ResetDatabaseAsync();
         await factory.SeedHouseholdMemberAsync();
@@ -38,7 +38,12 @@ public sealed class DeviceNameStateApiTests(ReeveApiFactory factory) : IAsyncLif
         factory.Clock.Reset();
     }
 
-    public Task DisposeAsync() => Task.CompletedTask;
+    // xUnit v3 calls only DisposeAsync when a class has both, so the reset in Dispose runs from here.
+    public ValueTask DisposeAsync()
+    {
+        Dispose();
+        return ValueTask.CompletedTask;
+    }
 
     public void Dispose() => TestAuthHandler.UserId = _defaultUserId;
 

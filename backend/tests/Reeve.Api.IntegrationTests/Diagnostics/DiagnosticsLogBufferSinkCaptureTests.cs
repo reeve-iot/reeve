@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using FluentAssertions;
+using AwesomeAssertions;
 using Serilog;
 using Serilog.Events;
 using Reeve.Api.Diagnostics;

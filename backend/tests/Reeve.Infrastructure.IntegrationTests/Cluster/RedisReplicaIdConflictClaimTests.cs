@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -16,16 +16,16 @@ public sealed class RedisReplicaIdConflictClaimTests(RedisContainerFixture redis
 {
     private IConnectionMultiplexer redis = null!;
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         redis = await redisFixture.ConnectAsync();
         await redis.GetDatabase().KeyDeleteAsync(ReplicaIdConflictReporter.Key("claim-test"));
     }
 
-    public Task DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         redis.Dispose();
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     [Fact]

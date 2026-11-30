@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Application.Automations;
 using Reeve.Application.Telemetry;
 using Reeve.Domain.Entities;

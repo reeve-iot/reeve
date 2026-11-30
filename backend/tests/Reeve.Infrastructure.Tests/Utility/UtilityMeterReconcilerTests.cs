@@ -1,5 +1,5 @@
 using System.Collections.Frozen;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.Utility;
 using Reeve.Infrastructure.Utility.Reconciling;
 using Reeve.Infrastructure.Tests.Cluster.Generations;

@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -559,7 +559,7 @@ public sealed class PluginRollStageTests : IDisposable
 
         later.Detail.Should().NotBe(first.Detail);
         _diagnostics.Raised.Should().BeEquivalentTo(BothLagCodes);
-        _diagnostics.Diagnostics.Should().OnlyContain(issue => issue.Message.Contains($"{Peer}'s turn is running"));
+        _diagnostics.Diagnostics.Should().NotBeEmpty().And.OnlyContain(issue => issue.Message.Contains($"{Peer}'s turn is running"));
     }
 
     [Fact]
@@ -588,7 +588,7 @@ public sealed class PluginRollStageTests : IDisposable
         (await UpAsync(stage)).Kind.Should().Be(StageOutcomeKind.Done);
 
         _diagnostics.Cleared.Should().BeEquivalentTo(BothLagCodes);
-        _diagnostics.ClearedIntentIds.Should().OnlyContain(id => id == _intent).And.HaveCount(2);
+        _diagnostics.ClearedIntentIds.Should().NotBeEmpty().And.OnlyContain(id => id == _intent).And.HaveCount(2);
         _diagnostics.Raised.Should().BeEmpty();
     }
 
@@ -946,7 +946,7 @@ public sealed class PluginRollStageTests : IDisposable
         outcome.Detail.Should().Contain("alice").And.Contain("grant table locked")
             .And.EndWith("the others still run the version before it");
         _diagnostics.Cleared.Should().BeEquivalentTo(BothLagCodes);
-        _diagnostics.ClearedIntentIds.Should().OnlyContain(id => id == _intent).And.HaveCount(2);
+        _diagnostics.ClearedIntentIds.Should().NotBeEmpty().And.OnlyContain(id => id == _intent).And.HaveCount(2);
         _diagnostics.Raised.Should().BeEmpty();
         NothingSent();
     }

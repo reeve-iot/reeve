@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Reeve.Application.Automations;
@@ -93,7 +93,7 @@ public sealed class WorkflowFolderWriteRaceTests
         await delete;
 
         await write.Awaiting(w => w).Should().ThrowAsync<AutomationFolderNotFoundException>("the deletion had already taken the folder");
-        (await StoredFoldersAsync(s)).Should().OnlyContain(folder => folder == null);
+        (await StoredFoldersAsync(s)).Should().NotBeEmpty().And.OnlyContain(folder => folder == null);
         await using var check = TestDbContextFactory.Create(s.DbName, ensureFresh: false);
         (await WorkflowContextForTests.SharingStoreWith(check).Workflows.AsNoTracking().AnyAsync(w => w.Name == "Written"))
             .Should().BeFalse("a refused create leaves no row");
@@ -116,7 +116,7 @@ public sealed class WorkflowFolderWriteRaceTests
         await delete;
 
         var folders = await StoredFoldersAsync(s);
-        folders.Should().HaveCount(writer == "create" ? 2 : 1).And.OnlyContain(folder => folder == null,
+        folders.Should().HaveCount(writer == "create" ? 2 : 1).And.NotBeEmpty().And.OnlyContain(folder => folder == null,
             "the deletion read the written workflow under the lock and moved it to the root");
     }
 
@@ -137,7 +137,7 @@ public sealed class WorkflowFolderWriteRaceTests
         await write;
         await delete;
 
-        (await StoredFoldersAsync(s)).Should().OnlyContain(folder => folder == null);
+        (await StoredFoldersAsync(s)).Should().NotBeEmpty().And.OnlyContain(folder => folder == null);
     }
 
     [Fact]

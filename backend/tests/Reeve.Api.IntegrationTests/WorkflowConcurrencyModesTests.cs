@@ -1,7 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Contracts;
 
 using ReeveWorkflow.Abstractions;
@@ -110,7 +110,7 @@ public sealed class WorkflowConcurrencyModesTests : IDisposable
 
         responses.Should().NotContain(r => r.StatusCode == HttpStatusCode.InternalServerError,
             because: "Restart-mode supersession maps to 499, not 500");
-        responses.Should().AllSatisfy(r =>
+        responses.Should().NotBeEmpty().And.AllSatisfy(r =>
             r.StatusCode.Should().BeOneOf(HttpStatusCode.OK, (HttpStatusCode)499));
 
         var okCount = responses.Count(r => r.StatusCode == HttpStatusCode.OK);
@@ -133,7 +133,7 @@ public sealed class WorkflowConcurrencyModesTests : IDisposable
 
         var responses = await Task.WhenAll(triggers);
 
-        responses.Should().AllSatisfy(r => r.StatusCode.Should().Be(HttpStatusCode.OK));
+        responses.Should().NotBeEmpty().And.AllSatisfy(r => r.StatusCode.Should().Be(HttpStatusCode.OK));
     }
 
     [Fact]
@@ -149,7 +149,7 @@ public sealed class WorkflowConcurrencyModesTests : IDisposable
 
         var responses = await Task.WhenAll(triggers);
 
-        responses.Should().AllSatisfy(r => r.StatusCode.Should().Be(HttpStatusCode.OK));
+        responses.Should().NotBeEmpty().And.AllSatisfy(r => r.StatusCode.Should().Be(HttpStatusCode.OK));
     }
 
     [Fact]

@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Application.BabyMonitor.Evaluation;
 
 namespace Reeve.Application.Tests.BabyMonitor;

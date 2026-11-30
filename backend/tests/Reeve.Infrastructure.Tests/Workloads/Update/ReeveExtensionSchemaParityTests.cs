@@ -1,5 +1,5 @@
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.Plugins.Workloads;
 using Reeve.PluginDev;
 using CorvusSchema = Corvus.Text.Json.Validator.JsonSchema;
@@ -109,7 +109,7 @@ public sealed class ReeveExtensionSchemaParityTests
     [Fact]
     public void Both_authorities_actually_reject_something_in_this_corpus()
     {
-        var cases = Corpus().Select(row => ((string)row[0]!, (string)row[1]!)).ToList();
+        var cases = Corpus().Select(row => (row.Data.Item1, row.Data.Item2)).ToList();
 
         cases.Where(c => !SchemaAccepts(c.Item1, c.Item2)).Should().HaveCountGreaterThan(12);
         cases.Where(c => !ValidatorAccepts(c.Item1, c.Item2)).Should().HaveCountGreaterThan(12);

@@ -1,5 +1,5 @@
 using AuditEntry = Reeve.Workloads.Abstractions.WorkloadAuditEntry;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;

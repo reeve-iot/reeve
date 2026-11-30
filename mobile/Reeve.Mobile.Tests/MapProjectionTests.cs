@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Contracts;
 using Reeve.Mobile.Core;
 using Reeve.Mobile.Core.Android;
@@ -605,7 +605,7 @@ public sealed class MapProjectionTests
 
         await sut.ToggleDeviceVisibilityAsync(MapViewModel.DeviceKeyFor(second));
         sut.Frame!.People.Should().HaveCount(2);
-        sut.People.Should().OnlyContain(row => !row.IsHidden);
+        sut.People.Should().NotBeEmpty().And.OnlyContain(row => !row.IsHidden);
     }
 
     private static UserLocationResponse LocationAt(Guid userId, GeoPoint point, DateTimeOffset recordedAt)

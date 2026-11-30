@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Domain.Entities;
 
 namespace Reeve.Domain.Tests;

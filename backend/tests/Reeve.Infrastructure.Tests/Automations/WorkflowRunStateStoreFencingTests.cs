@@ -1,5 +1,5 @@
 using System.Reflection;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.Workflows;
 using ReeveWorkflow.Core.Hosting;
 using Xunit;

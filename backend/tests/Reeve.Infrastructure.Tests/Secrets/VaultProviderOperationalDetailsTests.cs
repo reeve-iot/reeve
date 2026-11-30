@@ -1,5 +1,5 @@
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.Secrets;
 
 namespace Reeve.Infrastructure.Tests.Secrets;

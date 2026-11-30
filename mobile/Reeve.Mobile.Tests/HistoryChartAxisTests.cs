@@ -1,5 +1,5 @@
 using System.Globalization;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Mobile.Core.Devices;
 
 namespace Reeve.Mobile.Tests;

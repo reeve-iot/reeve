@@ -1,7 +1,7 @@
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Application.Devices.Canonical;
 using Reeve.Domain.Entities;
 using CanonicalContracts = Reeve.Contracts.Devices.Canonical;

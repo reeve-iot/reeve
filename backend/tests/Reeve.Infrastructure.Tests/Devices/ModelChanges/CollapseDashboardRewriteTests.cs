@@ -1,5 +1,5 @@
 using System.Text.Json.Nodes;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Application.Devices.ModelChanges;
 using Reeve.Infrastructure.Devices.ModelChanges;
 using Xunit;

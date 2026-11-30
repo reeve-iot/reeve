@@ -1,7 +1,7 @@
 using Reeve.Infrastructure.Configuration.Managed;
 using System.Data.Common;
 using CmdScale.EntityFrameworkCore.TimescaleDB;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;

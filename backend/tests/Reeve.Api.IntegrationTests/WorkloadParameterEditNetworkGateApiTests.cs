@@ -1,7 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -59,9 +59,9 @@ public sealed class WorkloadParameterEditNetworkGateApiTests : IAsyncLifetime
         this.factory = factory;
     }
 
-    public Task InitializeAsync() => factory.ResetDatabaseAsync();
+    public ValueTask InitializeAsync() => new ValueTask(factory.ResetDatabaseAsync());
 
-    public Task DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         TestAuthHandler.ExcludedPermissions.Remove(PermissionCodes.WorkloadsApprove);
         TestAuthHandler.ExcludedPermissions.Remove(PermissionCodes.SecretsBind);
@@ -77,7 +77,7 @@ public sealed class WorkloadParameterEditNetworkGateApiTests : IAsyncLifetime
             derived.Dispose();
         }
 
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     [Fact]

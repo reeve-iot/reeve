@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.Workloads.Gateway.Observation;
 using Reeve.PluginAbstractions;
 using static Reeve.Infrastructure.IntegrationTests.Workloads.CrossReplicaObservationHarness;
@@ -10,9 +10,9 @@ public sealed class WorkloadCrossReplicaFailureTests(RedisContainerFixture redis
 {
     private readonly CrossReplicaObservationHarness _harness = new(redis);
 
-    public Task InitializeAsync() => _harness.InitializeAsync();
+    public ValueTask InitializeAsync() => new ValueTask(_harness.InitializeAsync());
 
-    public Task DisposeAsync() => _harness.DisposeAsync();
+    public ValueTask DisposeAsync() => new ValueTask(_harness.DisposeAsync());
 
     [Fact]
     public async Task A_handover_buffer_filled_past_its_own_cap_is_released_early_and_loses_no_frame_from_ingestion()
@@ -102,6 +102,10 @@ public sealed class WorkloadCrossReplicaFailureTests(RedisContainerFixture redis
         _harness.SecondDevice.Emit(1);
         await EventuallyAsync(() => _harness.SecondDevice.AckedBy(sessionTwo).Count == 1,
             "the second instance's new owner acked the frame the process budget had no room for");
+        // The ack reaches the device before the receive loop offers that frame to the handover, so the release below
+        // must wait until the overflow has actually let the held drain go.
+        await EventuallyAsync(() => b.HandoverOutcomes().Contains(ObservationHandover.BufferFullOutcome),
+            "the frame the process budget had no room for released the second handover while its drain was still held");
 
         drainTwo.Release();
         await EventuallyAsync(() => b.SecondPlugin.Gaps.Contains(ObservationGapReason.OwnerIncomplete),
@@ -121,7 +125,7 @@ public sealed class WorkloadCrossReplicaFailureTests(RedisContainerFixture redis
         await EventuallyAsync(() => b.HandoverOutcomes().Count(o => o == ObservationHandover.BufferFullOutcome) == 1,
             "exactly one of the two handovers recorded the process cap as what released it");
         b.HandoverOutcomes().Should().NotContain(ObservationHandover.TimeoutOutcome);
-        _harness.AllPlugins().Should().OnlyContain(p => p.MaxConcurrent == 1 && p.Duplicates.Count == 0);
+        _harness.AllPlugins().Should().NotBeEmpty().And.OnlyContain(p => p.MaxConcurrent == 1 && p.Duplicates.Count == 0);
         b.SecondPlugin.Duplicates.Should().BeEmpty("the second instance was called {0}", string.Join(",", b.SecondPlugin.Calls));
     }
 

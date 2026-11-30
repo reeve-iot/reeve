@@ -1,5 +1,5 @@
-using FluentAssertions;
-using FluentAssertions.Execution;
+using AwesomeAssertions;
+using AwesomeAssertions.Execution;
 using Reeve.Mobile.Core.Abstractions;
 using Reeve.Mobile.Core.Services;
 

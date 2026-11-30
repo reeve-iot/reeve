@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Application.Bootstrap;
 
 namespace Reeve.Infrastructure.Tests.Bootstrap;

@@ -1,7 +1,7 @@
 using System.Data.Common;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using NSubstitute;
@@ -238,7 +238,7 @@ public sealed class DeviceModelGateCollapseTests
 
         var events = await db.DeviceModelEvents.AsNoTracking().ToListAsync();
         events.Should().Contain(item => item.Origin == "collapse").And.Contain(item => item.Origin == "source-removed");
-        events.Should().OnlyContain(item => item.CreatedAtUtc == fixedNow);
+        events.Should().NotBeEmpty().And.OnlyContain(item => item.CreatedAtUtc == fixedNow);
         (await db.LogicalDevices.AsNoTracking().SingleAsync(device => device.Id == rig.PlugA)).UpdatedAtUtc.Should().Be(fixedNow);
     }
 
@@ -287,7 +287,7 @@ public sealed class DeviceModelGateCollapseTests
 
         result.Collapse.Should().NotBeNull();
         var actions = await db.SceneDeviceActions.AsNoTracking().Where(action => action.SceneId == rig.SceneId).ToListAsync();
-        actions.Should().OnlyContain(action => action.LogicalDeviceId == rig.StripDevice);
+        actions.Should().NotBeEmpty().And.OnlyContain(action => action.LogicalDeviceId == rig.StripDevice);
         actions.Select(action => action.CapabilityKey).Should().BeEquivalentTo("outlet.channels[1].isOn", "outlet.channels[2].isOn");
         var trigger = await db.AutomationTriggers.AsNoTracking().SingleAsync(item => item.AutomationId == rig.AutomationId);
         var config = JsonNode.Parse(trigger.ConfigurationJson)!;
@@ -346,7 +346,7 @@ public sealed class DeviceModelGateCollapseTests
             Request(rig, name), null, CancellationToken.None);
 
         var actions = await db.SceneDeviceActions.AsNoTracking().Where(action => action.SceneId == rig.SceneId).ToListAsync();
-        actions.Should().OnlyContain(action => action.LogicalDeviceId == rig.StripDevice);
+        actions.Should().NotBeEmpty().And.OnlyContain(action => action.LogicalDeviceId == rig.StripDevice);
         actions.Single(action => action.CapabilityKey == "outlet.channels[1].isOn").Id.Should().Be(own.Id);
         actions.Select(action => action.CapabilityKey).Should().BeEquivalentTo("outlet.channels[1].isOn", "outlet.channels[2].isOn");
         result.Collapse!.Ignored.Should().ContainSingle(item => item.Contains(carried.ToString(), StringComparison.Ordinal));
@@ -368,7 +368,7 @@ public sealed class DeviceModelGateCollapseTests
         await using var verify = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false);
         (await verify.SceneDeviceActions.AsNoTracking().Select(action => action.LogicalDeviceId).ToListAsync())
             .Should().BeEquivalentTo([rig.PlugA, rig.PlugB]);
-        (await verify.SceneDeviceActions.AsNoTracking().Select(action => action.CapabilityKey).ToListAsync()).Should().OnlyContain(key => key == "light.isOn");
+        (await verify.SceneDeviceActions.AsNoTracking().Select(action => action.CapabilityKey).ToListAsync()).Should().NotBeEmpty().And.OnlyContain(key => key == "light.isOn");
         JsonNode.Parse((await verify.AutomationTriggers.AsNoTracking().SingleAsync()).ConfigurationJson)!["deviceId"]!.GetValue<string>()
             .Should().Be(rig.PlugA.ToString());
         (await verify.DeviceSources.AsNoTracking().CountAsync()).Should().Be(3);
@@ -871,7 +871,7 @@ public sealed class DeviceModelGateCollapseTests
 
         await using var verify = await TestDbContextFactory.CreateAsync(name, ensureFresh: false, ensureCreated: false);
         (await verify.Automations.AsNoTracking().Where(item => item.Id == sites.BoundAutomation || item.Id == sites.DisabledAutomation)
-            .Select(item => item.InputParametersJson).ToListAsync()).Should().OnlyContain(json => json!.Contains(rig.PlugA.ToString()) && !json.Contains(rig.StripDevice.ToString()));
+            .Select(item => item.InputParametersJson).ToListAsync()).Should().NotBeEmpty().And.OnlyContain(json => json!.Contains(rig.PlugA.ToString()) && !json.Contains(rig.StripDevice.ToString()));
         var draft = await verify.WorkflowStore().Workflows.AsNoTracking().Include(item => item.DraftVersion).SingleAsync(item => item.Id == sites.DraftedWorkflow);
         draft.DraftVersion!.DefinitionJson.Should().Contain(rig.PlugA.ToString()).And.NotContain(rig.StripDevice.ToString());
     }

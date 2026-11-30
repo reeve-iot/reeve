@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.Integrations;
 
 namespace Reeve.Infrastructure.Tests.Integrations;

@@ -1,7 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using OtpNet;
@@ -22,7 +22,7 @@ public sealed class TwoFactorCrossReplicaApiTests : IAsyncLifetime
     private TotpReplicaApiFactory replicaA = null!;
     private TotpReplicaApiFactory replicaB = null!;
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         await fixture.InitializeAsync();
 
@@ -33,7 +33,7 @@ public sealed class TwoFactorCrossReplicaApiTests : IAsyncLifetime
         _ = replicaB.Services;
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         try { await replicaA.DisposeAsync(); } catch (TaskCanceledException) { } catch (ObjectDisposedException) { }
         try { await replicaB.DisposeAsync(); } catch (TaskCanceledException) { } catch (ObjectDisposedException) { }

@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Configuration;
 using Reeve.Application.Configuration.Snapshots;
 using Reeve.Infrastructure.Configuration.Snapshots;

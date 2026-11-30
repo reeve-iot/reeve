@@ -1,5 +1,5 @@
 using System.Buffers.Binary;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.Cameras;
 
 namespace Reeve.Infrastructure.Tests.Cameras;
@@ -142,7 +142,7 @@ public sealed class Fmp4StreamReaderTests
     {
         var head = Fmp4StreamReader.TryRead(Head(), contentType)!;
 
-        head.MimeTypes.Should().OnlyContain(m => m.StartsWith("video/mp4; codecs=", StringComparison.Ordinal));
+        head.MimeTypes.Should().NotBeEmpty().And.OnlyContain(m => m.StartsWith("video/mp4; codecs=", StringComparison.Ordinal));
     }
 
     [Fact]

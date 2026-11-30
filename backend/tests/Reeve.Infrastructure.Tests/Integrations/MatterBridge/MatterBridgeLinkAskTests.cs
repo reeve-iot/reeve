@@ -1,6 +1,6 @@
 using System.Text;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
@@ -224,7 +224,7 @@ public sealed class MatterBridgeLinkAskTests
         await Client().AskAsync(new MatterBridgeCommissioningRequest("resync"), CancellationToken.None);
 
         ask.Asks.Select(a => a.Timeout).Should().Equal(MatterBridgeLinkAsk.HolderBudget, MatterBridgeLinkAsk.VerbBudget);
-        ask.Asks.Should().OnlyContain(a => a.Kind == MatterBridgeLinkOwnedUnit.Key && a.Key == MatterBridgeLinkOwnedUnit.Key);
+        ask.Asks.Should().NotBeEmpty().And.OnlyContain(a => a.Kind == MatterBridgeLinkOwnedUnit.Key && a.Key == MatterBridgeLinkOwnedUnit.Key);
     }
 
     [Fact]

@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Mobile.Core.Services.ActionFlows;
 using Reeve.Mobile.Core.Services.Onboarding;
 
@@ -172,7 +172,7 @@ public sealed class ThreadDatasetFulfillerTests
 
         var pick = chooser.Picks.Should().ContainSingle().Subject;
         pick.Choices.Select(choice => choice.Title).Should().Equal("Home", "Other");
-        pick.Choices.Select(choice => choice.Detail).Should().OnlyContain(detail => !detail.Contains("SECRET"));
+        pick.Choices.Select(choice => choice.Detail).Should().NotBeEmpty().And.OnlyContain(detail => !detail.Contains("SECRET"));
         chooser.Confirms.Should().ContainSingle().Which.Message.Should().Contain("Other").And.Contain(OtherId);
         outcome.Value.Should().Be(OtherTlv);
     }
@@ -301,6 +301,6 @@ public sealed class ThreadDatasetFulfillerTests
             .Append(declined.ToString())
             .Append(Net("Home", HomeId, HomeTlv).ToString());
 
-        everythingShown.Should().OnlyContain(text => !text.Contains("SECRET"));
+        everythingShown.Should().NotBeEmpty().And.OnlyContain(text => !text.Contains("SECRET"));
     }
 }

@@ -1,5 +1,5 @@
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Domain.Entities;
@@ -31,7 +31,7 @@ public sealed class ChannelDescriptorStartupCheckTests
 
         logger.Entries.Any(entry => entry.Properties.TryGetValue("StateChannelCount", out var count) && Equals(count, 1)).Should().BeTrue();
         logger.Entries.Any(entry => entry.Properties.TryGetValue("ChannelNumber", out var number) && Equals(number, 8)).Should().BeTrue();
-        logger.Entries.Should().OnlyContain(entry => entry.Level == LogLevel.Warning);
+        logger.Entries.Should().NotBeEmpty().And.OnlyContain(entry => entry.Level == LogLevel.Warning);
     }
 
     [Fact]
@@ -84,7 +84,7 @@ public sealed class ChannelDescriptorStartupCheckTests
 
         logger.Entries.Count(entry => entry.Properties.TryGetValue("ChannelNumber", out var number) && Equals(number, 9)).Should().Be(2);
         logger.Entries.Where(entry => entry.Properties.TryGetValue("ChannelNumber", out var number) && Equals(number, 9))
-            .Should().OnlyContain(entry => entry.Level == LogLevel.Warning);
+            .Should().NotBeEmpty().And.OnlyContain(entry => entry.Level == LogLevel.Warning);
         var persisted = await db.DeviceCurrentStates.FindAsync(sourceId);
         persisted!.CapabilityDescriptorJson!.RootElement.GetProperty("capabilities")[0]
             .GetProperty("channels")[0].GetProperty("number").GetInt32().Should().Be(8);

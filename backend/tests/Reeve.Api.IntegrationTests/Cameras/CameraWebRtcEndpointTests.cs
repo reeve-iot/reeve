@@ -3,7 +3,7 @@ using System.Net.Http.Json;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Api.IntegrationTests.Fixtures;
 using Reeve.Contracts.Cameras;
@@ -30,9 +30,9 @@ public sealed class CameraWebRtcEndpointTests : IAsyncLifetime
         client = factory.CreateClient();
     }
 
-    public Task InitializeAsync() => Task.CompletedTask;
+    public ValueTask InitializeAsync() => ValueTask.CompletedTask;
 
-    public Task DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         foreach (var instanceId in registeredPlugins)
         {
@@ -41,7 +41,7 @@ public sealed class CameraWebRtcEndpointTests : IAsyncLifetime
 
         TestAuthHandler.UserId = defaultUserId;
         client.Dispose();
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     [Fact]

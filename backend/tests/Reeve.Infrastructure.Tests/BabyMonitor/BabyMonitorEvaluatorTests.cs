@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -703,7 +703,7 @@ public sealed class BabyMonitorEvaluatorTests
 
         var tests = f.Sent.Where(o => o.Message.Kind == BabyMonitorMessageKinds.Test).ToArray();
         tests.Select(o => o.SessionId).Should().BeEquivalentTo<Guid?>([atLimit, fresh]);
-        tests.Should().OnlyContain(o => o.Audience == BabyMonitorAudience.SessionOwner && o.UserId == f.User && o.Message.SessionId == o.SessionId);
+        tests.Should().NotBeEmpty().And.OnlyContain(o => o.Audience == BabyMonitorAudience.SessionOwner && o.UserId == f.User && o.Message.SessionId == o.SessionId);
         f.Committed!.Recent.Should().BeEmpty();
     }
 

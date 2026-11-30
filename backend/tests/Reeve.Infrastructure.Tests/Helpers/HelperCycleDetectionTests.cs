@@ -1,5 +1,5 @@
 #pragma warning disable CA1861 // Avoid constant arrays as arguments
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -392,6 +392,6 @@ public sealed class HelperCycleDetectionTests
         worker.GetEvaluationsForHelper(ids[0]).Should().Be(25);
         var current = graph.View.TryGet();
         current.Should().NotBeNull();
-        ids.Should().OnlyContain(id => !current!.IsCycleMember(id));
+        ids.Should().NotBeEmpty().And.OnlyContain(id => !current!.IsCycleMember(id));
     }
 }

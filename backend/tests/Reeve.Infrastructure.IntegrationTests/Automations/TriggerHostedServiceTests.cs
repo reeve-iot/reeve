@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Reeve.Infrastructure.Configuration;
@@ -31,9 +31,9 @@ public class TriggerSyncRunnerTests : IAsyncLifetime
     private readonly AutomationTriggerReloader _reloader = TestTriggerSync.Reloader();
     private TriggerRunDispatcher _dispatcher = null!;
 
-    public async Task InitializeAsync() => _dispatcher = await TestTriggerRunDispatcher.StartedAsync();
+    public async ValueTask InitializeAsync() => _dispatcher = await TestTriggerRunDispatcher.StartedAsync();
 
-    public Task DisposeAsync() => _dispatcher.StopAndDisposeAsync();
+    public ValueTask DisposeAsync() => new ValueTask(_dispatcher.StopAndDisposeAsync());
 
     public TriggerSyncRunnerTests()
     {

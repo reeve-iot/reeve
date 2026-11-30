@@ -2,7 +2,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -82,7 +82,7 @@ public sealed class OidcSigningKeyRotationTests : IDisposable
         provider.ReleaseKeySet();
         var burst = await calls.WaitAsync(TimeSpan.FromSeconds(10));
 
-        burst.Should().AllSatisfy(result => result.User.Subject.Should().Be("subject-123"));
+        burst.Should().NotBeEmpty().And.AllSatisfy(result => result.User.Subject.Should().Be("subject-123"));
         provider.KeySetFetches.Should().Be(2);
     }
 

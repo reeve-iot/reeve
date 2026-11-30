@@ -1,10 +1,12 @@
+using System.Runtime.CompilerServices;
 using Xunit;
 
 namespace Reeve.Tests.Shared;
 
 public sealed class PerformanceFactAttribute : FactAttribute
 {
-    public PerformanceFactAttribute()
+    public PerformanceFactAttribute([CallerFilePath] string? sourceFilePath = null, [CallerLineNumber] int sourceLineNumber = -1)
+        : base(sourceFilePath, sourceLineNumber)
     {
         if (!PerformanceTestGate.Enabled)
             Skip = PerformanceTestGate.SkipReason;

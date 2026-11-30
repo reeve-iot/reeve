@@ -111,7 +111,7 @@ End to end: Playwright against a real containerised stack, described in [end-to-
 
 ### Backend test conventions
 
-- xUnit with FluentAssertions and NSubstitute.
+- xUnit v3 with AwesomeAssertions and NSubstitute.
 - Integration tests run against real containerised TimescaleDB, Redis and MQTT through `WebApplicationFactory`. SQLite
   is never used in any test, and an in-memory substitute for the database is not an integration test.
 - The EF InMemory provider is allowed only where the database does not matter to the behaviour under test, such as a

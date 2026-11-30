@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Infrastructure.Devices;
 using Xunit;
@@ -27,7 +27,7 @@ public sealed class CriticalCapabilityOverridesTests
     {
         var descriptor = Outlet();
 
-        descriptor.Capabilities.Should().OnlyContain(c => c.IsCritical == false);
+        descriptor.Capabilities.Should().NotBeEmpty().And.OnlyContain(c => c.IsCritical == false);
     }
 
     [Fact]
@@ -47,7 +47,7 @@ public sealed class CriticalCapabilityOverridesTests
         power.Controllable.Should().BeTrue();
         power.Label.Should().Be("Power");
 
-        descriptor.Capabilities.Should().OnlyContain(c => c.IsCritical == false);
+        descriptor.Capabilities.Should().NotBeEmpty().And.OnlyContain(c => c.IsCritical == false);
     }
 
     [Fact]

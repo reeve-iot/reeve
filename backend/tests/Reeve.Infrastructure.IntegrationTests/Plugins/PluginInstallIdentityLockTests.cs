@@ -1,6 +1,6 @@
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -60,7 +60,7 @@ public sealed class PluginInstallIdentityLockTests
             InstallAsync(replicaA, repoId, "1.0.0", instanceId, completed),
             InstallAsync(replicaB, repoId, "2.0.0", instanceId, completed));
 
-        failures.Should().AllSatisfy(failure => failure.Should().BeNull(
+        failures.Should().NotBeEmpty().And.AllSatisfy(failure => failure.Should().BeNull(
             "two concurrent installs of one plugin type must serialise; racing them into the grant's "
             + "(RepositoryId, PluginTypeId) unique index surfaces as a 23505 the operator sees as a 500"));
 

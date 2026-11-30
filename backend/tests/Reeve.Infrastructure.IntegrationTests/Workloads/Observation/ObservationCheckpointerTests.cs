@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -34,7 +34,7 @@ public sealed class ObservationCheckpointerTests(RedisContainerFixture redis) : 
     private (long Q, StreamId? ResumeId) _position;
     private long _pluginIncarnation;
 
-    public new async Task DisposeAsync()
+    public new async ValueTask DisposeAsync()
     {
         _probe.Dispose();
         await base.DisposeAsync();
@@ -62,7 +62,7 @@ public sealed class ObservationCheckpointerTests(RedisContainerFixture redis) : 
         var age = _probe.Seen(ObservationMetrics.CheckpointAgeSeconds)[0];
         age.Tag("workload").Should().Be(WorkloadId);
         age.Value.Should().BeGreaterThanOrEqualTo(0);
-        _probe.TagValues().Should().OnlyContain(value => !IsInstanceId(value));
+        _probe.TagValues().Should().NotBeEmpty().And.OnlyContain(value => !IsInstanceId(value));
     }
 
     [Fact]

@@ -1,6 +1,6 @@
 using System.Reflection;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -165,7 +165,7 @@ public sealed class WorkloadInstallPreviewServiceTests
         dangerCodes.Should().Contain("hostNetwork");
 
         wl.Privileges.Where(p => p.Severity == ConsentSeverity.Danger)
-            .Should().OnlyContain(p => !string.IsNullOrWhiteSpace(p.Label));
+            .Should().NotBeEmpty().And.OnlyContain(p => !string.IsNullOrWhiteSpace(p.Label));
 
         var vol = wl.Volumes.Should().ContainSingle().Subject;
         vol.Name.Should().Be("data");
@@ -257,7 +257,7 @@ public sealed class WorkloadInstallPreviewServiceTests
         wl.AuthorDisplayName.Should().Be(malicious);
         wl.AuthorDescription.Should().Be(malicious);
 
-        wl.Privileges.Should().OnlyContain(p => !p.Label.Contains("trust me", StringComparison.OrdinalIgnoreCase));
+        wl.Privileges.Should().NotBeEmpty().And.OnlyContain(p => !p.Label.Contains("trust me", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
@@ -279,7 +279,7 @@ public sealed class WorkloadInstallPreviewServiceTests
         wl.AuthorDisplayName.Should().Be("Camera (go2rtc)");
 
         wl.Privileges.Should().NotBeEmpty();
-        wl.Privileges.Should().OnlyContain(p => !p.Label.Contains("Restreams", StringComparison.OrdinalIgnoreCase));
+        wl.Privileges.Should().NotBeEmpty().And.OnlyContain(p => !p.Label.Contains("Restreams", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
@@ -394,7 +394,7 @@ public sealed class WorkloadInstallPreviewServiceTests
         flagged.Should().Contain("/spec/template/spec/containers/0/securityContext/capabilities/add");
         flagged.Should().Contain("/spec/template/spec/initContainers/0/securityContext/capabilities/add");
 
-        wl.DangerousPointers.Should().OnlyContain(a => !string.IsNullOrWhiteSpace(a.Explanation));
+        wl.DangerousPointers.Should().NotBeEmpty().And.OnlyContain(a => !string.IsNullOrWhiteSpace(a.Explanation));
         wl.DangerousPointers.Single(a => a.JsonPointer == "/spec/template/spec/serviceAccountName").Explanation
             .Should().Contain("cluster identity");
         wl.DangerousPointers.Single(a => a.JsonPointer == "/spec/template/spec/initContainers/0/securityContext/privileged").Explanation
@@ -470,7 +470,7 @@ public sealed class WorkloadInstallPreviewServiceTests
             .Select(a => a.Explanation).ToList();
         explanations.Should().Contain(e => e.Contains("network stack"), "hostNetwork:true injected in the value");
         explanations.Should().Contain(e => e.Contains("root"), "privileged:true injected in a container value");
-        wl.DangerousPointers.Should().OnlyContain(a => !string.IsNullOrWhiteSpace(a.Explanation));
+        wl.DangerousPointers.Should().NotBeEmpty().And.OnlyContain(a => !string.IsNullOrWhiteSpace(a.Explanation));
     }
 
     [Fact]
@@ -720,7 +720,7 @@ public sealed class WorkloadInstallPreviewServiceTests
         descriptors.Single(d => d.Name == "port.api.hostPort").ProviderApplicable.Should().Be(docker);
         descriptors.Single(d => d.Name == "security.userNamespace").ProviderApplicable.Should().Be(!docker);
         descriptors.Where(d => d.Name is not ("port.api.hostPort" or "security.userNamespace"))
-            .Should().OnlyContain(d => d.ProviderApplicable,
+            .Should().NotBeEmpty().And.OnlyContain(d => d.ProviderApplicable,
                 "every other reserved name is synthesized at site 2 on every provider");
 
         descriptors.Single(d => d.Name == "network.mode").Type.Should().Be(WorkloadParameterType.Enum);
@@ -846,7 +846,7 @@ public sealed class WorkloadInstallPreviewServiceTests
         result.Error.Should().BeNull();
         result.Provider.Should().BeNull("echoed as absent so a client can tell this apart from a Kubernetes answer");
         result.Workloads.Should().ContainSingle().Subject.ReservedParameters
-            .Should().OnlyContain(d => d.ApplicableModes == null,
+            .Should().NotBeEmpty().And.OnlyContain(d => d.ApplicableModes == null,
                 "a provider-computed list must never be fabricated on a provider-less call");
     }
 

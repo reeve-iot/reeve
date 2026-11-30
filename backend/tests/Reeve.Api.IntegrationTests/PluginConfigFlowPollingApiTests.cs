@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -30,7 +30,7 @@ public sealed class PluginConfigFlowPollingApiTests : IAsyncLifetime
         this.factory = factory;
     }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         await factory.ResetDatabaseAsync();
         StubPollingPluginFactory.ResetAll();
@@ -54,11 +54,11 @@ public sealed class PluginConfigFlowPollingApiTests : IAsyncLifetime
         client = derivedFactory.CreateClient();
     }
 
-    public Task DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         client.Dispose();
         derivedFactory?.Dispose();
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     [Fact]

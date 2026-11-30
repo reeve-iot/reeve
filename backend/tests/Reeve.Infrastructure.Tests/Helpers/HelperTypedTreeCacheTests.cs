@@ -1,5 +1,5 @@
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -26,7 +26,7 @@ public sealed class HelperTypedTreeCacheTests : IAsyncLifetime
     private ServiceProvider _services = null!;
     private HelperEvaluationWorker _worker = null!;
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync()
     {
         _services = new ServiceCollection()
             .AddDbContext<ReeveDbContext>(options => options.UseInMemoryDatabase(_databaseName))
@@ -44,10 +44,10 @@ public sealed class HelperTypedTreeCacheTests : IAsyncLifetime
             _cache,
             HomeConfigs.Default,
             NullLogger<HelperEvaluationWorker>.Instance);
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
-    public async Task DisposeAsync() => await _services.DisposeAsync();
+    public async ValueTask DisposeAsync() => await _services.DisposeAsync();
 
     private ReeveDbContext Open() =>
         new(new DbContextOptionsBuilder<ReeveDbContext>().UseInMemoryDatabase(_databaseName).Options);

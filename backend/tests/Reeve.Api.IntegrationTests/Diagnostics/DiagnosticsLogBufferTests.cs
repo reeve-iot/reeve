@@ -1,5 +1,5 @@
 using System.Collections.Generic;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Api.Diagnostics;
 
 namespace Reeve.Api.IntegrationTests.Diagnostics;

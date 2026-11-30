@@ -1,5 +1,5 @@
 using System.Text.RegularExpressions;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.Cameras.MediaPlane;
 using Xunit;
 

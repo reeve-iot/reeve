@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Application.Automations;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Expressions;

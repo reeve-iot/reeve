@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
@@ -58,7 +58,7 @@ public sealed class TriggerGrantBackstopTests : IAsyncLifetime
     private TriggerSyncRunner _runner = null!;
     private PluginGrantReconciler _reconciler = null!;
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         _db.Automations.Add(new Automation(
             _automationId, "Porch", null, Guid.NewGuid(), "{}", true, false, Guid.NewGuid(), Now));
@@ -86,7 +86,7 @@ public sealed class TriggerGrantBackstopTests : IAsyncLifetime
             Reeve.Infrastructure.Tests.Plugins.NoAlertSubscriberGrants.Instance, NullLogger<PluginGrantReconciler>.Instance);
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         _dispatcher.Dispose();
         await _db.DisposeAsync();

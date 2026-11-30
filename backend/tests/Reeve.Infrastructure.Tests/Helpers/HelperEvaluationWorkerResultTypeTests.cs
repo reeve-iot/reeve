@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -23,7 +23,7 @@ public sealed class HelperEvaluationWorkerResultTypeTests : IAsyncLifetime
     private ServiceProvider _services = null!;
     private HelperEvaluationWorker _worker = null!;
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync()
     {
         _services = new ServiceCollection()
             .AddDbContext<ReeveDbContext>(options => options.UseInMemoryDatabase(_databaseName))
@@ -39,10 +39,10 @@ public sealed class HelperEvaluationWorkerResultTypeTests : IAsyncLifetime
             HelperWorkerTestGraphs.Empty(new FixedClock(Now), Substitute.For<IHelperEvaluationQueue>()),
             new ServingReplicaPhase(),
             new HelperTypedTreeCache(), HomeConfigs.Default, NullLogger<HelperEvaluationWorker>.Instance);
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
-    public async Task DisposeAsync() => await _services.DisposeAsync();
+    public async ValueTask DisposeAsync() => await _services.DisposeAsync();
 
     private async Task<Guid> SeedAsync(string body, string? resultType, string valueJson = "null", int debounceMs = 0)
     {

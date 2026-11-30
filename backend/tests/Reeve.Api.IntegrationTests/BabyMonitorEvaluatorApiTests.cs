@@ -1,6 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Application.BabyMonitor;
 using Reeve.Application.BabyMonitor.Evaluation;
 using Reeve.Contracts;
@@ -126,7 +126,7 @@ public sealed class BabyMonitorEvaluatorApiTests : IDisposable
 
         first.StatusCode.Should().Be(HttpStatusCode.Accepted);
         acknowledged.Select(item => item.UserId).Should().BeEquivalentTo([a, b]);
-        acknowledged.Should().OnlyContain(item => item.Message.EpisodeId == episode && item.Message.SubjectUserId == a);
+        acknowledged.Should().NotBeEmpty().And.OnlyContain(item => item.Message.EpisodeId == episode && item.Message.SubjectUserId == a);
         second.StatusCode.Should().Be(HttpStatusCode.Accepted);
         _factory.BabyMonitorMessages.Matching(item => item.Message.ProfileId == profile && item.Message.Kind == BabyMonitorMessageKinds.Acknowledged)
             .Should().HaveCount(2, "the second acknowledgement of an acknowledged episode is accepted and ignored");

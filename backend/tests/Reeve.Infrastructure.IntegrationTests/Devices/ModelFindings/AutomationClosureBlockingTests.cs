@@ -1,5 +1,5 @@
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -118,7 +118,7 @@ public sealed class AutomationClosureBlockingTests
         var result = await RaiseAsync(stage, chain.Grandchild);
 
         result.Disabled.Select(item => item.Id).Should().BeEquivalentTo([chain.OfParent.Id, chain.OfChild.Id]);
-        result.Disabled.Should().OnlyContain(item => item.Detail == "Missing", "the cause is the finding that blocks it, reached through the closure");
+        result.Disabled.Should().NotBeEmpty().And.OnlyContain(item => item.Detail == "Missing", "the cause is the finding that blocks it, reached through the closure");
         foreach (var automation in new[] { chain.OfParent, chain.OfChild })
         {
             var stored = await StoredAsync(stage, automation);

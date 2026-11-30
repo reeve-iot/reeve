@@ -1,5 +1,5 @@
 using System.Collections.Generic;
-using FluentAssertions;
+using AwesomeAssertions;
 using Serilog.Events;
 using Serilog.Parsing;
 using Reeve.Api.Diagnostics;

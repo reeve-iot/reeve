@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.ObjectStorage.Migration;
 using Reeve.Infrastructure.Tests.ObjectStorage;
 using Xunit;

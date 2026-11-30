@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Infrastructure.Workloads.Gateway;
 
 namespace Reeve.Infrastructure.Tests.Workloads.Gateway;

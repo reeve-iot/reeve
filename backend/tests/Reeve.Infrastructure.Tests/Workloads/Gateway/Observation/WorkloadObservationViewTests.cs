@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
@@ -182,7 +182,7 @@ public sealed class WorkloadObservationViewTests
         listed.SetResult([WorkloadInstance.Create(h.Instance, h.Plugin, ModuleId, WorkloadId, DateTimeOffset.UnixEpoch)]);
         var answers = await Task.WhenAll(asked).WaitAsync(TimeSpan.FromSeconds(20));
 
-        answers.Should().OnlyContain(a => a.Availability == ObservationAvailability.Unavailable);
+        answers.Should().NotBeEmpty().And.OnlyContain(a => a.Availability == ObservationAvailability.Unavailable);
         await h.Instances.Received(1).ListByPluginInstanceAsync(h.Plugin, Arg.Any<CancellationToken>());
     }
 

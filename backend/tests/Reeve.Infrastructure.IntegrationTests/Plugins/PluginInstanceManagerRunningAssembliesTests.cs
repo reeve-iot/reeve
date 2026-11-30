@@ -1,5 +1,5 @@
 using CmdScale.EntityFrameworkCore.TimescaleDB;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -145,10 +145,10 @@ public sealed class PluginInstanceManagerRunningAssembliesTests : IDisposable
         return (manager.GetLoadedAssemblyPaths().SingleOrDefault() ?? string.Empty, _records.Get(_instanceId)!.Version);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task An_instance_started_from_its_pinned_install_reports_that_pin()
     {
-        Skip.IfNot(FixturesBuilt(), "fixture DLLs not built in this configuration");
+        Assert.SkipUnless(FixturesBuilt(), "fixture DLLs not built in this configuration");
         Install("2.8.0");
         var pinned = Install("2.7.4");
         Pin("2.7.4");
@@ -159,10 +159,10 @@ public sealed class PluginInstanceManagerRunningAssembliesTests : IDisposable
         Running(manager).Should().Be((pinned, "2.7.4"));
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task An_instance_started_without_a_pin_reports_no_version()
     {
-        Skip.IfNot(FixturesBuilt(), "fixture DLLs not built in this configuration");
+        Assert.SkipUnless(FixturesBuilt(), "fixture DLLs not built in this configuration");
         var newest = Install("2.8.0");
         var manager = NewManager();
 
@@ -172,10 +172,10 @@ public sealed class PluginInstanceManagerRunningAssembliesTests : IDisposable
                 "the newest directory is a guess, not the version the database asked for");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task An_instance_whose_install_exports_no_factory_runs_the_registrys_and_reports_no_version()
     {
-        Skip.IfNot(FixturesBuilt(), "fixture DLLs not built in this configuration");
+        Assert.SkipUnless(FixturesBuilt(), "fixture DLLs not built in this configuration");
         var install = Install("2.7.4", fixture: WithoutFactory);
         Pin("2.7.4");
         var manager = NewManager(registryFactory: new RegistryFactory());
@@ -186,10 +186,10 @@ public sealed class PluginInstanceManagerRunningAssembliesTests : IDisposable
                 "the registry's factory is whatever version it was registered at, not the install the path names");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task A_reload_to_a_new_pin_reports_the_new_version()
     {
-        Skip.IfNot(FixturesBuilt(), "fixture DLLs not built in this configuration");
+        Assert.SkipUnless(FixturesBuilt(), "fixture DLLs not built in this configuration");
         Install("1.0.0");
         var next = Install("2.0.0");
         Pin("1.0.0");
@@ -202,10 +202,10 @@ public sealed class PluginInstanceManagerRunningAssembliesTests : IDisposable
         Running(manager).Should().Be((next, "2.0.0"));
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task A_reload_whose_pin_is_not_on_disk_keeps_reporting_the_version_still_running()
     {
-        Skip.IfNot(FixturesBuilt(), "fixture DLLs not built in this configuration");
+        Assert.SkipUnless(FixturesBuilt(), "fixture DLLs not built in this configuration");
         var current = Install("1.0.0");
         Pin("1.0.0");
         var manager = NewManager();
@@ -218,10 +218,10 @@ public sealed class PluginInstanceManagerRunningAssembliesTests : IDisposable
                 "the reload fell back to the loaded path, so the replica still runs 1.0.0 and must say so");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task A_reload_whose_new_install_yields_no_factory_reports_no_version()
     {
-        Skip.IfNot(FixturesBuilt(), "fixture DLLs not built in this configuration");
+        Assert.SkipUnless(FixturesBuilt(), "fixture DLLs not built in this configuration");
         Install("1.0.0");
         var next = Install("2.0.0", fixture: WithoutFactory);
         Pin("1.0.0");
@@ -246,10 +246,10 @@ public sealed class PluginInstanceManagerRunningAssembliesTests : IDisposable
         Running(manager).Should().Be((string.Empty, (string?)null));
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task A_stopped_instance_is_no_longer_reported()
     {
-        Skip.IfNot(FixturesBuilt(), "fixture DLLs not built in this configuration");
+        Assert.SkipUnless(FixturesBuilt(), "fixture DLLs not built in this configuration");
         Install("1.0.0");
         Pin("1.0.0");
         var manager = NewManager();

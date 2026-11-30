@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Application.Administration;
 using Reeve.Domain.Entities;
 using Xunit;

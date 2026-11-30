@@ -1,5 +1,5 @@
 using System.Collections;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Build.Framework;
 using Microsoft.Build.Utilities;
 
