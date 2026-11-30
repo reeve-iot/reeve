@@ -50,6 +50,7 @@ internal static class StartRefusals
         [typeof(InvalidBlockTypeException)] = "thrown by a running run",
         [typeof(InvalidWorkflowDefinitionException)] = "thrown by a running run",
         [typeof(WorkflowNodeExecutionException)] = "thrown by a running run",
+        [typeof(WorkflowNodeOutputTooLargeException)] = "thrown by a running run, at the node whose output is past the cap",
         [typeof(WorkflowOutputTypeMismatchException)] = "thrown by a running run, at the node whose output is not of its term",
         [typeof(WorkflowRequiredInputAbsentException)] = "thrown by a running run, at the node a required value never reached",
         [typeof(WorkflowRunBudgetLostException)] = "thrown by a running run",
