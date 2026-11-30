@@ -721,7 +721,11 @@ corporate private networks must be reachable, so this is the default. Restrict i
 `203.0.113.0/24`) if your network isolates external services some other way.
 
 The built-in Redis gets its own policy, `<fullname>-redis`: only the backend pods may connect to it, on its port. A
-host-network pod on the Redis node is not covered by a pod selector, so also set `redis.builtin.passwordSource`. Anything
+host-network pod on the Redis node is not covered by a pod selector, which is one reason the built-in Redis always has a
+password: with no `redis.builtin.passwordSource` the chart generates 48 characters into `<fullname>-redis` and reads it
+back on every upgrade. Under `argocd.enabled` the chart cannot read it back, so it refuses until a `passwordSource` names
+a Secret created out of band. `redis.builtin.allowNoPassword: true` runs it open, only for a cluster where nothing else
+can reach it. Anything
 else you point at the Redis needs a NetworkPolicy of your own. With the media plane enabled, it gets an ingress-only
 policy as well.
 

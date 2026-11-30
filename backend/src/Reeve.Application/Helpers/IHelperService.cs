@@ -39,4 +39,10 @@ public interface IHelperService
     Task<HelperDto> SetValueAsync(Guid id, string valueJson, CancellationToken cancellationToken);
 
     Task<HelperDto> IncrementAsync(Guid id, long delta, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The live logical devices an expression reads, by the friendly names in its <c>device.</c>, <c>deviceRaw.</c> and
+    /// <c>helper.&lt;device&gt;.</c> paths. An expression that does not parse reads nothing.
+    /// </summary>
+    Task<IReadOnlyCollection<Guid>> ReferencedDeviceIdsAsync(string expressionBody, CancellationToken cancellationToken);
 }

@@ -151,10 +151,11 @@ Postgres-native tooling described in [backup and restore](docs/operations/backup
 - Prefer a WASM plugin for community code where one exists; treat a native plugin install as a
   code-deployment decision.
 - Review the blocked-egress log when an integration appears to do nothing.
-- Keep plugin workloads away from Redis: it holds the session store, and a session id read there is a
-  signed-in session. The Helm chart's built-in Redis has no password and no network policy by default; set
-  `redis.builtin.passwordSource` and `networkPolicy.enabled`, or use an external Redis that requires
-  authentication.
+- Keep plugin workloads away from Redis: it holds the session store, and whoever can read or write it can take or
+  mint a signed-in session. The Compose stack and the Helm chart's built-in Redis require a password by default
+  (Compose reads `secrets/redis-password`; the chart generates one into `<fullname>-redis` unless
+  `redis.builtin.passwordSource` names one, and refuses under `argocd.enabled` until it does). Also set
+  `networkPolicy.enabled` on Kubernetes, and give an external Redis a password of its own.
 
 ## Code of conduct
 

@@ -9,6 +9,7 @@ SETS=(
   --set "secrets.bootstrapAdminPassword.value=Sup3rStr0ngP@ss-x9"
   --set "secrets.oidcStateSigningKey.value=render-modes-harness-oidc-state-key-48chars-x"
   --set redis.builtin.enabled=true
+  --set redis.builtin.allowNoPassword=true
   --set "assetlinks.releaseFingerprint=00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF"
 )
 
@@ -537,6 +538,29 @@ if want rm; then
   else
     bad "a password under redis.external must not reach the built-in Redis or its backend"
   fi
+  echo "== (rm) the built-in Redis is never left open by default: the chart generates and keeps a password =="
+  rb_default="$(helm template rel "$CHART" "${SETS[@]}" --set redis.builtin.allowNoPassword=false 2>&1)"
+  rb_default_secret="$(doc "$rb_default" Secret '^rel-reeve-redis$')"
+  if grep -qE '^  password: "[A-Za-z0-9]{48}"$' <<<"$rb_default_secret" \
+    && grep -qF 'requirepass "$escaped"' <<<"$(doc "$rb_default" StatefulSet '^redis$')" \
+    && envis Redis__Password_FILE "$rb_default" /run/reeve-secrets/redis/password; then
+    ok "built-in Redis default: a generated 48-character password in rel-reeve-redis, required by the server and read by the backend"
+  else
+    bad "built-in Redis default must generate a password, keep it in rel-reeve-redis and require it"
+  fi
+  refuses "built-in Redis under ArgoCD without a passwordSource is refused, naming the out-of-band Secret" \
+    "cannot keep a generated password across syncs" "${SETS[@]}" --set redis.builtin.allowNoPassword=false --set argocd.enabled=true
+  refuses "the workloads Role is never bound to the namespace default ServiceAccount workload pods run under" \
+    "cannot bind the workloads Role to the namespace's \"default\" ServiceAccount" "${SETS[@]}" \
+    --set workloads.kubernetes.enabled=true --set serviceAccount.create=false --set serviceAccount.name=default
+  sa_tokens="$(helm template rel "$CHART" "${SETS[@]}" --set adapters.matterBridge.enabled=true 2>&1)"
+  if grep -q 'automountServiceAccountToken: false' <<<"$(doc "$sa_tokens" Deployment 'rel-reeve-frontend$')" \
+    && grep -q 'automountServiceAccountToken: false' <<<"$(doc "$sa_tokens" Deployment 'matter-bridge$')"; then
+    ok "the web app and the Matter bridge run without the backend ServiceAccount's token"
+  else
+    bad "the web app and the Matter bridge must not mount the backend ServiceAccount token, which may read Secrets"
+  fi
+
   refuses "a file source for the built-in Redis password is refused" "file and ref are refused" "${SETS[@]}" \
     --set redis.builtin.passwordSource.file=/run/csi/redis-password
   refuses "a provider ref for the built-in Redis password is refused" "file and ref are refused" "${SETS[@]}" \

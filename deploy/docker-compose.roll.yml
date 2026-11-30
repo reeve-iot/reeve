@@ -62,3 +62,5 @@ secrets:
     environment: ROLL_SECRET_BOOTSTRAP_ADMIN_PASSWORD
   oidc_state_signing_key: !override
     environment: ROLL_SECRET_OIDC_STATE_SIGNING_KEY
+  redis_password: !override
+    environment: ROLL_SECRET_REDIS_PASSWORD

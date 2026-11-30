@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.DataProtection;
@@ -8,7 +9,8 @@ public sealed record ReplicaRelayRequest(
     [property: JsonPropertyName("id"), JsonRequired] Guid Id,
     [property: JsonPropertyName("type"), JsonRequired] string Type,
     [property: JsonPropertyName("expectedProcess")] Guid? ExpectedProcess,
-    [property: JsonPropertyName("body"), JsonRequired] string Body);
+    [property: JsonPropertyName("body"), JsonRequired] string Body,
+    [property: JsonPropertyName("issuedAt")] DateTimeOffset? IssuedAtUtc = null);
 
 [JsonConverter(typeof(JsonStringEnumConverter<ReplicaRelayStatus>))]
 public enum ReplicaRelayStatus
@@ -24,22 +26,74 @@ public sealed record ReplicaRelayAnswer(
     [property: JsonPropertyName("status"), JsonRequired] ReplicaRelayStatus Status,
     [property: JsonPropertyName("body")] string? Body);
 
-public sealed class ReplicaRelayEnvelope(IDataProtectionProvider dataProtectionProvider)
+/// <summary>
+/// Seals what replicas ask each other over the Redis relay. Redis is not trusted with these: whoever can write to it can
+/// publish to the relay, so a request opens only if it was sealed under the cluster's Data Protection key ring, and it
+/// opens once. A sealed request carries the time it was issued; one older than <see cref="MaxRequestAge"/> (or dated too
+/// far ahead) is refused, and one whose id this replica already opened is refused as a replay, so a captured request
+/// (a door command, a fabric removal, a restart) cannot be published again. A request from a replica that predates the
+/// issued-at stamp (a mixed-version roll) opens without it, still only once.
+/// </summary>
+public sealed class ReplicaRelayEnvelope
 {
     internal const string ProtectorPurpose = "Reeve.ReplicaRequestRelay";
+
+    internal static readonly TimeSpan MaxRequestAge = TimeSpan.FromMinutes(10);
+
+    internal static readonly TimeSpan MaxClockAhead = TimeSpan.FromMinutes(2);
+
+    private readonly TimeProvider time;
+
+    private readonly ConcurrentDictionary<Guid, DateTimeOffset> openedRequests = new();
+
+    private long nextPruneTicks;
+
+    public ReplicaRelayEnvelope(IDataProtectionProvider dataProtectionProvider)
+        : this(dataProtectionProvider, TimeProvider.System)
+    {
+    }
+
+    internal ReplicaRelayEnvelope(IDataProtectionProvider dataProtectionProvider, TimeProvider time)
+    {
+        this.time = time;
+        requests = dataProtectionProvider.CreateProtector(ProtectorPurpose, "request");
+        answers = dataProtectionProvider.CreateProtector(ProtectorPurpose, "answer");
+    }
 
     private const byte Format = 1;
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web) { RespectNullableAnnotations = true };
 
-    private readonly IDataProtector requests = dataProtectionProvider.CreateProtector(ProtectorPurpose, "request");
-    private readonly IDataProtector answers = dataProtectionProvider.CreateProtector(ProtectorPurpose, "answer");
+    private readonly IDataProtector requests;
+    private readonly IDataProtector answers;
 
-    public ReadOnlyMemory<byte> SealRequest(ReplicaRelayRequest request) => Seal(requests, request);
+    public ReadOnlyMemory<byte> SealRequest(ReplicaRelayRequest request) =>
+        Seal(requests, request.IssuedAtUtc is null ? request with { IssuedAtUtc = time.GetUtcNow() } : request);
 
     public ReadOnlyMemory<byte> SealAnswer(ReplicaRelayAnswer answer) => Seal(answers, answer);
 
-    public ReplicaRelayRequest? OpenRequest(ReadOnlyMemory<byte> bytes) => Open<ReplicaRelayRequest>(requests, bytes);
+    public ReplicaRelayRequest? OpenRequest(ReadOnlyMemory<byte> bytes)
+    {
+        if (Open<ReplicaRelayRequest>(requests, bytes) is not { } request)
+            return null;
+
+        var now = time.GetUtcNow();
+        if (request.IssuedAtUtc is { } issued && (issued < now - MaxRequestAge || issued > now + MaxClockAhead))
+            return null;
+
+        PruneOpened(now);
+        return openedRequests.TryAdd(request.Id, now + MaxRequestAge + MaxClockAhead) ? request : null;
+    }
+
+    private void PruneOpened(DateTimeOffset now)
+    {
+        var due = Interlocked.Read(ref nextPruneTicks);
+        if (now.UtcTicks < due || Interlocked.CompareExchange(ref nextPruneTicks, (now + TimeSpan.FromMinutes(1)).UtcTicks, due) != due)
+            return;
+        foreach (var (id, forgetAt) in openedRequests)
+            if (forgetAt <= now)
+                openedRequests.TryRemove(id, out _);
+    }
 
     public ReplicaRelayAnswer? OpenAnswer(ReadOnlyMemory<byte> bytes, Guid requestId) =>
         Open<ReplicaRelayAnswer>(answers, bytes) is { } answer && answer.Id == requestId ? answer : null;

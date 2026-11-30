@@ -1111,7 +1111,7 @@ test values; the product defaults are 250 ms and 60 s.
 
 ### Secret files
 
-`scripts/bootstrap-secrets.sh` creates the first four files below in a directory only its owner can enter and never
+`scripts/bootstrap-secrets.sh` creates the first five files below in a directory only its owner can enter and never
 replaces an existing file. You create the Matter bridge and media-plane files yourself.
 
 | File | Used as |
@@ -1120,6 +1120,7 @@ replaces an existing file. You create the Matter bridge and media-plane files yo
 | `secrets/jwt-signing-key` | `Authentication__Jwt__SigningKey_FILE` |
 | `secrets/bootstrap-admin-password` | `BootstrapAdmin__InitialPassword_FILE` |
 | `secrets/oidc-state-signing-key` | `Authentication__Oidc__StateSigningKey_FILE` |
+| `secrets/redis-password` | Redis's `requirepass` (fed to the server on stdin, never on its command line) and `Redis__Password_FILE` |
 | `secrets/matter-bridge-workload-token` | With the bridge secrets overlays |
 | `secrets/cameras-media-plane-password`, `secrets/cameras-media-plane-ingest-secret` | With the media-plane secrets overlays |
 
