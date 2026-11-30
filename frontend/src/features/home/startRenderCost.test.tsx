@@ -16,7 +16,7 @@ import { formatCanonicalNumber } from '../devices/controls/capabilityRendering'
 import { DeviceTile } from './DeviceTile'
 import { HomeView } from './HomeView'
 import { RoomSection } from './RoomSection'
-import { flushPending } from '../../test/settle'
+import { flushPending, settleQueries } from '../../test/settle'
 
 const SALON_ID = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa'
 const DEVICE_A_ID = '11111111-1111-4111-8111-111111111111'
@@ -328,13 +328,15 @@ describe('Start render fan-out', () => {
     vi.spyOn(apiClient.rooms, 'list').mockResolvedValue(ROOMS as never)
     vi.spyOn(apiClient.home, 'get').mockResolvedValue({ id: 'cccccccc-3333-4333-8333-cccccccccccc', name: 'Home', latitude: 0, longitude: 0, radiusMeters: 100, timeZoneId: 'Etc/UTC', createdAtUtc: '2026-01-01T00:00:00Z' } as never)
 
+    const client = createClient()
     renderWithTheme(
-      <QueryClientProvider client={createClient()}>
+      <QueryClientProvider client={client}>
         <RouterProvider router={homeRouter()} />
       </QueryClientProvider>,
     )
 
     await screen.findByRole('region', { name: 'Salon' })
+    await settleQueries(client)
     await quiesce(() => countsB.name)
     const before = countsB.name
     expect(before).toBeGreaterThan(0)
@@ -365,7 +367,8 @@ describe('Start preferences-write fan-out', () => {
     )
 
     await screen.findByRole('region', { name: 'Salon' })
-    await quiesce(() => countsB.name)
+    await settleQueries(client)
+    await quiesce(() => countsB.name + countsB.room)
     expect(countsB.name).toBeGreaterThan(0)
     expect(countsB.room).toBeGreaterThan(0)
 
