@@ -11,7 +11,7 @@ What a Reeve installation needs from the machines, the network and the clients. 
 | Frontend | yes | Static single-page application served by nginx, which also proxies `/api/` and `/hubs/` to the backend |
 | PostgreSQL 18 or newer with TimescaleDB | yes | The only persistent store |
 | Redis 8.4 or newer | yes | Sessions, cache, queues and cross-replica coordination. Mandatory on every installation, one replica included. A server below 8.4 aborts the backend's start |
-| MQTT broker | only for MQTT integrations | Zigbee2MQTT and MQTT-publish plugins, which connect to the broker named in their configuration. Reeve ships none: run your own, any MQTT 3.1.1 or 5 broker. The host itself and sidecar workloads never use one |
+| MQTT broker | only for MQTT integrations | Zigbee2MQTT and the other MQTT plugins, which connect to the broker named in their configuration. Reeve ships none: run your own, any MQTT 3.1.1 or 5 broker. The host itself and sidecar workloads never use one |
 | Matter bridge sidecar | optional | Exposes Reeve devices to Apple, Google, Alexa and Home Assistant; see [Matter bridge](matter-bridge.md) |
 | Camera media plane (MediaMTX and go2rtc) | optional | One shared media server for cameras and viewers; see [the camera media plane](media-plane.md) |
 | Workload sidecars | per plugin | Plugin-declared containers run under the Kubernetes, Docker or manual provider |

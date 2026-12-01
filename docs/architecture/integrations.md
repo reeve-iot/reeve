@@ -74,64 +74,36 @@ service. Referencing broker bootstrap keys from an adapter-session workload is a
 
 ## The host needs no broker
 
-The host needs no MQTT broker, and Reeve ships none: nothing in device state, automations, the cluster or start-up goes through one. A broker the operator runs serves
-only **genuinely-MQTT integrations**, such as the Zigbee2MQTT plugin, which connect to the broker the
-owner names in their configuration (`mqtt.outbound`). Any MQTT 3.1.1 or 5 broker works. It is not an adapter control plane
-and not an inter-replica bus. Adapters on the session plane need no broker credentials and must not be given any.
-The backend-terminated session means no broker user per workload and no externally exposed broker for manual
+The host needs no MQTT broker and has no MQTT client, and Reeve ships no broker: nothing in device state, automations,
+the cluster or start-up goes through one. A broker the operator runs serves only MQTT plugins, such as the Zigbee2MQTT
+plugin, which connect to it with their own client. Any MQTT 3.1.1 or 5 broker works. It is not an adapter control
+plane and not an inter-replica bus. Adapters on the session plane need no broker credentials and must not be given
+any. The backend-terminated session means no broker user per workload and no externally exposed broker for manual
 deployments.
 
-The host has no broker settings and hands no broker or credentials to a plugin or a workload. A plugin connection
-holds `mqtt.outbound`, names its broker, and is refused otherwise.
+The host has no broker settings and hands no broker or credentials to a plugin or a workload. `mqtt.outbound` is
+still accepted in a manifest and grants nothing. A plugin's broker connection is its own socket, so the plugin egress
+host list and address check do not cover it ([only the vended HTTP client is gated](constraints.md#only-the-vended-http-client-is-gated)).
+A plugin build that still uses the removed `IMqttEgress` is refused at start with `preflight_host_type_missing`.
 
-Plugins reach the broker through one host-services connection abstraction; no broker library type is
-exposed to a plugin. Reliability is at-most-once or at-least-once: **there is no exactly-once
-anywhere**. Sessions are clean, with no durability across restart; state is refreshed on reconnect.
-The per-protocol details are in [MQTT integrations](../reference/mqtt-integrations.md).
+A plugin that talks to a broker follows these rules, because every replica loads it:
 
-- Every client id is replica-unique. The broker disconnects the older of two connections sharing an
-  id, so a fixed id across replicas is a permanent reconnect storm. The abstraction owns the id and
-  composes it from a shared replica identity
+- Every client id is replica-unique, built from `IPluginHostServices.ReplicaId`. The broker disconnects the older of
+  two connections sharing an id, so a fixed id across replicas is a permanent reconnect storm
   ([Transport identity is per replica](constraints.md#transport-identity-is-per-replica-and-nothing-may-depend-on-affinity)).
-- Retained messages are never delivered to shared subscriptions. Anything depending on a retained
-  snapshot (bridge state, availability, discovery configuration) stays broadcast, never sharded.
-  A plugin shards only by asking the host for a shared subscription, and only a device-state stream is
-  a candidate; none of the published MQTT plugins does.
-- Shared subscriptions round-robin with **no affinity**, so state can arrive out of order across
-  replicas. Order tolerance comes from a source-time monotonic guard enforced as a conditional upsert
-  under a row lock, so an older concurrent write from another replica is rejected outright.
-- A deliberately stopped integration leaves a stale "online" behind unless it republishes the
-  retained offline message before disconnecting cleanly; the Will fires only on an *ungraceful*
-  disconnect.
-- A queued command can actuate minutes late. A message-expiry interval prevents it, but expiry is
-  a newer-protocol feature silently ignored by the older one, so enabling it without negotiating the
-  newer version does nothing. State, availability and discovery publishes never carry an expiry; they
-  have to persist.
-- TLS is opt-in with pinning to a custom root for self-signed brokers. **There is no accept-any-cert
-  mode.** Outbound TLS clients, MQTTnet included, never resume a session
+- A connection that publishes a retained status topic with a will is opened only by the replica holding the
+  instance's connection-ownership lease, so one replica's dropped link cannot flip the topic offline for all. A
+  will is published only on an *ungraceful* disconnect, so a deliberate stop publishes the offline status itself.
+- Retained messages are never delivered to shared subscriptions. Anything depending on a retained snapshot (bridge
+  state, availability, discovery configuration) stays broadcast, never sharded.
+- A queued command can actuate minutes late. A message-expiry interval prevents it, but expiry is an MQTT 5 feature
+  silently ignored by 3.1.1, so enabling it without negotiating MQTT 5 does nothing. State, availability and
+  discovery publishes never carry an expiry; they have to persist.
+- TLS is checked with `IHostTlsTrust` or a pinned CA; there is no accept-any-cert mode. The backend process never
+  resumes a TLS session, and that covers a plugin's own client
   ([Outbound TLS clients do not resume sessions](constraints.md#outbound-tls-clients-do-not-resume-sessions)).
-- A health check that opens a TCP socket proves nothing about the protocol. Check the real connect
-  and acknowledge exchange, or the check passes against a port that will reject every publish.
-
-### The status topic has one voice
-
-A plugin's retained status topic is spoken for by the connection that holds the cluster mutex
-`MqttStatus_{broker host:port}_{topic}_Leader`, at every replica count, so instances on different
-brokers each get a voice. The mutex is decided before each connect, because the Will is a property of
-the CONNECT: the winner connects with the Will, a peer without it, and a peer that wins a later poll
-(about every 5 s) disconnects cleanly, reconnects with the Will and publishes `online`.
-
-- **The leader publishes `offline` when it stops or loses leadership, a fenced replica included, and
-  only then disconnects and releases**, once the link that carries the Will is down. A dropped link or
-  a refused connect releases the mutex.
-- While it leads, the connection watches its own topic and answers the Will payload with `online`.
-  An `offline` that lands after a new leader's Birth (the broker's delayed Will for a dead session, a
-  resumed paused leader stepping down) is a blip, not a lasting state.
-- The topic reads `offline` for the takeover window after a leader ends, at every replica count, a
-  single node restarting included. One code path serves one replica and many; a single node behaves
-  like a cluster of one.
-
-Only the leader connects with the Will, so one peer's dropped link cannot flip the fleet's topic offline.
+- A health check that opens a TCP socket proves nothing about the protocol. Check the real connect and acknowledge
+  exchange, or the check passes against a port that will reject every publish.
 
 ## Rules for any integration across replicas
 

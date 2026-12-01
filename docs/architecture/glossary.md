@@ -357,7 +357,7 @@ owned. Both retry a start that throws, with a growing backoff, until the kind is
 **Held mutex** (`ClusterMutex`) — a per-key exclusion whose holder lives outside a unit: a held slot of the cluster
 library with a limit of one, a 30 s time to live and a renewal every 10 s. Its `Lost` token fires, for good, at a fence,
 at drain start, when its renewal is refused or overdue, and at disposal; the holder stops its work and then releases.
-A drain does not end its slot. Plugin connection leases, the MQTT availability leader, the workflow run lock, the workloads
+A drain does not end its slot. Plugin connection leases, the workflow run lock, the workloads
 engine's leadership and the plugin operation locks are held mutexes.
 
 **Tenure** — one holding of exclusive work: a unit kind's ownership, with its fencing token, or a held mutex. It is never

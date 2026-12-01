@@ -321,7 +321,7 @@ because a host started with another content root has no `appsettings.json`.
 
 | Setting | Default | Effect |
 |---|---|---|
-| `REPLICA_ID` (environment variable), then `Workflow:Engine:ReplicaId` | none, required | The replica id. Every host, clustered or not, requires one; the same precedence selects it for recovery, MQTT membership, the cluster library and workflow state. Every live replica needs a unique id: duplicates overwrite membership and can place a unit on two replicas, and raise `cluster.replica_id_conflict`. On Kubernetes set it from the pod name, at most 100 characters |
+| `REPLICA_ID` (environment variable), then `Workflow:Engine:ReplicaId` | none, required | The replica id. Every host, clustered or not, requires one; the same precedence selects it for recovery, the cluster library, workflow state and the plugins' `ReplicaId`. Every live replica needs a unique id: duplicates overwrite membership and can place a unit on two replicas, and raise `cluster.replica_id_conflict`. On Kubernetes set it from the pod name, at most 100 characters |
 | `Coordination:Clustered` | unset (off) | Enables the coordination only a fleet needs: the Matter bridge's live-state relay and the plugin roll's census; observation replication follows it by default. The host-build comparison, unit kinds, held mutexes, plugin connection leases, MQTT availability leadership and requests between replicas run at every replica count regardless. Set it to `true` on every replica of a cluster. A clustered backend refuses the Docker workload provider: it will not start while the stored provider is Docker or a live workload is managed on it, and Automatic never selects Docker. |
 | `Coordination:HeartbeatInterval` | `00:00:10` | How often a clustered replica refreshes its replica-id claim; an unclustered replica checks for live peers every six intervals. Positive |
 | `Coordination:PeerGrace` | `00:03:00` | How long another replica's cluster lease must keep being renewed before an unclustered node reports it as a peer, and how long a foreign replica-id claim must keep progressing before it raises `cluster.replica_id_conflict`. Must exceed `HeartbeatInterval`; a brief rolling-update overlap is not reported |
@@ -627,8 +627,8 @@ declares, and containing that is network policy's job.
 A certificate the host refuses, because its issuer is neither a system root nor in this list (or in the provider's
 `CaBundle`), raises a `tls.certificate_rejected` alert naming the client or secret provider, the host, the issuer
 and the reason (policy errors, chain status, the presented certificate's validity); add that issuer here to resolve
-it. The next accepted handshake to the same host clears the alert. The alert is not raised for an S3 or MQTT
-connection or from inside a workload.
+it. The next accepted handshake to the same host clears the alert. The alert is not raised for an S3 connection, a
+plugin's own TLS connection or from inside a workload.
 
 Give the PEM as a multi-line value, or as one line with literal `\n` line breaks, which is what a Compose or `.env`
 value usually ends up as. The environment form is `Tls__TrustedCaCertificates`. The chart takes it as `tls.trustedCaCertificates` (inline) or `tls.trustedCaCertificatesFrom.configMap`
@@ -1010,10 +1010,11 @@ short link loss, and after turning it off they are told once that the operator t
 
 ## MQTT broker
 
-Reeve ships no MQTT broker and the host needs none, so it has no broker settings. An MQTT integration connects to the broker named in its
-plugin instance's configuration, which the operator runs; any MQTT 3.1.1 or 5 broker works
-([MQTT integrations](../reference/mqtt-integrations.md)). A connection that names no broker is refused. Replica
-identity on a broker comes from the replica id ([coordination](#coordination-and-replica-identity)).
+Reeve ships no MQTT broker and the host has no MQTT client, so it has no broker settings. An MQTT plugin connects
+with its own client to the broker named in its instance's configuration, which the operator runs; any MQTT 3.1.1 or 5
+broker works. The plugin derives its client id from the replica id
+([coordination](#coordination-and-replica-identity)). The connection is the plugin's own socket, so the plugin egress
+host list and address check do not apply to it.
 
 ## The Matter bridge
 

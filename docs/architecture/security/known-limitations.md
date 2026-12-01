@@ -247,8 +247,8 @@ administrator password for presence only. There is no weak-value blocklist and n
 
 ### A private CA added for outbound TLS is not checked for revocation
 
-Certificates accepted through `Tls__TrustedCaCertificates` are not checked for revocation. On MQTT this
-differs from the platform verdict: a revoked broker certificate issued by a listed CA is accepted.
+Certificates accepted through `Tls__TrustedCaCertificates` are not checked for revocation. A plugin that checks a
+certificate with `IHostTlsTrust`, an MQTT broker's for example, therefore accepts a revoked certificate issued by a listed CA.
 
 ### Matter media tickets are replayable until they expire
 
