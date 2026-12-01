@@ -1415,7 +1415,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             $"POSTGRES_PASSWORD={PostgresPassword}",
             "-p",
             $"{postgresPort}:5432",
-            "timescale/timescaledb:2.32.1-pg18",
+            "timescale/timescaledb:2.32.2-pg18",
             "postgres",
             "-c", "fsync=off",
             "-c", "full_page_writes=off",

@@ -8,7 +8,7 @@ public sealed class PostgresContainerFixture : IAsyncLifetime
 {
     private const string PostgresUser = "reeve";
     private const string PostgresPassword = "reeve";
-    private const string PostgresImage = "timescale/timescaledb:2.32.1-pg18";
+    private const string PostgresImage = "timescale/timescaledb:2.32.2-pg18";
 
     private static string? CiPostgresHost => Environment.GetEnvironmentVariable("CI_POSTGRES_HOST");
     private static string CiAdminUser => Environment.GetEnvironmentVariable("POSTGRES_USER") ?? "postgres";
