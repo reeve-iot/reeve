@@ -28,6 +28,7 @@
 
   <ItemGroup>
     <Compile Include="..\Reeve.PluginHost.Protocol.Tests\DuplexStreams.cs" Link="DuplexStreams.cs" />
+    <Compile Include="..\Reeve.PluginHost.Protocol.Tests\FailingReadStream.cs" Link="FailingReadStream.cs" />
   </ItemGroup>
 
 </Project>

@@ -152,6 +152,10 @@ public sealed partial class PoolSession : IAsyncDisposable
         {
             return PoolSessionEnd.ProtocolError;
         }
+        catch (Exception exception) when (exception is IOException or ObjectDisposedException)
+        {
+            return sessionCancellation.IsCancellationRequested ? PoolSessionEnd.Closed : PoolSessionEnd.PeerClosed;
+        }
     }
 
     public async Task<JsonElement> CallAsync(

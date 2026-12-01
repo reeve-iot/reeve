@@ -56,6 +56,22 @@ public sealed class PoolSessionLivenessTests
     }
 
     [Fact]
+    public async Task A_read_that_fails_ends_the_session_as_peer_closed()
+    {
+        await using var streams = new DuplexStreams();
+        var input = new FailingReadStream(streams.AInput);
+        var session = new PoolSession(input, streams.AOutput, new PoolSessionOptions(), new FakeTimeProvider(), NullLogger.Instance);
+        var run = session.RunAsync(CancellationToken.None);
+        var call = session.CallAsync("park", JsonDocument.Parse("null").RootElement);
+
+        input.Fail();
+
+        (await run).Should().Be(PoolSessionEnd.PeerClosed);
+        var awaiting = () => call;
+        (await awaiting.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
+    }
+
+    [Fact]
     public async Task Garbage_ends_the_session_as_a_protocol_error()
     {
         await using var rig = new Rig();

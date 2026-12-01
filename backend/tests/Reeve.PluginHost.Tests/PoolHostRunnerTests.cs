@@ -167,6 +167,24 @@ public sealed class PoolHostRunnerTests
         }
     }
 
+    [Fact]
+    public async Task A_broken_pipe_after_the_handshake_ends_as_session_lost()
+    {
+        await using var streams = new DuplexStreams();
+        var input = new FailingReadStream(streams.AInput);
+        var runner = new PoolHostRunner(new FakeTimeProvider(), NullLoggerFactory.Instance);
+        var run = runner.RunAsync(input, streams.AOutput, Arguments, CancellationToken.None);
+        await PoolHandshake.AcceptAsync(streams.BInput, streams.BOutput, PoolBuild.Current, HeartbeatSeconds, _ => null, new FakeTimeProvider(), CancellationToken.None);
+
+        await using var host = new PoolSession(streams.BInput, streams.BOutput, new PoolSessionOptions(), new FakeTimeProvider(), NullLogger.Instance);
+        _ = host.RunAsync(CancellationToken.None);
+        await host.CallAsync(PoolTargets.Ping, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolPingResponse);
+
+        input.Fail();
+
+        (await run.WaitAsync(TimeSpan.FromSeconds(60))).Should().Be(PoolHostExitCodes.SessionLost);
+    }
+
     private sealed class Rig : IAsyncDisposable
     {
         private readonly DuplexStreams streams = new();
