@@ -265,6 +265,54 @@ public sealed class PoolHandshakeTests
         failure.Which.Code.Should().Be("hello_ack_expected");
     }
 
+    [Fact]
+    public async Task A_pool_that_is_gone_when_the_host_accepts_is_reported_as_closed()
+    {
+        await using var streams = new DuplexStreams();
+        var time = new FakeTimeProvider();
+        var hello = HelloFor("1.2.0");
+        await PoolFrameCodec.WriteAsync(streams.AOutput, PoolProtocolJson.ToFrame(PoolFrameKind.Hello, hello, PoolProtocolJson.Default.PoolHello), CancellationToken.None);
+
+        var result = await PoolHandshake.AcceptAsync(streams.BInput, new BrokenWriteStream(), "1.2.0", 5, _ => null, time, CancellationToken.None);
+
+        result.Should().Be(new PoolHandshakeResult(false, hello, "handshake_closed"));
+    }
+
+    [Fact]
+    public async Task A_host_read_that_fails_is_reported_as_closed()
+    {
+        await using var streams = new DuplexStreams();
+        var time = new FakeTimeProvider();
+
+        var result = await PoolHandshake.AcceptAsync(new BrokenReadStream(), streams.BOutput, "1.2.0", 5, _ => null, time, CancellationToken.None);
+
+        result.Should().Be(new PoolHandshakeResult(false, null, "handshake_closed"));
+    }
+
+    [Fact]
+    public async Task A_pool_write_that_fails_is_reported_as_closed()
+    {
+        await using var streams = new DuplexStreams();
+        var time = new FakeTimeProvider();
+
+        var send = PoolHandshake.SendHelloAsync(streams.AInput, new BrokenWriteStream(), HelloFor("1.2.0"), time, CancellationToken.None);
+
+        var failure = await send.Invoking(task => task).Should().ThrowAsync<PoolProtocolException>();
+        failure.Which.Code.Should().Be("handshake_closed");
+    }
+
+    [Fact]
+    public async Task A_pool_read_that_fails_is_reported_as_closed()
+    {
+        await using var streams = new DuplexStreams();
+        var time = new FakeTimeProvider();
+
+        var send = PoolHandshake.SendHelloAsync(new BrokenReadStream(), streams.AOutput, HelloFor("1.2.0"), time, CancellationToken.None);
+
+        var failure = await send.Invoking(task => task).Should().ThrowAsync<PoolProtocolException>();
+        failure.Which.Code.Should().Be("handshake_closed");
+    }
+
     private static async Task<PoolHelloAck> ReadAckAsync(Stream input)
     {
         var frame = await PoolFrameCodec.ReadAsync(input, CancellationToken.None);
@@ -294,6 +342,28 @@ public sealed class PoolHandshakeTests
             entered.TrySetResult();
             return read;
         }
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override void Flush() => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    private sealed class BrokenReadStream : Stream
+    {
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+            throw new IOException("The pipe is closed.");
 
         public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
         public override void Flush() => throw new NotSupportedException();

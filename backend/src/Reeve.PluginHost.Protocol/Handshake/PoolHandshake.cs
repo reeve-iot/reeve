@@ -9,7 +9,14 @@ public static class PoolHandshake
 
     public static async Task<PoolHelloAck> SendHelloAsync(Stream input, Stream output, PoolHello hello, TimeProvider timeProvider, CancellationToken cancellationToken)
     {
-        await PoolFrameCodec.WriteAsync(output, PoolProtocolJson.ToFrame(PoolFrameKind.Hello, hello, PoolProtocolJson.Default.PoolHello), cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await PoolFrameCodec.WriteAsync(output, PoolProtocolJson.ToFrame(PoolFrameKind.Hello, hello, PoolProtocolJson.Default.PoolHello), cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is IOException or ObjectDisposedException)
+        {
+            throw new PoolProtocolException(PoolRefusals.HandshakeClosed, "The host closed the stream before the hello was written.");
+        }
 
         var frame = await ReadWithinTimeoutAsync(input, timeProvider, cancellationToken).ConfigureAwait(false);
         if (frame is null)
@@ -78,7 +85,15 @@ public static class PoolHandshake
         }
 
         var ack = new PoolHelloAck(true, hostBuild, null, heartbeatSeconds);
-        await PoolFrameCodec.WriteAsync(output, PoolProtocolJson.ToFrame(PoolFrameKind.HelloAck, ack, PoolProtocolJson.Default.PoolHelloAck), cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await PoolFrameCodec.WriteAsync(output, PoolProtocolJson.ToFrame(PoolFrameKind.HelloAck, ack, PoolProtocolJson.Default.PoolHelloAck), cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is IOException or ObjectDisposedException)
+        {
+            return new PoolHandshakeResult(false, hello, PoolRefusals.HandshakeClosed);
+        }
+
         return new PoolHandshakeResult(true, hello, null);
     }
 
@@ -107,6 +122,10 @@ public static class PoolHandshake
         catch (OperationCanceledException) when (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
             throw new PoolProtocolException(PoolRefusals.HandshakeTimeout, $"No frame arrived within {Timeout.TotalSeconds:0} seconds.");
+        }
+        catch (Exception exception) when (exception is IOException or ObjectDisposedException)
+        {
+            return null;
         }
     }
 }
