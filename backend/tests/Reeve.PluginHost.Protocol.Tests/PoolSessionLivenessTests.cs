@@ -210,6 +210,109 @@ public sealed class PoolSessionLivenessTests
         (await rig.A.CallAsync("echo", Json("1"))).GetInt32().Should().Be(1);
     }
 
+    [Fact]
+    public async Task A_handler_whose_cancellation_callback_throws_does_not_stop_the_session_ending()
+    {
+        await using var rig = new Rig();
+        var firstStarted = NewSignal();
+        var secondStarted = NewSignal();
+        var secondCancelled = NewSignal();
+        var peerCallStarted = NewSignal();
+        var release = NewSignal();
+        rig.B.Handle("first", async (_, _, cancellationToken) =>
+        {
+            cancellationToken.Register(() => throw new InvalidOperationException("callback failure"));
+            firstStarted.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            return Json("null");
+        });
+        rig.B.Handle("second", async (_, _, cancellationToken) =>
+        {
+            cancellationToken.Register(() => secondCancelled.TrySetResult());
+            secondStarted.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            return Json("null");
+        });
+        rig.A.Handle("park", async (_, payload, _) =>
+        {
+            peerCallStarted.TrySetResult();
+            await release.Task;
+            return payload;
+        });
+        _ = rig.RunA();
+        var runB = rig.RunB();
+        _ = rig.A.CallAsync("first", Json("null"));
+        _ = rig.A.CallAsync("second", Json("null"));
+        var pendingToPeer = rig.B.CallAsync("park", Json("null"));
+        await Task.WhenAll(firstStarted.Task, secondStarted.Task, peerCallStarted.Task);
+
+        await rig.StopB.CancelAsync();
+
+        (await runB).Should().Be(PoolSessionEnd.Closed);
+        secondCancelled.Task.IsCompleted.Should().BeTrue();
+        var awaiting = () => pendingToPeer;
+        (await awaiting.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
+        release.SetResult();
+    }
+
+    [Fact]
+    public async Task A_cancel_frame_for_a_handler_whose_callback_throws_keeps_the_session_running()
+    {
+        await using var rig = new Rig();
+        var started = NewSignal();
+        var callbackRan = NewSignal();
+        rig.B.Handle("park", async (_, _, cancellationToken) =>
+        {
+            cancellationToken.Register(() =>
+            {
+                callbackRan.TrySetResult();
+                throw new InvalidOperationException("callback failure");
+            });
+            started.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            return Json("null");
+        });
+        rig.B.Handle("echo", (_, payload, _) => Task.FromResult(payload));
+        _ = rig.RunA();
+        var runB = rig.RunB();
+        using var cancellation = new CancellationTokenSource();
+        var cancelled = rig.A.CallAsync("park", Json("null"), cancellationToken: cancellation.Token);
+        await started.Task;
+
+        await cancellation.CancelAsync();
+        await callbackRan.Task;
+
+        var awaiting = () => cancelled;
+        await awaiting.Should().ThrowAsync<OperationCanceledException>();
+        (await rig.A.CallAsync("echo", Json("1"))).GetInt32().Should().Be(1);
+        runB.IsCompleted.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_deadline_for_a_handler_whose_callback_throws_is_still_answered()
+    {
+        await using var rig = new Rig();
+        var started = NewSignal();
+        rig.B.Handle("park", async (_, _, cancellationToken) =>
+        {
+            cancellationToken.Register(() => throw new InvalidOperationException("callback failure"));
+            started.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            return Json("null");
+        });
+        rig.B.Handle("echo", (_, payload, _) => Task.FromResult(payload));
+        _ = rig.RunA();
+        _ = rig.RunB();
+        var call = rig.A.CallAsync("park", Json("null"), deadline: TimeSpan.FromSeconds(2));
+        await started.Task;
+
+        rig.TimeB.Advance(TimeSpan.FromSeconds(2));
+
+        var awaiting = () => call;
+        (await awaiting.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
+        (await rig.A.CallAsync("echo", Json("1"))).GetInt32().Should().Be(1);
+    }
+
     [Theory]
     [InlineData(0, 15, 64)]
     [InlineData(5, 9, 64)]

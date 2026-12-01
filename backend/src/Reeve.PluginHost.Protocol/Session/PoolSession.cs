@@ -250,17 +250,29 @@ public sealed partial class PoolSession : IAsyncDisposable
         Interlocked.CompareExchange(ref endReason, (int)reason, NotEnded);
         Interlocked.Exchange(ref state, Ended);
         sessionCancellation.Cancel();
-        foreach (var call in inbound.Values)
-        {
-            call.Cancellation.Cancel();
-        }
-
         foreach (var id in pending.Keys)
         {
             if (pending.TryRemove(id, out var removed))
             {
                 removed.TrySetException(SessionEnded());
             }
+        }
+
+        foreach (var call in inbound.Values)
+        {
+            CancelHandler(call);
+        }
+    }
+
+    private void CancelHandler(InboundCall call)
+    {
+        try
+        {
+            call.Cancellation.Cancel();
+        }
+        catch (AggregateException exception)
+        {
+            LogHandlerCancellationFailed(logger, exception);
         }
     }
 
@@ -313,7 +325,7 @@ public sealed partial class PoolSession : IAsyncDisposable
     {
         if (inbound.TryGetValue(id, out var call))
         {
-            call.Cancellation.Cancel();
+            CancelHandler(call);
         }
     }
 
@@ -352,7 +364,7 @@ public sealed partial class PoolSession : IAsyncDisposable
 
         if (Volatile.Read(ref state) == Ended)
         {
-            call.Cancellation.Cancel();
+            CancelHandler(call);
         }
 
         if (request.DeadlineMs is { } deadlineMs)
@@ -361,7 +373,7 @@ public sealed partial class PoolSession : IAsyncDisposable
                 _ =>
                 {
                     call.DeadlineExpired = true;
-                    call.Cancellation.Cancel();
+                    CancelHandler(call);
                 },
                 null,
                 TimeSpan.FromMilliseconds(deadlineMs),
@@ -488,6 +500,9 @@ public sealed partial class PoolSession : IAsyncDisposable
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The handler for pool target {Target} failed.")]
     private static partial void LogHandlerFailed(ILogger logger, Exception exception, string target);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "A cancellation callback registered by a pool handler threw.")]
+    private static partial void LogHandlerCancellationFailed(ILogger logger, Exception exception);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "A heartbeat was not sent because the session is closing.")]
     private static partial void LogHeartbeatNotSent(ILogger logger);
