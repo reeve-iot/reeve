@@ -12,6 +12,7 @@
     <Project Path="backend/src/Reeve.Discovery.Contracts/Reeve.Discovery.Contracts.csproj" />
     <Project Path="backend/src/Reeve.Ble.Decoding/Reeve.Ble.Decoding.csproj" />
     <Project Path="backend/src/Reeve.PluginHost.Protocol/Reeve.PluginHost.Protocol.csproj" />
+    <Project Path="backend/src/Reeve.PluginHost/Reeve.PluginHost.csproj" />
   </Folder>
   <Folder Name="/services/">
     <Project Path="services/adapter-protocol/Reeve.Adapters.Protocol/Reeve.Adapters.Protocol.csproj" />
@@ -32,6 +33,7 @@
     <Project Path="backend/tests/Reeve.Infrastructure.Tests/Reeve.Infrastructure.Tests.csproj" />
     <Project Path="backend/tests/Reeve.Ble.Decoding.Tests/Reeve.Ble.Decoding.Tests.csproj" />
     <Project Path="backend/tests/Reeve.PluginHost.Protocol.Tests/Reeve.PluginHost.Protocol.Tests.csproj" />
+    <Project Path="backend/tests/Reeve.PluginHost.Tests/Reeve.PluginHost.Tests.csproj" />
     <Project Path="backend/tests/Reeve.TestInfrastructure/Reeve.TestInfrastructure.csproj" />
   </Folder>
   <Folder Name="/tools/">

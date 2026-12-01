@@ -27,6 +27,8 @@ repositories. They are listed in `Directory.Packages.props` and are never refere
 | `Reeve.Adapters.Protocol` | The wire protocol between the host and an out-of-process adapter. | nothing | `services/adapter-protocol/` |
 | `Reeve.MatterBridge.Protocol` | The wire protocol between the host and the Matter bridge sidecar. | Adapters.Protocol, Contracts | `services/adapter-protocol/` |
 | `Reeve.Adapters.Protocol.MockGateway` | Mock workload-gateway conformance fixtures for adapter and sidecar session clients, for plugin repositories' tests. | Adapters.Protocol | `services/adapter-protocol/` |
+| `Reeve.PluginHost.Protocol` | The private wire protocol between the backend and a pool process: the frame codec, the messages, the handshake and the symmetric request session. | nothing | `Frames/`, `Messages/`, `Handshake/`, `Session/` |
+| `Reeve.PluginHost` | The pool process, the `plugin-host` executable: it says hello over two inherited pipes, runs a session and answers `pool.ping` and `pool.shutdown`. | Reeve.PluginHost.Protocol | none |
 
 The repository also holds projects outside the backend solution folders: `tools/Reeve.PluginDev` (the plugin
 development CLI), the benchmark and conformance generator tools under `tools/`, the HelloWorld plugin under
@@ -74,7 +76,7 @@ are Android workload projects and are not part of `Reeve.slnx`; see [mobile.md](
 
 | Project | Tier | Needs |
 | --- | --- | --- |
-| `Reeve.Domain.Tests`, `Reeve.Application.Tests`, `Reeve.Api.Tests`, `Reeve.Api.E2E.Tests`, `Reeve.Infrastructure.Tests`, `Reeve.Ble.Decoding.Tests`, `ContractsCodegen.Tests`, `Reeve.PluginAuthoring.Tests`, `Reeve.Adapters.Protocol.Tests`, `Reeve.MatterBridge.Protocol.Tests`, `Reeve.PluginDev.Tests` | unit | nothing external; parts run on the in-memory persistence provider |
+| `Reeve.Domain.Tests`, `Reeve.Application.Tests`, `Reeve.Api.Tests`, `Reeve.Api.E2E.Tests`, `Reeve.Infrastructure.Tests`, `Reeve.Ble.Decoding.Tests`, `ContractsCodegen.Tests`, `Reeve.PluginAuthoring.Tests`, `Reeve.Adapters.Protocol.Tests`, `Reeve.MatterBridge.Protocol.Tests`, `Reeve.PluginDev.Tests`, `Reeve.PluginHost.Protocol.Tests`, `Reeve.PluginHost.Tests` | unit | nothing external; parts run on the in-memory persistence provider |
 | `Reeve.Adapters.Protocol.ReflectionFree.Tests` | unit | nothing external; runs with System.Text.Json reflection turned off, as a trimmed or NativeAOT adapter does |
 | `Reeve.Api.IntegrationTests` | integration | containerised PostgreSQL/TimescaleDB and Redis (Docker). The `ClusterAcceptance` collection runs three replicas against one database to exercise failover, rolling restarts and cross-replica requests |
 | `Reeve.Infrastructure.IntegrationTests` | integration | a throwaway database per test with the real migration applied (Docker) |

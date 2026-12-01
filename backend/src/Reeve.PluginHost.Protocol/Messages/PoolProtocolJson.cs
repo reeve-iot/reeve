@@ -11,6 +11,8 @@ namespace Reeve.PluginHost.Protocol.Messages;
 [JsonSerializable(typeof(PoolRequest))]
 [JsonSerializable(typeof(PoolResponse))]
 [JsonSerializable(typeof(PoolCancel))]
+[JsonSerializable(typeof(PoolPingResponse))]
+[JsonSerializable(typeof(PoolEmpty))]
 public sealed partial class PoolProtocolJson : JsonSerializerContext
 {
     public static PoolFrame ToFrame<T>(PoolFrameKind kind, T message, JsonTypeInfo<T> typeInfo) =>
