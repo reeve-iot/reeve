@@ -426,9 +426,10 @@ The host refuses a plugin block that declares any of these:
 | `CanSuspend` | Parking the run and being re-entered later |
 | An `Expression<T>` port (also inside a collection) or a port with `ScopeVariables` | Evaluating engine expressions while the block runs |
 
-A refusal declines the whole plugin, not only the block: the install is refused with `block_declaration_refused`, and a
-plugin already on disk is not loaded at boot or on reload. The message names the block and every rule it breaks. The
-same rule covers a WASM block descriptor, whose decline reason is `block_declaration_refused: …`.
+The refusal covers that block alone. The plugin installs and loads, and its other blocks and plugin types register as
+usual. The refused block is absent from the palette and from every run, the replica logs an Error naming the block and
+every rule it breaks, and a live update's outcome lists it (`blocks swapped live, except …`). The same rule covers a
+WASM block descriptor.
 
 `ExecuteAsync` receives the inputs as values and returns the outputs. `context.HostServices` is the facade built from
 the plugin's grant, as for an instance. `context.Services` resolves nothing, `context.SubCanvasExecutor` is absent, and

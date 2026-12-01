@@ -58,7 +58,8 @@ public sealed class WorkflowBlockRegistry : IWorkflowBlocks
                 return;
 
             var owner = factory is IPluginScopedBlockFactory scoped ? scoped.OwnerPluginTypeId : null;
-            if (owner is not null && (IsReservedForScript(factory, owner) || RefusesShadow(factory, owner, ownerMayOverwrite: false)))
+            if (owner is not null
+                && (IsNotAnActionBlock(factory, owner) || IsReservedForScript(factory, owner) || RefusesShadow(factory, owner, ownerMayOverwrite: false)))
                 return;
 
             _entries[factory.BlockTypeId] = new Entry(factory, owner);
@@ -79,6 +80,7 @@ public sealed class WorkflowBlockRegistry : IWorkflowBlocks
             foreach (var factory in factories)
             {
                 if (!IsDescribable(factory, failOnRefusal: false)
+                    || IsNotAnActionBlock(factory, ownerPluginTypeId)
                     || IsReservedForScript(factory, ownerPluginTypeId)
                     || RefusesShadow(factory, ownerPluginTypeId, ownerMayOverwrite: true))
                 {
@@ -130,6 +132,17 @@ public sealed class WorkflowBlockRegistry : IWorkflowBlocks
         }
 
         return removed;
+    }
+
+    private bool IsNotAnActionBlock(IWorkflowBlockFactory factory, string owner)
+    {
+        if (PluginActionBlock.RefusalOf(factory) is not { } refusal)
+            return false;
+
+        _logger?.LogError(
+            "Refusing plugin block '{BlockTypeId}' (owner '{Owner}') as not an action block: {Refusal} The plugin's other blocks and types load.",
+            factory.BlockTypeId, owner, refusal);
+        return true;
     }
 
     private bool IsReservedForScript(IWorkflowBlockFactory factory, string owner)

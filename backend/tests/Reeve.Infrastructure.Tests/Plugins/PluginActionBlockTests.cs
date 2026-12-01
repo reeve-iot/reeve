@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Tests.Shared;
 using ReeveWorkflow.Abstractions;
+using ReeveWorkflow.Core.Compilation;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
@@ -21,6 +22,7 @@ public sealed class PluginActionBlockTests
         { "generic ports", f => f with { Generic = [new WorkflowTypeParameter("T")] }, "TypeParameters T" },
         { "expression input", f => f with { In = [Port("When", "Expression<Boolean>")] }, "port 'When' of expression type" },
         { "expression collection", f => f with { In = [Port("Each", "Collection<Expression<String>>")] }, "port 'Each' of expression type" },
+        { "expression map", f => f with { In = [Port("ByName", "Map<String,Expression<Int>>")] }, "port 'ByName' of expression type" },
         { "expression output", f => f with { Out = [Port("Later", "Expression<String>")] }, "port 'Later' of expression type" },
         {
             "scope variables",
@@ -34,52 +36,33 @@ public sealed class PluginActionBlockTests
     public void A_plugin_block_that_controls_flow_is_refused_with_the_reason(
         string _, Func<ActionBlockFactory, ActionBlockFactory> declare, string reason)
     {
-        var factory = declare(new ActionBlockFactory());
+        var refusal = PluginActionBlock.RefusalOf(declare(new ActionBlockFactory()));
 
-        var act = () => PluginActionBlock.Read(factory, TestTypeRegistry.Create());
-
-        act.Should().Throw<InvalidOperationException>()
-            .Which.Message.Should().Contain("'acme.action' is not an action block").And.Contain(reason);
+        refusal.Should().NotBeNull().And.Contain(reason).And.Contain("action blocks only");
     }
 
     [Fact]
     public void A_refusal_names_every_rule_the_block_breaks()
     {
-        var factory = new ActionBlockFactory { SubCanvases = ["body"], Suspends = true };
+        var refusal = PluginActionBlock.RefusalOf(new ActionBlockFactory { SubCanvases = ["body"], Suspends = true });
 
-        var act = () => PluginActionBlock.Read(factory, TestTypeRegistry.Create());
-
-        act.Should().Throw<InvalidOperationException>()
-            .Which.Message.Should().Contain("sub-canvases").And.Contain("CanSuspend");
+        refusal.Should().Contain("sub-canvases").And.Contain("CanSuspend");
     }
 
     [Fact]
-    public void An_action_block_with_fixed_ports_configuration_secrets_and_flags_is_read()
+    public void An_action_block_with_fixed_ports_configuration_secrets_and_flags_is_not_refused()
     {
         var factory = new ActionBlockFactory
         {
             In = [Port("Headers", "Map<String,String>") with { SecretValues = true }, Port("Count", "Int")],
             Out = [Port("Status", "Int"), Port("Lines", "Collection<String>")],
-            Config = [new BlockConfigFieldDefinition("mode", "Mode", ConfigFieldType.String, Required: false) { AllowedValues = ["a", "b"] }],
+            Config = [new BlockConfigFieldDefinition("mode", "Mode", ConfigFieldType.Enum, Required: false) { AllowedValues = ["a", "b"] }],
             Idempotent = true,
             Privileged = true,
         };
 
-        var shape = PluginActionBlock.Read(factory, TestTypeRegistry.Create());
-
-        shape.BlockTypeId.Should().Be("acme.action");
-        shape.Inputs.Select(p => p.Name).Should().Equal("Headers", "Count");
-        shape.SubCanvasNames.Should().BeEmpty();
-    }
-
-    [Fact]
-    public void An_action_block_still_answers_to_the_librarys_own_declaration_rules()
-    {
-        var factory = new ActionBlockFactory { In = [Port("Value", "$T")] };
-
-        var act = () => PluginActionBlock.Read(factory, TestTypeRegistry.Create());
-
-        act.Should().Throw<Exception>().Which.Message.Should().NotContain("not an action block");
+        PluginActionBlock.RefusalOf(factory).Should().BeNull();
+        BlockShape.FromPlugin(factory, TestTypeRegistry.Create()).BlockTypeId.Should().Be("acme.action");
     }
 
     private static BlockPortDefinition Port(string name, string type) =>

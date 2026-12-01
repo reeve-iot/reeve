@@ -504,7 +504,7 @@ public sealed class PluginLoader(
                 var registration = (IWorkflowBlockRegistration)Activator.CreateInstance(registrationType)!;
                 foreach (var factory in registration.GetWorkflowBlockFactories())
                 {
-                    _ = PluginActionBlock.Read(factory, typeRegistry);
+                    _ = BlockShape.FromPlugin(factory, typeRegistry);
                     blocks?.Add(factory);
                 }
             }

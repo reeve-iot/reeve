@@ -1,22 +1,16 @@
 using ReeveWorkflow.Abstractions;
-using ReeveWorkflow.Core.Compilation;
 
 namespace Reeve.Infrastructure.Plugins;
 
 internal static class PluginActionBlock
 {
-    public static BlockShape Read(IWorkflowBlockFactory factory, IWorkflowTypeRegistry typeRegistry)
+    public static string? RefusalOf(IWorkflowBlockFactory factory)
     {
         var refusals = RefusalsOf(factory);
-        if (refusals.Count > 0)
-        {
-            throw new InvalidOperationException(
-                $"Plugin block '{factory.BlockTypeId}' is not an action block: it {string.Join("; it ", refusals)}. "
-                + "A plugin contributes action blocks only, with fixed input and output ports and one execution from inputs to outputs; "
-                + "control flow is built into the host.");
-        }
-
-        return BlockShape.FromPlugin(factory, typeRegistry);
+        return refusals.Count == 0
+            ? null
+            : $"it {string.Join("; it ", refusals)}. A plugin contributes action blocks only, with fixed input and output "
+              + "ports and one execution from inputs to outputs; control flow is built into the host.";
     }
 
     public static IReadOnlyList<string> RefusalsOf(IWorkflowBlockFactory factory)
@@ -33,7 +27,7 @@ internal static class PluginActionBlock
             refusals.Add("declares dynamic ports (HasDynamicPorts)");
         if (factory.PortsAreResolvedElsewhere)
             refusals.Add("has ports resolved elsewhere (PortsAreResolvedElsewhere)");
-        if (factory.RunsWorkflowFrom is not null)
+        if (!string.IsNullOrEmpty(factory.RunsWorkflowFrom))
             refusals.Add($"runs another workflow (RunsWorkflowFrom '{factory.RunsWorkflowFrom}')");
         if (factory.CanSuspend)
             refusals.Add("may suspend the run (CanSuspend)");
@@ -52,5 +46,9 @@ internal static class PluginActionBlock
     }
 
     private static bool HoldsExpression(PortValueType type) =>
-        type.IsExpression || ((type.IsCollection || type.IsMap) && HoldsExpression(type.ElementType));
+        type.IsExpression || HoldsExpression(PortTerm.Parse(type.Name, PortTermGrammar.Declaration));
+
+    private static bool HoldsExpression(PortTerm term) =>
+        (term.Kind == PortTermKind.Constructor && string.Equals(term.Name, "Expression", StringComparison.Ordinal))
+        || term.Arguments.Any(HoldsExpression);
 }

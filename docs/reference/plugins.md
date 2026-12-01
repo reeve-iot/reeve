@@ -202,8 +202,8 @@ sub-canvas executor, and its expression evaluator throws. A block that declares 
 (`SubCanvasNames`, `OnlyDrivesItsSubCanvases`), declared outputs (`SupportsDeclaredOutputs`,
 `DeclaredOutputsCollect`), dynamic or generic ports (`HasDynamicPorts`, `TypeParameters`), ports resolved elsewhere
 (`PortsAreResolvedElsewhere`, `RunsWorkflowFrom`), suspension (`CanSuspend`) or an `Expression<T>` or scope-variable
-port is refused, and the refusal declines the plugin: `block_declaration_refused` at install, and no load at boot or
-reload. The rule is the same for a WASM block descriptor. `IsIdempotent` and `IsPrivileged` are allowed. See
+port is refused on its own: the plugin installs and its other blocks and types load, and the replica logs the refused
+block with every rule it breaks. The rule is the same for a WASM block descriptor. `IsIdempotent` and `IsPrivileged` are allowed. See
 [plugin authoring](../development/plugin-authoring.md#workflow-blocks-are-actions).
 
 ## Permissions

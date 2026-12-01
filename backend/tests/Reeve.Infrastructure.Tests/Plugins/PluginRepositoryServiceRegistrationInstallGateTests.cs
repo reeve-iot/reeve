@@ -97,18 +97,16 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
     }
 
     [Fact]
-    public async Task Installing_an_assembly_whose_block_drives_sub_canvases_is_refused()
+    public void A_block_that_is_not_an_action_does_not_decline_its_plugin_at_inspection()
     {
-        StageLayer("PluginWithControlFlowBlock", "ControlFlowBlock.dll");
-        SeedRelease("control-flow-block", "ControlFlowBlock.dll");
+        var dll = Path.Combine(_pluginsRoot, "inspect", "ControlFlowBlock.dll");
+        Directory.CreateDirectory(Path.GetDirectoryName(dll)!);
+        File.Copy(FixtureDll("PluginWithControlFlowBlock", null), dll);
 
-        var act = () => CreateService().InstallAsync(_actorId, _repoId, Request(), CancellationToken.None);
+        var inspection = NewLoader().InspectNativeRegistration(dll, "control-flow-block", []);
 
-        var thrown = await act.Should().ThrowAsync<PluginInstallFailedException>();
-        thrown.Which.Reason.Should().Be(PluginRepositoryService.BlockDeclarationRefusedReason);
-        thrown.Which.Message.Should().Contain("control-flow.loop").And.Contain("not an action block").And.Contain("sub-canvases (body)");
-        (Directory.Exists(_pluginsRoot) ? Directory.GetFiles(_pluginsRoot, "ControlFlowBlock.dll", SearchOption.AllDirectories) : []).Should().BeEmpty(
-            "a refused artifact is not left on disk");
+        inspection.Inspected.Should().BeTrue();
+        inspection.DeclinedReason.Should().BeNull("only the offending block is refused, when the registry reads it");
     }
 
     [Fact]

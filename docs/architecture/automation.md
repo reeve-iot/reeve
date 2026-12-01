@@ -35,10 +35,10 @@ and never change.
 
 A block id is registered once, and a plugin block cannot shadow a registered id. A plugin block is an action block with
 fixed ports and one execution; a plugin block that declares sub-canvases, declared, dynamic or generic outputs, ports
-resolved elsewhere, suspension or an expression port is refused (see
+resolved elsewhere, suspension or an expression port is refused alone, and its plugin's other blocks register (see
 [plugins](plugins.md#a-plugin-block-is-an-action-control-flow-belongs-to-the-host)). A refused built-in block fails
-startup and a refused plugin block is declined at plugin load. A plugin update replaces the plugin's whole set and never removes
-a block another owner holds. A block factory that cannot describe itself is dropped from the palette with an Error log.
+startup and a plugin block the library refuses to describe is declined at plugin load. A plugin update replaces the
+plugin's whole set and never removes a block another owner holds. A block factory that cannot describe itself is dropped from the palette with an Error log.
 In safe mode no run starts.
 
 ### Every start passes one gate for switched-off workflows
