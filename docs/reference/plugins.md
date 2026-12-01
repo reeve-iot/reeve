@@ -22,6 +22,10 @@ Native plugins run with the full trust of the backend process, so the permission
 In the WASM lane an ungranted capability is a host import that returns a wire-level denial, with no in-process
 reflection to escape through.
 
+The WASM lane is experimental. No production plugin is built on it, and a release may extend it, change its ABI
+incompatibly or remove it; see
+[the WASM lane is experimental](../architecture/plugins.md#the-wasm-lane-is-experimental).
+
 A WASM module is a workflow block, a notification sink, an HTTP endpoint or a trigger. The lane has no MQTT: the host
 refuses a module that reports the kind `mqtt-subscriber` or `device-driver` with `removed_kind`, and a module that
 imports `mqtt_publish` fails to load. A plugin that talks to a broker is a native plugin. See the

@@ -35,6 +35,15 @@ A WASM manifest declares its ABI version, and the host loads only modules with i
 A module with any other major version is skipped cleanly at install and at boot with a message naming the
 version, instead of failing later on a missing or reshaped import.
 
+### The WASM lane is experimental
+
+No production plugin is built on the WASM lane, so its sandbox, its ABI and its guest SDKs are unproven in use.
+Any release may add kinds and capabilities to it, replace the ABI with a new major version, or remove the lane.
+A host loads its own ABI major only, so a module built for an earlier one stops loading at that release. The
+boundary is the one described above, and a guest that gets past a denial is a vulnerability
+([constraints](constraints.md#a-native-plugin-is-trusted-code-not-a-sandbox)). What is missing is evidence from
+use, so an operator weighs the sandbox as a design and not as proven containment.
+
 ## Type, installation and instance
 
 A plugin type is three things that can disagree:

@@ -149,7 +149,8 @@ Postgres-native tooling described in [backup and restore](docs/operations/backup
   security response headers, but only the TLS terminator can speak for the whole origin.
 - Grant the workflow scripting permission to administrators only.
 - Prefer a WASM plugin for community code where one exists; treat a native plugin install as a
-  code-deployment decision.
+  code-deployment decision. The WASM lane is experimental: its sandbox is unproven in production use, and a
+  release may change or remove the lane.
 - Review the blocked-egress log when an integration appears to do nothing.
 - Keep plugin workloads away from Redis: it holds the session store, and whoever can read or write it can take or
   mint a signed-in session. The Compose stack and the Helm chart's built-in Redis require a password by default

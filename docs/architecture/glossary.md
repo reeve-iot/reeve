@@ -129,7 +129,8 @@ rule by which a plugin claims candidates and prefills its install form.
 
 **Plugin** — the distributed driver package: a manifest plus an artifact, released and versioned on its
 own cadence, that translates one vendor system to and from the canonical model. Runs in the **native**
-lane (a .NET assembly in-process, trusted code) or the **WebAssembly** lane (a real capability sandbox).
+lane (a .NET assembly in-process, trusted code) or the experimental **WebAssembly** lane (a real capability
+sandbox).
 
 **Adapter** — the out-of-process half of a plugin: a sidecar workload speaking the adapter protocol
 over the session plane to a paired thin in-process **adapter client plugin**. Exists because of
