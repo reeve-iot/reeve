@@ -46,6 +46,18 @@ Upgrading from 1.0.1:
   `busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec`, which now sets volume
   ownership for `fsGroup`.
 
+### Fixed
+
+- A replica that finishes the database initializer now releases the boot lock before it closes the lock's connection.
+  The server dropped the lock only once the session's backend had exited, so a waiting replica could find it still
+  held and wait another 2 s.
+- The first-run wizard asks again every 5 s while the demo-content check says no, so the demo card enables once the
+  simulator is healthy again instead of staying disabled until the step is reopened.
+- The backend image build retries the apt steps of its runtime stage when a mirror fails for a moment.
+- A workload observation delivery that was waiting behind a checkpoint restore can no longer reach the plugin after
+  the restore. The restore released the delivery gate before it discarded the pending deliveries, so a delivery the
+  restored state already held could land on top of it.
+
 ### Security
 
 - A workload parameter default can no longer name a secret. The host resolved a `ref:` default from the operator's
@@ -75,21 +87,6 @@ Upgrading from 1.0.1:
   - a sub-workflow owned by another user can no longer be resolved by its id;
   - debug sessions are looked up per owner;
   - workload containers are hardened as described under Upgrading.
-
-### Fixed
-
-- A replica that finishes the database initializer now releases the boot lock before it closes the lock's connection.
-  The server dropped the lock only once the session's backend had exited, so a waiting replica could find it still
-  held and wait another 2 s.
-- The first-run wizard asks again every 5 s while the demo-content check says no, so the demo card enables once the
-  simulator is healthy again instead of staying disabled until the step is reopened.
-- The backend image build retries the apt steps of its runtime stage when a mirror fails for a moment.
-- A workload observation delivery that was waiting behind a checkpoint restore can no longer reach the plugin after
-  the restore. The restore released the delivery gate before it discarded the pending deliveries, so a delivery the
-  restored state already held could land on top of it.
-
-### Security
-
 - A native plugin's signature now covers every file of its build: the entry assembly, its third-party assemblies,
   `.deps.json` and the native libraries of every runtime identifier. Before, only the entry assembly was signed, so
   whoever could publish to a plugin's repository could swap a dependency under a valid signature. A build that holds
