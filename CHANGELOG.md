@@ -6,6 +6,21 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-01
+
+Upgrading from 1.1.0:
+
+- The upgrade rolls replica by replica. `ReeveRollFrom` is 1.1.0 and the release adds no database migration. Going
+  back to 1.1.0 rolls too.
+- The host roll harness has not run for this window.
+- **Plugins first:** before upgrading the host, update every plugin that uses the host's MQTT client (Zigbee2MQTT,
+  Home Assistant MQTT discovery, Frigate detections) or `IPluginRoutes` to a release built against this SDK, and
+  rebuild Python WebAssembly modules with this SDK. The new host refuses the older builds at start (see Removed). While
+  the fleet is mixed, such a plugin keeps running only on the 1.1.0 replicas.
+- **Compose:** the pinned TimescaleDB image moves from 2.32.1 to 2.32.2. After a backup, bring the extension to the
+  image's version with `ALTER EXTENSION timescaledb UPDATE;`
+  ([upgrading](docs/operations/upgrading.md)).
+
 ### Added
 
 - Plugin workloads can declare the `SETUID` and `SETGID` capabilities together with `privileges.runAsRoot`
@@ -15,6 +30,8 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   in an update needs consent again. `schemas/deployment.schema.json`, and with it the plugin dev tool's deploy
   validation, refuses them without `runAsRoot: true`, as the parser does. A Kubernetes namespace that enforces the
   `restricted` Pod Security Standard refuses them; `baseline` allows them.
+- Pre-flight refuses a plugin build that uses a type of a host-shared assembly the host does not provide, with
+  `preflight_host_type_missing` naming each type, instead of letting it fail with a `TypeLoadException` at first use.
 
 ### Changed
 
@@ -26,11 +43,6 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   expression evaluator refuse. Branches, loops, Try/Catch, waits and sub-workflows stay built-in blocks.
 - The WebAssembly plugin lane is documented as experimental: a release may extend it, change its ABI incompatibly or
   remove it.
-
-### Added
-
-- Pre-flight refuses a plugin build that uses a type of a host-shared assembly the host does not provide, with
-  `preflight_host_type_missing` naming each type, instead of letting it fail with a `TypeLoadException` at first use.
 
 ### Removed
 
