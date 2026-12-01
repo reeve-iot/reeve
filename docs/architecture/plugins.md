@@ -535,6 +535,17 @@ the producer's facade and use its grants, and would pin the producer's context s
 Serialisation and meaning are a contract between the two plugins. Call depth is capped so a cycle terminates,
 and resolution is replica-local, so a peer call does not cross replicas.
 
+### A plugin block is an action; control flow belongs to the host
+
+A plugin's workflow block has fixed ports and runs once from inputs to outputs with the facade its grant builds. It
+declares no sub-canvas, declared or dynamic outputs, generic ports, ports resolved through another workflow,
+suspension, or expression-typed port, and inside a run its sub-canvas executor and expression evaluator refuse. One
+check reads every plugin block, native or WASM, before the library reads its shape, so a block that breaks the rule
+declines its plugin at install, boot and reload like any other refused block declaration. Keeping a plugin block to
+one call from inputs to outputs is what lets that call later run outside the backend process. Branches, loops,
+Try/Catch, waits and sub-workflows are the host's and the workflow library's own blocks. The author-facing rules are
+in [plugin authoring](../development/plugin-authoring.md#workflow-blocks-are-actions).
+
 ### Plugins report operator-actionable problems through an issue registry
 
 A plugin raises an issue with a stable code and a severity, optionally with a fix hint and a guided repair

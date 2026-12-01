@@ -45,6 +45,7 @@
     <Project Path="backend/tests/Fixtures/PluginWithJson13/PluginWithJson13.csproj" />
     <Project Path="backend/tests/Fixtures/PluginForPreflight/PluginForPreflight.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithWorkflowBlock/PluginWithWorkflowBlock.csproj" />
+    <Project Path="backend/tests/Fixtures/PluginWithControlFlowBlock/PluginWithControlFlowBlock.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithRefusedBlock/PluginWithRefusedBlock.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithNewerSharedSdk/PluginWithNewerSharedSdk.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithNewerSharedSdk.Stub/PluginWithNewerSharedSdk.Stub.csproj" />

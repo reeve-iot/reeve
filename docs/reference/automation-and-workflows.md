@@ -366,8 +366,9 @@ boundary, or "inside below 20 and after sunset" would go silent when sunset arri
 ## Blocks
 
 Block factories declare their input ports, output ports, sub-canvas names and configuration schema. The config panel,
-sub-canvas navigation and the palette are generated from those declarations. Plugins register further block types
-through the block-plugin interface. `*` marks a required input. Any input port also accepts an `expr:` expression.
+sub-canvas navigation and the palette are generated from those declarations. Plugins register further action
+blocks through the block-plugin interface; only the host's own blocks hold sub-canvases, suspend or evaluate
+expressions (see [plugin authoring](../development/plugin-authoring.md#workflow-blocks-are-actions)). `*` marks a required input. Any input port also accepts an `expr:` expression.
 
 **A block the host cannot describe is not registered.** A plugin block that throws while the host reads its
 description (for example one built against an incompatible SDK) is refused at registration and logged at Error with

@@ -170,7 +170,7 @@ internal sealed class WasmRegistrar(
         try
         {
             foreach (var blockFactory in prepared.BlockFactories)
-                _ = BlockShape.FromPlugin(blockFactory, typeRegistry);
+                _ = PluginActionBlock.Read(blockFactory, typeRegistry);
         }
         catch (Exception ex)
         {

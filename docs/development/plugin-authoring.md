@@ -406,6 +406,35 @@ Write a native plugin so that it does not depend on sharing a process with the h
 - Only the SDK's own subtypes cross. Report `CanonicalDevice` and `TypedDiscoveredDevice` through the records `Reeve.Contracts` and the SDK define, never a subclass of your own. The host drops a state whose `CanonicalDevice` is not a `Reeve.Contracts` type and logs why. A discovered device of an unknown subtype is stored as `Unknown`.
 - A completed `IDeviceEventSink` call means accepted, not stored. A state change completes once the host has buffered it. The host applies one source's states in order and, under ingest pressure, keeps the latest and may drop the ones before it. The other calls complete once applied today, but do not depend on that.
 
+## Workflow blocks are actions
+
+A plugin contributes action blocks only: a block with fixed input and output ports that runs once from its inputs to
+its outputs. Branches, loops, Try/Catch, waits and sub-workflow calls are built into the host. A block factory declares
+its id, display name, description, category, input and output ports and configuration schema, and may also say
+`IsIdempotent` (a crash re-runs it) and `IsPrivileged` (a workflow holding it runs only for someone trusted with
+privileged blocks). A port takes any registered type, a `Map<String,String>` port may carry `SecretValues`, and a
+collection or map port is still one value.
+
+The host refuses a plugin block that declares any of these:
+
+| Declaration | What it would need |
+|---|---|
+| `SubCanvasNames`, `OnlyDrivesItsSubCanvases` | Running the engine's sub-canvases from inside the block |
+| `SupportsDeclaredOutputs`, `DeclaredOutputsCollect` | Ports the author declares per node and maps onto sub-canvases |
+| `HasDynamicPorts`, `TypeParameters` | Ports whose list or type is decided per node |
+| `PortsAreResolvedElsewhere`, `RunsWorkflowFrom` | Ports belonging to another workflow, which the block runs |
+| `CanSuspend` | Parking the run and being re-entered later |
+| An `Expression<T>` port (also inside a collection) or a port with `ScopeVariables` | Evaluating engine expressions while the block runs |
+
+A refusal declines the whole plugin, not only the block: the install is refused with `block_declaration_refused`, and a
+plugin already on disk is not loaded at boot or on reload. The message names the block and every rule it breaks. The
+same rule covers a WASM block descriptor, whose decline reason is `block_declaration_refused: …`.
+
+`ExecuteAsync` receives the inputs as values and returns the outputs. `context.HostServices` is the facade built from
+the plugin's grant, as for an instance. `context.Services` resolves nothing, `context.SubCanvasExecutor` is absent, and
+`context.Expressions.Evaluate` throws. A block cannot park the run: the suspension types live in `ReeveWorkflow.Core`,
+which a plugin does not reference (see [what a plugin may reference](../reference/plugins.md#what-a-plugin-may-reference)).
+
 ## Adapter frames on every replica
 
 A plugin that runs a sidecar receives the sidecar's frames through two optional interfaces on the plugin object.

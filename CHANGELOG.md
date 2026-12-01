@@ -6,6 +6,15 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking for plugins:** a plugin workflow block must be an action block, with fixed input and output ports and one
+  execution from inputs to outputs. A native or WASM block that declares sub-canvases, declared or dynamic outputs,
+  generic ports, ports resolved through another workflow, suspension (`CanSuspend`) or an `Expression<T>` or
+  scope-variable port is refused, and the refusal declines its plugin: the install fails with
+  `block_declaration_refused` and an installed one no longer loads. Inside a run a plugin block's sub-canvas executor
+  and expression evaluator refuse. Branches, loops, Try/Catch, waits and sub-workflows stay built-in blocks.
+
 ### Fixed
 
 - `Reeve.Adapters.Protocol`: an adapter published with NativeAOT or trimming can now send a `byte`, `sbyte`, `short`,

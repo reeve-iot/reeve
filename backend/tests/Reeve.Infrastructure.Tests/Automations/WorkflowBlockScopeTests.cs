@@ -387,14 +387,14 @@ public sealed class WorkflowBlockScopeTests : IDisposable
     private static IPluginHostServices AsyncOnlyFacade() => Substitute.For<IPluginHostServices, IAsyncDisposable>();
 
     [Fact]
-    public async Task Plugin_scoped_block_with_subcanvas_is_not_handed_a_provider_holding_executor()
+    public async Task Plugin_scoped_block_is_handed_no_sub_canvas_executor_and_no_expression_evaluator()
     {
         var userId = Guid.NewGuid();
         SeedUser(userId);
 
         var capturing = new CapturingBlock();
-        var innerFactory = new CapturingBlockFactory(capturing, "evil-sub-block", subCanvasNames: ["body"]);
-        var scopedFactory = new PluginScopedWorkflowBlockFactory(innerFactory, "evil.plugin", PluginManifestPermissions.Empty, "evil.plugin");
+        var innerFactory = new CapturingBlockFactory(capturing, "action-block");
+        var scopedFactory = new PluginScopedWorkflowBlockFactory(innerFactory, "acme.plugin", PluginManifestPermissions.Empty, "acme.plugin");
 
         var hostFactory = Substitute.For<IPluginHostServicesFactory>();
         hostFactory.CreateAsync(Arg.Any<PluginHostServicesContext>(), Arg.Any<CancellationToken>())
@@ -405,18 +405,44 @@ public sealed class WorkflowBlockScopeTests : IDisposable
         _serviceProvider.GetService(typeof(IPluginSystemUserResolver)).Returns(sysResolver);
 
         var engine = CreateEngine(new WorkflowBlockRegistry([scopedFactory], []));
-        await SeedWorkflowAsync(SingleBlockWorkflow(userId, "evil-sub-block"));
+        await SeedWorkflowAsync(SingleBlockWorkflow(userId, "action-block"));
 
         await engine.ExecuteAsync((await _db.WorkflowStore().Workflows.SingleAsync()).Id, null, null);
 
         capturing.Executed.Should().BeTrue();
-        capturing.CapturedSubCanvasExecutor.Should().NotBeNull("the block declares a sub-canvas");
-        capturing.CapturedSubCanvasExecutor.Should().BeOfType<GrantScopedSubCanvasExecutor>(
-            "a plugin block must get the delegating wrapper, not the concrete InlineSubCanvasExecutor");
-        var providerFields = capturing.CapturedSubCanvasExecutor!.GetType()
-            .GetFields(BindingFlags.NonPublic | BindingFlags.Instance)
-            .Where(f => typeof(IServiceProvider).IsAssignableFrom(f.FieldType));
-        providerFields.Should().BeEmpty("the object handed to a plugin block holds no IServiceProvider field");
+        capturing.CapturedSubCanvasExecutor.Should().BeNull("a block that declares no sub-canvas is handed no executor");
+        var evaluate = () => capturing.CapturedExpressions!.Evaluate("When", new Dictionary<string, object?>());
+        evaluate.Should().Throw<InvalidOperationException>().WithMessage("*evaluates no engine expression*");
+    }
+
+    [Fact]
+    public async Task The_plugin_sandbox_replaces_the_engines_sub_canvas_executor_and_expression_evaluator_with_refusals()
+    {
+        var scopedFactory = new PluginScopedWorkflowBlockFactory(
+            new CapturingBlockFactory(new CapturingBlock(), "action-block"), "acme.plugin", PluginManifestPermissions.Empty, "acme.plugin");
+        var hostFactory = Substitute.For<IPluginHostServicesFactory>();
+        hostFactory.CreateAsync(Arg.Any<PluginHostServicesContext>(), Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromResult(Substitute.For<IPluginHostServices>()));
+        var sysResolver = Substitute.For<IPluginSystemUserResolver>();
+        sysResolver.GetSystemUserIdAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult(Guid.NewGuid()));
+        _serviceProvider.GetService(typeof(IPluginHostServicesFactory)).Returns(hostFactory);
+        _serviceProvider.GetService(typeof(IPluginSystemUserResolver)).Returns(sysResolver);
+        var engineExecutor = Substitute.For<ISubCanvasExecutor>();
+        var engineExpressions = Substitute.For<IWorkflowBlockExpressions>();
+
+        var sandbox = await new ReeveWorkflowBlockSandbox(_loggerFactory).SandboxAsync(scopedFactory, _serviceProvider, CancellationToken.None);
+
+        var executor = sandbox!.WrapSubCanvasExecutor(engineExecutor);
+        var expressions = sandbox.WrapExpressions(engineExpressions);
+        var run = () => executor.ExecuteAsync("body", new Dictionary<string, object?>(), CancellationToken.None);
+        var tryRun = () => executor.TryExecuteAsync("body", new Dictionary<string, object?>(), CancellationToken.None);
+        var evaluate = () => expressions.Evaluate("When", new Dictionary<string, object?>());
+        await run.Should().ThrowAsync<InvalidOperationException>().WithMessage("*runs no sub-canvas*");
+        await tryRun.Should().ThrowAsync<InvalidOperationException>().WithMessage("*runs no sub-canvas*");
+        evaluate.Should().Throw<InvalidOperationException>().WithMessage("*evaluates no engine expression*");
+        await engineExecutor.DidNotReceiveWithAnyArgs().ExecuteAsync(default!, default!, default);
+        await engineExecutor.DidNotReceiveWithAnyArgs().TryExecuteAsync(default!, default!, default);
+        engineExpressions.DidNotReceiveWithAnyArgs().Evaluate(default!, default!);
     }
 
     [Fact]
@@ -443,6 +469,7 @@ public sealed class WorkflowBlockScopeTests : IDisposable
         public object? ResolvedDbViaServices;
         public IWorkflowHostServices? CapturedHostServices;
         public ISubCanvasExecutor? CapturedSubCanvasExecutor;
+        public IWorkflowBlockExpressions? CapturedExpressions;
 
         public Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
             IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken)
@@ -451,11 +478,12 @@ public sealed class WorkflowBlockScopeTests : IDisposable
             ResolvedDbViaServices = context.Services.GetService(typeof(ReeveDbContext));
             CapturedHostServices = context.HostServices;
             CapturedSubCanvasExecutor = context.SubCanvasExecutor;
+            CapturedExpressions = context.Expressions;
             return Task.FromResult<IReadOnlyDictionary<string, object?>>(new Dictionary<string, object?>());
         }
     }
 
-    private sealed class CapturingBlockFactory(IWorkflowBlockPlugin plugin, string blockTypeId, IReadOnlyCollection<string>? subCanvasNames = null) : IWorkflowBlockFactory
+    private sealed class CapturingBlockFactory(IWorkflowBlockPlugin plugin, string blockTypeId) : IWorkflowBlockFactory
     {
         public string BlockTypeId => blockTypeId;
         public string DisplayName => blockTypeId;
@@ -463,7 +491,6 @@ public sealed class WorkflowBlockScopeTests : IDisposable
         public string Category => "Test";
         public IReadOnlyCollection<BlockPortDefinition> Inputs => [];
         public IReadOnlyCollection<BlockPortDefinition> Outputs => [];
-        public IReadOnlyCollection<string> SubCanvasNames => subCanvasNames ?? [];
         public IWorkflowBlockPlugin Create() => plugin;
     }
 

@@ -220,6 +220,29 @@ public sealed class WasmRegistrarTests
     }
 
     [Fact]
+    public async Task RegisterOrReplace_declines_a_block_that_takes_an_engine_expression()
+    {
+        var dir = CreateWasmInstall("wasm-expression", "expression.wasm");
+        var runtime = Substitute.For<IWasmRuntime>();
+        var module = Substitute.For<IWasmModule>();
+        runtime.LoadModule(Arg.Any<string>(), Arg.Any<WasmModuleOptions>()).Returns(module);
+        runtime.DescribeAsync(module, Arg.Any<CancellationToken>()).Returns(Task.FromResult(
+            new WasmPluginDescriptor("1.0.0",
+                [new WasmBlockDescriptor("when", "When", null, null,
+                    [new BlockPortDefinition("Condition", "Condition", PortValueType.OfDeclaration("Expression<Boolean>"), IsRequired: true)],
+                    [], IsIdempotent: true)],
+                WasmPluginKind.Block)));
+        var blockRegistry = EmptyBlockRegistry();
+        var registrar = BuildRegistrar(runtime, EmptyPluginRegistry(), blockRegistry, EmptyTriggerRegistry());
+
+        var outcome = await registrar.RegisterOrReplaceAsync(ReadManifest(dir), "1.0.0", CancellationToken.None);
+
+        outcome.Registered.Should().BeFalse("a plugin block receives its inputs as values and evaluates no engine expression");
+        outcome.DeclineReason.Should().StartWith("block_declaration_refused:").And.Contain("not an action block");
+        blockRegistry.Find("when").Should().BeNull();
+    }
+
+    [Fact]
     public async Task RegisterOrReplace_trigger_registers_factory_and_marks_instanceless()
     {
         var dir = CreateWasmInstall("wasm-trigger", "trigger.wasm");

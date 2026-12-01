@@ -97,6 +97,21 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
     }
 
     [Fact]
+    public async Task Installing_an_assembly_whose_block_drives_sub_canvases_is_refused()
+    {
+        StageLayer("PluginWithControlFlowBlock", "ControlFlowBlock.dll");
+        SeedRelease("control-flow-block", "ControlFlowBlock.dll");
+
+        var act = () => CreateService().InstallAsync(_actorId, _repoId, Request(), CancellationToken.None);
+
+        var thrown = await act.Should().ThrowAsync<PluginInstallFailedException>();
+        thrown.Which.Reason.Should().Be(PluginRepositoryService.BlockDeclarationRefusedReason);
+        thrown.Which.Message.Should().Contain("control-flow.loop").And.Contain("not an action block").And.Contain("sub-canvases (body)");
+        (Directory.Exists(_pluginsRoot) ? Directory.GetFiles(_pluginsRoot, "ControlFlowBlock.dll", SearchOption.AllDirectories) : []).Should().BeEmpty(
+            "a refused artifact is not left on disk");
+    }
+
+    [Fact]
     public async Task Installing_an_assembly_that_declares_a_registration_passes_the_gate()
     {
         StageLayer("PluginWithDuplicateId", "DuplicateId.dll");

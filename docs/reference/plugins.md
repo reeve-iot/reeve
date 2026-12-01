@@ -194,6 +194,18 @@ The services a plugin sees are scoped to it:
   when they exceed either.
 - The seeded instance of the platform-owned `system` plugin is hidden from listings and answers 404 from every instance endpoint.
 
+## Workflow blocks
+
+A plugin block is an action block: fixed input and output ports, a configuration schema and one execution from inputs
+to outputs with the grant-built facade as `context.HostServices`. Its `context.Services` resolves nothing, it gets no
+sub-canvas executor, and its expression evaluator throws. A block that declares sub-canvases
+(`SubCanvasNames`, `OnlyDrivesItsSubCanvases`), declared outputs (`SupportsDeclaredOutputs`,
+`DeclaredOutputsCollect`), dynamic or generic ports (`HasDynamicPorts`, `TypeParameters`), ports resolved elsewhere
+(`PortsAreResolvedElsewhere`, `RunsWorkflowFrom`), suspension (`CanSuspend`) or an `Expression<T>` or scope-variable
+port is refused, and the refusal declines the plugin: `block_declaration_refused` at install, and no load at boot or
+reload. The rule is the same for a WASM block descriptor. `IsIdempotent` and `IsPrivileged` are allowed. See
+[plugin authoring](../development/plugin-authoring.md#workflow-blocks-are-actions).
+
 ## Permissions
 
 A manifest declares permission `codes` (each optionally `required`), `deviceTypes` and `hosts`. The
