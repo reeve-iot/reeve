@@ -18,7 +18,7 @@ public static class PoolHandshake
             throw new PoolProtocolException(PoolRefusals.HandshakeClosed, "The host closed the stream before the hello was written.");
         }
 
-        var frame = await ReadWithinTimeoutAsync(input, timeProvider, cancellationToken).ConfigureAwait(false);
+        var frame = await ReadWithinTimeoutAsync(input, Timeout, timeProvider, cancellationToken).ConfigureAwait(false);
         if (frame is null)
         {
             throw new PoolProtocolException(PoolRefusals.HandshakeClosed, "The host closed the stream before it answered the hello.");
@@ -39,12 +39,15 @@ public static class PoolHandshake
         }
     }
 
-    public static async Task<PoolHandshakeResult> AcceptAsync(Stream input, Stream output, string hostBuild, int heartbeatSeconds, Func<PoolHello, string?> admit, TimeProvider timeProvider, CancellationToken cancellationToken)
+    public static Task<PoolHandshakeResult> AcceptAsync(Stream input, Stream output, string hostBuild, int heartbeatSeconds, Func<PoolHello, string?> admit, TimeProvider timeProvider, CancellationToken cancellationToken) =>
+        AcceptAsync(input, output, hostBuild, heartbeatSeconds, admit, Timeout, timeProvider, cancellationToken);
+
+    public static async Task<PoolHandshakeResult> AcceptAsync(Stream input, Stream output, string hostBuild, int heartbeatSeconds, Func<PoolHello, string?> admit, TimeSpan timeout, TimeProvider timeProvider, CancellationToken cancellationToken)
     {
         PoolFrame? frame;
         try
         {
-            frame = await ReadWithinTimeoutAsync(input, timeProvider, cancellationToken).ConfigureAwait(false);
+            frame = await ReadWithinTimeoutAsync(input, timeout, timeProvider, cancellationToken).ConfigureAwait(false);
         }
         catch (PoolProtocolException exception) when (exception.Code == PoolRefusals.HandshakeTimeout)
         {
@@ -111,9 +114,9 @@ public static class PoolHandshake
         return new PoolHandshakeResult(false, null, refusal);
     }
 
-    private static async Task<PoolFrame?> ReadWithinTimeoutAsync(Stream input, TimeProvider timeProvider, CancellationToken cancellationToken)
+    private static async Task<PoolFrame?> ReadWithinTimeoutAsync(Stream input, TimeSpan limit, TimeProvider timeProvider, CancellationToken cancellationToken)
     {
-        using var timeout = new CancellationTokenSource(Timeout, timeProvider);
+        using var timeout = new CancellationTokenSource(limit, timeProvider);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
         try
         {
@@ -121,7 +124,7 @@ public static class PoolHandshake
         }
         catch (OperationCanceledException) when (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
-            throw new PoolProtocolException(PoolRefusals.HandshakeTimeout, $"No frame arrived within {Timeout.TotalSeconds:0} seconds.");
+            throw new PoolProtocolException(PoolRefusals.HandshakeTimeout, $"No frame arrived within {limit.TotalSeconds:0} seconds.");
         }
         catch (Exception exception) when (exception is IOException or ObjectDisposedException)
         {

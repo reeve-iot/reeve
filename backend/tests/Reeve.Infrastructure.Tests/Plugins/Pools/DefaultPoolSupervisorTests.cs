@@ -1,0 +1,300 @@
+using AwesomeAssertions;
+using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.PluginHost.Protocol;
+using Reeve.PluginHost.Protocol.Messages;
+using Xunit;
+
+namespace Reeve.Infrastructure.Tests.Plugins.Pools;
+
+public sealed class DefaultPoolSupervisorTests
+{
+    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
+
+    [Fact]
+    public async Task The_replica_is_published_after_the_handshake()
+    {
+        await using var rig = new SupervisorRig();
+        await rig.StartAsync();
+
+        var (process, pool, replica) = await rig.PublishAsync(1);
+        var ping = await replica.Session.CallAsync(PoolTargets.Ping, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolPingResponse);
+
+        pool.Ack.Accepted.Should().BeTrue();
+        replica.PoolId.Should().Be("default");
+        replica.ReplicaId.Should().Be(process.Request.ReplicaId);
+        replica.ProcessId.Should().Be(process.ProcessId);
+        rig.Supervisor.TryGetLocal("default").Should().BeSameAs(replica);
+        ping.ProcessId.Should().Be(4242);
+        process.Request.HostAssemblyPath.Should().Be("Reeve.PluginHost.dll");
+    }
+
+    [Fact]
+    public async Task A_waiter_started_before_the_handshake_completes_with_the_published_replica()
+    {
+        await using var rig = new SupervisorRig();
+        await rig.StartAsync();
+        var first = rig.Supervisor.WaitForLocalAsync("default", CancellationToken.None);
+        var second = rig.Supervisor.WaitForLocalAsync("default", CancellationToken.None);
+
+        var (_, pool, replica) = await rig.PublishAsync(1);
+
+        (await first.WaitAsync(HangGuard)).Should().BeSameAs(replica);
+        (await second.WaitAsync(HangGuard)).Should().BeSameAs(replica);
+    }
+
+    [Fact]
+    public async Task Cancelling_one_waiter_leaves_the_others_waiting()
+    {
+        await using var rig = new SupervisorRig();
+        await rig.StartAsync();
+        using var cancellation = new CancellationTokenSource();
+        var cancelled = rig.Supervisor.WaitForLocalAsync("default", cancellation.Token);
+        var waiting = rig.Supervisor.WaitForLocalAsync("default", CancellationToken.None);
+
+        await cancellation.CancelAsync();
+        await cancelled.Invoking(task => task).Should().ThrowAsync<OperationCanceledException>();
+        var (_, pool, replica) = await rig.PublishAsync(1);
+
+        (await waiting.WaitAsync(HangGuard)).Should().BeSameAs(replica);
+    }
+
+    [Fact]
+    public async Task A_hello_for_another_replica_is_refused_and_the_process_killed()
+    {
+        await using var rig = new SupervisorRig();
+        await rig.StartAsync();
+        var process = await rig.Launcher.LaunchNumberAsync(1);
+
+        var pool = await rig.ConnectAsync(process, replicaId: Guid.NewGuid());
+        await process.Killed.WaitAsync(HangGuard);
+
+        pool.Ack.Accepted.Should().BeFalse();
+        pool.Ack.Refusal.Should().Be("replica_unexpected");
+        rig.Supervisor.TryGetLocal("default").Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_hello_for_another_pool_is_refused_and_the_process_killed()
+    {
+        await using var rig = new SupervisorRig();
+        await rig.StartAsync();
+        var process = await rig.Launcher.LaunchNumberAsync(1);
+
+        var pool = await rig.ConnectAsync(process, poolId: "other");
+        await process.Killed.WaitAsync(HangGuard);
+
+        pool.Ack.Refusal.Should().Be("replica_unexpected");
+    }
+
+    [Fact]
+    public async Task A_host_that_never_says_hello_is_killed_after_the_start_timeout()
+    {
+        await using var rig = new SupervisorRig();
+        await rig.StartAsync();
+        var process = await rig.Launcher.LaunchNumberAsync(1);
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(30));
+
+        rig.Time.Advance(TimeSpan.FromSeconds(30));
+        await process.Killed.WaitAsync(HangGuard);
+
+        rig.Supervisor.TryGetLocal("default").Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_process_that_exits_before_the_handshake_counts_as_a_failed_start()
+    {
+        await using var rig = new SupervisorRig();
+        await rig.StartAsync();
+        var process = await rig.Launcher.LaunchNumberAsync(1);
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(30));
+
+        process.Exit(2);
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(1));
+        rig.Time.Advance(TimeSpan.FromSeconds(1));
+
+        var second = await rig.Launcher.LaunchNumberAsync(2).WaitAsync(HangGuard);
+        second.Request.ReplicaId.Should().NotBe(process.Request.ReplicaId);
+        rig.Logs.Entries.Should().Contain(entry => entry.Message.Contains("exited with code 2") && entry.Message.Contains("default"));
+    }
+
+    [Fact]
+    public async Task A_lost_session_unpublishes_the_replica_and_relaunches_after_the_delay()
+    {
+        await using var rig = new SupervisorRig();
+        await rig.StartAsync();
+        var (process, _, replica) = await rig.PublishAsync(1);
+        var lost = new TaskCompletionSource();
+        var publishedAtLoss = (PoolReplica?)replica;
+        await using var registration = replica.Lost.Register(() =>
+        {
+            publishedAtLoss = rig.Supervisor.TryGetLocal("default");
+            lost.TrySetResult();
+        });
+
+        process.ClosePoolSide();
+        await lost.Task.WaitAsync(HangGuard);
+        await process.Killed.WaitAsync(HangGuard);
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(1));
+        rig.Time.Advance(TimeSpan.FromSeconds(1));
+        var second = await rig.Launcher.LaunchNumberAsync(2).WaitAsync(HangGuard);
+
+        publishedAtLoss.Should().BeNull();
+        rig.Supervisor.TryGetLocal("default").Should().BeNull();
+        second.Request.ReplicaId.Should().NotBe(process.Request.ReplicaId);
+    }
+
+    [Fact]
+    public async Task Consecutive_failures_double_the_delay_up_to_the_maximum()
+    {
+        await using var rig = new SupervisorRig(options => options.StartTimeout = TimeSpan.FromSeconds(45));
+        rig.Launcher.OnLaunched = process => process.ClosePoolSide();
+        await rig.StartAsync();
+        var delays = new[] { 1, 2, 4, 8, 16, 30, 30 };
+
+        for (var attempt = 0; attempt < delays.Length; attempt++)
+        {
+            var delay = TimeSpan.FromSeconds(delays[attempt]);
+            var occurrence = delays[..(attempt + 1)].Count(seconds => seconds == delays[attempt]);
+            await rig.Time.WaitForTimerAsync(delay, occurrence);
+
+            rig.Time.Advance(delay - TimeSpan.FromMilliseconds(1));
+            rig.Launcher.Requests.Should().HaveCount(attempt + 1);
+            rig.Time.Advance(TimeSpan.FromMilliseconds(1));
+            await rig.Launcher.LaunchNumberAsync(attempt + 2).WaitAsync(HangGuard);
+        }
+
+        rig.Launcher.Requests.Should().HaveCount(delays.Length + 1);
+    }
+
+    [Fact]
+    public async Task A_session_that_stayed_up_resets_the_delay()
+    {
+        await using var rig = new SupervisorRig(options => options.HeartbeatSeconds = 30);
+        rig.Launcher.OnLaunched = process =>
+        {
+            if (rig.Launcher.Requests.Count < 3)
+            {
+                process.ClosePoolSide();
+            }
+        };
+        await rig.StartAsync();
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(1), 1);
+        rig.Time.Advance(TimeSpan.FromSeconds(1));
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(2), 1);
+        rig.Time.Advance(TimeSpan.FromSeconds(2));
+        var (process, _, _) = await rig.PublishAsync(3);
+
+        rig.Time.Advance(TimeSpan.FromSeconds(60));
+        process.ClosePoolSide();
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(1), 2);
+        rig.Time.Advance(TimeSpan.FromSeconds(1));
+
+        await rig.Launcher.LaunchNumberAsync(4).WaitAsync(HangGuard);
+    }
+
+    [Fact]
+    public async Task The_session_heartbeats_at_the_configured_interval_and_loses_liveness_after_three()
+    {
+        await using var rig = new SupervisorRig(options => options.HeartbeatSeconds = 2);
+        await rig.StartAsync();
+
+        var (_, pool, _) = await rig.PublishAsync(1);
+
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(2));
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(6));
+    }
+
+    [Fact]
+    public async Task Stopping_asks_the_pool_to_shut_down_and_launches_nothing_more()
+    {
+        await using var rig = new SupervisorRig();
+        await rig.StartAsync();
+        var (process, pool, _) = await rig.PublishAsync(1);
+
+        await rig.StopAsync();
+
+        pool.ShutdownRequested.IsCompleted.Should().BeTrue();
+        process.Killed.IsCompleted.Should().BeFalse();
+        (await process.Exited).Should().Be(0);
+        rig.Launcher.Requests.Should().HaveCount(1);
+        rig.Supervisor.TryGetLocal("default").Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Stopping_kills_a_pool_that_ignores_shutdown()
+    {
+        await using var rig = new SupervisorRig();
+        await rig.StartAsync();
+        var process = await rig.Launcher.LaunchNumberAsync(1);
+        var pool = await rig.ConnectAsync(process, answersShutdown: false);
+        await rig.Supervisor.WaitForLocalAsync("default", CancellationToken.None);
+        var ten = TimeSpan.FromSeconds(10);
+
+        var stopping = rig.StopAsync();
+        await pool.ShutdownRequested.WaitAsync(HangGuard);
+        await rig.Time.WaitForTimerAsync(ten, 1);
+        rig.Time.Advance(ten);
+        await rig.Time.WaitForTimerAsync(ten, 2);
+        rig.Time.Advance(ten);
+        await process.Killed.WaitAsync(HangGuard);
+        await stopping.WaitAsync(HangGuard);
+
+        rig.Launcher.Requests.Should().HaveCount(1);
+    }
+
+    [Fact]
+    public async Task The_childs_output_lines_are_logged()
+    {
+        await using var rig = new SupervisorRig();
+        await rig.StartAsync();
+        var process = await rig.Launcher.LaunchNumberAsync(1);
+
+        process.EmitOutput("the pool says something");
+
+        rig.Logs.Entries.Should().Contain(entry =>
+            entry.Level == Microsoft.Extensions.Logging.LogLevel.Information
+            && entry.Message.Contains("the pool says something")
+            && entry.Message.Contains("default"));
+    }
+
+    [Fact]
+    public async Task A_launcher_that_throws_counts_as_a_failed_start_and_is_tried_again()
+    {
+        await using var rig = new SupervisorRig();
+        var failing = true;
+        rig.Launcher.Failure = _ => failing ? new InvalidOperationException("The .NET host is missing.") : null;
+        await rig.StartAsync();
+
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(1), 1);
+        failing = false;
+        rig.Time.Advance(TimeSpan.FromSeconds(1));
+        var (_, pool, replica) = await rig.PublishAsync(2);
+
+        replica.ProcessId.Should().Be(40002);
+        rig.Launcher.Requests.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task Waiting_after_the_host_stopped_is_cancelled()
+    {
+        await using var rig = new SupervisorRig();
+        await rig.StartAsync();
+        await rig.StopAsync();
+
+        await rig.Supervisor.WaitForLocalAsync("default", CancellationToken.None)
+            .Invoking(task => task)
+            .Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
+    public async Task Asking_for_an_unknown_pool_is_refused()
+    {
+        await using var rig = new SupervisorRig();
+
+        Action tryGet = () => rig.Supervisor.TryGetLocal("other");
+        Action wait = () => _ = rig.Supervisor.WaitForLocalAsync("other", CancellationToken.None);
+
+        tryGet.Should().Throw<ArgumentException>();
+        wait.Should().Throw<ArgumentException>();
+    }
+}

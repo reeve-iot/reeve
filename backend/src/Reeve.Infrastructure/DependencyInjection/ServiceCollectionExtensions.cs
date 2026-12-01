@@ -880,6 +880,18 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.IPluginInstanceStarter>(sp => sp.GetRequiredService<PluginInstanceManager>());
         services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.IPluginInstanceConvergence, Reeve.Infrastructure.Plugins.Cluster.PluginInstanceConvergence>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.IPluginGrantConvergence, Reeve.Infrastructure.Plugins.Cluster.PluginGrantConvergence>();
+        services.AddOptions<Reeve.Infrastructure.Plugins.Pools.PluginPoolsOptions>()
+            .Bind(configuration.GetSection(Reeve.Infrastructure.Plugins.Pools.PluginPoolsOptions.SectionName))
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<Reeve.Infrastructure.Plugins.Pools.PluginPoolsOptions>, Reeve.Infrastructure.Plugins.Pools.PluginPoolsOptionsValidator>();
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolProcessLauncher, Reeve.Infrastructure.Plugins.Pools.DotnetPoolProcessLauncher>();
+        services.AddSingleton(sp => new Reeve.Infrastructure.Plugins.Pools.DefaultPoolSupervisor(
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolProcessLauncher>(),
+            sp.GetRequiredService<IOptions<Reeve.Infrastructure.Plugins.Pools.PluginPoolsOptions>>(),
+            TimeProvider.System,
+            sp.GetRequiredService<ILoggerFactory>()));
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolReplicas>(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.DefaultPoolSupervisor>());
+        services.AddHostedService(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.DefaultPoolSupervisor>());
         services.AddHostedService<PluginHostedService>();
         services.AddHostedService<Reeve.Infrastructure.Plugins.PluginInstanceRecoveryHostedService>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.PluginInstanceOutageRecorder>();

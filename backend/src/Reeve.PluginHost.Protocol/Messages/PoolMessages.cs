@@ -22,4 +22,5 @@ public static class PoolRefusals
     public const string HandshakeTimeout = "handshake_timeout";
     public const string HandshakeClosed = "handshake_closed";
     public const string HelloAckExpected = "hello_ack_expected";
+    public const string ReplicaUnexpected = "replica_unexpected";
 }

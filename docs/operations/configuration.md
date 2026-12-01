@@ -687,6 +687,23 @@ embedded inside a free-text value is not caught.
   background, not at boot, so readiness does not wait for downloads. An offline source is a normal condition of
   an old install.
 
+### The default pool process
+
+Each replica starts one `Reeve.PluginHost` child process and restarts it when it dies; see
+[the default pool process](../architecture/plugins.md#the-default-pool-process). A value outside its range, or a
+missing host file, stops the backend at start with a message that names the key. On Helm, set these through
+`backend.extraEnv` as `Plugins__Pools__Default__<Setting>`.
+
+| Setting | Default | Effect |
+|---|---|---|
+| `Plugins:Pools:Default:HostPath` | unset; `Reeve.PluginHost.dll` beside the backend | The pool executable. The file must exist. The image ships it, so leave it unset unless the backend runs from a custom layout |
+| `Plugins:Pools:Default:StartTimeout` | `00:00:30` | How long a launched process may take to say hello before it is killed and counted as a failed start. 1 s to 5 min |
+| `Plugins:Pools:Default:RestartDelay` | `00:00:01` | The wait before the first restart. 100 ms up to `RestartDelayMax` |
+| `Plugins:Pools:Default:RestartDelayMax` | `00:00:30` | The ceiling the restart wait doubles up to after each consecutive failed start or early end. At most 5 min |
+| `Plugins:Pools:Default:StableAfter` | `00:01:00` | How long a pool must have been running before its end resets the restart wait to `RestartDelay`. At least `RestartDelayMax` |
+| `Plugins:Pools:Default:ShutdownTimeout` | `00:00:10` | At shutdown, both the deadline of the shutdown request and how long the backend then waits for the process to exit before it kills it. 1 s to 60 s |
+| `Plugins:Pools:Default:HeartbeatSeconds` | `5` | The heartbeat interval of the session. The session ends after three silent intervals. 1 to 30 |
+
 ### Plugin configuration flows
 
 | Setting | Default | Effect |

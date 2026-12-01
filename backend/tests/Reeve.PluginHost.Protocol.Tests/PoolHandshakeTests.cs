@@ -170,6 +170,25 @@ public sealed class PoolHandshakeTests
     }
 
     [Fact]
+    public async Task A_longer_timeout_holds_past_the_default_and_expires_at_its_own_limit()
+    {
+        await using var streams = new DuplexStreams();
+        var time = new FakeTimeProvider();
+        var input = new ReadEnteredStream(streams.BInput);
+        var limit = TimeSpan.FromSeconds(30);
+
+        var accept = PoolHandshake.AcceptAsync(input, streams.BOutput, "1.2.0", 5, _ => null, limit, time, CancellationToken.None);
+        await input.ReadEntered;
+        time.Advance(PoolHandshake.Timeout);
+        var givenUpAtDefault = accept.IsCompleted;
+        time.Advance(limit - PoolHandshake.Timeout);
+        var result = await accept;
+
+        givenUpAtDefault.Should().BeFalse();
+        result.Should().Be(new PoolHandshakeResult(false, null, "handshake_timeout"));
+    }
+
+    [Fact]
     public async Task The_host_still_returns_its_refusal_when_the_pool_is_already_gone()
     {
         await using var streams = new DuplexStreams();
