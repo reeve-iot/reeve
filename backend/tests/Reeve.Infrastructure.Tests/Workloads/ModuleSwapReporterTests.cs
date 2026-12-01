@@ -13,7 +13,6 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Mqtt;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Tests.Cluster;
 using Reeve.Infrastructure.Workloads.ModuleSwap;

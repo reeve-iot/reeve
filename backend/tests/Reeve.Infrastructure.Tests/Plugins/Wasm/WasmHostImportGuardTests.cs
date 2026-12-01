@@ -13,7 +13,7 @@ namespace Reeve.Infrastructure.Tests.Plugins.Wasm;
 public sealed class WasmHostImportGuardTests
 {
     private static WasmCapabilityHostFunctions Sut(ILogger logger)
-        => new(Substitute.For<IPluginHostServices>(), logger, config: null, Guid.NewGuid(), new Reeve.Infrastructure.Observability.KnownSecretRegistry());
+        => new(Substitute.For<IPluginHostServices>(), logger, Guid.NewGuid(), new Reeve.Infrastructure.Observability.KnownSecretRegistry());
 
     private static (bool Ok, string? Error, string? Message) ParseEnvelope(string json)
     {
@@ -181,7 +181,7 @@ public sealed class WasmHostImportGuardTests
     };
 
     private static WasmCapabilityHostFunctions BudgetedSut(IPluginHostServices host, ILogger logger, TimeProvider time)
-        => new(host, logger, config: null, Guid.NewGuid(), new Reeve.Infrastructure.Observability.KnownSecretRegistry(),
+        => new(host, logger, Guid.NewGuid(), new Reeve.Infrastructure.Observability.KnownSecretRegistry(),
             baselineBudget: new WasmBaselineImportBudget(TwoPerMinute, time));
 
     [Theory]
@@ -220,7 +220,7 @@ public sealed class WasmHostImportGuardTests
         var issues = Substitute.For<Reeve.PluginAbstractions.Repairs.IPluginIssueRegistry>();
         host.IssueRegistry.Returns(issues);
         var roomy = new WasmBaselineImportLimits { IssueRaisesPerWindow = 1000 };
-        var sut = new WasmCapabilityHostFunctions(host, NullLogger.Instance, config: null, Guid.NewGuid(),
+        var sut = new WasmCapabilityHostFunctions(host, NullLogger.Instance, Guid.NewGuid(),
             new Reeve.Infrastructure.Observability.KnownSecretRegistry(),
             baselineBudget: new WasmBaselineImportBudget(roomy, new FakeTimeProvider()));
         static string Raise(int i) => $$"""{"code":"code-{{i}}","severity":"Warning","message":"gone"}""";
@@ -242,7 +242,7 @@ public sealed class WasmHostImportGuardTests
         host.IssueRegistry.Returns(Substitute.For<Reeve.PluginAbstractions.Repairs.IPluginIssueRegistry>());
         var logger = new RecordingLogger();
         var roomy = new WasmBaselineImportLimits { IssueRaisesPerWindow = 1000 };
-        var sut = new WasmCapabilityHostFunctions(host, logger, config: null, Guid.NewGuid(),
+        var sut = new WasmCapabilityHostFunctions(host, logger, Guid.NewGuid(),
             new Reeve.Infrastructure.Observability.KnownSecretRegistry(),
             baselineBudget: new WasmBaselineImportBudget(roomy, new FakeTimeProvider()));
         static string Raise(string code) => $$"""{"code":"{{code}}","severity":"Warning","message":"gone"}""";

@@ -5,7 +5,7 @@ using Reeve.Application.Plugins;
 using Reeve.Application.Generations;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins.Cluster;
-using Reeve.Infrastructure.Plugins.Mqtt;
+using Reeve.Infrastructure.Cluster;
 using Reeve.PluginAbstractions;
 
 namespace Reeve.Infrastructure.Plugins;

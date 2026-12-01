@@ -211,39 +211,20 @@ impl EndpointResponse {
     }
 }
 
-/// Input to `on_event` for the host-push worlds. The host serialises one pushed
-/// event under a `type` discriminator:
-/// * `type = "mqtt"` (mqtt-subscriber / device-driver) — carries `topic` + `payload`;
-/// * `type = "resync"` (device-driver) — carries neither;
-/// * `type = "device-state"` (trigger) — carries `snapshot` (the canonical device JSON).
+/// Input to a trigger's `on_event`. The host serialises one pushed event under a
+/// `type` discriminator; `type = "device-state"` carries `snapshot` (the canonical device JSON).
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceEvent {
-    /// Event discriminator (`"mqtt"`, `"resync"`, or the trigger's `"device-state"`).
+    /// Event discriminator (`"device-state"`).
     #[serde(rename = "type")]
     pub event_type: String,
-    /// Topic for an `"mqtt"` event.
-    #[serde(default)]
-    pub topic: Option<String>,
-    /// Payload for an `"mqtt"` event.
-    #[serde(default)]
-    pub payload: Option<String>,
     /// Canonical device snapshot JSON for a trigger's `"device-state"` event.
     #[serde(default)]
     pub snapshot: Option<serde_json::Value>,
 }
 
 impl DeviceEvent {
-    /// True for an inbound MQTT message event.
-    pub fn is_mqtt(&self) -> bool {
-        self.event_type == "mqtt"
-    }
-
-    /// True for a resync request (device-driver should re-announce known devices).
-    pub fn is_resync(&self) -> bool {
-        self.event_type == "resync"
-    }
-
     /// True for a trigger device-state push (read [`Self::snapshot`] for the device JSON).
     pub fn is_device_state(&self) -> bool {
         self.event_type == "device-state"
@@ -273,45 +254,6 @@ impl FireDecision {
     pub fn to_json(&self) -> Result<String, PdkError> {
         serde_json::to_string(self).map_err(PdkError::from)
     }
-}
-
-/// One canonical command value inside a [`DriverCommand`]. Mirrors the host
-/// `DeviceCommandValue`: a capability `key`, a `kind` discriminator (PascalCase,
-/// e.g. `"Toggle"`/`"Enum"`/`"Number"`/`"Text"`/`"OpenEnum"`/`"Color"`) and exactly
-/// one populated value member. Read the member matching `kind`.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DriverCommandValue {
-    /// Canonical capability key (dotted, e.g. `"light.brightness"`).
-    pub key: String,
-    /// Value-kind discriminator (PascalCase member name).
-    pub kind: String,
-    #[serde(default)]
-    pub bool_value: Option<bool>,
-    #[serde(default)]
-    pub token_value: Option<String>,
-    #[serde(default)]
-    pub number_value: Option<f64>,
-    #[serde(default)]
-    pub text_value: Option<String>,
-    /// Canonical colour value (sRGB), as raw JSON when present.
-    #[serde(default)]
-    pub color_value: Option<serde_json::Value>,
-}
-
-/// Input to a device-driver `execute`: the canonical `CanonicalDeviceCommandRequest`
-/// wire shape plus the target source id. The guest translates each value to its
-/// vendor wire form (e.g. via [`crate::host::mqtt_publish`]).
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DriverCommand {
-    /// The target device's source id.
-    pub device_source_id: String,
-    /// Canonical device type (PascalCase member name, e.g. `"Light"`).
-    pub device_type: String,
-    /// Ordered canonical capability assignments to apply.
-    #[serde(default)]
-    pub values: Vec<DriverCommandValue>,
 }
 
 /// Parse the typed input from a JSON `String` produced by `#[plugin_fn]`.

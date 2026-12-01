@@ -40,7 +40,7 @@ public sealed class PluginInstanceManagerPinnedVersionLookupTests
         TimeProvider.System,
         new Reeve.Infrastructure.Cluster.ReplicaEligibility(),
         Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
-        hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current, instanceRoutes: TestPluginInstanceRoutes.Create());
+        hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current);
 
     [Fact]
     public void Fails_safe_to_null_and_logs_a_warning_when_the_db_scope_throws()

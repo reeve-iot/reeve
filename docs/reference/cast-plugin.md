@@ -73,8 +73,8 @@ between pushes.
 ## Permissions and replicas
 
 The Cast plugin declares no permissions. Reporting and controlling its own devices and taking the
-connection-ownership lease need none. The egress address rule applies to the host-provided HTTP client and to
-`mqtt.outbound`, not to raw sockets, so the plugin's raw TLS socket to the receiver is not gated by any manifest
+connection-ownership lease need none. The egress address rule applies to the host-provided HTTP client, not to
+raw sockets, so the plugin's raw TLS socket to the receiver is not gated by any manifest
 declaration.
 
 Every replica loads the plugin, so before opening a socket it takes a connection-ownership lease per

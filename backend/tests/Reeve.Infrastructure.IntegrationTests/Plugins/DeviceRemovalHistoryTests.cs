@@ -573,7 +573,7 @@ public sealed class DeviceRemovalHistoryTests
             HostModuleStore.ConsentStore(dbContext),
             HostModuleStore.InstanceRepository(dbContext),
             HostModuleStore.Context(dbContext),
-            replicaIdentity: Substitute.For<Reeve.Infrastructure.Plugins.Mqtt.IReplicaIdentity>(),
+            replicaIdentity: Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>(),
             historySweep: signal,
             activeUpdates: Substitute.For<IActivePluginUpdates>(),
             consentEnforcer: null, workloadParameterSecretCodec: new Reeve.Workloads.Core.WorkloadParameterSecretCodec(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("plugin-management-tests")), deviceAlerts: NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), changeLog: NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(),

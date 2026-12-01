@@ -593,7 +593,7 @@ public sealed class DeviceModelLockOrderTests
             HostModuleStore.InstanceRepository(db),
             HostModuleStore.Context(db),
             workloadLifecycle: null,
-            replicaIdentity: Substitute.For<Reeve.Infrastructure.Plugins.Mqtt.IReplicaIdentity>(),
+            replicaIdentity: Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>(),
             activeUpdates: Substitute.For<IActivePluginUpdates>(),
             consentEnforcer: null,
             historySweep: new DeviceHistorySweepSignal(TimeProvider.System, new FakeClusterBus()),

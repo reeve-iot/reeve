@@ -5,7 +5,7 @@
 //! contract in idiomatic Rust: typed host-capability calls returning
 //! [`Result`]`<_, `[`HostError`]`>`, a typed [`PluginDescriptor`] builder, and
 //! export scaffolding for the workflow-block, notification-sink, http-endpoint,
-//! and the host-push worlds (trigger / mqtt-subscriber / device-driver).
+//! and trigger worlds.
 //!
 //! A Reeve WASM plugin is an [Extism] module. The host links capability host
 //! functions under the `extism:host/user` namespace; this SDK declares them with
@@ -31,13 +31,6 @@
 //! * **http-endpoint** — export `describe` + `handle_request`.
 //! * **trigger** — export `describe` + `on_event`; the host pushes events
 //!   and the guest returns a [`FireDecision`](export::FireDecision).
-//! * **mqtt-subscriber** — export `describe` + `on_event`; the host owns
-//!   the broker connection (gated by `mqtt.outbound`) and the guest emits canonical state
-//!   via the `device_emit_*` imports.
-//! * **device-driver** — export `describe` + `on_event` + `execute`;
-//!   inbound is the mqtt-subscriber shape, outbound is canonical
-//!   [`DriverCommand`](export::DriverCommand) intent the guest translates and
-//!   publishes via [`host::mqtt_publish`].
 //!
 //! Exports are wired with `#[plugin_fn]`. Each export reads the plugin INPUT
 //! buffer and writes the OUTPUT buffer; the macro turns an
@@ -103,7 +96,7 @@ pub use error::{HostError, HostResult};
 pub use export::{
     BlockExecuteInput, BlockExecuteOutput, ChannelTestResult, EndpointRequest, EndpointResponse,
     NotificationInput,
-    DeviceEvent, DriverCommand, DriverCommandValue, FireDecision,
+    DeviceEvent, FireDecision,
 };
 pub use host::{
     HttpRequest, HttpResponse, Issue, IssueSeverity, LogLevel, RawJson,

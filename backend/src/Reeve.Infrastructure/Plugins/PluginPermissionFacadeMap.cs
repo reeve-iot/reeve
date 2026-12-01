@@ -14,7 +14,6 @@ internal static class PluginPermissionFacadeMap
             [PluginPermissions.Settings]       = typeof(ISettingsStoreAccess),
             [PluginPermissions.OAuthClient]    = typeof(IOAuthClientTokenAccess),
             [PluginPermissions.HttpOutbound]   = typeof(IHttpEgress),
-            [PluginPermissions.MqttOutbound]   = typeof(IMqttEgress),
             [PluginPermissions.Cache]          = typeof(IPluginDistributedCache),
             [PluginPermissions.Storage]        = typeof(IObjectStorageAccess),
             [PluginPermissions.PluginsInvoke]  = typeof(IPeerPluginInvoke),
@@ -26,6 +25,7 @@ internal static class PluginPermissionFacadeMap
     {
         PluginPermissions.HttpEndpoints,
         PluginPermissions.WorkloadsDeploy,
+        PluginPermissions.MqttOutbound,
     };
 
     public static readonly IReadOnlySet<string> BaselineRootMembers = new HashSet<string>(StringComparer.Ordinal)

@@ -56,7 +56,6 @@ rules a change must not break see [architecture constraints](../architecture/con
 |---|---|
 | [integrations.md](integrations.md) | The catalogue, operator guides, and the traps that cut across protocols |
 | [matter-vendor-clusters.md](matter-vendor-clusters.md) | Manufacturer clusters: what the stack can read, what it cannot invoke, and when to reach for one |
-| [mqtt-integrations.md](mqtt-integrations.md) | Broker rules, Zigbee2MQTT and Home Assistant MQTT discovery |
 | [cast-plugin.md](cast-plugin.md) | Google Cast |
 | [esphome.md](esphome.md) | ESPHome over its native protocol |
 

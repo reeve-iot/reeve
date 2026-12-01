@@ -10,7 +10,7 @@ namespace Reeve.Infrastructure.Tests.Plugins.Wasm;
 public sealed class WasmCacheCapabilityTests
 {
     private static WasmCapabilityHostFunctions Sut(IPluginHostServices host)
-        => new(host, NullLogger.Instance, config: null, Guid.NewGuid(), new Reeve.Infrastructure.Observability.KnownSecretRegistry());
+        => new(host, NullLogger.Instance, Guid.NewGuid(), new Reeve.Infrastructure.Observability.KnownSecretRegistry());
 
     private static (bool Ok, string? Error, string? Code, JsonElement Value) ParseEnvelope(string json)
     {

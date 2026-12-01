@@ -83,23 +83,11 @@ def handle_request(fn: Callable[[str], str]) -> None:
 
 
 def handle_event(fn: Callable[[str], Optional[str]]) -> None:
-    """Trigger / MQTT-subscriber / device-driver event handler.
+    """Trigger event handler.
 
     Input: event JSON string. Output: reply string (may be empty).
     """
     _io.output_str(fn(_io.input_str()) or "")
-
-
-def handle_command(fn: Callable[[str], Optional[str]]) -> None:
-    """Device-driver ``execute`` handler (canonical outbound command).
-
-    The host pushes the raw DriverCommand JSON string
-    ({"deviceSourceId","deviceType","values":[…]}) — NOT the workflow-block
-    {"blockTypeId","inputs"} envelope, and it ignores the response. `fn` receives
-    the raw command JSON string and returns a reply string (default "{}"). The guest
-    owns all vendor translation (e.g. publishing via mqtt_publish inside `fn`).
-    """
-    _io.output_str(fn(_io.input_str()) or "{}")
 
 
 def handle_peer_call(fn: Callable[[str, str, str], Optional[str]]) -> None:

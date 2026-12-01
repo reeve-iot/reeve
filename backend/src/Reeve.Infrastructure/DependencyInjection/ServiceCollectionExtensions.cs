@@ -486,8 +486,8 @@ public static class ServiceCollectionExtensions
 
         var replicaId = Reeve.Infrastructure.Cluster.ReplicaIdResolver.Require(configuration);
         RefuseAReplicaIdNoColumnHolds(replicaId);
-        services.AddSingleton<Reeve.Infrastructure.Plugins.Mqtt.IReplicaIdentity>(
-            new Reeve.Infrastructure.Plugins.Mqtt.ReplicaIdentity(replicaId));
+        services.AddSingleton<Reeve.Infrastructure.Cluster.IReplicaIdentity>(
+            new Reeve.Infrastructure.Cluster.ReplicaIdentity(replicaId));
 
         services.AddWorkflows(workflows =>
         {
@@ -822,7 +822,7 @@ public static class ServiceCollectionExtensions
                 cacheFactory: () => new Reeve.Infrastructure.Plugins.PluginMemoryCache(cacheMaxEntries),
                 subFacadeWiring: sp.GetRequiredService<ISubFacadeWiring>(),
                 loggerFactory: sp.GetRequiredService<ILoggerFactory>(),
-                replicaIdentity: sp.GetRequiredService<Reeve.Infrastructure.Plugins.Mqtt.IReplicaIdentity>(),
+                replicaIdentity: sp.GetRequiredService<Reeve.Infrastructure.Cluster.IReplicaIdentity>(),
                 knownSecretRegistry: sp.GetRequiredService<IKnownSecretRegistry>());
         });
         services.AddSingleton<Reeve.Application.Versioning.IAppVersionProvider,
@@ -857,7 +857,6 @@ public static class ServiceCollectionExtensions
         services.AddReeveJob<Reeve.Infrastructure.Repositories.ResourceIndexSyncJob>(Reeve.Infrastructure.Repositories.ResourceIndexSyncJob.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);
         services.AddSingleton<Reeve.Application.Plugins.Validation.IPluginPreflightValidator,
             Reeve.Infrastructure.Plugins.Validation.PluginPreflightValidator>();
-        services.AddSingleton<Reeve.Infrastructure.Plugins.Routes.PluginInstanceRoutes>();
         services.AddSingleton<PluginInstanceManager>();
         services.AddSingleton<IPluginInstanceManager>(sp => sp.GetRequiredService<PluginInstanceManager>());
         services.AddSingleton<IRunningPluginGrants>(sp => sp.GetRequiredService<PluginInstanceManager>());
@@ -1161,7 +1160,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton(sp => new Reeve.Infrastructure.Workloads.Gateway.Observation.ObservationShareProvider(
             sp.GetRequiredService<Reeve.Infrastructure.Workloads.Gateway.Observation.RedisObservationStore>(),
             sp.GetRequiredService<Reeve.Cluster.IClusterStatus>(),
-            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Mqtt.IReplicaIdentity>(),
+            sp.GetRequiredService<Reeve.Infrastructure.Cluster.IReplicaIdentity>(),
             sp.GetRequiredService<Reeve.Infrastructure.Workloads.Gateway.Observation.IObservationReplicationMode>(),
             sp.GetRequiredService<IOptions<Reeve.Infrastructure.Workloads.Gateway.Observation.WorkloadObservationReplicationOptions>>(),
             sp.GetRequiredService<TimeProvider>(),
@@ -1961,7 +1960,7 @@ public static class ServiceCollectionExtensions
             Reeve.Infrastructure.Plugins.PluginArtifactRetention>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.PluginInstallBroadcaster>(sp =>
             new Reeve.Infrastructure.Plugins.PluginInstallBroadcaster(
-                replicaIdentity: sp.GetRequiredService<Reeve.Infrastructure.Plugins.Mqtt.IReplicaIdentity>(),
+                replicaIdentity: sp.GetRequiredService<Reeve.Infrastructure.Cluster.IReplicaIdentity>(),
                 lockProvider: sp.GetRequiredService<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(),
                 activator: sp.GetRequiredService<Reeve.Infrastructure.Plugins.IPluginInstallActivator>(),
                 logger: sp.GetRequiredService<ILogger<Reeve.Infrastructure.Plugins.PluginInstallBroadcaster>>(),
@@ -2371,7 +2370,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Infrastructure.Cluster.RedisClusterBus>(sp =>
             new Reeve.Infrastructure.Cluster.RedisClusterBus(
                 redis: sp.GetRequiredService<StackExchange.Redis.IConnectionMultiplexer>(),
-                replicaIdentity: sp.GetRequiredService<Reeve.Infrastructure.Plugins.Mqtt.IReplicaIdentity>(),
+                replicaIdentity: sp.GetRequiredService<Reeve.Infrastructure.Cluster.IReplicaIdentity>(),
                 metrics: sp.GetRequiredService<Reeve.Application.Telemetry.DomainMetrics>(),
                 logger: sp.GetRequiredService<ILogger<Reeve.Infrastructure.Cluster.RedisClusterBus>>()));
         services.AddSingleton<Reeve.Application.Abstractions.IClusterBus>(

@@ -146,24 +146,20 @@ The manifest lists the same string:
 
 Every client that `IHttpEgress.CreateHttpClient` vends runs the same guarded, allow-listed and logged pipeline. `PluginHttpClientOptions` takes a `Timeout` and `TrustedCertificates`.
 
-### MQTT: request `mqtt.outbound`
+### MQTT: bring your own client
 
-A plugin that talks to an MQTT broker requests `mqtt.outbound`, takes `IMqttEgress` from the bag, and connects to the broker the owner types into its config: a broker field with no default, requested as a `config:` token. Reeve ships no broker of its own, so a plugin must never rely on one.
+The host has no MQTT client and Reeve ships no broker. A plugin that talks to an MQTT broker ships its own client
+library, such as MQTTnet, and connects to the broker the owner types into its config. It needs no permission for
+that connection: like any raw socket it passes neither the host list nor the address check. `mqtt.outbound` is still
+accepted in a manifest and grants nothing. The WASM lane has no MQTT, so such a plugin is a native plugin.
 
-```json
-"minBackendVersion": "1.0.0",
-"permissions": ["mqtt.outbound"],
-"hosts": ["config:Host:host"]
-```
+The client carries what the host does not: a client id unique per replica (build it from `IPluginHostServices.ReplicaId`,
+the instance id and the connection's role), reconnects and resubscription, and TLS checked with `IHostTlsTrust`. A
+connection that publishes a retained status topic with a will is opened only by the replica that holds the
+instance's connection-ownership lease, so one replica's dropped link does not mark the topic offline for all.
+[reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins) has three plugins written this way.
 
-```csharp
-var egress = host.TryGet<IMqttEgress>()
-    ?? throw new InvalidOperationException("mqtt.outbound is not granted.");
-await using var connection = egress.CreateMqttConnection(new MqttConnectionOptions(
-    Role: "bridge", Host: settings.Host, Port: settings.Port, Username: settings.Username, Password: settings.Password));
-```
-
-A request that names no broker is refused. WASM device-driver and mqtt-subscribe plugins and `mqtt_publish` take `mqtt.outbound` and read the broker from the instance config field `Host`.
+A plugin build that still uses `IMqttEgress` is refused at start with `preflight_host_type_missing`.
 
 ### Compatibility is enforced
 
@@ -243,63 +239,17 @@ Implement start, stop, health and async disposal. **`StartAsync` must observe it
 | `Unknown` | Registered but not running. |
 | `Faulted` | Host-set only. Threw during start. |
 
-### HTTP routes
+### HTTP endpoints
 
-A native plugin serves HTTP by implementing `IPluginRoutes` on the plugin instance. The host calls `MapRoutes` after `StartAsync` returns and hands it an `IPluginRouteBuilder`. Each `Map` describes one route with a pattern relative to the instance prefix `api/plugin/{instanceId}`, its HTTP methods, a `RequestDelegate` and its access rules.
+A plugin serves HTTP by implementing `IHttpEndpointPlugin` on the plugin instance and requesting the `http.endpoints` permission. The host serves `api/plugins/{pluginTypeId}/{**rest}` for `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD` and `OPTIONS`, to callers that hold `integrations.manage`, and passes each request to `HandleRequestAsync` as an `HttpEndpointRequest`:
 
-```csharp
-public sealed class MyPlugin : IReevePlugin, IPluginRoutes
-{
-    public void MapRoutes(IPluginRouteBuilder routes)
-    {
-        routes.Map("status", ["GET"], context => context.Response.WriteAsJsonAsync(_status));
-        routes.Map("devices/{id}/name", ["PUT"], async context =>
-        {
-            var id = (string)context.Request.RouteValues["id"]!;
-            var body = await context.Request.ReadFromJsonAsync<RenameRequest>();
-            await RenameAsync(id, body!.Name);
-        }, new PluginRouteOptions { RequiredPermission = "devices.manage" });
-    }
-}
-```
+- `Path` is the part after the prefix, and `Query` the query string without its `?`.
+- `Headers` carries only `Accept`, `Accept-Language`, `Accept-Encoding`, `Content-Type`, `Content-Length`, `User-Agent` and `X-Request-Id`. The caller's credentials never reach the plugin.
+- `Body` is the request body as text, or null when there is none.
 
-The first route answers `GET /api/plugin/<instance id>/status`, with the id in the "D" GUID format.
+The answer is the `HttpEndpointResponse` the handler returns. A status of 0 or below answers 200. Only content and caching headers reach the client, and every response carries `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox`, so a served page runs no script. A handler that throws answers 500, and the exception does not reach the client. The host waits for the acknowledgement of the request's writes as it does for its own routes.
 
-**Access.** Without options a route requires a signed-in caller with an access token. `AllowAnonymous` serves any caller. `RequiredPermission` names a permission code the host guards its own routes with, and the authorization policy of that name checks it. The accepted codes are:
-
-- `automations.manage`, `scenes.manage`, `helpers.manage`
-- `devices.view`, `devices.control`, `devices.manage`
-- `integrations.manage`, `secrets.bind`, `users.manage`, `home.manage`
-- `locations.view` (which `home.manage` also grants), `geofences.view`, `geofences.manage`
-- `utility.view`, `utility.manage`
-- `dashboards.view`, `dashboards.edit`, `dashboards.manage`
-- `notifications.send`, `audit.view`
-- `rooms.manage`
-- `blueprints.repositories.manage`, `blueprints.install`, `widgets.repositories.manage`, `widgets.install`
-- `cameras.media.view`, `cameras.media.manage`, `babymonitor.manage`, `workloads.approve`
-
-Any other code, such as `rooms.view` or `scenes.control`, which the host checks only inside its own handlers, is refused. The host keeps plugin routes out of the API description.
-
-**Writes.** The host waits for the acknowledgement of the request's writes when the handler starts the response, or when the handler returns if it has not started it. Commit before writing, because a write made after the response started is not awaited. A commit the host refuses throws `InvalidOperationException`. When the host refuses or cannot confirm the write, the answer is the one a host route gets:
-
-- A handler that lets that exception propagate gets the error envelope: `503` with `Retry-After` and `write_refused`.
-- A handler that returns a status below 400 without writing a body gets that envelope, or `202` and `write_unconfirmed`, in place of the status and headers it set.
-- A handler that returns a status below 400 and has written a body keeps the body under `503` with `Retry-After` or `202`. Its client reads the status, not the body.
-- A status of 400 or above stays. An unconfirmed write adds `Reeve-Replication: unconfirmed` to it.
-
-**Input.** A handler reads route values from `HttpRequest.RouteValues` and a body with `ReadFromJsonAsync<T>`. There is no parameter binding.
-
-**Services.** The handler's `HttpContext` is its own, and its `RequestServices` resolve no host service, during the handler and in any callback it registers (`OnStarting`, `OnCompleted`). They answer only what the ASP.NET Core helpers need, so `WriteAsJsonAsync`, `ReadFromJsonAsync` and an `IResult` you execute yourself (`await Results.Ok(value).ExecuteAsync(context)`) work, with the default web JSON options. Every other type, including the service provider, scope factory and keyed services, resolves to null or throws. The authentication results (`Results.Forbid`, `Challenge`, `SignIn`, `SignOut`, `HttpContext.ForbidAsync`) and a file result by virtual path throw, so set the status code instead. Reach the host through the instance's `IPluginHostServices`, and log through its `Logger`.
-
-**What a handler may rely on.** The request (method, path, route values, query, headers and body), the response, the caller's claims in `HttpContext.User`, and `HttpContext.RequestAborted`. Connection details, request features and items that host middleware sets are not part of the contract, and `Items` starts empty. Do not replace `Request.Body` or `Response.Body`: the replacement lives only on the handler's context, so the host neither reads nor tracks what is written through it.
-
-**Refused route sets.** The host refuses the whole set, logs an error and keeps the instance running without routes when `MapRoutes` throws or when a route:
-
-- has a rooted pattern (`/…` or `~/…`), a `.` or `..` segment, a pattern that does not parse, or a constraint the host does not know
-- has no handler, no method, or a method that is not an HTTP token
-- requires a permission the host has no policy for, or both allows anonymous callers and requires a permission
-
-Every start maps the routes again and replaces the instance's set, so a reload or a configuration edit serves the new code at once. While the instance runs, a path or method under its prefix that the set does not map answers 404, a dropped route included. While it is stopped or reloading, every path under its prefix answers 503 if the instance has served routes on this replica since the host started, and 404 otherwise. A request routed just before a stop, a reload or a delete and handled after it gets that answer too, and never reaches the replaced instance's code.
+A request reaches a running instance of the type whose grant includes `http.endpoints`. Without one the path answers 404. Which instance answers when several run is not defined, so serve what belongs to the plugin type rather than to one instance.
 
 ## Using the host facade
 
@@ -373,11 +323,11 @@ The framework stamps every write with its own clock, so you do not have to order
 - Pass the device's own clock when the producer sends one.
 - Pass the receipt time only for single-delivery ingest, where exactly one replica hears each message (a lease-gated subscription, a connection only the lease holder opens, a shared subscription). A relayed reading, such as a BLE advertisement a proxy forwards, is timed when the host received the relay, never when the peripheral broadcast, so it needs that same guarantee.
 - Never stamp a replica's clock on a broadcast path. Each replica would pass a different time for the same message and store its own row. Leave it null there, and the host claims the copy across replicas.
-- A WASM driver runs on every replica, so it must not set `lastUpdateUtc` from its own clock, or each replica builds a different fire key and the automation fires once per replica. Omit it, and the key is built from the canonical values, so what the driver emits must depend on the inbound message alone.
+- A WASM plugin that reports devices sets `lastUpdateUtc` only from the device's own clock. Omit it otherwise, and the key is built from the canonical values, so what the plugin emits must depend on the inbound request alone.
 
 **Ordering.** State updates are buffered and availability is written immediately, so an availability verdict can reach the database before the state update it accompanied. Both land, and the order is unspecified.
 
-**Reported keys.** `CanonicalDevice.ReportedKeys` (init-only) carries the canonical capability keys the arriving message carried, as opposed to values your driver re-sends from its cache (a merged device's other topics, a connect dump, a heartbeat). It decides one thing: a metric a DeltaUsage meter sums is stored even when equal to the last one, but only when the message reported it. Leave it null and every series is change-only, so equal consecutive deltas are one row. It is ingest metadata, never saved and never sent to a client. A broker replay reports nothing: `MqttInboundMessage.Retain` is true for a retained delivery, and the initial state a source dumps on connect or reconnect is the same re-sent cache, so name no keys for either. A WASM driver cannot follow that rule, because its guest ABI carries the topic and payload only. A retained delivery is indistinguishable there, and every summed series stays change-only.
+**Reported keys.** `CanonicalDevice.ReportedKeys` (init-only) carries the canonical capability keys the arriving message carried, as opposed to values your driver re-sends from its cache (a merged device's other topics, a connect dump, a heartbeat). It decides one thing: a metric a DeltaUsage meter sums is stored even when equal to the last one, but only when the message reported it. Leave it null and every series is change-only, so equal consecutive deltas are one row. It is ingest metadata, never saved and never sent to a client. A broker replay reports nothing: `MqttInboundMessage.Retain` is true for a retained delivery, and the initial state a source dumps on connect or reconnect is the same re-sent cache, so name no keys for either. The WASM `device-emit-state` import carries no reported keys, so every summed series a WASM plugin reports stays change-only.
 
 **Availability.** A state update already implies online. If a device is reachable but has nothing new to say, publish state and leave availability alone. Report offline only when the source cannot be reached.
 
@@ -405,6 +355,36 @@ Write a native plugin so that it does not depend on sharing a process with the h
 - Values in `object?` bags are JSON-shaped: a string, a boolean, a number, null or a `JsonElement`. That covers flow answers and `ConfigFlowResult.Finish`, trigger fire payloads, audit and issue metadata, diagnostics, discovery metadata and adapter message properties. The host already hands flow answers over as a string or a `JsonElement`, never as the CLR type a step's field suggests.
 - Only the SDK's own subtypes cross. Report `CanonicalDevice` and `TypedDiscoveredDevice` through the records `Reeve.Contracts` and the SDK define, never a subclass of your own. The host drops a state whose `CanonicalDevice` is not a `Reeve.Contracts` type and logs why. A discovered device of an unknown subtype is stored as `Unknown`.
 - A completed `IDeviceEventSink` call means accepted, not stored. A state change completes once the host has buffered it. The host applies one source's states in order and, under ingest pressure, keeps the latest and may drop the ones before it. The other calls complete once applied today, but do not depend on that.
+
+## Workflow blocks are actions
+
+A plugin contributes action blocks only: a block with fixed input and output ports that runs once from its inputs to
+its outputs. Branches, loops, Try/Catch, waits and sub-workflow calls are built into the host. A block factory declares
+its id, display name, description, category, input and output ports and configuration schema, and may also say
+`IsIdempotent` (a crash re-runs it) and `IsPrivileged` (a workflow holding it runs only for someone trusted with
+privileged blocks). A port takes any registered type, a `Map<String,String>` port may carry `SecretValues`, and a
+collection or map port is still one value.
+
+The host refuses a plugin block that declares any of these:
+
+| Declaration | What it would need |
+|---|---|
+| `SubCanvasNames`, `OnlyDrivesItsSubCanvases` | Running the engine's sub-canvases from inside the block |
+| `SupportsDeclaredOutputs`, `DeclaredOutputsCollect` | Ports the author declares per node and maps onto sub-canvases |
+| `HasDynamicPorts`, `TypeParameters` | Ports whose list or type is decided per node |
+| `PortsAreResolvedElsewhere`, `RunsWorkflowFrom` | Ports belonging to another workflow, which the block runs |
+| `CanSuspend` | Parking the run and being re-entered later |
+| An `Expression<T>` port (also inside a collection) or a port with `ScopeVariables` | Evaluating engine expressions while the block runs |
+
+The refusal covers that block alone. The plugin installs and loads, and its other blocks and plugin types register as
+usual. The refused block is absent from the palette and from every run, the replica logs an Error naming the block and
+every rule it breaks, and a live update's outcome lists it (`blocks swapped live, except …`). The same rule covers a
+WASM block descriptor.
+
+`ExecuteAsync` receives the inputs as values and returns the outputs. `context.HostServices` is the facade built from
+the plugin's grant, as for an instance. `context.Services` resolves nothing, `context.SubCanvasExecutor` is absent, and
+`context.Expressions.Evaluate` throws. A block cannot park the run: the suspension types live in `ReeveWorkflow.Core`,
+which a plugin does not reference (see [what a plugin may reference](../reference/plugins.md#what-a-plugin-may-reference)).
 
 ## Adapter frames on every replica
 

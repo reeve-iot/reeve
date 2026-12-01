@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using NSubstitute;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Infrastructure.Automations;
@@ -55,6 +56,56 @@ public sealed class WorkflowBlockRegistryTests
         await Task.WhenAll(writeTasks.Append(readTask));
 
         registry.GetAll().Should().HaveCount(writers * perWriter);
+    }
+
+    private sealed class LoopBlockFactory(string id) : IWorkflowBlockFactory
+    {
+        public string BlockTypeId { get; } = id;
+        public string DisplayName => BlockTypeId;
+        public string Description => string.Empty;
+        public string Category => "test";
+        public IReadOnlyCollection<BlockPortDefinition> Inputs => [];
+        public IReadOnlyCollection<BlockPortDefinition> Outputs => [];
+        public IReadOnlyCollection<string> SubCanvasNames => ["body"];
+        public IWorkflowBlockPlugin Create() => throw new NotSupportedException();
+    }
+
+    private static IWorkflowBlockRegistration PluginRegistration(string owner, params IWorkflowBlockFactory[] factories)
+    {
+        var inner = Substitute.For<IWorkflowBlockRegistration>();
+        inner.GetWorkflowBlockFactories().Returns(factories);
+        return new PluginScopedWorkflowBlockRegistration(inner, owner, PluginManifestPermissions.Empty, owner);
+    }
+
+    [Fact]
+    public void A_plugin_block_that_is_not_an_action_is_refused_at_boot_and_its_siblings_register()
+    {
+        var registry = new WorkflowBlockRegistry(
+            [], [PluginRegistration("acme.plugin", new LoopBlockFactory("acme.loop"), new FakeBlockFactory("acme.action"))], NullLogger.Instance);
+
+        registry.Find("acme.loop").Should().BeNull();
+        registry.Find("acme.action").Should().NotBeNull();
+        registry.OwnerOf("acme.action").Should().Be("acme.plugin");
+    }
+
+    [Fact]
+    public void A_plugin_block_that_is_not_an_action_is_refused_by_a_replace_and_its_siblings_are_held()
+    {
+        var registry = Empty();
+
+        var replaced = registry.ReplaceOwnedBlocks("acme.plugin", [new LoopBlockFactory("acme.loop"), new FakeBlockFactory("acme.action")]);
+
+        replaced.Refused.Should().BeEquivalentTo(["acme.loop"]);
+        replaced.Held.Should().BeEquivalentTo(["acme.action"]);
+        registry.Find("acme.loop").Should().BeNull();
+    }
+
+    [Fact]
+    public void A_built_in_block_keeps_its_sub_canvases()
+    {
+        var registry = new WorkflowBlockRegistry([new LoopBlockFactory("host.loop")], [], NullLogger.Instance);
+
+        registry.Find("host.loop").Should().NotBeNull();
     }
 
     private sealed class FakeScopedBlockFactory(string id, string owner) : IPluginScopedBlockFactory

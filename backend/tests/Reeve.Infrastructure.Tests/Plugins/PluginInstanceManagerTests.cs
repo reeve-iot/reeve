@@ -247,7 +247,6 @@ public sealed class PluginInstanceManagerTests
         InitPrimaryCtorField(manager, "pluginRegistry", CreateRegistry(instancelessPluginTypeIds));
         InitPrimaryCtorField(manager, "generationGuard", Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance);
         InitPrimaryCtorField(manager, "runtimeRecords", Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(CreateRegistry(instancelessPluginTypeIds)));
-        InitPrimaryCtorField(manager, "instanceRoutes", Reeve.Tests.Shared.TestPluginInstanceRoutes.Create());
 
         return manager;
     }

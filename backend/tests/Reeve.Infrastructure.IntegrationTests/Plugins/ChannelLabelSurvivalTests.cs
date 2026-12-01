@@ -293,7 +293,7 @@ public sealed class ChannelLabelSurvivalTests
             new NoOpCompatibilityEnforcer(),
             instanceRows: new TablePluginInstanceRowStore(Substitute.For<IServiceScopeFactory>()),
             TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), generationGuard: PermissivePluginGenerationGuard.Instance, runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(registry),
-            hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current, instanceRoutes: TestPluginInstanceRoutes.Create());
+            hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current);
 
 
         var deviceAuthz = new AuthorizationService(db, HomeConfigs.Over(db), clock);
@@ -334,7 +334,7 @@ public sealed class ChannelLabelSurvivalTests
             Reeve.Workloads.Testing.HostModuleStore.ConsentStore(db),
             Reeve.Workloads.Testing.HostModuleStore.InstanceRepository(db),
             Reeve.Workloads.Testing.HostModuleStore.Context(db),
-            replicaIdentity: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Mqtt.IReplicaIdentity>(),
+            replicaIdentity: NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>(),
             activeUpdates: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IActivePluginUpdates>(),
             consentEnforcer: null,
             historySweep: new Reeve.Infrastructure.Devices.DeviceHistorySweepSignal(TimeProvider.System, new Reeve.Infrastructure.Tests.Cluster.FakeClusterBus()), workloadParameterSecretCodec: new Reeve.Workloads.Core.WorkloadParameterSecretCodec(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("plugin-management-tests")), deviceAlerts: NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), changeLog: NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(),

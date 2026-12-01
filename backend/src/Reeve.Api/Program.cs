@@ -180,7 +180,6 @@ var prometheusEnabled = TelemetryConfig.PrometheusEnabled(builder.Configuration)
 var metricCardinalityLimit = builder.Configuration.GetValue<int?>("OpenTelemetry:MetricCardinalityLimit");
 
 builder.Services.AddSingleton<DomainMetrics>();
-builder.Services.AddSingleton<Reeve.Infrastructure.Plugins.Routes.IPluginRouteConvention, Reeve.Api.Routing.AcknowledgedPluginRouteConvention>();
 builder.Services.AddSingleton<AnalyticsMetrics>();
 
 builder.Services.AddOpenTelemetry()
@@ -746,8 +745,6 @@ catch (Exception ex)
         app.Configuration.GetSection(BootstrapOptions.SectionName).Get<BootstrapOptions>() ?? bootstrapOptions);
     throw;
 }
-
-app.MapPluginInstanceRoutes();
 
 app.MapWasmEndpointPlugins();
 

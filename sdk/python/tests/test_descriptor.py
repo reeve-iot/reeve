@@ -100,5 +100,3 @@ def test_plugin_kind_string_values():
     assert PluginKind.NOTIFICATION_SINK == "notificationSink"
     assert PluginKind.HTTP_ENDPOINT == "httpEndpoint"
     assert PluginKind.TRIGGER == "trigger"
-    assert PluginKind.MQTT_SUBSCRIBER == "mqttSubscriber"
-    assert PluginKind.DEVICE_DRIVER == "deviceDriver"

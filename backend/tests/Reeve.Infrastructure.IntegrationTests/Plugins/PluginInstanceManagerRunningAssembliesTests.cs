@@ -14,7 +14,7 @@ using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Mqtt;
+using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.PluginAbstractions;
 using Xunit;
@@ -108,7 +108,7 @@ public sealed class PluginInstanceManagerRunningAssembliesTests : IDisposable
         var registry = new PluginRegistry(factories, new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
         var identity = Substitute.For<IReplicaIdentity>();
         identity.ReplicaId.Returns("replica-A");
-        var membership = new Reeve.Infrastructure.Cluster.ReplicaProcessIdentity(Substitute.For<Reeve.Infrastructure.Plugins.Mqtt.IReplicaIdentity>());
+        var membership = new Reeve.Infrastructure.Cluster.ReplicaProcessIdentity(Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>());
         var lifetime = Substitute.For<IHostApplicationLifetime>();
         lifetime.ApplicationStopping.Returns(CancellationToken.None);
         _records = new PluginRuntimeRecords(
@@ -135,7 +135,7 @@ public sealed class PluginInstanceManagerRunningAssembliesTests : IDisposable
             runtimeRecords: _records,
             instanceRows: new TablePluginInstanceRowStore(serviceScopeFactory),
             timeProvider: TimeProvider.System, eligibility: new Reeve.Infrastructure.Cluster.ReplicaEligibility(), generationGuard: PermissivePluginGenerationGuard.Instance,
-            hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current, instanceRoutes: TestPluginInstanceRoutes.Create());
+            hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current);
 
     }
 

@@ -71,7 +71,6 @@
     <PackageReference Include="Serilog.Settings.Configuration" />
     <PackageReference Include="Makaretu.Dns" />
     <PackageReference Include="Makaretu.Dns.Multicast" />
-    <PackageReference Include="MQTTnet" />
   </ItemGroup>
 
   <ItemGroup>

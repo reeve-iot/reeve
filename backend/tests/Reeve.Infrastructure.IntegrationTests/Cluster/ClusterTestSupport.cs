@@ -4,7 +4,6 @@ using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Persistence;
-using Reeve.Infrastructure.Plugins.Mqtt;
 
 namespace Reeve.Infrastructure.IntegrationTests.Cluster;
 

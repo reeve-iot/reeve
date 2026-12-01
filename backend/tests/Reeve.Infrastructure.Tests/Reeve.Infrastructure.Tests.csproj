@@ -64,8 +64,10 @@
     <ProjectReference Include="..\Fixtures\PluginForPreflight\PluginForPreflight.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginWithWorkflowBlock\PluginWithWorkflowBlock.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginWithNewerSharedSdk\PluginWithNewerSharedSdk.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\Fixtures\PluginWithRemovedHostType\PluginWithRemovedHostType.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginWithBareFactory\PluginWithBareFactory.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginWithRefusedBlock\PluginWithRefusedBlock.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\Fixtures\PluginWithControlFlowBlock\PluginWithControlFlowBlock.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginWithReservedTypeId\PluginWithReservedTypeId.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginWithTrigger\PluginWithTrigger.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginWithLazyDependency\PluginWithLazyDependency.csproj" ReferenceOutputAssembly="false" />
@@ -116,7 +118,6 @@
     <Compile Include="..\Shared\PluginInstanceManagerExitTestCore.cs" Link="Shared\PluginInstanceManagerExitTestCore.cs" />
     <Compile Include="..\Shared\PermissivePluginGenerationGuard.cs" Link="Shared\PermissivePluginGenerationGuard.cs" />
     <Compile Include="..\Shared\TestPluginRuntimeRecords.cs" Link="Shared\TestPluginRuntimeRecords.cs" />
-    <Compile Include="..\Shared\TestPluginInstanceRoutes.cs" Link="Shared\TestPluginInstanceRoutes.cs" />
     <Compile Include="..\Shared\TestBlockRetirements.cs" Link="Shared\TestBlockRetirements.cs" />
     <Compile Include="..\Shared\ObservationTestPlugin.cs" Link="Shared\ObservationTestPlugin.cs" />
   </ItemGroup>

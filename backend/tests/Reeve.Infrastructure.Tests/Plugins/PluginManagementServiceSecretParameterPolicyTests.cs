@@ -417,7 +417,7 @@ public sealed class PluginManagementServiceSecretParameterPolicyTests
             activeUpdates: Substitute.For<IActivePluginUpdates>(),
             consentEnforcer: enforcer,
             workloadLifecycle: lifecycle,
-            replicaIdentity: Substitute.For<Reeve.Infrastructure.Plugins.Mqtt.IReplicaIdentity>(),
+            replicaIdentity: Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>(),
             historySweep: new Reeve.Infrastructure.Devices.DeviceHistorySweepSignal(TimeProvider.System, new Reeve.Infrastructure.Tests.Cluster.FakeClusterBus()),
             distributedLockProvider: updateLockProvider,
             pluginHealthView: TestPluginHealth.Local(instanceManager),

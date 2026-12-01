@@ -712,8 +712,8 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
         var records = new Reeve.Infrastructure.Plugins.Runtime.PluginRuntimeRecords(
             new PluginRegistry(new Dictionary<string, Reeve.PluginAbstractions.IPluginFactory>(), new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>()),
             new Reeve.Infrastructure.Plugins.Runtime.NativeBootLedger(), safeMode,
-            Substitute.For<Reeve.Infrastructure.Plugins.Mqtt.IReplicaIdentity>(),
-            new Reeve.Infrastructure.Cluster.ReplicaProcessIdentity(Substitute.For<Reeve.Infrastructure.Plugins.Mqtt.IReplicaIdentity>()), Substitute.For<ISystemClock>(), lifetime);
+            Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>(),
+            new Reeve.Infrastructure.Cluster.ReplicaProcessIdentity(Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>()), Substitute.For<ISystemClock>(), lifetime);
         records.IsStopping.Should().BeTrue();
 
         var response = await CreateService(safeMode, records).InstallAsync(actorId, repoId, UpdateRequest(), CancellationToken.None);

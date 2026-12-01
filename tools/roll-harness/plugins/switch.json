@@ -1,0 +1,11 @@
+{
+  "pluginTypeId": "roll.switch-endpoint",
+  "displayName": "Roll harness switch endpoint",
+  "version": "__VERSION__",
+  "loader": "wasm",
+  "moduleAssetName": "switch-endpoint.wasm",
+  "abiVersion": "1.0.0",
+  "minBackendVersion": "1.0.0",
+  "sha256": "__SHA256__",
+  "permissions": ["http.endpoints"]
+}

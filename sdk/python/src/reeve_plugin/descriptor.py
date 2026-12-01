@@ -23,8 +23,6 @@ class PluginKind:
     NOTIFICATION_SINK = "notificationSink"
     HTTP_ENDPOINT = "httpEndpoint"
     TRIGGER = "trigger"
-    MQTT_SUBSCRIBER = "mqttSubscriber"
-    DEVICE_DRIVER = "deviceDriver"
 
 
 @dataclass
@@ -147,7 +145,7 @@ class PluginDescriptor:
            "exposesPeerCall"?[omit-false]}
 
     Build via classmethods: block(), notification_sink(), http_endpoint(),
-    trigger(), mqtt_subscriber(), device_driver().
+    trigger().
     Chain: expose_peer_call(), and pass keyword args (description, category,
     config_schema, requested_permissions, requested_device_types) to builders.
     """
@@ -178,14 +176,6 @@ class PluginDescriptor:
     @classmethod
     def trigger(cls, display_name: str, **kw) -> "PluginDescriptor":
         return cls(kind=PluginKind.TRIGGER, display_name=display_name, **kw)
-
-    @classmethod
-    def mqtt_subscriber(cls, display_name: str, **kw) -> "PluginDescriptor":
-        return cls(kind=PluginKind.MQTT_SUBSCRIBER, display_name=display_name, **kw)
-
-    @classmethod
-    def device_driver(cls, display_name: str, **kw) -> "PluginDescriptor":
-        return cls(kind=PluginKind.DEVICE_DRIVER, display_name=display_name, **kw)
 
 
     def expose_peer_call(self) -> "PluginDescriptor":

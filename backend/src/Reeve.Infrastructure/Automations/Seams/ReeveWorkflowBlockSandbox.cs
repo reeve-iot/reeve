@@ -32,8 +32,8 @@ internal sealed class ReeveWorkflowBlockSandbox(ILoggerFactory loggerFactory) : 
     private static WorkflowBlockSandbox CreateSandbox(IPluginHostServices facade) => new(
             new PluginWorkflowHostServices(facade),
             DenyAllBlockServiceProvider.Instance,
-            inner => new GrantScopedSubCanvasExecutor(inner),
-            inner => new GrantScopedBlockExpressions(inner));
+            _ => PluginBlockSubCanvasRefusal.Instance,
+            _ => PluginBlockExpressionRefusal.Instance);
 }
 
 internal sealed class WorkflowBlockFacadeScope : IDisposable, IAsyncDisposable

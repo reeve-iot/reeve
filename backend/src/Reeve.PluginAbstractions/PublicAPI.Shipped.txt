@@ -1284,8 +1284,6 @@ Reeve.PluginAbstractions.IIntegrationSettingsStore.GetValueAsync<TValue>(string!
 Reeve.PluginAbstractions.IIntegrationSettingsStore.SaveInstanceConfigAsync(System.Guid instanceId, System.Collections.Generic.IReadOnlyDictionary<string!, string!>! config, System.Collections.Generic.IEnumerable<string!>? sensitiveFieldNames, System.DateTimeOffset updatedAtUtc, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 Reeve.PluginAbstractions.IIntegrationSettingsStore.SaveValueAsync<TValue>(string! integrationKey, string! settingKey, TValue value, System.DateTimeOffset updatedAtUtc, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 Reeve.PluginAbstractions.IIntegrationSettingsStore.SaveValueAsync<TValue>(string! integrationKey, string! settingKey, TValue value, System.Text.Json.Serialization.Metadata.JsonTypeInfo<TValue>! typeInfo, System.DateTimeOffset updatedAtUtc, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
-Reeve.PluginAbstractions.IMqttEgress
-Reeve.PluginAbstractions.IMqttEgress.CreateMqttConnection(Reeve.PluginAbstractions.Mqtt.MqttConnectionOptions! options) -> Reeve.PluginAbstractions.Mqtt.IMqttConnection!
 Reeve.PluginAbstractions.INotificationSink
 Reeve.PluginAbstractions.INotificationSink.SendNotificationAsync(string! title, string! message, string? level = null, System.Guid? userId = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 Reeve.PluginAbstractions.INotificationSink.TestNotificationAsync(string! title, string! message, string? level = null, System.Guid? userId = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyCollection<Reeve.PluginAbstractions.NotificationChannelResult!>!>!
@@ -1350,10 +1348,6 @@ Reeve.PluginAbstractions.IPluginOAuthClientTokenStore.ListAsync(System.Threading
 Reeve.PluginAbstractions.IPluginOAuthClientTokenStore.SaveAsync(System.Guid pluginInstanceId, Reeve.PluginAbstractions.OAuthClientTokenSet! tokens, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 Reeve.PluginAbstractions.IPluginRegistration
 Reeve.PluginAbstractions.IPluginRegistration.GetPluginFactories() -> System.Collections.Generic.IReadOnlyCollection<Reeve.PluginAbstractions.IPluginFactory!>!
-Reeve.PluginAbstractions.IPluginRouteBuilder
-Reeve.PluginAbstractions.IPluginRouteBuilder.Map(string! pattern, System.Collections.Generic.IReadOnlyCollection<string!>! httpMethods, Microsoft.AspNetCore.Http.RequestDelegate! handler, Reeve.PluginAbstractions.PluginRouteOptions? options = null) -> void
-Reeve.PluginAbstractions.IPluginRoutes
-Reeve.PluginAbstractions.IPluginRoutes.MapRoutes(Reeve.PluginAbstractions.IPluginRouteBuilder! routes) -> void
 Reeve.PluginAbstractions.IPushDeviceAccess
 Reeve.PluginAbstractions.IPushDeviceAccess.DeletePushDeviceAsync(System.Guid deviceId, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task!
 Reeve.PluginAbstractions.IPushDeviceAccess.GetPushDevicesAsync(System.Guid userId, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Reeve.PluginAbstractions.PushDeviceInfo!>!>!
@@ -1422,109 +1416,6 @@ Reeve.PluginAbstractions.IWorkloadObservationView
 Reeve.PluginAbstractions.IWorkloadObservationView.CatchUpAsync(System.Guid instanceId, System.TimeSpan timeout, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Reeve.PluginAbstractions.ObservationFreshness!>
 Reeve.PluginAbstractions.IWorkloadObservationView.GetFreshnessAsync(System.Guid instanceId, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Reeve.PluginAbstractions.ObservationFreshness!>
 Reeve.PluginAbstractions.IWorkloadObservationView.RequestCheckpointAsync(System.Guid instanceId, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
-Reeve.PluginAbstractions.Mqtt.IMqttConnection
-Reeve.PluginAbstractions.Mqtt.IMqttConnection.ConnectAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
-Reeve.PluginAbstractions.Mqtt.IMqttConnection.IsConnected.get -> bool
-Reeve.PluginAbstractions.Mqtt.IMqttConnection.PublishAsync(Reeve.PluginAbstractions.Mqtt.MqttOutboundMessage! message, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
-Reeve.PluginAbstractions.Mqtt.IMqttConnection.SubscribeAsync(Reeve.PluginAbstractions.Mqtt.MqttSubscription! subscription, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
-Reeve.PluginAbstractions.Mqtt.IMqttConnection.UnsubscribeAsync(string! topicFilter, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
-Reeve.PluginAbstractions.Mqtt.MqttBirth
-Reeve.PluginAbstractions.Mqtt.MqttBirth.<Clone>$() -> Reeve.PluginAbstractions.Mqtt.MqttBirth!
-Reeve.PluginAbstractions.Mqtt.MqttBirth.Deconstruct(out string! Topic, out string! Payload, out Reeve.PluginAbstractions.Mqtt.MqttReliability Reliability, out bool Retain) -> void
-Reeve.PluginAbstractions.Mqtt.MqttBirth.Equals(Reeve.PluginAbstractions.Mqtt.MqttBirth? other) -> bool
-Reeve.PluginAbstractions.Mqtt.MqttBirth.MqttBirth(string! Topic, string! Payload, Reeve.PluginAbstractions.Mqtt.MqttReliability Reliability = Reeve.PluginAbstractions.Mqtt.MqttReliability.AtLeastOnce, bool Retain = true) -> void
-Reeve.PluginAbstractions.Mqtt.MqttBirth.Payload.get -> string!
-Reeve.PluginAbstractions.Mqtt.MqttBirth.Payload.init -> void
-Reeve.PluginAbstractions.Mqtt.MqttBirth.Reliability.get -> Reeve.PluginAbstractions.Mqtt.MqttReliability
-Reeve.PluginAbstractions.Mqtt.MqttBirth.Reliability.init -> void
-Reeve.PluginAbstractions.Mqtt.MqttBirth.Retain.get -> bool
-Reeve.PluginAbstractions.Mqtt.MqttBirth.Retain.init -> void
-Reeve.PluginAbstractions.Mqtt.MqttBirth.Topic.get -> string!
-Reeve.PluginAbstractions.Mqtt.MqttBirth.Topic.init -> void
-Reeve.PluginAbstractions.Mqtt.MqttConnectionOptions
-Reeve.PluginAbstractions.Mqtt.MqttConnectionOptions.<Clone>$() -> Reeve.PluginAbstractions.Mqtt.MqttConnectionOptions!
-Reeve.PluginAbstractions.Mqtt.MqttConnectionOptions.Birth.get -> Reeve.PluginAbstractions.Mqtt.MqttBirth?
-Reeve.PluginAbstractions.Mqtt.MqttConnectionOptions.Birth.init -> void
-Reeve.PluginAbstractions.Mqtt.MqttConnectionOptions.CaFilePath.get -> string?
-Reeve.PluginAbstractions.Mqtt.MqttConnectionOptions.CaFilePath.init -> void
-Reeve.PluginAbstractions.Mqtt.MqttConnectionOptions.Deconstruct(out string! Role, out Reeve.PluginAbstractions.Mqtt.MqttWill? Will, out Reeve.PluginAbstractions.Mqtt.MqttBirth? Birth, out bool UseTls, out bool UseMqtt5, out string? Host, out int? Port, out string? Username, out string? Password, out string? CaFilePath) -> void
-Reeve.PluginAbstractions.Mqtt.MqttConnectionOptions.Equals(Reeve.PluginAbstractions.Mqtt.MqttConnectionOptions? other) -> bool
-Reeve.PluginAbstractions.Mqtt.MqttConnectionOptions.Host.get -> string?
-Reeve.PluginAbstractions.Mqtt.MqttConnectionOptions.Host.init -> void
-Reeve.PluginAbstractions.Mqtt.MqttConnectionOptions.MqttConnectionOptions(string! Role, Reeve.PluginAbstractions.Mqtt.MqttWill? Will = null, Reeve.PluginAbstractions.Mqtt.MqttBirth? Birth = null, bool UseTls = false, bool UseMqtt5 = false, string? Host = null, int? Port = null, string? Username = null, string? Password = null, string? CaFilePath = null) -> void
-Reeve.PluginAbstractions.Mqtt.MqttConnectionOptions.Password.get -> string?
-Reeve.PluginAbstractions.Mqtt.MqttConnectionOptions.Password.init -> void
-Reeve.PluginAbstractions.Mqtt.MqttConnectionOptions.Port.get -> int?
-Reeve.PluginAbstractions.Mqtt.MqttConnectionOptions.Port.init -> void
-Reeve.PluginAbstractions.Mqtt.MqttConnectionOptions.Role.get -> string!
-Reeve.PluginAbstractions.Mqtt.MqttConnectionOptions.Role.init -> void
-Reeve.PluginAbstractions.Mqtt.MqttConnectionOptions.UseMqtt5.get -> bool
-Reeve.PluginAbstractions.Mqtt.MqttConnectionOptions.UseMqtt5.init -> void
-Reeve.PluginAbstractions.Mqtt.MqttConnectionOptions.UseTls.get -> bool
-Reeve.PluginAbstractions.Mqtt.MqttConnectionOptions.UseTls.init -> void
-Reeve.PluginAbstractions.Mqtt.MqttConnectionOptions.Username.get -> string?
-Reeve.PluginAbstractions.Mqtt.MqttConnectionOptions.Username.init -> void
-Reeve.PluginAbstractions.Mqtt.MqttConnectionOptions.Will.get -> Reeve.PluginAbstractions.Mqtt.MqttWill?
-Reeve.PluginAbstractions.Mqtt.MqttConnectionOptions.Will.init -> void
-Reeve.PluginAbstractions.Mqtt.MqttConsumeMode
-Reeve.PluginAbstractions.Mqtt.MqttConsumeMode.Broadcast = 0 -> Reeve.PluginAbstractions.Mqtt.MqttConsumeMode
-Reeve.PluginAbstractions.Mqtt.MqttConsumeMode.SharedAcrossReplicas = 1 -> Reeve.PluginAbstractions.Mqtt.MqttConsumeMode
-Reeve.PluginAbstractions.Mqtt.MqttInboundMessage
-Reeve.PluginAbstractions.Mqtt.MqttInboundMessage.<Clone>$() -> Reeve.PluginAbstractions.Mqtt.MqttInboundMessage!
-Reeve.PluginAbstractions.Mqtt.MqttInboundMessage.Deconstruct(out string! Topic, out string! Payload) -> void
-Reeve.PluginAbstractions.Mqtt.MqttInboundMessage.Equals(Reeve.PluginAbstractions.Mqtt.MqttInboundMessage? other) -> bool
-Reeve.PluginAbstractions.Mqtt.MqttInboundMessage.MqttInboundMessage(string! Topic, string! Payload) -> void
-Reeve.PluginAbstractions.Mqtt.MqttInboundMessage.Payload.get -> string!
-Reeve.PluginAbstractions.Mqtt.MqttInboundMessage.Payload.init -> void
-Reeve.PluginAbstractions.Mqtt.MqttInboundMessage.Retain.get -> bool
-Reeve.PluginAbstractions.Mqtt.MqttInboundMessage.Retain.init -> void
-Reeve.PluginAbstractions.Mqtt.MqttInboundMessage.Topic.get -> string!
-Reeve.PluginAbstractions.Mqtt.MqttInboundMessage.Topic.init -> void
-Reeve.PluginAbstractions.Mqtt.MqttOutboundMessage
-Reeve.PluginAbstractions.Mqtt.MqttOutboundMessage.<Clone>$() -> Reeve.PluginAbstractions.Mqtt.MqttOutboundMessage!
-Reeve.PluginAbstractions.Mqtt.MqttOutboundMessage.Deconstruct(out string! Topic, out string! Payload, out Reeve.PluginAbstractions.Mqtt.MqttReliability Reliability, out bool Retain, out int? ExpirySeconds) -> void
-Reeve.PluginAbstractions.Mqtt.MqttOutboundMessage.Equals(Reeve.PluginAbstractions.Mqtt.MqttOutboundMessage? other) -> bool
-Reeve.PluginAbstractions.Mqtt.MqttOutboundMessage.ExpirySeconds.get -> int?
-Reeve.PluginAbstractions.Mqtt.MqttOutboundMessage.ExpirySeconds.init -> void
-Reeve.PluginAbstractions.Mqtt.MqttOutboundMessage.MqttOutboundMessage(string! Topic, string! Payload, Reeve.PluginAbstractions.Mqtt.MqttReliability Reliability = Reeve.PluginAbstractions.Mqtt.MqttReliability.AtMostOnce, bool Retain = false, int? ExpirySeconds = null) -> void
-Reeve.PluginAbstractions.Mqtt.MqttOutboundMessage.Payload.get -> string!
-Reeve.PluginAbstractions.Mqtt.MqttOutboundMessage.Payload.init -> void
-Reeve.PluginAbstractions.Mqtt.MqttOutboundMessage.Reliability.get -> Reeve.PluginAbstractions.Mqtt.MqttReliability
-Reeve.PluginAbstractions.Mqtt.MqttOutboundMessage.Reliability.init -> void
-Reeve.PluginAbstractions.Mqtt.MqttOutboundMessage.Retain.get -> bool
-Reeve.PluginAbstractions.Mqtt.MqttOutboundMessage.Retain.init -> void
-Reeve.PluginAbstractions.Mqtt.MqttOutboundMessage.Topic.get -> string!
-Reeve.PluginAbstractions.Mqtt.MqttOutboundMessage.Topic.init -> void
-Reeve.PluginAbstractions.Mqtt.MqttReliability
-Reeve.PluginAbstractions.Mqtt.MqttReliability.AtLeastOnce = 1 -> Reeve.PluginAbstractions.Mqtt.MqttReliability
-Reeve.PluginAbstractions.Mqtt.MqttReliability.AtMostOnce = 0 -> Reeve.PluginAbstractions.Mqtt.MqttReliability
-Reeve.PluginAbstractions.Mqtt.MqttReliability.ExactlyOnce = 2 -> Reeve.PluginAbstractions.Mqtt.MqttReliability
-Reeve.PluginAbstractions.Mqtt.MqttSubscription
-Reeve.PluginAbstractions.Mqtt.MqttSubscription.<Clone>$() -> Reeve.PluginAbstractions.Mqtt.MqttSubscription!
-Reeve.PluginAbstractions.Mqtt.MqttSubscription.ConsumeMode.get -> Reeve.PluginAbstractions.Mqtt.MqttConsumeMode
-Reeve.PluginAbstractions.Mqtt.MqttSubscription.ConsumeMode.init -> void
-Reeve.PluginAbstractions.Mqtt.MqttSubscription.Deconstruct(out string! TopicFilter, out Reeve.PluginAbstractions.Mqtt.MqttReliability Reliability, out Reeve.PluginAbstractions.Mqtt.MqttConsumeMode ConsumeMode, out System.Func<Reeve.PluginAbstractions.Mqtt.MqttInboundMessage!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>! Handler) -> void
-Reeve.PluginAbstractions.Mqtt.MqttSubscription.Equals(Reeve.PluginAbstractions.Mqtt.MqttSubscription? other) -> bool
-Reeve.PluginAbstractions.Mqtt.MqttSubscription.Handler.get -> System.Func<Reeve.PluginAbstractions.Mqtt.MqttInboundMessage!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>!
-Reeve.PluginAbstractions.Mqtt.MqttSubscription.Handler.init -> void
-Reeve.PluginAbstractions.Mqtt.MqttSubscription.MqttSubscription(string! TopicFilter, Reeve.PluginAbstractions.Mqtt.MqttReliability Reliability, Reeve.PluginAbstractions.Mqtt.MqttConsumeMode ConsumeMode, System.Func<Reeve.PluginAbstractions.Mqtt.MqttInboundMessage!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>! Handler) -> void
-Reeve.PluginAbstractions.Mqtt.MqttSubscription.Reliability.get -> Reeve.PluginAbstractions.Mqtt.MqttReliability
-Reeve.PluginAbstractions.Mqtt.MqttSubscription.Reliability.init -> void
-Reeve.PluginAbstractions.Mqtt.MqttSubscription.TopicFilter.get -> string!
-Reeve.PluginAbstractions.Mqtt.MqttSubscription.TopicFilter.init -> void
-Reeve.PluginAbstractions.Mqtt.MqttWill
-Reeve.PluginAbstractions.Mqtt.MqttWill.<Clone>$() -> Reeve.PluginAbstractions.Mqtt.MqttWill!
-Reeve.PluginAbstractions.Mqtt.MqttWill.Deconstruct(out string! Topic, out string! Payload, out Reeve.PluginAbstractions.Mqtt.MqttReliability Reliability, out bool Retain) -> void
-Reeve.PluginAbstractions.Mqtt.MqttWill.Equals(Reeve.PluginAbstractions.Mqtt.MqttWill? other) -> bool
-Reeve.PluginAbstractions.Mqtt.MqttWill.MqttWill(string! Topic, string! Payload, Reeve.PluginAbstractions.Mqtt.MqttReliability Reliability = Reeve.PluginAbstractions.Mqtt.MqttReliability.AtLeastOnce, bool Retain = true) -> void
-Reeve.PluginAbstractions.Mqtt.MqttWill.Payload.get -> string!
-Reeve.PluginAbstractions.Mqtt.MqttWill.Payload.init -> void
-Reeve.PluginAbstractions.Mqtt.MqttWill.Reliability.get -> Reeve.PluginAbstractions.Mqtt.MqttReliability
-Reeve.PluginAbstractions.Mqtt.MqttWill.Reliability.init -> void
-Reeve.PluginAbstractions.Mqtt.MqttWill.Retain.get -> bool
-Reeve.PluginAbstractions.Mqtt.MqttWill.Retain.init -> void
-Reeve.PluginAbstractions.Mqtt.MqttWill.Topic.get -> string!
-Reeve.PluginAbstractions.Mqtt.MqttWill.Topic.init -> void
 Reeve.PluginAbstractions.Navigation.IPluginNavigationProvider
 Reeve.PluginAbstractions.Navigation.IPluginNavigationProvider.NavigationEntries.get -> System.Collections.Generic.IReadOnlyCollection<Reeve.PluginAbstractions.Navigation.PluginNavEntryDescriptor!>!
 Reeve.PluginAbstractions.Navigation.PluginNavEntryDescriptor
@@ -1851,14 +1742,6 @@ Reeve.PluginAbstractions.PluginPermissionDeniedException
 Reeve.PluginAbstractions.PluginPermissionDeniedException.Code.get -> string!
 Reeve.PluginAbstractions.PluginPermissionDeniedException.PluginPermissionDeniedException(string! code, string? detail = null) -> void
 Reeve.PluginAbstractions.PluginPermissions
-Reeve.PluginAbstractions.PluginRouteOptions
-Reeve.PluginAbstractions.PluginRouteOptions.<Clone>$() -> Reeve.PluginAbstractions.PluginRouteOptions!
-Reeve.PluginAbstractions.PluginRouteOptions.AllowAnonymous.get -> bool
-Reeve.PluginAbstractions.PluginRouteOptions.AllowAnonymous.init -> void
-Reeve.PluginAbstractions.PluginRouteOptions.Equals(Reeve.PluginAbstractions.PluginRouteOptions? other) -> bool
-Reeve.PluginAbstractions.PluginRouteOptions.PluginRouteOptions() -> void
-Reeve.PluginAbstractions.PluginRouteOptions.RequiredPermission.get -> string?
-Reeve.PluginAbstractions.PluginRouteOptions.RequiredPermission.init -> void
 Reeve.PluginAbstractions.PluginTrustedCertificate
 Reeve.PluginAbstractions.PluginTrustedCertificate.<Clone>$() -> Reeve.PluginAbstractions.PluginTrustedCertificate!
 Reeve.PluginAbstractions.PluginTrustedCertificate.Equals(Reeve.PluginAbstractions.PluginTrustedCertificate? other) -> bool
@@ -2454,24 +2337,6 @@ override Reeve.PluginAbstractions.HttpEndpointRequest.ToString() -> string!
 override Reeve.PluginAbstractions.HttpEndpointResponse.Equals(object? obj) -> bool
 override Reeve.PluginAbstractions.HttpEndpointResponse.GetHashCode() -> int
 override Reeve.PluginAbstractions.HttpEndpointResponse.ToString() -> string!
-override Reeve.PluginAbstractions.Mqtt.MqttBirth.Equals(object? obj) -> bool
-override Reeve.PluginAbstractions.Mqtt.MqttBirth.GetHashCode() -> int
-override Reeve.PluginAbstractions.Mqtt.MqttBirth.ToString() -> string!
-override Reeve.PluginAbstractions.Mqtt.MqttConnectionOptions.Equals(object? obj) -> bool
-override Reeve.PluginAbstractions.Mqtt.MqttConnectionOptions.GetHashCode() -> int
-override Reeve.PluginAbstractions.Mqtt.MqttConnectionOptions.ToString() -> string!
-override Reeve.PluginAbstractions.Mqtt.MqttInboundMessage.Equals(object? obj) -> bool
-override Reeve.PluginAbstractions.Mqtt.MqttInboundMessage.GetHashCode() -> int
-override Reeve.PluginAbstractions.Mqtt.MqttInboundMessage.ToString() -> string!
-override Reeve.PluginAbstractions.Mqtt.MqttOutboundMessage.Equals(object? obj) -> bool
-override Reeve.PluginAbstractions.Mqtt.MqttOutboundMessage.GetHashCode() -> int
-override Reeve.PluginAbstractions.Mqtt.MqttOutboundMessage.ToString() -> string!
-override Reeve.PluginAbstractions.Mqtt.MqttSubscription.Equals(object? obj) -> bool
-override Reeve.PluginAbstractions.Mqtt.MqttSubscription.GetHashCode() -> int
-override Reeve.PluginAbstractions.Mqtt.MqttSubscription.ToString() -> string!
-override Reeve.PluginAbstractions.Mqtt.MqttWill.Equals(object? obj) -> bool
-override Reeve.PluginAbstractions.Mqtt.MqttWill.GetHashCode() -> int
-override Reeve.PluginAbstractions.Mqtt.MqttWill.ToString() -> string!
 override Reeve.PluginAbstractions.Navigation.PluginNavEntryDescriptor.Equals(object? obj) -> bool
 override Reeve.PluginAbstractions.Navigation.PluginNavEntryDescriptor.GetHashCode() -> int
 override Reeve.PluginAbstractions.Navigation.PluginNavEntryDescriptor.ToString() -> string!
@@ -2535,9 +2400,6 @@ override Reeve.PluginAbstractions.PluginHttpClientOptions.ToString() -> string!
 override Reeve.PluginAbstractions.PluginManifestPermissions.Equals(object? obj) -> bool
 override Reeve.PluginAbstractions.PluginManifestPermissions.GetHashCode() -> int
 override Reeve.PluginAbstractions.PluginManifestPermissions.ToString() -> string!
-override Reeve.PluginAbstractions.PluginRouteOptions.Equals(object? obj) -> bool
-override Reeve.PluginAbstractions.PluginRouteOptions.GetHashCode() -> int
-override Reeve.PluginAbstractions.PluginRouteOptions.ToString() -> string!
 override Reeve.PluginAbstractions.PluginTrustedCertificate.Equals(object? obj) -> bool
 override Reeve.PluginAbstractions.PluginTrustedCertificate.GetHashCode() -> int
 override Reeve.PluginAbstractions.PluginTrustedCertificate.ToString() -> string!
@@ -2778,18 +2640,6 @@ static Reeve.PluginAbstractions.HttpEndpointRequest.operator !=(Reeve.PluginAbst
 static Reeve.PluginAbstractions.HttpEndpointRequest.operator ==(Reeve.PluginAbstractions.HttpEndpointRequest? left, Reeve.PluginAbstractions.HttpEndpointRequest? right) -> bool
 static Reeve.PluginAbstractions.HttpEndpointResponse.operator !=(Reeve.PluginAbstractions.HttpEndpointResponse? left, Reeve.PluginAbstractions.HttpEndpointResponse? right) -> bool
 static Reeve.PluginAbstractions.HttpEndpointResponse.operator ==(Reeve.PluginAbstractions.HttpEndpointResponse? left, Reeve.PluginAbstractions.HttpEndpointResponse? right) -> bool
-static Reeve.PluginAbstractions.Mqtt.MqttBirth.operator !=(Reeve.PluginAbstractions.Mqtt.MqttBirth? left, Reeve.PluginAbstractions.Mqtt.MqttBirth? right) -> bool
-static Reeve.PluginAbstractions.Mqtt.MqttBirth.operator ==(Reeve.PluginAbstractions.Mqtt.MqttBirth? left, Reeve.PluginAbstractions.Mqtt.MqttBirth? right) -> bool
-static Reeve.PluginAbstractions.Mqtt.MqttConnectionOptions.operator !=(Reeve.PluginAbstractions.Mqtt.MqttConnectionOptions? left, Reeve.PluginAbstractions.Mqtt.MqttConnectionOptions? right) -> bool
-static Reeve.PluginAbstractions.Mqtt.MqttConnectionOptions.operator ==(Reeve.PluginAbstractions.Mqtt.MqttConnectionOptions? left, Reeve.PluginAbstractions.Mqtt.MqttConnectionOptions? right) -> bool
-static Reeve.PluginAbstractions.Mqtt.MqttInboundMessage.operator !=(Reeve.PluginAbstractions.Mqtt.MqttInboundMessage? left, Reeve.PluginAbstractions.Mqtt.MqttInboundMessage? right) -> bool
-static Reeve.PluginAbstractions.Mqtt.MqttInboundMessage.operator ==(Reeve.PluginAbstractions.Mqtt.MqttInboundMessage? left, Reeve.PluginAbstractions.Mqtt.MqttInboundMessage? right) -> bool
-static Reeve.PluginAbstractions.Mqtt.MqttOutboundMessage.operator !=(Reeve.PluginAbstractions.Mqtt.MqttOutboundMessage? left, Reeve.PluginAbstractions.Mqtt.MqttOutboundMessage? right) -> bool
-static Reeve.PluginAbstractions.Mqtt.MqttOutboundMessage.operator ==(Reeve.PluginAbstractions.Mqtt.MqttOutboundMessage? left, Reeve.PluginAbstractions.Mqtt.MqttOutboundMessage? right) -> bool
-static Reeve.PluginAbstractions.Mqtt.MqttSubscription.operator !=(Reeve.PluginAbstractions.Mqtt.MqttSubscription? left, Reeve.PluginAbstractions.Mqtt.MqttSubscription? right) -> bool
-static Reeve.PluginAbstractions.Mqtt.MqttSubscription.operator ==(Reeve.PluginAbstractions.Mqtt.MqttSubscription? left, Reeve.PluginAbstractions.Mqtt.MqttSubscription? right) -> bool
-static Reeve.PluginAbstractions.Mqtt.MqttWill.operator !=(Reeve.PluginAbstractions.Mqtt.MqttWill? left, Reeve.PluginAbstractions.Mqtt.MqttWill? right) -> bool
-static Reeve.PluginAbstractions.Mqtt.MqttWill.operator ==(Reeve.PluginAbstractions.Mqtt.MqttWill? left, Reeve.PluginAbstractions.Mqtt.MqttWill? right) -> bool
 static Reeve.PluginAbstractions.Navigation.PluginNavEntryDescriptor.operator !=(Reeve.PluginAbstractions.Navigation.PluginNavEntryDescriptor? left, Reeve.PluginAbstractions.Navigation.PluginNavEntryDescriptor? right) -> bool
 static Reeve.PluginAbstractions.Navigation.PluginNavEntryDescriptor.operator ==(Reeve.PluginAbstractions.Navigation.PluginNavEntryDescriptor? left, Reeve.PluginAbstractions.Navigation.PluginNavEntryDescriptor? right) -> bool
 static Reeve.PluginAbstractions.NotificationChannelResult.operator !=(Reeve.PluginAbstractions.NotificationChannelResult? left, Reeve.PluginAbstractions.NotificationChannelResult? right) -> bool
@@ -2845,8 +2695,6 @@ static Reeve.PluginAbstractions.PluginManifestPermissions.operator ==(Reeve.Plug
 static Reeve.PluginAbstractions.PluginPermissions.DeclaresDeviceScopedCode(System.Collections.Generic.IEnumerable<string!>! codes) -> bool
 static Reeve.PluginAbstractions.PluginPermissions.DeclaresHostScopedCode(System.Collections.Generic.IEnumerable<string!>! codes) -> bool
 static Reeve.PluginAbstractions.PluginPermissions.IsKnown(string! code) -> bool
-static Reeve.PluginAbstractions.PluginRouteOptions.operator !=(Reeve.PluginAbstractions.PluginRouteOptions? left, Reeve.PluginAbstractions.PluginRouteOptions? right) -> bool
-static Reeve.PluginAbstractions.PluginRouteOptions.operator ==(Reeve.PluginAbstractions.PluginRouteOptions? left, Reeve.PluginAbstractions.PluginRouteOptions? right) -> bool
 static Reeve.PluginAbstractions.PluginTrustedCertificate.operator !=(Reeve.PluginAbstractions.PluginTrustedCertificate? left, Reeve.PluginAbstractions.PluginTrustedCertificate? right) -> bool
 static Reeve.PluginAbstractions.PluginTrustedCertificate.operator ==(Reeve.PluginAbstractions.PluginTrustedCertificate? left, Reeve.PluginAbstractions.PluginTrustedCertificate? right) -> bool
 static Reeve.PluginAbstractions.RedescribeOptions.operator !=(Reeve.PluginAbstractions.RedescribeOptions? left, Reeve.PluginAbstractions.RedescribeOptions? right) -> bool

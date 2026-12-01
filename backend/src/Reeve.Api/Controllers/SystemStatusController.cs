@@ -24,7 +24,6 @@ using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Alerts.Delivery;
-using Reeve.Infrastructure.Plugins.Mqtt;
 using Reeve.Infrastructure.Secrets;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Workloads.Abstractions;

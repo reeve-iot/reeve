@@ -11,9 +11,8 @@ use serde::{Deserialize, Serialize};
 pub const SCHEMA_VERSION: &str = "1.0.0";
 
 /// Which plugin kind a module implements. Serializes to the camelCase wire names
-/// (`"block"`, `"notificationSink"`, `"httpEndpoint"`, `"trigger"`,
-/// `"mqttSubscriber"`, `"deviceDriver"`); the host maps these by name
-/// (case-insensitive).
+/// (`"block"`, `"notificationSink"`, `"httpEndpoint"`, `"trigger"`); the host maps
+/// these by name (case-insensitive).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PluginKind {
     #[serde(rename = "block")]
@@ -25,13 +24,6 @@ pub enum PluginKind {
     /// Host-PUSH trigger (`on_event` returns a fire-decision).
     #[serde(rename = "trigger")]
     Trigger,
-    /// Ingest-only MQTT subscriber (host-managed connection → `on_event`).
-    #[serde(rename = "mqttSubscriber")]
-    MqttSubscriber,
-    /// Full device driver (host-managed inbound MQTT → `on_event`; canonical
-    /// outbound commands → `execute`).
-    #[serde(rename = "deviceDriver")]
-    DeviceDriver,
 }
 
 /// One plugin configuration field (drives the install/config UI for non-block
@@ -240,16 +232,6 @@ impl PluginDescriptor {
     /// Start a `kind = trigger` descriptor (host-push trigger plugin).
     pub fn trigger(display_name: impl Into<String>) -> Self {
         Self::of_kind(PluginKind::Trigger, display_name)
-    }
-
-    /// Start a `kind = mqttSubscriber` descriptor (ingest-only MQTT subscriber).
-    pub fn mqtt_subscriber(display_name: impl Into<String>) -> Self {
-        Self::of_kind(PluginKind::MqttSubscriber, display_name)
-    }
-
-    /// Start a `kind = deviceDriver` descriptor (full device driver).
-    pub fn device_driver(display_name: impl Into<String>) -> Self {
-        Self::of_kind(PluginKind::DeviceDriver, display_name)
     }
 
     /// Shared constructor for the non-block, config-schema-bearing kinds.

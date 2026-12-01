@@ -39,7 +39,6 @@
 //! | [`cache_set`] | `cache_set` | `cache` | `{value: bool}` |
 //! | [`cache_remove`] | `cache_remove` | `cache` | `{value: bool}` |
 //! | [`cache_get_delete`] | `cache_get_delete` | `cache` | `{value: String\|null}` |
-//! | [`mqtt_publish`] | `mqtt_publish` | `mqtt.outbound` | `{value: bool}` |
 //! | [`plugins_get_peers`] | `plugins_get_peers` | `plugins.invoke` | `[PeerPluginRef]` |
 //! | [`plugins_invoke`] | `plugins_invoke` | `plugins.invoke` | `<JSON reply>` |
 //! | [`users_push_list`] | `users_push_list` | `users.push` | `[PushDeviceInfo]` |
@@ -775,27 +774,6 @@ pub fn cache_remove(key: &str) -> HostResult<bool> {
 pub fn cache_get_delete(key: &str) -> HostResult<Option<String>> {
     let req = json!({ "key": key });
     let resp: CacheValueResp = call_capability(envelope::cache_get_delete, &req)?;
-    Ok(resp.value)
-}
-
-#[derive(Deserialize)]
-struct MqttBoolResp {
-    value: bool,
-}
-
-/// Publish a message over the host-managed MQTT connection. Gated by `mqtt.outbound`.
-///
-/// `qos` is the MQTT QoS level (0/1/2). The broker is configured host-side, so a
-/// plugin only supplies `topic`/`payload`/`qos`/`retain`. Returns `Ok(true)` when
-/// the host accepted the publish.
-pub fn mqtt_publish(topic: &str, payload: &str, qos: u8, retain: bool) -> HostResult<bool> {
-    let req = json!({
-        "topic": topic,
-        "payload": payload,
-        "qos": qos,
-        "retain": retain,
-    });
-    let resp: MqttBoolResp = call_capability(envelope::mqtt_publish, &req)?;
     Ok(resp.value)
 }
 

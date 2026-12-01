@@ -150,7 +150,7 @@ internal sealed class WasmHotInstallHarness : IDisposable
             Substitute.For<ICompatibilityEnforcer>(),
             instanceRows: new TablePluginInstanceRowStore(scopeFactory),
             TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), generationGuard: PermissivePluginGenerationGuard.Instance, runtimeRecords: runtimeRecords,
-            hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current, instanceRoutes: TestPluginInstanceRoutes.Create());
+            hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current);
 
 
         var registrar = new WasmRegistrar(
@@ -377,26 +377,8 @@ internal sealed class WasmHotInstallHarness : IDisposable
         {
             if (typeof(T) == typeof(IHttpEgress))
                 return (T)egress;
-            if (typeof(T) == typeof(IMqttEgress) && granted.Contains(PluginPermissions.MqttOutbound))
-                return (T)(object)new NoopMqttEgress();
             return null;
         }
-    }
-
-    private sealed class NoopMqttEgress : IMqttEgress
-    {
-        public PluginAbstractions.Mqtt.IMqttConnection CreateMqttConnection(
-            PluginAbstractions.Mqtt.MqttConnectionOptions options) => new NoopMqttConnection();
-    }
-
-    private sealed class NoopMqttConnection : PluginAbstractions.Mqtt.IMqttConnection
-    {
-        public bool IsConnected => true;
-        public Task ConnectAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-        public Task PublishAsync(PluginAbstractions.Mqtt.MqttOutboundMessage message, CancellationToken cancellationToken) => Task.CompletedTask;
-        public Task SubscribeAsync(PluginAbstractions.Mqtt.MqttSubscription subscription, CancellationToken cancellationToken) => Task.CompletedTask;
-        public Task UnsubscribeAsync(string topicFilter, CancellationToken cancellationToken) => Task.CompletedTask;
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     private sealed class DummyMeterFactory : System.Diagnostics.Metrics.IMeterFactory

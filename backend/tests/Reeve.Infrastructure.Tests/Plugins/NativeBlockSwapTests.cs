@@ -24,6 +24,9 @@ public sealed class NativeBlockSwapTests : IDisposable
     private const string LazyTypeId = "lazy-dependency";
     private const string LazyBlock = "lazy-dependency-block";
     private const string BlocksOnlyTypeId = "blocks-only";
+    private const string ControlFlowTypeId = "control-flow-block";
+    private const string ControlFlowLoop = "control-flow.loop";
+    private const string ControlFlowCounting = "control-flow.counting";
     private const string Counting = "blocks-only.counting";
     private const string Naming = "blocks-only.naming";
 
@@ -98,6 +101,21 @@ public sealed class NativeBlockSwapTests : IDisposable
         await outcome.AfterInstanceCallsAsync([], RegistryCommits.Immediate);
 
         _blocks.OwnedBy(BlocksOnlyTypeId).Select(f => f.BlockTypeId).Should().BeEquivalentTo([Counting, Naming]);
+    }
+
+    [Fact]
+    public async Task A_block_that_is_not_an_action_is_refused_alone_and_named_in_the_outcome()
+    {
+        Boot(ControlFlowTypeId, TestBlockFactory.Int(ControlFlowCounting, "Count"));
+
+        var outcome = await RegisterAsync("PluginWithControlFlowBlock", "PluginWithControlFlowBlock.dll", ControlFlowTypeId);
+        var completed = await outcome.AfterInstanceCallsAsync([], RegistryCommits.Immediate);
+
+        _blocks.OwnedBy(ControlFlowTypeId).Select(f => f.BlockTypeId).Should().BeEquivalentTo([ControlFlowCounting]);
+        _blocks.Find(ControlFlowLoop).Should().BeNull();
+        completed.BlocksOutcome!.Swapped.Should().BeTrue();
+        completed.BlocksOutcome.Refused.Should().Equal(ControlFlowLoop);
+        completed.BlocksOutcome.Describe().Should().Contain($"`{ControlFlowLoop}`");
     }
 
     [Theory]
@@ -322,7 +340,7 @@ public sealed class NativeBlockSwapTests : IDisposable
 
         completed.BlocksOutcome!.Swapped.Should().BeTrue();
         completed.BlocksOutcome.Refused.Should().Equal(Naming);
-        completed.BlocksOutcome.Describe().Should().Contain($"`{Naming}`").And.Contain("another owner");
+        completed.BlocksOutcome.Describe().Should().Contain($"`{Naming}`").And.Contain("refused");
         _blocks.Find(Naming).Should().BeSameAs(foreign);
         _blocks.OwnerOf(Counting).Should().Be(BlocksOnlyTypeId);
     }

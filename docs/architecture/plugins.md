@@ -370,9 +370,7 @@ clears them; a peer applying the install writes none, because a surface reads th
 and a peer's would flap. Rolling the deployment converges them.
 
 Discovery matchers are not boot-only: the write that registers a native factory also replaces its matchers in the
-index. Neither are HTTP routes: they
-belong to the instance and are replaced on each of its starts (see
-[An instance serves its own routes under its prefix](#an-instance-serves-its-own-routes-under-its-prefix)).
+index.
 
 Workflow blocks are swapped live on each replica when their shapes are unchanged. The hot
 registration keeps the block factories it reads, and the replica compares them with the blocks it has registered
@@ -384,7 +382,8 @@ until the next boot (``blocks after restart: block `x` changed shape``), or, whe
 host failed, until an activation of the version that succeeds or the next boot (`blocks not swapped: <reason>`). The
 restart reason on the instance badge names a changed or dropped block; a failed call or host failure fails the
 activation, so the badge names that failure and `blocks not swapped` is only in the replica's log. A swap that the
-registry refused some new ids for names them (`blocks swapped live, except …, which another owner holds`). A plugin
+registry refused some new ids for names them (`blocks swapped live, except …, which the block registry refused`), for an id another owner holds or a block that is
+not an action. A plugin
 that exports only blocks counts as registered at the new version once they are swapped, and a first install's blocks
 register at once, since nothing is registered to compare with. Each replica logs its own outcome and keeps the last
 one in its runtime records and in the state report it publishes, on every door, an uninstall clearing it. A type is
@@ -515,24 +514,16 @@ kind, never on plugin identity, and author-supplied text is rendered quarantined
 author, never as product copy ([constraints](constraints.md#a-plugin-contributes-no-frontend-code)). A new
 capability hangs off the live plugin instance, not a new factory member.
 
-### An instance serves its own routes under its prefix
+### A plugin serves HTTP only as marshaled requests
 
-A native plugin instance that implements `IPluginRoutes` describes its HTTP routes on a host builder: a pattern
-relative to `api/plugin/{instanceId}` (the instance id in the "D" GUID format), its methods, a `RequestDelegate` and
-its access rules. The host builds every endpoint itself, with its own methods, authorization (an access token, a
-permission's host policy, or anonymous), API-description exclusion and write acknowledgement, so no plugin metadata
-reaches the shared matcher and no handler signature reaches minimal-API binding. A plugin handler gets an
-`HttpContext` of its own over the request's features, whose request services resolve no host service, only a logger
-factory that logs nothing, which the result helpers need, and never change. An endpoint
-reaches its handler through a host-owned lease that a stop, a reload or a delete empties, so an endpoint a framework
-cache keeps afterwards holds nothing of the plugin and answers 503, or 404 once the instance is deleted. After the
-instance starts, the host captures the routes and publishes them in the lock that publishes the instance, so the
-routes always run the code of the instance that is reachable. A set with a route the host will not build (rooted or
-dot-segment pattern, unknown constraint, invalid method, unknown permission) is refused whole, and the instance keeps
-running without routes. Every start replaces the set. While the instance runs, a path or method under its prefix that
-the set does not map answers 404. A stopped or reloading instance answers 503 on every path under its prefix if it has
-published on this replica since the host started, and 404 otherwise; a deleted one answers 404. The route source is
-per replica and holds nothing durable.
+A plugin that serves HTTP implements `IHttpEndpointPlugin`, and the host mounts one route for it,
+`api/plugins/{pluginTypeId}/{**rest}`, behind `integrations.manage` and the plugin's `http.endpoints` grant. The
+plugin never sees the `HttpContext`, an endpoint or the host's request services: the host copies the method, the
+path below the prefix, the query, an allow-list of headers without credentials and the body into a request record,
+and writes the record the plugin returns, keeping only content and caching headers and adding a sandboxing content
+security policy. No plugin type, delegate or metadata enters the host's routing, so routing keeps nothing from a
+plugin's load context, and the instance is resolved through the checked accessor on every request. The same
+contract serves native and WebAssembly plugins.
 
 ### Peer calls between plugins are opaque strings
 
@@ -543,6 +534,17 @@ typed handle would need host-curated shared assemblies for type identity, would 
 the producer's facade and use its grants, and would pin the producer's context so it never unloads.
 Serialisation and meaning are a contract between the two plugins. Call depth is capped so a cycle terminates,
 and resolution is replica-local, so a peer call does not cross replicas.
+
+### A plugin block is an action; control flow belongs to the host
+
+A plugin's workflow block has fixed ports and runs once from inputs to outputs with the facade its grant builds. It
+declares no sub-canvas, declared or dynamic outputs, generic ports, ports resolved through another workflow,
+suspension, or expression-typed port, and inside a run its sub-canvas executor and expression evaluator refuse. The
+block registry applies the rule to every plugin block, native or WASM, at boot and on every swap, and refuses the
+offending block alone: the plugin, its other blocks and its types load as usual. Keeping a plugin block to
+one call from inputs to outputs is what lets that call later run outside the backend process. Branches, loops,
+Try/Catch, waits and sub-workflows are the host's and the workflow library's own blocks. The author-facing rules are
+in [plugin authoring](../development/plugin-authoring.md#workflow-blocks-are-actions).
 
 ### Plugins report operator-actionable problems through an issue registry
 

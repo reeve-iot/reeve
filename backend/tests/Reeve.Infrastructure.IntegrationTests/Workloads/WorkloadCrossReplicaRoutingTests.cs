@@ -10,7 +10,6 @@ using Reeve.Application.Telemetry;
 using Reeve.Application.Workloads;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Persistence;
-using Reeve.Infrastructure.Plugins.Mqtt;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Infrastructure.Workloads.Gateway.Cluster;
 using Reeve.Workloads.Abstractions;

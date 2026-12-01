@@ -78,6 +78,18 @@ public static class ConsentPrivilegeCatalog
     public static readonly ConsentPrivilegeCatalogEntry Capability = Danger(
         Codes.CapabilityTemplate, "Grants the Linux capability {0}");
 
+    private const string UserSwitchingConsequence =
+        "Without a user namespace these are the node's own IDs, so toward the host paths, devices and sockets the "
+        + "workload is given it can act as any user or group on the node.";
+
+    private static readonly IReadOnlyDictionary<string, string> CapabilityConsequences =
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["SETUID"] = ": its root process can switch to any user ID. " + UserSwitchingConsequence,
+            ["SETGID"] = ": its root process can switch to any group ID and supplementary groups. "
+                + UserSwitchingConsequence,
+        };
+
     public static readonly ConsentPrivilegeCatalogEntry Device = Danger(
         Codes.Device, "Accesses the host device {0}");
 
@@ -151,7 +163,7 @@ public static class ConsentPrivilegeCatalog
             items.Add(CallsBackendRest.Render());
 
         foreach (var cap in profile.Capabilities.OrderBy(c => c, StringComparer.Ordinal))
-            items.Add(Capability.RenderFor(cap));
+            items.Add(RenderCapability(cap));
 
         foreach (var path in profile.DevicePaths.OrderBy(p => p, StringComparer.Ordinal))
             items.Add(Device.RenderWith(path));
@@ -202,6 +214,14 @@ public static class ConsentPrivilegeCatalog
         items.Add(NetworkModeOperatorNetwork.RenderWith(
             names.Count == 0 ? string.Empty : ": " + string.Join(", ", names)));
         items.Add(NetworkUnfiltered.Render());
+    }
+
+    private static ConsentPrivilegeItem RenderCapability(string capability)
+    {
+        var item = Capability.RenderFor(capability);
+        return CapabilityConsequences.TryGetValue(capability, out var consequence)
+            ? item with { Label = item.Label + consequence }
+            : item;
     }
 
     private static string CriticalityToken(VolumeCriticality criticality) => criticality switch

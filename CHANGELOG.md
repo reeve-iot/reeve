@@ -13,14 +13,55 @@ Upgrading from 1.1.0:
 - The upgrade rolls replica by replica. `ReeveRollFrom` is 1.1.0 and the release adds no database migration. Going
   back to 1.1.0 rolls too.
 - The host roll harness has not run for this window.
+- **Plugins first:** before upgrading the host, update every plugin that uses the host's MQTT client (Zigbee2MQTT,
+  Home Assistant MQTT discovery, Frigate detections) or `IPluginRoutes` to a release built against this SDK, and
+  rebuild Python WebAssembly modules with this SDK. The new host refuses the older builds at start (see Removed). While
+  the fleet is mixed, such a plugin keeps running only on the 1.1.0 replicas.
 - **Compose:** the pinned TimescaleDB image moves from 2.32.1 to 2.32.2. After a backup, bring the extension to the
   image's version with `ALTER EXTENSION timescaledb UPDATE;`
   ([upgrading](docs/operations/upgrading.md)).
 
+### Added
+
+- Plugin workloads can declare the `SETUID` and `SETGID` capabilities together with `privileges.runAsRoot`
+  (Reeve.Workloads 1.4.0). A workload that starts as root, for example to run `bluetoothd`, can then run its other
+  processes as an unprivileged user. The consent screen lists each one with what the operator grants: the workload's
+  root process can switch to any user or group ID, which without a user namespace are the node's own. Adding either
+  in an update needs consent again. `schemas/deployment.schema.json`, and with it the plugin dev tool's deploy
+  validation, refuses them without `runAsRoot: true`, as the parser does. A Kubernetes namespace that enforces the
+  `restricted` Pod Security Standard refuses them; `baseline` allows them.
+- Pre-flight refuses a plugin build that uses a type of a host-shared assembly the host does not provide, with
+  `preflight_host_type_missing` naming each type, instead of letting it fail with a `TypeLoadException` at first use.
+
 ### Changed
 
+- **Breaking for plugins:** a plugin workflow block must be an action block, with fixed input and output ports and one
+  execution from inputs to outputs. A native or WASM block that declares sub-canvases, declared or dynamic outputs,
+  generic ports, ports resolved through another workflow, suspension (`CanSuspend`) or an `Expression<T>` or
+  scope-variable port is no longer registered: it is absent from the palette and from every run, and the replica logs
+  why. The plugin's other blocks and types load as before. Inside a run a plugin block's sub-canvas executor and
+  expression evaluator refuse. Branches, loops, Try/Catch, waits and sub-workflows stay built-in blocks.
 - The WebAssembly plugin lane is documented as experimental: a release may extend it, change its ABI incompatibly or
   remove it.
+
+### Removed
+
+- The host has no MQTT client. `IMqttEgress` and the `Reeve.PluginAbstractions.Mqtt` namespace are gone from the
+  plugin SDK, and `MqttExtensions` and `AdapterEnvelope` from `Reeve.Adapters.Protocol`, which no longer depends on
+  MQTTnet. A plugin that talks to a broker opens its own connection. `mqtt.outbound` is still accepted in a manifest,
+  with its host list, and grants nothing, so existing grants keep reading. Update Zigbee2MQTT, Home Assistant MQTT
+  discovery and Frigate detections to the releases that carry their own client before upgrading the host: an older
+  release is refused at start with `preflight_host_type_missing`.
+- The WebAssembly lane has no MQTT. The `mqtt-subscriber` and `device-driver` kinds and the `mqtt-publish` import
+  are gone from the WIT contract and from the Rust, Go and Python guest SDKs. The host refuses a module that reports
+  either kind with `removed_kind`, and a module that imports `mqtt_publish` fails to load. Every Python module built
+  with an earlier SDK imports it, so rebuild Python modules with this SDK. The ABI stays at 1.0.0, as the lane is
+  experimental and a new major would stop every module from loading. A plugin that talks to a broker is a native
+  plugin. A WASM `http-endpoint` can still report devices through `device-emit-*`.
+- **Breaking (plugin SDK):** `IPluginRoutes`, `IPluginRouteBuilder` and `PluginRouteOptions` are gone from
+  Reeve.PluginAbstractions, and the host no longer serves `api/plugin/{instanceId}/…`. A plugin serves HTTP through
+  `IHttpEndpointPlugin` under `api/plugins/{pluginTypeId}/…` with the `http.endpoints` permission. A plugin built
+  against an earlier SDK that implements `IPluginRoutes` is refused at start with `preflight_host_type_missing`.
 
 ### Fixed
 

@@ -11,7 +11,7 @@ using Reeve.Cluster;
 using Reeve.Infrastructure.Tests.Cluster.Units;
 using Reeve.Tests.Shared;
 using Reeve.Infrastructure.Observability;
-using Reeve.Infrastructure.Plugins.Mqtt;
+using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Secrets;
 using Reeve.Infrastructure.Auditing;
 using Reeve.Application.Auditing;

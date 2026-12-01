@@ -12,7 +12,7 @@ using Reeve.Application.Versioning;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Mqtt;
+using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.PluginAbstractions;
 
@@ -114,7 +114,7 @@ public abstract class PluginInstanceManagerExitTestCore : IDisposable
         Registry = registry;
         var identity = Substitute.For<IReplicaIdentity>();
         identity.ReplicaId.Returns("replica-A");
-        var membership = new Reeve.Infrastructure.Cluster.ReplicaProcessIdentity(Substitute.For<Reeve.Infrastructure.Plugins.Mqtt.IReplicaIdentity>());
+        var membership = new Reeve.Infrastructure.Cluster.ReplicaProcessIdentity(Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>());
         var clock = Substitute.For<ISystemClock>();
         _records = new PluginRuntimeRecords(
             registry, new NativeBootLedger(), new SafeModeState(false, null), identity, membership, clock, _lifetime);
@@ -143,12 +143,8 @@ public abstract class PluginInstanceManagerExitTestCore : IDisposable
             lifetime: _lifetime,
             instanceRows: CreateInstanceRowStore(scopeFactory),
             timeProvider: ManagerTimeProvider, hostRuntime: ManagerRuntimeVersion, eligibility: _eligibility,
-            generationGuard: CreateGenerationGuard(), instanceRoutes: InstanceRoutes = CreateInstanceRoutes());
+            generationGuard: CreateGenerationGuard());
     }
-
-    protected Reeve.Infrastructure.Plugins.Routes.PluginInstanceRoutes InstanceRoutes { get; private set; } = null!;
-
-    protected virtual Reeve.Infrastructure.Plugins.Routes.PluginInstanceRoutes CreateInstanceRoutes() => TestPluginInstanceRoutes.Create();
 
     protected virtual Reeve.Infrastructure.Plugins.Cluster.IPluginGenerationGuard CreateGenerationGuard() => PermissivePluginGenerationGuard.Instance;
 

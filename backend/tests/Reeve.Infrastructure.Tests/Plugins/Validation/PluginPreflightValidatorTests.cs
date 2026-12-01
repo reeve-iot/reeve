@@ -30,6 +30,10 @@ public sealed class PluginPreflightValidatorTests
     private static string NewerSdkFixtureDir =>
         Path.GetFullPath(Path.Combine(FixturesRoot, "PluginWithNewerSharedSdk", "bin", BuildConfig, TestBuildOutput.FixtureTargetFramework));
 
+    private static string RemovedHostTypeFixtureDll =>
+        Path.GetFullPath(Path.Combine(FixturesRoot, "PluginWithRemovedHostType", "bin", BuildConfig, TestBuildOutput.FixtureTargetFramework,
+            "Reeve.Plugins.RemovedHostTypeFixture.dll"));
+
     private readonly PluginPreflightValidator sut =
         new(NullLogger<PluginPreflightValidator>.Instance, hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current);
 
@@ -237,6 +241,34 @@ public sealed class PluginPreflightValidatorTests
             var failure = result.Should().BeOfType<PreflightValidationResult.Failure>(
                 "the host cannot bind a shared assembly newer than its own, bundled or not").Subject;
             failure.Reason.Code.Should().Be(PreflightValidationFailure.Codes.AssemblyMissing);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public async Task Plugin_using_a_host_shared_type_the_host_does_not_provide_is_refused_naming_the_type()
+    {
+        Assert.True(File.Exists(RemovedHostTypeFixtureDll),
+            $"Fixture DLL not found at {RemovedHostTypeFixtureDll}. Build the PluginWithRemovedHostType fixture project first.");
+
+        var dir = Path.Combine(Path.GetTempPath(), $"preflight-removed-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var dll = Path.Combine(dir, Path.GetFileName(RemovedHostTypeFixtureDll));
+            File.Copy(RemovedHostTypeFixtureDll, dll);
+            var manifest = new PreflightManifest(PluginTypeId: "removed-host-type-fixture", Capabilities: [], MinBackendVersion: null);
+
+            var result = await sut.ValidateAsync(dll, manifest, HostVersion, CancellationToken.None);
+
+            var failure = result.Should().BeOfType<PreflightValidationResult.Failure>(
+                "a plugin built against a contract the host no longer has must be refused before it runs").Subject;
+            failure.Reason.Code.Should().Be(PreflightValidationFailure.Codes.HostTypeMissing);
+            failure.Reason.Details.Should().ContainSingle()
+                .Which.Should().Contain("Reeve.PluginAbstractions.IRemovedFacade");
         }
         finally
         {

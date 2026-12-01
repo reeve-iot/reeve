@@ -8,7 +8,6 @@ using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Cluster.ReplicaStatus;
 using Reeve.Infrastructure.Cluster.Units;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Mqtt;
 using Reeve.Infrastructure.Secrets;
 
 namespace Reeve.Infrastructure.IntegrationTests.Cluster;

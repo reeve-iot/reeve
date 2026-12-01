@@ -47,9 +47,9 @@ A removal of a device's last source that a utility meter reads from does not del
 marks the source offline and raises an alert for the user, and the call returns normally. Reporting the source again
 brings the kept device back online.
 
-### A WASM driver's state is the canonical record it names
+### A WASM plugin's state is the canonical record it names
 
-A WASM driver has one state import, `device-emit-state`, and its document is the canonical record
+A WASM plugin reports a device's state through one import, `device-emit-state`, and its document is the canonical record
 itself, in the canonical wire form and named by its `type`:
 
 ```json
@@ -60,12 +60,13 @@ The host reads it with the reader that reads stored typed state and passes it to
 overload. A document with no `type`, or whose `type` is not a canonical device type, stays raw state;
 one that names a canonical type but is not that type's record, or names `Unknown`, is refused with
 `invalid_request`. The host does not compare the record's type with the announced device kind. A WASM
-driver passes no vendor payload beside the record, so its source keeps no raw payload. A channel is
+plugin passes no vendor payload beside the record, so its source keeps no raw payload. A channel is
 addressed by its canonical key (`switch.channels[1].isOn`); a document keyed `switch.isOn` names a key
 no catalogue holds and lands as raw state.
 
-The WIT already says the document is canonical state with the host as its schema authority, so a WASM driver
-needs nothing beyond that one import. The host does not project raw state through the announced descriptor,
+The WIT already says the document is canonical state with the host as its schema authority, so a WASM plugin
+needs nothing beyond that one import. No WASM kind has a command path, so a device a WASM plugin reports takes no
+commands. The host does not project raw state through the announced descriptor,
 because that would be the framework-side projector the [driver rule](constraints.md#plugins-are-drivers-the-framework-never-translates)
 rules out.
 

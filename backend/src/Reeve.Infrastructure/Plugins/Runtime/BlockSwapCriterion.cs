@@ -38,7 +38,7 @@ public sealed record BlockSwapOutcome(string? Version, PartSwapResult Result, st
     public string Describe() => Result switch
     {
         PartSwapResult.Swapped when Refused.Count > 0 =>
-            $"blocks swapped live, except {string.Join(", ", Refused.Select(id => $"`{id}`"))}, which another owner holds",
+            $"blocks swapped live, except {string.Join(", ", Refused.Select(id => $"`{id}`"))}, which the block registry refused; the replica log names why",
         PartSwapResult.Swapped => "blocks swapped live",
         PartSwapResult.AfterRestart => $"blocks after restart: {Reason}",
         _ => $"blocks not swapped: {Reason}",

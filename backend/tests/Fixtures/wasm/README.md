@@ -12,8 +12,8 @@ runtime. They are checked in as binaries so the tests need no WASM toolchain.
 | `http-endpoint-cache-probe.wasm` | http-endpoint (Rust, `sdk/rust/examples/http-endpoint-cache-probe`) | `ExtismWasmRuntimeEvictionTests` |
 | `python-cache-probe.wasm` | notification-sink (Python, `sdk/python/tools/probe/plugin.py`) | `WasmPythonCapabilityEndToEndTests` |
 | `peer-service.wasm` | notification-sink and peer-RPC producer (Rust, `sdk/rust/examples/peer-service`) | `WasmPeerCallE2ETests` |
-| `mqtt-device-driver.wasm` | device-driver (Rust, `sdk/rust/examples/mqtt-device-driver`, requests `mqtt.outbound`) | `WasmDeviceDriverRealModuleE2ETests`, `WasmDriverCanonicalStateE2ETests`, roll harness |
-| `go-mqtt-device-driver.wasm` | device-driver (Go/TinyGo, `sdk/go/examples/mqtt-device-driver`, requests `mqtt.outbound`, emits the canonical record) | `WasmGoSdkParityE2ETests` |
+| `switch-endpoint.wasm` | http-endpoint reporting a typed switch through `device-emit-*` (Rust, `sdk/rust/examples/switch-endpoint`) | `WasmSwitchEndpointE2ETests`, `WasmSwitchEndpointCanonicalStateE2ETests`, roll harness |
+| `go-switch-endpoint.wasm` | the same endpoint in Go/TinyGo (`sdk/go/examples/switch-endpoint`), proving the Go SDK emits the same canonical record | `WasmSwitchEndpointE2ETests` |
 
 ## Rebuilding the fixtures
 

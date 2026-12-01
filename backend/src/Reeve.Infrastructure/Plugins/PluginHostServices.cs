@@ -55,9 +55,8 @@ internal sealed class PluginHostServices : IPluginHostServices, IAsyncDisposable
         var values = ownedResources.Distinct(ReferenceEqualityComparer.Instance).ToArray();
         var leakedSubscriptions = values.OfType<PluginScopedDeviceStateFeed>().Sum(value => value.PendingSubscriptions)
             + values.OfType<PluginScopedTypedDeviceStateFeed>().Sum(value => value.PendingSubscriptions);
-        var leakedConnections = values.OfType<ScopedMqttEgress>().Sum(value => value.PendingConnections);
-        if (leakedSubscriptions > 0 || leakedConnections > 0)
-            Logger.LogWarning("Plugin host services released with {Subscriptions} feed subscriptions and {Connections} MQTT connections still owned; host is releasing them.", leakedSubscriptions, leakedConnections);
+        if (leakedSubscriptions > 0)
+            Logger.LogWarning("Plugin host services released with {Subscriptions} feed subscriptions still owned; host is releasing them.", leakedSubscriptions);
         foreach (var value in values)
         {
             try

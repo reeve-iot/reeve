@@ -540,7 +540,7 @@ public sealed class PluginInstanceLaneTests : PluginInstanceManagerExitTestBase
         var tryPublish = typeof(PluginInstanceManager).GetMethod("TryPublish", BindingFlags.Instance | BindingFlags.NonPublic)!;
         var entry = Activator.CreateInstance(tryPublish.GetParameters()[3].ParameterType)!;
         var published = (bool)tryPublish.Invoke(manager, [id, lane, operation, entry, Array.Empty<string>(), null,
-            new RunningInstanceRevision(id, 1, 1), null, Reeve.Infrastructure.Plugins.Routes.PluginRouteSet.None])!;
+            new RunningInstanceRevision(id, 1, 1), null])!;
         published.Should().BeFalse();
         await manager.StopAndDisposeUnpublishedPluginAsync(id, new LifecycleOrderPlugin(events), default);
         events.Should().Equal("stop", "dispose");

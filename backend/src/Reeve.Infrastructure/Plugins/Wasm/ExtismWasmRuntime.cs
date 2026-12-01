@@ -207,7 +207,7 @@ public sealed class ExtismWasmRuntime : IWasmRuntime, IDisposable
         var host = options.HostServices ?? DenyAllHostServices.Instance;
         var capLogger = _loggerFactory.CreateLogger($"WasmPlugin:{Path.GetFileName(modulePath)}");
         return new WasmCapabilityHostFunctions(
-            host, capLogger, options.Config, options.InstanceId, _knownSecrets, _limits.CallTimeout);
+            host, capLogger, options.InstanceId, _knownSecrets, _limits.CallTimeout);
     }
 
     private string InvokeGuarded(Plugin plugin, string exportName, string inputJson, CancellationToken ct)

@@ -19,7 +19,7 @@ public sealed class WasmCapabilityHostFunctionsTests
     private const int GuestTimeoutMs = 200;
 
     private static WasmCapabilityHostFunctions Sut(IPluginHostServices host)
-        => new(host, NullLogger.Instance, config: null, Guid.NewGuid(), new Reeve.Infrastructure.Observability.KnownSecretRegistry());
+        => new(host, NullLogger.Instance, Guid.NewGuid(), new Reeve.Infrastructure.Observability.KnownSecretRegistry());
 
     private static (bool Ok, string? Error, string? Code, JsonElement Value, string? Message) ParseEnvelope(string json)
     {
@@ -239,7 +239,7 @@ public sealed class WasmCapabilityHostFunctionsTests
         });
         host.TryGet<IHttpEgress>().Returns(egress);
         var sut = new WasmCapabilityHostFunctions(
-            host, NullLogger.Instance, config: null, Guid.NewGuid(), new Reeve.Infrastructure.Observability.KnownSecretRegistry(),
+            host, NullLogger.Instance, Guid.NewGuid(), new Reeve.Infrastructure.Observability.KnownSecretRegistry(),
             hostCallDeadline: TimeSpan.FromMilliseconds(150));
 
         var req = JsonSerializer.Serialize(new { method = "GET", url = "https://example.test/slow", timeoutMs = int.MaxValue });
@@ -259,7 +259,7 @@ public sealed class WasmCapabilityHostFunctionsTests
         audit.WriteAsync(default!, default!, default, default, default, default).ReturnsForAnyArgs(neverEnds.Task);
         host.AuditSink.Returns(audit);
         var sut = new WasmCapabilityHostFunctions(
-            host, NullLogger.Instance, config: null, Guid.NewGuid(), new Reeve.Infrastructure.Observability.KnownSecretRegistry(),
+            host, NullLogger.Instance, Guid.NewGuid(), new Reeve.Infrastructure.Observability.KnownSecretRegistry(),
             hostCallDeadline: TimeSpan.FromMilliseconds(150));
 
         var req = JsonSerializer.Serialize(new { action = "sent", entityType = "notification" });
