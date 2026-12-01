@@ -47,8 +47,20 @@ function isPrivilegeToken(token: string): token is DeploymentPrivilegeToken {
   return Object.prototype.hasOwnProperty.call(PRIVILEGE_LABELS, token)
 }
 
+const CAPABILITY_NOTES: Readonly<Record<string, string>> = {
+  SETUID: 'can switch to any user ID',
+  SETGID: 'can switch to any group ID',
+}
+
+function humanizeCapability(capability: string): string {
+  const note = Object.prototype.hasOwnProperty.call(CAPABILITY_NOTES, capability)
+    ? CAPABILITY_NOTES[capability]
+    : undefined
+  return note ? `${capability} capability (${note})` : `${capability} capability`
+}
+
 export function humanizePrivilege(token: string): string {
-  if (token.startsWith('capability:')) return `${token.slice('capability:'.length)} capability`
+  if (token.startsWith('capability:')) return humanizeCapability(token.slice('capability:'.length))
   if (isPrivilegeToken(token)) return PRIVILEGE_LABELS[token]
   return token
 }

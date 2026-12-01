@@ -468,7 +468,7 @@ export interface DeploymentSeedParameter {
 }
 
 export interface DeploymentSeedPrivileges {
-  capabilities?: Array<'NET_ADMIN' | 'NET_RAW' | 'SYS_ADMIN' | 'NET_BIND_SERVICE'>
+  capabilities?: Array<'NET_ADMIN' | 'NET_RAW' | 'SYS_ADMIN' | 'NET_BIND_SERVICE' | 'SETUID' | 'SETGID'>
   privileged?: boolean
   runAsRoot?: boolean
   hostDbus?: boolean

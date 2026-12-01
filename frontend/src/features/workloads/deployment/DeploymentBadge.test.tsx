@@ -59,6 +59,12 @@ describe('DeploymentBadge', () => {
     expect(await screen.findByTestId('deployment-summary-body')).toHaveTextContent('Reeve backend API')
   })
 
+  it('says what a user-switching capability lets the workload do', () => {
+    expect(humanizePrivilege('capability:SETUID')).toBe('SETUID capability (can switch to any user ID)')
+    expect(humanizePrivilege('capability:SETGID')).toBe('SETGID capability (can switch to any group ID)')
+    expect(humanizePrivilege('capability:NET_RAW')).toBe('NET_RAW capability')
+  })
+
   it('gives every token of the summary vocabulary a label of its own', () => {
     for (const token of DEPLOYMENT_PRIVILEGE_TOKENS) {
       expect(humanizePrivilege(token), token).not.toBe(token)

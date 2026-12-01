@@ -6,6 +6,16 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 
 ## [Unreleased]
 
+### Added
+
+- Plugin workloads can declare the `SETUID` and `SETGID` capabilities together with `privileges.runAsRoot`
+  (Reeve.Workloads 1.4.0). A workload that starts as root, for example to run `bluetoothd`, can then run its other
+  processes as an unprivileged user. The consent screen lists each one with what the operator grants: the workload's
+  root process can switch to any user or group ID, which without a user namespace are the node's own. Adding either
+  in an update needs consent again. `schemas/deployment.schema.json`, and with it the plugin dev tool's deploy
+  validation, refuses them without `runAsRoot: true`, as the parser does. A Kubernetes namespace that enforces the
+  `restricted` Pod Security Standard refuses them; `baseline` allows them.
+
 ### Changed
 
 - The WebAssembly plugin lane is documented as experimental: a release may extend it, change its ABI incompatibly or
