@@ -12,6 +12,7 @@ what it does not. How plugins are built, distributed and loaded is in [plugins](
 | Capabilities | Declared permissions are consent and an audit trail | Each capability is a host function callable only when granted |
 | Reach | The process's database connection, cache and key ring, by ordinary reflection | Only what was granted |
 | Use for | Code from a publisher you would trust to run any program on your server | Community code |
+| Status | Stable | [Experimental](../plugins.md#the-wasm-lane-is-experimental): unproven in use, and a release may change or remove it |
 
 `Reeve.Application`, `Reeve.Infrastructure` and `Reeve.Domain` are deliberately absent from the
 shared-assembly list, so a native plugin cannot bind their types through the normal loader path. Plugins
@@ -173,7 +174,9 @@ so it would admit them for any caller.
 
 1. **Know the publisher.** For the native lane this is the whole control. Would you run their other
    software on this host?
-2. **Prefer the sandboxed lane** for anything from the wider community.
+2. **Prefer the sandboxed lane** for anything from the wider community. The lane is
+   [experimental](../plugins.md#the-wasm-lane-is-experimental): its sandbox is unproven in use, and a release may
+   stop loading a module you installed.
 3. **Turn on signature enforcement** once your trusted key list reflects the publishers you actually
    use.
 4. **Pin a key on a repository** you want narrowed, and remember the pin is exclusive.

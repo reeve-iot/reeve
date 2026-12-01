@@ -22,6 +22,10 @@ Native plugins run with the full trust of the backend process, so the permission
 In the WASM lane an ungranted capability is a host import that returns a wire-level denial, with no in-process
 reflection to escape through.
 
+The WASM lane is experimental. No production plugin is built on it, and a release may extend it, change its ABI
+incompatibly or remove it; see
+[the WASM lane is experimental](../architecture/plugins.md#the-wasm-lane-is-experimental).
+
 ## Nothing sandboxes a native plugin
 
 For native plugins the permission model is consent, least privilege and an audit trail, not

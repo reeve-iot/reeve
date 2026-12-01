@@ -6,6 +6,9 @@ host-import wrappers (a denied capability surfaces as a typed `permission_denied
 handling, and the `describe`, `execute`, `send`, `test` and `on_event` export scaffolding. The contract is
 [`/wit/reeve-plugin.wit`](../wit/reeve-plugin.wit), published as the OCI artifact `ghcr.io/reeve-iot/reeve-wit`.
 
+The WebAssembly lane and these SDKs are experimental. No production plugin is built on them, and a Reeve release may
+extend the ABI, replace it with a new major version that stops loading existing modules, or remove the lane.
+
 The SDKs cover every gated facade the host can serve: HTTP egress, devices (read, control, metadata, events), scenes,
 settings, storage, the distributed `cache` (per-instance namespaced, TTL-bounded), peer invoke, user push devices,
 `mqtt-publish` and read-only `oauth.client` tokens. The `trigger`, `mqtt-subscriber` and `device-driver` worlds let the
