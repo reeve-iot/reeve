@@ -25,9 +25,16 @@ internal sealed class FakePoolProcess(PoolLaunchRequest request, Action<string> 
 
     public Task Killed => killed.Task;
 
+    public Exception? KillFailure { get; set; }
+
     public void Kill()
     {
         killed.TrySetResult();
+        if (KillFailure is { } failure)
+        {
+            throw failure;
+        }
+
         exited.TrySetResult(-1);
     }
 

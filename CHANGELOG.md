@@ -17,7 +17,7 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   `restricted` Pod Security Standard refuses them; `baseline` allows them.
 
 - Each backend replica starts a `Reeve.PluginHost` child process, the default pool, talks to it over two anonymous
-  pipes and restarts it with a growing delay when it ends. No plugin runs in it yet. The backend refuses to start
+  pipes and restarts it with a growing delay when it ends. It loads no plugin code. The backend refuses to start
   when `Reeve.PluginHost.dll` is missing from its directory or a `Plugins:Pools:Default` setting is out of range; the
   image ships the file and the defaults need no configuration. See
   [configuration](docs/operations/configuration.md#the-default-pool-process).

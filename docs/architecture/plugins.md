@@ -574,8 +574,8 @@ HTTP client factory's own request logging still writes workflow URLs to the back
 ## The default pool process
 
 The backend starts one child process, `Reeve.PluginHost`, and keeps it running. The process is the default pool. No
-plugin runs in it and it loads no plugin code, so plugins run exactly as the rest of this page describes. Each replica starts its own pool process and none is shared between
-replicas.
+plugin runs in it and it loads no plugin code, so plugins run exactly as the rest of this page describes. Each replica starts its own pool process and none is
+shared between replicas.
 
 ### The backend talks to the pool over two anonymous pipes
 
@@ -608,10 +608,23 @@ early end doubles the delay up to `RestartDelayMax`; a session that was publishe
 it ended resets the delay. A launcher or process failure is logged and counts as a failed start; it never stops the
 backend. The settings are in [configuration](../operations/configuration.md#the-default-pool-process).
 
+### The pool process reports why it ended in its exit code
+
+The backend logs the exit code with the pool id when the process ends.
+
+| Code | Meaning |
+|---|---|
+| 0 | The session was closed or the pool was asked to shut down |
+| 1 | The pool failed with an unexpected error |
+| 2 | The command line was invalid |
+| 3 | The backend refused the handshake |
+| 4 | The session was lost: a pipe broke, the heartbeat stopped or the protocol was violated |
+
 ### Stopping the backend stops the pool
 
-On shutdown the backend calls `pool.shutdown` with `ShutdownTimeout` as the deadline, then ends its session and closes
-its pipe ends, which lets the pool exit. It waits up to `ShutdownTimeout` for the process to exit and kills it when it
+On shutdown the backend first removes the replica from the published set and signals its `Lost` token, as it does
+when a session ends, so nothing keeps using a replica that is going away. It then calls `pool.shutdown` with
+`ShutdownTimeout` as the deadline, ends its session and closes its pipe ends, which lets the pool exit. It waits up to `ShutdownTimeout` for the process to exit and kills it when it
 has not. The pool service is registered before the plugin host, so it stops after it. Nothing is launched after the
 stop begins.
 

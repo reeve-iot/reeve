@@ -181,20 +181,73 @@ internal sealed partial class DefaultPoolSupervisor(
 
         var stopRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var registration = stoppingToken.Register(() => stopRequested.TrySetResult());
-        if (await Task.WhenAny(run, stopRequested.Task).ConfigureAwait(false) == run)
+        var stopping = false;
+        var end = PoolSessionEnd.Closed;
+        TimeSpan publishedFor;
+        try
         {
-            var end = await run.ConfigureAwait(false);
+            if (await Task.WhenAny(run, stopRequested.Task).ConfigureAwait(false) == run)
+            {
+                end = await AwaitEndAsync(run).ConfigureAwait(false);
+            }
+            else
+            {
+                stopping = true;
+            }
+        }
+        finally
+        {
+            publishedFor = timeProvider.GetElapsedTime(publishedAt);
             Unpublish(replica);
-            await lost.CancelAsync().ConfigureAwait(false);
-            process.Kill();
-            LogSessionEnded(logger, PoolIds.Default, end);
-            return timeProvider.GetElapsedTime(publishedAt);
+            await CancelLostAsync(lost).ConfigureAwait(false);
         }
 
-        Unpublish(replica);
-        await ShutDownAsync(process, session, sessionStop, run).ConfigureAwait(false);
-        await lost.CancelAsync().ConfigureAwait(false);
-        return null;
+        if (stopping)
+        {
+            await ShutDownAsync(process, session, sessionStop, run).ConfigureAwait(false);
+            return null;
+        }
+
+        LogSessionEnded(logger, PoolIds.Default, end);
+        KillQuietly(process);
+        return publishedFor;
+    }
+
+    private async Task<PoolSessionEnd> AwaitEndAsync(Task<PoolSessionEnd> run)
+    {
+        try
+        {
+            return await run.ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            LogReplicaFailed(logger, exception, PoolIds.Default);
+            return PoolSessionEnd.Closed;
+        }
+    }
+
+    private async Task CancelLostAsync(CancellationTokenSource lost)
+    {
+        try
+        {
+            await lost.CancelAsync().ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            LogReplicaFailed(logger, exception, PoolIds.Default);
+        }
+    }
+
+    private void KillQuietly(IPoolProcess process)
+    {
+        try
+        {
+            process.Kill();
+        }
+        catch (Exception exception)
+        {
+            LogReplicaFailed(logger, exception, PoolIds.Default);
+        }
     }
 
     private async Task<bool> AcceptAsync(IPoolProcess process, PoolReplicaId replicaId, CancellationToken stoppingToken)

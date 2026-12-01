@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.PluginHost.Protocol;
+using Reeve.PluginHost.Protocol.Frames;
 using Reeve.PluginHost.Protocol.Messages;
 using Xunit;
 
@@ -193,15 +194,126 @@ public sealed class DefaultPoolSupervisorTests
     }
 
     [Fact]
-    public async Task The_session_heartbeats_at_the_configured_interval_and_loses_liveness_after_three()
+    public async Task The_supervisor_sends_a_heartbeat_every_configured_interval()
     {
         await using var rig = new SupervisorRig(options => options.HeartbeatSeconds = 2);
         await rig.StartAsync();
-
-        var (_, pool, _) = await rig.PublishAsync(1);
-
+        var process = await rig.Launcher.LaunchNumberAsync(1);
+        var pool = await SilentPool.ConnectAsync(process);
+        var replica = await rig.Supervisor.WaitForLocalAsync("default", CancellationToken.None);
         await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(2));
+
+        rig.Time.Advance(TimeSpan.FromSeconds(2));
+        var frame = await pool.ReadFrameAsync().WaitAsync(HangGuard);
+
+        frame.Kind.Should().Be(PoolFrameKind.Heartbeat);
+        pool.Leave();
+        await LostAsync(replica);
+    }
+
+    [Fact]
+    public async Task A_replica_that_stays_silent_for_three_heartbeat_intervals_is_lost()
+    {
+        await using var rig = new SupervisorRig(options => options.HeartbeatSeconds = 2);
+        await rig.StartAsync();
+        var process = await rig.Launcher.LaunchNumberAsync(1);
+        _ = await SilentPool.ConnectAsync(process);
+        var replica = await rig.Supervisor.WaitForLocalAsync("default", CancellationToken.None);
         await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(6));
+
+        rig.Time.Advance(TimeSpan.FromSeconds(5));
+        var stillPublished = rig.Supervisor.TryGetLocal("default");
+        var lostBeforeSix = replica.Lost.IsCancellationRequested;
+        rig.Time.Advance(TimeSpan.FromSeconds(1));
+        await LostAsync(replica);
+
+        stillPublished.Should().BeSameAs(replica);
+        lostBeforeSix.Should().BeFalse();
+        rig.Supervisor.TryGetLocal("default").Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_process_whose_kill_throws_still_loses_its_replica_and_is_relaunched()
+    {
+        await using var rig = new SupervisorRig(options => options.HeartbeatSeconds = 30);
+        rig.Launcher.OnLaunched = process =>
+        {
+            if (rig.Launcher.Requests.Count < 3)
+            {
+                process.ClosePoolSide();
+            }
+            else
+            {
+                process.KillFailure = new InvalidOperationException("The process cannot be killed.");
+            }
+        };
+        await rig.StartAsync();
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(1), 1);
+        rig.Time.Advance(TimeSpan.FromSeconds(1));
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(2), 1);
+        rig.Time.Advance(TimeSpan.FromSeconds(2));
+        var (process, _, replica) = await rig.PublishAsync(3);
+
+        rig.Time.Advance(TimeSpan.FromSeconds(60));
+        process.ClosePoolSide();
+        await LostAsync(replica);
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(1), 2);
+        rig.Time.Advance(TimeSpan.FromSeconds(1));
+        await rig.Launcher.LaunchNumberAsync(4).WaitAsync(HangGuard);
+
+        rig.Supervisor.TryGetLocal("default").Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_session_that_ended_before_it_was_stable_still_doubles_the_delay()
+    {
+        await using var rig = new SupervisorRig();
+        await rig.StartAsync();
+        var (first, _, firstReplica) = await rig.PublishAsync(1);
+        first.ClosePoolSide();
+        await LostAsync(firstReplica);
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(1), 1);
+        rig.Time.Advance(TimeSpan.FromSeconds(1));
+        var (second, _, secondReplica) = await rig.PublishAsync(2);
+
+        second.ClosePoolSide();
+        await LostAsync(secondReplica);
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(2), 1);
+        rig.Time.Advance(TimeSpan.FromSeconds(2) - TimeSpan.FromMilliseconds(1));
+        var launchedEarly = rig.Launcher.Requests.Count;
+        rig.Time.Advance(TimeSpan.FromMilliseconds(1));
+        await rig.Launcher.LaunchNumberAsync(3).WaitAsync(HangGuard);
+
+        launchedEarly.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Stopping_cancels_the_replicas_lost_token_before_asking_the_pool_to_shut_down()
+    {
+        await using var rig = new SupervisorRig();
+        await rig.StartAsync();
+        var process = await rig.Launcher.LaunchNumberAsync(1);
+        PoolReplica? replica = null;
+        var lostAtRequest = false;
+        PoolReplica? publishedAtRequest = null;
+        await rig.ConnectAsync(process, onShutdown: () =>
+        {
+            lostAtRequest = replica!.Lost.IsCancellationRequested;
+            publishedAtRequest = rig.Supervisor.TryGetLocal("default");
+        });
+        replica = await rig.Supervisor.WaitForLocalAsync("default", CancellationToken.None);
+
+        await rig.StopAsync();
+
+        lostAtRequest.Should().BeTrue();
+        publishedAtRequest.Should().BeNull();
+    }
+
+    private static Task LostAsync(PoolReplica replica)
+    {
+        var lost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        replica.Lost.Register(() => lost.TrySetResult());
+        return lost.Task.WaitAsync(HangGuard);
     }
 
     [Fact]

@@ -4,22 +4,34 @@ namespace Reeve.Infrastructure.Tests.Plugins.Pools;
 
 internal sealed class ObservedTimeProvider : FakeTimeProvider
 {
+    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
+
     private readonly object gate = new();
     private readonly Dictionary<TimeSpan, int> created = [];
     private readonly List<(TimeSpan DueTime, int Count, TaskCompletionSource Signal)> waiters = [];
 
-    public Task WaitForTimerAsync(TimeSpan dueTime, int count = 1)
+    public async Task WaitForTimerAsync(TimeSpan dueTime, int count = 1)
     {
+        Task wait;
         lock (gate)
         {
             if (created.GetValueOrDefault(dueTime) >= count)
             {
-                return Task.CompletedTask;
+                return;
             }
 
             var signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             waiters.Add((dueTime, count, signal));
-            return signal.Task;
+            wait = signal.Task;
+        }
+
+        try
+        {
+            await wait.WaitAsync(HangGuard);
+        }
+        catch (TimeoutException)
+        {
+            throw new TimeoutException($"No timer with due time {dueTime} was created (waited for occurrence {count}) within {HangGuard.TotalSeconds:0} seconds.");
         }
     }
 

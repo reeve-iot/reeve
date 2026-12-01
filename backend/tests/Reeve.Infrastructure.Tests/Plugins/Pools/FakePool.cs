@@ -20,7 +20,7 @@ internal sealed class FakePool
     private readonly bool exitsWithSession;
     private Task<PoolSessionEnd>? run;
 
-    private FakePool(FakePoolProcess process, PoolHelloAck ack, bool answersShutdown)
+    private FakePool(FakePoolProcess process, PoolHelloAck ack, bool answersShutdown, Action? onShutdown)
     {
         exitsWithSession = answersShutdown;
         this.process = process;
@@ -37,6 +37,7 @@ internal sealed class FakePool
             PoolProtocolJson.Default.PoolEmpty,
             async (_, _, cancellationToken) =>
             {
+                onShutdown?.Invoke();
                 shutdownRequested.TrySetResult();
                 if (!answersShutdown)
                 {
@@ -51,11 +52,11 @@ internal sealed class FakePool
 
     public Task ShutdownRequested => shutdownRequested.Task;
 
-    public static async Task<FakePool> ConnectAsync(FakePoolProcess process, Guid? replicaId = null, string poolId = PoolIds.Default, bool answersShutdown = true)
+    public static async Task<FakePool> ConnectAsync(FakePoolProcess process, Guid? replicaId = null, string poolId = PoolIds.Default, bool answersShutdown = true, Action? onShutdown = null)
     {
         var hello = new PoolHello(PoolBuild.Current, poolId, replicaId ?? process.Request.ReplicaId.Value, FakeProcessId);
         var ack = await PoolHandshake.SendHelloAsync(process.PoolInput, process.PoolOutput, hello, new FakeTimeProvider(), CancellationToken.None);
-        var pool = new FakePool(process, ack, answersShutdown);
+        var pool = new FakePool(process, ack, answersShutdown, onShutdown);
         if (ack.Accepted)
         {
             pool.run = pool.RunAsync();

@@ -37,9 +37,9 @@ internal sealed class SupervisorRig : IAsyncDisposable
         return (process, pool, replica);
     }
 
-    public async Task<FakePool> ConnectAsync(FakePoolProcess process, Guid? replicaId = null, string poolId = PoolIds.Default, bool answersShutdown = true)
+    public async Task<FakePool> ConnectAsync(FakePoolProcess process, Guid? replicaId = null, string poolId = PoolIds.Default, bool answersShutdown = true, Action? onShutdown = null)
     {
-        var pool = await FakePool.ConnectAsync(process, replicaId, poolId, answersShutdown);
+        var pool = await FakePool.ConnectAsync(process, replicaId, poolId, answersShutdown, onShutdown);
         pools.Add(pool);
         return pool;
     }
