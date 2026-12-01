@@ -12,7 +12,8 @@
 | End-to-end | Playwright against a real stack | Business outcomes | Serial execution, one worker, database reset before each test |
 
 Continuous integration (`.github/workflows/ci.yml`) runs the unit tiers, the integration tiers and the full Playwright
-suite (`.github/workflows/e2e.yml`) on every push to `main`, on every pull request and every night on the newest `main`.
+suite (`.github/workflows/e2e.yml`) every night on the newest `main`, and on every pull request and push to `main`
+that changes a path the tier depends on.
 The Playwright suite can also be started by hand from the Actions tab. Locally, run the tests your change can reach;
 [getting started](getting-started.md#test) has the commands.
 
@@ -172,8 +173,9 @@ install --with-deps`.
 
 ### In GitHub Actions
 
-`.github/workflows/e2e.yml` runs the same steps. CI calls it on every pull request, every push to `main` and every
-night, and it can be started by hand from the Actions tab (`workflow_dispatch`). It pulls the
+`.github/workflows/e2e.yml` runs the same steps. CI calls it every night, and on a pull request or a push to `main`
+that changes the backend, the frontend, `services/adapter-protocol/` or the E2E stack in `deploy/`; it can also be
+started by hand from the Actions tab (`workflow_dispatch`). It pulls the
 virtual-devices simulator image, runs `deploy/e2e/up.sh`, which builds the images, starts the stack and waits for
 `/api/auth/login-options`, installs the frontend and a Chromium build, and runs the Playwright suite.
 

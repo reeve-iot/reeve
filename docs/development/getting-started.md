@@ -83,8 +83,8 @@ dotnet test Reeve.slnx --filter "FullyQualifiedName!~IntegrationTests" \
 ```
 
 An unfiltered `dotnet test Reeve.slnx` also runs the integration projects, which start TimescaleDB, Redis and an MQTT
-broker in containers. CI runs them on every push to `main` and every pull request, so run locally only the one or two integration
-classes your change touches.
+broker in containers. CI runs them on every pull request and every push to `main` that touches the backend, so run
+locally only the one or two integration classes your change touches.
 
 Frontend, from `frontend/`:
 
@@ -163,7 +163,8 @@ change carries `BREAKING CHANGE:` in the footer.
 
 Open a pull request against `main` when the branch is ready to merge: the implementation is finished, and the
 tests pass. Rebase onto the newest `main` first. CI (`.github/workflows/ci.yml`) builds
-the solution and runs the unit, integration, end-to-end, frontend, Matter bridge and chart checks. Update the documentation the
+the solution and runs the unit, integration, end-to-end, frontend, Matter bridge and chart checks, each job only when
+the pull request changes a path it depends on. Update the documentation the
 change affects: new behaviour in [requirements](../reference/requirements.md), a hard rule in
 [constraints](../architecture/constraints.md), component detail on the matching [reference](../reference/README.md)
 page, an operator procedure under [operations](../operations/README.md).

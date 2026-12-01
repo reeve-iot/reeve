@@ -1,6 +1,7 @@
 name: E2E
 
-# CI calls this workflow on every pull request, every push to main and every night; it can also be started by hand.
+# CI calls this workflow every night and on pull requests and pushes to main that change what it tests; it can also be
+# started by hand.
 on:
   workflow_dispatch:
   workflow_call:
