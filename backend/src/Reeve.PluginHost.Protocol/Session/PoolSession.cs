@@ -12,10 +12,10 @@ public sealed partial class PoolSession : IAsyncDisposable
     private const int NotStarted = 0;
     private const int Running = 1;
     private const int Ended = 2;
+    private const int NotEnded = -1;
 
     private const string HandlerFailedMessage = "The handler failed.";
 
-    private static readonly JsonElement NullElement = JsonDocument.Parse("null").RootElement.Clone();
     private static readonly IReadOnlyDictionary<string, string> NoMeta = new Dictionary<string, string>();
 
     private readonly Stream input;
@@ -29,11 +29,28 @@ public sealed partial class PoolSession : IAsyncDisposable
     private readonly SemaphoreSlim writeLock = new(1, 1);
     private readonly CancellationTokenSource sessionCancellation = new();
     private int state = NotStarted;
+    private int endReason = NotEnded;
+    private int heartbeatQueued;
     private int inboundCount;
     private long lastRequestId;
 
     public PoolSession(Stream input, Stream output, PoolSessionOptions options, TimeProvider timeProvider, ILogger logger)
     {
+        if (options.HeartbeatInterval <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(options), "The heartbeat interval must be positive.");
+        }
+
+        if (options.LivenessTimeout < options.HeartbeatInterval * 2)
+        {
+            throw new ArgumentOutOfRangeException(nameof(options), "The liveness timeout must be at least twice the heartbeat interval.");
+        }
+
+        if (options.MaxConcurrentInbound < 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(options), "At least one concurrent inbound request must be allowed.");
+        }
+
         this.input = input;
         this.output = output;
         this.options = options;
@@ -80,7 +97,23 @@ public sealed partial class PoolSession : IAsyncDisposable
             }
         }
 
-        await using var registration = cancellationToken.Register(sessionCancellation.Cancel);
+        await using var registration = cancellationToken.Register(() => End(PoolSessionEnd.Closed));
+        await using var heartbeat = timeProvider.CreateTimer(_ => SendHeartbeat(), null, options.HeartbeatInterval, options.HeartbeatInterval);
+        await using var liveness = timeProvider.CreateTimer(_ => End(PoolSessionEnd.LivenessLost), null, options.LivenessTimeout, Timeout.InfiniteTimeSpan);
+        try
+        {
+            End(await ReadFramesAsync(liveness).ConfigureAwait(false));
+        }
+        finally
+        {
+            End(PoolSessionEnd.Closed);
+        }
+
+        return (PoolSessionEnd)Volatile.Read(ref endReason);
+    }
+
+    private async Task<PoolSessionEnd> ReadFramesAsync(ITimer liveness)
+    {
         try
         {
             while (true)
@@ -91,6 +124,7 @@ public sealed partial class PoolSession : IAsyncDisposable
                     return PoolSessionEnd.PeerClosed;
                 }
 
+                liveness.Change(options.LivenessTimeout, Timeout.InfiniteTimeSpan);
                 switch (frame.Value.Kind)
                 {
                     case PoolFrameKind.Request:
@@ -102,6 +136,10 @@ public sealed partial class PoolSession : IAsyncDisposable
                     case PoolFrameKind.Cancel:
                         Cancel(PoolProtocolJson.FromFrame(frame.Value, PoolProtocolJson.Default.PoolCancel).Id);
                         break;
+                    case PoolFrameKind.Heartbeat:
+                        break;
+                    default:
+                        throw new PoolProtocolException("frame_unexpected", $"A {frame.Value.Kind} frame is not valid after the handshake.");
                 }
             }
         }
@@ -109,9 +147,9 @@ public sealed partial class PoolSession : IAsyncDisposable
         {
             return PoolSessionEnd.Closed;
         }
-        finally
+        catch (PoolProtocolException)
         {
-            End();
+            return PoolSessionEnd.ProtocolError;
         }
     }
 
@@ -196,7 +234,7 @@ public sealed partial class PoolSession : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        End();
+        End(PoolSessionEnd.Closed);
         await Task.WhenAll(inbound.Values.Select(call => call.Done.Task)).ConfigureAwait(false);
     }
 
@@ -206,8 +244,9 @@ public sealed partial class PoolSession : IAsyncDisposable
     private static PoolCallException SessionEnded() =>
         new(PoolCallCodes.SessionEnded, "The session has ended.");
 
-    private void End()
+    private void End(PoolSessionEnd reason)
     {
+        Interlocked.CompareExchange(ref endReason, (int)reason, NotEnded);
         Interlocked.Exchange(ref state, Ended);
         sessionCancellation.Cancel();
         foreach (var call in inbound.Values)
@@ -226,6 +265,11 @@ public sealed partial class PoolSession : IAsyncDisposable
 
     private void Complete(PoolResponse response)
     {
+        if (response.Ok ? response.Payload is null : response.Error is null)
+        {
+            throw new PoolProtocolException("response_shape_invalid", $"Response {response.Id} carries neither an answer nor an error.");
+        }
+
         if (!pending.TryRemove(response.Id, out var completion))
         {
             return;
@@ -233,12 +277,35 @@ public sealed partial class PoolSession : IAsyncDisposable
 
         if (response.Ok)
         {
-            completion.TrySetResult(response.Payload ?? NullElement);
+            completion.TrySetResult(response.Payload!.Value);
             return;
         }
 
-        var error = response.Error ?? new PoolError(PoolCallCodes.HandlerFailed, HandlerFailedMessage);
-        completion.TrySetException(new PoolCallException(error.Code, error.Message));
+        completion.TrySetException(new PoolCallException(response.Error!.Code, response.Error.Message));
+    }
+
+    private void SendHeartbeat()
+    {
+        if (Interlocked.Exchange(ref heartbeatQueued, 1) == 0)
+        {
+            _ = SendHeartbeatAsync();
+        }
+    }
+
+    private async Task SendHeartbeatAsync()
+    {
+        try
+        {
+            await WriteFrameAsync(new PoolFrame(PoolFrameKind.Heartbeat, ReadOnlyMemory<byte>.Empty), null, null, sessionCancellation.Token).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is OperationCanceledException or IOException or ObjectDisposedException)
+        {
+            LogHeartbeatNotSent(logger);
+        }
+        finally
+        {
+            Volatile.Write(ref heartbeatQueued, 0);
+        }
     }
 
     private void Cancel(long id)
@@ -251,6 +318,11 @@ public sealed partial class PoolSession : IAsyncDisposable
 
     private void Dispatch(PoolRequest request)
     {
+        if (request.DeadlineMs is <= 0)
+        {
+            throw new PoolProtocolException("request_deadline_invalid", $"Request {request.Id} carries a deadline of {request.DeadlineMs} milliseconds.");
+        }
+
         PoolRequestHandler? handler;
         lock (handlers)
         {
@@ -275,6 +347,11 @@ public sealed partial class PoolSession : IAsyncDisposable
         {
             Interlocked.Decrement(ref inboundCount);
             throw new PoolProtocolException("request_id_duplicate", $"Request {request.Id} is already being handled.");
+        }
+
+        if (Volatile.Read(ref state) == Ended)
+        {
+            call.Cancellation.Cancel();
         }
 
         if (request.DeadlineMs is { } deadlineMs)
@@ -302,6 +379,11 @@ public sealed partial class PoolSession : IAsyncDisposable
             try
             {
                 var result = await handler(context, request.Payload, call.Cancellation.Token).ConfigureAwait(false);
+                if (result.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
+                {
+                    throw new PoolCallException(PoolCallCodes.HandlerFailed, "The handler answered without a payload.");
+                }
+
                 response = new PoolResponse(request.Id, true, result, null);
             }
             catch (PoolCallException exception)
@@ -410,6 +492,9 @@ public sealed partial class PoolSession : IAsyncDisposable
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The handler for pool target {Target} failed.")]
     private static partial void LogHandlerFailed(ILogger logger, Exception exception, string target);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "A heartbeat was not sent because the session is closing.")]
+    private static partial void LogHeartbeatNotSent(ILogger logger);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "A frame for request {Id} was not sent because the session is closing.")]
     private static partial void LogResponseNotSent(ILogger logger, long id);

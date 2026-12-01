@@ -208,7 +208,7 @@ public sealed class PoolSessionCallTests
         });
         await pair.StartAsync();
 
-        await pair.A.CallAsync("meta", Json("null"), meta: new Dictionary<string, string> { ["depth"] = "2" });
+        await pair.A.CallAsync("meta", Json("1"), meta: new Dictionary<string, string> { ["depth"] = "2" });
 
         seen.Should().NotBeNull();
         seen!["depth"].Should().Be("2");
