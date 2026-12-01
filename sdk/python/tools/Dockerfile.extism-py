@@ -1,4 +1,4 @@
-FROM python:3.15-slim-trixie
+FROM python:3.15-slim-trixie@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e
 
 ARG EXTISM_PY_VERSION=v0.1.5
 ARG BINARYEN_VERSION=version_116
