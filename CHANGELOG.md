@@ -13,6 +13,14 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   `IHttpEndpointPlugin` under `api/plugins/{pluginTypeId}/…` with the `http.endpoints` permission. A plugin built
   against an earlier SDK that implements `IPluginRoutes` fails with a type-load error on this host.
 
+### Fixed
+
+- `Reeve.Adapters.Protocol`: an adapter published with NativeAOT or trimming can now send a `byte`, `sbyte`, `short`,
+  `ushort`, `uint`, `ulong`, `Int128`, `UInt128` or `Half` in telemetry or discovered-device metadata. Before,
+  publishing such a value threw `NotSupportedException`, so an adapter had to widen it to `int`, `long` or `double`
+  first. Each is written as a plain JSON number that reads back to the same value, with or without reflection. The
+  package remains `IsAotCompatible` and builds without trim or AOT warnings.
+
 ## [1.1.0] - 2026-12-01
 
 Upgrading from 1.0.1:
