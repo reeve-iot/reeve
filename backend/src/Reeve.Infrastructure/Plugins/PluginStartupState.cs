@@ -7,7 +7,7 @@ public sealed record OverdueStart(Guid InstanceId, string PluginTypeId, TimeSpan
 public sealed class PluginStartupState
 {
     private readonly TaskCompletionSource settled = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private readonly ConcurrentDictionary<Guid, OverdueStart> overdue = new();
+    private readonly ConcurrentDictionary<Guid, (OverdueStart Start, Task Pending)> overdue = new();
     private int settleWaiters;
 
     public bool IsSettled => settled.Task.IsCompleted;
@@ -29,9 +29,13 @@ public sealed class PluginStartupState
 
     internal int SettleWaiters => Volatile.Read(ref settleWaiters);
 
-    public void AddOverdueStart(OverdueStart start) => overdue[start.InstanceId] = start;
+    public void AddOverdueStart(OverdueStart start, Task pending) => overdue[start.InstanceId] = (start, pending);
 
     public void RemoveOverdueStart(Guid instanceId) => overdue.TryRemove(instanceId, out _);
 
-    public IReadOnlyList<OverdueStart> OverdueStarts() => overdue.Values.OrderBy(start => start.InstanceId).ToArray();
+    public IReadOnlyList<OverdueStart> OverdueStarts() => overdue.Values
+        .Where(entry => !entry.Pending.IsCompleted)
+        .Select(entry => entry.Start)
+        .OrderBy(start => start.InstanceId)
+        .ToArray();
 }
