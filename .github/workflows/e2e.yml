@@ -1,11 +1,9 @@
 name: E2E
 
+# CI calls this workflow on every pull request, every push to main and every night; it can also be started by hand.
 on:
   workflow_dispatch:
-
-concurrency:
-  group: e2e
-  cancel-in-progress: false
+  workflow_call:
 
 permissions:
   contents: read
