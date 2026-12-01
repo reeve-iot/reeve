@@ -6,6 +6,11 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 
 ## [Unreleased]
 
+### Changed
+
+- The WebAssembly plugin lane is documented as experimental: a release may extend it, change its ABI incompatibly or
+  remove it.
+
 ## [1.1.0] - 2026-12-01
 
 Upgrading from 1.0.1:

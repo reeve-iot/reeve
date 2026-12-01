@@ -37,7 +37,7 @@ Reference only the published packages: the plugin abstractions, the contracts, t
 | `pluginTypeId` | yes | Stable identity. It must equal the loaded factory's declared type id, or the instance start is refused. Install rejects leading or trailing whitespace (`padded_plugin_type_id`), an id containing `:` and the ids `.` and `..` (`reserved_storage_namespace`, because the id is the plugin's object-storage namespace). The id `system` and the `api/plugins` route segments (`types`, `instances`, `repositories`, `marketplace`, `config-flow`, `oauth`, `diagnostics`) are reserved (`reserved_plugin_type_id`). `reeve-plugindev validate` refuses all of these too. |
 | `version` | yes | Strict three-part semantic version. |
 | `displayName` | yes | Shown to operators. |
-| `loader` | no | `native` (default) or `wasm`. |
+| `loader` | no | `native` (default) or `wasm`. The `wasm` lane is [experimental](../architecture/plugins.md#the-wasm-lane-is-experimental). |
 | `dllAssetName` | yes (native) | The entry assembly filename: a plain filename matching a strict pattern, with no path separators. |
 | `moduleAssetName` | yes (wasm) | The module filename, ending in `.wasm`. A native manifest must not set it. |
 | `abiVersion` | yes (wasm) | The WASM ABI the module targets. The host accepts major version 1 only. A native manifest must not set it. |
