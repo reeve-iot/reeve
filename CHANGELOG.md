@@ -6,6 +6,17 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-01
+
+Upgrading from 1.1.0:
+
+- The upgrade rolls replica by replica. `ReeveRollFrom` is 1.1.0 and the release adds no database migration. Going
+  back to 1.1.0 rolls too.
+- The host roll harness has not run for this window.
+- **Compose:** the pinned TimescaleDB image moves from 2.32.1 to 2.32.2. After a backup, bring the extension to the
+  image's version with `ALTER EXTENSION timescaledb UPDATE;`
+  ([upgrading](docs/operations/upgrading.md)).
+
 ### Changed
 
 - The WebAssembly plugin lane is documented as experimental: a release may extend it, change its ABI incompatibly or
