@@ -13,6 +13,7 @@ namespace Reeve.Infrastructure.Tests.Plugins.Pools;
 public sealed class DotnetPoolProcessLauncherTests
 {
     private const int HeartbeatSeconds = 5;
+    private const int PairsLaunchedAtOnce = 5;
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
     private readonly PoolReplicaId replicaId = PoolReplicaId.New();
@@ -93,9 +94,77 @@ public sealed class DotnetPoolProcessLauncherTests
         (await process.Exited.WaitAsync(HangGuard)).Should().NotBe(PoolHostExitCodes.Ok);
     }
 
+    [Fact]
+    public async Task Two_hosts_launched_at_once_do_not_share_their_pipes()
+    {
+        for (var pair = 0; pair < PairsLaunchedAtOnce; pair++)
+        {
+            var start = new TaskCompletionSource();
+            var launches = Enumerable.Range(0, 2)
+                .Select(_ => Task.Run(async () =>
+                {
+                    await start.Task;
+                    return Launch();
+                }))
+                .ToArray();
+            start.SetResult();
+            var processes = await Task.WhenAll(launches);
+            var first = processes[0];
+            var second = processes[1];
+            await using var firstOwner = first;
+            await using var secondOwner = second;
+            await Task.WhenAll(AcceptAsync(first, _ => null), AcceptAsync(second, _ => null));
+            await using var secondSession = StartSession(second, out var secondRun, out var secondStop);
+
+            await first.ToPool.DisposeAsync();
+            await first.FromPool.DisposeAsync();
+
+            (await first.Exited.WaitAsync(HangGuard)).Should().Be(PoolHostExitCodes.SessionLost);
+            var response = await secondSession.CallAsync(PoolTargets.Ping, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolPingResponse);
+            response.ProcessId.Should().Be(second.ProcessId);
+            await secondStop.CancelAsync();
+            await secondRun;
+        }
+    }
+
+    [Fact]
+    public void The_start_info_carries_only_allowlisted_variables()
+    {
+        var parent = new Dictionary<string, string>
+        {
+            ["PATH"] = "/usr/bin",
+            ["DOTNET_ROOT"] = "/usr/share/dotnet",
+            ["ConnectionStrings__PrimaryDatabase"] = "secret",
+            ["Jwt__SigningKey"] = "secret",
+        };
+
+        var startInfo = DotnetPoolProcessLauncher.CreateStartInfo(Request(), "7", "8", parent);
+
+        startInfo.Environment.Keys.Should().BeEquivalentTo(["PATH", "DOTNET_ROOT"]);
+    }
+
+    [Fact]
+    public void The_start_info_runs_the_host_without_a_shell_and_redirects_its_output()
+    {
+        var startInfo = DotnetPoolProcessLauncher.CreateStartInfo(Request(), "7", "8", new Dictionary<string, string>());
+
+        startInfo.UseShellExecute.Should().BeFalse();
+        startInfo.RedirectStandardOutput.Should().BeTrue();
+        startInfo.RedirectStandardError.Should().BeTrue();
+        startInfo.ArgumentList.Should().Equal(
+            Path.Combine(AppContext.BaseDirectory, "Reeve.PluginHost.dll"),
+            "--pool", "default",
+            "--replica", replicaId.Value.ToString("D"),
+            "--in", "7",
+            "--out", "8");
+    }
+
+    private PoolLaunchRequest Request() =>
+        new("default", replicaId, Path.Combine(AppContext.BaseDirectory, "Reeve.PluginHost.dll"));
+
     private IPoolProcess Launch(Action<string>? onLine = null) =>
         new DotnetPoolProcessLauncher().Launch(
-            new PoolLaunchRequest("default", replicaId, Path.Combine(AppContext.BaseDirectory, "Reeve.PluginHost.dll")),
+            Request(),
             line =>
             {
                 onLine?.Invoke(line);

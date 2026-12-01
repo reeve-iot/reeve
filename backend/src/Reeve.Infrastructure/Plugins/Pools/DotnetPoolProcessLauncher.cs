@@ -11,49 +11,65 @@ internal sealed class DotnetPoolProcessLauncher : IPoolProcessLauncher
     private const string HostPathVariable = "DOTNET_HOST_PATH";
     private const string DefaultHost = "dotnet";
 
+    private static readonly Lock LaunchGate = new();
+
     public IPoolProcess Launch(PoolLaunchRequest request, Action<string> onOutputLine)
     {
-        var toPool = new AnonymousPipeServerStream(PipeDirection.Out, HandleInheritability.Inheritable);
-        var fromPool = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable);
-        Process? process = null;
-        try
-        {
-            var startInfo = new ProcessStartInfo(ResolveHost())
-            {
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                StandardOutputEncoding = Encoding.UTF8,
-                StandardErrorEncoding = Encoding.UTF8,
-                WorkingDirectory = Path.GetDirectoryName(Path.GetFullPath(request.HostAssemblyPath))!,
-            };
-            startInfo.ArgumentList.Add(request.HostAssemblyPath);
-            startInfo.ArgumentList.Add("--pool");
-            startInfo.ArgumentList.Add(request.PoolId);
-            startInfo.ArgumentList.Add("--replica");
-            startInfo.ArgumentList.Add(request.ReplicaId.Value.ToString("D", CultureInfo.InvariantCulture));
-            startInfo.ArgumentList.Add("--in");
-            startInfo.ArgumentList.Add(toPool.GetClientHandleAsString());
-            startInfo.ArgumentList.Add("--out");
-            startInfo.ArgumentList.Add(fromPool.GetClientHandleAsString());
-            startInfo.Environment.Clear();
-            foreach (var variable in PoolChildEnvironment.Select(CurrentEnvironment()))
-            {
-                startInfo.Environment[variable.Key] = variable.Value;
-            }
+        var (process, toPool, fromPool) = Start(request);
+        return new DotnetPoolProcess(process, toPool, fromPool, onOutputLine);
+    }
 
-            process = Process.Start(startInfo) ?? throw new InvalidOperationException("The pool process did not start.");
-            toPool.DisposeLocalCopyOfClientHandle();
-            fromPool.DisposeLocalCopyOfClientHandle();
-            return new DotnetPoolProcess(process, toPool, fromPool, onOutputLine);
-        }
-        catch
+    private static (Process Process, AnonymousPipeServerStream ToPool, AnonymousPipeServerStream FromPool) Start(PoolLaunchRequest request)
+    {
+        lock (LaunchGate)
         {
-            process?.Dispose();
-            toPool.Dispose();
-            fromPool.Dispose();
-            throw;
+            var toPool = new AnonymousPipeServerStream(PipeDirection.Out, HandleInheritability.Inheritable);
+            var fromPool = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable);
+            try
+            {
+                var startInfo = CreateStartInfo(request, toPool.GetClientHandleAsString(), fromPool.GetClientHandleAsString(), CurrentEnvironment());
+                var process = Process.Start(startInfo) ?? throw new InvalidOperationException("The pool process did not start.");
+                toPool.DisposeLocalCopyOfClientHandle();
+                fromPool.DisposeLocalCopyOfClientHandle();
+                return (process, toPool, fromPool);
+            }
+            catch
+            {
+                toPool.Dispose();
+                fromPool.Dispose();
+                throw;
+            }
         }
+    }
+
+    internal static ProcessStartInfo CreateStartInfo(
+        PoolLaunchRequest request, string inHandle, string outHandle, IEnumerable<KeyValuePair<string, string>> parentEnvironment)
+    {
+        var startInfo = new ProcessStartInfo(ResolveHost())
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
+            WorkingDirectory = Path.GetDirectoryName(Path.GetFullPath(request.HostAssemblyPath))!,
+        };
+        startInfo.ArgumentList.Add(request.HostAssemblyPath);
+        startInfo.ArgumentList.Add("--pool");
+        startInfo.ArgumentList.Add(request.PoolId);
+        startInfo.ArgumentList.Add("--replica");
+        startInfo.ArgumentList.Add(request.ReplicaId.Value.ToString("D", CultureInfo.InvariantCulture));
+        startInfo.ArgumentList.Add("--in");
+        startInfo.ArgumentList.Add(inHandle);
+        startInfo.ArgumentList.Add("--out");
+        startInfo.ArgumentList.Add(outHandle);
+        startInfo.Environment.Clear();
+        foreach (var variable in PoolChildEnvironment.Select(parentEnvironment))
+        {
+            startInfo.Environment[variable.Key] = variable.Value;
+        }
+
+        return startInfo;
     }
 
     private static string ResolveHost()
