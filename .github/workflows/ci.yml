@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    branches: [main, feature/plugin-pools]
   schedule:
     # Nightly run of the whole pipeline on the newest main, the end-to-end suite and every SDK included.
     - cron: "17 2 * * *"
