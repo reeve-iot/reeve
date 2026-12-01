@@ -44,7 +44,7 @@ public sealed class WasmHotInstallFactoryKindsTests
         var instanceId = await harness.SeedInstanceAsync(
             typeId, "X", config: new Dictionary<string, string> { ["Host"] = "broker.local" });
 
-        var install = async () => await harness.RepositoryService.InstallAsync(
+        var response = await harness.RepositoryService.InstallAsync(
             harness.AdminUserId, repoId,
             new InstallPluginFromRepositoryRequest(version, "X", IsEnabled: true,
                 GrantedPermissions: new[] { PluginPermissions.MqttOutbound },
@@ -52,7 +52,9 @@ public sealed class WasmHotInstallFactoryKindsTests
                 AcknowledgedAnomalies: new[] { "unsigned_install" }, InstanceId: instanceId),
             CancellationToken.None);
 
-        await install.Should().ThrowAsync<PluginInstallFailedException>();
+        response.RequiresRestart.Should().BeFalse();
+        response.ArtifactRejectedReason.Should().Contain("removed_kind");
+        harness.Manager.GetArtifactRejected(instanceId).Should().Contain("removed_kind");
         harness.Manager.GetLoadedPlugin(instanceId).Should().BeNull();
 
         await harness.Manager.StopAllAsync(CancellationToken.None);
