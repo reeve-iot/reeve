@@ -19,4 +19,7 @@ public static class PoolRefusals
 {
     public const string BuildMismatch = "build_mismatch";
     public const string HelloExpected = "hello_expected";
+    public const string HandshakeTimeout = "handshake_timeout";
+    public const string HandshakeClosed = "handshake_closed";
+    public const string HelloAckExpected = "hello_ack_expected";
 }
