@@ -140,19 +140,6 @@
     <Compile Include="..\Shared\Fakes\FakePluginInstallationRecords.cs" Link="Shared\Fakes\FakePluginInstallationRecords.cs" />
   </ItemGroup>
 
-  <Target Name="ReeveCopyPluginHostRuntime" AfterTargets="CopyFilesToOutputDirectory">
-    <MSBuild Projects="..\..\src\Reeve.PluginHost\Reeve.PluginHost.csproj" Targets="GetTargetPath">
-      <Output TaskParameter="TargetOutputs" ItemName="_ReevePluginHostTarget" />
-    </MSBuild>
-    <PropertyGroup>
-      <_ReevePluginHostOutputDirectory>%(_ReevePluginHostTarget.RootDir)%(_ReevePluginHostTarget.Directory)</_ReevePluginHostOutputDirectory>
-    </PropertyGroup>
-    <ItemGroup>
-      <_ReevePluginHostRuntimeFile Include="$(_ReevePluginHostOutputDirectory)*.dll" />
-    </ItemGroup>
-    <Copy SourceFiles="@(_ReevePluginHostRuntimeFile)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
-  </Target>
-
   <Target Name="ReeveDropCorvusAnalyzer" BeforeTargets="CoreCompile">
     <ItemGroup>
       <Analyzer Remove="@(Analyzer)" Condition="'%(Filename)' == 'Corvus.Text.Json.Analyzers'" />
