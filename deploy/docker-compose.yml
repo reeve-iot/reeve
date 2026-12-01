@@ -223,7 +223,7 @@ services:
           memory: 512M
 
   media-remux:
-    image: alexxit/go2rtc:1.9.15
+    image: alexxit/go2rtc:1.10.0
     profiles: ["media-plane"]
     restart: unless-stopped
     network_mode: "service:media-plane"

@@ -1,7 +1,7 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 # Build from the repository root: docker build -f services/matter-bridge/Dockerfile .
 
-FROM node:26-bookworm-slim@sha256:0042e17d232a87a2cd485be1da7900fca4d10a4ad11b29e9285da1d2e54798c9 AS toolchain
+FROM node:26-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS toolchain
 WORKDIR /src
 ENV REEVE_BASE_DIR=/opt/reeve-base
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends \
@@ -46,7 +46,7 @@ RUN rm -rf node_modules/@node-datachannel \
            node_modules/node-datachannel/build/Makefile \
            node_modules/node-datachannel/build/CMakeCache.txt
 
-FROM node:26-bookworm-slim@sha256:0042e17d232a87a2cd485be1da7900fca4d10a4ad11b29e9285da1d2e54798c9 AS runtime
+FROM node:26-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS runtime
 ARG VERSION=0.0.0-dev
 LABEL org.opencontainers.image.licenses="MIT"
 ENV NODE_ENV=production \

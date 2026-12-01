@@ -266,7 +266,7 @@ cameras:
       enabled: true
       image:
         repository: alexxit/go2rtc
-        tag: "1.9.15"
+        tag: "1.10.0"
         pullPolicy: IfNotPresent
       rtspPort: 8654
       apiPort: 1984

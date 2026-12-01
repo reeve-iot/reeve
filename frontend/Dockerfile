@@ -1,9 +1,9 @@
-# syntax=docker/dockerfile:1.29
+# syntax=docker/dockerfile:1.29@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 # Build with --build-context repo=<repository root>: the licence and the OS notices tooling live outside this context.
 ARG TARGETPLATFORM
 ARG BUILDPLATFORM
 
-FROM node:26.13.1-alpine AS build
+FROM node:26.14.0-alpine@sha256:0b8e30cad39525bc7475b098af04fae90f37a981945a51bc129288087ec9129f AS build
 WORKDIR /app
 
 ARG VITE_API_BASE_URL=""
@@ -25,7 +25,7 @@ RUN npx sentry-cli sourcemaps inject dist \
 FROM scratch AS sourcemaps
 COPY --from=build /app/sourcemaps /
 
-FROM nginx:1.31.10-alpine-slim AS serve
+FROM nginx:1.31.10-alpine-slim@sha256:c293b28729906d97fa5302fce3bd79bd27a3ea9a5d9604e21c6ff0ebf14549fc AS serve
 LABEL org.opencontainers.image.licenses="MIT"
 COPY --from=repo LICENSE /usr/share/licenses/reeve/LICENSE
 RUN --mount=type=bind,from=repo,source=tools/third-party-notices,target=/tmp/notices \
