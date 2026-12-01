@@ -16,6 +16,7 @@ public sealed partial class PoolSession : IAsyncDisposable
 
     private const string HandlerFailedMessage = "The handler failed.";
 
+    private static readonly JsonElement NullElement = JsonDocument.Parse("null").RootElement.Clone();
     private static readonly IReadOnlyDictionary<string, string> NoMeta = new Dictionary<string, string>();
 
     private readonly Stream input;
@@ -265,7 +266,7 @@ public sealed partial class PoolSession : IAsyncDisposable
 
     private void Complete(PoolResponse response)
     {
-        if (response.Ok ? response.Payload is null : response.Error is null)
+        if (response.Ok ? response.Error is not null : response.Error is null || response.Payload is not null)
         {
             throw new PoolProtocolException("response_shape_invalid", $"Response {response.Id} carries neither an answer nor an error.");
         }
@@ -277,7 +278,7 @@ public sealed partial class PoolSession : IAsyncDisposable
 
         if (response.Ok)
         {
-            completion.TrySetResult(response.Payload!.Value);
+            completion.TrySetResult(response.Payload ?? NullElement);
             return;
         }
 
@@ -379,12 +380,7 @@ public sealed partial class PoolSession : IAsyncDisposable
             try
             {
                 var result = await handler(context, request.Payload, call.Cancellation.Token).ConfigureAwait(false);
-                if (result.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
-                {
-                    throw new PoolCallException(PoolCallCodes.HandlerFailed, "The handler answered without a payload.");
-                }
-
-                response = new PoolResponse(request.Id, true, result, null);
+                response = new PoolResponse(request.Id, true, result.ValueKind == JsonValueKind.Undefined ? NullElement : result, null);
             }
             catch (PoolCallException exception)
             {

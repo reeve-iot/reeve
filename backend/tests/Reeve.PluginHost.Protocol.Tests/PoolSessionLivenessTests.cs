@@ -182,32 +182,32 @@ public sealed class PoolSessionLivenessTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task A_response_that_is_neither_an_answer_nor_an_error_is_a_protocol_error(bool ok)
+    [InlineData("{\"id\":7,\"ok\":true,\"payload\":1,\"error\":{\"code\":\"x\",\"message\":\"y\"}}")]
+    [InlineData("{\"id\":7,\"ok\":false}")]
+    [InlineData("{\"id\":7,\"ok\":false,\"payload\":1,\"error\":{\"code\":\"x\",\"message\":\"y\"}}")]
+    public async Task A_response_that_is_neither_an_answer_nor_an_error_is_a_protocol_error(string json)
     {
         await using var rig = new Rig();
         var run = rig.RunA();
 
-        await rig.WriteToA(PoolProtocolJson.ToFrame(PoolFrameKind.Response, new PoolResponse(7, ok, null, null), PoolProtocolJson.Default.PoolResponse));
+        await rig.WriteToA(new PoolFrame(PoolFrameKind.Response, System.Text.Encoding.UTF8.GetBytes(json)));
 
         (await run).Should().Be(PoolSessionEnd.ProtocolError);
     }
 
     [Fact]
-    public async Task A_handler_answering_null_fails_the_call_without_ending_the_session()
+    public async Task A_handler_can_answer_null()
     {
         await using var rig = new Rig();
-        rig.B.Handle("null", (_, payload, _) => Task.FromResult(payload));
+        rig.B.Handle("null", (_, _, _) => Task.FromResult(default(JsonElement)));
         rig.B.Handle("echo", (_, payload, _) => Task.FromResult(payload));
-        var runA = rig.RunA();
+        _ = rig.RunA();
         _ = rig.RunB();
 
-        var call = () => rig.A.CallAsync("null", Json("null"));
+        var answer = await rig.A.CallAsync("null", Json("1"));
 
-        (await call.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.HandlerFailed);
+        answer.ValueKind.Should().Be(JsonValueKind.Null);
         (await rig.A.CallAsync("echo", Json("1"))).GetInt32().Should().Be(1);
-        runA.IsCompleted.Should().BeFalse();
     }
 
     [Theory]
