@@ -494,12 +494,15 @@ jobs:
               - *workflows
               - *dotnet
               - 'services/adapter-protocol/**'
+              - 'backend/Directory.Build.*'
+              - 'backend/src/Reeve.Contracts/**'
             frontend:
               - *workflows
               - 'frontend/**'
             matter-bridge:
               - *workflows
               - 'services/matter-bridge/**'
+              - 'services/adapter-protocol/**'
               - 'sdk/node-workload-client/**'
             e2e:
               - *workflows

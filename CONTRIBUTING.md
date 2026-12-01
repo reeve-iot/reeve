@@ -107,8 +107,8 @@ dotnet test mobile/Reeve.Mobile.Tests
 
 End-to-end tests run Playwright against a real containerised stack. See
 [docs/development/e2e-testing.md](docs/development/e2e-testing.md). CI runs them every night, and on a pull request
-or a push to `main` that changes the backend, the frontend or the E2E stack; they can also be started by hand from the
-Actions tab (E2E workflow).
+or a push to `main` that changes the backend, the frontend, `services/adapter-protocol/` or the E2E stack; they can
+also be started by hand from the Actions tab (E2E workflow).
 
 Tests use no fixed sleeps to wait for a result, and a test never hard-codes `/tmp`. A test that asserts a refusal pins
 the specific failure, because a test that accepts any error also passes when the code breaks in an unrelated way.
