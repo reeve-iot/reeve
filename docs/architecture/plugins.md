@@ -382,7 +382,8 @@ until the next boot (``blocks after restart: block `x` changed shape``), or, whe
 host failed, until an activation of the version that succeeds or the next boot (`blocks not swapped: <reason>`). The
 restart reason on the instance badge names a changed or dropped block; a failed call or host failure fails the
 activation, so the badge names that failure and `blocks not swapped` is only in the replica's log. A swap that the
-registry refused some new ids for names them (`blocks swapped live, except …, which another owner holds`). A plugin
+registry refused some new ids for names them (`blocks swapped live, except …, which the block registry refused`), for an id another owner holds or a block that is
+not an action. A plugin
 that exports only blocks counts as registered at the new version once they are swapped, and a first install's blocks
 register at once, since nothing is registered to compare with. Each replica logs its own outcome and keeps the last
 one in its runtime records and in the state report it publishes, on every door, an uninstall clearing it. A type is
@@ -533,6 +534,17 @@ typed handle would need host-curated shared assemblies for type identity, would 
 the producer's facade and use its grants, and would pin the producer's context so it never unloads.
 Serialisation and meaning are a contract between the two plugins. Call depth is capped so a cycle terminates,
 and resolution is replica-local, so a peer call does not cross replicas.
+
+### A plugin block is an action; control flow belongs to the host
+
+A plugin's workflow block has fixed ports and runs once from inputs to outputs with the facade its grant builds. It
+declares no sub-canvas, declared or dynamic outputs, generic ports, ports resolved through another workflow,
+suspension, or expression-typed port, and inside a run its sub-canvas executor and expression evaluator refuse. The
+block registry applies the rule to every plugin block, native or WASM, at boot and on every swap, and refuses the
+offending block alone: the plugin, its other blocks and its types load as usual. Keeping a plugin block to
+one call from inputs to outputs is what lets that call later run outside the backend process. Branches, loops,
+Try/Catch, waits and sub-workflows are the host's and the workflow library's own blocks. The author-facing rules are
+in [plugin authoring](../development/plugin-authoring.md#workflow-blocks-are-actions).
 
 ### Plugins report operator-actionable problems through an issue registry
 

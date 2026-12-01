@@ -97,6 +97,19 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
     }
 
     [Fact]
+    public void A_block_that_is_not_an_action_does_not_decline_its_plugin_at_inspection()
+    {
+        var dll = Path.Combine(_pluginsRoot, "inspect", "ControlFlowBlock.dll");
+        Directory.CreateDirectory(Path.GetDirectoryName(dll)!);
+        File.Copy(FixtureDll("PluginWithControlFlowBlock", null), dll);
+
+        var inspection = NewLoader().InspectNativeRegistration(dll, "control-flow-block", []);
+
+        inspection.Inspected.Should().BeTrue();
+        inspection.DeclinedReason.Should().BeNull("only the offending block is refused, when the registry reads it");
+    }
+
+    [Fact]
     public async Task Installing_an_assembly_that_declares_a_registration_passes_the_gate()
     {
         StageLayer("PluginWithDuplicateId", "DuplicateId.dll");

@@ -18,6 +18,12 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 
 ### Changed
 
+- **Breaking for plugins:** a plugin workflow block must be an action block, with fixed input and output ports and one
+  execution from inputs to outputs. A native or WASM block that declares sub-canvases, declared or dynamic outputs,
+  generic ports, ports resolved through another workflow, suspension (`CanSuspend`) or an `Expression<T>` or
+  scope-variable port is no longer registered: it is absent from the palette and from every run, and the replica logs
+  why. The plugin's other blocks and types load as before. Inside a run a plugin block's sub-canvas executor and
+  expression evaluator refuse. Branches, loops, Try/Catch, waits and sub-workflows stay built-in blocks.
 - The WebAssembly plugin lane is documented as experimental: a release may extend it, change its ABI incompatibly or
   remove it.
 
