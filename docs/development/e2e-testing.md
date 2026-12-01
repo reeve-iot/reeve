@@ -11,9 +11,10 @@
 | Mobile unit | xUnit v3 against the platform-free core project only | View models and services | No page, host, activity or container can be constructed |
 | End-to-end | Playwright against a real stack | Business outcomes | Serial execution, one worker, database reset before each test |
 
-Continuous integration (`.github/workflows/ci.yml`) runs the unit tiers and the integration tiers on every push to
-`main` and on every pull request. The full Playwright suite runs on demand in `.github/workflows/e2e.yml` (Actions tab). Locally, run the
-tests your change can reach; [getting started](getting-started.md#test) has the commands.
+Continuous integration (`.github/workflows/ci.yml`) runs the unit tiers, the integration tiers and the full Playwright
+suite (`.github/workflows/e2e.yml`) on every push to `main`, on every pull request and every night on the newest `main`.
+The Playwright suite can also be started by hand from the Actions tab. Locally, run the tests your change can reach;
+[getting started](getting-started.md#test) has the commands.
 
 ## Testing rules
 
@@ -171,7 +172,8 @@ install --with-deps`.
 
 ### In GitHub Actions
 
-`.github/workflows/e2e.yml` runs the same steps on demand from the Actions tab (`workflow_dispatch`). It pulls the
+`.github/workflows/e2e.yml` runs the same steps. CI calls it on every pull request, every push to `main` and every
+night, and it can be started by hand from the Actions tab (`workflow_dispatch`). It pulls the
 virtual-devices simulator image, runs `deploy/e2e/up.sh`, which builds the images, starts the stack and waits for
 `/api/auth/login-options`, installs the frontend and a Chromium build, and runs the Playwright suite.
 

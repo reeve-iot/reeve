@@ -5,9 +5,14 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  schedule:
+    # Nightly run of the whole pipeline on the newest main, the end-to-end suite and every SDK included.
+    - cron: "17 2 * * *"
+  workflow_dispatch:
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  # The event is part of the key, so a nightly run and a push to main do not cancel each other's queued run.
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -254,6 +259,10 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  e2e:
+    name: E2E
+    uses: ./.github/workflows/e2e.yml
+
   plugin-template:
     name: Plugin template (5 kinds, build and test)
     runs-on: ubuntu-latest
@@ -380,6 +389,7 @@ jobs:
 
   changes:
     name: Detect SDK changes
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -402,7 +412,9 @@ jobs:
   sdk-rust:
     name: SDK Rust
     needs: changes
-    if: needs.changes.outputs.sdk == 'true'
+    if: >-
+      ${{ !cancelled() && (needs.changes.outputs.sdk == 'true'
+      || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -426,7 +438,9 @@ jobs:
   sdk-go:
     name: SDK Go
     needs: changes
-    if: needs.changes.outputs.sdk == 'true'
+    if: >-
+      ${{ !cancelled() && (needs.changes.outputs.sdk == 'true'
+      || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -448,7 +462,9 @@ jobs:
   sdk-python:
     name: SDK Python
     needs: changes
-    if: needs.changes.outputs.sdk == 'true'
+    if: >-
+      ${{ !cancelled() && (needs.changes.outputs.sdk == 'true'
+      || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -474,7 +490,9 @@ jobs:
   sdk-node-workload-client:
     name: SDK node-workload-client
     needs: changes
-    if: needs.changes.outputs.sdk == 'true'
+    if: >-
+      ${{ !cancelled() && (needs.changes.outputs.sdk == 'true'
+      || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
