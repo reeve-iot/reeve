@@ -262,6 +262,73 @@ public sealed class PoolSessionCallTests
         late.Should().Throw<InvalidOperationException>();
     }
 
+    [Fact]
+    public async Task A_call_waiting_to_write_fails_with_session_ended_when_the_session_ends()
+    {
+        await using var pair = new SessionPair();
+        pair.B.Handle("echo", (_, payload, _) => Task.FromResult(payload));
+        await pair.StartAsync();
+        var held = pair.GateA.HoldNextWrite();
+        var first = pair.A.CallAsync("echo", Json("1"));
+        await held;
+        var queued = pair.A.CallAsync("echo", Json("2"));
+
+        await pair.StopAAsync();
+
+        var awaiting = () => queued;
+        (await awaiting.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
+        pair.GateA.ReleaseHeldWrite();
+        var firstAwaiting = () => first;
+        (await firstAwaiting.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
+    }
+
+    [Fact]
+    public async Task A_call_cancelled_before_its_request_is_written_never_reaches_the_handler()
+    {
+        await using var pair = new SessionPair();
+        var neverInvoked = true;
+        pair.B.Handle("never", (_, payload, _) =>
+        {
+            neverInvoked = false;
+            return Task.FromResult(payload);
+        });
+        pair.B.Handle("echo", (_, payload, _) => Task.FromResult(payload));
+        await pair.StartAsync();
+        var held = pair.GateA.HoldNextWrite();
+        var first = pair.A.CallAsync("echo", Json("1"));
+        await held;
+        using var cancellation = new CancellationTokenSource();
+        var queued = pair.A.CallAsync("never", Json("2"), cancellationToken: cancellation.Token);
+
+        await cancellation.CancelAsync();
+
+        var awaiting = () => queued;
+        await awaiting.Should().ThrowAsync<OperationCanceledException>();
+        pair.GateA.ReleaseHeldWrite();
+        (await first).GetInt32().Should().Be(1);
+        (await pair.A.CallAsync("echo", Json("3"))).GetInt32().Should().Be(3);
+        neverInvoked.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_call_waiting_to_write_fails_at_its_deadline()
+    {
+        await using var pair = new SessionPair();
+        pair.B.Handle("echo", (_, payload, _) => Task.FromResult(payload));
+        await pair.StartAsync();
+        var held = pair.GateA.HoldNextWrite();
+        var first = pair.A.CallAsync("echo", Json("1"));
+        await held;
+        var queued = pair.A.CallAsync("echo", Json("2"), deadline: TimeSpan.FromSeconds(2));
+
+        pair.TimeA.Advance(TimeSpan.FromSeconds(2));
+
+        var awaiting = () => queued;
+        (await awaiting.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
+        pair.GateA.ReleaseHeldWrite();
+        (await first).GetInt32().Should().Be(1);
+    }
+
     private static JsonElement Json(string json)
     {
         using var document = JsonDocument.Parse(json);

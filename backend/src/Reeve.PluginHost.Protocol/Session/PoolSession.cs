@@ -128,9 +128,8 @@ public sealed partial class PoolSession : IAsyncDisposable
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        var id = Interlocked.Increment(ref lastRequestId);
-        var completion = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
-        pending[id] = completion;
+        var call = new OutboundCall(Interlocked.Increment(ref lastRequestId));
+        pending[call.Id] = call.Completion;
         ITimer? timer = null;
         try
         {
@@ -141,10 +140,11 @@ public sealed partial class PoolSession : IAsyncDisposable
 
             await using var registration = cancellationToken.Register(() =>
             {
-                if (pending.TryRemove(id, out var removed))
+                if (pending.TryRemove(call.Id, out var removed))
                 {
                     removed.TrySetCanceled(cancellationToken);
-                    _ = SendCancelAsync(id);
+                    call.Abandoned.Cancel();
+                    _ = SendCancelAsync(call);
                 }
             });
 
@@ -153,10 +153,11 @@ public sealed partial class PoolSession : IAsyncDisposable
                 timer = timeProvider.CreateTimer(
                     _ =>
                     {
-                        if (pending.TryRemove(id, out var removed))
+                        if (pending.TryRemove(call.Id, out var removed))
                         {
                             removed.TrySetException(new PoolCallException(PoolCallCodes.DeadlineExceeded, "The call exceeded its deadline."));
-                            _ = SendCancelAsync(id);
+                            call.Abandoned.Cancel();
+                            _ = SendCancelAsync(call);
                         }
                     },
                     null,
@@ -164,13 +165,13 @@ public sealed partial class PoolSession : IAsyncDisposable
                     Timeout.InfiniteTimeSpan);
             }
 
-            var request = new PoolRequest(id, target, payload, deadline is { } sent ? DeadlineMilliseconds(sent) : null, meta);
-            await SendAsync(PoolFrameKind.Request, request, PoolProtocolJson.Default.PoolRequest).ConfigureAwait(false);
-            return await completion.Task.ConfigureAwait(false);
+            var request = new PoolRequest(call.Id, target, payload, deadline is { } sent ? DeadlineMilliseconds(sent) : null, meta);
+            _ = SendRequestAsync(call, request);
+            return await call.Completion.Task.ConfigureAwait(false);
         }
         finally
         {
-            pending.TryRemove(id, out _);
+            pending.TryRemove(call.Id, out _);
             if (timer is not null)
             {
                 await timer.DisposeAsync().ConfigureAwait(false);
@@ -197,7 +198,6 @@ public sealed partial class PoolSession : IAsyncDisposable
     {
         End();
         await Task.WhenAll(inbound.Values.Select(call => call.Done.Task)).ConfigureAwait(false);
-        writeLock.Dispose();
     }
 
     private static int DeadlineMilliseconds(TimeSpan deadline) =>
@@ -355,25 +355,52 @@ public sealed partial class PoolSession : IAsyncDisposable
         }
     }
 
-    private async Task SendCancelAsync(long id)
+    private async Task SendRequestAsync(OutboundCall call, PoolRequest request)
     {
         try
         {
-            await SendAsync(PoolFrameKind.Cancel, new PoolCancel(id), PoolProtocolJson.Default.PoolCancel).ConfigureAwait(false);
+            var frame = PoolProtocolJson.ToFrame(PoolFrameKind.Request, request, PoolProtocolJson.Default.PoolRequest);
+            using var wait = CancellationTokenSource.CreateLinkedTokenSource(sessionCancellation.Token, call.Abandoned.Token);
+            await WriteFrameAsync(frame, () => !call.Completion.Task.IsCompleted, () => call.Written = true, wait.Token).ConfigureAwait(false);
         }
-        catch (Exception exception) when (exception is OperationCanceledException or IOException or ObjectDisposedException)
+        catch (OperationCanceledException) when (call.Abandoned.IsCancellationRequested)
         {
-            LogResponseNotSent(logger, id);
+        }
+        catch (Exception exception)
+        {
+            pending.TryRemove(call.Id, out _);
+            call.Completion.TrySetException(exception is OperationCanceledException or IOException or ObjectDisposedException ? SessionEnded() : exception);
         }
     }
 
-    private async Task SendAsync<T>(PoolFrameKind kind, T message, JsonTypeInfo<T> typeInfo)
+    private async Task SendCancelAsync(OutboundCall call)
     {
-        var frame = PoolProtocolJson.ToFrame(kind, message, typeInfo);
-        await writeLock.WaitAsync(sessionCancellation.Token).ConfigureAwait(false);
         try
         {
+            var frame = PoolProtocolJson.ToFrame(PoolFrameKind.Cancel, new PoolCancel(call.Id), PoolProtocolJson.Default.PoolCancel);
+            await WriteFrameAsync(frame, () => call.Written, null, sessionCancellation.Token).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is OperationCanceledException or IOException or ObjectDisposedException)
+        {
+            LogResponseNotSent(logger, call.Id);
+        }
+    }
+
+    private Task SendAsync<T>(PoolFrameKind kind, T message, JsonTypeInfo<T> typeInfo) =>
+        WriteFrameAsync(PoolProtocolJson.ToFrame(kind, message, typeInfo), null, null, sessionCancellation.Token);
+
+    private async Task WriteFrameAsync(PoolFrame frame, Func<bool>? shouldWrite, Action? written, CancellationToken waitToken)
+    {
+        await writeLock.WaitAsync(waitToken).ConfigureAwait(false);
+        try
+        {
+            if (shouldWrite is not null && !shouldWrite())
+            {
+                return;
+            }
+
             await PoolFrameCodec.WriteAsync(output, frame, sessionCancellation.Token).ConfigureAwait(false);
+            written?.Invoke();
         }
         finally
         {
@@ -386,6 +413,14 @@ public sealed partial class PoolSession : IAsyncDisposable
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "A frame for request {Id} was not sent because the session is closing.")]
     private static partial void LogResponseNotSent(ILogger logger, long id);
+
+    private sealed class OutboundCall(long id)
+    {
+        public long Id { get; } = id;
+        public TaskCompletionSource<JsonElement> Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public CancellationTokenSource Abandoned { get; } = new();
+        public volatile bool Written;
+    }
 
     private sealed class InboundCall
     {
