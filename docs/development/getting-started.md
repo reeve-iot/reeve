@@ -83,8 +83,8 @@ dotnet test Reeve.slnx --filter "FullyQualifiedName!~IntegrationTests" \
 ```
 
 An unfiltered `dotnet test Reeve.slnx` also runs the integration projects, which start TimescaleDB, Redis and an MQTT
-broker in containers. CI runs them on every push to `main` and every pull request, so run locally only the one or two integration
-classes your change touches.
+broker in containers. CI runs them on every pull request and every push to `main` that touches the backend, so run
+locally only the one or two integration classes your change touches.
 
 Frontend, from `frontend/`:
 

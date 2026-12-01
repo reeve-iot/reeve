@@ -27,6 +27,8 @@ env:
 jobs:
   build:
     name: Build solution
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -38,6 +40,8 @@ jobs:
 
   backend-unit:
     name: Backend unit tests (${{ matrix.arch }})
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     timeout-minutes: 60
     strategy:
@@ -59,6 +63,8 @@ jobs:
 
   mobile-unit:
     name: Mobile unit tests
+    needs: changes
+    if: needs.changes.outputs.mobile == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -70,6 +76,8 @@ jobs:
 
   matter-bridge-protocol:
     name: Protocol package tests (C#)
+    needs: changes
+    if: needs.changes.outputs.protocol == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -85,6 +93,8 @@ jobs:
 
   frontend:
     name: Frontend tests, lint, typecheck, build
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     defaults:
@@ -106,6 +116,8 @@ jobs:
 
   matter-bridge-node:
     name: Matter bridge typecheck and tests (Node, ${{ matrix.arch }})
+    needs: changes
+    if: needs.changes.outputs.matter-bridge == 'true'
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     timeout-minutes: 30
     strategy:
@@ -138,6 +150,8 @@ jobs:
 
   integration:
     name: Integration tests (${{ matrix.name }})
+    needs: changes
+    if: needs.changes.outputs.integration == 'true'
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     timeout-minutes: ${{ matrix.timeout }}
     strategy:
@@ -261,10 +275,14 @@ jobs:
 
   e2e:
     name: E2E
+    needs: changes
+    if: needs.changes.outputs.e2e == 'true'
     uses: ./.github/workflows/e2e.yml
 
   plugin-template:
     name: Plugin template (5 kinds, build and test)
+    needs: changes
+    if: needs.changes.outputs.plugin-template == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -341,6 +359,8 @@ jobs:
 
   contracts-codegen:
     name: Contracts codegen
+    needs: changes
+    if: needs.changes.outputs.contracts == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -357,6 +377,8 @@ jobs:
 
   helm:
     name: Helm lint and render
+    needs: changes
+    if: needs.changes.outputs.helm == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -388,33 +410,142 @@ jobs:
           bash deploy/helm/reeve/render-modes.sh
 
   changes:
-    name: Detect SDK changes
-    if: github.event_name == 'push' || github.event_name == 'pull_request'
+    # Every other job waits for this one and runs only when a path it depends on changed. A change to
+    # ci.yml or e2e.yml runs everything, and so does every nightly and every run started by hand.
+    name: Detect changed areas
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
       pull-requests: read
+    env:
+      ALL: ${{ github.event_name != 'push' && github.event_name != 'pull_request' }}
     outputs:
-      sdk: ${{ steps.filter.outputs.sdk }}
+      build: ${{ env.ALL == 'true' || steps.filter.outputs.build == 'true' }}
+      backend: ${{ env.ALL == 'true' || steps.filter.outputs.backend == 'true' }}
+      integration: ${{ env.ALL == 'true' || steps.filter.outputs.integration == 'true' }}
+      mobile: ${{ env.ALL == 'true' || steps.filter.outputs.mobile == 'true' }}
+      protocol: ${{ env.ALL == 'true' || steps.filter.outputs.protocol == 'true' }}
+      frontend: ${{ env.ALL == 'true' || steps.filter.outputs.frontend == 'true' }}
+      matter-bridge: ${{ env.ALL == 'true' || steps.filter.outputs.matter-bridge == 'true' }}
+      e2e: ${{ env.ALL == 'true' || steps.filter.outputs.e2e == 'true' }}
+      plugin-template: ${{ env.ALL == 'true' || steps.filter.outputs.plugin-template == 'true' }}
+      contracts: ${{ env.ALL == 'true' || steps.filter.outputs.contracts == 'true' }}
+      helm: ${{ env.ALL == 'true' || steps.filter.outputs.helm == 'true' }}
+      sdk: ${{ env.ALL == 'true' || steps.filter.outputs.sdk == 'true' }}
+      sdk-node: ${{ env.ALL == 'true' || steps.filter.outputs.sdk-node == 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.ALL != 'true'
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
+        if: env.ALL != 'true'
         with:
+          # Each list names everything its job reads, including files outside the job's own folder
+          # (for example the API integration tests reference the mobile core project). When unsure,
+          # a path belongs in the list: an extra run costs minutes, a missed one lets a break through.
           filters: |
+            workflows: &workflows
+              - '.github/workflows/ci.yml'
+              - '.github/workflows/e2e.yml'
+            dotnet: &dotnet
+              - 'Directory.Build.props'
+              - 'Directory.Build.targets'
+              - 'Directory.Packages.props'
+              - 'Reeve.slnx'
+              - '.config/**'
+              - 'tools/third-party-notices/**'
+            build:
+              - *workflows
+              - *dotnet
+              - 'backend/**'
+              - 'services/adapter-protocol/**'
+              - 'tools/**'
+              - 'examples/**'
+              - 'schemas/**'
+              - 'mobile/**'
+            backend:
+              - *workflows
+              - *dotnet
+              - 'backend/**'
+              - 'services/adapter-protocol/**'
+              - 'tools/**'
+              - 'examples/**'
+              - 'schemas/**'
+              - 'frontend/public/.well-known/assetlinks.json'
+            integration:
+              - *workflows
+              - *dotnet
+              - 'backend/**'
+              - 'services/adapter-protocol/**'
+              - 'schemas/**'
+              - 'mobile/Reeve.Mobile.Core/**'
+              - 'tools/Directory.Build.targets'
+              - 'tools/Reeve.PluginDev/**'
+              - 'tools/Reeve.PluginDev.Tests/**'
+              - 'tools/Reeve.PluginDev.IntegrationTests/**'
+            mobile:
+              - *workflows
+              - *dotnet
+              - 'mobile/**'
+              - 'backend/Directory.Build.*'
+              - 'backend/src/Reeve.Contracts/**'
+            protocol:
+              - *workflows
+              - *dotnet
+              - 'services/adapter-protocol/**'
+            frontend:
+              - *workflows
+              - 'frontend/**'
+            matter-bridge:
+              - *workflows
+              - 'services/matter-bridge/**'
+              - 'sdk/node-workload-client/**'
+            e2e:
+              - *workflows
+              - *dotnet
+              - '.dockerignore'
+              - 'backend/**'
+              - 'frontend/**'
+              - 'services/adapter-protocol/**'
+              - 'deploy/e2e/**'
+              - 'deploy/docker-compose.e2e.yml'
+              - 'deploy/test-broker/**'
+            plugin-template:
+              - *workflows
+              - *dotnet
+              - 'templates/**'
+              - 'backend/Directory.Build.*'
+              - 'backend/src/**'
+              - 'services/adapter-protocol/**'
+            contracts:
+              - *workflows
+              - *dotnet
+              - 'backend/Directory.Build.*'
+              - 'backend/contracts-codegen/**'
+              - 'backend/contracts-codegen.Tests/**'
+              - 'backend/src/Reeve.Contracts/**'
+              - 'frontend/src/contracts/generated/**'
+            helm:
+              - *workflows
+              - 'deploy/helm/**'
+              - 'frontend/public/.well-known/assetlinks.json'
             sdk:
+              - *workflows
               - 'sdk/**'
               - 'wit/**'
               - 'tools/wasm-export-check.pl'
-              - '.github/workflows/ci.yml'
+            sdk-node:
+              - *workflows
+              - *dotnet
+              - 'sdk/**'
+              - 'wit/**'
+              - 'services/adapter-protocol/**'
 
   sdk-rust:
     name: SDK Rust
     needs: changes
-    if: >-
-      ${{ !cancelled() && (needs.changes.outputs.sdk == 'true'
-      || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    if: needs.changes.outputs.sdk == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -438,9 +569,7 @@ jobs:
   sdk-go:
     name: SDK Go
     needs: changes
-    if: >-
-      ${{ !cancelled() && (needs.changes.outputs.sdk == 'true'
-      || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    if: needs.changes.outputs.sdk == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -462,9 +591,7 @@ jobs:
   sdk-python:
     name: SDK Python
     needs: changes
-    if: >-
-      ${{ !cancelled() && (needs.changes.outputs.sdk == 'true'
-      || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    if: needs.changes.outputs.sdk == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -490,9 +617,7 @@ jobs:
   sdk-node-workload-client:
     name: SDK node-workload-client
     needs: changes
-    if: >-
-      ${{ !cancelled() && (needs.changes.outputs.sdk == 'true'
-      || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    if: needs.changes.outputs.sdk-node == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:

@@ -106,8 +106,9 @@ dotnet test mobile/Reeve.Mobile.Tests
 ```
 
 End-to-end tests run Playwright against a real containerised stack. See
-[docs/development/e2e-testing.md](docs/development/e2e-testing.md). CI runs them on every pull request, every push to
-`main` and every night; they can also be started by hand from the Actions tab (E2E workflow).
+[docs/development/e2e-testing.md](docs/development/e2e-testing.md). CI runs them every night, and on a pull request
+or a push to `main` that changes the backend, the frontend or the E2E stack; they can also be started by hand from the
+Actions tab (E2E workflow).
 
 Tests use no fixed sleeps to wait for a result, and a test never hard-codes `/tmp`. A test that asserts a refusal pins
 the specific failure, because a test that accepts any error also passes when the code breaks in an unrelated way.
@@ -140,8 +141,11 @@ change carries `BREAKING CHANGE:` in the footer.
 CI runs on every pull request, every push to `main` and every night on the newest `main` through GitHub Actions
 (`ci.yml`): the backend build, unit and integration tests, the end-to-end suite, the mobile unit tests, the protocol
 package tests, the frontend tests and lint, the Matter bridge typecheck and tests, the plugin template check, the
-contracts code-generation check and the Helm checks. The SDK jobs run when `sdk/` or `wit/` changes, every night and
-when CI is started by hand. A pull request needs a green pipeline to merge.
+contracts code-generation check, the Helm checks and the SDK jobs. On a pull request and a push to `main` each job runs
+only when a path it depends on changed: a change to the docs alone runs none of them, and a change to the frontend
+alone skips the backend build and the integration tests. The `changes` job in `ci.yml` lists the paths behind each job;
+when a job starts reading files from a new place, add that place to its list. A change to `ci.yml` or `e2e.yml` runs
+every job, and so do the nightly run and a run started by hand. A pull request needs a green pipeline to merge.
 
 No credential, token or private address may appear in the diff.
 
