@@ -18,6 +18,9 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   publishing such a value threw `NotSupportedException`, so an adapter had to widen it to `int`, `long` or `double`
   first. Each is written as a plain JSON number that reads back to the same value, with or without reflection. The
   package remains `IsAotCompatible` and builds without trim or AOT warnings.
+- The status report stops listing a plugin instance as faulted for a slow start ("The start has not completed after
+  30 s.") as soon as that start ends. Before, the entry was cleared a moment later, so a report read in between still
+  showed a start that had already finished.
 
 ## [1.1.0] - 2026-12-01
 
