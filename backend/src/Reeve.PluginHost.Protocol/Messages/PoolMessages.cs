@@ -1,18 +1,19 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Reeve.PluginHost.Protocol.Messages;
 
-public sealed record PoolHello(string Build, string PoolId, Guid PoolReplicaId, int ProcessId);
+public sealed record PoolHello([property: JsonRequired] string Build, [property: JsonRequired] string PoolId, [property: JsonRequired] Guid PoolReplicaId, [property: JsonRequired] int ProcessId);
 
-public sealed record PoolHelloAck(bool Accepted, string HostBuild, string? Refusal, int HeartbeatSeconds);
+public sealed record PoolHelloAck([property: JsonRequired] bool Accepted, [property: JsonRequired] string HostBuild, string? Refusal, [property: JsonRequired] int HeartbeatSeconds);
 
-public sealed record PoolRequest(long Id, string Target, JsonElement Payload, int? DeadlineMs, IReadOnlyDictionary<string, string>? Meta);
+public sealed record PoolRequest([property: JsonRequired] long Id, [property: JsonRequired] string Target, [property: JsonRequired] JsonElement Payload, int? DeadlineMs, IReadOnlyDictionary<string, string>? Meta);
 
-public sealed record PoolResponse(long Id, bool Ok, JsonElement? Payload, PoolError? Error);
+public sealed record PoolResponse([property: JsonRequired] long Id, [property: JsonRequired] bool Ok, JsonElement? Payload, PoolError? Error);
 
-public sealed record PoolError(string Code, string Message);
+public sealed record PoolError([property: JsonRequired] string Code, [property: JsonRequired] string Message);
 
-public sealed record PoolCancel(long Id);
+public sealed record PoolCancel([property: JsonRequired] long Id);
 
 public static class PoolRefusals
 {

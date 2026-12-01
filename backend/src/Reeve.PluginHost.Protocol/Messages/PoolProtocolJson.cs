@@ -5,7 +5,7 @@ using Reeve.PluginHost.Protocol.Frames;
 
 namespace Reeve.PluginHost.Protocol.Messages;
 
-[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull, RespectNullableAnnotations = true)]
 [JsonSerializable(typeof(PoolHello))]
 [JsonSerializable(typeof(PoolHelloAck))]
 [JsonSerializable(typeof(PoolRequest))]

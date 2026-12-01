@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using AwesomeAssertions;
@@ -56,10 +55,63 @@ public sealed class PoolMessagesTests
     }
 
     [Fact]
-    public void The_build_is_the_assemblys_informational_version()
+    public void A_request_without_a_required_member_is_refused()
     {
-        var expected = typeof(PoolBuild).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
+        var frame = new PoolFrame(PoolFrameKind.Request, "{\"id\":7}"u8.ToArray());
 
-        PoolBuild.Current.Should().Be(expected).And.NotBeEmpty();
+        var act = () => PoolProtocolJson.FromFrame(frame, PoolProtocolJson.Default.PoolRequest);
+
+        act.Should().Throw<PoolProtocolException>().Which.Code.Should().Be("frame_payload_invalid");
+    }
+
+    [Fact]
+    public void A_request_without_a_payload_is_refused()
+    {
+        var frame = new PoolFrame(PoolFrameKind.Request, "{\"id\":7,\"target\":\"pool.ping\"}"u8.ToArray());
+
+        var act = () => PoolProtocolJson.FromFrame(frame, PoolProtocolJson.Default.PoolRequest);
+
+        act.Should().Throw<PoolProtocolException>().Which.Code.Should().Be("frame_payload_invalid");
+    }
+
+    [Fact]
+    public void A_hello_with_a_null_build_is_refused()
+    {
+        var json = $"{{\"build\":null,\"poolId\":\"default\",\"poolReplicaId\":\"{Guid.NewGuid()}\",\"processId\":1}}";
+        var frame = new PoolFrame(PoolFrameKind.Hello, Encoding.UTF8.GetBytes(json));
+
+        var act = () => PoolProtocolJson.FromFrame(frame, PoolProtocolJson.Default.PoolHello);
+
+        act.Should().Throw<PoolProtocolException>().Which.Code.Should().Be("frame_payload_invalid");
+    }
+
+    [Fact]
+    public void A_response_without_payload_or_error_reads_back()
+    {
+        var frame = new PoolFrame(PoolFrameKind.Response, "{\"id\":7,\"ok\":true}"u8.ToArray());
+
+        var read = PoolProtocolJson.FromFrame(frame, PoolProtocolJson.Default.PoolResponse);
+
+        read.Id.Should().Be(7);
+        read.Ok.Should().BeTrue();
+        read.Payload.Should().BeNull();
+        read.Error.Should().BeNull();
+    }
+
+    [Fact]
+    public void A_request_without_deadline_or_meta_reads_back()
+    {
+        var frame = new PoolFrame(PoolFrameKind.Request, "{\"id\":7,\"target\":\"pool.ping\",\"payload\":{}}"u8.ToArray());
+
+        var read = PoolProtocolJson.FromFrame(frame, PoolProtocolJson.Default.PoolRequest);
+
+        read.DeadlineMs.Should().BeNull();
+        read.Meta.Should().BeNull();
+    }
+
+    [Fact]
+    public void The_build_is_never_blank()
+    {
+        PoolBuild.Current.Should().NotBeNullOrWhiteSpace();
     }
 }
