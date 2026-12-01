@@ -156,6 +156,12 @@ Postgres-native tooling described in [backup and restore](docs/operations/backup
   (Compose reads `secrets/redis-password`; the chart generates one into `<fullname>-redis` unless
   `redis.builtin.passwordSource` names one, and refuses under `argocd.enabled` until it does). Also set
   `networkPolicy.enabled` on Kubernetes, and give an external Redis a password of its own.
+- Redis also carries the requests replicas send each other. Each one is authenticated with
+  `Cluster:Redis:AskAuthenticationKey`, a key every replica shares and a host refuses to start without (Compose reads
+  `secrets/cluster-ask-key`; the chart generates `<fullname>-cluster-ask` unless `cluster.ask.keySource` names one),
+  so a writer of Redis cannot make a replica run a handler or forge an answer. Whoever holds the key counts as a
+  replica: keep it with the other backend secrets, and rotate it as described in
+  [configuration](docs/operations/configuration.md#authenticating-requests-between-replicas).
 
 ## Code of conduct
 

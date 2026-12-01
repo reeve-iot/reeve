@@ -554,6 +554,10 @@ secrets:
     ref: vault:reeve/bootstrap#password
   oidcStateSigningKey:
     ref: vault:reeve/oidc-state#signing_key
+cluster:
+  ask:
+    keySource:
+      ref: vault:reeve/cluster#ask_key
 database:
   password:
     ref: vault:reeve/db#password
@@ -804,8 +808,8 @@ databaseMigration:
 | `runMigrationsOnStartup` | Also migrate during pod start. With `false`, only the Job migrates. With `enabled: false`, set it to `true`, or nothing migrates and the serving replica exits with code 75 |
 
 The Job runs `--migrate-only`, which reads the database password, the bootstrap administrator password and the Data
-Protection key-encryption keys when they are set. It mounts neither the JWT nor the
-OIDC state key, but the render still requires `secrets.oidcStateSigningKey` to have a source. The backend keeps its
+Protection key-encryption keys when they are set. It mounts neither the JWT, the
+OIDC state key nor the cluster Ask key (`cluster.ask.keySource`), but the render still requires `secrets.oidcStateSigningKey` to have a source. The backend keeps its
 regular release ServiceAccount, and the Job uses the separate hook account. For Vault Kubernetes auth, bind the role to
 `system:serviceaccount:<namespace>:<fullname>` and `system:serviceaccount:<namespace>:<fullname>-db-migrate`. For
 OpenBao JWT auth, use `type: jwt`, `user_claim: sub`, `bound_claims.sub` containing both subjects, and

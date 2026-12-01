@@ -60,6 +60,7 @@ public sealed class RedisKeyBootRefusalTests : IAsyncLifetime
                 psi.Environment["Redis__ConnectionString"] = connectionString;
             }
             psi.Environment["ConnectionStrings__PrimaryDatabase"] = fixture.PostgresConnectionString;
+            psi.Environment["Cluster__Redis__AskAuthenticationKey"] = "RedisKeyTestAskAuthenticationKeyAtLeast32BytesLong0123";
             psi.Environment["BootstrapAdmin__InitialPassword"] = "RedisKeyTestPassword123!";
             psi.Environment["Authentication__Jwt__SigningKey"] =
                 "RedisKeyTestJwtSigningKeyMustBeAtLeast32CharsLong0123456789";

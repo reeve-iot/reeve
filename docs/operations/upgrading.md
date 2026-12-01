@@ -489,6 +489,27 @@ The script exits 0 on success, 64 on a usage error, 65 when `helm` or `kubectl` 
 
 **Workload settings.** They live in `integration.workload_settings`, and the pause lives in `core.runtime_settings`. They can also be declared as `Managed:WorkloadProviders` and `Managed:WorkloadOrchestrator` ([workload settings (managed)](workloads-configuration.md#managed-workload-settings)). While either feature is managed (or held by its applied version after a refused hand-back), no workload settings write happens, the pause included. To go back to the rows, restart the replicas without the sections, which copies the active versions into the rows.
 
+## Introducing the cluster Ask key
+
+From this release replicas authenticate the requests they send each other over Redis with a shared key
+([authenticating requests between replicas](configuration.md#authenticating-requests-between-replicas)). A replica of
+the new release refuses unsigned requests, and the release before it does not sign, so a roll that simply adds the key
+fails those requests between old and new replicas until the roll ends. Introduce it in two rollouts:
+
+1. Upgrade with unsigned requests still accepted:
+   - Compose: run `./scripts/bootstrap-secrets.sh` (it adds `secrets/cluster-ask-key`), set
+     `CLUSTER_ACCEPT_UNAUTHENTICATED_ASKS=true` in `.env`, and replace the backends one at a time as above.
+   - Helm: `--set cluster.ask.acceptUnauthenticated=true`. The chart generates the key unless `cluster.ask.keySource`
+     names one; under Argo CD create the Secret first (the render's refusal gives the commands).
+   - Elsewhere: give every replica `Cluster__Redis__AskAuthenticationKey` (or `_FILE`) and
+     `Cluster__Redis__AcceptUnauthenticatedAsks=true`.
+2. Once every replica runs the new release, roll out again with the flag off (remove it from `.env`, or
+   `cluster.ask.acceptUnauthenticated=false`). Each start warns while it is on.
+
+A single replica and a [full stop](#the-full-stop) need only the key. A host started without one refuses to start
+naming `Cluster:Redis:AskAuthenticationKey`; `Cluster:Redis:AllowNoAskAuthenticationKey=true` (Helm:
+`cluster.ask.allowNoKey`) keeps the relay unauthenticated.
+
 ## Changes that cost the operator something
 
 | Change | Consequence |

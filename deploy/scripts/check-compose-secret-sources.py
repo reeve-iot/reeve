@@ -11,7 +11,8 @@ SECRET_SETTINGS = (
     "Plugins__OfficialIndexToken",
     "MatterBridge__WorkloadToken",
     "Cameras__MediaPlane__Password", "Cameras__MediaPlane__IngestSecret",
-    "DataProtection__Kek", "DataProtection__KekPrevious", "REEVE_WORKLOAD_TOKEN", "MATTER_DAC_KEY",
+    "DataProtection__Kek", "DataProtection__KekPrevious",
+    "Cluster__Redis__AskAuthenticationKey", "Cluster__Redis__AskAuthenticationPreviousKey", "REEVE_WORKLOAD_TOKEN", "MATTER_DAC_KEY",
 )
 
 

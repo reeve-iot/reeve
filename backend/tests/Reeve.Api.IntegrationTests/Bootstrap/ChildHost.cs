@@ -46,6 +46,7 @@ internal static class ChildHostEnvironment
         environment["Cluster__LeaseTtl"] = leaseTtl;
         environment["Cluster__ProxyReadTimeout"] = "00:10:00";
         environment["Redis__ConnectionString"] = services.RedisConnectionString;
+        environment["Cluster__Redis__AskAuthenticationKey"] = "ClusterStartupAskAuthenticationKeyAtLeast32BytesLong0123";
         environment["Authentication__Jwt__SigningKey"] = "ClusterStartupJwtSigningKeyMustBeAtLeast32CharsLong0123";
         environment["Authentication__Oidc__StateSigningKey"] = "ClusterStartupOidcStateSigningKeyMustBeAtLeast32CharsLong";
         environment["Database__Startup__RunMigrationsOnStartup"] = "false";

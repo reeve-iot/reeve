@@ -177,8 +177,10 @@ secrets:
   bootstrap_admin_password: { file: ./secrets/bootstrap-admin-password }
 ```
 
-- The stack reads `deploy/secrets/postgres-password`, `jwt-signing-key`, `bootstrap-admin-password`
-  and `oidc-state-signing-key`. The database password file is shared by PostgreSQL and the
+- The stack reads `deploy/secrets/postgres-password`, `jwt-signing-key`, `bootstrap-admin-password`,
+  `oidc-state-signing-key`, `redis-password` and `cluster-ask-key`. The last one authenticates the requests replicas
+  send each other through Redis; every backend reads the same file, and the upgrade that introduces it on a running
+  multi-replica stack is in [upgrading](upgrading.md#introducing-the-cluster-ask-key). The database password file is shared by PostgreSQL and the
   backend; the backend receives a non-secret connection string plus `Database__Password_FILE`.
 - `bootstrap-secrets.sh` keeps `deploy/secrets/` at mode 0700 and the files at 0644, so the non-root
   backend user can read the bind-mounted secrets while other host users cannot enter the directory. It

@@ -821,9 +821,13 @@ template:
 {{- $mediaPasswordSource := include "reeve.mediaPlane.passwordSource" . | fromYaml -}}
 {{- $mediaIngestSource := include "reeve.mediaPlane.ingestSource" . | fromYaml -}}
 {{- $redisPasswordName := ternary "redis.builtin.passwordSource" "redis.external.password" (and .Values.redis.builtin.enabled true) -}}
-{{- $sources := dict "secrets.jwtSigningKey" .Values.secrets.jwtSigningKey "secrets.bootstrapAdminPassword" .Values.secrets.bootstrapAdminPassword "secrets.oidcStateSigningKey" .Values.secrets.oidcStateSigningKey "dataProtection.kek" .Values.dataProtection.kek "database.password" .Values.database.password $redisPasswordName $redisPasswordSource "metrics.bearerToken" $metricsTokenSource "adapters.matterBridge.workloadToken" $matterTokenSource "adapters.matterBridge.dacKey" $matterDacKeySource "cameras.mediaPlane.auth.password" $mediaPasswordSource "cameras.mediaPlane.ingest.secret" $mediaIngestSource -}}
+{{- $askKeySource := include "reeve.clusterAsk.keySource" . | fromYaml -}}
+{{- $askPreviousKeySource := .Values.cluster.ask.previousKeySource | default dict -}}
+{{- if and (or $askPreviousKeySource.value $askPreviousKeySource.existingSecret $askPreviousKeySource.externalSecret $askPreviousKeySource.file $askPreviousKeySource.ref) (not (include "reeve.secret.mode" (dict "root" . "id" "cluster-ask-key"))) -}}{{- fail "cluster.ask.previousKeySource only verifies during a rotation and needs a key: remove cluster.ask.allowNoKey." -}}{{- end -}}
+{{- if and .Values.cluster.ask.acceptUnauthenticated (not (include "reeve.secret.mode" (dict "root" . "id" "cluster-ask-key"))) -}}{{- fail "cluster.ask.acceptUnauthenticated only applies while introducing the Ask key: remove cluster.ask.allowNoKey, or the flag." -}}{{- end -}}
+{{- $sources := dict "secrets.jwtSigningKey" .Values.secrets.jwtSigningKey "secrets.bootstrapAdminPassword" .Values.secrets.bootstrapAdminPassword "secrets.oidcStateSigningKey" .Values.secrets.oidcStateSigningKey "dataProtection.kek" .Values.dataProtection.kek "database.password" .Values.database.password $redisPasswordName $redisPasswordSource "metrics.bearerToken" $metricsTokenSource "adapters.matterBridge.workloadToken" $matterTokenSource "adapters.matterBridge.dacKey" $matterDacKeySource "cameras.mediaPlane.auth.password" $mediaPasswordSource "cameras.mediaPlane.ingest.secret" $mediaIngestSource "cluster.ask.keySource" $askKeySource "cluster.ask.previousKeySource" $askPreviousKeySource -}}
 {{- range $name, $source := $sources }}
-{{- if and $source.ref (not (has $name (list "database.password" "secrets.jwtSigningKey" "secrets.bootstrapAdminPassword" "secrets.oidcStateSigningKey" "dataProtection.kek"))) -}}{{- fail (printf "%s does not support a ref source; use value, existingSecret, externalSecret, or file." $name) -}}{{- end -}}
+{{- if and $source.ref (not (has $name (list "database.password" "secrets.jwtSigningKey" "secrets.bootstrapAdminPassword" "secrets.oidcStateSigningKey" "dataProtection.kek" "cluster.ask.keySource" "cluster.ask.previousKeySource"))) -}}{{- fail (printf "%s does not support a ref source; use value, existingSecret, externalSecret, or file." $name) -}}{{- end -}}
 {{- $count := 0 -}}
 {{- $set := list -}}
 {{- range $key := list "value" "existingSecret" "externalSecret" "file" "ref" -}}
@@ -884,9 +888,11 @@ Call with (dict "root" $ "id" "<setting id>"); prints one of ref, file, existing
 {{- else if eq .id "matter-dac-key" }}{{ $s = include "reeve.matterBridge.dacKeySource" $r | fromYaml }}
 {{- else if eq .id "media-password" }}{{ $s = include "reeve.mediaPlane.passwordSource" $r | fromYaml }}
 {{- else if eq .id "media-ingest" }}{{ $s = include "reeve.mediaPlane.ingestSource" $r | fromYaml }}
+{{- else if eq .id "cluster-ask-key" }}{{ $s = include "reeve.clusterAsk.keySource" $r | fromYaml }}
+{{- else if eq .id "cluster-ask-previous-key" }}{{ $s = $r.Values.cluster.ask.previousKeySource | default dict }}
 {{- else }}{{ fail (printf "reeve.secret.mode: unknown secret id %q" .id) }}
 {{- end -}}
-{{- if $s.ref }}{{- if has .id (list "jwt" "bootstrap" "oidc-state" "database-password" "dataprotection-kek" "dataprotection-kek-previous") }}ref{{- else }}{{- fail (printf "secret id %q does not support a provider ref." .id) }}{{- end }}
+{{- if $s.ref }}{{- if has .id (list "jwt" "bootstrap" "oidc-state" "database-password" "dataprotection-kek" "dataprotection-kek-previous" "cluster-ask-key" "cluster-ask-previous-key") }}ref{{- else }}{{- fail (printf "secret id %q does not support a provider ref." .id) }}{{- end }}
 {{- else if $s.file }}file
 {{- else if $s.existingSecret }}existingSecret
 {{- else if $s.externalSecret }}externalSecret
@@ -983,6 +989,7 @@ Data Protection KEKs; JWT and OIDC secrets remain serving-only.
   value: {{ if $r.Values.secrets.oidcStateSigningKey.file }}{{ $r.Values.secrets.oidcStateSigningKey.file | quote }}{{ else }}"/run/reeve-secrets/oidc-state/signing-key"{{ end }}
 {{- end }}
 {{- end }}
+{{ include "reeve.clusterAsk.env" $r }}
 {{- end }}
 {{- if $r.Values.secrets.bootstrapAdminPassword.ref }}
 - name: BootstrapAdmin__InitialPassword_REF
@@ -1145,6 +1152,11 @@ Data Protection KEKs; JWT and OIDC secrets remain serving-only.
   mountPath: /run/reeve-secrets/oidc-state
   readOnly: true
 {{- end }}
+{{- range $item := include "reeve.clusterAsk.mounted" $r | fromYamlArray }}
+- name: secret-{{ $item.id }}
+  mountPath: /run/reeve-secrets/{{ $item.id }}
+  readOnly: true
+{{- end }}
 {{- end }}
 {{- if and (not $r.Values.secrets.bootstrapAdminPassword.file) (not $r.Values.secrets.bootstrapAdminPassword.ref) }}
 - name: secret-bootstrap
@@ -1194,6 +1206,14 @@ Data Protection KEKs; JWT and OIDC secrets remain serving-only.
     items:
       - key: {{ include "reeve.secret.key" (dict "source" $r.Values.secrets.oidcStateSigningKey "fallback" "signing-key") }}
         path: signing-key
+{{- end }}
+{{- range $item := include "reeve.clusterAsk.mounted" $r | fromYamlArray }}
+- name: secret-{{ $item.id }}
+  secret:
+    secretName: {{ include "reeve.secret.name" (dict "root" $r "source" $item.source "fallback" (printf "%s-%s" $full $item.id) "existingName" "") }}
+    items:
+      - key: {{ include "reeve.secret.key" (dict "source" $item.source "fallback" "key") }}
+        path: key
 {{- end }}
 {{- end }}
 {{- if and (not $r.Values.secrets.bootstrapAdminPassword.file) (not $r.Values.secrets.bootstrapAdminPassword.ref) }}
@@ -1407,6 +1427,75 @@ nothing and a new password would be minted on every sync, so the chart refuses a
 {{- $_ := set .Values.redis.builtin "generatedPassword" $password -}}
 {{- end -}}
 {{- .Values.redis.builtin.generatedPassword -}}
+{{- end -}}
+
+{{- /*
+The Ask relay key. With no keySource the chart generates one once, keeps it in the <fullname>-cluster-ask Secret and
+reads it back on upgrade, memoised on .Values so every template in one render sees the same key. Under ArgoCD lookup
+returns nothing and a new key would be minted on every sync, so the chart refuses and asks for a keySource instead.
+*/ -}}
+{{- define "reeve.clusterAsk.keySource" -}}
+{{- $source := .Values.cluster.ask.keySource | default dict -}}
+{{- if or $source.value $source.existingSecret $source.externalSecret $source.file $source.ref -}}
+{{ toYaml $source }}
+{{- else if .Values.cluster.ask.allowNoKey -}}
+{}
+{{- else -}}
+{{ toYaml (dict "value" (include "reeve.clusterAsk.generatedKey" .)) }}
+{{- end -}}
+{{- end -}}
+
+{{- define "reeve.clusterAsk.generatedKey" -}}
+{{- if not (hasKey .Values.cluster.ask "generatedKey") -}}
+{{- if .Values.argocd.enabled -}}
+{{- fail (printf "argocd.enabled=true and no cluster.ask.keySource.\nThe replicas authenticate their Ask relay over Redis with a shared key, and the chart does not run it unauthenticated. Under ArgoCD `lookup` returns nothing, so the chart cannot keep a generated key across syncs.\nCreate it out of band (never commit it):\n  kubectl -n %s create secret generic %s-cluster-ask-auth --from-literal=key=\"$(openssl rand -hex 32)\"\nthen set:\n  cluster:\n    ask:\n      keySource:\n        existingSecret: { name: %s-cluster-ask-auth, key: key }\nor set cluster.ask.allowNoKey=true to run the relay unauthenticated (not recommended)." .Release.Namespace (include "reeve.fullname" .) (include "reeve.fullname" .)) -}}
+{{- end -}}
+{{- $existing := lookup "v1" "Secret" .Release.Namespace (printf "%s-cluster-ask" (include "reeve.fullname" .)) -}}
+{{- $key := "" -}}
+{{- if and $existing $existing.data (index $existing.data "key") -}}
+{{- $key = index $existing.data "key" | b64dec -}}
+{{- else -}}
+{{- $key = randAlphaNum 64 -}}
+{{- end -}}
+{{- $_ := set .Values.cluster.ask "generatedKey" $key -}}
+{{- end -}}
+{{- .Values.cluster.ask.generatedKey -}}
+{{- end -}}
+
+{{- /*
+The Ask key and the previous key that the backend reads from a mounted Secret: a list of {id, source}.
+*/ -}}
+{{- define "reeve.clusterAsk.mounted" -}}
+{{- $items := list -}}
+{{- range $pair := list (list "cluster-ask" "cluster-ask-key" (include "reeve.clusterAsk.keySource" . | fromYaml)) (list "cluster-ask-previous" "cluster-ask-previous-key" (.Values.cluster.ask.previousKeySource | default dict)) -}}
+{{- $mode := include "reeve.secret.mode" (dict "root" $ "id" (index $pair 1)) -}}
+{{- if and $mode (ne $mode "ref") (ne $mode "file") -}}
+{{- $items = append $items (dict "id" (index $pair 0) "source" (index $pair 2)) -}}
+{{- end -}}
+{{- end -}}
+{{ toYaml $items }}
+{{- end -}}
+
+{{- define "reeve.clusterAsk.env" -}}
+{{- $askMode := include "reeve.secret.mode" (dict "root" . "id" "cluster-ask-key") -}}
+{{- $askSource := include "reeve.clusterAsk.keySource" . | fromYaml -}}
+{{- if $askMode }}
+- name: Cluster__Redis__AskAuthenticationKey_{{ if eq $askMode "ref" }}REF{{ else }}FILE{{ end }}
+  value: {{ if eq $askMode "ref" }}{{ $askSource.ref | quote }}{{ else if eq $askMode "file" }}{{ $askSource.file | quote }}{{ else }}"/run/reeve-secrets/cluster-ask/key"{{ end }}
+{{- else }}
+- name: Cluster__Redis__AllowNoAskAuthenticationKey
+  value: "true"
+{{- end }}
+{{- $previousMode := include "reeve.secret.mode" (dict "root" . "id" "cluster-ask-previous-key") -}}
+{{- $previousSource := .Values.cluster.ask.previousKeySource | default dict -}}
+{{- if $previousMode }}
+- name: Cluster__Redis__AskAuthenticationPreviousKey_{{ if eq $previousMode "ref" }}REF{{ else }}FILE{{ end }}
+  value: {{ if eq $previousMode "ref" }}{{ $previousSource.ref | quote }}{{ else if eq $previousMode "file" }}{{ $previousSource.file | quote }}{{ else }}"/run/reeve-secrets/cluster-ask-previous/key"{{ end }}
+{{- end }}
+{{- if .Values.cluster.ask.acceptUnauthenticated }}
+- name: Cluster__Redis__AcceptUnauthenticatedAsks
+  value: "true"
+{{- end }}
 {{- end -}}
 
 {{- define "reeve.redis.passwordSecretName" -}}

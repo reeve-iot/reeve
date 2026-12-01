@@ -124,6 +124,20 @@ cluster:
   proxyReadTimeoutSeconds: 120
   actionTimeBudgetSeconds: 55
   checkSynchronousReplication: true
+  # Authentication of the replicas' Ask relay over Redis (HMAC-SHA256, the same key on every replica). Without it anyone
+  # who can write to Redis can make a replica run any Ask handler and forge the answers.
+  ask:
+    # value, existingSecret, externalSecret, file or ref; at least 32 bytes. With none the chart generates a key, keeps
+    # it in the <fullname>-cluster-ask Secret and reuses it on upgrade (refused under argocd.enabled, where lookup cannot
+    # see the Secret).
+    keySource: null
+    # The key being rotated out: it still verifies but no longer signs. Same forms as keySource.
+    previousKeySource: null
+    # Also accept unsigned Asks. Only for the upgrade that introduces the key on a running fleet; set it back to false
+    # once every replica runs the new release, because while it is on the key protects nothing.
+    acceptUnauthenticated: false
+    # Run the relay without a key. Only where nothing but Reeve can write to Redis.
+    allowNoKey: false
 
 podDisruptionBudget:
   enabled: null
