@@ -16,6 +16,11 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   validation, refuses them without `runAsRoot: true`, as the parser does. A Kubernetes namespace that enforces the
   `restricted` Pod Security Standard refuses them; `baseline` allows them.
 
+### Changed
+
+- The WebAssembly plugin lane is documented as experimental: a release may extend it, change its ABI incompatibly or
+  remove it.
+
 ### Fixed
 
 - `Reeve.Adapters.Protocol`: an adapter published with NativeAOT or trimming can now send a `byte`, `sbyte`, `short`,
