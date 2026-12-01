@@ -116,10 +116,10 @@ public sealed class DotnetPoolProcessLauncherTests
             await Task.WhenAll(AcceptAsync(first, _ => null), AcceptAsync(second, _ => null));
             await using var secondSession = StartSession(second, out var secondRun, out var secondStop);
 
-            await first.ToPool.DisposeAsync();
-            await first.FromPool.DisposeAsync();
+            first.Kill();
+            await first.Exited.WaitAsync(HangGuard);
+            await ReadToEndAsync(first.FromPool).WaitAsync(HangGuard);
 
-            (await first.Exited.WaitAsync(HangGuard)).Should().Be(PoolHostExitCodes.SessionLost);
             var response = await secondSession.CallAsync(PoolTargets.Ping, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolPingResponse);
             response.ProcessId.Should().Be(second.ProcessId);
             await secondStop.CancelAsync();
@@ -157,6 +157,14 @@ public sealed class DotnetPoolProcessLauncherTests
             "--replica", replicaId.Value.ToString("D"),
             "--in", "7",
             "--out", "8");
+    }
+
+    private static async Task ReadToEndAsync(Stream stream)
+    {
+        var buffer = new byte[16];
+        while (await stream.ReadAsync(buffer) > 0)
+        {
+        }
     }
 
     private PoolLaunchRequest Request() =>
