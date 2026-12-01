@@ -90,6 +90,7 @@ jobs:
           set -euo pipefail
           dotnet test services/adapter-protocol/Reeve.MatterBridge.Protocol.Tests/Reeve.MatterBridge.Protocol.Tests.csproj --verbosity=minimal
           dotnet test services/adapter-protocol/Reeve.Adapters.Protocol.Tests/Reeve.Adapters.Protocol.Tests.csproj --verbosity=minimal
+          dotnet test services/adapter-protocol/Reeve.Adapters.Protocol.ReflectionFree.Tests/Reeve.Adapters.Protocol.ReflectionFree.Tests.csproj --verbosity=minimal
 
   frontend:
     name: Frontend tests, lint, typecheck, build

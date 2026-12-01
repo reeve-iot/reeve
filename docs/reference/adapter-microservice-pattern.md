@@ -56,6 +56,21 @@ Three obligations on the sidecar author:
   message's metadata under a key the plugin defines — the typed scalar fields alone cannot reproduce
   full fidelity.
 
+### Numbers in telemetry and metadata
+
+A telemetry or metadata value may be any .NET numeric primitive: `byte`, `sbyte`, `short`, `ushort`, `int`, `uint`,
+`long`, `ulong`, `Int128`, `UInt128`, `Half`, `float`, `double` or `decimal`. `Reeve.Adapters.Protocol` writes each as
+a plain JSON number that reads back to the same value, under JIT, trimming and NativeAOT alike, so publish the type
+the device reports rather than widening it. The other value types a NativeAOT adapter may use are listed in
+[JSON source generation](../development/json-source-generation.md#making-the-analyzer-enforce-it).
+
+A companion plugin that ingests the frames itself decides what it keeps. When the plugin has no ingestor, the backend
+stores the telemetry as the device's raw state in a `jsonb` column, which keeps every number's exact value. It also
+records each top-level number in the telemetry history as a `double`: an integer beyond 2^53, or a value with more
+significant digits than a `double` holds, is rounded there, and a reading that rounds to the previous one is not
+recorded again. The web UI rounds the same way when it shows the state. A value whose every digit matters, such as a
+64-bit counter or an identifier, belongs in a string.
+
 ### The broker's remaining role
 
 The broker survives **only for genuinely-MQTT integrations**: Zigbee2MQTT, an MQTT-publish plugin
