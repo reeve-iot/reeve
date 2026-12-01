@@ -145,8 +145,6 @@ public sealed class WasmHotInstallerFactoryLaneTests
     [Theory]
     [InlineData(WasmPluginKind.NotificationSink)]
     [InlineData(WasmPluginKind.HttpEndpoint)]
-    [InlineData(WasmPluginKind.MqttSubscriber)]
-    [InlineData(WasmPluginKind.DeviceDriver)]
     public async Task Every_factory_kind_goes_through_the_start_enabled_rows_activation(WasmPluginKind kind)
     {
         var outcome = new WasmRegisterOutcome(true, kind, TypeId, null);
@@ -165,8 +163,8 @@ public sealed class WasmHotInstallerFactoryLaneTests
     [Fact]
     public async Task Factory_kind_stops_prior_running_instances_before_starting_on_replace()
     {
-        var outcome = new WasmRegisterOutcome(true, WasmPluginKind.DeviceDriver, TypeId, null);
-        var (installer, manager, enabledIds) = Build(outcome, WasmPluginKind.DeviceDriver);
+        var outcome = new WasmRegisterOutcome(true, WasmPluginKind.HttpEndpoint, TypeId, null);
+        var (installer, manager, enabledIds) = Build(outcome, WasmPluginKind.HttpEndpoint);
 
         var running = Guid.NewGuid();
         manager.GetRunningInstanceIds(TypeId).Returns(new[] { running });

@@ -221,9 +221,14 @@ internal sealed class WasmRegistrar(
         {
             case WasmPluginKind.NotificationSink:
             case WasmPluginKind.HttpEndpoint:
+                return RegisterFactory(manifest, wasmPath, descriptor, version);
+
             case WasmPluginKind.MqttSubscriber:
             case WasmPluginKind.DeviceDriver:
-                return RegisterFactory(manifest, wasmPath, descriptor, version);
+                logger.LogWarning(
+                    "WASM plugin '{PluginTypeId}' from '{Module}' declares the kind {Kind}, which the host no longer runs; refusing to load it. A plugin that talks to an MQTT broker is a native plugin with its own client.",
+                    manifest.PluginTypeId, wasmPath, descriptor.Kind);
+                return Decline(manifest, descriptor.Kind, "removed_kind", version, repeatsOnBoot: true);
 
             case WasmPluginKind.Trigger:
                 return RegisterTrigger(manifest, wasmPath, descriptor, version);
@@ -242,8 +247,7 @@ internal sealed class WasmRegistrar(
     private void SweepPriorKindRegistrations(string pluginTypeId, WasmPluginKind incomingKind)
     {
         var incomingIsFactory =
-            incomingKind is WasmPluginKind.NotificationSink or WasmPluginKind.HttpEndpoint
-                or WasmPluginKind.MqttSubscriber or WasmPluginKind.DeviceDriver;
+            incomingKind is WasmPluginKind.NotificationSink or WasmPluginKind.HttpEndpoint;
 
         if (!incomingIsFactory && pluginRegistry.Find(pluginTypeId) is WasmPluginFactoryProxy)
         {

@@ -30,8 +30,8 @@ connection logs one line with the broker's disconnect reason.
 
 The client id is not configurable. Reeve derives it from the replica, the plugin instance and the connection's
 role, because a broker disconnects the older of two connections that share an id, and a shared id would cause a
-permanent reconnect loop. An instance that holds several connections at once (a WASM device driver's subscription
-and its `mqtt_publish` session, say) gives each its own role. Two live connections of one instance under one role
+permanent reconnect loop. An instance that holds several connections at once (a subscription and a separate
+publishing session, say) gives each its own role. Two live connections of one instance under one role
 collide.
 
 The role also becomes the shared-subscription group name (`reeve-{role}`). Every replica of one logical consumer must

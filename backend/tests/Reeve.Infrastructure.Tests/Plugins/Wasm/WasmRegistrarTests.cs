@@ -242,27 +242,27 @@ public sealed class WasmRegistrarTests
         pluginRegistry.IsInstanceless("wasm-trigger").Should().BeTrue();
     }
 
-    [Fact]
-    public async Task RegisterOrReplace_device_driver_registers_an_input_category_factory_proxy()
+    [Theory]
+    [InlineData(WasmPluginKind.MqttSubscriber)]
+    [InlineData(WasmPluginKind.DeviceDriver)]
+    public async Task RegisterOrReplace_refuses_a_removed_mqtt_kind(WasmPluginKind kind)
     {
         var dir = CreateWasmInstall("wasm-driver", "driver.wasm", "[\"mqtt.outbound\"]");
         var runtime = Substitute.For<IWasmRuntime>();
         var module = Substitute.For<IWasmModule>();
         runtime.LoadModule(Arg.Any<string>(), Arg.Any<WasmModuleOptions>()).Returns(module);
         runtime.DescribeAsync(module, Arg.Any<CancellationToken>()).Returns(Task.FromResult(
-            new WasmPluginDescriptor("1.0.0", [], WasmPluginKind.DeviceDriver,
-                RequestedPermissions: ["mqtt.outbound"])));
+            new WasmPluginDescriptor("1.0.0", [], kind, RequestedPermissions: ["mqtt.outbound"])));
 
         var pluginRegistry = EmptyPluginRegistry();
         var registrar = BuildRegistrar(runtime, pluginRegistry, EmptyBlockRegistry(), EmptyTriggerRegistry());
 
-        var outcome = await registrar.RegisterOrReplaceAsync(ReadManifest(dir), null, CancellationToken.None);
+        var outcome = await registrar.RegisterOrReplaceAsync(ReadManifest(dir), "1.0.0", CancellationToken.None);
 
-        outcome.Registered.Should().BeTrue();
-        var factory = pluginRegistry.Find("wasm-driver");
-        factory.Should().BeOfType<WasmPluginFactoryProxy>();
-        factory!.Category.Should().Be(PluginCategory.Input,
-            "a device-driver ingests device data, so its factory is an Input category");
+        outcome.Registered.Should().BeFalse();
+        outcome.Result.Should().Be(new CallResult.Failed("removed_kind", "1.0.0") { RepeatsOnBoot = true });
+        pluginRegistry.Find("wasm-driver").Should().BeNull();
+        runtime.Received(1).Evict(module);
     }
 
     [Fact]

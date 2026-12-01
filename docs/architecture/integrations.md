@@ -75,7 +75,7 @@ service. Referencing broker bootstrap keys from an adapter-session workload is a
 ## The host needs no broker
 
 The host needs no MQTT broker, and Reeve ships none: nothing in device state, automations, the cluster or start-up goes through one. A broker the operator runs serves
-only **genuinely-MQTT integrations**, such as Zigbee2MQTT and the MQTT plugin kinds, which connect to the broker the
+only **genuinely-MQTT integrations**, such as the Zigbee2MQTT plugin, which connect to the broker the
 owner names in their configuration (`mqtt.outbound`). Any MQTT 3.1.1 or 5 broker works. It is not an adapter control plane
 and not an inter-replica bus. Adapters on the session plane need no broker credentials and must not be given any.
 The backend-terminated session means no broker user per workload and no externally exposed broker for manual

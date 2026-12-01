@@ -7,10 +7,11 @@ handling, and the `describe`, `execute`, `send`, `test` and `on_event` export sc
 [`/wit/reeve-plugin.wit`](../wit/reeve-plugin.wit), published as the OCI artifact `ghcr.io/reeve-iot/reeve-wit`.
 
 The SDKs cover every gated facade the host can serve: HTTP egress, devices (read, control, metadata, events), scenes,
-settings, storage, the distributed `cache` (per-instance namespaced, TTL-bounded), peer invoke, user push devices,
-`mqtt-publish` and read-only `oauth.client` tokens. The `trigger`, `mqtt-subscriber` and `device-driver` worlds let the
-host own a connection or subscription and push events to the guest's `on_event`. The server-side `oauth` issuer store
-is the one facade a guest cannot serve, see the [WIT README](../wit/README.md).
+settings, storage, the distributed `cache` (per-instance namespaced, TTL-bounded), peer invoke, user push devices
+and read-only `oauth.client` tokens. The `trigger` world lets the host own a device-state subscription and push
+events to the guest's `on_event`. The server-side `oauth` issuer store is the one facade a guest cannot serve, and
+the lane has no MQTT: a plugin that talks to a broker is a native plugin with its own client. See the
+[WIT README](../wit/README.md).
 
 | Language | Package | Directory | Extism PDK | Use |
 |---|---|---|---|---|

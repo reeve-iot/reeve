@@ -95,30 +95,6 @@ def test_handle_event_receives_raw_input():
 
 
 
-def test_handle_command_passes_raw_driver_command_json():
-    """handle_command feeds the raw DriverCommand JSON string to fn (not a block envelope)."""
-    cmd = json.dumps({
-        "deviceSourceId": "mqtt-switch-1",
-        "deviceType": "Switch",
-        "values": [{"key": "switch.isOn", "kind": "Toggle", "boolValue": True}],
-    })
-    io = FakeIO(cmd)
-    exports._set_io(io)
-    received = []
-    exports.handle_command(lambda s: (received.append(s), "{}")[1])
-    assert received == [cmd]
-    assert io.out == "{}"
-
-
-def test_handle_command_none_output_becomes_empty_object():
-    """fn returning None → output is '{}' (the host ignores the body)."""
-    io = FakeIO(json.dumps({"deviceSourceId": "x", "deviceType": "Switch", "values": []}))
-    exports._set_io(io)
-    exports.handle_command(lambda s: None)
-    assert io.out == "{}"
-
-
-
 def test_handle_peer_call_passes_all_three_args_and_returns_reply():
     """fn receives caller_plugin_type_id, caller_instance_id, payload; return value is the output."""
     envelope = json.dumps({

@@ -6,17 +6,15 @@ package reeve
 const AbiVersion = "1.0.0"
 
 // PluginKind is the kind a module implements. The JSON wire values are camelCase
-// ("block" | "notificationSink" | "httpEndpoint" | "trigger" | "mqttSubscriber" |
-// "deviceDriver"), matching the host PluginDescriptor.kind (mapped by name).
+// ("block" | "notificationSink" | "httpEndpoint" | "trigger"), matching the host
+// PluginDescriptor.kind (mapped by name).
 type PluginKind string
 
 const (
 	KindBlock            PluginKind = "block"
 	KindNotificationSink PluginKind = "notificationSink"
 	KindHTTPEndpoint     PluginKind = "httpEndpoint"
-	KindTrigger        PluginKind = "trigger"
-	KindMqttSubscriber PluginKind = "mqttSubscriber"
-	KindDeviceDriver   PluginKind = "deviceDriver"
+	KindTrigger          PluginKind = "trigger"
 )
 
 // ConfigField is one plugin configuration field, driving the install/config UI for

@@ -57,8 +57,8 @@ interface types {
         is-idempotent: bool,
     }
 
-    /// Which plugin kind a module implements: block, notification-sink, http-endpoint, or one of
-    /// the host-push input kinds (trigger, mqtt-subscriber, device-driver).
+    /// Which plugin kind a module implements: block, notification-sink, http-endpoint, or the
+    /// host-push trigger.
     ///
     /// `describe()` reports the kind by NAME, and the host refuses a module that reports an unknown
     /// name.
@@ -69,12 +69,6 @@ interface types {
         /// A host-PUSH trigger: the host owns the device-state subscription and pushes
         /// snapshots to the guest's `on-event`; the guest returns a fire-decision.
         trigger,
-        /// An ingest-only MQTT subscriber: the host owns the broker connection and pushes
-        /// each message to the guest's `on-event`; the guest emits canonical state via `device-emit-*`.
-        mqtt-subscriber,
-        /// A full device driver: host-managed inbound MQTT push to `on-event` (guest emits
-        /// canonical devices/state) PLUS a canonical outbound command path through `execute`.
-        device-driver,
     }
 
     /// Static presentation and behaviour metadata reported at load time by `describe()`.
@@ -204,10 +198,9 @@ interface host {
 ///   plugins.invoke  → plugins-get-peers / plugins-invoke
 ///   users.push      → users-push-list / users-push-delete
 ///   cache           → cache-get / cache-set / cache-remove / cache-get-delete
-///   mqtt.outbound   → mqtt-publish (publish-only; broker coords host-side)
 ///   oauth.client    → oauth-client-get-token
-/// Every gated facade the host can serve is exposed; the bottom-of-interface NOTE covers the one that
-/// cannot be (oauth server store) and how mqtt-subscribe and the state feed are served by host push.
+/// Every gated facade the host can serve is exposed except the OAuth server store. The device-state
+/// feed reaches a trigger by host push, not through an import.
 interface host-capabilities {
     use types.{http-request, http-response};
 
@@ -258,12 +251,6 @@ interface host-capabilities {
     cache-set: func(key: string, value: string, ttl-seconds: u64) -> result<bool, string>;
     cache-remove: func(key: string) -> result<bool, string>;
     cache-get-delete: func(key: string) -> result<option<string>, string>;
-
-    /// Gated by `mqtt.outbound`. Publish-only over a HOST-managed connection: the broker coordinates come from
-    /// the instance config host-side (the guest never sees host/port/username/password) and the host
-    /// lazily opens + pools ONE connection per instance. `qos` is the MQTT QoS (0/1/2). Subscribe is v2
-    /// (it needs host→guest async push, which request/response cannot model — see the NOTE below).
-    mqtt-publish: func(topic: string, payload: string, qos: u8, retain: bool) -> result<bool, string>;
 
     /// Gated by `oauth.client`. READ the host's CLIENT-side OAuth token set (the access/refresh tokens the
     /// backend obtained AS an OAuth client from a third party — Spotify, Tesla, Withings…) for a chosen
@@ -395,70 +382,4 @@ world trigger {
     /// JSON object: { "fire": bool } (the host fires the trigger when `fire` is true; any other shape is
     /// treated as no-fire). The string error is logged; a failing `on-event` never fires.
     export on-event: func(event: string) -> result<string, string>;
-}
-
-/// The world an ingest-only MQTT-SUBSCRIBER plugin targets (host-push lane). Gated by
-/// the `mqtt.outbound` permission: the HOST opens a managed broker connection (coords from instance config — the
-/// guest never sees host/port/username/password) and PUSHES each inbound message to `on-event`. The
-/// guest reacts by emitting canonical device state via the baseline `device-emit-*` imports; it owns no
-/// command path and holds no connection.
-world mqtt-subscriber {
-    use types.{plugin-descriptor};
-
-    import host;
-    import host-capabilities;
-
-    /// Static metadata + config schema (host-side keys `Topics`/`Host`/`Port`/`Username`/`Password`/
-    /// `UseTls` are consumed by the host and stripped from the guest config KV). Called once at start.
-    export describe: func() -> plugin-descriptor;
-
-    /// Handle one pushed inbound MQTT message. `event` is a JSON object:
-    ///   { "type": "mqtt", "topic": string, "payload": string }
-    /// The guest emits canonical state via `device-emit-*`; the returned JSON string is ignored (return
-    /// "{}"). The string error is logged.
-    export on-event: func(event: string) -> result<string, string>;
-
-    /// OPTIONAL (peer-RPC producer side). When the module exports this AND its describe() sets
-    /// `exposesPeerCall: true`, the instance is PEER-CALLABLE: another plugin (holding `plugins.invoke`) may
-    /// invoke it. `input` is a JSON object { "callerPluginTypeId": string, "callerInstanceId": string,
-    /// "payload": string }; return the reply string (payload/reply are a contract between the two plugins).
-    /// An error string surfaces to the caller as a generic failure — no guest detail is leaked.
-    export handle-peer-call: func(input: string) -> result<string, string>;
-}
-
-/// The world a full DEVICE-DRIVER plugin targets (host-push lane). Gated by the `mqtt.outbound`
-/// permission. Inbound is the `mqtt-subscriber` shape — the host pushes each broker message to `on-event`
-/// and the guest emits canonical devices/state via `device-emit-discovered`/`device-emit-state`/
-/// `device-emit-availability`/`device-emit-removed`. Outbound, the host hands the guest canonical command
-/// intent through `execute`, and the guest translates to vendor wire form (republishing via `mqtt-publish`).
-world device-driver {
-    use types.{plugin-descriptor};
-
-    import host;
-    import host-capabilities;
-
-    /// Static metadata + config schema. Called once at instance start, inside the sandbox.
-    export describe: func() -> plugin-descriptor;
-
-    /// Handle one pushed inbound event ({ "type": "mqtt", "topic": string, "payload": string } for a
-    /// broker message, or { "type": "resync" } to re-announce known devices). The guest emits canonical
-    /// devices/state via `device-emit-*`; the returned JSON string is ignored (return "{}").
-    export on-event: func(event: string) -> result<string, string>;
-
-    /// Execute one canonical outbound command. `command` is the canonical CanonicalDeviceCommandRequest
-    /// wire shape plus the target source id:
-    ///   { "deviceSourceId": string, "deviceType": string,   // PascalCase member name, e.g. "Light"
-    ///     "values": [ { "key": string, "kind": string,      // PascalCase, e.g. "Number"/"Toggle"/"Enum"
-    ///                   "boolValue": bool?, "tokenValue": string?, "numberValue": f64?,
-    ///                   "textValue": string?, "colorValue": <canonical color JSON>? } ] }
-    /// The guest translates each canonical value to its vendor wire form internally (no host coercion) and
-    /// publishes via `mqtt-publish`. Return "{}" on success; the string error is recorded as the failure.
-    export execute: func(command: string) -> result<string, string>;
-
-    /// OPTIONAL (peer-RPC producer side). When the module exports this AND its describe() sets
-    /// `exposesPeerCall: true`, the instance is PEER-CALLABLE: another plugin (holding `plugins.invoke`) may
-    /// invoke it. `input` is a JSON object { "callerPluginTypeId": string, "callerInstanceId": string,
-    /// "payload": string }; return the reply string (payload/reply are a contract between the two plugins).
-    /// An error string surfaces to the caller as a generic failure — no guest detail is leaked.
-    export handle-peer-call: func(input: string) -> result<string, string>;
 }

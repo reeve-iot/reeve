@@ -27,7 +27,7 @@ Each SDK also carries a copy of the file, so a plugin that uses an SDK does not 
   (`device-emit-discovered` registers a device, `device-emit-state`, `device-emit-availability` and
   `device-emit-removed` report on it).
 - The `host-capabilities` interface, whose functions work only when the manifest permission behind them is granted.
-- Six worlds, listed below.
+- Four worlds, listed below.
 
 ### Worlds
 
@@ -37,16 +37,19 @@ Each SDK also carries a copy of the file, so a plugin that uses an SDK does not 
 | `notification-sink` | A notification integration. May import `host-capabilities`, typically `http-fetch` |
 | `http-endpoint` | A request and response handler mounted at a route under the plugin's prefix. Gated by `http.endpoints` |
 | `trigger` | The host pushes device-state snapshots to `on-event` and the guest returns a boolean fire decision. The host owns the subscription |
-| `mqtt-subscriber` | Ingest only. The host owns the broker connection (gated by `mqtt.outbound`), pushes each message to `on-event`, and the guest emits canonical state through the `device-emit-*` imports |
-| `device-driver` | A full driver: the `mqtt-subscriber` inbound shape, including `device-emit-discovered`, plus a canonical command path through `execute` |
 
 A fired WASM trigger cannot carry a payload: its runs see an envelope holding only the host-set `id` and `firedAt`.
 
+The lane has no MQTT. The host refuses a module that reports the kind `mqtt-subscriber` or `device-driver` with the
+reason `removed_kind`, and a module that imports `mqtt-publish` fails to load. A plugin that talks to a broker is a
+native plugin with its own client. A module of another kind can still report devices through
+the `device-emit-*` imports, for example an `http-endpoint` that receives a vendor's webhook. Such devices take no
+commands, because no WASM kind has a command path.
+
 ### The `on-event` contract
 
-The `trigger`, `mqtt-subscriber` and `device-driver` worlds are push-driven. The host calls the guest's `on-event` (and
-a device driver's `execute`) once per event, and the guest must return promptly: no loops, sleeps or long blocking I/O
-in the handler. The host owns the long-lived connection and the event loop, and the guest is a quick reaction that
+The `trigger` world is push-driven. The host calls the guest's `on-event` once per event, and the guest must return
+promptly: no loops, sleeps or long blocking I/O in the handler. The host owns the long-lived connection and the event loop, and the guest is a quick reaction that
 parses the event, calls host imports and returns. The host delivers one event at a time per instance and gives each a
 10 second timeout. A handler that exceeds it is cancelled, the event may be dropped and the host logs it. The workflow
 that a fired trigger starts runs under the host's own lifetime, not the per-event budget.
@@ -78,15 +81,13 @@ delegate to the same facades native plugins use, so the device-type scope and th
 | `users.push` | `users-push-list`, `users-push-delete` |
 | `cache` | `cache-get`, `cache-set` (with a TTL in seconds), `cache-remove`, `cache-get-delete`. A per-instance namespaced distributed cache with a 30 day TTL ceiling |
 | `oauth.client` | `oauth-client-get-token(instanceId)`, a read-only view of a third-party token set |
-| `mqtt.outbound` | `mqtt-publish`, publish only, over a host-managed connection |
 
 ### What a module cannot do
 
 - Provide a server-side OAuth issuer store. The `oauth` issuer facade returns an object the plugin must supply, and a
   sandboxed module cannot provide one. The client-side `oauth.client` read import is available.
 - Hold a connection of its own (a WebSocket, a raw socket, a broker session) or run work concurrently with a handler.
-  Calls into a module are synchronous. Subscriptions are the host's job: use `mqtt-subscriber`, `device-driver` or
-  `trigger`.
+  Calls into a module are synchronous. A subscription to device state is the host's job, through `trigger`.
 
 ## Versioning
 
@@ -103,6 +104,10 @@ These changes need a new major version:
 - Adding a case to a `variant` or `enum` that guests match on. A new `plugin-kind` is the exception: the host maps
   the kind by name, refuses one it does not know and no existing guest emits it, so it counts as additive.
 - Removing an interface from a world's imports.
+
+While the lane is experimental a release may also remove a kind or an import inside the major version, when a major
+version would stop every module, including those that do not use what is removed, from loading. The
+[changelog](https://github.com/reeve-iot/reeve/blob/main/CHANGELOG.md) names each such removal.
 
 These are safe in a minor or patch version:
 

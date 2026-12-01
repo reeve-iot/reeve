@@ -1,4 +1,4 @@
-module github.com/reeve-iot/reeve/sdk/go/examples/mqtt-device-driver
+module github.com/reeve-iot/reeve/sdk/go/examples/switch-endpoint
 
 go 1.24
 

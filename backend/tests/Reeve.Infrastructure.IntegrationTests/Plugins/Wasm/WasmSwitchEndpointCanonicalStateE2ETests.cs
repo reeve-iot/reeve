@@ -15,17 +15,16 @@ using ReeveWorkflow.Abstractions;
 namespace Reeve.Infrastructure.IntegrationTests.Plugins.Wasm;
 
 [Collection("InfrastructureIntegration")]
-public sealed class WasmDriverCanonicalStateE2ETests
+public sealed class WasmSwitchEndpointCanonicalStateE2ETests
 {
     private const string ChannelKey = "switch.channels[1].isOn";
     private static readonly TimeSpan Bound = TimeSpan.FromSeconds(15);
-    private static readonly string FixturePath = Path.GetFullPath(Path.Combine(
-        AppContext.BaseDirectory, "..", "..", "..", "..", "Fixtures", "wasm", "mqtt-device-driver.wasm"));
+    private static readonly string FixturePath = WasmSwitchEndpointE2ETests.FixturePath("switch-endpoint.wasm");
 
-    public WasmDriverCanonicalStateE2ETests(RedisContainerFixture fixture) => TelemetryRedisTestSupport.UseFixture(fixture);
+    public WasmSwitchEndpointCanonicalStateE2ETests(RedisContainerFixture fixture) => TelemetryRedisTestSupport.UseFixture(fixture);
 
     [Fact]
-    public async Task A_wasm_driven_switch_gets_canonical_state_and_fires_a_state_change_trigger()
+    public async Task A_wasm_reported_switch_gets_canonical_state_and_fires_a_state_change_trigger()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         var clock = new TestClock(new DateTimeOffset(2026, 11, 5, 8, 0, 0, TimeSpan.Zero));
@@ -43,8 +42,7 @@ public sealed class WasmDriverCanonicalStateE2ETests
 
         async Task PublishAsync(string payload)
         {
-            (await runtime.CallAsync(module, "on_event",
-                $"{{\"type\":\"mqtt\",\"topic\":\"home/switch1\",\"payload\":\"{payload}\"}}", CancellationToken.None)).Should().Be("{}");
+            (await WasmSwitchEndpointE2ETests.PostAsync(runtime, module, "switch", payload)).Should().Be(204);
             await sink.WaitForSinkFlushAsync();
         }
 
@@ -86,13 +84,13 @@ public sealed class WasmDriverCanonicalStateE2ETests
         var devices = await db.LogicalDevices.AsNoTracking()
             .Include(d => d.Sources).ThenInclude(s => s.CurrentState)
             .ToListAsync();
-        return devices.Should().ContainSingle(d => d.SourceId == "mqtt-switch-1").Subject;
+        return devices.Should().ContainSingle(d => d.SourceId == "endpoint-switch-1").Subject;
     }
 
     private static async Task<string?> ReadChannelAsync(ReeveDbContext db)
     {
         var state = CanonicalDeviceStateReader.Read(await ReadSwitchAsync(db));
-        state.Should().NotBeNull("a WASM-driven typed switch has canonical state");
+        state.Should().NotBeNull("a WASM-reported typed switch has canonical state");
         return state!.TryGetValue(ChannelKey, out var value) ? value.ToCanonicalString() : null;
     }
 

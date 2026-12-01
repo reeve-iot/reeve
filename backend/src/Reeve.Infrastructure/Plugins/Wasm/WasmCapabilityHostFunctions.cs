@@ -4,9 +4,7 @@ using Extism.Sdk;
 using Microsoft.Extensions.Logging;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
-using Reeve.PluginAbstractions.Mqtt;
 using Reeve.Application.Abstractions;
-using Reeve.Infrastructure.Plugins.Mqtt;
 using Reeve.Infrastructure.Observability;
 
 namespace Reeve.Infrastructure.Plugins.Wasm;
@@ -19,31 +17,20 @@ internal sealed class WasmCapabilityHostFunctions : IDisposable
     private readonly IKnownSecretRegistry _knownSecrets;
     private readonly TimeSpan _hostCallDeadline;
     private readonly WasmBaselineImportBudget _budget;
-    private readonly TimeProvider _time;
     private readonly HashSet<string> _raisedIssueCodes = new(StringComparer.Ordinal);
     private bool _issueCapLogged;
 
-    private readonly MqttBrokerConfig? _mqttBroker;
-    private readonly object _mqttGate = new();
-    private IMqttConnection? _mqttConn;
-    private bool _disposed;
-
-    private static readonly TimeSpan MqttConnectBudget = TimeSpan.FromSeconds(10);
-    private static readonly TimeSpan MqttConnectPollInterval = TimeSpan.FromMilliseconds(25);
     internal const int MaxDistinctIssueCodes = 64;
-    internal static readonly TimeSpan MqttDisconnectBudget = TimeSpan.FromSeconds(5);
 
     internal const int MaxHttpFetchBodyBytes = 4 * 1024 * 1024;
 
     public WasmCapabilityHostFunctions(
         IPluginHostServices host,
         ILogger logger,
-        IReadOnlyDictionary<string, string>? config,
         Guid instanceId,
         IKnownSecretRegistry knownSecrets,
         TimeSpan? hostCallDeadline = null,
-        WasmBaselineImportBudget? baselineBudget = null,
-        TimeProvider? timeProvider = null)
+        WasmBaselineImportBudget? baselineBudget = null)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -51,8 +38,6 @@ internal sealed class WasmCapabilityHostFunctions : IDisposable
         _knownSecrets = knownSecrets;
         _hostCallDeadline = hostCallDeadline ?? WasmSandboxLimits.Default.CallTimeout;
         _budget = baselineBudget ?? WasmBaselineImportBudget.CreateDefault();
-        _time = timeProvider ?? TimeProvider.System;
-        _mqttBroker = MqttBrokerConfig.TryParse(config);
     }
 
     private IReadOnlyDictionary<string, Func<string, string>> CapabilityHandlers() =>
@@ -83,7 +68,6 @@ internal sealed class WasmCapabilityHostFunctions : IDisposable
             ["cache_set"] = HandleCacheSet,
             ["cache_remove"] = HandleCacheRemove,
             ["cache_get_delete"] = HandleCacheGetDelete,
-            ["mqtt_publish"] = HandleMqttPublish,
             ["oauth_client_get_token"] = HandleOAuthClientGetToken,
             ["device_meta_get"] = HandleDeviceMetaGet,
             ["device_meta_set"] = HandleDeviceMetaSet,
@@ -849,58 +833,6 @@ internal sealed class WasmCapabilityHostFunctions : IDisposable
         return WasmAbi.Ok(new CacheValueResponse(value));
     }
 
-    private string HandleMqttPublish(string req)
-    {
-        var openMqtt = WasmMqttSessions.Granted(_host, _instanceId.ToString("N"));
-        if (openMqtt is null) return WasmAbi.Denied(PluginPermissions.MqttOutbound);
-        if (_mqttBroker is null) return WasmAbi.Err(WasmAbi.ErrorInvalidRequest, message: "no MQTT broker configured for this instance.");
-        var r = WasmAbi.ReadRequest<MqttPublishRequest>(req);
-        if (string.IsNullOrWhiteSpace(r.Topic)) return WasmAbi.Err(WasmAbi.ErrorInvalidRequest, message: "topic is required.");
-        var qos = (MqttReliability)Math.Clamp(r.Qos ?? 0, 0, 2);
-        var conn = EnsureMqtt(openMqtt);
-        Run(ct => conn.PublishAsync(
-            new MqttOutboundMessage(r.Topic!, r.Payload ?? string.Empty, qos, r.Retain ?? false),
-            ct));
-        return WasmAbi.Ok(new CacheBoolResponse(true));
-    }
-
-    private IMqttConnection EnsureMqtt(Func<MqttConnectionOptions, IMqttConnection> openMqtt)
-    {
-        lock (_mqttGate)
-        {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            if (_mqttConn is not null) return _mqttConn;
-            var b = _mqttBroker!;
-            var opts = new MqttConnectionOptions(
-                Role: $"wasm-{_instanceId:N}",
-                UseTls: b.UseTls,
-                Host: b.Host,
-                Port: b.Port,
-                Username: b.Username,
-                Password: b.Password);
-            _mqttConn = openMqtt(opts);
-            var conn = _mqttConn;
-            Run(async ct =>
-            {
-                await conn.ConnectAsync(ct).ConfigureAwait(false);
-                using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                cts.CancelAfter(MqttConnectBudget);
-                while (!conn.IsConnected)
-                {
-                    try
-                    {
-                        await Task.Delay(MqttConnectPollInterval, cts.Token).ConfigureAwait(false);
-                    }
-                    catch (OperationCanceledException)
-                    {
-                        break;
-                    }
-                }
-            });
-            return _mqttConn;
-        }
-    }
-
     private string HandleOAuthClientGetToken(string req)
     {
         var oauth = _host.TryGet<IOAuthClientTokenAccess>();
@@ -1099,7 +1031,6 @@ internal sealed class WasmCapabilityHostFunctions : IDisposable
     private sealed record CacheSetRequest(string? Key, string? Value, ulong? TtlSeconds);
     private sealed record CacheValueResponse(string? Value);
     private sealed record CacheBoolResponse(bool Value);
-    private sealed record MqttPublishRequest(string? Topic, string? Payload, int? Qos, bool? Retain);
     private sealed record OAuthClientGetTokenRequest(string? PluginInstanceId);
     private sealed record DeviceMetaResponse(JsonElement? Metadata);
     private sealed record DeviceMetaSetRequest(string? DeviceId, JsonElement Metadata);
@@ -1107,40 +1038,5 @@ internal sealed class WasmCapabilityHostFunctions : IDisposable
     private sealed record DeviceEmitAvailabilityRequest(string? DeviceSourceId, bool Online);
     private sealed record DeviceSourceIdRequest(string? DeviceSourceId);
 
-    internal sealed record MqttBrokerConfig(string Host, int Port, string? Username, string? Password, bool UseTls)
-    {
-        public static MqttBrokerConfig? TryParse(IReadOnlyDictionary<string, string>? config)
-        {
-            if (config is null) return null;
-            if (!config.TryGetValue("Host", out var host) || string.IsNullOrWhiteSpace(host)) return null;
-            var useTls = config.TryGetValue("UseTls", out var tls) && bool.TryParse(tls, out var t) && t;
-            var port = config.TryGetValue("Port", out var p) && int.TryParse(p, out var pv) ? pv : MqttTopicHelpers.DefaultBrokerPort(useTls);
-            var user = config.TryGetValue("Username", out var u) && !string.IsNullOrWhiteSpace(u) ? u : null;
-            var pass = config.TryGetValue("Password", out var pw) && !string.IsNullOrWhiteSpace(pw) ? pw : null;
-            return new MqttBrokerConfig(host, port, user, pass, useTls);
-        }
-    }
-
-    public void Dispose()
-    {
-        IMqttConnection? conn;
-        lock (_mqttGate)
-        {
-            if (_disposed) return;
-            _disposed = true;
-            conn = _mqttConn;
-            _mqttConn = null;
-        }
-
-        Repairs.PluginIssueRegistry.ForgetInstance(_instanceId);
-        if (conn is null) return;
-        try { WasmAbi.RunSync(() => conn.DisposeAsync().AsTask().WaitAsync(MqttDisconnectBudget, _time)); }
-        catch (TimeoutException)
-        {
-            _logger.LogWarning(
-                "WASM plugin instance {InstanceId}: the MQTT broker did not answer the disconnect within {Budget}; the connection was abandoned.",
-                _instanceId, MqttDisconnectBudget);
-        }
-        catch (Exception ex) { _logger.LogDebug(ex, "WASM MQTT connection dispose failed (best-effort)."); }
-    }
+    public void Dispose() => Repairs.PluginIssueRegistry.ForgetInstance(_instanceId);
 }

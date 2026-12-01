@@ -6,6 +6,15 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 
 ## [Unreleased]
 
+### Removed
+
+- The WebAssembly lane has no MQTT. The `mqtt-subscriber` and `device-driver` kinds and the `mqtt-publish` import
+  are gone from the WIT contract and from the Rust, Go and Python guest SDKs. The host refuses a module that reports
+  either kind with `removed_kind`, and a module that imports `mqtt_publish` fails to load. Every Python module built
+  with an earlier SDK imports it, so rebuild Python modules with this SDK. The ABI stays at 1.0.0, as the lane is
+  experimental and a new major would stop every module from loading. A plugin that talks to a broker is a native
+  plugin. A WASM `http-endpoint` can still report devices through `device-emit-*`.
+
 ## [1.1.0] - 2026-12-01
 
 Upgrading from 1.0.1:
