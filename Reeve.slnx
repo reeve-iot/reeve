@@ -15,6 +15,7 @@
   <Folder Name="/services/">
     <Project Path="services/adapter-protocol/Reeve.Adapters.Protocol/Reeve.Adapters.Protocol.csproj" />
     <Project Path="services/adapter-protocol/Reeve.Adapters.Protocol.Tests/Reeve.Adapters.Protocol.Tests.csproj" />
+    <Project Path="services/adapter-protocol/Reeve.Adapters.Protocol.ReflectionFree.Tests/Reeve.Adapters.Protocol.ReflectionFree.Tests.csproj" />
     <Project Path="services/adapter-protocol/Reeve.MatterBridge.Protocol/Reeve.MatterBridge.Protocol.csproj" />
     <Project Path="services/adapter-protocol/Reeve.MatterBridge.Protocol.Tests/Reeve.MatterBridge.Protocol.Tests.csproj" />
     <Project Path="services/adapter-protocol/Reeve.Adapters.Protocol.MockGateway/Reeve.Adapters.Protocol.MockGateway.csproj" />
