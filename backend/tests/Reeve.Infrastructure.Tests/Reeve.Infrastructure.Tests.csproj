@@ -55,6 +55,7 @@
     <PackageReference Include="ReeveWorkflow.EntityFrameworkCore" />
     <PackageReference Include="ReeveWorkflow.EntityFrameworkCore.PostgreSql" />
     <ProjectReference Include="..\..\src\Reeve.Discovery.Contracts\Reeve.Discovery.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\Reeve.PluginHost\Reeve.PluginHost.csproj" />
     <PackageReference Include="Reeve.Workloads.DeploymentFixtures" />
     <PackageReference Include="Reeve.Workloads.Testing" />
     <ProjectReference Include="..\Fixtures\PluginWithJson12\PluginWithJson12.csproj" ReferenceOutputAssembly="false" />
@@ -82,6 +83,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\Reeve.PluginHost.Protocol.Tests\DuplexStreams.cs" Link="Shared\DuplexStreams.cs" />
     <Compile Include="..\Shared\ClusterCaptureComposition.cs" Link="Shared\ClusterCaptureComposition.cs" />
     <Compile Include="..\Shared\AppliedSnapshotTestFeature.cs" Link="Shared\AppliedSnapshotTestFeature.cs" />
     <Compile Include="..\Shared\IndexesConfigFromRows.cs" Link="Shared\IndexesConfigFromRows.cs" />
@@ -137,6 +139,19 @@
     <Compile Include="..\Shared\Fakes\FakeEnabledPluginInstanceIds.cs" Link="Shared\Fakes\FakeEnabledPluginInstanceIds.cs" />
     <Compile Include="..\Shared\Fakes\FakePluginInstallationRecords.cs" Link="Shared\Fakes\FakePluginInstallationRecords.cs" />
   </ItemGroup>
+
+  <Target Name="ReeveCopyPluginHostRuntime" AfterTargets="CopyFilesToOutputDirectory">
+    <MSBuild Projects="..\..\src\Reeve.PluginHost\Reeve.PluginHost.csproj" Targets="GetTargetPath">
+      <Output TaskParameter="TargetOutputs" ItemName="_ReevePluginHostTarget" />
+    </MSBuild>
+    <PropertyGroup>
+      <_ReevePluginHostOutputDirectory>%(_ReevePluginHostTarget.RootDir)%(_ReevePluginHostTarget.Directory)</_ReevePluginHostOutputDirectory>
+    </PropertyGroup>
+    <ItemGroup>
+      <_ReevePluginHostRuntimeFile Include="$(_ReevePluginHostOutputDirectory)*.dll" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_ReevePluginHostRuntimeFile)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  </Target>
 
   <Target Name="ReeveDropCorvusAnalyzer" BeforeTargets="CoreCompile">
     <ItemGroup>
