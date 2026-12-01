@@ -61,10 +61,12 @@ every call to a reflection overload becomes a build error:
 
 **An out-of-process adapter or workload** can go further and publish with `<PublishAot>true</PublishAot>`.
 `Reeve.Adapters.Protocol` is `IsAotCompatible`. Under NativeAOT, an `object` value in telemetry or metadata
-can hold only a type `AdapterProtocolJsonContext` lists: `string`, `bool`, `int`, `long`, `double`, `float`,
-`decimal`, `DateTime`, `DateTimeOffset`, `Guid`, `JsonElement`, `string[]`, `int[]`, `double[]`, `object[]`,
-`List<object>`, `Dictionary<string, object>` and `Dictionary<string, string>` (plus `byte[]`, which the generator
-adds on its own). Any other runtime type, such as a `byte` or a `List<string>`, throws `NotSupportedException`.
+can hold only a type `AdapterProtocolJsonContext` lists: `string`, `bool`, every numeric primitive (`byte`,
+`sbyte`, `short`, `ushort`, `int`, `uint`, `long`, `ulong`, `Int128`, `UInt128`, `Half`, `float`, `double` and
+`decimal`), `DateTime`,
+`DateTimeOffset`, `Guid`, `JsonElement`, `string[]`, `int[]`, `double[]`, `object[]`, `List<object>`,
+`Dictionary<string, object>` and `Dictionary<string, string>` (plus `byte[]`, which the generator adds on its own).
+Any other runtime type, such as a `TimeSpan` or a `List<string>`, throws `NotSupportedException`.
 The same holds for a trimmed JIT publish (`PublishTrimmed`), which turns reflection off too. An untrimmed JIT
 process writes such values through reflection.
 

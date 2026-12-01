@@ -75,6 +75,7 @@ are Android workload projects and are not part of `Reeve.slnx`; see [mobile.md](
 | Project | Tier | Needs |
 | --- | --- | --- |
 | `Reeve.Domain.Tests`, `Reeve.Application.Tests`, `Reeve.Api.Tests`, `Reeve.Api.E2E.Tests`, `Reeve.Infrastructure.Tests`, `Reeve.Ble.Decoding.Tests`, `ContractsCodegen.Tests`, `Reeve.PluginAuthoring.Tests`, `Reeve.Adapters.Protocol.Tests`, `Reeve.MatterBridge.Protocol.Tests`, `Reeve.PluginDev.Tests` | unit | nothing external; parts run on the in-memory persistence provider |
+| `Reeve.Adapters.Protocol.ReflectionFree.Tests` | unit | nothing external; runs with System.Text.Json reflection turned off, as a trimmed or NativeAOT adapter does |
 | `Reeve.Api.IntegrationTests` | integration | containerised PostgreSQL/TimescaleDB, Redis and MQTT (Docker). The `ClusterAcceptance` collection runs three replicas against one database to exercise failover, rolling restarts and cross-replica requests |
 | `Reeve.Infrastructure.IntegrationTests` | integration | a throwaway database per test with the real migration applied (Docker) |
 | `Reeve.PluginDev.IntegrationTests` | integration | Docker |
