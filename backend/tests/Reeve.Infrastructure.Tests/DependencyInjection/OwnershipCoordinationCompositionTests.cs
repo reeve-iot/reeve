@@ -111,7 +111,7 @@ public sealed class OwnershipCoordinationCompositionTests
         provider.GetRequiredService<ObservationReplicationHealthCheck>().ReplicationMode.Should().BeSameAs(observationMode);
 
         var monitor = new CoordinationPeerMonitor(mode, Substitute.For<Reeve.Cluster.IClusterStatus>(),
-            Substitute.For<Reeve.Infrastructure.Plugins.Mqtt.IReplicaIdentity>(),
+            Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>(),
             Microsoft.Extensions.Options.Options.Create(new CoordinationOptions()), TimeProvider.System,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<CoordinationPeerMonitor>.Instance);
         var hostedFactories = services.Where(descriptor => descriptor.ServiceType == typeof(IHostedService)

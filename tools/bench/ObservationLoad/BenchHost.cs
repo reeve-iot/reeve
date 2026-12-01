@@ -6,7 +6,6 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Telemetry;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Mqtt;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Infrastructure.Workloads.Gateway.Observation;
 using Reeve.PluginAbstractions;

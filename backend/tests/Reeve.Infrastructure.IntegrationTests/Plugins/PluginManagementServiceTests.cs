@@ -96,7 +96,7 @@ public sealed class PluginManagementServiceTests
             artifactDeleter: artifactDeleter,
             distributedLockProvider: locks ?? new InMemoryLocks(),
             pluginHealthView: TestPluginHealth.Local(pluginInstanceManager),
-            replicaIdentity: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Mqtt.IReplicaIdentity>(),
+            replicaIdentity: NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>(),
             activeUpdates: new ActivePluginUpdates(Reeve.Workloads.Testing.HostModuleStore.Context(dbContext), activeIntents),
             consentEnforcer: enforcer,
             historySweep: new Reeve.Infrastructure.Devices.DeviceHistorySweepSignal(TimeProvider.System, new Reeve.Infrastructure.Tests.Cluster.FakeClusterBus()), workloadParameterSecretCodec: new Reeve.Workloads.Core.WorkloadParameterSecretCodec(Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create("plugin-management-tests")), deviceAlerts: NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), changeLog: changeLog ?? NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(),

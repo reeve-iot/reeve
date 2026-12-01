@@ -65,12 +65,6 @@ public record AdapterCommandResponse(
     double? DurationMs = null
 );
 
-public record AdapterEnvelope<T>(
-    T Payload,
-    string? TraceParent = null,
-    string? TraceState = null
-);
-
 public record GattWriteCommand(
     string ExternalId,
     string Profile,

@@ -9,7 +9,7 @@ using Microsoft.Extensions.Logging;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Telemetry;
 using Reeve.Contracts.Serialization;
-using Reeve.Infrastructure.Plugins.Mqtt;
+using Reeve.Infrastructure.Cluster;
 using StackExchange.Redis;
 
 namespace Reeve.Infrastructure.Cluster;

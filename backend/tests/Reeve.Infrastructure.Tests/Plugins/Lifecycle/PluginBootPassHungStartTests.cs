@@ -16,7 +16,6 @@ using Reeve.Infrastructure.Cluster.Units;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Mqtt;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Plugins.Wasm;
 using Reeve.Infrastructure.Secrets;

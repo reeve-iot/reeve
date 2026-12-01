@@ -1,7 +1,7 @@
 using AwesomeAssertions;
-using Reeve.Infrastructure.Plugins.Mqtt;
+using Reeve.Infrastructure.Cluster;
 
-namespace Reeve.Infrastructure.Tests.Plugins.Mqtt;
+namespace Reeve.Infrastructure.Tests.Cluster;
 
 public sealed class ReplicaIdentityTests
 {

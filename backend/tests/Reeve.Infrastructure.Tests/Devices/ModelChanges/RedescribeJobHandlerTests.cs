@@ -13,7 +13,6 @@ using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Cluster.Ask;
 using Reeve.Infrastructure.Devices.ModelChanges;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Mqtt;
 using Reeve.PluginAbstractions;
 using static Reeve.Infrastructure.Tests.Cluster.ReplicaRunningTests;
 

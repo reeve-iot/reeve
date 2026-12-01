@@ -18,7 +18,7 @@ using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.ObjectStorage;
 using Reeve.Infrastructure.Persistence;
-using Reeve.Infrastructure.Plugins.Mqtt;
+using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Tests.Cluster;
 using Reeve.Infrastructure.Tests.ObjectStorage;
 using Xunit;

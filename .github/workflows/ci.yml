@@ -189,7 +189,6 @@ jobs:
       POSTGRES_DB: postgres
       CI_POSTGRES_HOST: 127.0.0.1
       CI_REDIS_HOST: 127.0.0.1
-      CI_MQTT_HOST: 127.0.0.1
       CI_PLAIN_POSTGRES_HOST: 127.0.0.2
       REEVE_TEST_REDIS: 127.0.0.1:6379
     steps:
@@ -240,22 +239,6 @@ jobs:
           done
           echo "postgres did not come up" >&2
           docker logs plain-postgres-ci >&2
-          exit 1
-      - name: Start the MQTT broker
-        if: matrix.suite == 'api'
-        run: |
-          set -euo pipefail
-          conf="$RUNNER_TEMP/mosquitto.conf"
-          printf 'listener 1883\nallow_anonymous true\n' > "$conf"
-          chmod 644 "$conf"
-          docker run -d --name mqtt-ci -p 127.0.0.1:1883:1883 \
-            -v "$conf:/mosquitto/config/mosquitto.conf:ro" eclipse-mosquitto:2
-          for _ in $(seq 1 60); do
-            (exec 3<>/dev/tcp/127.0.0.1/1883) 2>/dev/null && exit 0
-            sleep 1
-          done
-          echo "mosquitto did not come up" >&2
-          docker logs mqtt-ci >&2
           exit 1
       - name: Test
         run: |

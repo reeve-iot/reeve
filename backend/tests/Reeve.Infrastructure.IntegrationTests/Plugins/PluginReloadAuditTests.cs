@@ -16,7 +16,7 @@ using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Mqtt;
+using Reeve.Infrastructure.Cluster;
 using Reeve.PluginAbstractions;
 using ApplicationAuditEntry = Reeve.Application.Auditing.AuditEntry;
 using Reeve.Workloads.Testing;

@@ -18,7 +18,6 @@ using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Application.Plugins;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Mqtt;
 using Xunit;
 
 namespace Reeve.Api.Tests.Controllers;

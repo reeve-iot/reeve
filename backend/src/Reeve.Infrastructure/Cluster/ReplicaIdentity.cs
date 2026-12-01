@@ -1,6 +1,5 @@
-using Reeve.Infrastructure.Cluster;
 
-namespace Reeve.Infrastructure.Plugins.Mqtt;
+namespace Reeve.Infrastructure.Cluster;
 
 public interface IReplicaIdentity
 {

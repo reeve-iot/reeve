@@ -11,7 +11,7 @@ using Reeve.Infrastructure.Cluster.Units;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Mqtt;
+using Reeve.Infrastructure.Cluster;
 
 namespace Reeve.Infrastructure.Secrets;
 
