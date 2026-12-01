@@ -6,7 +6,7 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Bootstrap;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Mqtt;
+using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.PluginAbstractions;
 using Xunit;
@@ -27,7 +27,7 @@ public sealed class TargetableChangeSignalTests
         lifetime.ApplicationStopping.Returns(CancellationToken.None);
         _records = new PluginRuntimeRecords(
             new PluginRegistry(new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>()),
-            new NativeBootLedger(), new SafeModeState(false, null), identity, new Reeve.Infrastructure.Cluster.ReplicaProcessIdentity(Substitute.For<Reeve.Infrastructure.Plugins.Mqtt.IReplicaIdentity>()),
+            new NativeBootLedger(), new SafeModeState(false, null), identity, new Reeve.Infrastructure.Cluster.ReplicaProcessIdentity(Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>()),
             Substitute.For<ISystemClock>(), lifetime);
         _records.MarkBootFinished();
         _records.TargetableMayHaveChanged += () => _signals++;

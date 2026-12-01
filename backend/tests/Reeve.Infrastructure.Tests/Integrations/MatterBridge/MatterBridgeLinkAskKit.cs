@@ -6,7 +6,6 @@ using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Cluster.Ask;
 using Reeve.Infrastructure.Cluster.OwnedUnits;
 using Reeve.Infrastructure.Integrations.MatterBridge;
-using Reeve.Infrastructure.Plugins.Mqtt;
 using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.Tests.Integrations.MatterBridge;

@@ -166,13 +166,10 @@ The egress guard covers the vended HTTP facade alone. A raw socket or a self-con
   `Plugins:Egress:LanOnlyThroughOwnerAddresses` limits them to addresses the owner typed. An address literal,
   with or without a zone, is judged by its address and never handed to the resolver, so the verdict does not depend
   on the network stack of the machine the backend runs on.
-- The same address rule covers plugin broker connections under `mqtt.outbound`. Reeve runs no broker of its
-  own, and a connection that names no broker is refused.
 - Nothing recorded about a plugin call (call log, trace span, issue, blocked-egress row) carries text from the
   path or query, because webhook APIs put credentials there. Records name the host and either the template the
   plugin set or a keyed fingerprint.
-- Every refusal of the vended HTTP client is written to the blocked-egress log. An MQTT broker refusal is
-  logged but writes no blocked-egress row.
+- Every refusal of the vended HTTP client is written to the blocked-egress log.
 
 ### A plugin cannot steer its own allowlist
 
@@ -625,7 +622,7 @@ The library writes requests and answers to Redis in plain text, so they are seal
 
 ### Every process has one replica id and a role that can read replication
 
-Every process, the migrate-only job included, resolves one replica id (`REPLICA_ID`, then `Workflow:Engine:ReplicaId`) and refuses to start without it. No component generates a fallback, since recovery, MQTT, the cluster library and the workflow store must name the same replica. The database is PostgreSQL 18 or newer, and the migration runner refuses an older server. The database role must be able to read replication state. Otherwise the library's replication check reports the view unreadable, `/health/ready` stays unhealthy and the probes restart the pod.
+Every process, the migrate-only job included, resolves one replica id (`REPLICA_ID`, then `Workflow:Engine:ReplicaId`) and refuses to start without it. No component generates a fallback, since recovery, plugins, the cluster library and the workflow store must name the same replica. The database is PostgreSQL 18 or newer, and the migration runner refuses an older server. The database role must be able to read replication state. Otherwise the library's replication check reports the view unreadable, `/health/ready` stays unhealthy and the probes restart the pod.
 
 ### Configuration saves are captured into the change log
 
@@ -774,7 +771,7 @@ These are shared between builds by name and are never renamed or reshaped outsid
 - Ask kinds (including `device.redescribe`, `recovery.restart`, `plugin.holder-call`) and sealing purposes
 - the plugin connection lease key `plugin-conn:<type>:<instance>:<resource>`
 - the `plugin.holder-call` payload, including the typed `DeviceCommand` inside it. A holder refuses a field or enum value it does not know, so an addition reaches a holder only once its build knows it.
-- bus channels, hub types and method names, MQTT `$share` group names
+- bus channels, hub types and method names
 - the required fields of the `reeve` status section, the process-identity keys and the Data Protection purposes
 
 A replacement is a new name, gated, and the old one goes by a contract step. A renamed unit kind runs twice, a renamed slot key excludes nothing, and a renamed hub type splits the backplane. Nothing compares the names automatically. The host roll harness (see [end-to-end testing](../development/e2e-testing.md)) covers a mixed fleet.
@@ -787,7 +784,7 @@ The cluster library keeps one release of overlap, so a window spans at most two 
 
 ## Testing conventions
 
-- Integration tests run against real PostgreSQL/TimescaleDB, Redis and MQTT in containers. Never use SQLite or an in-memory provider for persistence or sessions there. A change to entity shape, mapping or keys runs against the integration tier.
+- Integration tests run against real PostgreSQL/TimescaleDB and Redis in containers. Never use SQLite or an in-memory provider for persistence or sessions there. A change to entity shape, mapping or keys runs against the integration tier.
 - A test asserts behaviour (a call returns, refuses, routes or converges), not a version pin, a naming convention or a constant's literal. A test that asserts a refusal pins the specific failure (error code or exception type), not just "it failed".
 - Unit tests use fake time (`FakeTimeProvider`, `vi.useFakeTimers`) or await a signal, never a fixed sleep.
 - Tests do not hard-code `/tmp`. Use a per-test temporary directory.

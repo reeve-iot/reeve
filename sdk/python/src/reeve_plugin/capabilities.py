@@ -14,7 +14,6 @@ __all__ = [
     "settings_get", "settings_set",
     "storage_get", "storage_put", "storage_delete", "storage_exists",
     "cache_get", "cache_set", "cache_remove", "cache_get_delete",
-    "mqtt_publish",
     "plugins_get_peers", "plugins_invoke",
     "users_push_list", "users_push_delete",
     "oauth_client_get_token",
@@ -102,10 +101,6 @@ def cache_remove(key: str) -> bool:
 
 def cache_get_delete(key: str) -> Optional[str]:
     return call_host("cache_get_delete", {"key": key}).get("value")
-
-
-def mqtt_publish(topic: str, payload: str = "", qos: int = 0, retain: bool = False) -> bool:
-    return bool(call_host("mqtt_publish", {"topic": topic, "payload": payload, "qos": qos, "retain": retain}).get("value", False))
 
 
 def plugins_get_peers() -> List[Any]:

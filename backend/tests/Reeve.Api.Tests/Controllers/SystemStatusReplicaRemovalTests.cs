@@ -25,7 +25,6 @@ using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Cluster.ReplicaStatus;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Persistence;
-using Reeve.Infrastructure.Plugins.Mqtt;
 using Reeve.Infrastructure.Secrets;
 using Reeve.Infrastructure.Workloads.Gateway;
 

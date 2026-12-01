@@ -5,7 +5,7 @@ using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Mqtt;
+using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Security;
 using Reeve.PluginAbstractions;
 using StackExchange.Redis;
@@ -33,7 +33,6 @@ public sealed class DefaultSubFacadeWiringDeviceAxisTests
         var wiring = new DefaultSubFacadeWiring(
             sp.GetRequiredService<IServiceScopeFactory>(),
             Substitute.For<IConnectionMultiplexer>(),
-            Substitute.For<IReplicaIdentity>(),
             new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
             new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
             index,

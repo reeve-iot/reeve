@@ -5,7 +5,6 @@ using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Cluster;
-using Reeve.Infrastructure.Plugins.Mqtt;
 
 namespace Reeve.Infrastructure.HealthChecks;
 

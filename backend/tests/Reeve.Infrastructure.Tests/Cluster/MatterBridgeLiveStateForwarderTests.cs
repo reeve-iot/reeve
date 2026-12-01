@@ -11,7 +11,6 @@ using Reeve.Infrastructure.Automations.Triggers;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Mqtt;
 using Reeve.Infrastructure.Tests.Cluster.Generations;
 using Reeve.Infrastructure.Tests.Integrations.MatterBridge;
 using Reeve.Infrastructure.Tests.Plugins;

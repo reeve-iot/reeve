@@ -201,7 +201,7 @@ flowchart LR
   subgraph Backend [ASP.NET Core]
     Api[Api<br/>controllers, real-time hubs] --> App[Application<br/>use cases, interfaces]
     App --> Domain[Domain<br/>entities, permissions]
-    Api --> Infra[Infrastructure<br/>EF Core, MQTT, auth,<br/>plugin host, workflow engine]
+    Api --> Infra[Infrastructure<br/>EF Core, auth,<br/>plugin host, workflow engine]
     Infra --> Domain
   end
   Infra --> TS[(TimescaleDB)]
@@ -230,7 +230,7 @@ VITE_DEV_PROXY_TARGET=http://127.0.0.1:8080 npm run dev   # Vite dev server agai
 npm run build && npm run lint && npm run typecheck && npm test
 ```
 
-Integration tests run against real containerised TimescaleDB, Redis and an MQTT test broker, and an unfiltered
+Integration tests run against real containerised TimescaleDB and Redis, and an unfiltered
 `dotnet test Reeve.slnx` runs them too. End-to-end tests drive a real stack with Playwright. A dev container is
 included. Read [CONTRIBUTING.md](CONTRIBUTING.md) before your first change and
 [docs/development/](docs/development/README.md) for the contributor guides.

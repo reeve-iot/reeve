@@ -15,12 +15,10 @@ using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Mqtt;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Security;
 using Reeve.Infrastructure.Tests.Automations;
 using Reeve.PluginAbstractions;
-using Reeve.PluginAbstractions.Mqtt;
 using StackExchange.Redis;
 using Xunit;
 
@@ -29,8 +27,6 @@ namespace Reeve.Infrastructure.Tests.Plugins.Runtime;
 public sealed class PluginInstanceManagerOwnedResourcesTests : PluginInstanceManagerExitTestCore
 {
     private const string FeedPermission = PluginPermissions.DevicesRead;
-    private const string MqttPermission = PluginPermissions.MqttOutbound;
-    private const string Broker = "broker.local";
     private readonly string databaseName = "pim_owned_" + Guid.NewGuid().ToString("N");
 
     protected override IServiceScopeFactory ScopeFactory(IServiceCollection services)
@@ -48,7 +44,7 @@ public sealed class PluginInstanceManagerOwnedResourcesTests : PluginInstanceMan
     protected override DomainMetrics CreateMetrics() => TestDomainMetrics.Create();
 
     [Fact]
-    public async Task Stop_releases_feed_relay_and_mqtt_connection_created_by_running_plugin()
+    public async Task Stop_releases_feed_relays_created_by_running_plugin()
     {
         var pluginFactory = new ResourcePluginFactory();
         var harness = CreateHarness(pluginFactory);
@@ -61,20 +57,17 @@ public sealed class PluginInstanceManagerOwnedResourcesTests : PluginInstanceMan
         AddInstanceRow(installed: false);
         await manager.StartInstanceAsync(_instanceId, default);
         pluginFactory.Target.Should().NotBeNull();
-        pluginFactory.Connection.Should().NotBeNull();
-        ((ScopedMqttEgress)pluginFactory.Host!.TryGet<IMqttEgress>()!).PendingConnections.Should().Be(1);
 
         await manager.StopInstanceAsync(_instanceId, default);
         await PublishPastSentinelsAsync(harness, logicalId, sourceId);
 
         pluginFactory.TargetCalls.Should().Be(0);
-        ((ScopedMqttEgress)pluginFactory.Host.TryGet<IMqttEgress>()!).PendingConnections.Should().Be(0);
         CollectUntilDead(pluginFactory.Target!).Should().BeTrue("the removed relay must not retain its handler target");
         GC.KeepAlive(manager);
     }
 
     [Fact]
-    public async Task Failed_start_after_subscribing_and_opening_connection_releases_owned_resources()
+    public async Task Failed_start_after_subscribing_releases_owned_resources()
     {
         var pluginFactory = new ResourcePluginFactory { ThrowAfterResourceCreation = true };
         var harness = CreateHarness(pluginFactory);
@@ -87,7 +80,6 @@ public sealed class PluginInstanceManagerOwnedResourcesTests : PluginInstanceMan
         await PublishPastSentinelsAsync(harness, logicalId, "source-failed");
 
         result.Should().BeOfType<CallResult.Failed>();
-        ((ScopedMqttEgress)pluginFactory.Host!.TryGet<IMqttEgress>()!).PendingConnections.Should().Be(0);
         pluginFactory.TargetCalls.Should().Be(0);
         CollectUntilDead(pluginFactory.Target!).Should().BeTrue("failed-start cleanup must remove both feed relays");
     }
@@ -107,7 +99,6 @@ public sealed class PluginInstanceManagerOwnedResourcesTests : PluginInstanceMan
         await harness.Manager.StopAllAsync(default);
         await PublishPastSentinelsAsync(harness, logicalId, "source-shutdown");
 
-        ((ScopedMqttEgress)pluginFactory.Host!.TryGet<IMqttEgress>()!).PendingConnections.Should().Be(0);
         pluginFactory.TargetCalls.Should().Be(0);
         CollectUntilDead(target).Should().BeTrue();
     }
@@ -122,12 +113,9 @@ public sealed class PluginInstanceManagerOwnedResourcesTests : PluginInstanceMan
         AddInstanceRow(installed: false);
         await harness.Manager.StartInstanceAsync(_instanceId, default);
         var previousTarget = pluginFactory.Target!;
-        var previousServices = pluginFactory.Host!;
 
         await harness.Manager.ReloadPluginInstanceAsync(_instanceId, default);
 
-        ((ScopedMqttEgress)previousServices.TryGet<IMqttEgress>()!).PendingConnections.Should().Be(0);
-        ((ScopedMqttEgress)pluginFactory.Host!.TryGet<IMqttEgress>()!).PendingConnections.Should().Be(1);
         CollectUntilDead(previousTarget).Should().BeTrue("replacement must release the prior handler graph");
         await harness.Manager.StopInstanceAsync(_instanceId, default);
     }
@@ -146,8 +134,7 @@ public sealed class PluginInstanceManagerOwnedResourcesTests : PluginInstanceMan
         var provider = services.BuildServiceProvider();
         var ssrfOptions = Options.Create(new SsrfGuardOptions());
         var wiring = new DefaultSubFacadeWiring(
-            provider.GetRequiredService<IServiceScopeFactory>(), Substitute.For<IConnectionMultiplexer>(),
-            Substitute.For<IReplicaIdentity>(), stateFeed, typedFeed,
+            provider.GetRequiredService<IServiceScopeFactory>(), Substitute.For<IConnectionMultiplexer>(), stateFeed, typedFeed,
             index, new SsrfGuard(ssrfOptions, NullLogger<SsrfGuard>.Instance, HostTlsTrust.None, CertificateRejectionAlertReporter.None), ssrfOptions, HostTlsTrust.None,
             NullLoggerFactory.Instance, Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(), Reeve.Infrastructure.Tests.Plugins.Cluster.HolderCalls.PluginHolderCallDoubles.Unused(),
             Substitute.For<Reeve.Infrastructure.Workloads.Gateway.IWorkloadSessionRegistry>(),
@@ -216,7 +203,7 @@ public sealed class PluginInstanceManagerOwnedResourcesTests : PluginInstanceMan
         public Task<(IReadOnlyCollection<string> Codes, IReadOnlyCollection<string> DeviceTypes, IReadOnlyCollection<string> Hosts)?> LoadAsync(
             Guid repositoryId, string pluginTypeId, CancellationToken ct) =>
             Task.FromResult<(IReadOnlyCollection<string>, IReadOnlyCollection<string>, IReadOnlyCollection<string>)?>(
-                ([FeedPermission, MqttPermission], Array.Empty<string>(), [Broker]));
+                ([FeedPermission], Array.Empty<string>(), Array.Empty<string>()));
     }
 
     private sealed class ResourcePluginFactory : IPluginFactory
@@ -226,15 +213,13 @@ public sealed class PluginInstanceManagerOwnedResourcesTests : PluginInstanceMan
         private int _targetCalls;
         public int TargetCalls => Volatile.Read(ref _targetCalls);
         public void CountTargetCall() => Interlocked.Increment(ref _targetCalls);
-        public IMqttConnection? Connection { get; private set; }
         public IPluginHostServices? Host { get; private set; }
         public string PluginTypeId => TypeId;
         public string DisplayName => "Resource test";
         public string Description => "Exercises host-owned plugin resources.";
         public PluginCategory Category => PluginCategory.Input;
         public IReadOnlyCollection<PluginConfigField> ConfigurationSchema => [];
-        public IReadOnlyList<string> RequestedPermissions => [FeedPermission, MqttPermission];
-        public IReadOnlyList<string> RequestedHosts => [Broker];
+        public IReadOnlyList<string> RequestedPermissions => [FeedPermission];
 
         public IReevePlugin Create(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host)
         {
@@ -251,7 +236,6 @@ public sealed class PluginInstanceManagerOwnedResourcesTests : PluginInstanceMan
                 var deviceRead = host.TryGet<IDeviceReadAccess>()!;
                 deviceRead.StateFeed.Subscribe(target.OnStateAsync);
                 deviceRead.TypedStateFeed.Subscribe(target.OnTypedStateAsync);
-                owner.Connection = host.TryGet<IMqttEgress>()!.CreateMqttConnection(new MqttConnectionOptions(Role: "resource-test", Host: Broker));
                 if (owner.ThrowAfterResourceCreation)
                     throw new InvalidOperationException("plugin start failed after creating host resources");
                 return Task.CompletedTask;

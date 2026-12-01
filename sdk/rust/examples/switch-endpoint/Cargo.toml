@@ -1,0 +1,20 @@
+[package]
+name = "reeve-example-switch-endpoint"
+version = "1.0.0"
+edition = "2021"
+description = "Example Reeve WASM http-endpoint (Rust) that reports a canonical switch through the device-emit imports."
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+reeve-plugin-sdk = { path = "../.." }
+extism-pdk = "1"
+serde_json = "1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true

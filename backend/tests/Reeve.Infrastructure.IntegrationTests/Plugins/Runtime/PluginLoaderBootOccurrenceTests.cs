@@ -12,7 +12,7 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Mqtt;
+using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.OAuth;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.PluginAbstractions;
@@ -215,7 +215,7 @@ public sealed class PluginLoaderBootOccurrenceTests : IDisposable
     {
         var identity = Substitute.For<IReplicaIdentity>();
         identity.ReplicaId.Returns("replica-a");
-        var membership = new Reeve.Infrastructure.Cluster.ReplicaProcessIdentity(Substitute.For<Reeve.Infrastructure.Plugins.Mqtt.IReplicaIdentity>());
+        var membership = new Reeve.Infrastructure.Cluster.ReplicaProcessIdentity(Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>());
         var lifetime = Substitute.For<IHostApplicationLifetime>();
         lifetime.ApplicationStopping.Returns(CancellationToken.None);
         return new PluginRuntimeRecords(

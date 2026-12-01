@@ -236,8 +236,7 @@ coordination only a fleet needs (the Matter bridge's live-state relay, the plugi
 cluster library's lease, its unit kinds and its held mutexes run at every replica count: a single node
 starts its unit kinds one placement pass after it serves, grants no mutex before it serves or while it is
 fenced, and a PostgreSQL outage long enough to fence it stops its unit kinds. A plugin connection lease is
-therefore refused while the replica is not serving, and plugins retry; the MQTT status topic reads
-`offline` for the takeover window after a leader ends. Read
+therefore refused while the replica is not serving, and plugins retry. Read
 [Running multiple replicas](running-multiple-replicas.md) before enabling coordination or scaling out.
 
 ## Kubernetes and Helm

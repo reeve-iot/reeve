@@ -5,7 +5,6 @@ using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.DependencyInjection;
-using Reeve.Infrastructure.Plugins.Mqtt;
 using StackExchange.Redis;
 using Xunit;
 

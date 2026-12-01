@@ -6,7 +6,6 @@ using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Automations;
-using Reeve.PluginAbstractions.Mqtt;
 using Reeve.PluginAbstractions.ObjectStorage;
 using Reeve.PluginAbstractions.Repairs;
 
@@ -44,7 +43,6 @@ internal sealed class ObserveHostServices(string replicaId, bool owns, ILogger l
         if (contract == typeof(ISettingsStoreAccess)) return new Settings(effects);
         if (contract == typeof(IOAuthClientTokenAccess)) return new OAuthTokens();
         if (contract == typeof(IHttpEgress)) return new Http(effects);
-        if (contract == typeof(IMqttEgress)) return new Mqtt(effects);
         if (contract == typeof(IPluginDistributedCache)) return new DistributedCache(effects);
         if (contract == typeof(IObjectStorageAccess)) return new StorageAccess(effects);
         if (contract == typeof(IPeerPluginInvoke)) return new Peers(effects);
@@ -249,12 +247,6 @@ internal sealed class ObserveHostServices(string replicaId, bool owns, ILogger l
     {
         public HttpClient CreateHttpClient(PluginHttpClientOptions? options = null) =>
             effects.Effect($"{nameof(IHttpEgress)}.{nameof(CreateHttpClient)}", new HttpClient());
-    }
-
-    private sealed class Mqtt(ObserveEffects effects) : IMqttEgress
-    {
-        public IMqttConnection CreateMqttConnection(MqttConnectionOptions options) =>
-            effects.Effect<IMqttConnection>($"{nameof(IMqttEgress)}.{nameof(CreateMqttConnection)}", null!);
     }
 
     private sealed class DistributedCache(ObserveEffects effects) : IPluginDistributedCache

@@ -146,24 +146,20 @@ The manifest lists the same string:
 
 Every client that `IHttpEgress.CreateHttpClient` vends runs the same guarded, allow-listed and logged pipeline. `PluginHttpClientOptions` takes a `Timeout` and `TrustedCertificates`.
 
-### MQTT: request `mqtt.outbound`
+### MQTT: bring your own client
 
-A plugin that talks to an MQTT broker requests `mqtt.outbound`, takes `IMqttEgress` from the bag, and connects to the broker the owner types into its config: a broker field with no default, requested as a `config:` token. Reeve ships no broker of its own, so a plugin must never rely on one.
+The host has no MQTT client and Reeve ships no broker. A plugin that talks to an MQTT broker ships its own client
+library, such as MQTTnet, and connects to the broker the owner types into its config. It needs no permission for
+that connection: like any raw socket it passes neither the host list nor the address check. `mqtt.outbound` is still
+accepted in a manifest and grants nothing. The WASM lane has no MQTT, so such a plugin is a native plugin.
 
-```json
-"minBackendVersion": "1.0.0",
-"permissions": ["mqtt.outbound"],
-"hosts": ["config:Host:host"]
-```
+The client carries what the host does not: a client id unique per replica (build it from `IPluginHostServices.ReplicaId`,
+the instance id and the connection's role), reconnects and resubscription, and TLS checked with `IHostTlsTrust`. A
+connection that publishes a retained status topic with a will is opened only by the replica that holds the
+instance's connection-ownership lease, so one replica's dropped link does not mark the topic offline for all.
+[reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins) has three plugins written this way.
 
-```csharp
-var egress = host.TryGet<IMqttEgress>()
-    ?? throw new InvalidOperationException("mqtt.outbound is not granted.");
-await using var connection = egress.CreateMqttConnection(new MqttConnectionOptions(
-    Role: "bridge", Host: settings.Host, Port: settings.Port, Username: settings.Username, Password: settings.Password));
-```
-
-A request that names no broker is refused. WASM device-driver and mqtt-subscribe plugins and `mqtt_publish` take `mqtt.outbound` and read the broker from the instance config field `Host`.
+A plugin build that still uses `IMqttEgress` is refused at start with `preflight_host_type_missing`.
 
 ### Compatibility is enforced
 
@@ -327,11 +323,11 @@ The framework stamps every write with its own clock, so you do not have to order
 - Pass the device's own clock when the producer sends one.
 - Pass the receipt time only for single-delivery ingest, where exactly one replica hears each message (a lease-gated subscription, a connection only the lease holder opens, a shared subscription). A relayed reading, such as a BLE advertisement a proxy forwards, is timed when the host received the relay, never when the peripheral broadcast, so it needs that same guarantee.
 - Never stamp a replica's clock on a broadcast path. Each replica would pass a different time for the same message and store its own row. Leave it null there, and the host claims the copy across replicas.
-- A WASM driver runs on every replica, so it must not set `lastUpdateUtc` from its own clock, or each replica builds a different fire key and the automation fires once per replica. Omit it, and the key is built from the canonical values, so what the driver emits must depend on the inbound message alone.
+- A WASM plugin that reports devices sets `lastUpdateUtc` only from the device's own clock. Omit it otherwise, and the key is built from the canonical values, so what the plugin emits must depend on the inbound request alone.
 
 **Ordering.** State updates are buffered and availability is written immediately, so an availability verdict can reach the database before the state update it accompanied. Both land, and the order is unspecified.
 
-**Reported keys.** `CanonicalDevice.ReportedKeys` (init-only) carries the canonical capability keys the arriving message carried, as opposed to values your driver re-sends from its cache (a merged device's other topics, a connect dump, a heartbeat). It decides one thing: a metric a DeltaUsage meter sums is stored even when equal to the last one, but only when the message reported it. Leave it null and every series is change-only, so equal consecutive deltas are one row. It is ingest metadata, never saved and never sent to a client. A broker replay reports nothing: `MqttInboundMessage.Retain` is true for a retained delivery, and the initial state a source dumps on connect or reconnect is the same re-sent cache, so name no keys for either. A WASM driver cannot follow that rule, because its guest ABI carries the topic and payload only. A retained delivery is indistinguishable there, and every summed series stays change-only.
+**Reported keys.** `CanonicalDevice.ReportedKeys` (init-only) carries the canonical capability keys the arriving message carried, as opposed to values your driver re-sends from its cache (a merged device's other topics, a connect dump, a heartbeat). It decides one thing: a metric a DeltaUsage meter sums is stored even when equal to the last one, but only when the message reported it. Leave it null and every series is change-only, so equal consecutive deltas are one row. It is ingest metadata, never saved and never sent to a client. A broker replay reports nothing: `MqttInboundMessage.Retain` is true for a retained delivery, and the initial state a source dumps on connect or reconnect is the same re-sent cache, so name no keys for either. The WASM `device-emit-state` import carries no reported keys, so every summed series a WASM plugin reports stays change-only.
 
 **Availability.** A state update already implies online. If a device is reachable but has nothing new to say, publish state and leave availability alone. Report offline only when the source cannot be reached.
 

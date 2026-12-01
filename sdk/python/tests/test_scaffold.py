@@ -91,8 +91,6 @@ WORLDS = [
     "notification-sink",
     "http-endpoint",
     "trigger",
-    "mqtt-subscriber",
-    "device-driver",
 ]
 
 WORLD_EXPECTED_BUILDER = {
@@ -100,8 +98,6 @@ WORLD_EXPECTED_BUILDER = {
     "notification-sink": "reeve.PluginDescriptor.notification_sink(",
     "http-endpoint": "reeve.PluginDescriptor.http_endpoint(",
     "trigger": "reeve.PluginDescriptor.trigger(",
-    "mqtt-subscriber": "reeve.PluginDescriptor.mqtt_subscriber(",
-    "device-driver": "reeve.PluginDescriptor.device_driver(",
 }
 
 
@@ -120,15 +116,6 @@ def test_all_worlds_use_real_reeve_builder(world):
         f"world {world!r}: expected '{expected}' in generated source"
     )
 
-
-
-def test_device_driver_execute_uses_handle_command():
-    """device-driver execute() carries a raw DriverCommand, so it must wire through
-    handle_command (single-arg _execute), NOT the block handle_execute."""
-    src = scaffold.render("device-driver")
-    assert "reeve.exports.handle_command(_execute)" in src
-    assert "reeve.exports.handle_execute(_execute)" not in src
-    assert "def _execute(command_json):" in src
 
 
 def test_workflow_block_execute_still_uses_handle_execute():

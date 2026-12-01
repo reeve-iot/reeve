@@ -1,15 +1,6 @@
 services:
   timescaledb:
     ports: !reset []
-  mosquitto:
-    build:
-      context: ./test-broker
-    restart: "no"
-    healthcheck:
-      test: ["CMD-SHELL", "mosquitto_pub -h 127.0.0.1 -p 1883 -u reeve -P reeve -t healthcheck -n"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
   redis:
     ports: !reset []
   registry:

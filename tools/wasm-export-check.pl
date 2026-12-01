@@ -7,8 +7,6 @@ my %required_by_kind = (
     notificationsink => [qw(describe send test)],
     httpendpoint     => [qw(describe handle_request)],
     trigger          => [qw(describe on_event)],
-    mqttsubscriber   => [qw(describe on_event)],
-    devicedriver     => [qw(describe on_event execute)],
 );
 
 @ARGV == 2 or die "usage: $0 <example-dir> <module.wasm>\n";

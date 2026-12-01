@@ -506,8 +506,7 @@ that asks for a code outside the set is refused at install and not loaded.
   neither asks again nor overwrites it.
 - An empty host list denies all outbound HTTP. An empty device-type list means all types.
 - A granted host may resolve to a private LAN address. Loopback, link-local, cloud-metadata, carrier-grade NAT and
-  multicast addresses are always refused for the plugin's HTTP client, its OAuth token exchange and `mqtt.outbound`
-  connections. An OAuth token endpoint must be among the plugin's requested hosts.
+  multicast addresses are always refused for the plugin's HTTP client and its OAuth token exchange. An OAuth token endpoint must be among the plugin's requested hosts.
 - A host entry can be `config:{key}:url` or `config:{key}:host`. The owner consents once per type to "addresses
   entered in field *label*". Each instance may then reach only the host its own configuration holds in that field.
   A value that does not parse is refused on save. See [config host tokens](plugins.md#config-host-tokens).

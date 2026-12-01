@@ -12,7 +12,6 @@ using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Telemetry;
 using Reeve.Infrastructure.Cluster;
-using Reeve.Infrastructure.Plugins.Mqtt;
 using Reeve.Infrastructure.Tests.Plugins;
 using Reeve.Infrastructure.Workloads.ModuleSwap;
 using Reeve.Infrastructure.Workloads.PluginRoll;

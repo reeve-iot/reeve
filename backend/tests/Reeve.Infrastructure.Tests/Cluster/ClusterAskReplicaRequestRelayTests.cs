@@ -9,7 +9,6 @@ using Reeve.Application.Abstractions;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Cluster.Ask;
-using Reeve.Infrastructure.Plugins.Mqtt;
 using static Reeve.Infrastructure.Tests.Cluster.ReplicaRunningTests;
 
 namespace Reeve.Infrastructure.Tests.Cluster;

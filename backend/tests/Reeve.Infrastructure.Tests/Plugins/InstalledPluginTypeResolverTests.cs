@@ -7,7 +7,7 @@ using Reeve.Application.Plugins;
 using Reeve.Application.Generations;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Mqtt;
+using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.PluginAbstractions;

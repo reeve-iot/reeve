@@ -12,9 +12,9 @@ public static class PluginPermissions
     public const string OAuthClient    = "oauth.client";
     public const string HttpOutbound   = "http.outbound";
 
-    /// <summary>Grants <see cref="IMqttEgress"/>: a session to the broker the request names, which must be on the
-    /// granted host allowlist (typically a <c>config:{field}:host</c> token for the field the owner types the broker
-    /// into). A request that names no broker is refused; nothing is inherited from the host.</summary>
+    /// <summary>Grants nothing. The host has no MQTT client; a plugin that talks to a broker opens its own connection.
+    /// The code is still accepted in a manifest, with its host list, so plugin releases that declare it keep
+    /// installing and their grants keep reading.</summary>
     public const string MqttOutbound   = "mqtt.outbound";
 
     public const string Cache          = "cache";

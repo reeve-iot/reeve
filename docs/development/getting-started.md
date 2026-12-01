@@ -53,11 +53,8 @@ That stack runs plugin workloads on the Manual provider. To have the backend run
 describes. [Deployment](../operations/deployment.md) and [configuration](../operations/configuration.md) describe
 every setting.
 
-Reeve runs no MQTT broker, so an MQTT plugin needs one you start yourself. Run from source, a broker on `localhost` or
-`127.0.0.1` is refused as a loopback address, as it is for any plugin. To use one in development, list its exact
-address as an `IpAddress` entry of the egress allowlist (the admin panel, or `Managed:Egress` in a directory of
-`Managed:Directory`), or run the broker on a LAN or container-bridge address and name that. The same applies to the
-core's own clients: an identity provider, registry mirror or webhook target on `localhost` needs its address listed.
+Reeve runs no MQTT broker, so an MQTT plugin needs one you start yourself; it connects with its own client to the
+address you enter, `localhost` included. A plugin's HTTP target or the core's own clients are different: an identity provider, registry mirror or webhook target on `localhost` needs its address listed.
 The `deploy/test-broker` image is the broker fixture the test stacks use.
 
 ## Build
@@ -82,8 +79,8 @@ dotnet test Reeve.slnx --filter "FullyQualifiedName!~IntegrationTests" \
   --settings backend/tests/coverage.runsettings --collect:"XPlat Code Coverage"
 ```
 
-An unfiltered `dotnet test Reeve.slnx` also runs the integration projects, which start TimescaleDB, Redis and an MQTT
-broker in containers. CI runs them on every pull request and every push to `main` that touches the backend, so run
+An unfiltered `dotnet test Reeve.slnx` also runs the integration projects, which start TimescaleDB and Redis in
+containers. CI runs them on every pull request and every push to `main` that touches the backend, so run
 locally only the one or two integration classes your change touches.
 
 Frontend, from `frontend/`:
@@ -112,7 +109,7 @@ End to end: Playwright against a real containerised stack, described in [end-to-
 ### Backend test conventions
 
 - xUnit v3 with AwesomeAssertions and NSubstitute.
-- Integration tests run against real containerised TimescaleDB, Redis and MQTT through `WebApplicationFactory`. SQLite
+- Integration tests run against real containerised TimescaleDB and Redis through `WebApplicationFactory`. SQLite
   is never used in any test, and an in-memory substitute for the database is not an integration test.
 - The EF InMemory provider is allowed only where the database does not matter to the behaviour under test, such as a
   constructor that needs a context the code path never queries. InMemory evaluates LINQ in C# and ignores

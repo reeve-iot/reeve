@@ -5,7 +5,6 @@ using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using Reeve.Infrastructure.Plugins.Wasm;
 using Reeve.PluginAbstractions;
-using Reeve.PluginAbstractions.Mqtt;
 using ReeveWorkflow.Abstractions;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Wasm;
@@ -173,113 +172,5 @@ public sealed class WasmWorkflowBlockPluginTests
         (await act.Should().ThrowAsync<WasmMarshalException>(
             "a non-object guest JSON root is a marshal contract violation, not an internal invalid-operation fault"))
             .Which.Should().NotBeOfType<InvalidOperationException>();
-    }
-
-    private const string DriverPluginTypeId = "acme.driver";
-
-    private static IReadOnlyDictionary<string, string> DriverConfig() =>
-        new Dictionary<string, string>(StringComparer.Ordinal) { ["Topics"] = "home/+/state", ["Host"] = "broker.local" };
-
-    [Fact]
-    public async Task StartAsync_partial_failure_rolls_back_resources()
-    {
-        var runtime = Substitute.For<IWasmRuntime>();
-        var module = Substitute.For<IWasmModule>();
-        var host = Substitute.For<IPluginHostServices>();
-        var mqtt = Substitute.For<IMqttEgress>();
-        host.TryGet<IMqttEgress>().Returns(mqtt);
-
-        var connection1 = Substitute.For<IMqttConnection>();
-        connection1
-            .ConnectAsync(Arg.Any<CancellationToken>())
-            .Returns<Task>(_ => throw new InvalidOperationException("broker refused connect"));
-
-        mqtt.CreateMqttConnection(Arg.Any<MqttConnectionOptions>()).Returns(connection1);
-
-        var sut = new WasmDeviceDriverProxy(
-            runtime, module, host, DriverPluginTypeId, DriverConfig(), NullLogger.Instance);
-
-        var firstStart = () => sut.StartAsync(CancellationToken.None);
-        await firstStart.Should().ThrowAsync<InvalidOperationException>();
-
-        await connection1.Received(1).DisposeAsync();
-
-        var connection2 = Substitute.For<IMqttConnection>();
-        mqtt.CreateMqttConnection(Arg.Any<MqttConnectionOptions>()).Returns(connection2);
-
-        await sut.StartAsync(CancellationToken.None);
-
-        await connection2.Received(1).ConnectAsync(Arg.Any<CancellationToken>());
-        await connection1.Received(1).ConnectAsync(Arg.Any<CancellationToken>());
-        mqtt.Received(2).CreateMqttConnection(Arg.Any<MqttConnectionOptions>());
-
-        connection2.IsConnected.Returns(true);
-        sut.GetHealth().Status.Should().Be(PluginHealthStatus.Healthy);
-
-        await sut.DisposeAsync();
-    }
-
-    [Fact]
-    public async Task StartAsync_subscribe_failure_rolls_back_the_connection()
-    {
-        var runtime = Substitute.For<IWasmRuntime>();
-        var module = Substitute.For<IWasmModule>();
-        var host = Substitute.For<IPluginHostServices>();
-        var mqtt = Substitute.For<IMqttEgress>();
-        host.TryGet<IMqttEgress>().Returns(mqtt);
-
-        var connection1 = Substitute.For<IMqttConnection>();
-        connection1
-            .SubscribeAsync(Arg.Any<MqttSubscription>(), Arg.Any<CancellationToken>())
-            .Returns<Task>(_ => throw new InvalidOperationException("subscribe rejected"));
-        mqtt.CreateMqttConnection(Arg.Any<MqttConnectionOptions>()).Returns(connection1);
-
-        var sut = new WasmDeviceDriverProxy(
-            runtime, module, host, DriverPluginTypeId, DriverConfig(), NullLogger.Instance);
-
-        var firstStart = () => sut.StartAsync(CancellationToken.None);
-        await firstStart.Should().ThrowAsync<InvalidOperationException>();
-
-        await connection1.Received(1).DisposeAsync();
-        await connection1.DidNotReceive().ConnectAsync(Arg.Any<CancellationToken>());
-
-        var connection2 = Substitute.For<IMqttConnection>();
-        mqtt.CreateMqttConnection(Arg.Any<MqttConnectionOptions>()).Returns(connection2);
-        await sut.StartAsync(CancellationToken.None);
-
-        await connection2.Received(1).ConnectAsync(Arg.Any<CancellationToken>());
-        mqtt.Received(2).CreateMqttConnection(Arg.Any<MqttConnectionOptions>());
-
-        await sut.DisposeAsync();
-    }
-
-    [Fact]
-    public async Task StartAsync_partial_failure_does_not_double_dispose_the_connection()
-    {
-        var runtime = Substitute.For<IWasmRuntime>();
-        var module = Substitute.For<IWasmModule>();
-        var host = Substitute.For<IPluginHostServices>();
-        var mqtt = Substitute.For<IMqttEgress>();
-        host.TryGet<IMqttEgress>().Returns(mqtt);
-
-        var connection = Substitute.For<IMqttConnection>();
-        connection
-            .ConnectAsync(Arg.Any<CancellationToken>())
-            .Returns<Task>(_ => throw new InvalidOperationException("broker refused connect"));
-        mqtt.CreateMqttConnection(Arg.Any<MqttConnectionOptions>()).Returns(connection);
-
-        var sut = new WasmDeviceDriverProxy(
-            runtime, module, host, DriverPluginTypeId, DriverConfig(), NullLogger.Instance);
-
-        var start = () => sut.StartAsync(CancellationToken.None);
-        await start.Should().ThrowAsync<InvalidOperationException>();
-
-        await connection.Received(1).DisposeAsync();
-
-        await sut.StopAsync(CancellationToken.None);
-
-        await sut.DisposeAsync();
-
-        await connection.Received(1).DisposeAsync();
     }
 }

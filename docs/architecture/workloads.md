@@ -159,8 +159,8 @@ The operator lists extra trusted CAs once, in `Tls__TrustedCaCertificates` (char
 `tls.trustedCaCertificates` or `tls.trustedCaCertificatesFrom`): a PEM bundle, validated at startup. A
 list that does not parse stops the start.
 
-The host trusts the list after the system roots for its own outbound TLS: its HTTP clients, secret
-providers and MQTT connections, and so the in-process plugins that use them. A plugin that opens its own
+The host trusts the list after the system roots for its own outbound TLS: its HTTP clients and secret
+providers, and so the in-process plugins that use them. A plugin that opens its own
 TLS asks for `IHostTlsTrust`. Database, Redis, Kubernetes and Docker clients keep their own settings.
 
 A workload that declares `trustedCaCertificates` receives the PEM in an env. The value is not part of

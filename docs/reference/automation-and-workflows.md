@@ -183,7 +183,7 @@ A replica's trigger sees only what that replica ingested, so the key is built on
 occurrence carries identically, never from a replica's clock. Sources with an observed-at (Zigbee2MQTT `last_seen`,
 plugins setting `LastUpdateUtc`, helper change times, location fixes, geofence crossings, events with an observed-at)
 get a key that names the occurrence. Sources without one (Zigbee2MQTT without `last_seen`, Home Assistant discovery,
-virtual devices, a WASM driver's `device_emit_state`) get a key from a hash of the payload, which names only the
+virtual devices, a WASM plugin's `device_emit_state`) get a key from a hash of the payload, which names only the
 payload.
 
 A state snapshot with no observed-at, no raw payload and no canonical values has no key. The trigger refuses it with a

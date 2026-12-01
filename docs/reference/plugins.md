@@ -26,6 +26,11 @@ The WASM lane is experimental. No production plugin is built on it, and a releas
 incompatibly or remove it; see
 [the WASM lane is experimental](../architecture/plugins.md#the-wasm-lane-is-experimental).
 
+A WASM module is a workflow block, a notification sink, an HTTP endpoint or a trigger. The lane has no MQTT: the host
+refuses a module that reports the kind `mqtt-subscriber` or `device-driver` with `removed_kind`, and a module that
+imports `mqtt_publish` fails to load. A plugin that talks to a broker is a native plugin. See the
+[WIT README](../../wit/README.md) for the worlds and imports.
+
 ## Nothing sandboxes a native plugin
 
 For native plugins the permission model is consent, least privilege and an audit trail, not
@@ -59,7 +64,9 @@ isolated in the plugin's own context, and if that type also appears on the share
 throws a missing-method error the first time the plugin touches it.
 
 A plugin must not reference a newer version of a shared assembly than the host provides. Pre-flight refuses it
-(`preflight_assembly_missing`), so a plugin built against a newer SDK package needs a newer host. A manifest's
+(`preflight_assembly_missing`), so a plugin built against a newer SDK package needs a newer host. Pre-flight also
+refuses a plugin that uses a type of a shared assembly the host does not provide, such as a contract a later
+release removed (`preflight_host_type_missing`, naming each type). A manifest's
 `minBackendVersion` states the lowest host the plugin accepts, and the host refuses to install or load it on an
 older one; see [version compatibility](plugin-distribution.md#version-compatibility).
 
@@ -219,8 +226,8 @@ grant wires nothing extra.
   actionable unhealthy state rather than throw.
 - A `hosts` entry `config:{key}:{mode}` is a config host token: granted per type like any host, resolved per
   running instance against that instance's config field `{key}` ([config host tokens](#config-host-tokens)).
-- An MQTT plugin requests `mqtt.outbound` and connects to the broker the owner types, admitted through a `config:`
-  token.
+- `mqtt.outbound` is accepted with its host list and grants nothing. An MQTT plugin opens its own connection to the
+  broker the owner types.
 - Empty `hosts` means deny-all outbound HTTP over the vended client. Empty `deviceTypes` means **all**
   device types.
 
@@ -230,8 +237,8 @@ The egress guard covers only the vended HTTP facade. A raw socket or a self-cons
 ungated no matter what the manifest declares — device I/O over a raw socket needs no permission, and
 the host allowlist governs HTTP alone.
 
-Every resolved address is checked at connect, for the vended HTTP client and for `mqtt.outbound` broker
-connections; raw sockets are not covered. An address literal such as `[::1%251]` is judged by its address, zone
+Every resolved address is checked at connect, for the vended HTTP client; raw sockets, an MQTT plugin's broker
+connection included, are not covered. An address literal such as `[::1%251]` is judged by its address, zone
 or not, without a DNS lookup. A granted host may resolve to a
 private LAN address (RFC 1918, `fc00::/7`) with no opt-in, and the Reeve host's own pod, node and in-cluster
 Service addresses are LAN addresses.
@@ -332,7 +339,7 @@ instance through the API, the end of a config or options flow, and an install or
 secret that is not being changed (`***`) and a secret reference are not checked on save.
 
 **Where tokens apply.** The resolved hosts feed the HTTP allowlist of the instance's vended client, which re-checks
-every redirect hop, and the `mqtt.outbound` broker check of that instance. Workflow blocks, alert subscribers, config
+every redirect hop. Workflow blocks, alert subscribers, config
 flows, repair flows and WASM trigger proxies run without instance config, so a token grants them no host. A resolved
 host passes the same connect-time address rule as any granted host ([network
 egress](../architecture/security/network-egress.md#plugin-egress-to-the-lan)): loopback, link-local, cloud metadata,
