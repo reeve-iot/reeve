@@ -170,7 +170,7 @@ internal sealed class PluginHostedService(
         }
         catch (TimeoutException) when (!start.IsCompleted)
         {
-            startupState.AddOverdueStart(new OverdueStart(instanceId, pluginTypeId, StartWait));
+            startupState.AddOverdueStart(new OverdueStart(instanceId, pluginTypeId, StartWait), start);
             _ = start.ContinueWith(task =>
             {
                 startupState.RemoveOverdueStart(instanceId);
