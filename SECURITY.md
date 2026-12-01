@@ -67,7 +67,7 @@ surfaces refuse bearer tokens outright.
 index fetches, the OIDC back-channel) goes through a guard that refuses private, loopback, link-local,
 cloud-metadata, carrier-grade NAT and multicast addresses unless the operator allowlists them; a host entry
 never opens a link-local or metadata address, only an exact address entry does. Plugin egress (the vended
-HTTP client, `mqtt.outbound` broker connections and the OAuth token exchange the host performs for a plugin)
+HTTP client and the OAuth token exchange the host performs for a plugin)
 reaches only the hosts the plugin's grant admits. For those hosts, LAN addresses (RFC 1918 and unique-local)
 are open by default, so a plugin can reach devices on the household network; loopback, link-local, cloud
 metadata, carrier-grade NAT and multicast stay closed with no switch. The installation setting

@@ -84,7 +84,8 @@ A manifest declares the permissions, device-type scope and outbound host pattern
 At install the operator sees the request and grants explicitly; the stored grant is clamped to what
 the manifest asked for, so an unattended update can never silently widen it
 ([constraint](../constraints.md#granted-is-clamped-to-requested-and-the-code-set-is-closed)). A code outside the
-closed set is refused. A plugin that talks to an MQTT broker requests `mqtt.outbound`.
+closed set is refused. `mqtt.outbound` is still in the set and grants nothing: a plugin that talks to an MQTT broker
+opens its own connection.
 
 **A permission marked required is a hard precondition, not advice.** A plugin that cannot function
 without a capability should not reach a half-working installed state that reports unhealthy forever.

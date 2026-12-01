@@ -13,13 +13,12 @@ using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins.Cluster;
-using Reeve.Infrastructure.Plugins.Mqtt;
+using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Security;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Automations;
 using Reeve.PluginAbstractions.Cluster;
 using Reeve.PluginAbstractions.Devices;
-using Reeve.PluginAbstractions.Mqtt;
 using Reeve.PluginAbstractions.ObjectStorage;
 using Reeve.PluginAbstractions.Repairs;
 using StackExchange.Redis;
@@ -29,7 +28,6 @@ namespace Reeve.Infrastructure.Plugins;
 internal sealed class DefaultSubFacadeWiring(
     IServiceScopeFactory scopeFactory,
     IConnectionMultiplexer redis,
-    IReplicaIdentity replicaIdentity,
     IDeviceStateFeed deviceStateFeed,
     ITypedDeviceStateFeed typedDeviceStateFeed,
     IPluginDeviceOwnershipIndex ownershipIndex,
@@ -102,15 +100,6 @@ internal sealed class DefaultSubFacadeWiring(
                     bag.Own(guardedInner);
                     break;
                 }
-                case PluginPermissions.MqttOutbound:
-                    bag.AddOwned(typeof(IMqttEgress), new ScopedMqttEgress(
-                        replicaIdentity, context.InstanceId,
-                        loggerFactory.CreateLogger($"Plugin.Mqtt.{context.PluginTypeId}.{context.InstanceId:N}"),
-                        hostTlsTrust,
-                        mutexes,
-                        new MqttBrokerScope(egress, context.PluginTypeId),
-                        new GuardedMqttStreamProvider(ssrfGuard, connectPolicy)));
-                    break;
                 case PluginPermissions.Cache:
                     bag[typeof(IPluginDistributedCache)] = new PluginDistributedCache(redis, context.InstanceId);
                     break;
@@ -232,79 +221,6 @@ internal sealed class TcpHttpVersionHandler : DelegatingHandler
             request.VersionPolicy = HttpVersionPolicy.RequestVersionOrLower;
         }
         return base.SendAsync(request, cancellationToken);
-    }
-}
-
-internal sealed class ScopedMqttEgress(
-    IReplicaIdentity replicaIdentity, Guid instanceId, ILogger logger,
-    IHostTlsTrust hostTlsTrust,
-    IClusterMutexProvider availabilityLeaderProvider,
-    MqttBrokerScope brokerScope,
-    MQTTnet.Channel.IMqttClientStreamProvider brokerStream) : IMqttEgress, IAsyncDisposable
-{
-    private readonly ConcurrentDictionary<TrackedMqttConnection, byte> connections = new();
-    private readonly object lifecycleLock = new();
-    private int disposed;
-    internal int PendingConnections => connections.Count;
-    public IMqttConnection CreateMqttConnection(MqttConnectionOptions options)
-    {
-        ArgumentNullException.ThrowIfNull(options);
-        brokerScope.Admit(options, logger);
-        lock (lifecycleLock)
-        {
-            ObjectDisposedException.ThrowIf(disposed != 0, this);
-            var connection = new TrackedMqttConnection(new MqttConnection(options, replicaIdentity.ReplicaId, instanceId, logger, hostTlsTrust, availabilityLeaderProvider, brokerStream), this);
-            connections.TryAdd(connection, 0);
-            return connection;
-        }
-    }
-
-    public async ValueTask DisposeAsync()
-    {
-        lock (lifecycleLock)
-        {
-            if (disposed != 0) return;
-            disposed = 1;
-        }
-        foreach (var connection in connections.Keys) await connection.DisposeAsync().ConfigureAwait(false);
-    }
-
-    private void Forget(TrackedMqttConnection connection) => connections.TryRemove(connection, out _);
-
-    private sealed class TrackedMqttConnection(IMqttConnection inner, ScopedMqttEgress owner) : IMqttConnection
-    {
-        private int disposed;
-        public bool IsConnected => inner.IsConnected;
-        public Task ConnectAsync(CancellationToken cancellationToken) => inner.ConnectAsync(cancellationToken);
-        public Task PublishAsync(MqttOutboundMessage message, CancellationToken cancellationToken) => inner.PublishAsync(message, cancellationToken);
-        public Task SubscribeAsync(MqttSubscription subscription, CancellationToken cancellationToken) => inner.SubscribeAsync(subscription, cancellationToken);
-        public Task UnsubscribeAsync(string topicFilter, CancellationToken cancellationToken) => inner.UnsubscribeAsync(topicFilter, cancellationToken);
-        public async ValueTask DisposeAsync()
-        {
-            if (Interlocked.Exchange(ref disposed, 1) != 0) return;
-            owner.Forget(this);
-            await inner.DisposeAsync().ConfigureAwait(false);
-        }
-    }
-}
-
-internal sealed class MqttBrokerScope(PluginEgressScope scope, string pluginTypeId)
-{
-    public void Admit(MqttConnectionOptions options, ILogger logger)
-    {
-        if (string.IsNullOrWhiteSpace(options.Host))
-        {
-            throw new PluginEgressNotAllowedException($"a broker was not named ({pluginTypeId})");
-        }
-
-        var port = MqttTopicHelpers.ResolvePort(options.Port, options.UseTls);
-        if (!scope.Admits(options.Host, port))
-        {
-            logger.LogWarning(
-                "Plugin '{PluginTypeId}' MQTT egress to broker {Host}:{Port} denied: not on the granted "
-              + "network allowlist.", pluginTypeId, options.Host, port);
-            throw new PluginEgressNotAllowedException(options.Host);
-        }
     }
 }
 

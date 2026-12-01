@@ -4,7 +4,7 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Bootstrap;
 using Reeve.Application.Common;
 using Reeve.Application.Configuration;
-using Reeve.Infrastructure.Plugins.Mqtt;
+using Reeve.Infrastructure.Cluster;
 
 namespace Reeve.Infrastructure.Cluster;
 

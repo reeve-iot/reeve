@@ -33,7 +33,7 @@ public sealed class PluginEnforcementGateTests
             cacheFactory: () => new MemoryCache(new MemoryCacheOptions()),
             subFacadeWiring: new FacadeMapWiring(),
             loggerFactory: NullLoggerFactory.Instance,
-            replicaIdentity: new Reeve.Infrastructure.Plugins.Mqtt.ReplicaIdentity(
+            replicaIdentity: new Reeve.Infrastructure.Cluster.ReplicaIdentity(
                 envReplicaId: "reeve-backend-0", configuredReplicaId: null),
             knownSecretRegistry: new Reeve.Infrastructure.Observability.KnownSecretRegistry());
     }

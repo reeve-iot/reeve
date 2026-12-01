@@ -78,7 +78,7 @@ kind, and the discovery host. Non-adapter workloads may receive broker connectio
 bootstrap keys; requesting them from an adapter-health workload is a validation error.
 
 Sidecars get no dedicated broker user and no per-workload access-control lists, and a manual deployment exposes no
-broker. See [MQTT integrations](mqtt-integrations.md) for the rules that apply where a broker is in the path.
+broker.
 
 ## Exposing a media surface
 

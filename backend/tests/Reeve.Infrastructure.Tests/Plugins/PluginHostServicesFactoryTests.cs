@@ -9,7 +9,7 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Tests.Cluster.Generations;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Mqtt;
+using Reeve.Infrastructure.Cluster;
 using Reeve.PluginAbstractions;
 using Xunit;
 
@@ -126,14 +126,28 @@ public sealed class PluginHostServicesFactoryTests
     public async Task A_stored_grant_that_holds_an_unknown_code_wires_only_what_is_requested()
     {
         var (factory, store) = Build();
-        store.Codes = new[] { PluginPermissions.DevicesRead, "unknown.code", PluginPermissions.MqttOutbound };
-        store.Hosts = new[] { "broker.local" };
-        var requested = RequestedHosts([PluginPermissions.DevicesRead, PluginPermissions.MqttOutbound], "broker.local");
+        store.Codes = new[] { PluginPermissions.DevicesRead, "unknown.code", PluginPermissions.HttpOutbound };
+        store.Hosts = new[] { "api.example" };
+        var requested = RequestedHosts([PluginPermissions.DevicesRead, PluginPermissions.HttpOutbound], "api.example");
 
         var host = await factory.CreateAsync(Ctx(PluginHostServicesFlow.SteadyState, requested));
 
-        host.GrantedPermissions.Should().BeEquivalentTo(new[] { PluginPermissions.DevicesRead, PluginPermissions.MqttOutbound });
-        host.Has<IMqttEgress>().Should().BeTrue();
+        host.GrantedPermissions.Should().BeEquivalentTo(new[] { PluginPermissions.DevicesRead, PluginPermissions.HttpOutbound });
+        host.Has<IHttpEgress>().Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_granted_mqtt_outbound_is_kept_and_vends_no_facade()
+    {
+        var (factory, store) = Build();
+        store.Codes = new[] { PluginPermissions.MqttOutbound };
+        store.Hosts = new[] { "broker.local" };
+        var requested = RequestedHosts([PluginPermissions.MqttOutbound], "broker.local");
+
+        var host = await factory.CreateAsync(Ctx(PluginHostServicesFlow.SteadyState, requested));
+
+        host.GrantedPermissions.Should().Equal(PluginPermissions.MqttOutbound);
+        host.Has<IHttpEgress>().Should().BeFalse();
     }
 
     [Fact]

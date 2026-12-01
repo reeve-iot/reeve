@@ -126,6 +126,14 @@ public sealed class PluginPreflightValidator(
                 new PreflightValidationFailure(PreflightValidationFailure.Codes.AssemblyMissing, tooNew));
         }
 
+        var missingHostTypes = MissingHostSharedTypes(assemblyPath, mlc, hostSharedVersions.Keys);
+        if (missingHostTypes.Count > 0)
+        {
+            return new PreflightValidationResult.Failure(
+                new PreflightValidationFailure(PreflightValidationFailure.Codes.HostTypeMissing,
+                    missingHostTypes.Select(t => $"The plugin uses {t}, which this host does not provide; install a release built for this host.").ToList()));
+        }
+
         Type? pluginFactoryInterface = ResolveTypeFromMlc(mlc, typeof(IPluginFactory));
         if (pluginFactoryInterface is null)
         {
@@ -206,6 +214,31 @@ public sealed class PluginPreflightValidator(
         }
 
         return CheckMinBackendVersion(manifest, hostVersion);
+    }
+
+    private static List<string> MissingHostSharedTypes(
+        string assemblyPath, System.Reflection.MetadataLoadContext mlc, IEnumerable<string> hostShared)
+    {
+        var shared = new HashSet<string>(hostShared, StringComparer.OrdinalIgnoreCase);
+        using var stream = File.OpenRead(assemblyPath);
+        using var pe = new PEReader(stream);
+        var reader = pe.GetMetadataReader();
+        var missing = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var handle in reader.TypeReferences)
+        {
+            var reference = reader.GetTypeReference(handle);
+            if (reference.ResolutionScope.Kind != HandleKind.AssemblyReference)
+                continue;
+            var assemblyName = reader.GetString(reader.GetAssemblyReference((AssemblyReferenceHandle)reference.ResolutionScope).Name);
+            if (!shared.Contains(assemblyName))
+                continue;
+            var ns = reader.GetString(reference.Namespace);
+            var fullName = ns.Length == 0 ? reader.GetString(reference.Name) : $"{ns}.{reader.GetString(reference.Name)}";
+            if (mlc.LoadFromAssemblyName(assemblyName).GetType(fullName, throwOnError: false) is null)
+                missing.Add($"{fullName} ({assemblyName})");
+        }
+
+        return missing.ToList();
     }
 
     private static readonly Type[] BootOnlyPartInterfaces =

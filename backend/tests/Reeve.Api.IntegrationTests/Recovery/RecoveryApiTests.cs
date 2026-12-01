@@ -234,7 +234,7 @@ public sealed class RecoveryApiTests : IDisposable
             services.RemoveAll<RecoveryRestartCoordinator>();
             services.AddSingleton(sp => new RecoveryRestartCoordinator(
                 sp.GetRequiredService<IRecoveryReplicaIdentity>(),
-                sp.GetRequiredService<Reeve.Infrastructure.Plugins.Mqtt.IReplicaIdentity>(),
+                sp.GetRequiredService<Reeve.Infrastructure.Cluster.IReplicaIdentity>(),
                 sp.GetRequiredService<IReplicaBootStateStore>(),
                 running,
                 sp.GetRequiredService<IReplicaRequestRelay>(),

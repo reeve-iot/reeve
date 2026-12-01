@@ -4,7 +4,7 @@ using Microsoft.Extensions.Options;
 using Reeve.Application.Alerts;
 using Reeve.Application.Abstractions;
 using Reeve.Domain.Alerts;
-using Reeve.Infrastructure.Plugins.Mqtt;
+using Reeve.Infrastructure.Cluster;
 using StackExchange.Redis;
 
 namespace Reeve.Infrastructure.Cluster;

@@ -10,7 +10,6 @@ using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Mqtt;
 using Reeve.Infrastructure.Security;
 using Reeve.PluginAbstractions;
 using StackExchange.Redis;
@@ -45,13 +44,10 @@ public sealed class PluginEgressWiringTests
         if (operatorAllowlist is not null)
             services.AddSingleton(operatorAllowlist);
         var provider = services.BuildServiceProvider();
-        var replica = Substitute.For<IReplicaIdentity>();
-        replica.ReplicaId.Returns("replica-a");
         var ssrfOptions = Options.Create(new SsrfGuardOptions { ConnectTimeout = TimeSpan.FromSeconds(1) });
         var wiring = ActivatorUtilities.CreateInstance<DefaultSubFacadeWiring>(provider,
             provider.GetRequiredService<IServiceScopeFactory>(),
             Substitute.For<IConnectionMultiplexer>(),
-            replica,
             new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
             new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
             new PluginDeviceOwnershipIndex(),

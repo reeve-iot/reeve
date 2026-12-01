@@ -3,7 +3,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Adapters.Protocol;
 using Reeve.Contracts;
 using Reeve.PluginAbstractions;
-using Reeve.PluginAbstractions.Mqtt;
 using Reeve.PluginAbstractions.ObjectStorage;
 using Reeve.PluginAbstractions.Repairs;
 using Reeve.PluginDev.Observe;
@@ -16,7 +15,7 @@ public sealed class ObserveFacadeTests
     [
         typeof(IDeviceReadAccess), typeof(IDeviceControlAccess), typeof(IDeviceEventContribution),
         typeof(ISceneControlAccess), typeof(ISettingsStoreAccess), typeof(IOAuthClientTokenAccess),
-        typeof(IHttpEgress), typeof(IMqttEgress), typeof(IPluginDistributedCache),
+        typeof(IHttpEgress), typeof(IPluginDistributedCache),
         typeof(IObjectStorageAccess), typeof(IPeerPluginInvoke), typeof(IPushDeviceAccess),
         typeof(IWorkloadCommandSender), typeof(IWorkloadObservationView),
     ];
@@ -70,8 +69,6 @@ public sealed class ObserveFacadeTests
             h => Get<ISettingsStoreAccess>(h).WithSettingsStoreAsync(
                 (s, c) => s.SaveValueAsync("k", "s", 1, DateTimeOffset.UnixEpoch, c), default)),
         ("http-client", "IHttpEgress.CreateHttpClient", h => Sync(() => Get<IHttpEgress>(h).CreateHttpClient())),
-        ("mqtt-egress", "IMqttEgress.CreateMqttConnection",
-            h => Sync(() => Get<IMqttEgress>(h).CreateMqttConnection(null!))),
         ("cache-set", "IPluginDistributedCache.SetAsync",
             h => Get<IPluginDistributedCache>(h).SetAsync("k", "v", null, default)),
         ("cache-get-delete", "IPluginDistributedCache.GetDeleteAsync",

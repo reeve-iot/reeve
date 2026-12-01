@@ -3,7 +3,6 @@ using Microsoft.Extensions.Options;
 using Reeve.Application.Telemetry;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Cluster;
-using Reeve.Infrastructure.Plugins.Mqtt;
 
 namespace Reeve.Infrastructure.Workloads.Gateway.Observation;
 

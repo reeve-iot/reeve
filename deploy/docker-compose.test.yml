@@ -15,19 +15,6 @@ services:
       timeout: 5s
       retries: 10
 
-  mosquitto:
-    build:
-      context: ./test-broker
-    container_name: reeve-test-mosquitto
-    restart: "no"
-    ports:
-      - "127.0.0.1:${MQTT_PORT:-1884}:1883"
-    healthcheck:
-      test: ["CMD-SHELL", "mosquitto_pub -h 127.0.0.1 -p 1883 -u reeve -P reeve -t healthcheck -n"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-
   redis:
     image: redis:8.12.0-alpine
     container_name: reeve-test-redis

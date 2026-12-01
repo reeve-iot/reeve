@@ -13,7 +13,6 @@ using Reeve.Adapters.Protocol.Session;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Workloads;
 using Reeve.Infrastructure.Cluster;
-using Reeve.Infrastructure.Plugins.Mqtt;
 using Reeve.Infrastructure.Tests.Plugins;
 using Reeve.Infrastructure.Tests.Plugins.Workloads;
 using Reeve.Infrastructure.Workloads.Gateway;

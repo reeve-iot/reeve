@@ -17,7 +17,6 @@
 
   <ItemGroup>
     <PackageReference Include="Geralt" />
-    <PackageReference Include="MQTTnet" />
   </ItemGroup>
 
   <ItemGroup>

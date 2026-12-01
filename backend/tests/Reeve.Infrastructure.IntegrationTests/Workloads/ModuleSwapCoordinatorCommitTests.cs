@@ -8,7 +8,6 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Mqtt;
 using Reeve.Infrastructure.Workloads;
 using Reeve.Infrastructure.Workloads.ModuleSwap;
 using Reeve.Infrastructure.Workloads.PluginRoll;

@@ -147,7 +147,7 @@ public sealed class SystemStatusApiTests : IDisposable
     public async Task Single_node_status_aggregates_only_the_recovery_replica_id()
     {
         var recoveryId = factory.Services.GetRequiredService<IRecoveryReplicaIdentity>().ReplicaId;
-        var mqttId = factory.Services.GetRequiredService<Reeve.Infrastructure.Plugins.Mqtt.IReplicaIdentity>().ReplicaId;
+        var mqttId = factory.Services.GetRequiredService<Reeve.Infrastructure.Cluster.IReplicaIdentity>().ReplicaId;
 
         var response = await client.GetAsync("/api/system/status");
 

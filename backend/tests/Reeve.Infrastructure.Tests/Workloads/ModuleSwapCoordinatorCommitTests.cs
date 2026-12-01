@@ -9,7 +9,6 @@ using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Workloads;
 using Reeve.Infrastructure.Cluster;
-using Reeve.Infrastructure.Plugins.Mqtt;
 using Reeve.Infrastructure.Tests.Cluster;
 using Reeve.Infrastructure.Workloads.ModuleSwap;
 using Reeve.Infrastructure.Workloads.PluginRoll;

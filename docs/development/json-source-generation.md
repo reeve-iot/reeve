@@ -39,8 +39,7 @@ internal sealed partial class WireJson : JsonSerializerContext { }
 | Session-plane data kinds (`SessionProtocol`) | `CreateData<T>(payload, kind)`, `TryReadData<T>(envelope, kind)` | `CreateData(payload, kind, WireJson.Default.DownstreamPing)`, `TryReadData(envelope, kind, WireJson.Default.DownstreamPing)` |
 
 Values written by one overload are read by the other, as long as the context uses the options in the table.
-The reflection overloads carry `[RequiresUnreferencedCode]` and `[RequiresDynamicCode]`. So does the MQTT
-path (`MqttExtensions`), which has no generated-metadata form: a trim- or AOT-safe adapter uses the session plane.
+The reflection overloads carry `[RequiresUnreferencedCode]` and `[RequiresDynamicCode]`.
 
 The session plane's own records (frames, `DeviceStateMessage`, `DiscoveredDeviceMessage`,
 `AdapterHealthMessage`) already go through `AdapterProtocolJsonContext`, so `CreateData(state)` needs nothing

@@ -11,7 +11,7 @@ using Reeve.Contracts;
 using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
-using Reeve.Infrastructure.Plugins.Mqtt;
+using Reeve.Infrastructure.Cluster;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Diagnostics;
 

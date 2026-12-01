@@ -7,7 +7,6 @@ using Reeve.Application.Telemetry;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Configuration;
-using Reeve.Infrastructure.Plugins.Mqtt;
 using Reeve.Infrastructure.Workloads.Gateway.Observation;
 
 namespace Reeve.Infrastructure.Tests.Workloads.Gateway.Observation;

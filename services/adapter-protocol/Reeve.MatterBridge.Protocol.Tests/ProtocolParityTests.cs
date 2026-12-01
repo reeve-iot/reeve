@@ -2,8 +2,8 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization.Metadata;
 using AwesomeAssertions;
-using MQTTnet;
 using Reeve.Adapters.Protocol;
+using Reeve.Adapters.Protocol.Session;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.MatterBridge.Protocol;
 using Xunit;
@@ -16,27 +16,19 @@ public class ProtocolParityTests
         type.GetMethod("<Clone>$", System.Reflection.BindingFlags.Instance |
             System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic) is not null;
 
-    private static JsonNode ToWire<T>(T payload)
-    {
-        var message = new MqttApplicationMessageBuilder()
-            .WithTopic("t")
-            .WithAdapterPayload(payload)
-            .Build();
+    private const string ParityKind = "parity";
 
-        var json = message.ConvertPayloadToString();
-        return JsonNode.Parse(json!)!;
-    }
+    private static JsonNode ToWire<T>(T payload) =>
+        JsonNode.Parse(SessionProtocol.CreateData(payload, ParityKind).Payload!.Value.GetRawText())!;
 
     private static T FromWire<T>(JsonNode wire)
     {
-        var message = new MqttApplicationMessageBuilder()
-            .WithTopic("t")
-            .WithPayload(wire.ToJsonString())
-            .Build();
+        var envelope = new SessionEnvelope("parity", SessionFrameType.Data,
+            JsonDocument.Parse(wire.ToJsonString()).RootElement.Clone(), ParityKind);
 
-        var envelope = message.ToAdapterEnvelope<T>();
-        envelope.Should().NotBeNull("the fixture entry must deserialise into {0}", typeof(T).Name);
-        return envelope!.Payload;
+        var read = SessionProtocol.TryReadData<T>(envelope, ParityKind);
+        read.IsSuccess.Should().BeTrue("the fixture entry must deserialise into {0}", typeof(T).Name);
+        return read.Payload!;
     }
 
     private static JsonNode AssertRoundTrips<T>(string fixtureKey)

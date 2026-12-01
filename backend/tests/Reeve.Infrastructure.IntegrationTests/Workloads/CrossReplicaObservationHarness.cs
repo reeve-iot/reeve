@@ -12,7 +12,6 @@ using Reeve.Application.Workloads;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.IntegrationTests.Workloads.Observation;
-using Reeve.Infrastructure.Plugins.Mqtt;
 using Reeve.Infrastructure.Workloads;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Infrastructure.Workloads.Gateway.Cluster;

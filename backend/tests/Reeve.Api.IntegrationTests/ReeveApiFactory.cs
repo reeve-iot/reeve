@@ -61,10 +61,8 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     private string? truncateStatement;
     private readonly string postgresContainerName = $"reeve-it-postgres-{Guid.NewGuid():N}";
     private readonly string redisContainerName = $"reeve-it-redis-{Guid.NewGuid():N}";
-    private readonly string mqttContainerName = $"reeve-it-mqtt-{Guid.NewGuid():N}";
     private readonly int postgresPort = GetFreeTcpPort();
     private readonly int redisPort = GetFreeTcpPort();
-    private readonly int mqttPort = GetFreeTcpPort();
     private readonly int mediaPlanePort = GetFreeTcpPort();
     private FakeMediaPlane? mediaPlane;
     private readonly SemaphoreSlim resetLock = new(1, 1);
@@ -74,7 +72,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     private static string? CiPostgresHost => Environment.GetEnvironmentVariable("CI_POSTGRES_HOST");
     private static string? CiRedisHost => Environment.GetEnvironmentVariable("CI_REDIS_HOST");
-    private static string? CiMqttHost => Environment.GetEnvironmentVariable("CI_MQTT_HOST");
     private static bool UseCiServices => CiPostgresHost is not null;
 
     private string EffectivePostgresHost => CiPostgresHost ?? "127.0.0.1";
@@ -95,8 +92,8 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     public Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? VirtualDevicesHttpResponder { get; set; }
     public Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? GitHubHttpResponder { get; set; }
     public Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? DiscordWebhookHttpResponder { get; set; }
-    public string MqttHost => CiMqttHost ?? "127.0.0.1";
-    public int MqttPort => CiMqttHost is null ? mqttPort : 1883;
+    public string MqttHost => "127.0.0.1";
+    public int MqttPort => 1883;
 
     public string PostgresConnectionString => string.Format(
         CultureInfo.InvariantCulture,
@@ -207,12 +204,9 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
             UnitKinds.Remove(services, UnitsThisSuiteMustNotRun.Contains);
 
-            if (System.Net.IPAddress.TryParse(MqttHost, out var mqttAddress) && System.Net.IPAddress.IsLoopback(mqttAddress))
-            {
-                services.RemoveAll<Reeve.Infrastructure.Security.IEgressAllowlistProvider>();
-                services.AddSingleton<Reeve.Infrastructure.Security.IEgressAllowlistProvider>(sp =>
-                    new LoopbackAllowedEgress(sp.GetRequiredService<Reeve.Infrastructure.Security.EgressAllowlistProvider>()));
-            }
+            services.RemoveAll<Reeve.Infrastructure.Security.IEgressAllowlistProvider>();
+            services.AddSingleton<Reeve.Infrastructure.Security.IEgressAllowlistProvider>(sp =>
+                new LoopbackAllowedEgress(sp.GetRequiredService<Reeve.Infrastructure.Security.EgressAllowlistProvider>()));
 
             services.RemoveAll<Reeve.Workloads.Abstractions.IWorkloadLeaderElection>();
             services.AddSingleton<Reeve.Workloads.Abstractions.IWorkloadLeaderElection, NeverWinningLeaderElection>();
@@ -348,7 +342,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         {
             await StartPostgresAsync();
             await StartRedisAsync();
-            await StartMqttAsync();
         }
         else
         {
@@ -383,7 +376,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
         if (!UseCiServices)
         {
-            await StopContainerAsync(mqttContainerName);
             await StopContainerAsync(redisContainerName);
             await StopContainerAsync(postgresContainerName);
         }
@@ -1459,24 +1451,6 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             "no");
 
         await WaitForTcpPortAsync(redisPort, TimeSpan.FromSeconds(45), "Redis test container did not become ready.");
-    }
-
-    private async Task StartMqttAsync()
-    {
-        await RunDockerCommandAsync(
-            "run",
-            "-d",
-            "--rm",
-            "--name",
-            mqttContainerName,
-            "-p",
-            $"{mqttPort}:1883",
-            "eclipse-mosquitto:2",
-            "sh",
-            "-c",
-            "printf 'listener 1883\\nallow_anonymous true\\n' > /tmp/mosquitto.conf && exec mosquitto -c /tmp/mosquitto.conf");
-
-        await WaitForTcpPortAsync(mqttPort, TimeSpan.FromSeconds(45), "MQTT test container did not become ready.");
     }
 
     private static async Task WaitForTcpPortAsync(int port, TimeSpan timeout, string failureMessage)

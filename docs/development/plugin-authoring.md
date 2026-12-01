@@ -146,24 +146,20 @@ The manifest lists the same string:
 
 Every client that `IHttpEgress.CreateHttpClient` vends runs the same guarded, allow-listed and logged pipeline. `PluginHttpClientOptions` takes a `Timeout` and `TrustedCertificates`.
 
-### MQTT: request `mqtt.outbound`
+### MQTT: bring your own client
 
-A plugin that talks to an MQTT broker requests `mqtt.outbound`, takes `IMqttEgress` from the bag, and connects to the broker the owner types into its config: a broker field with no default, requested as a `config:` token. Reeve ships no broker of its own, so a plugin must never rely on one.
+The host has no MQTT client and Reeve ships no broker. A plugin that talks to an MQTT broker ships its own client
+library, such as MQTTnet, and connects to the broker the owner types into its config. It needs no permission for
+that connection: like any raw socket it passes neither the host list nor the address check. `mqtt.outbound` is still
+accepted in a manifest and grants nothing. The WASM lane has no MQTT, so such a plugin is a native plugin.
 
-```json
-"minBackendVersion": "1.0.0",
-"permissions": ["mqtt.outbound"],
-"hosts": ["config:Host:host"]
-```
+The client carries what the host does not: a client id unique per replica (build it from `IPluginHostServices.ReplicaId`,
+the instance id and the connection's role), reconnects and resubscription, and TLS checked with `IHostTlsTrust`. A
+connection that publishes a retained status topic with a will is opened only by the replica that holds the
+instance's connection-ownership lease, so one replica's dropped link does not mark the topic offline for all.
+[reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins) has three plugins written this way.
 
-```csharp
-var egress = host.TryGet<IMqttEgress>()
-    ?? throw new InvalidOperationException("mqtt.outbound is not granted.");
-await using var connection = egress.CreateMqttConnection(new MqttConnectionOptions(
-    Role: "bridge", Host: settings.Host, Port: settings.Port, Username: settings.Username, Password: settings.Password));
-```
-
-A request that names no broker is refused. The WASM lane has no MQTT, so a plugin that talks to a broker is a native plugin.
+A plugin build that still uses `IMqttEgress` is refused at start with `preflight_host_type_missing`.
 
 ### Compatibility is enforced
 

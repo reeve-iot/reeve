@@ -7,7 +7,6 @@ using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Wasm;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Discovery;
-using Reeve.PluginAbstractions.Mqtt;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
@@ -388,22 +387,6 @@ public sealed class PluginConfigHostTokenTests
         else
             await send.Should().ThrowAsync<PluginEgressNotAllowedException>();
         inner.Calls.Should().Be(admitted ? 1 : 0);
-    }
-
-    [Theory]
-    [InlineData("broker.local", true)]
-    [InlineData("config:OnvifHost:host", false)]
-    [InlineData("config", false)]
-    public void A_granted_config_token_admits_no_mqtt_broker_until_it_is_resolved(string broker, bool admitted)
-    {
-        var scope = new MqttBrokerScope(
-            PluginEgressScope.FromGrant(PluginHostScope.FromTokens(["config:OnvifHost:host", "broker.local"])), "acme.camera");
-
-        var admit = () => scope.Admit(new MqttConnectionOptions(Role: "events", Host: broker, Port: 1883), NullLogger.Instance);
-        if (admitted)
-            admit.Should().NotThrow();
-        else
-            admit.Should().Throw<PluginEgressNotAllowedException>();
     }
 
     private sealed class RecordingInner : HttpMessageHandler

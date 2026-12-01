@@ -9,7 +9,6 @@ using Reeve.Infrastructure.Cluster.ReplicaStatus;
 using Reeve.Infrastructure.Cluster.Units;
 using Reeve.Infrastructure.Configuration.Snapshots;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Mqtt;
 using Reeve.Infrastructure.Secrets;
 using Reeve.Infrastructure.Tests.Configuration.Snapshots;
 

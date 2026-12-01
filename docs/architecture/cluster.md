@@ -133,8 +133,8 @@ throws is rerun after a backoff. A job whose first pass must not wait for its in
 ### A per-key mutex is a held slot with a limit of one
 
 `ClusterMutex` is a held slot with a limit of one: a 30 s time to live renewed every 10 s, and a final `Lost` token. A
-drain does not end it. It stays held until its holder releases it. The plugin connection leases, the MQTT availability
-leader, the workflow run lock, the workloads engine's leadership and the plugin operation locks are mutexes.
+drain does not end it. It stays held until its holder releases it. The plugin connection leases, the workflow
+run lock, the workloads engine's leadership and the plugin operation locks are mutexes.
 
 No mutex is granted before the replica serves or while it is fenced, at any replica count. A crashed holder's key is free
 after 30 s ([constraint](constraints.md#a-per-key-mutex-is-a-held-slot-that-its-holder-checks)).

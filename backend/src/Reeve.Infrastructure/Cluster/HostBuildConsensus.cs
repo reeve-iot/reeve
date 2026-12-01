@@ -2,7 +2,7 @@ using Microsoft.Extensions.Logging;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Versioning;
 using Reeve.Cluster;
-using Reeve.Infrastructure.Plugins.Mqtt;
+using Reeve.Infrastructure.Cluster;
 
 namespace Reeve.Infrastructure.Cluster;
 

@@ -9,7 +9,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Mqtt;
+using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Wasm;
 using Reeve.PluginAbstractions;
 using Xunit;
@@ -368,7 +368,6 @@ public sealed class WasmTriggerProxyTests
         var wiring = new DefaultSubFacadeWiring(
             provider.GetRequiredService<IServiceScopeFactory>(),
             Substitute.For<StackExchange.Redis.IConnectionMultiplexer>(),
-            Substitute.For<IReplicaIdentity>(),
             new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
             singleton,
             index,
