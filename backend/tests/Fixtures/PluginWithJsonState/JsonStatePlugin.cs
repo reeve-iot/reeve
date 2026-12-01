@@ -1,18 +1,9 @@
-using System.Globalization;
 using System.Text.Json;
-using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.Logging;
 using Reeve.PluginAbstractions;
 
 namespace PluginWithJsonState;
 
 public sealed record StoredState(string Name, int Count, IReadOnlyList<string> Tags);
-
-public enum StateMode
-{
-    Quiet,
-    Loud,
-}
 
 public sealed class JsonStateRegistration : IPluginRegistration
 {
@@ -33,10 +24,7 @@ public sealed class JsonStateFactory : IPluginFactory
         new JsonStatePlugin();
 }
 
-/// <summary>Serves its state over routes of its own whose handlers read its types from a JSON body and a route value,
-/// and try to resolve a host service closed over its own type, so the host's routing, JSON and DI machinery see its
-/// types.</summary>
-public sealed class JsonStatePlugin : IReevePlugin, IPluginRoutes
+public sealed class JsonStatePlugin : IReevePlugin
 {
     private StoredState? _state;
 
@@ -45,33 +33,6 @@ public sealed class JsonStatePlugin : IReevePlugin, IPluginRoutes
         var json = JsonSerializer.Serialize(new StoredState("a", 1, ["x", "y"]));
         _state = JsonSerializer.Deserialize<StoredState>(json);
         return Task.CompletedTask;
-    }
-
-    public void MapRoutes(IPluginRouteBuilder routes)
-    {
-        routes.Map("state", ["GET"], context => context.Response.WriteAsJsonAsync(_state));
-        routes.Map("state", ["POST"], async context =>
-        {
-            var body = await context.Request.ReadFromJsonAsync<StoredState>();
-            await context.Response.WriteAsync(body!.Count.ToString(CultureInfo.InvariantCulture));
-        });
-        routes.Map("mode/{mode}", ["GET"], context =>
-            context.Response.WriteAsync(Enum.Parse<StateMode>((string)context.Request.RouteValues["mode"]!).ToString()));
-        routes.Map("services", ["GET"], context =>
-        {
-            string own;
-            try
-            {
-                own = context.RequestServices.GetService(typeof(ILogger<JsonStatePlugin>)) is null ? "missing" : "resolved";
-            }
-            catch (InvalidOperationException)
-            {
-                own = "refused";
-            }
-
-            var host = context.RequestServices.GetService(typeof(ILoggerFactory)) is null ? "missing" : "host";
-            return context.Response.WriteAsync($"{own} {host}");
-        });
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;

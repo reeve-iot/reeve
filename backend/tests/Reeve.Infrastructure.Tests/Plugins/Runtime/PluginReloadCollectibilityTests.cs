@@ -1,11 +1,7 @@
-using System.Net;
 using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.DataProtection;
-using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Routing;
-using Microsoft.AspNetCore.Routing.Patterns;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -18,7 +14,6 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Tests.Automations;
-using Reeve.Infrastructure.Tests.Plugins.Routes;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Runtime;
@@ -42,50 +37,6 @@ public sealed class PluginReloadCollectibilityTests : PluginInstanceManagerExitT
     }
 
     protected override DomainMetrics CreateMetrics() => TestDomainMetrics.Create();
-
-    private PluginRouteHost? _routeHost;
-
-    protected override Reeve.Infrastructure.Plugins.Routes.PluginInstanceRoutes CreateInstanceRoutes() =>
-        _routeHost?.Routes ?? base.CreateInstanceRoutes();
-
-    [Fact]
-    public async Task A_reload_of_an_instance_serving_routes_leaves_the_replaced_plugins_context_collectible()
-    {
-        await using var host = _routeHost = await PluginRouteHost.StartAsync();
-        var (manager, replaced) = await StartedPluginAsync();
-        var path = PluginRouteHost.Path(_instanceId, "state");
-        (await host.Client.GetStringAsync(path)).Should().Contain("\"count\":1");
-        await CallEveryRouteAsync(host);
-        var retained = host.Routes.Endpoints.OfType<RouteEndpoint>().ToArray();
-
-        await manager.ReloadPluginInstanceAsync(_instanceId, default);
-        await CallEveryRouteAsync(host);
-
-        (await host.Client.GetStringAsync(path)).Should().Contain("\"count\":1", "the reloaded instance serves the route");
-        CollectUntilDead(replaced).Should().BeTrue(
-            "neither the route source, routing nor an endpoint a host cache kept from before the reload may keep the replaced context");
-        var routedBeforeTheReload = new DefaultHttpContext();
-        await retained.Single(StateRead).RequestDelegate!(routedBeforeTheReload);
-        routedBeforeTheReload.Response.StatusCode.Should().Be(StatusCodes.Status503ServiceUnavailable,
-            "an endpoint matched before the reload no longer runs the replaced instance");
-        GC.KeepAlive(manager);
-    }
-
-    [Fact]
-    public async Task A_stop_of_an_instance_serving_routes_answers_unavailable_and_leaves_its_context_collectible()
-    {
-        await using var host = _routeHost = await PluginRouteHost.StartAsync();
-        var (manager, stopped) = await StartedPluginAsync();
-        var path = PluginRouteHost.Path(_instanceId, "state");
-        (await host.Client.GetAsync(path)).StatusCode.Should().Be(HttpStatusCode.OK);
-        await CallEveryRouteAsync(host);
-
-        await manager.StopInstanceAsync(_instanceId, default);
-
-        (await host.Client.GetAsync(path)).StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
-        CollectUntilDead(stopped).Should().BeTrue("a stopped instance's routes are host placeholders, not its endpoints");
-        GC.KeepAlive(manager);
-    }
 
     [Fact]
     public async Task A_reload_leaves_the_replaced_plugins_context_collectible()
@@ -264,21 +215,6 @@ public sealed class PluginReloadCollectibilityTests : PluginInstanceManagerExitT
         var manager = NewManager(logger: logger);
         await manager.StartInstanceAsync(_instanceId, default);
         return (manager, ContextOf(_instanceId));
-    }
-
-    private static bool StateRead(RouteEndpoint endpoint) =>
-        endpoint.RoutePattern.PathSegments.Count > 0
-        && endpoint.RoutePattern.PathSegments[^1].Parts is [RoutePatternLiteralPart { Content: "state" }]
-        && endpoint.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods.Contains("GET") == true;
-
-    private async Task CallEveryRouteAsync(PluginRouteHost host)
-    {
-        var posted = await host.Client.PostAsync(PluginRouteHost.Path(_instanceId, "state"),
-            new StringContent("{\"name\":\"b\",\"count\":3,\"tags\":[]}", System.Text.Encoding.UTF8, "application/json"));
-        (await posted.Content.ReadAsStringAsync()).Should().Be("3");
-        (await host.Client.GetStringAsync(PluginRouteHost.Path(_instanceId, "mode/Loud"))).Should().Be("Loud");
-        (await host.Client.GetStringAsync(PluginRouteHost.Path(_instanceId, "services"))).Should().Be("missing host",
-            "the request services resolve no service closed over the plugin's type, only the logger factory the result helpers need");
     }
 
     private static bool CollectUntilDead(WeakReference context)

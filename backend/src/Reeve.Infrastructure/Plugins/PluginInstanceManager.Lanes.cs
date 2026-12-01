@@ -150,7 +150,6 @@ public sealed partial class PluginInstanceManager
         List<LaneOperation> superseded;
         LaneOperation operation;
         Task<LaneOutcome> completion;
-        using (Routes.PluginInstanceRoutes.DeferSignals())
         lock (lane.Gate)
         {
             superseded = lane.SupersedeAll();
@@ -168,7 +167,6 @@ public sealed partial class PluginInstanceManager
         List<LaneOperation> superseded;
         LaneOperation operation;
         Task<LaneOutcome> completion;
-        using (Routes.PluginInstanceRoutes.DeferSignals())
         lock (lane.Gate)
         {
             superseded = lane.SupersedeAll();
@@ -233,7 +231,6 @@ public sealed partial class PluginInstanceManager
         List<LaneOperation>? superseded = null;
         LaneOperation? operation = null;
         Task<LaneOutcome> completion;
-        using (Routes.PluginInstanceRoutes.DeferSignals())
         lock (lane.Gate)
         {
             var behind = instanceRevisions.TryGetValue(id, out var running) && running.ConfigRevision < storedRevision
@@ -255,7 +252,6 @@ public sealed partial class PluginInstanceManager
         LaneOperation? operation = null;
         Task<LaneOutcome> completion;
         bool scheduled;
-        using (Routes.PluginInstanceRoutes.DeferSignals())
         lock (lane.Gate)
         {
             var stale = (runningPlugins.ContainsKey(id)
@@ -324,16 +320,12 @@ public sealed partial class PluginInstanceManager
         instanceRevisions.TryRemove(id, out _);
         if (entry.Plugin is null)
             return null;
-        instanceRoutes.Suspend(id);
         return entry;
     }
 
     private bool TryPublish(Guid id, InstanceLane lane, LaneOperation operation, RunningEntry entry,
-        IReadOnlyCollection<string> granted, PluginGrantSnapshot? snapshot, RunningInstanceRevision revision, Reeve.Cluster.IGeneration? builtOn,
-        Routes.PluginRouteSet routes)
-    {
-        using var signals = Routes.PluginInstanceRoutes.DeferSignals();
-        return generationGuard.TryRegister(id, builtOn, () =>
+        IReadOnlyCollection<string> granted, PluginGrantSnapshot? snapshot, RunningInstanceRevision revision, Reeve.Cluster.IGeneration? builtOn) =>
+        generationGuard.TryRegister(id, builtOn, () =>
         {
             lock (lane.Gate)
             {
@@ -351,11 +343,9 @@ public sealed partial class PluginInstanceManager
                 else
                     instanceGrantSnapshots.TryRemove(id, out _);
                 instanceRevisions[id] = revision;
-                instanceRoutes.Publish(id, routes);
                 return true;
             }
         });
-    }
 
     private async Task RunOperationAsync(
         Guid id, InstanceLane lane, LaneOperation operation, Task previous, PluginRollTurnHandle? turn, ActivityContext? trace)
@@ -434,7 +424,7 @@ public sealed partial class PluginInstanceManager
         LaneRequestKind.Stop => StopDetachedAsync(id, operation),
         LaneRequestKind.Reload => ReloadPluginInstanceCoreAsync(id, lane, operation),
         LaneRequestKind.ReloadForGrant => ReloadForGrantBodyAsync(id, lane, operation),
-        LaneRequestKind.Forget => ForgetBodyAsync(id, lane, operation),
+        LaneRequestKind.Forget => ForgetBodyAsync(id, operation),
         _ => throw new ArgumentOutOfRangeException(nameof(operation.Kind)),
     };
 
@@ -453,16 +443,12 @@ public sealed partial class PluginInstanceManager
             : new CallExit(new CallResult.NotApplicable(), null);
     }
 
-    private async Task<CallExit> ForgetBodyAsync(Guid id, InstanceLane lane, LaneOperation operation)
+    private async Task<CallExit> ForgetBodyAsync(Guid id, LaneOperation operation)
     {
         if (operation.StopToken.IsCancellationRequested)
             return CallExit.Abandon();
         if (!runningPlugins.ContainsKey(id))
         {
-            using (Routes.PluginInstanceRoutes.DeferSignals())
-            lock (lane.Gate)
-                if (!runningPlugins.ContainsKey(id))
-                    instanceRoutes.Forget(id);
             await ForgetWorkloadIngestionAsync(id).ConfigureAwait(false);
             runtimeRecords.Remove(id);
         }

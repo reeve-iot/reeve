@@ -40,6 +40,10 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   with an earlier SDK imports it, so rebuild Python modules with this SDK. The ABI stays at 1.0.0, as the lane is
   experimental and a new major would stop every module from loading. A plugin that talks to a broker is a native
   plugin. A WASM `http-endpoint` can still report devices through `device-emit-*`.
+- **Breaking (plugin SDK):** `IPluginRoutes`, `IPluginRouteBuilder` and `PluginRouteOptions` are gone from
+  Reeve.PluginAbstractions, and the host no longer serves `api/plugin/{instanceId}/…`. A plugin serves HTTP through
+  `IHttpEndpointPlugin` under `api/plugins/{pluginTypeId}/…` with the `http.endpoints` permission. A plugin built
+  against an earlier SDK that implements `IPluginRoutes` is refused at start with `preflight_host_type_missing`.
 
 ### Fixed
 

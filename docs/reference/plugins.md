@@ -102,9 +102,6 @@ factory or registration (a singleton `Instance`, for example) keeps its old cont
 costs one context per hot upgrade of such a plugin. See
 [the constraint](../architecture/constraints.md#what-the-host-keeps-from-a-load-context-keeps-the-context).
 
-An instance's HTTP routes reach the plugin through a lease the host owns. A stop, a reload or a delete empties the
-lease, so a request routed to the instance answers 503, or 404 once the instance is deleted.
-
 ### Instance operations
 
 Start, restart, stop, reload and forget run one at a time per instance, in request order. Different instances run in

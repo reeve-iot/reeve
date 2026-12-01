@@ -117,7 +117,6 @@
     <Compile Include="..\Shared\PluginInstanceManagerExitTestCore.cs" Link="Shared\PluginInstanceManagerExitTestCore.cs" />
     <Compile Include="..\Shared\PermissivePluginGenerationGuard.cs" Link="Shared\PermissivePluginGenerationGuard.cs" />
     <Compile Include="..\Shared\TestPluginRuntimeRecords.cs" Link="Shared\TestPluginRuntimeRecords.cs" />
-    <Compile Include="..\Shared\TestPluginInstanceRoutes.cs" Link="Shared\TestPluginInstanceRoutes.cs" />
     <Compile Include="..\Shared\TestBlockRetirements.cs" Link="Shared\TestBlockRetirements.cs" />
     <Compile Include="..\Shared\ObservationTestPlugin.cs" Link="Shared\ObservationTestPlugin.cs" />
   </ItemGroup>

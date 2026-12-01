@@ -76,7 +76,6 @@ public sealed partial class PluginInstanceManager(
     Reeve.Infrastructure.Plugins.Cluster.IPluginGenerationGuard generationGuard,
     PluginRuntimeRecords runtimeRecords,
     Reeve.Application.Versioning.IHostRuntimeVersion hostRuntime,
-    Routes.PluginInstanceRoutes instanceRoutes,
     ISystemAlertBus? systemAlertBus = null,
     IPluginReloadGuard? reloadGuard = null,
     IHostApplicationLifetime? lifetime = null) : IPluginInstanceManager, IOutputPluginsByType, IRunningPluginGrants, IRunningPluginInstances, IPluginFaultSnapshot, Reeve.Infrastructure.Plugins.Cluster.IPluginInstanceStarter
@@ -698,7 +697,6 @@ public sealed partial class PluginInstanceManager(
                 token => starting.StartAsync(token)).ConfigureAwait(false);
             started = true;
             inPluginCode = false;
-            var routeSet = instanceRoutes.Capture(instanceId, plugin);
             await ActivateWorkloadIngestionAsync(instanceId).ConfigureAwait(false);
             try
             {
@@ -717,7 +715,7 @@ public sealed partial class PluginInstanceManager(
             var entry = (plugin, eventSink, pluginTypeId, loadContext, assemblyPath, factory, hostServices,
                 Interlocked.Increment(ref _nextIncarnation));
             if (!TryPublish(instanceId, lane, op, entry, hostServices.GrantedPermissions, snapshot,
-                    new RunningInstanceRevision(instanceId, startedOnReadSeq, startedOnRevision), builtOn, routeSet))
+                    new RunningInstanceRevision(instanceId, startedOnReadSeq, startedOnRevision), builtOn))
             {
                 op.CancelStart();
                 throw new OperationCanceledException(op.StartToken);
@@ -819,17 +817,12 @@ public sealed partial class PluginInstanceManager(
     {
         secretWaits.Clear(instanceId);
         RunningEntry? detached;
-        using (Routes.PluginInstanceRoutes.DeferSignals())
         lock (lane.Gate)
             op.Detached = detached = Detach(instanceId);
         detached = op.TakeDetached();
         await StopCoreAsync(instanceId, detached, op.StopToken).ConfigureAwait(false);
         if (reason == NotStartedReason.RowGone)
         {
-            using (Routes.PluginInstanceRoutes.DeferSignals())
-            lock (lane.Gate)
-                if (!runningPlugins.ContainsKey(instanceId))
-                    instanceRoutes.Forget(instanceId);
             runtimeRecords.Remove(instanceId);
         }
 
@@ -1733,7 +1726,6 @@ public sealed partial class PluginInstanceManager(
 
         PluginLoadContext? loadContext;
         RunningEntry? detached;
-        using (Routes.PluginInstanceRoutes.DeferSignals())
         lock (lane.Gate)
         {
             if (!op.MayPublish)
