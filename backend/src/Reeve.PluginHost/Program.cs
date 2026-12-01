@@ -25,6 +25,37 @@ using var loggerFactory = LoggerFactory.Create(logging => logging
     .AddSimpleConsole(options => options.SingleLine = true)
     .AddConsole(options => options.LogToStandardErrorThreshold = LogLevel.Trace));
 
-await using var input = new AnonymousPipeClientStream(PipeDirection.In, arguments.InHandle);
-await using var output = new AnonymousPipeClientStream(PipeDirection.Out, arguments.OutHandle);
-return await new PoolHostRunner(TimeProvider.System, loggerFactory).RunAsync(input, output, arguments, shutdown.Token);
+try
+{
+    await using var input = await OpenAsync(PipeDirection.In, arguments.InHandle, "--in");
+    if (input is null)
+    {
+        return PoolHostExitCodes.BadArguments;
+    }
+
+    await using var output = await OpenAsync(PipeDirection.Out, arguments.OutHandle, "--out");
+    if (output is null)
+    {
+        return PoolHostExitCodes.BadArguments;
+    }
+
+    return await new PoolHostRunner(TimeProvider.System, loggerFactory).RunAsync(input, output, arguments, shutdown.Token);
+}
+catch (Exception exception)
+{
+    loggerFactory.CreateLogger("plugin-host").LogCritical(exception, "The pool process failed.");
+    return PoolHostExitCodes.Failed;
+}
+
+static async Task<AnonymousPipeClientStream?> OpenAsync(PipeDirection direction, string handle, string option)
+{
+    try
+    {
+        return new AnonymousPipeClientStream(direction, handle);
+    }
+    catch (Exception exception) when (exception is IOException or ArgumentException or UnauthorizedAccessException)
+    {
+        await Console.Error.WriteLineAsync($"The handle given to {option} cannot be opened as a pipe.");
+        return null;
+    }
+}

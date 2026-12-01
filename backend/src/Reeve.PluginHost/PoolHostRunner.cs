@@ -9,6 +9,8 @@ namespace Reeve.PluginHost;
 public sealed partial class PoolHostRunner(TimeProvider timeProvider, ILoggerFactory loggerFactory)
 {
     private const int LivenessMultiple = 3;
+    private const int MinimumHeartbeatSeconds = 1;
+    private const int MaximumHeartbeatSeconds = 30;
 
     private readonly ILogger logger = loggerFactory.CreateLogger<PoolHostRunner>();
 
@@ -34,6 +36,12 @@ public sealed partial class PoolHostRunner(TimeProvider timeProvider, ILoggerFac
         {
             LogHandshakeRefused(logger, ack.Refusal, PoolBuild.Current, ack.HostBuild);
             return PoolHostExitCodes.HandshakeRefused;
+        }
+
+        if (ack.HeartbeatSeconds is < MinimumHeartbeatSeconds or > MaximumHeartbeatSeconds)
+        {
+            LogHeartbeatOutOfRange(logger, ack.HeartbeatSeconds);
+            return PoolHostExitCodes.SessionLost;
         }
 
         var heartbeat = TimeSpan.FromSeconds(ack.HeartbeatSeconds);
@@ -70,6 +78,9 @@ public sealed partial class PoolHostRunner(TimeProvider timeProvider, ILoggerFac
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The host refused the handshake with {Refusal}. This pool is build {PoolBuild}, the host is build {HostBuild}.")]
     private static partial void LogHandshakeRefused(ILogger logger, string? refusal, string poolBuild, string hostBuild);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The host asked for a heartbeat of {HeartbeatSeconds} seconds, which is outside 1 to 30.")]
+    private static partial void LogHeartbeatOutOfRange(ILogger logger, int heartbeatSeconds);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The session ended with {End}.")]
     private static partial void LogSessionLost(ILogger logger, PoolSessionEnd end);

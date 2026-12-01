@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Reeve.PluginHost.Protocol;
+using Reeve.PluginHost.Protocol.Frames;
 using Reeve.PluginHost.Protocol.Handshake;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Session;
@@ -115,6 +116,20 @@ public sealed class PoolHostRunnerTests
         (await run).Should().Be(PoolHostExitCodes.Ok);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(31)]
+    public async Task An_ack_with_a_heartbeat_out_of_range_returns_four(int heartbeatSeconds)
+    {
+        await using var rig = new Rig();
+        var run = rig.Start(CancellationToken.None);
+
+        await rig.WriteAckAsync(new PoolHelloAck(true, PoolBuild.Current, null, heartbeatSeconds));
+
+        (await run).Should().Be(PoolHostExitCodes.SessionLost);
+    }
+
     private sealed class ObservedTimeProvider : FakeTimeProvider
     {
         private readonly object gate = new();
@@ -170,6 +185,9 @@ public sealed class PoolHostRunnerTests
 
         public Task<PoolHandshakeResult> AcceptAsync(string hostBuild, Func<PoolHello, string?> admit) =>
             PoolHandshake.AcceptAsync(streams.BInput, streams.BOutput, hostBuild, HeartbeatSeconds, admit, HostTime, CancellationToken.None);
+
+        public async Task WriteAckAsync(PoolHelloAck ack) =>
+            await PoolFrameCodec.WriteAsync(streams.BOutput, PoolProtocolJson.ToFrame(PoolFrameKind.HelloAck, ack, PoolProtocolJson.Default.PoolHelloAck), CancellationToken.None);
 
         public PoolSession StartHostSession(CancellationToken cancellationToken)
         {

@@ -91,4 +91,51 @@ public sealed class PoolHostArgumentsTests
         parsed.Should().BeFalse();
         error.Should().Contain("--verbose");
     }
+
+    [Fact]
+    public void An_unknown_option_is_reported_before_a_duplicate()
+    {
+        var parsed = PoolHostArguments.TryParse(["--pool", "a", "--pool", "b", "--verbose", "1", "--replica", Replica, "--in", "7", "--out", "8"], out _, out var error);
+
+        parsed.Should().BeFalse();
+        error.Should().Contain("--verbose");
+    }
+
+    [Fact]
+    public void A_duplicate_is_reported_before_a_missing_option()
+    {
+        var parsed = PoolHostArguments.TryParse(["--out", "8", "--out", "9", "--pool", "default"], out _, out var error);
+
+        parsed.Should().BeFalse();
+        error.Should().Contain("--out").And.Contain("more than once");
+    }
+
+    [Fact]
+    public void A_missing_option_is_reported_before_an_invalid_value()
+    {
+        var parsed = PoolHostArguments.TryParse(["--pool", "Bad Id", "--replica", Replica, "--in", "7"], out _, out var error);
+
+        parsed.Should().BeFalse();
+        error.Should().Contain("--out").And.Contain("required");
+    }
+
+    [Theory]
+    [InlineData("--in", "abc")]
+    [InlineData("--in", "-1")]
+    [InlineData("--in", "1.5")]
+    [InlineData("--in", "99999999999")]
+    [InlineData("--out", "abc")]
+    [InlineData("--out", "-1")]
+    [InlineData("--out", "1.5")]
+    [InlineData("--out", "")]
+    public void A_handle_that_is_not_a_non_negative_integer_is_refused(string option, string value)
+    {
+        var args = new List<string> { "--pool", "default", "--replica", Replica, "--in", "7", "--out", "8" };
+        args[args.IndexOf(option) + 1] = value;
+
+        var parsed = PoolHostArguments.TryParse(args, out _, out var error);
+
+        parsed.Should().BeFalse();
+        error.Should().Contain(option);
+    }
 }

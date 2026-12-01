@@ -16,29 +16,40 @@ public sealed partial record PoolHostArguments(string PoolId, Guid PoolReplicaId
     {
         arguments = null;
         var values = new Dictionary<string, string>();
-        var missingValue = new HashSet<string>();
+        var seen = new HashSet<string>();
+        string? unknown = null;
+        string? duplicate = null;
         for (var index = 0; index < args.Count; index++)
         {
             var option = args[index];
             if (!Options.Contains(option))
             {
-                error = $"Unknown option '{option}'.";
-                return false;
-            }
-
-            if (values.ContainsKey(option) || missingValue.Contains(option))
-            {
-                error = $"The option {option} is given more than once.";
-                return false;
-            }
-
-            if (index + 1 >= args.Count)
-            {
-                missingValue.Add(option);
+                unknown ??= option;
                 continue;
             }
 
-            values[option] = args[++index];
+            if (seen.Contains(option))
+            {
+                duplicate ??= option;
+            }
+
+            seen.Add(option);
+            if (index + 1 < args.Count)
+            {
+                values.TryAdd(option, args[++index]);
+            }
+        }
+
+        if (unknown is not null)
+        {
+            error = $"Unknown option '{unknown}'.";
+            return false;
+        }
+
+        if (duplicate is not null)
+        {
+            error = $"The option {duplicate} is given more than once.";
+            return false;
         }
 
         foreach (var option in Options)
@@ -62,15 +73,15 @@ public sealed partial record PoolHostArguments(string PoolId, Guid PoolReplicaId
             return false;
         }
 
-        if (values[InOption].Length == 0)
+        if (!IsHandle(values[InOption]))
         {
-            error = $"The option {InOption} must not be empty.";
+            error = $"The option {InOption} must be a non-negative integer.";
             return false;
         }
 
-        if (values[OutOption].Length == 0)
+        if (!IsHandle(values[OutOption]))
         {
-            error = $"The option {OutOption} must not be empty.";
+            error = $"The option {OutOption} must be a non-negative integer.";
             return false;
         }
 
@@ -78,6 +89,9 @@ public sealed partial record PoolHostArguments(string PoolId, Guid PoolReplicaId
         error = null;
         return true;
     }
+
+    private static bool IsHandle(string value) =>
+        value.Length > 0 && value.All(char.IsAsciiDigit) && int.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out _);
 
     [GeneratedRegex(@"^[a-z0-9-]{1,63}\z")]
     private static partial Regex PoolIdPattern();
