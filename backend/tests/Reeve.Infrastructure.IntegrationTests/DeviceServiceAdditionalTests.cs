@@ -53,7 +53,7 @@ public sealed class DeviceServiceAdditionalTests
             new NoOpCompatibilityEnforcer(),
             instanceRows: new TablePluginInstanceRowStore(scopeFactory),
             TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), generationGuard: PermissivePluginGenerationGuard.Instance, runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(registry),
-            hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current, instanceRoutes: TestPluginInstanceRoutes.Create());
+            hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current);
 
         return (feed, manager);
     }

@@ -264,7 +264,7 @@ public sealed class PluginFactoryLaneParityTests : IDisposable
             timeProvider: TimeProvider.System,
             eligibility: new Reeve.Infrastructure.Cluster.ReplicaEligibility(),
             generationGuard: PermissivePluginGenerationGuard.Instance, runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
-            hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current, instanceRoutes: TestPluginInstanceRoutes.Create());
+            hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current);
     }
 
     private sealed class AllowAllCompatibilityEnforcer : Reeve.Application.Versioning.ICompatibilityEnforcer

@@ -143,12 +143,8 @@ public abstract class PluginInstanceManagerExitTestCore : IDisposable
             lifetime: _lifetime,
             instanceRows: CreateInstanceRowStore(scopeFactory),
             timeProvider: ManagerTimeProvider, hostRuntime: ManagerRuntimeVersion, eligibility: _eligibility,
-            generationGuard: CreateGenerationGuard(), instanceRoutes: InstanceRoutes = CreateInstanceRoutes());
+            generationGuard: CreateGenerationGuard());
     }
-
-    protected Reeve.Infrastructure.Plugins.Routes.PluginInstanceRoutes InstanceRoutes { get; private set; } = null!;
-
-    protected virtual Reeve.Infrastructure.Plugins.Routes.PluginInstanceRoutes CreateInstanceRoutes() => TestPluginInstanceRoutes.Create();
 
     protected virtual Reeve.Infrastructure.Plugins.Cluster.IPluginGenerationGuard CreateGenerationGuard() => PermissivePluginGenerationGuard.Instance;
 

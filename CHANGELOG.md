@@ -6,6 +6,13 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 
 ## [Unreleased]
 
+### Removed
+
+- **Breaking (plugin SDK):** `IPluginRoutes`, `IPluginRouteBuilder` and `PluginRouteOptions` are gone from
+  Reeve.PluginAbstractions, and the host no longer serves `api/plugin/{instanceId}/…`. A plugin serves HTTP through
+  `IHttpEndpointPlugin` under `api/plugins/{pluginTypeId}/…` with the `http.endpoints` permission. A plugin built
+  against an earlier SDK that implements `IPluginRoutes` fails with a type-load error on this host.
+
 ## [1.1.0] - 2026-12-01
 
 Upgrading from 1.0.1:

@@ -1350,10 +1350,6 @@ Reeve.PluginAbstractions.IPluginOAuthClientTokenStore.ListAsync(System.Threading
 Reeve.PluginAbstractions.IPluginOAuthClientTokenStore.SaveAsync(System.Guid pluginInstanceId, Reeve.PluginAbstractions.OAuthClientTokenSet! tokens, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 Reeve.PluginAbstractions.IPluginRegistration
 Reeve.PluginAbstractions.IPluginRegistration.GetPluginFactories() -> System.Collections.Generic.IReadOnlyCollection<Reeve.PluginAbstractions.IPluginFactory!>!
-Reeve.PluginAbstractions.IPluginRouteBuilder
-Reeve.PluginAbstractions.IPluginRouteBuilder.Map(string! pattern, System.Collections.Generic.IReadOnlyCollection<string!>! httpMethods, Microsoft.AspNetCore.Http.RequestDelegate! handler, Reeve.PluginAbstractions.PluginRouteOptions? options = null) -> void
-Reeve.PluginAbstractions.IPluginRoutes
-Reeve.PluginAbstractions.IPluginRoutes.MapRoutes(Reeve.PluginAbstractions.IPluginRouteBuilder! routes) -> void
 Reeve.PluginAbstractions.IPushDeviceAccess
 Reeve.PluginAbstractions.IPushDeviceAccess.DeletePushDeviceAsync(System.Guid deviceId, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task!
 Reeve.PluginAbstractions.IPushDeviceAccess.GetPushDevicesAsync(System.Guid userId, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Reeve.PluginAbstractions.PushDeviceInfo!>!>!
@@ -1851,14 +1847,6 @@ Reeve.PluginAbstractions.PluginPermissionDeniedException
 Reeve.PluginAbstractions.PluginPermissionDeniedException.Code.get -> string!
 Reeve.PluginAbstractions.PluginPermissionDeniedException.PluginPermissionDeniedException(string! code, string? detail = null) -> void
 Reeve.PluginAbstractions.PluginPermissions
-Reeve.PluginAbstractions.PluginRouteOptions
-Reeve.PluginAbstractions.PluginRouteOptions.<Clone>$() -> Reeve.PluginAbstractions.PluginRouteOptions!
-Reeve.PluginAbstractions.PluginRouteOptions.AllowAnonymous.get -> bool
-Reeve.PluginAbstractions.PluginRouteOptions.AllowAnonymous.init -> void
-Reeve.PluginAbstractions.PluginRouteOptions.Equals(Reeve.PluginAbstractions.PluginRouteOptions? other) -> bool
-Reeve.PluginAbstractions.PluginRouteOptions.PluginRouteOptions() -> void
-Reeve.PluginAbstractions.PluginRouteOptions.RequiredPermission.get -> string?
-Reeve.PluginAbstractions.PluginRouteOptions.RequiredPermission.init -> void
 Reeve.PluginAbstractions.PluginTrustedCertificate
 Reeve.PluginAbstractions.PluginTrustedCertificate.<Clone>$() -> Reeve.PluginAbstractions.PluginTrustedCertificate!
 Reeve.PluginAbstractions.PluginTrustedCertificate.Equals(Reeve.PluginAbstractions.PluginTrustedCertificate? other) -> bool
@@ -2535,9 +2523,6 @@ override Reeve.PluginAbstractions.PluginHttpClientOptions.ToString() -> string!
 override Reeve.PluginAbstractions.PluginManifestPermissions.Equals(object? obj) -> bool
 override Reeve.PluginAbstractions.PluginManifestPermissions.GetHashCode() -> int
 override Reeve.PluginAbstractions.PluginManifestPermissions.ToString() -> string!
-override Reeve.PluginAbstractions.PluginRouteOptions.Equals(object? obj) -> bool
-override Reeve.PluginAbstractions.PluginRouteOptions.GetHashCode() -> int
-override Reeve.PluginAbstractions.PluginRouteOptions.ToString() -> string!
 override Reeve.PluginAbstractions.PluginTrustedCertificate.Equals(object? obj) -> bool
 override Reeve.PluginAbstractions.PluginTrustedCertificate.GetHashCode() -> int
 override Reeve.PluginAbstractions.PluginTrustedCertificate.ToString() -> string!
@@ -2845,8 +2830,6 @@ static Reeve.PluginAbstractions.PluginManifestPermissions.operator ==(Reeve.Plug
 static Reeve.PluginAbstractions.PluginPermissions.DeclaresDeviceScopedCode(System.Collections.Generic.IEnumerable<string!>! codes) -> bool
 static Reeve.PluginAbstractions.PluginPermissions.DeclaresHostScopedCode(System.Collections.Generic.IEnumerable<string!>! codes) -> bool
 static Reeve.PluginAbstractions.PluginPermissions.IsKnown(string! code) -> bool
-static Reeve.PluginAbstractions.PluginRouteOptions.operator !=(Reeve.PluginAbstractions.PluginRouteOptions? left, Reeve.PluginAbstractions.PluginRouteOptions? right) -> bool
-static Reeve.PluginAbstractions.PluginRouteOptions.operator ==(Reeve.PluginAbstractions.PluginRouteOptions? left, Reeve.PluginAbstractions.PluginRouteOptions? right) -> bool
 static Reeve.PluginAbstractions.PluginTrustedCertificate.operator !=(Reeve.PluginAbstractions.PluginTrustedCertificate? left, Reeve.PluginAbstractions.PluginTrustedCertificate? right) -> bool
 static Reeve.PluginAbstractions.PluginTrustedCertificate.operator ==(Reeve.PluginAbstractions.PluginTrustedCertificate? left, Reeve.PluginAbstractions.PluginTrustedCertificate? right) -> bool
 static Reeve.PluginAbstractions.RedescribeOptions.operator !=(Reeve.PluginAbstractions.RedescribeOptions? left, Reeve.PluginAbstractions.RedescribeOptions? right) -> bool

@@ -243,63 +243,17 @@ Implement start, stop, health and async disposal. **`StartAsync` must observe it
 | `Unknown` | Registered but not running. |
 | `Faulted` | Host-set only. Threw during start. |
 
-### HTTP routes
+### HTTP endpoints
 
-A native plugin serves HTTP by implementing `IPluginRoutes` on the plugin instance. The host calls `MapRoutes` after `StartAsync` returns and hands it an `IPluginRouteBuilder`. Each `Map` describes one route with a pattern relative to the instance prefix `api/plugin/{instanceId}`, its HTTP methods, a `RequestDelegate` and its access rules.
+A plugin serves HTTP by implementing `IHttpEndpointPlugin` on the plugin instance and requesting the `http.endpoints` permission. The host serves `api/plugins/{pluginTypeId}/{**rest}` for `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD` and `OPTIONS`, to callers that hold `integrations.manage`, and passes each request to `HandleRequestAsync` as an `HttpEndpointRequest`:
 
-```csharp
-public sealed class MyPlugin : IReevePlugin, IPluginRoutes
-{
-    public void MapRoutes(IPluginRouteBuilder routes)
-    {
-        routes.Map("status", ["GET"], context => context.Response.WriteAsJsonAsync(_status));
-        routes.Map("devices/{id}/name", ["PUT"], async context =>
-        {
-            var id = (string)context.Request.RouteValues["id"]!;
-            var body = await context.Request.ReadFromJsonAsync<RenameRequest>();
-            await RenameAsync(id, body!.Name);
-        }, new PluginRouteOptions { RequiredPermission = "devices.manage" });
-    }
-}
-```
+- `Path` is the part after the prefix, and `Query` the query string without its `?`.
+- `Headers` carries only `Accept`, `Accept-Language`, `Accept-Encoding`, `Content-Type`, `Content-Length`, `User-Agent` and `X-Request-Id`. The caller's credentials never reach the plugin.
+- `Body` is the request body as text, or null when there is none.
 
-The first route answers `GET /api/plugin/<instance id>/status`, with the id in the "D" GUID format.
+The answer is the `HttpEndpointResponse` the handler returns. A status of 0 or below answers 200. Only content and caching headers reach the client, and every response carries `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox`, so a served page runs no script. A handler that throws answers 500, and the exception does not reach the client. The host waits for the acknowledgement of the request's writes as it does for its own routes.
 
-**Access.** Without options a route requires a signed-in caller with an access token. `AllowAnonymous` serves any caller. `RequiredPermission` names a permission code the host guards its own routes with, and the authorization policy of that name checks it. The accepted codes are:
-
-- `automations.manage`, `scenes.manage`, `helpers.manage`
-- `devices.view`, `devices.control`, `devices.manage`
-- `integrations.manage`, `secrets.bind`, `users.manage`, `home.manage`
-- `locations.view` (which `home.manage` also grants), `geofences.view`, `geofences.manage`
-- `utility.view`, `utility.manage`
-- `dashboards.view`, `dashboards.edit`, `dashboards.manage`
-- `notifications.send`, `audit.view`
-- `rooms.manage`
-- `blueprints.repositories.manage`, `blueprints.install`, `widgets.repositories.manage`, `widgets.install`
-- `cameras.media.view`, `cameras.media.manage`, `babymonitor.manage`, `workloads.approve`
-
-Any other code, such as `rooms.view` or `scenes.control`, which the host checks only inside its own handlers, is refused. The host keeps plugin routes out of the API description.
-
-**Writes.** The host waits for the acknowledgement of the request's writes when the handler starts the response, or when the handler returns if it has not started it. Commit before writing, because a write made after the response started is not awaited. A commit the host refuses throws `InvalidOperationException`. When the host refuses or cannot confirm the write, the answer is the one a host route gets:
-
-- A handler that lets that exception propagate gets the error envelope: `503` with `Retry-After` and `write_refused`.
-- A handler that returns a status below 400 without writing a body gets that envelope, or `202` and `write_unconfirmed`, in place of the status and headers it set.
-- A handler that returns a status below 400 and has written a body keeps the body under `503` with `Retry-After` or `202`. Its client reads the status, not the body.
-- A status of 400 or above stays. An unconfirmed write adds `Reeve-Replication: unconfirmed` to it.
-
-**Input.** A handler reads route values from `HttpRequest.RouteValues` and a body with `ReadFromJsonAsync<T>`. There is no parameter binding.
-
-**Services.** The handler's `HttpContext` is its own, and its `RequestServices` resolve no host service, during the handler and in any callback it registers (`OnStarting`, `OnCompleted`). They answer only what the ASP.NET Core helpers need, so `WriteAsJsonAsync`, `ReadFromJsonAsync` and an `IResult` you execute yourself (`await Results.Ok(value).ExecuteAsync(context)`) work, with the default web JSON options. Every other type, including the service provider, scope factory and keyed services, resolves to null or throws. The authentication results (`Results.Forbid`, `Challenge`, `SignIn`, `SignOut`, `HttpContext.ForbidAsync`) and a file result by virtual path throw, so set the status code instead. Reach the host through the instance's `IPluginHostServices`, and log through its `Logger`.
-
-**What a handler may rely on.** The request (method, path, route values, query, headers and body), the response, the caller's claims in `HttpContext.User`, and `HttpContext.RequestAborted`. Connection details, request features and items that host middleware sets are not part of the contract, and `Items` starts empty. Do not replace `Request.Body` or `Response.Body`: the replacement lives only on the handler's context, so the host neither reads nor tracks what is written through it.
-
-**Refused route sets.** The host refuses the whole set, logs an error and keeps the instance running without routes when `MapRoutes` throws or when a route:
-
-- has a rooted pattern (`/…` or `~/…`), a `.` or `..` segment, a pattern that does not parse, or a constraint the host does not know
-- has no handler, no method, or a method that is not an HTTP token
-- requires a permission the host has no policy for, or both allows anonymous callers and requires a permission
-
-Every start maps the routes again and replaces the instance's set, so a reload or a configuration edit serves the new code at once. While the instance runs, a path or method under its prefix that the set does not map answers 404, a dropped route included. While it is stopped or reloading, every path under its prefix answers 503 if the instance has served routes on this replica since the host started, and 404 otherwise. A request routed just before a stop, a reload or a delete and handled after it gets that answer too, and never reaches the replaced instance's code.
+A request reaches a running instance of the type whose grant includes `http.endpoints`. Without one the path answers 404. Which instance answers when several run is not defined, so serve what belongs to the plugin type rather than to one instance.
 
 ## Using the host facade
 
