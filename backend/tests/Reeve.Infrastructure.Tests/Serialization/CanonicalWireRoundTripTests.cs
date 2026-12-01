@@ -10,7 +10,6 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Telemetry;
 using Reeve.Contracts.Serialization;
 using Reeve.Infrastructure.Cluster;
-using Reeve.Infrastructure.Plugins.Mqtt;
 using StackExchange.Redis;
 using Xunit;
 

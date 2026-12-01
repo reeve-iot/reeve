@@ -52,7 +52,7 @@ public sealed class PluginManagementService(
     Reeve.Workloads.EntityFrameworkCore.Persistence.WorkloadsDbContext workloadsDbContext,
     IActivePluginUpdates activeUpdates,
     Reeve.Infrastructure.Workloads.Consent.IWorkloadConsentEnforcer? consentEnforcer,
-    Reeve.Infrastructure.Plugins.Mqtt.IReplicaIdentity replicaIdentity,
+    Reeve.Infrastructure.Cluster.IReplicaIdentity replicaIdentity,
     IDeviceHistorySweepSignal historySweep,
     Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts deviceAlerts,
     Reeve.Workloads.Core.WorkloadParameterSecretCodec workloadParameterSecretCodec,

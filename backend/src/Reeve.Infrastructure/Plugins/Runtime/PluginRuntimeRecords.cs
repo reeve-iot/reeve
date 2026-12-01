@@ -3,7 +3,6 @@ using Microsoft.Extensions.Hosting;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Bootstrap;
 using Reeve.Infrastructure.Cluster;
-using Reeve.Infrastructure.Plugins.Mqtt;
 
 namespace Reeve.Infrastructure.Plugins.Runtime;
 

@@ -5,7 +5,7 @@ using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Mqtt;
+using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Tests.Shared.Fakes;
 using Xunit;

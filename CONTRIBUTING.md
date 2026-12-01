@@ -82,7 +82,7 @@ dotnet test Reeve.slnx --filter "FullyQualifiedName~YourTestName"
 ```
 
 An unfiltered `dotnet test Reeve.slnx` also runs the integration projects. They run against real containerised
-TimescaleDB, Redis and an MQTT test broker through `WebApplicationFactory`, so Docker must be running. Never use an
+TimescaleDB and Redis through `WebApplicationFactory`, so Docker must be running. Never use an
 in-memory or SQLite substitute, because the schema, the time-series behaviour and the concurrency semantics are what
 is under test.
 

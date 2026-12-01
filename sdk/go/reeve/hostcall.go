@@ -100,9 +100,6 @@ func wasmCacheRemove(reqPtr uint64) uint64
 //go:wasmimport extism:host/user cache_get_delete
 func wasmCacheGetDelete(reqPtr uint64) uint64
 
-//go:wasmimport extism:host/user mqtt_publish
-func wasmMqttPublish(reqPtr uint64) uint64
-
 //go:wasmimport extism:host/user plugins_get_peers
 func wasmPluginsGetPeers(reqPtr uint64) uint64
 
@@ -146,7 +143,6 @@ func hostCacheGet(p uint64) uint64               { return wasmCacheGet(p) }
 func hostCacheSet(p uint64) uint64               { return wasmCacheSet(p) }
 func hostCacheRemove(p uint64) uint64            { return wasmCacheRemove(p) }
 func hostCacheGetDelete(p uint64) uint64         { return wasmCacheGetDelete(p) }
-func hostMqttPublish(p uint64) uint64            { return wasmMqttPublish(p) }
 func hostPluginsGetPeers(p uint64) uint64        { return wasmPluginsGetPeers(p) }
 func hostPluginsInvoke(p uint64) uint64          { return wasmPluginsInvoke(p) }
 func hostUsersPushList(p uint64) uint64          { return wasmUsersPushList(p) }

@@ -69,7 +69,6 @@ extern "ExtismHost" {
     pub(crate) fn cache_set(req: String) -> String;
     pub(crate) fn cache_remove(req: String) -> String;
     pub(crate) fn cache_get_delete(req: String) -> String;
-    pub(crate) fn mqtt_publish(req: String) -> String;
     pub(crate) fn plugins_get_peers(req: String) -> String;
     pub(crate) fn plugins_invoke(req: String) -> String;
     pub(crate) fn users_push_list(req: String) -> String;

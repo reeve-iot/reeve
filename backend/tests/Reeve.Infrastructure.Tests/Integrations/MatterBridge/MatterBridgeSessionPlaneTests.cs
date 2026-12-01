@@ -10,7 +10,7 @@ using Reeve.Contracts.Devices.Canonical;
 using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Infrastructure.Workloads.Gateway.Cluster;
-using Reeve.Infrastructure.Plugins.Mqtt;
+using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Tests.Plugins.Workloads;
 using Reeve.MatterBridge.Protocol;
 using Reeve.Workloads.Abstractions;

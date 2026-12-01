@@ -14,11 +14,9 @@ using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.ObjectStorage;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Mqtt;
 using Reeve.Infrastructure.Security;
 using Reeve.Infrastructure.Workloads.HostBootstrap;
 using Reeve.PluginAbstractions;
-using Reeve.PluginAbstractions.Mqtt;
 using StackExchange.Redis;
 
 namespace Reeve.Infrastructure.Tests.Security;
@@ -91,7 +89,6 @@ public sealed class HostTlsWiringTests
         return new DefaultSubFacadeWiring(
             scopeFactory,
             Substitute.For<IConnectionMultiplexer>(),
-            Substitute.For<IReplicaIdentity>(),
             new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
             new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
             new PluginDeviceOwnershipIndex(),
@@ -111,7 +108,7 @@ public sealed class HostTlsWiringTests
     }
 
     private static IReadOnlyDictionary<Type, object> PluginBag(IHostTlsTrust trust) => PluginWiring(trust).Wire(
-        [PluginPermissions.HttpOutbound, PluginPermissions.MqttOutbound], PluginDeviceTypeScope.AllTypes, PluginEgressScope.FromGrant(PluginHostScope.FromTokens(["localhost"])),
+        [PluginPermissions.HttpOutbound], PluginDeviceTypeScope.AllTypes, PluginEgressScope.FromGrant(PluginHostScope.FromTokens(["localhost"])),
         new PluginHostServicesContext(PluginHostServicesFlow.SteadyState, Guid.NewGuid(), RepositoryId: Guid.NewGuid(), PluginTypeId: "p.type",
             Requested: PluginManifestPermissions.Empty, SystemUserId: Guid.NewGuid(), Logger: NullLogger.Instance));
 
@@ -346,96 +343,4 @@ public sealed class HostTlsWiringTests
         (await empty.TryUpgradeAsync(gateway, CancellationToken.None)).Reachable.Should().BeFalse();
     }
 
-    private static async Task<bool> MqttReachesAsync(LoopbackTlsServer server, string? caFilePath, IHostTlsTrust trust)
-    {
-        await using var connection = new MqttConnection(
-            new MqttConnectionOptions(Role: "tls-test", UseTls: true, Host: "localhost", Port: server.Port, CaFilePath: caFilePath),
-            "replica", Guid.NewGuid(), NullLogger.Instance, hostTlsTrust: trust,
-            availabilityLeaderProvider: Reeve.Infrastructure.Tests.Plugins.Mqtt.SoleLeader.Provider());
-        await connection.ConnectAsync(CancellationToken.None);
-        return await server.WaitForOutcomeAsync(TimeSpan.FromSeconds(20));
-    }
-
-    [Fact]
-    public async Task A_plugin_mqtt_connection_from_the_facade_trusts_the_listed_ca_only()
-    {
-        using var ca = new TestCa();
-        using var leaf = ca.IssueServer();
-        await using var listedServer = new LoopbackTlsServer(leaf);
-        await using var emptyServer = new LoopbackTlsServer(leaf);
-        var tls = (Func<LoopbackTlsServer, MqttConnectionOptions>)(server =>
-            new MqttConnectionOptions(Role: "tls-test", UseTls: true, Host: "localhost", Port: server.Port));
-
-        await using (var listed = ((IMqttEgress)PluginBag(Listing(ca))[typeof(IMqttEgress)]).CreateMqttConnection(tls(listedServer)))
-        {
-            await listed.ConnectAsync(CancellationToken.None);
-            (await listedServer.WaitForOutcomeAsync(TimeSpan.FromSeconds(20))).Should().BeTrue();
-        }
-
-        await using var empty = ((IMqttEgress)PluginBag(HostTlsTrust.None)[typeof(IMqttEgress)]).CreateMqttConnection(tls(emptyServer));
-        await empty.ConnectAsync(CancellationToken.None);
-        (await emptyServer.WaitForOutcomeAsync(TimeSpan.FromSeconds(20))).Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task An_mqtt_connection_without_a_ca_file_trusts_the_listed_ca_only()
-    {
-        using var ca = new TestCa();
-        using var leaf = ca.IssueServer();
-        await using var listedServer = new LoopbackTlsServer(leaf);
-        await using var emptyServer = new LoopbackTlsServer(leaf);
-
-        (await MqttReachesAsync(listedServer, null, Listing(ca))).Should().BeTrue();
-        (await MqttReachesAsync(emptyServer, null, HostTlsTrust.None)).Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task An_mqtt_connection_with_a_ca_file_does_not_widen_to_the_list()
-    {
-        using var signer = new TestCa("Signer");
-        using var other = new TestCa("Other");
-        using var leaf = signer.IssueServer();
-        var otherFile = Path.GetTempFileName();
-        var signerFile = Path.GetTempFileName();
-        try
-        {
-            await File.WriteAllTextAsync(otherFile, other.Pem);
-            await File.WriteAllTextAsync(signerFile, signer.Pem);
-            await using var pinnedElsewhere = new LoopbackTlsServer(leaf);
-            await using var pinnedToSigner = new LoopbackTlsServer(leaf);
-
-            (await MqttReachesAsync(pinnedElsewhere, otherFile, Listing(signer))).Should().BeFalse();
-            (await MqttReachesAsync(pinnedToSigner, signerFile, HostTlsTrust.None)).Should().BeTrue();
-        }
-        finally
-        {
-            File.Delete(otherFile);
-            File.Delete(signerFile);
-        }
-    }
-
-    [Theory]
-    [InlineData("other.example", false)]
-    [InlineData("localhost", true)]
-    public async Task An_mqtt_connection_with_a_ca_file_refuses_a_certificate_of_that_ca_for_another_host_or_usage(
-        string dnsName, bool clientAuthOnly)
-    {
-        using var signer = new TestCa("Signer");
-        using var leaf = signer.IssueServer(dnsName, clientAuthOnly: clientAuthOnly);
-        var signerFile = Path.GetTempFileName();
-        try
-        {
-            await File.WriteAllTextAsync(signerFile, signer.Pem);
-            await using var impostor = new LoopbackTlsServer(leaf);
-            using var genuineLeaf = signer.IssueServer();
-            await using var genuine = new LoopbackTlsServer(genuineLeaf);
-
-            (await MqttReachesAsync(impostor, signerFile, HostTlsTrust.None)).Should().BeFalse();
-            (await MqttReachesAsync(genuine, signerFile, HostTlsTrust.None)).Should().BeTrue();
-        }
-        finally
-        {
-            File.Delete(signerFile);
-        }
-    }
 }

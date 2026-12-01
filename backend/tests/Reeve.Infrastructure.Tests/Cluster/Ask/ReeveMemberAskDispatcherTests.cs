@@ -7,7 +7,6 @@ using NSubstitute;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Cluster.Ask;
-using Reeve.Infrastructure.Plugins.Mqtt;
 
 namespace Reeve.Infrastructure.Tests.Cluster.Ask;
 

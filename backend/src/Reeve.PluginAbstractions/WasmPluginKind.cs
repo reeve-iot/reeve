@@ -22,11 +22,11 @@ public enum WasmPluginKind
     /// host owns the subscription). The guest returns a fire-decision.</summary>
     Trigger = 4,
 
-    /// <summary>MQTT subscribe: an ingest-only <c>IInputPlugin</c>. The host owns the managed MQTT
-    /// connection and PUSHES messages to <c>on_event</c>; the guest emits state via <c>device_emit_*</c>.</summary>
+    /// <summary>The <c>mqtt-subscriber</c> kind. The host refuses a module that reports it, with the reason
+    /// <c>removed_kind</c>: the WebAssembly lane has no MQTT.</summary>
     MqttSubscriber = 5,
 
-    /// <summary>Full <c>IInputPlugin</c> driver. Inbound mirrors <see cref="MqttSubscriber"/>; outbound,
-    /// the host hands canonical command intent through <c>execute</c> and the guest translates to vendor wire form.</summary>
+    /// <summary>The <c>device-driver</c> kind. The host refuses a module that reports it, with the reason
+    /// <c>removed_kind</c>: the WebAssembly lane has no MQTT.</summary>
     DeviceDriver = 6,
 }

@@ -8,7 +8,7 @@ using Reeve.Application.Bootstrap;
 using Reeve.Application.Plugins;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Mqtt;
+using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Plugins.Wasm;
 using Reeve.Infrastructure.Workloads.ModuleSwap;
@@ -211,7 +211,7 @@ public sealed class BootWaitTests : IDisposable
     {
         var identity = Substitute.For<IReplicaIdentity>();
         identity.ReplicaId.Returns("replica-a");
-        var membership = new Reeve.Infrastructure.Cluster.ReplicaProcessIdentity(Substitute.For<Reeve.Infrastructure.Plugins.Mqtt.IReplicaIdentity>());
+        var membership = new Reeve.Infrastructure.Cluster.ReplicaProcessIdentity(Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>());
         var lifetime = Substitute.For<IHostApplicationLifetime>();
         lifetime.ApplicationStopping.Returns(_stopping.Token);
         return new PluginRuntimeRecords(

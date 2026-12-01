@@ -5,7 +5,7 @@
 | Tier | Runner | Subject | May assume |
 | --- | --- | --- | --- |
 | Backend unit | xUnit v3 with AwesomeAssertions and NSubstitute | One class and its collaborators | Nothing about the database provider. Much of this tier runs on the in-memory provider |
-| Backend integration (API) | xUnit v3 over the real application | The whole stack | Containerised PostgreSQL/TimescaleDB, Redis and MQTT. In-memory or file-database substitutes for persistence or session storage are not allowed |
+| Backend integration (API) | xUnit v3 over the real application | The whole stack | Containerised PostgreSQL/TimescaleDB and Redis. In-memory or file-database substitutes for persistence or session storage are not allowed |
 | Backend integration (infrastructure) | xUnit v3 | The persistence layer | A throwaway database force-dropped and recreated per test, with the real migration applied |
 | Frontend unit | Vitest with Testing Library and a request-mocking service worker | Components and pure modules | One shared module registry per worker. Charts do not render |
 | Mobile unit | xUnit v3 against the platform-free core project only | View models and services | No page, host, activity or container can be constructed |
@@ -279,7 +279,7 @@ polls for an absence.
 | # | Check | Observer |
 |---|---|---|
 | 1 | sign-in and configuration write | a cookie issued by one replica is accepted by the others. A room, a helper and an automation written through a replica of each build answer 201 and are read back once on the other replicas |
-| 2 | an event fires once | a StateChange trigger on the MQTT fixture's switch. Per step the fire claim keys are cleared, OFF then ON is published, and exactly one run and one `holder-claim:fire:*` key are expected. The stack widens `Workflow:Engine:FireDedupWindowSeconds` to 120 s so the key outlives the wait for the run |
+| 2 | an event fires once | a StateChange trigger on the switch endpoint's switch. Per step the fire claim keys are cleared, OFF then ON is posted to the endpoint, and exactly one run and one `holder-claim:fire:*` key are expected. The stack widens `Workflow:Engine:FireDedupWindowSeconds` to 120 s so the key outlives the wait for the run |
 | 3 | one owner per unit kind | the candidate's `unit:` capabilities contain every baseline one. Each `reeve_cluster.owned` row of a baseline kind has a live owner holding its capability |
 | 4 | plugin update | on a mixed step an update of a deployment-bearing plugin answers 409 `host_builds_mixed` on a replica of each build. After the leg's last replacement the same call is accepted |
 | 5 | parameter encryption | a fresh sentinel written to a workload parameter is absent from the stored rows and `enc:v1:` is present (a direct read) |
@@ -288,9 +288,10 @@ polls for an absence.
 The driver exits 1 when a check fails and 2 on an infrastructure fault or an incomplete step. A check that did not run
 is a failure.
 
-The fixtures are offline. A `registry:2` service serves WASM plugins: an MQTT switch driver and three copies of the
-peer-service module that declare a deployment. Two copies are updated by check 4, and the third is never updated, so
-check 5's parameter write is not refused by a pending update. An MQTT message is the only simulated input. The
+The fixtures are offline. A `registry:2` service serves WASM plugins: a switch endpoint (`switch-endpoint.wasm`) and
+three copies of the peer-service module that declare a deployment. Two copies are updated by check 4, and the third
+is never updated, so check 5's parameter write is not refused by a pending update. The only simulated input is a
+`POST` of `ON` or `OFF` to the switch endpoint, which reports the switch through `device-emit-*`. The
 deployment copies run peer-service because its `describe()` echoes no permissions, so a manifest declaring
 `workloads.deploy` is not refused by the echo cross-check.
 

@@ -11,7 +11,7 @@ using Reeve.Application.Bootstrap;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Mqtt;
+using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Workloads.PluginRoll;
 using Reeve.PluginAbstractions;
@@ -615,7 +615,7 @@ public sealed class PluginRollTurnRunnerTests : IDisposable
     {
         var identity = Substitute.For<IReplicaIdentity>();
         identity.ReplicaId.Returns(Me);
-        var membership = new Reeve.Infrastructure.Cluster.ReplicaProcessIdentity(Substitute.For<Reeve.Infrastructure.Plugins.Mqtt.IReplicaIdentity>());
+        var membership = new Reeve.Infrastructure.Cluster.ReplicaProcessIdentity(Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>());
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(new DateTimeOffset(2026, 9, 26, 12, 0, 0, TimeSpan.Zero));
         _registry = new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System, bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());

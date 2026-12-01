@@ -7,7 +7,6 @@ using Reeve.Application.Bootstrap;
 using Reeve.Application.Configuration;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Configuration.Managed;
-using Reeve.Infrastructure.Plugins.Mqtt;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Cluster;

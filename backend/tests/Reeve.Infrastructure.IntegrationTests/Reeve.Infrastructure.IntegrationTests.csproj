@@ -20,7 +20,6 @@
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
-    <PackageReference Include="MQTTnet" />
     <PackageReference Include="Testcontainers" />
     <PackageReference Include="Extism.Sdk" />
     <PackageReference Include="NSubstitute" />

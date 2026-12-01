@@ -52,17 +52,16 @@ not in the SDK.
 
 The kinds are workflow-block (`describe` and `execute`), notification-sink
 (`describe`, `send` and `test`), http-endpoint (`describe` and `handle_request`), and the
-host-push worlds trigger, mqtt-subscriber and device-driver (`describe` and `on_event`,
-plus `execute` for a device-driver; use `HandleOnEvent` and `HandleExecuteCommand`, see
-[`examples/mqtt-device-driver`](examples/mqtt-device-driver)).
+host-push trigger (`describe` and `on_event`; use `HandleOnEvent`). An http-endpoint can report
+devices through the `DeviceEmit*` imports, see [`examples/switch-endpoint`](examples/switch-endpoint).
 
 A trigger needs `devices.read`: the host delivers device-state events to it only when its
 granted permissions include `devices.read`, and only for the device types the grant covers. A
 trigger without that grant is armed but never receives an event, and the host logs a warning when
 it arms it.
 
-> **`on_event` and `execute` must not block.** The host calls your handler once per event and you must return
-> promptly: no loops, no sleeps, no long-running or blocking I/O. The host owns the connection or subscription and the
+> **`on_event` must not block.** The host calls your handler once per event and you must return
+> promptly: no loops, no sleeps, no long-running or blocking I/O. The host owns the subscription and the
 > event loop, so your guest is a quick reaction: parse the event, call host imports, return. The host delivers one
 > event at a time per instance and gives each a 10 second timeout. A handler that exceeds it is cancelled and the
 > event may be dropped.
@@ -149,7 +148,6 @@ for binary payloads is handled internally.
 | `device_emit_state` | baseline | `reeve.DeviceEmitState(deviceSourceID, stateJSON string) error` |
 | `device_emit_availability` | baseline | `reeve.DeviceEmitAvailability(deviceSourceID string, online bool) error` |
 | `device_emit_removed` | baseline | `reeve.DeviceEmitRemoved(deviceSourceID string) error` |
-| `mqtt_publish` | `mqtt.outbound` | `reeve.MqttPublish(topic, payload string, qos uint8, retain bool) error` |
 | `http_fetch` | `http.outbound` | `reeve.HTTPFetch(reeve.HTTPRequest) (*reeve.HTTPResponse, error)` |
 | `devices_list` | `devices.read` | `reeve.DevicesList() ([]json.RawMessage, error)` |
 | `devices_get` | `devices.read` | `reeve.DevicesGet(id) (json.RawMessage, error)` |

@@ -51,7 +51,6 @@ _GATED: List[str] = [
     "cache_set",
     "cache_remove",
     "cache_get_delete",
-    "mqtt_publish",
     "plugins_get_peers",
     "plugins_invoke",
     "users_push_list",
@@ -65,8 +64,6 @@ _WORLDS: Dict[str, Tuple[bool, List[str]]] = {
     "notification-sink": (True,  ["describe", "send", "test", "handle_peer_call"]),
     "http-endpoint":     (True,  ["describe", "handle_request", "handle_peer_call"]),
     "trigger":           (True,  ["describe", "on_event"]),
-    "mqtt-subscriber":   (True,  ["describe", "on_event", "handle_peer_call"]),
-    "device-driver":     (True,  ["describe", "on_event", "execute", "handle_peer_call"]),
 }
 
 
@@ -80,16 +77,9 @@ _EXPORT_BODY: Dict[str, str] = {
     "handle_peer_call":"    reeve.exports.handle_peer_call(_handle_peer_call)",
 }
 
-_EXPORT_BODY_BY_WORLD: Dict[str, Dict[str, str]] = {
-    "device-driver": {
-        "execute": "    reeve.exports.handle_command(_execute)",
-    },
-}
-
-
-def _export_body(world: str, name: str) -> str:
-    """The one-liner delegating body for `name`, honouring per-world overrides."""
-    return _EXPORT_BODY_BY_WORLD.get(world, {}).get(name, _EXPORT_BODY[name])
+def _export_body(name: str) -> str:
+    """The one-liner delegating body for `name`."""
+    return _EXPORT_BODY[name]
 
 
 
@@ -138,18 +128,11 @@ def _callback_skeletons(world: str, export_names: List[str]) -> str:
             )
 
     if "execute" in export_names:
-        if world == "device-driver":
-            parts.append(
-                "def _execute(command_json):\n"
-                "    # TODO: parse command_json and translate each canonical value to vendor wire form\n"
-                '    return "{}"\n'
-            )
-        else:
-            parts.append(
-                "def _execute(block_type_id, inputs):\n"
-                "    # TODO: dispatch on block_type_id; return a dict of output-port -> value\n"
-                "    return {\"result\": inputs.get(\"name\", \"\")}\n"
-            )
+        parts.append(
+            "def _execute(block_type_id, inputs):\n"
+            "    # TODO: dispatch on block_type_id; return a dict of output-port -> value\n"
+            "    return {\"result\": inputs.get(\"name\", \"\")}\n"
+        )
 
     if "send" in export_names:
         parts.append(
@@ -222,7 +205,7 @@ def render(world: str) -> str:
     stubs = "\n".join(_import_stub(op) for op in ops)
 
     export_defs = "\n\n".join(
-        f"@extism.plugin_fn\ndef {name}():\n{_export_body(world, name)}"
+        f"@extism.plugin_fn\ndef {name}():\n{_export_body(name)}"
         for name in export_names
     )
 

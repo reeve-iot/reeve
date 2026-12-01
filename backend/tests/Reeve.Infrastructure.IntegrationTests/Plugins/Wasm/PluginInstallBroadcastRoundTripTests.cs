@@ -8,7 +8,7 @@ using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Automations;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Mqtt;
+using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Wasm;
 using Reeve.PluginAbstractions;
 using Reeve.Tests.Shared.Fakes;

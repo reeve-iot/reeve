@@ -30,13 +30,13 @@ public sealed class WasmHotInstallFactoryKindsTests
     }
 
     [Theory]
-    [InlineData("mqtt-subscribe", "reeve.example.mqtt-sub")]
+    [InlineData("mqtt-subscriber", "reeve.example.mqtt-sub")]
     [InlineData("device-driver", "reeve.example.driver")]
-    public async Task Installing_an_enabled_mqtt_or_driver_starts_it_without_restart(string kind, string typeId)
+    public async Task Installing_a_removed_mqtt_kind_starts_nothing(string kind, string typeId)
     {
         var (bytes, sha) = MinimalModule();
         var harness = await WasmHotInstallHarness.CreateAsync(
-            $"{nameof(Installing_an_enabled_mqtt_or_driver_starts_it_without_restart)}_{kind}",
+            $"{nameof(Installing_a_removed_mqtt_kind_starts_nothing)}_{kind}",
             bytes, runtimeOverride: RuntimeReporting(kind));
         var (repoId, version) = await harness.SeedWasmReleaseAsync(
             typeId, "plugin.wasm", sha, requestedCodes: new[] { PluginPermissions.MqttOutbound },
@@ -52,10 +52,10 @@ public sealed class WasmHotInstallFactoryKindsTests
                 AcknowledgedAnomalies: new[] { "unsigned_install" }, InstanceId: instanceId),
             CancellationToken.None);
 
-        response.RequiresRestart.Should().BeFalse(
-            "an mqtt/driver install with the mqtt grant must hot-start without a restart");
-        harness.Manager.GetInputPlugin(instanceId)
-            .Should().NotBeNull("the ingest/driver plugin must be running the instant install returns");
+        response.RequiresRestart.Should().BeFalse();
+        response.ArtifactRejectedReason.Should().Contain("removed_kind");
+        harness.Manager.GetArtifactRejected(instanceId).Should().Contain("removed_kind");
+        harness.Manager.GetLoadedPlugin(instanceId).Should().BeNull();
 
         await harness.Manager.StopAllAsync(CancellationToken.None);
         harness.Dispose();

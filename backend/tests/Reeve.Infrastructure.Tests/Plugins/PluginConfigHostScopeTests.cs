@@ -9,11 +9,10 @@ using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Auditing;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Mqtt;
+using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Security;
 using Reeve.Infrastructure.Tests.Security;
 using Reeve.PluginAbstractions;
-using Reeve.PluginAbstractions.Mqtt;
 using Reeve.PluginAbstractions.Repairs;
 using Xunit;
 
@@ -165,24 +164,6 @@ public sealed class PluginConfigHostScopeTests
         if (admitted) await send.Should().NotThrowAsync();
         else await send.Should().ThrowAsync<PluginEgressNotAllowedException>();
         inner.Calls.Should().Be(admitted ? 1 : 0);
-    }
-
-    [Theory]
-    [InlineData("broker.local", 8883, true)]
-    [InlineData("broker.local", null, false)]
-    [InlineData("broker.local", 1883, false)]
-    [InlineData("other.local", 8883, false)]
-    public void The_mqtt_broker_check_admits_only_the_owner_typed_host_and_port(string host, int? port, bool admitted)
-    {
-        var scope = new MqttBrokerScope(
-            PluginEgressScope.FromGrant(PluginHostScope.FromTokens([BrokerToken]),
-                PluginConfigHosts.Resolve([BrokerToken], new Dictionary<string, string> { ["BrokerUrl"] = "mqtts://broker.local" }).Hosts),
-            "acme.frigate");
-
-        var admit = () => scope.Admit(new MqttConnectionOptions(Role: "frigate-events", Host: host, Port: port), NullLogger.Instance);
-
-        if (admitted) admit.Should().NotThrow();
-        else admit.Should().Throw<PluginEgressNotAllowedException>();
     }
 
     [Theory]

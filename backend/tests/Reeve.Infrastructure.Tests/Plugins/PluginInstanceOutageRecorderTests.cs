@@ -9,7 +9,6 @@ using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Mqtt;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.PluginAbstractions;
@@ -265,7 +264,7 @@ public sealed class PluginInstanceOutageRecorderTests : IAsyncLifetime
         lifetime.ApplicationStopping.Returns(_hostStopping.Token);
         var identity = Substitute.For<IReplicaIdentity>();
         identity.ReplicaId.Returns("replica-A");
-        var membership = new Reeve.Infrastructure.Cluster.ReplicaProcessIdentity(Substitute.For<Reeve.Infrastructure.Plugins.Mqtt.IReplicaIdentity>());
+        var membership = new Reeve.Infrastructure.Cluster.ReplicaProcessIdentity(Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>());
         var registry = new PluginRegistry(
             new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([]), timeProvider: TimeProvider.System,
             bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());

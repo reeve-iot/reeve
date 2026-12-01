@@ -29,7 +29,7 @@ public sealed class PluginDiagnosticsCollectorTests
             null!,
             null!,
             options,
-            Substitute.For<Reeve.Infrastructure.Plugins.Mqtt.IReplicaIdentity>(),
+            Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>(),
             logger,
             time);
 

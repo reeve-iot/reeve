@@ -34,9 +34,7 @@ public sealed class WasmPluginFactoryProxy : IPluginFactory
 
     public string Description => _descriptor.Description ?? string.Empty;
 
-    public PluginCategory Category =>
-        _kind is WasmPluginKind.MqttSubscriber or WasmPluginKind.DeviceDriver
-            ? PluginCategory.Input : PluginCategory.Output;
+    public PluginCategory Category => PluginCategory.Output;
 
     public IReadOnlyCollection<PluginConfigField> ConfigurationSchema =>
         _descriptor.ConfigSchema ?? Array.Empty<PluginConfigField>();
@@ -46,8 +44,6 @@ public sealed class WasmPluginFactoryProxy : IPluginFactory
     public IReadOnlyList<string> RequestedDeviceTypes => _requested.DeviceTypeNames;
 
     public IReadOnlyList<string> RequestedHosts => _requested.Hosts;
-
-    private static readonly string[] ReservedBrokerKeys = ["Host", "Port", "Username", "Password", "UseTls"];
 
     public IReevePlugin Create(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host)
     {
@@ -77,15 +73,13 @@ public sealed class WasmPluginFactoryProxy : IPluginFactory
         return _kind switch
         {
             WasmPluginKind.HttpEndpoint => new WasmHttpEndpointProxy(_runtime, module, PluginTypeId, exposesPeerCall),
-            WasmPluginKind.MqttSubscriber => new WasmMqttSubscribeProxy(_runtime, module, host, PluginTypeId, config, host.Logger, exposesPeerCall),
-            WasmPluginKind.DeviceDriver => new WasmDeviceDriverProxy(_runtime, module, host, PluginTypeId, config, host.Logger, exposesPeerCall),
             _ => new WasmNotificationSinkProxy(_runtime, module, PluginTypeId, exposesPeerCall),
         };
     }
 
     private IReadOnlyCollection<string> BuildSensitiveConfigKeys(IEnumerable<string> instanceSensitiveFieldNames)
     {
-        var keys = new HashSet<string>(ReservedBrokerKeys, StringComparer.OrdinalIgnoreCase);
+        var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         keys.UnionWith(instanceSensitiveFieldNames);
         foreach (var field in ConfigurationSchema)
         {

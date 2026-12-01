@@ -6,7 +6,6 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Configuration;
-using Reeve.Infrastructure.Plugins.Mqtt;
 using Reeve.Infrastructure.Security;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
@@ -247,7 +246,6 @@ public sealed class ScopedSettingsStoreAccessTests
         return new DefaultSubFacadeWiring(
             sp.GetRequiredService<IServiceScopeFactory>(),
             NSubstitute.Substitute.For<StackExchange.Redis.IConnectionMultiplexer>(),
-            NSubstitute.Substitute.For<IReplicaIdentity>(),
             new InfrastructureDeviceStateFeed(Microsoft.Extensions.Logging.Abstractions.NullLogger<InfrastructureDeviceStateFeed>.Instance),
             new InfrastructureTypedDeviceStateFeed(Microsoft.Extensions.Logging.Abstractions.NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
             new PluginDeviceOwnershipIndex(),

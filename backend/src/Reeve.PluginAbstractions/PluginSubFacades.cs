@@ -3,7 +3,6 @@ using Reeve.Adapters.Protocol;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions.Automations;
-using Reeve.PluginAbstractions.Mqtt;
 using Reeve.PluginAbstractions.ObjectStorage;
 
 namespace Reeve.PluginAbstractions;
@@ -97,15 +96,6 @@ public interface IHttpEgress
     /// <see cref="HttpRequestException"/>. After ResponseHeadersRead or GetStreamAsync no content read is capped, so a
     /// plugin reading a body that way must bound how much it reads itself.</summary>
     HttpClient CreateHttpClient(PluginHttpClientOptions? options = null);
-}
-
-/// <summary>mqtt.outbound — a session to a broker the OPERATOR named, on the plugin's granted host allowlist. A broker
-/// named here is checked against the plugin egress address rule at connect and receives only the credentials the plugin
-/// supplied.</summary>
-public interface IMqttEgress
-{
-    /// <exception cref="System.Exception">The broker was not named, or is not on the granted allowlist.</exception>
-    IMqttConnection CreateMqttConnection(MqttConnectionOptions options);
 }
 
 /// <summary>storage — per-plugin object storage.</summary>

@@ -180,21 +180,12 @@ func HandleExecute(fn func(BlockExecution) (map[string]any, error)) int32 {
 	}{Outputs: outputs})
 }
 
-// serialises one pushed event under a "type" discriminator: "mqtt" (mqtt-subscriber /
-// device-driver — carries Topic+Payload), "resync" (device-driver — carries neither),
-// or "device-state" (trigger — carries Snapshot, the canonical device JSON).
+// serialises one pushed event under a "type" discriminator: "device-state" carries
+// Snapshot, the canonical device JSON.
 type DeviceEvent struct {
 	Type     string          `json:"type"`
-	Topic    string          `json:"topic,omitempty"`
-	Payload  string          `json:"payload,omitempty"`
 	Snapshot json.RawMessage `json:"snapshot,omitempty"`
 }
-
-// IsMQTT reports an inbound MQTT message event.
-func (e DeviceEvent) IsMQTT() bool { return e.Type == "mqtt" }
-
-// IsResync reports a resync request (device-driver should re-announce its devices).
-func (e DeviceEvent) IsResync() bool { return e.Type == "resync" }
 
 // IsDeviceState reports a trigger device-state push (read Snapshot for the device JSON).
 func (e DeviceEvent) IsDeviceState() bool { return e.Type == "device-state" }
@@ -205,9 +196,7 @@ type FireDecision struct {
 	Fire bool `json:"fire"`
 }
 
-// to the output buffer as JSON. For mqtt-subscriber/device-driver guests (which emit via
-// DeviceEmit* and have no fire-decision), return FireDecision{} — the host ignores it.
-// Use it as the body of the exported on_event().
+// to the output buffer as JSON. Use it as the body of a trigger's exported on_event().
 func HandleOnEvent(fn func(DeviceEvent) (FireDecision, error)) int32 {
 	var ev DeviceEvent
 	if err := InputJSON(&ev); err != nil {
@@ -218,41 +207,4 @@ func HandleOnEvent(fn func(DeviceEvent) (FireDecision, error)) int32 {
 		return SetError(err.Error())
 	}
 	return OutputJSON(decision)
-}
-
-// Mirrors the host DeviceCommandValue: a capability Key, a Kind discriminator
-// (PascalCase, e.g. "Toggle"/"Enum"/"Number"/"Text"/"OpenEnum"/"Color") and exactly one
-// populated value member. Read the member matching Kind.
-type DriverCommandValue struct {
-	Key         string          `json:"key"`
-	Kind        string          `json:"kind"`
-	BoolValue   *bool           `json:"boolValue,omitempty"`
-	TokenValue  *string         `json:"tokenValue,omitempty"`
-	NumberValue *float64        `json:"numberValue,omitempty"`
-	TextValue   *string         `json:"textValue,omitempty"`
-	ColorValue  json.RawMessage `json:"colorValue,omitempty"`
-}
-
-// DriverCommand is the decoded execute() input for the device-driver world: the
-// canonical CanonicalDeviceCommandRequest wire shape plus the target source id. The
-// guest translates each value to its vendor wire form (e.g. via MqttPublish).
-type DriverCommand struct {
-	DeviceSourceID string               `json:"deviceSourceId"`
-	DeviceType     string               `json:"deviceType"`
-	Values         []DriverCommandValue `json:"values"`
-}
-
-// HandleExecuteCommand decodes the device-driver execute() input, invokes fn, and on
-// error calls SetError. On success it writes "{}" (the host ignores the body). Use it as
-// the body of the exported execute() for a device-driver plugin.
-func HandleExecuteCommand(fn func(DriverCommand) error) int32 {
-	var cmd DriverCommand
-	if err := InputJSON(&cmd); err != nil {
-		return SetError("invalid execute input: " + err.Error())
-	}
-	if err := fn(cmd); err != nil {
-		return SetError(err.Error())
-	}
-	OutputString("{}")
-	return 0
 }

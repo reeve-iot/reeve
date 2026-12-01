@@ -7,7 +7,6 @@ using NSubstitute.ExceptionExtensions;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Cluster.ReplicaStatus;
-using Reeve.Infrastructure.Plugins.Mqtt;
 using Reeve.Infrastructure.Workloads.PluginRoll;
 using Xunit;
 

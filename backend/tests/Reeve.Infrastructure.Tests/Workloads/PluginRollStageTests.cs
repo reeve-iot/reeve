@@ -10,7 +10,6 @@ using Reeve.Application.Alerts;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Mqtt;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Tests.Workloads.PluginRoll;
 using Reeve.Infrastructure.Workloads.ModuleSwap;

@@ -31,6 +31,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 WASM = os.path.join(REPO, "backend", "tests", "Fixtures", "wasm")
 SWITCH_KEY = "switch.channels[1].isOn"
+SWITCH_PLUGIN = "roll.switch-endpoint"
+SWITCH_SOURCE = "endpoint-switch-1"
 COMPOSE_FILES = ["deploy/docker-compose.yml", "deploy/docker-compose.multi.yml", "deploy/docker-compose.roll.yml"]
 REPLICAS = ["backend", "backend2", "backend3"]
 REPLICA_IDS = ["reeve-backend", "reeve-backend-2", "reeve-backend-3"]
@@ -112,16 +114,20 @@ class Stack:
     def redis(self, *args: str) -> str:
         return self.compose("exec", "-T", "redis", "redis-cli", *args).stdout.strip()
 
-    def publish(self, payload: str) -> None:
-        self.compose("exec", "-T", "mosquitto", "sh", "-c",
-                     f"mosquitto_pub -h 127.0.0.1 -u reeve -P reeve -t home/switch1 -m {payload}")
+    def report_switch(self, payload: str) -> None:
+        status, body = self.call("backend", "POST", f"/api/plugins/{SWITCH_PLUGIN}/switch", payload)
+        if status != 204:
+            raise Fault(f"switch report {payload}: {status} {body}")
 
     def call(self, replica: str, method: str, path: str, body=None, cookie: str | None = None, timeout: int = 60):
         jar = self.jars.setdefault(replica, http.cookiejar.CookieJar())
         opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
-        data = json.dumps(body).encode() if body is not None else None
+        if isinstance(body, str):
+            data, content_type = body.encode(), "text/plain"
+        else:
+            data, content_type = (json.dumps(body).encode() if body is not None else None), "application/json"
         request = urllib.request.Request(f"http://{replica}:8080{path}", data=data, method=method,
-                                         headers={"Content-Type": "application/json"})
+                                         headers={"Content-Type": content_type})
         if cookie:
             request.add_header("Cookie", cookie)
         try:
@@ -259,7 +265,7 @@ class Run:
         s.call_ok(r, "PUT", f"{orchestrator}/providers/manual", {})
         s.call_ok(r, "PUT", f"{orchestrator}/selection", {"provider": "manual", "mirrors": []})
         s.call_ok(r, "PUT", f"{orchestrator}/reconciliation-paused", {"paused": False})
-        types = {"roll/driver": ("driver.json", "mqtt-device-driver.wasm", {}, ["1.0.0"]),
+        types = {"roll/switch": ("switch.json", "switch-endpoint.wasm", {}, ["1.0.0"]),
                  "roll/p1": ("workload.json", "peer-service.wasm", {"__PLUGIN_TYPE_ID__": "roll.echo-1"}, ["1.0.0", "2.0.0"]),
                  "roll/p2": ("workload.json", "peer-service.wasm", {"__PLUGIN_TYPE_ID__": "roll.echo-2"}, ["1.0.0", "2.0.0"]),
                  "roll/p3": ("workload.json", "peer-service.wasm", {"__PLUGIN_TYPE_ID__": "roll.echo-3"}, ["1.0.0"])}
@@ -268,9 +274,9 @@ class Run:
                 push_plugin(self.workdir, repo, version, template, module, fields)
             self.add_repository(r, repo)
         self.plugin_ids = {"roll/p1": "roll.echo-1", "roll/p2": "roll.echo-2", "roll/p3": "roll.echo-3"}
-        status, body = self.install(r, "roll/driver", "1.0.0", "Roll switch", {"Topics": "home/switch1", "Host": "mosquitto", "Port": "1883", "Username": "reeve", "Password": "reeve"})
+        status, body = self.install(r, "roll/switch", "1.0.0", "Roll switch")
         if status not in (200, 201):
-            raise Fault(f"driver install: {status} {body}")
+            raise Fault(f"switch install: {status} {body}")
         for repo in ("roll/p1", "roll/p2", "roll/p3"):
             status, body = self.install(r, repo, "1.0.0", repo, deploy=True)
             if status not in (200, 201):
@@ -282,13 +288,12 @@ class Run:
                 raise Fault(f"{repo} instance: {status} {body}")
             self.instance_ids[repo] = body["id"]
         status, body = s.call(r, "POST", "/api/plugins/instances", {
-            "pluginTypeId": "roll.mqtt-driver", "displayName": "Roll switch", "isEnabled": True,
-            "config": {"Topics": "home/switch1", "Host": "mosquitto", "Port": "1883", "Username": "reeve", "Password": "reeve"}})
+            "pluginTypeId": SWITCH_PLUGIN, "displayName": "Roll switch", "isEnabled": True, "config": {}})
         if status not in (200, 201, 409):
-            raise Fault(f"driver instance: {status} {body}")
-        s.publish("OFF")
+            raise Fault(f"switch instance: {status} {body}")
+        until("the switch endpoint", lambda: s.call(r, "POST", f"/api/plugins/{SWITCH_PLUGIN}/switch", "OFF")[0] == 204, 180)
         self.device_id = until("the switch device", lambda: next(
-            (d["id"] for d in s.call(r, "GET", "/api/devices")[1] or [] if d.get("sourceId") == "mqtt-switch-1"), None), 180)
+            (d["id"] for d in s.call(r, "GET", "/api/devices")[1] or [] if d.get("sourceId") == SWITCH_SOURCE), None), 180)
         status, body = s.call(r, "POST", "/api/workflows", {
             "Name": "roll-count", "DefinitionJson": json.dumps({"nodes": [{"id": "__workflow_input__", "blockTypeId": "WorkflowInput",
                                                                          "position": {"x": 0, "y": 0}, "configuration": {}}], "edges": []})})
@@ -350,7 +355,7 @@ class Run:
     def switch_state(self, replica: str) -> bool | None:
         devices = self.stack.call(replica, "GET", "/api/devices")[1] or []
         for device in devices:
-            if device.get("sourceId") == "mqtt-switch-1":
+            if device.get("sourceId") == SWITCH_SOURCE:
                 value = (device.get("canonicalState") or {}).get(SWITCH_KEY) or {}
                 return value.get("toggle")
         return None
@@ -360,7 +365,7 @@ class Run:
         states = {r: self.switch_state(r) for r in REPLICAS}
         if all(state is wanted for state in states.values()):
             return None
-        raw = next((d for d in self.stack.call("backend", "GET", "/api/devices")[1] or [] if d.get("sourceId") == "mqtt-switch-1"), None)
+        raw = next((d for d in self.stack.call("backend", "GET", "/api/devices")[1] or [] if d.get("sourceId") == SWITCH_SOURCE), None)
         return f"{states}; backend's entry: {json.dumps({k: (raw or {}).get(k) for k in ('deviceType', 'availability', 'capturedAtUtc', 'lastSeenAtUtc', 'canonicalState', 'unmappedProperties', 'availabilityDescriptor')})[:700]}"
 
     def check2(self) -> tuple[bool, str]:
@@ -370,7 +375,7 @@ class Run:
             if wanted:
                 time.sleep(TRIGGER_ARM_SECONDS)
                 before = self.executions()
-            s.publish(payload)
+            s.report_switch(payload)
             try:
                 until(f"every replica to show the switch {payload}", lambda w=wanted: self.switch_seen(w) is None, 60, 1)
             except Fault:
@@ -572,7 +577,7 @@ def main(argv: list[str]) -> int:
         sh(["docker", "pull", old_image], timeout=600)
         stack.prepare(accepts_unauthenticated_asks(pair["old_version"]))
         log(f"old side {pair['old_version']}: AcceptUnauthenticatedAsks={accepts_unauthenticated_asks(pair['old_version'])}")
-        stack.compose("up", "-d", "--wait", "timescaledb", "redis", "mosquitto", "registry", timeout=900)
+        stack.compose("up", "-d", "--wait", "timescaledb", "redis", "registry", timeout=900)
         stack.compose("up", "-d", *REPLICAS, timeout=900)
         if os.environ.get("ROLL_JOIN_NETWORK", "1") == "1":
             sh([os.path.join(REPO, "deploy", "e2e", "ci-join-network.sh"), f"{args.project}_default"])
@@ -619,7 +624,7 @@ def self_test() -> int:
     layer = tar_layer("a.wasm", b"\0asm")
     if tarfile.open(fileobj=io.BytesIO(layer)).getnames() != ["a.wasm"]:
         failures.append("the plugin layer does not hold the module")
-    for plugin, fields in (("driver.json", {}), ("workload.json", {"__PLUGIN_TYPE_ID__": "x"})):
+    for plugin, fields in (("switch.json", {}), ("workload.json", {"__PLUGIN_TYPE_ID__": "x"})):
         text = open(os.path.join(HERE, "plugins", plugin)).read()
         for key, value in dict(fields, __VERSION__="1.0.0", __SHA256__="0" * 64).items():
             text = text.replace(key, value)

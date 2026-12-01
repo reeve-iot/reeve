@@ -26,7 +26,6 @@ using Reeve.Infrastructure.Tests.Cluster.Generations;
 using Spin = Reeve.Infrastructure.Tests.Plugins.Spin;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
-using Reeve.Infrastructure.Plugins.Mqtt;
 using Reeve.Infrastructure.Automations.Triggers;
 using Reeve.MatterBridge.Protocol;
 using Reeve.PluginAbstractions;

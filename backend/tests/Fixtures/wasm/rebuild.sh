@@ -21,15 +21,15 @@ rust_example http-endpoint reeve_example_http_endpoint http-endpoint-echo
 rust_example notification-cache-probe reeve_example_notification_cache_probe cache-probe
 rust_example http-endpoint-cache-probe reeve_example_http_endpoint_cache_probe http-endpoint-cache-probe
 rust_example peer-service reeve_example_peer_service peer-service
-rust_example mqtt-device-driver reeve_example_mqtt_device_driver mqtt-device-driver
+rust_example switch-endpoint reeve_example_switch_endpoint switch-endpoint
 
 mkdir -p "$work/go-out"
 docker run --rm --user root \
-  -v "$root:/src:ro" -v "$work/go-out:/out" -w /src/sdk/go/examples/mqtt-device-driver \
+  -v "$root:/src:ro" -v "$work/go-out:/out" -w /src/sdk/go/examples/switch-endpoint \
   -e GOFLAGS=-buildvcs=false -e GOCACHE=/tmp/gocache -e GOPATH=/tmp/gopath \
-  tinygo/tinygo:0.44.0 tinygo build -o /out/mqtt-device-driver.wasm -target=wasip1 -buildmode=c-shared -no-debug .
-perl "$root/tools/wasm-export-check.pl" "$root/sdk/go/examples/mqtt-device-driver" "$work/go-out/mqtt-device-driver.wasm"
-install -m 644 "$work/go-out/mqtt-device-driver.wasm" "$fixtures/go-mqtt-device-driver.wasm"
+  tinygo/tinygo:0.44.0 tinygo build -o /out/switch-endpoint.wasm -target=wasip1 -buildmode=c-shared -no-debug .
+perl "$root/tools/wasm-export-check.pl" "$root/sdk/go/examples/switch-endpoint" "$work/go-out/switch-endpoint.wasm"
+install -m 644 "$work/go-out/switch-endpoint.wasm" "$fixtures/go-switch-endpoint.wasm"
 
 docker build -t reeve-python-wasm -f "$root/sdk/python/tools/Dockerfile.extism-py" "$root/sdk/python/tools"
 mkdir -p "$work/py-out"

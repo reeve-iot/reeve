@@ -146,15 +146,6 @@ def test_device_meta_get_miss_returns_none():
 
 
 
-def test_mqtt_publish_returns_true():
-    captured = {}
-    def responder(req):
-        captured.update(json.loads(req))
-        return _ok({"value": True})
-    bind("mqtt_publish", responder)
-    result = capabilities.mqtt_publish("home/light", "ON", qos=1, retain=True)
-    assert result is True
-    assert captured == {"topic": "home/light", "payload": "ON", "qos": 1, "retain": True}
 
 
 

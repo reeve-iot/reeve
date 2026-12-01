@@ -13,9 +13,8 @@ in idiomatic Python:
   **raise `reeve.PermissionDenied` on an ungranted one** (distinguishable via
   `is_permission_denied(e)` / `e.permission_code`);
 - a typed `PluginDescriptor` builder for `describe()`;
-- export runners (typed input/output shapes) for all six worlds —
-  **workflow-block**, **notification-sink**, **http-endpoint**, **trigger**,
-  **mqtt-subscriber**, and **device-driver**;
+- export runners (typed input/output shapes) for all four worlds —
+  **workflow-block**, **notification-sink**, **http-endpoint** and **trigger**;
 - a **scaffolder** that generates the one file extism-py must see by hand (see
   [The key model](#the-key-model-why-you-scaffold)).
 
@@ -150,7 +149,7 @@ which sets `PYTHONPATH` to the bundled SDK source for you.
 
 ### Worlds and their exports
 
-`scaffold <world>` accepts one of these six worlds; each generates the listed
+`scaffold <world>` accepts one of these four worlds; each generates the listed
 exports (`describe` is always present):
 
 | World | `world` argument | Exports |
@@ -159,26 +158,17 @@ exports (`describe` is always present):
 | Notification sink | `notification-sink` | `describe`, `send`, `test`, `handle_peer_call` |
 | HTTP endpoint | `http-endpoint` | `describe`, `handle_request`, `handle_peer_call` |
 | Trigger | `trigger` | `describe`, `on_event` |
-| MQTT subscriber | `mqtt-subscriber` | `describe`, `on_event`, `handle_peer_call` |
-| Device driver | `device-driver` | `describe`, `on_event`, `execute`, `handle_peer_call` |
 
 A trigger needs `devices.read`: the host delivers device-state events to it only
 when its granted permissions include `devices.read`, and only for the device
 types the grant covers. A trigger without that grant is armed but never receives
 an event, and the host logs a warning when it arms it.
 
-> **`on_event` and `execute` must not block.** The host-push worlds (`trigger`, `mqtt-subscriber`,
-> `device-driver`) call your handler once per event and you must return promptly: no loops, no sleeps, no
-> long-running or blocking I/O. The host owns the connection or subscription and the event loop, so your guest is a
-> quick reaction: parse the event, call host imports, return. The host delivers one event at a time per instance and
-> gives each a 10 second timeout. A handler that exceeds it is cancelled and the event may be dropped. A fired
+> **`on_event` must not block.** The host calls a trigger's handler once per event and you must return promptly: no
+> loops, no sleeps, no long-running or blocking I/O. The host owns the subscription and the event loop, so your guest
+> is a quick reaction: parse the event, call host imports, return. The host delivers one event at a time per instance
+> and gives each a 10 second timeout. A handler that exceeds it is cancelled and the event may be dropped. A fired
 > trigger's downstream workflow runs under the host's lifetime, not your budget.
->
-> The `execute` export means two different things by world: a **workflow-block**
-> `execute` runs a `{blockTypeId, inputs}` block transform, whereas a
-> **device-driver** `execute` receives the raw canonical
-> `{deviceSourceId, deviceType, values}` command and ignores its return value — the
-> scaffolder wires the correct runner for each.
 
 ---
 
@@ -306,7 +296,6 @@ parsed JSON values (`dict`/`list`) — decode them as you see fit.
 | `reeve.cache_set(key, value, ttl_seconds=0)` | `cache_set` | `cache` | `bool` |
 | `reeve.cache_remove(key)` | `cache_remove` | `cache` | `bool` |
 | `reeve.cache_get_delete(key)` | `cache_get_delete` | `cache` | `Optional[str]` |
-| `reeve.mqtt_publish(topic, payload="", qos=0, retain=False)` | `mqtt_publish` | `mqtt.outbound` | `bool` |
 | `reeve.plugins_get_peers()` | `plugins_get_peers` | `plugins.invoke` | `list` |
 | `reeve.plugins_invoke(plugin_type_id, payload, instance_id?)` | `plugins_invoke` | `plugins.invoke` | `str` |
 | `reeve.users_push_list(user_id)` | `users_push_list` | `users.push` | `list` |
@@ -390,11 +379,9 @@ PYTHONPATH=src extism-py examples/notification-webhook/plugin.py \
   -o examples/notification-webhook/notification-webhook.wasm
 ```
 
-The repo bundles four more worlds to copy from:
+The repo bundles three more examples to copy from:
 [`workflow-block-hello`](examples/workflow-block-hello/),
-[`http-endpoint`](examples/http-endpoint/),
-[`mqtt-device-driver`](examples/mqtt-device-driver/) (typed canonical-switch
-discovery + `mqtt_publish`), and [`peer-service`](examples/peer-service/) (peer-RPC
+[`http-endpoint`](examples/http-endpoint/) and [`peer-service`](examples/peer-service/) (peer-RPC
 producer).
 
 ---
@@ -472,7 +459,7 @@ refuses every other major version. The versioning rules are in the
 - **Multi-MB `.wasm`.** extism-py freezes a CPython interpreter into the module, so
   even a small plugin is several megabytes — a heavier cold-start than the Rust or
   Go lanes. That is fine for **control-plane plugins** (notifications, endpoints,
-  triggers, device drivers) where the per-event work dwarfs startup; reach for Rust
+  triggers) where the per-event work dwarfs startup; reach for Rust
   or Go if cold-start size is critical.
 - **Pure-Python dependencies only.** The frozen interpreter cannot load native
   CPython extensions (anything with a compiled `.so`). Vendor pure-Python code; for

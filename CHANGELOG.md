@@ -11,6 +11,26 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 - The WebAssembly plugin lane is documented as experimental: a release may extend it, change its ABI incompatibly or
   remove it.
 
+### Added
+
+- Pre-flight refuses a plugin build that uses a type of a host-shared assembly the host does not provide, with
+  `preflight_host_type_missing` naming each type, instead of letting it fail with a `TypeLoadException` at first use.
+
+### Removed
+
+- The host has no MQTT client. `IMqttEgress` and the `Reeve.PluginAbstractions.Mqtt` namespace are gone from the
+  plugin SDK, and `MqttExtensions` and `AdapterEnvelope` from `Reeve.Adapters.Protocol`, which no longer depends on
+  MQTTnet. A plugin that talks to a broker opens its own connection. `mqtt.outbound` is still accepted in a manifest,
+  with its host list, and grants nothing, so existing grants keep reading. Update Zigbee2MQTT, Home Assistant MQTT
+  discovery and Frigate detections to the releases that carry their own client before upgrading the host: an older
+  release is refused at start with `preflight_host_type_missing`.
+- The WebAssembly lane has no MQTT. The `mqtt-subscriber` and `device-driver` kinds and the `mqtt-publish` import
+  are gone from the WIT contract and from the Rust, Go and Python guest SDKs. The host refuses a module that reports
+  either kind with `removed_kind`, and a module that imports `mqtt_publish` fails to load. Every Python module built
+  with an earlier SDK imports it, so rebuild Python modules with this SDK. The ABI stays at 1.0.0, as the lane is
+  experimental and a new major would stop every module from loading. A plugin that talks to a broker is a native
+  plugin. A WASM `http-endpoint` can still report devices through `device-emit-*`.
+
 ### Fixed
 
 - `Reeve.Adapters.Protocol`: an adapter published with NativeAOT or trimming can now send a `byte`, `sbyte`, `short`,

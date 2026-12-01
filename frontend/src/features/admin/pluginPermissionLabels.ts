@@ -7,7 +7,7 @@ export const PERMISSION_LABELS: Record<string, string> = {
   'settings': 'Read integration settings (secrets)',
   'oauth.client': 'Read stored third-party OAuth tokens',
   'http.outbound': 'Make outbound network requests',
-  'mqtt.outbound': 'Connect to an MQTT broker you name',
+  'mqtt.outbound': 'Nothing: only older MQTT plugin releases declare it',
   'cache': 'Use the distributed cache',
   'storage': 'Use plugin object storage',
   'plugins.invoke': 'Invoke peer plugins',

@@ -105,7 +105,7 @@ Reading the allowlist and the block log needs `egress.view`; changing them needs
 
 ## Plugin egress to the LAN
 
-Plugin egress, the vended HTTP client and the broker connection of `mqtt.outbound`, is checked once per resolved
+Plugin egress through the vended HTTP client is checked once per resolved
 address, after DNS, at TCP connect. The plugin's own host allowlist decides which names it may
 dial; the address rule decides where those names may land:
 
@@ -128,11 +128,8 @@ The vended HTTP client ignores the system proxy (`HTTP_PROXY`, `HTTPS_PROXY`) an
 so the check always sees the address that is actually dialled; a plugin request for HTTP/3 is sent over
 HTTP/2 or HTTP/1.1.
 
-Reeve runs no broker of its own, so a broker connection under `mqtt.outbound` always names its broker, is admitted
-only when the broker is on the plugin's granted hosts, and then passes the address rule above. A broker receives only the credentials the plugin supplied. A refused broker logs `Blocked egress` with the host and resolved address on every attempt, and
-the connection retries on its reconnect backoff, logging its first five failures and then every twentieth. An MQTT
-refusal writes no row to the blocked-egress log. A broker dialled through the check must accept the TCP connection
-within `SsrfGuard:ConnectTimeout`, or the attempt fails and is retried.
+The host has no MQTT client. A plugin that talks to a broker opens its own socket, which neither the host list nor
+the address rule covers, like any raw socket.
 
 **Tightening.** With `Plugins:Egress:LanOnlyThroughOwnerAddresses` on (off by default), a LAN address is
 reached only when one of these admits it:
@@ -285,7 +282,7 @@ and the clients the host builds also turn resumption off in their own options
 validated against the leaf cached in the session, not the one the server currently serves, and the
 process-wide ticket cache passes it on, so a server that reloads a short-lived leaf at each renewal (such as
 OpenBao) would be refused with `NotTimeValid` once the cached leaf expired. The runtime switch also covers
-MQTTnet, plugins that open their own TLS and library clients. Each new connection costs a full handshake,
+plugins that open their own TLS, an MQTT client among them, and library clients. Each new connection costs a full handshake,
 and inbound resumption in Kestrel is lost too, which matters little behind an ingress. A plugin workload
 container or a test host is a different process and is not covered.
 

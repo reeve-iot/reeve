@@ -135,40 +135,7 @@ public sealed class WasmSensitiveConfigLeakTests
     }
 
     [Fact]
-    public async Task Reserved_broker_keys_are_withheld_from_the_guest_even_without_a_schema_flag()
-    {
-        RequireRealFixture();
-
-        const string configuredUrl = "https://configured.example/hook";
-
-        var (runtime, host, handler) = NewGrantedHost();
-        using (runtime)
-        {
-            var factory = new WasmPluginFactoryProxy(
-                PluginTypeId, FixturePath, DescriptorWithUrlField(urlSensitive: false), Perms("http.outbound"), runtime);
-            var config = new Dictionary<string, string>
-            {
-                ["url"] = configuredUrl,
-                ["Host"] = "broker.internal",
-                ["Port"] = "8883",
-                ["Username"] = "svc",
-                ["Password"] = "super-secret-broker-pw",
-                ["UseTls"] = "true",
-            };
-            await using var plugin = (WasmNotificationSinkProxy)factory.Create(Guid.NewGuid(), config, host);
-            await plugin.StartAsync(CancellationToken.None);
-
-            await plugin.SendNotificationAsync("Hi", "Body", level: null, userId: null, CancellationToken.None);
-
-            handler.LastRequest!.RequestUri!.ToString().Should().Be(configuredUrl);
-            handler.LastBody.Should().NotContain("super-secret-broker-pw",
-                "a reserved broker secret must never be readable by, or relayable through, the guest");
-            handler.LastBody.Should().NotContain("broker.internal");
-        }
-    }
-
-    [Fact]
-    public void BuildGuestConfig_strips_sensitive_keys_but_BuildCapabilities_gets_the_full_dict()
+    public void BuildGuestConfig_strips_sensitive_keys()
     {
         var full = new Dictionary<string, string>
         {
@@ -188,12 +155,6 @@ public sealed class WasmSensitiveConfigLeakTests
         guest.Should().NotContainKey("Password");
         guest.Should().NotContainKey("Host");
         guest.Should().NotContainKey("Username");
-
-        var broker = WasmCapabilityHostFunctions.MqttBrokerConfig.TryParse(full);
-        broker.Should().NotBeNull();
-        broker!.Host.Should().Be("broker.internal");
-        broker.Password.Should().Be("super-secret-broker-pw");
-        broker.Port.Should().Be(8883);
     }
 
     [Fact]

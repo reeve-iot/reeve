@@ -303,8 +303,6 @@ internal sealed class WasmHotInstaller(
         {
             case WasmPluginKind.NotificationSink:
             case WasmPluginKind.HttpEndpoint:
-            case WasmPluginKind.MqttSubscriber:
-            case WasmPluginKind.DeviceDriver:
                 hostFailure = await ActivateFactoryKindAsync(outcome.PluginTypeId, version, calls, ct).ConfigureAwait(false);
                 break;
 

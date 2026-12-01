@@ -83,7 +83,6 @@ All wrappers live in [`host`](src/host.rs) and return `Result<_, HostError>`
 | `host::device_emit_state(source_id, state_json)` | `device_emit_state` | baseline | `()` |
 | `host::device_emit_availability(source_id, online)` | `device_emit_availability` | baseline | `()` |
 | `host::device_emit_removed(source_id)` | `device_emit_removed` | baseline | `()` |
-| `host::mqtt_publish(topic, payload, qos, retain)` | `mqtt_publish` | `mqtt.outbound` | `bool` |
 | `host::device_meta_get(device_id)` | `device_meta_get` | `devices.read` | `Option<RawJson>` |
 | `host::device_meta_set(device_id, &metadata)` | `device_meta_set` | `devices.read` | `()` |
 | `host::device_meta_delete(device_id)` | `device_meta_delete` | `devices.read` | `()` |
@@ -144,17 +143,18 @@ INPUT buffer and writes the OUTPUT buffer.
   `send` reads `NotificationInput { title, message, level?, user_id? }`;
   `test` writes `[ChannelTestResult { channel_name, success, error_message? }]`.
 - **http-endpoint:** export `describe` + `handle_request` (`EndpointRequest` → `EndpointResponse`).
-- **trigger / mqtt-subscriber / device-driver:** export `describe` + `on_event`
-  (reads `DeviceEvent`, a trigger returns `FireDecision`); a device-driver also exports
-  `execute` (reads `DriverCommand`). See [`examples/mqtt-device-driver`](examples/mqtt-device-driver).
+- **trigger:** export `describe` + `on_event` (reads `DeviceEvent`, returns `FireDecision`).
+
+An http-endpoint can report devices of its own through the `device_emit_*` imports; see
+[`examples/switch-endpoint`](examples/switch-endpoint).
 
 > **A trigger needs `devices.read`.** The host delivers device-state events to a trigger only
 > when its granted permissions include `devices.read`, and only for the device types the grant
 > covers. A trigger without that grant is armed but never receives an event, and the host logs a
 > warning when it arms it.
 
-> **`on_event` and `execute` must not block.** The host calls your handler once per event and you must return
-> promptly: no loops, no sleeps, no long-running or blocking I/O. The host owns the connection or subscription and the
+> **`on_event` must not block.** The host calls your handler once per event and you must return
+> promptly: no loops, no sleeps, no long-running or blocking I/O. The host owns the subscription and the
 > event loop, so your guest is a quick reaction: parse the event, call host imports, return. The host delivers one
 > event at a time per instance and gives each a 10 second timeout. A handler that exceeds it is cancelled and the
 > event may be dropped. A fired trigger's downstream workflow runs under the host's lifetime, not your budget.
