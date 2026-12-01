@@ -17,6 +17,14 @@ built on the runtime. Mitigation: install native plugins only from publishers yo
 on the server, prefer the sandboxed WASM lane for community code, and pin or trust signing keys. See
 [plugin trust](plugin-trust.md#the-two-lanes).
 
+### The sandboxed lane is experimental
+
+No production plugin is built on the WASM lane. Its sandbox is enforced as [plugin trust](plugin-trust.md#the-two-lanes)
+describes, but it is unproven in use, and a release may change its ABI incompatibly or remove the lane, after which
+an installed module no longer loads. It is accepted because the lane is the only one that confines a plugin without
+extra infrastructure. Mitigation: grant a WASM plugin the narrowest permissions and hosts, and read the release notes
+before an upgrade when a WASM plugin is installed. A guest that gets past a denial is a vulnerability to report.
+
 ### A native plugin's own HTTP client bypasses the egress guard
 
 Only the HTTP client the host vends to a plugin is guarded. A native plugin that builds its own client

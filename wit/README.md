@@ -6,6 +6,9 @@ functions it must export. It is the contract the per-language
 [guest SDKs](https://github.com/reeve-iot/reeve/blob/main/sdk/README.md) implement. Where the runtime's JSON shapes
 and this file disagree, the WIT file is right.
 
+The WebAssembly lane is experimental. No production plugin is built on it, and a Reeve release may extend this
+contract, replace it with a new major version or remove the lane.
+
 ## Getting the file
 
 The WIT package is published as an OCI artifact, `ghcr.io/reeve-iot/reeve-wit:<WIT package version>`, for example
@@ -93,7 +96,8 @@ delegate to the same facades native plugins use, so the device-type scope and th
 The package version is part of the declaration, `package reeve:plugin@MAJOR.MINOR.PATCH`, and follows
 [Semantic Versioning](https://semver.org/). A plugin manifest names the version it was built against in `abiVersion`
 (for example `"abiVersion": "1.0.0"`). The ABI version is independent of the Reeve release version. The host loads only modules whose ABI version has the host's ABI major version
-(1). A module with any other major version is refused at load time with an error.
+(1). A module with any other major version is refused at load time with an error. While the lane is experimental, any
+Reeve release may move the host to a new major version.
 
 These changes need a new major version:
 

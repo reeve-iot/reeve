@@ -6,6 +6,11 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 
 ## [Unreleased]
 
+### Changed
+
+- The WebAssembly plugin lane is documented as experimental: a release may extend it, change its ABI incompatibly or
+  remove it.
+
 ### Fixed
 
 - `Reeve.Adapters.Protocol`: an adapter published with NativeAOT or trimming can now send a `byte`, `sbyte`, `short`,
