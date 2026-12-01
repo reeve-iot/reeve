@@ -6,7 +6,19 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 
 ## [Unreleased]
 
-Upgrading:
+## [1.1.0] - 2026-12-01
+
+Upgrading from 1.0.1:
+
+- The upgrade rolls replica by replica. `ReeveRollFrom` is 1.0.1, and neither the host nor the libraries it moves to
+  (Reeve.Cluster 1.1.0, ReeveWorkflow 1.2.0, Reeve.Workloads 1.3.0, Reeve.EntityFrameworkCore.AdvisoryLocks 1.1.0)
+  add a database migration.
+- On a multi-replica fleet, roll it out with `Cluster:Redis:AcceptUnauthenticatedAsks=true`, because 1.0.1 does not
+  sign the requests replicas send each other, then roll out again with the flag off (details below).
+- The host roll harness has not run for this window.
+- Going back to 1.0.1 also rolls while the version floor stays at 1.0.1. Turn `AcceptUnauthenticatedAsks` on again on
+  the 1.1.0 replicas first, and expect every plugin workload to be re-applied once more, since 1.0.1 hashes its spec
+  without the new security baseline.
 
 - **Compose:** run `./scripts/bootstrap-secrets.sh` once before `docker compose up`. It adds `secrets/redis-password`,
   which Redis now requires; without the file Compose refuses to start the stack.
@@ -201,6 +213,7 @@ First public release.
 - Container images `ghcr.io/reeve-iot/reeve-backend`, `ghcr.io/reeve-iot/reeve-frontend` and
   `ghcr.io/reeve-iot/reeve-matter-bridge` for linux/amd64.
 
-[Unreleased]: https://github.com/reeve-iot/reeve/compare/v1.0.1...HEAD
+[Unreleased]: https://github.com/reeve-iot/reeve/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/reeve-iot/reeve/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/reeve-iot/reeve/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/reeve-iot/reeve/releases/tag/v1.0.0
