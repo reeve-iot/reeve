@@ -6,8 +6,6 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <IsPackable>false</IsPackable>
-    <AssemblyName>plugin-host</AssemblyName>
-    <RootNamespace>Reeve.PluginHost</RootNamespace>
   </PropertyGroup>
 
   <ItemGroup>

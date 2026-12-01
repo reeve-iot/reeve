@@ -43,7 +43,7 @@ try
 }
 catch (Exception exception)
 {
-    loggerFactory.CreateLogger("plugin-host").LogCritical(exception, "The pool process failed.");
+    loggerFactory.CreateLogger("Reeve.PluginHost").LogCritical(exception, "The pool process failed.");
     return PoolHostExitCodes.Failed;
 }
 

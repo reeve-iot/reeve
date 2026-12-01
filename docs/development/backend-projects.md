@@ -28,7 +28,7 @@ repositories. They are listed in `Directory.Packages.props` and are never refere
 | `Reeve.MatterBridge.Protocol` | The wire protocol between the host and the Matter bridge sidecar. | Adapters.Protocol, Contracts | `services/adapter-protocol/` |
 | `Reeve.Adapters.Protocol.MockGateway` | Mock workload-gateway conformance fixtures for adapter and sidecar session clients, for plugin repositories' tests. | Adapters.Protocol | `services/adapter-protocol/` |
 | `Reeve.PluginHost.Protocol` | The private wire protocol between the backend and a pool process: the frame codec, the messages, the handshake and the symmetric request session. | nothing | `Frames/`, `Messages/`, `Handshake/`, `Session/` |
-| `Reeve.PluginHost` | The pool process, the `plugin-host` executable: it says hello over two inherited pipes, runs a session and answers `pool.ping` and `pool.shutdown`. Exit codes: 0 after a shutdown request or a signal, 1 after an unexpected failure, 2 for bad arguments or handles that are not open pipes, 3 when the host refuses the handshake, 4 when the handshake or the session is lost. | Reeve.PluginHost.Protocol | none |
+| `Reeve.PluginHost` | The pool process, an executable assembly: it says hello over two inherited pipes, runs a session and answers `pool.ping` and `pool.shutdown`. Exit codes: 0 after a shutdown request or a signal, 1 after an unexpected failure, 2 for bad arguments or handles that are not open pipes, 3 when the host refuses the handshake, 4 when the handshake or the session is lost. | Reeve.PluginHost.Protocol | none |
 
 The repository also holds projects outside the backend solution folders: `tools/Reeve.PluginDev` (the plugin
 development CLI), the benchmark and conformance generator tools under `tools/`, the HelloWorld plugin under
