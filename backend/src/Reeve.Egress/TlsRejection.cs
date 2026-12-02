@@ -4,7 +4,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 
-namespace Reeve.Infrastructure.Security;
+namespace Reeve.Egress;
 
 public sealed record TlsRejection(
     string Issuer,
@@ -79,7 +79,7 @@ public sealed record TlsRejection(
         if (chain is null) return [];
         try
         {
-            return HostTlsTrust.RefusedStatus(chain) ?? StatusNames(chain.ChainStatus);
+            return ListedRootTrust.RefusedStatus(chain) ?? StatusNames(chain.ChainStatus);
         }
         catch (ObjectDisposedException)
         {

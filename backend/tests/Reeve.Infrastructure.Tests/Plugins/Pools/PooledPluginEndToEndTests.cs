@@ -19,6 +19,7 @@ using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.PluginAbstractions;
 using Reeve.Tests.Shared;
 using Xunit;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools;
 
@@ -57,7 +58,8 @@ public sealed class PooledPluginEndToEndTests : PooledManagerTestBase, IAsyncLif
             supervisor,
             instances,
             TimeProvider.System,
-            Options.Create(new PluginPoolsOptions { Default = { Types = [FixtureTypeId] } }));
+            Options.Create(new PluginPoolsOptions { Default = { Types = [FixtureTypeId] } }),
+            PooledEgressParts.WithoutGates);
         manager = NewManager(pooledTypes: types);
         HostServicesAre(host.Host);
         InstallPoolFixture([PluginPermissions.DevicesRead, PluginPermissions.Cache, PluginPermissions.Settings]);
@@ -219,9 +221,11 @@ public sealed class PooledPluginEndToEndTests : PooledManagerTestBase, IAsyncLif
                 restarted.TrySetResult(result);
                 return result;
             });
-        var recovery = new PoolLossRecovery(supervisor, instances, gatedManager, NullLogger<PoolLossRecovery>.Instance);
+        var observed = new ObservedReplicas(supervisor);
+        var recovery = new PoolLossRecovery(observed, instances, gatedManager, NullLogger<PoolLossRecovery>.Instance);
         started.Add(new StoppedRecovery(recovery));
         await recovery.StartAsync(CancellationToken.None);
+        await observed.FirstServedAsync(HangGuard);
         var lost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var registration = first.Lost.Register(() => lost.TrySetResult());
 

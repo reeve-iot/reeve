@@ -1,0 +1,579 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using AwesomeAssertions;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Reeve.Infrastructure.Plugins.Pools.Egress;
+using Reeve.Infrastructure.Security;
+using Xunit;
+
+namespace Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
+
+public sealed class PoolEgressProxyTests
+{
+    private const string TargetHost = "target.example.test";
+
+    [Fact]
+    public async Task A_client_that_offers_only_no_authentication_is_refused()
+    {
+        await using var rig = await EgressProxyRig.StartAsync();
+        await using var client = await rig.RawClientAsync();
+
+        await client.SendAsync([5, 1, 0]);
+
+        (await client.ReadExactlyAsync(2, "the method selection")).Should().Equal(5, 0xFF);
+        (await client.ReadToEndAsync("the end of the connection")).Should().BeEmpty();
+        await rig.AssertIdleAsync();
+    }
+
+    [Fact]
+    public async Task A_client_that_offers_no_authentication_and_a_password_gets_the_password_method()
+    {
+        await using var rig = await EgressProxyRig.StartAsync();
+        await using var client = await rig.RawClientAsync();
+
+        await client.SendAsync([5, 2, 0, 2]);
+
+        (await client.ReadExactlyAsync(2, "the method selection")).Should().Equal(5, 2);
+    }
+
+    [Fact]
+    public async Task Wrong_credentials_are_refused_and_reach_nothing()
+    {
+        await using var rig = await EgressProxyRig.StartAsync();
+        var instance = rig.Open(TargetHost);
+        await using var client = await rig.RawClientAsync();
+
+        var status = await client.AuthenticateAsync(instance.Credentials.Username, instance.Credentials.Password + "x");
+
+        status.Should().Be(1);
+        (await client.ReadToEndAsync("the end of the connection")).Should().BeEmpty();
+        await rig.AssertIdleAsync();
+        var warning = rig.Logs.Entries.Should().ContainSingle(entry => entry.Level == LogLevel.Warning).Subject;
+        (warning.Message.Contains(instance.Credentials.Username) || warning.Message.Contains(instance.Credentials.Password)).Should().BeFalse("a log line carries no credentials");
+        rig.Logs.Entries.Any(entry => entry.Message.Contains(instance.Credentials.Username)
+            || entry.Message.Contains(instance.Credentials.Password)).Should().BeFalse("no log line carries credentials");
+        rig.ResolveCalls.Should().Be(0);
+        await rig.Target.ProbeAsync();
+    }
+
+    [Fact]
+    public async Task A_connect_inside_the_grant_reaches_the_target_and_clears_its_open_alert()
+    {
+        await using var rig = await EgressProxyRig.StartAsync();
+        var instance = rig.Open("*.example.test");
+        var alert = EgressAlertFingerprint.TryCreate("plugin", instance.InstanceId, TargetHost, rig.Target.Port)!;
+        rig.Alerts.MarkOpen(alert);
+
+        await using var client = await rig.ConnectAsync(instance, TargetHost, rig.Target.Port);
+
+        client.Reply.Should().Be(Socks5Reply.Succeeded);
+        await client.SendAsync(Encoding.ASCII.GetBytes("ping"));
+        (await client.ReadExactlyAsync(4, "the echo")).Should().Equal(Encoding.ASCII.GetBytes("ping"));
+        rig.Blocked.Signals.Should().BeEmpty();
+        client.ShutdownSend();
+        (await client.ReadToEndAsync("the end of the relay")).Should().BeEmpty();
+        await rig.AssertIdleAsync();
+        rig.Alerts.Contains(alert).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_connect_to_a_host_outside_the_grant_is_refused_and_recorded()
+    {
+        await using var rig = await EgressProxyRig.StartAsync();
+        var instance = rig.Open("*.example.test");
+
+        await using var client = await rig.ConnectAsync(instance, "elsewhere.invalid", rig.Target.Port);
+
+        client.Reply.Should().Be(Socks5Reply.NotAllowed);
+        (await client.ReadToEndAsync("the end of the connection")).Should().BeEmpty();
+        var signal = rig.Blocked.Signals.Should().ContainSingle().Subject;
+        signal.Reason.Should().Be("PluginHostNotAllowlisted");
+        signal.Host.Should().Be("elsewhere.invalid");
+        signal.Port.Should().Be(rig.Target.Port);
+        signal.PluginInstanceId.Should().Be(instance.InstanceId);
+        signal.PluginTypeId.Should().Be(EgressProxyRig.PluginType);
+        rig.ResolveCalls.Should().Be(0);
+        await rig.AssertIdleAsync();
+        await rig.Target.ProbeAsync();
+    }
+
+    [Fact]
+    public async Task Data_sent_with_a_refused_request_reaches_no_target()
+    {
+        await using var rig = await EgressProxyRig.StartAsync();
+        var instance = rig.Open("*.example.test");
+
+        await using var client = await rig.ConnectAsync(
+            instance, "elsewhere.invalid", rig.Target.Port, trailing: Encoding.ASCII.GetBytes("GET / HTTP/1.1"));
+
+        client.Reply.Should().Be(Socks5Reply.NotAllowed);
+        (await client.ReadToEndAsync("the end of the connection")).Should().BeEmpty();
+        await rig.AssertIdleAsync();
+        await rig.Target.ProbeAsync();
+    }
+
+    [Fact]
+    public async Task A_granted_name_that_resolves_to_a_closed_address_is_refused_and_recorded()
+    {
+        await using var rig = await EgressProxyRig.StartAsync(allowLoopback: false);
+        var instance = rig.Open(TargetHost);
+
+        await using var client = await rig.ConnectAsync(instance, TargetHost, rig.Target.Port);
+
+        client.Reply.Should().Be(Socks5Reply.NotAllowed);
+        var signal = rig.Blocked.Signals.Should().ContainSingle().Subject;
+        signal.Reason.Should().Be(nameof(SsrfBlockReason.BlockedPrivateIp));
+        signal.ResolvedIp.Should().Be("127.0.0.1");
+        signal.Host.Should().Be(TargetHost);
+        signal.PluginInstanceId.Should().Be(instance.InstanceId);
+        rig.ResolveCalls.Should().Be(1);
+        await rig.AssertIdleAsync();
+        await rig.Target.ProbeAsync();
+    }
+
+    [Theory]
+    [InlineData("127.0.0.1")]
+    [InlineData("[::1]")]
+    [InlineData("[::ffff:127.0.0.1]")]
+    [InlineData("169.254.169.254")]
+    public async Task An_address_literal_is_checked_without_resolution(string literal)
+    {
+        await using var rig = await EgressProxyRig.StartAsync(allowLoopback: false);
+        var instance = rig.Open("*");
+
+        await using var client = await rig.ConnectAsync(instance, literal, rig.Target.Port);
+
+        client.Reply.Should().Be(Socks5Reply.NotAllowed);
+        rig.ResolveCalls.Should().Be(0);
+        var signal = rig.Blocked.Signals.Should().ContainSingle().Subject;
+        signal.Reason.Should().Be(nameof(SsrfBlockReason.BlockedPrivateIp));
+        signal.ResolvedIp.Should().NotBeNull();
+        await rig.AssertIdleAsync();
+        await rig.Target.ProbeAsync();
+    }
+
+    [Fact]
+    public async Task A_name_that_does_not_resolve_answers_host_unreachable_and_is_recorded()
+    {
+        await using var rig = await EgressProxyRig.StartAsync();
+        rig.Resolve = (_, _) => Task.FromResult<IPAddress[]>([]);
+        var instance = rig.Open(TargetHost);
+
+        await using var client = await rig.ConnectAsync(instance, TargetHost, rig.Target.Port);
+
+        client.Reply.Should().Be(Socks5Reply.HostUnreachable);
+        var signal = rig.Blocked.Signals.Should().ContainSingle().Subject;
+        signal.Reason.Should().Be(nameof(SsrfBlockReason.DnsUnresolvable));
+        signal.ResolvedIp.Should().BeNull();
+        signal.Host.Should().Be(TargetHost);
+        await rig.AssertIdleAsync();
+    }
+
+    [Fact]
+    public async Task A_name_whose_lookup_fails_with_host_not_found_answers_host_unreachable_and_records_nothing()
+    {
+        await using var rig = await EgressProxyRig.StartAsync();
+        rig.Resolve = (_, _) => throw new SocketException((int)SocketError.HostNotFound);
+        var instance = rig.Open(TargetHost);
+
+        await using var client = await rig.ConnectAsync(instance, TargetHost, rig.Target.Port);
+
+        client.Reply.Should().Be(Socks5Reply.HostUnreachable);
+        rig.Blocked.Signals.Should().BeEmpty();
+        rig.Logs.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Warning);
+        await rig.AssertIdleAsync();
+    }
+
+    [Theory]
+    [InlineData(SocketError.NetworkUnreachable, (int)Socks5Reply.NetworkUnreachable)]
+    [InlineData(SocketError.ConnectionRefused, (int)Socks5Reply.ConnectionRefused)]
+    [InlineData(SocketError.TimedOut, (int)Socks5Reply.HostUnreachable)]
+    [InlineData(SocketError.HostUnreachable, (int)Socks5Reply.HostUnreachable)]
+    public async Task A_socket_failure_of_the_connect_is_mapped_to_its_reply(SocketError error, int expectedReply)
+    {
+        await using var rig = await EgressProxyRig.StartAsync();
+        rig.Resolve = (_, _) => throw new SocketException((int)error);
+        var instance = rig.Open(TargetHost);
+
+        await using var client = await rig.ConnectAsync(instance, TargetHost, rig.Target.Port);
+
+        client.Reply.Should().Be((Socks5Reply)expectedReply);
+        rig.Blocked.Signals.Should().BeEmpty();
+        await rig.AssertIdleAsync();
+    }
+
+    [Fact]
+    public async Task A_target_that_refuses_the_connection_answers_connection_refused()
+    {
+        await using var rig = await EgressProxyRig.StartAsync();
+        var instance = rig.Open(TargetHost);
+        using var closed = new ClosedPort();
+
+        await using var client = await rig.ConnectAsync(instance, TargetHost, closed.Port);
+
+        client.Reply.Should().Be(Socks5Reply.ConnectionRefused);
+        rig.Blocked.Signals.Should().BeEmpty();
+        await rig.AssertIdleAsync();
+    }
+
+    [Fact]
+    public async Task A_bind_request_answers_command_not_supported()
+    {
+        await using var rig = await EgressProxyRig.StartAsync();
+        var instance = rig.Open("*.example.test");
+
+        await using var client = await rig.ConnectAsync(instance, "elsewhere.invalid", rig.Target.Port, command: 2);
+
+        client.Reply.Should().Be(Socks5Reply.CommandNotSupported);
+        (await client.ReadToEndAsync("the end of the connection")).Should().BeEmpty();
+        rig.Blocked.Signals.Should().BeEmpty();
+        rig.ResolveCalls.Should().Be(0);
+        await rig.AssertIdleAsync();
+    }
+
+    [Fact]
+    public async Task A_client_that_stays_silent_is_closed_at_the_handshake_timeout()
+    {
+        await using var rig = await EgressProxyRig.StartAsync();
+        await using var client = await rig.RawClientAsync();
+        await rig.Time.WaitForTimerAsync(PoolEgressLimits.HandshakeTimeout);
+        rig.Proxy.OpenConnections.Should().Be(1);
+
+        rig.Time.Advance(PoolEgressLimits.HandshakeTimeout);
+
+        (await client.ReadToEndAsync("the end of the silent connection")).Should().BeEmpty();
+        await rig.AssertIdleAsync();
+    }
+
+    [Fact]
+    public async Task A_client_that_stalls_after_authenticating_is_closed_at_the_handshake_timeout()
+    {
+        await using var rig = await EgressProxyRig.StartAsync();
+        var instance = rig.Open(TargetHost);
+        await using var client = await rig.RawClientAsync();
+        (await client.AuthenticateAsync(instance.Credentials.Username, instance.Credentials.Password)).Should().Be(0);
+        await rig.Time.WaitForTimerAsync(PoolEgressLimits.HandshakeTimeout);
+
+        rig.Time.Advance(PoolEgressLimits.HandshakeTimeout);
+
+        (await client.ReadToEndAsync("the end of the stalled connection")).Should().BeEmpty();
+        await rig.AssertIdleAsync();
+    }
+
+    [Fact]
+    public async Task A_dial_that_outlasts_a_connect_timeout_equal_to_the_handshake_timeout_answers_host_unreachable()
+    {
+        EgressProxyRig.ConnectTimeout.Should().Be(PoolEgressLimits.HandshakeTimeout);
+        await using var rig = await EgressProxyRig.StartAsync();
+        var resolving = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Resolve = async (_, token) =>
+        {
+            resolving.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            return [];
+        };
+        var instance = rig.Open(TargetHost);
+        await using var client = await rig.RawClientAsync();
+        (await client.AuthenticateAsync(instance.Credentials.Username, instance.Credentials.Password)).Should().Be(0);
+        var request = client.RequestAsync(TargetHost, rig.Target.Port);
+        await Awaited.For(resolving.Task, "the proxy to start resolving the name");
+        await rig.Time.WaitForTimerAsync(EgressProxyRig.ConnectTimeout, 2);
+
+        rig.Time.Advance(EgressProxyRig.ConnectTimeout);
+
+        (await Awaited.For(request, "the reply to the request")).Should().Be(Socks5Reply.HostUnreachable);
+        rig.Blocked.Signals.Should().BeEmpty();
+        await rig.AssertIdleAsync();
+    }
+
+    [Fact]
+    public async Task A_resolver_that_ignores_cancellation_cannot_hold_the_dial_past_the_connect_timeout()
+    {
+        await using var rig = await EgressProxyRig.StartAsync();
+        var resolving = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resolved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Resolve = async (_, _) =>
+        {
+            resolving.TrySetResult();
+            await release.Task;
+            resolved.TrySetResult();
+            return [IPAddress.Loopback];
+        };
+        var instance = rig.Open(TargetHost);
+
+        try
+        {
+            await using var client = await rig.RawClientAsync();
+            (await client.AuthenticateAsync(instance.Credentials.Username, instance.Credentials.Password)).Should().Be(0);
+            var request = client.RequestAsync(TargetHost, rig.Target.Port);
+            await Awaited.For(resolving.Task, "the proxy to start resolving the name");
+            await rig.Time.WaitForTimerAsync(EgressProxyRig.ConnectTimeout, 2);
+
+            rig.Time.Advance(EgressProxyRig.ConnectTimeout);
+
+            (await Awaited.For(request, "the reply to the request")).Should().Be(Socks5Reply.HostUnreachable);
+            await rig.AssertIdleAsync();
+            release.SetResult();
+            await Awaited.For(resolved.Task, "the resolver to finish");
+            await rig.Target.ProbeAsync();
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+    }
+
+    [Fact]
+    public async Task A_socket_that_arrives_after_the_dial_was_abandoned_is_disposed_and_a_failed_connect_is_observed()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var arriving = new TaskCompletionSource<Socket>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var failing = new TaskCompletionSource<Socket>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var disposing = PoolEgressSession.DisposeWhenLate(arriving.Task);
+        var observing = PoolEgressSession.DisposeWhenLate(failing.Task);
+        var late = new Socket(SocketType.Stream, ProtocolType.Tcp);
+
+        try
+        {
+            failing.SetException(new SocketException((int)SocketError.ConnectionRefused));
+            arriving.SetResult(late);
+
+            await Awaited.For(disposing, "the late socket to be disposed");
+            await Awaited.For(observing, "the failed connect to be observed");
+            late.SafeHandle.IsClosed.Should().BeTrue();
+            failing.Task.Exception.Should().NotBeNull();
+        }
+        finally
+        {
+            late.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task The_handshake_deadline_does_not_end_a_dial_that_is_still_running()
+    {
+        var connectTimeout = TimeSpan.FromMinutes(5);
+        await using var rig = await EgressProxyRig.StartAsync(connectTimeout: connectTimeout);
+        var resolving = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Resolve = async (_, token) =>
+        {
+            resolving.TrySetResult(token);
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            return [];
+        };
+        var instance = rig.Open(TargetHost);
+        await using var client = await rig.RawClientAsync();
+        (await client.AuthenticateAsync(instance.Credentials.Username, instance.Credentials.Password)).Should().Be(0);
+        var request = client.RequestAsync(TargetHost, rig.Target.Port);
+        var token = await Awaited.For(resolving.Task, "the proxy to start resolving the name");
+        await rig.Time.WaitForTimerAsync(connectTimeout);
+
+        rig.Time.Advance(PoolEgressLimits.HandshakeTimeout);
+
+        token.IsCancellationRequested.Should().BeFalse();
+        rig.Time.Advance(connectTimeout);
+        (await Awaited.For(request, "the reply to the request")).Should().Be(Socks5Reply.HostUnreachable);
+        await rig.AssertIdleAsync();
+    }
+
+    [Fact]
+    public async Task A_connection_past_the_instance_limit_is_refused_and_other_instances_still_connect()
+    {
+        await using var rig = await EgressProxyRig.StartAsync();
+        var crowded = rig.Open(TargetHost);
+        var other = rig.Open(TargetHost);
+        var held = rig.Grants.Authenticate(
+            Encoding.UTF8.GetBytes(crowded.Credentials.Username), Encoding.UTF8.GetBytes(crowded.Credentials.Password))!;
+        for (var taken = 0; taken < PoolEgressLimits.MaxConnectionsPerInstance - 1; taken++)
+        {
+            held.TryEnter().Should().BeTrue();
+        }
+
+        await using var last = await rig.ConnectAsync(crowded, TargetHost, rig.Target.Port);
+        await using var refused = await rig.ConnectAsync(crowded, TargetHost, rig.Target.Port);
+        await using var elsewhere = await rig.ConnectAsync(other, TargetHost, rig.Target.Port);
+
+        last.Reply.Should().Be(Socks5Reply.Succeeded);
+        refused.Reply.Should().Be(Socks5Reply.GeneralFailure);
+        (await refused.ReadToEndAsync("the end of the refused connection")).Should().BeEmpty();
+        elsewhere.Reply.Should().Be(Socks5Reply.Succeeded);
+        var warning = rig.Logs.Entries.Should().ContainSingle(entry => entry.Level == LogLevel.Warning).Subject;
+        warning.Message.Should().Contain(crowded.InstanceId.ToString("N")).And.Contain("256");
+
+        last.ShutdownSend();
+        (await last.ReadToEndAsync("the end of the relay")).Should().BeEmpty();
+        elsewhere.ShutdownSend();
+        (await elsewhere.ReadToEndAsync("the end of the other relay")).Should().BeEmpty();
+        await rig.AssertIdleAsync();
+        await using var again = await rig.ConnectAsync(crowded, TargetHost, rig.Target.Port);
+        again.Reply.Should().Be(Socks5Reply.Succeeded);
+    }
+
+    [Fact]
+    public async Task Connections_past_the_pending_limit_are_closed_without_an_answer()
+    {
+        await using var rig = await EgressProxyRig.StartAsync();
+        var silent = new List<SocksClient>();
+        try
+        {
+            for (var index = 0; index < PoolEgressLimits.MaxPendingHandshakes; index++)
+            {
+                silent.Add(await rig.RawClientAsync());
+            }
+
+            await rig.Time.WaitForTimerAsync(PoolEgressLimits.HandshakeTimeout, PoolEgressLimits.MaxPendingHandshakes);
+            await using var over = await rig.RawClientAsync();
+
+            (await over.ReadToEndAsync("the end of the connection past the limit")).Should().BeEmpty();
+            rig.Proxy.OpenConnections.Should().Be(PoolEgressLimits.MaxPendingHandshakes);
+
+            rig.Time.Advance(PoolEgressLimits.HandshakeTimeout);
+            foreach (var client in silent)
+            {
+                (await client.ReadToEndAsync("the end of a silent connection")).Should().BeEmpty();
+            }
+
+            await rig.AssertIdleAsync();
+            await using var afterwards = await rig.RawClientAsync();
+            await afterwards.SendAsync([5, 1, 2]);
+            (await afterwards.ReadExactlyAsync(2, "the method selection")).Should().Equal(5, 2);
+        }
+        finally
+        {
+            foreach (var client in silent)
+            {
+                await client.DisposeAsync();
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(new byte[] { 4, 1, 0, 80, 127, 0, 0, 1, 0 })]
+    [InlineData(new byte[] { 0x16, 3, 1, 0, 0xFF, 1, 0, 0, 0xFB })]
+    [InlineData(new byte[] { 5, 0 })]
+    public async Task Garbage_in_place_of_a_greeting_closes_the_connection(byte[] garbage)
+    {
+        await using var rig = await EgressProxyRig.StartAsync();
+        await using var client = await rig.RawClientAsync();
+
+        await client.SendAsync(garbage);
+        client.ShutdownSend();
+
+        (await client.ReadToEndAsync("the end of the connection")).Should().BeEmpty();
+        await rig.AssertIdleAsync();
+    }
+
+    [Fact]
+    public async Task An_unexpected_failure_closes_only_its_connection_and_is_logged_once()
+    {
+        await using var rig = await EgressProxyRig.StartAsync();
+        rig.Resolve = (_, _) => throw new InvalidOperationException("resolver failure");
+        var instance = rig.Open(TargetHost);
+        await using var failing = await rig.RawClientAsync();
+        (await failing.AuthenticateAsync(instance.Credentials.Username, instance.Credentials.Password)).Should().Be(0);
+
+        await failing.SendAsync([5, 1, 0, 3, (byte)TargetHost.Length, .. Encoding.ASCII.GetBytes(TargetHost), 0x01, 0xBB]);
+
+        (await failing.ReadToEndAsync("the end of the failed connection")).Should().BeEmpty();
+        await rig.AssertIdleAsync();
+        var entry = rig.Logs.Entries.Should().ContainSingle(logged => logged.Level == LogLevel.Error).Subject;
+        (entry.Message.Contains(instance.Credentials.Password) || entry.Message.Contains(instance.Credentials.Username)).Should().BeFalse("the error carries no credentials");
+        rig.Resolve = (_, _) => Task.FromResult<IPAddress[]>([IPAddress.Loopback]);
+        await using var healthy = await rig.ConnectAsync(instance, TargetHost, rig.Target.Port);
+        healthy.Reply.Should().Be(Socks5Reply.Succeeded);
+    }
+
+    [Fact]
+    public async Task Stopping_the_proxy_closes_open_relays()
+    {
+        await using var rig = await EgressProxyRig.StartAsync();
+        var instance = rig.Open(TargetHost);
+        await using var client = await rig.ConnectAsync(instance, TargetHost, rig.Target.Port);
+        client.Reply.Should().Be(Socks5Reply.Succeeded);
+
+        await Awaited.For(rig.Proxy.StopAsync(TestContext.Current.CancellationToken), "the proxy to stop");
+
+        (await client.ReadToEndAsync("the end of the relay")).Should().BeEmpty();
+        rig.Proxy.OpenConnections.Should().Be(0);
+        var late = () => rig.RawClientAsync();
+        await late.Should().ThrowAsync<SocketException>();
+    }
+
+    [Fact]
+    public async Task The_end_point_is_unavailable_before_the_start_and_disposing_is_safe_at_any_time()
+    {
+        await using var rig = await EgressProxyRig.StartAsync();
+        var proxy = new PoolEgressProxy(
+            rig.Grants, rig.Guard, Options.Create(new SsrfGuardOptions()), rig.Time, NullLogger<PoolEgressProxy>.Instance);
+
+        var endPoint = () => proxy.EndPoint;
+
+        endPoint.Should().Throw<InvalidOperationException>();
+        await proxy.DisposeAsync();
+        await proxy.DisposeAsync();
+    }
+
+    private static PoolEgressGrant GrantOf(EgressProxyRig rig, RigInstance instance) =>
+        rig.Grants.Authenticate(
+            Encoding.UTF8.GetBytes(instance.Credentials.Username), Encoding.UTF8.GetBytes(instance.Credentials.Password))!;
+
+    private static PoolEgressSession SessionOf(EgressProxyRig rig, PoolEgressGrant grant) =>
+        new(grant, rig.Guard, EgressProxyRig.ConnectTimeout, rig.Time, rig.Logs.CreateLogger("session"));
+
+    [Fact]
+    public async Task A_closed_grant_is_reported_closed_and_not_full()
+    {
+        await using var rig = await EgressProxyRig.StartAsync();
+        var instance = rig.Open(TargetHost);
+        var session = SessionOf(rig, GrantOf(rig, instance));
+        rig.Grants.Close(instance.Binding);
+
+        session.TryEnter().Should().Be(Socks5Entry.Closed);
+
+        rig.Logs.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task The_limit_is_reported_once_until_an_exit_brings_the_instance_below_it()
+    {
+        await using var rig = await EgressProxyRig.StartAsync();
+        var instance = rig.Open(TargetHost);
+        var grant = GrantOf(rig, instance);
+        var session = SessionOf(rig, grant);
+        for (var taken = 0; taken < PoolEgressLimits.MaxConnectionsPerInstance; taken++)
+        {
+            session.TryEnter().Should().Be(Socks5Entry.Entered);
+        }
+
+        session.TryEnter().Should().Be(Socks5Entry.Full);
+        session.TryEnter().Should().Be(Socks5Entry.Full);
+
+        rig.Logs.Entries.Should().ContainSingle(entry => entry.Level == LogLevel.Warning);
+        session.Exit();
+        session.TryEnter().Should().Be(Socks5Entry.Entered);
+        session.TryEnter().Should().Be(Socks5Entry.Full);
+        rig.Logs.Entries.Count(entry => entry.Level == LogLevel.Warning).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task A_dial_to_a_host_outside_the_grant_is_refused_by_the_session_itself_without_a_record()
+    {
+        await using var rig = await EgressProxyRig.StartAsync();
+        var instance = rig.Open("*.example.test");
+        var session = SessionOf(rig, GrantOf(rig, instance));
+
+        var dial = await Awaited.For(
+            session.DialAsync("elsewhere.invalid", rig.Target.Port, TestContext.Current.CancellationToken), "the dial to answer");
+
+        dial.Socket.Should().BeNull();
+        dial.Reply.Should().Be(Socks5Reply.NotAllowed);
+        rig.Blocked.Signals.Should().BeEmpty();
+        rig.ResolveCalls.Should().Be(0);
+        await rig.Target.ProbeAsync();
+    }
+}

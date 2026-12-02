@@ -1,3 +1,4 @@
+using Reeve.Egress;
 using Reeve.Infrastructure.Configuration.Snapshots;
 using Reeve.Infrastructure.Workloads.ManagedState;
 using Reeve.Infrastructure.ObjectStorage.Providers;
@@ -903,7 +904,8 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolReplicas>(),
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledInstances>(),
             TimeProvider.System,
-            sp.GetRequiredService<IOptions<Reeve.Infrastructure.Plugins.Pools.PluginPoolsOptions>>()));
+            sp.GetRequiredService<IOptions<Reeve.Infrastructure.Plugins.Pools.PluginPoolsOptions>>(),
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Egress.PoolEgressAccess>()));
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.BaselineHostEndpoints>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolHostEndpoints>(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.BaselineHostEndpoints>());
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolHostEndpoints, Reeve.Infrastructure.Plugins.Pools.Pooled.DeviceHostEndpoints>();
@@ -911,6 +913,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolHostEndpoints, Reeve.Infrastructure.Plugins.Pools.Pooled.WorkloadHostEndpoints>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolHostEndpoints, Reeve.Infrastructure.Plugins.Pools.Pooled.PeerHostEndpoints>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledInstanceCleanup, Reeve.Infrastructure.Plugins.Pools.Pooled.OAuthRefreshContextCleanup>();
+        Reeve.Infrastructure.Plugins.Pools.Egress.PoolEgressRegistration.AddPoolEgress(services);
         services.AddPluginPoolHostedServices();
         services.AddHostedService<Reeve.Infrastructure.Plugins.PluginInstanceRecoveryHostedService>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.PluginInstanceOutageRecorder>();
@@ -959,7 +962,7 @@ public static class ServiceCollectionExtensions
                 var opts = sp.GetRequiredService<IOptions<SsrfGuardOptions>>().Value;
                 return guard.CreateGuardedHandler(opts.ConnectTimeout, opts.RequestTimeout, allowAutoRedirect: false, tlsSubsystem: "core:workflow-http");
             })
-            .AddHttpMessageHandler<Reeve.Infrastructure.Security.SafeRedirectHandler>();
+            .AddHttpMessageHandler<Reeve.Egress.SafeRedirectHandler>();
 
         services.AddHttpClient(Reeve.Infrastructure.Security.SsrfGuard.NotificationWebhookClientName)
             .ConfigurePrimaryHttpMessageHandler(sp =>
@@ -982,7 +985,7 @@ public static class ServiceCollectionExtensions
                 var opts = sp.GetRequiredService<IOptions<SsrfGuardOptions>>().Value;
                 return guard.CreateGuardedHandler(opts.ConnectTimeout, opts.RequestTimeout, allowAutoRedirect: false, tlsSubsystem: "core:guarded-egress");
             })
-            .AddHttpMessageHandler<Reeve.Infrastructure.Security.SafeRedirectHandler>()
+            .AddHttpMessageHandler<Reeve.Egress.SafeRedirectHandler>()
             .ConfigureHttpClient((sp, client) =>
             {
                 var opts = sp.GetRequiredService<IOptions<SsrfGuardOptions>>().Value;
@@ -1868,7 +1871,7 @@ public static class ServiceCollectionExtensions
         services
             .AddOptions<BlueprintMarketplaceOptions>()
             .Bind(configuration.GetSection(BlueprintMarketplaceOptions.SectionName));
-        services.TryAddTransient<Reeve.Infrastructure.Security.SafeRedirectHandler>();
+        services.TryAddTransient<Reeve.Egress.SafeRedirectHandler>();
         services.AddHttpClient("blueprints")
             .ConfigurePrimaryHttpMessageHandler(sp =>
             {
@@ -1877,7 +1880,7 @@ public static class ServiceCollectionExtensions
                 return guard.CreateGuardedHandler(opts.ConnectTimeout, opts.RequestTimeout, allowAutoRedirect: false, tlsSubsystem: "core:blueprints");
             })
             .AddEgressAttribution("core:blueprints")
-            .AddHttpMessageHandler<Reeve.Infrastructure.Security.SafeRedirectHandler>()
+            .AddHttpMessageHandler<Reeve.Egress.SafeRedirectHandler>()
             .ConfigureHttpClient((sp, client) =>
             {
                 var opts = sp.GetRequiredService<IOptions<SsrfGuardOptions>>().Value;
@@ -1891,7 +1894,7 @@ public static class ServiceCollectionExtensions
                 return guard.CreateGuardedHandler(opts.ConnectTimeout, opts.RequestTimeout, allowAutoRedirect: false, tlsSubsystem: "core:resource-index");
             })
             .AddEgressAttribution("core:resource-index")
-            .AddHttpMessageHandler<Reeve.Infrastructure.Security.SafeRedirectHandler>()
+            .AddHttpMessageHandler<Reeve.Egress.SafeRedirectHandler>()
             .ConfigureHttpClient((sp, client) =>
             {
                 var opts = sp.GetRequiredService<IOptions<SsrfGuardOptions>>().Value;
@@ -1922,7 +1925,7 @@ public static class ServiceCollectionExtensions
                 return guard.CreateGuardedHandler(opts.ConnectTimeout, opts.RequestTimeout, allowAutoRedirect: false, tlsSubsystem: "core:widgets");
             })
             .AddEgressAttribution("core:widgets")
-            .AddHttpMessageHandler<Reeve.Infrastructure.Security.SafeRedirectHandler>()
+            .AddHttpMessageHandler<Reeve.Egress.SafeRedirectHandler>()
             .ConfigureHttpClient((sp, client) =>
             {
                 var opts = sp.GetRequiredService<IOptions<SsrfGuardOptions>>().Value;
@@ -2295,7 +2298,7 @@ public static class ServiceCollectionExtensions
 
     internal static IHttpClientBuilder AddOidcBackchannelClient(this IServiceCollection services)
     {
-        services.TryAddTransient<Reeve.Infrastructure.Security.SafeRedirectHandler>();
+        services.TryAddTransient<Reeve.Egress.SafeRedirectHandler>();
         return services.AddHttpClient<IOidcBackchannelClient, OidcBackchannelClient>()
             .ConfigurePrimaryHttpMessageHandler(sp =>
             {
@@ -2306,7 +2309,7 @@ public static class ServiceCollectionExtensions
                     tlsSubsystem: "core:oidc", privateNetworkOpen: privateMetadata);
             })
             .AddEgressAttribution("core:oidc")
-            .AddHttpMessageHandler<Reeve.Infrastructure.Security.SafeRedirectHandler>()
+            .AddHttpMessageHandler<Reeve.Egress.SafeRedirectHandler>()
             .ConfigureHttpClient((sp, client) =>
                 client.Timeout = sp.GetRequiredService<IOptions<SsrfGuardOptions>>().Value.RequestTimeout);
     }

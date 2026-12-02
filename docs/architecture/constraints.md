@@ -17,6 +17,16 @@ declares the projects it may reference (`REEVE0001`) and the full `Reeve.*` asse
 against (`REEVE0002`). The workload and workflow engines are consumed only as packages, so a project reference
 to a local copy of either is an error.
 
+`Reeve.Egress` holds the outbound-HTTP code that the backend and the pool process must run identically: the
+redirect handler (including the rule that keeps a GitLab request inside its project), the recorded-path redaction,
+certificate pinning, the check of a certificate against the operator's listed roots, the record of a rejected
+certificate, the cap of a request's HTTP version at HTTP/2, so no request leaves over HTTP/3
+(`TcpHttpVersionHandler`), and the helper that builds client TLS options without session resumption (`OutboundTls`).
+The two lists for `Reeve.Egress` in `backend/Directory.Build.targets` allow it a project reference to
+`Reeve.PluginAbstractions` only and a compile closure of the `Reeve.*` assemblies that project reaches
+(`REEVE0001`, `REEVE0002`). The reference list of `Reeve.PluginHost` admits `Reeve.Egress`; `Reeve.Infrastructure`
+has no list.
+
 ### Core holds no plugin knowledge
 
 No backend project references a plugin project or package (`REEVE0003`). Plugins live in separate repositories
@@ -170,6 +180,10 @@ The egress guard covers the vended HTTP facade alone. A raw socket or a self-con
   path or query, because webhook APIs put credentials there. Records name the host and either the template the
   plugin set or a keyed fingerprint.
 - Every refusal of the vended HTTP client is written to the blocked-egress log.
+- A plugin in the default pool reaches the network through the same checks: its vended client sends every request to the
+  backend's proxy, which applies the grant and the address rule at connect.
+  The client keeps an explicit proxy with no bypass list and `BypassProxyOnLocal` off, so a loopback or local target
+  goes through the proxy and the guard as well.
 
 ### A plugin cannot steer its own allowlist
 
@@ -314,6 +328,29 @@ catch-up, carries the owner and no lane, so it neither waits behind the instance
 holds them up, and two pooled plugins that call each other never wait on each other's lanes. A call that carries a
 timeout of its own has a deadline of that timeout plus 10 s, and every other call has 30 s. Each instance has at most 16
 outstanding calls in each direction, so a long call cannot take the places of other instances.
+
+### The pool never resolves a name it sends to the proxy
+
+A pooled plugin's HTTP client hands the proxy the host name as it is, and the proxy's guard resolves it once, in the
+backend, and dials the addresses it checked. Nothing in the pool process resolves a name it then asks the proxy to
+reach, and nothing in the backend dials a name a second time, so the grant and the address rule are judged on the
+same answer. An address literal is never resolved, and a SOCKS request that names an IP address as a domain is a
+protocol error.
+
+### The proxy never accepts a connection without credentials
+
+The pool egress proxy offers username and password authentication and no other method, even when a client offers
+only "no authentication". Credentials are per instance and per start, held in memory, and refused once the instance
+is disposed, its start fails or is cancelled, its binding is replaced or the pool is lost, and the connections opened with them end at that moment. A connection is
+judged against the grant of the instance its credentials name, never against anything the client sends. The proxy
+listens on loopback.
+
+### A report from a pool is never trusted to clear what the backend observed itself
+
+A pool reports certificate rejections and acceptances for its instances, and the backend takes a report only for a
+host and port the instance's grant admits. It files the report under a subsystem of its own
+(`plugin:{type}:{instance}:pool`), apart from the subsystem the backend's own clients use for the instance, so what a pool
+says can neither raise nor clear an alert the backend raised from its own observation.
 
 ### Capability interfaces are read through `PluginCapabilities`
 
@@ -900,7 +937,7 @@ Register every new outbound HTTP client with the shared guarded handler, or it o
 
 ### Outbound TLS clients do not resume sessions
 
-The backend sets `System.Net.Security.DisableTlsResume` (in `Reeve.Api.csproj`), so no TLS client in the process resumes a session. Every client the host builds that validates the peer's certificate also builds its `SslClientAuthenticationOptions` through `WithoutSessionResumption()`. A resumed session would hand the validation a cached certificate, and a server that reloads a short-lived leaf would be refused with `NotTimeValid` once the cached one expires.
+The backend (`Reeve.Api.csproj`) and the pool process (`Reeve.PluginHost.csproj`) both set `System.Net.Security.DisableTlsResume`, so no TLS client in either process resumes a session. Every client the host builds that validates the peer's certificate also builds its `SslClientAuthenticationOptions` through `WithoutSessionResumption()`. A resumed session would hand the validation a cached certificate, and a server that reloads a short-lived leaf would be refused with `NotTimeValid` once the cached one expires.
 
 ### Scripting is unsandboxed and the permission is the control
 

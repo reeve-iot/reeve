@@ -6,6 +6,7 @@ using AwesomeAssertions;
 using OpenTelemetry;
 using OpenTelemetry.Trace;
 using Reeve.Api.Telemetry;
+using Reeve.Egress;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Security;
 

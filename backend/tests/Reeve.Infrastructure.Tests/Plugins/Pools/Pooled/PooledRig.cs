@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Repairs;
@@ -52,7 +53,7 @@ internal sealed class PooledRig : IAsyncDisposable
         Replicas = new FixedReplicas(new PoolReplica(PoolIds.Default, ReplicaId, Environment.ProcessId, Calls, lost.Token));
         var assemblyPath = PoolFixtureAssemblies.PathOf("PluginForPool");
         Descriptor = new PluginTypeDescriber().Describe(new DescribeTypeRequest(assemblyPath, FixtureTypeId));
-        Factory = new PooledPluginFactory(Descriptor, assemblyPath, Replicas, Instances, Time);
+        Factory = new PooledPluginFactory(Descriptor, assemblyPath, Replicas, Instances, Time, PooledEgressParts.WithoutGates);
     }
 
     public RecordingLogger<HostEndpoints> BackendLog { get; } = new();

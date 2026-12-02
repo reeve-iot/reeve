@@ -78,6 +78,7 @@ The backend is layered, with one-way dependencies
 | `Reeve.Api` | controllers, the real-time hubs, middleware, the composition root |
 | `Reeve.Contracts` | DTOs, the canonical device records and the generated capability catalogue; referenced by every tier, plugins and the mobile core included |
 | `Reeve.PluginHost`, `Reeve.PluginHost.Protocol` | the pool executable the backend supervises as a child process, and the private protocol the two speak over pipes |
+| `Reeve.Egress` | the outbound-HTTP code (redirects including the GitLab project rule, recorded-path redaction, certificate pinning, listed-root trust, the record of a rejected certificate, the HTTP version cap, TLS options without session resumption) that the backend and the pool process both load |
 | `Reeve.PluginAbstractions`, `Reeve.PluginAuthoring` | the published plugin SDK: the host facade a plugin sees, and optional driver conveniences |
 | `Reeve.Ble.Decoding`, `Reeve.Discovery.Contracts` | the BLE advertisement decoding library and the discovery contracts plugins share |
 

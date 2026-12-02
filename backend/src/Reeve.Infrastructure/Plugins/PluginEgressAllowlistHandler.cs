@@ -5,6 +5,8 @@ namespace Reeve.Infrastructure.Plugins;
 
 internal sealed class PluginEgressAllowlistHandler : DelegatingHandler
 {
+    internal const string DeniedMessage = "Plugin '{PluginTypeId}' egress to host {Host} denied: not on the granted network allowlist.";
+
     private readonly PluginEgressScope _scope;
     private readonly string _pluginTypeId;
     private readonly ILogger _logger;
@@ -21,9 +23,7 @@ internal sealed class PluginEgressAllowlistHandler : DelegatingHandler
         var uri = request.RequestUri ?? throw new InvalidOperationException("Request URI is required.");
         if (!Admits(_scope, uri))
         {
-            _logger.LogWarning(
-                "Plugin '{PluginTypeId}' egress to host {Host} denied: not on the granted network allowlist.",
-                _pluginTypeId, uri.Host);
+            _logger.LogWarning(DeniedMessage, _pluginTypeId, uri.Host);
             throw new PluginEgressNotAllowedException(uri.Host);
         }
         return base.SendAsync(request, cancellationToken);
