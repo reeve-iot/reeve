@@ -26,7 +26,7 @@ public sealed class DefaultPoolSupervisorTests
         replica.ProcessId.Should().Be(process.ProcessId);
         rig.Supervisor.TryGetLocal("default").Should().BeSameAs(replica);
         ping.ProcessId.Should().Be(4242);
-        process.Request.HostAssemblyPath.Should().Be("Reeve.PluginHost.dll");
+        process.Request.HostAssemblyPath.Should().Be(Path.GetFullPath("Reeve.PluginHost.dll"));
     }
 
     [Fact]

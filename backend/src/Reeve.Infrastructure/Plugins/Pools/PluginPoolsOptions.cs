@@ -28,7 +28,7 @@ public sealed class DefaultPoolOptions
     public int HeartbeatSeconds { get; set; } = 5;
 
     public string ResolveHostPath() =>
-        HostPath ?? Path.Combine(AppContext.BaseDirectory, HostFileName);
+        Path.GetFullPath(HostPath ?? Path.Combine(AppContext.BaseDirectory, HostFileName));
 }
 
 internal sealed class PluginPoolsOptionsValidator : IValidateOptions<PluginPoolsOptions>

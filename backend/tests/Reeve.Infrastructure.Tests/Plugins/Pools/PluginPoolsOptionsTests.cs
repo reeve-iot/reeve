@@ -44,6 +44,18 @@ public sealed class PluginPoolsOptionsTests : IDisposable
         result.Succeeded.Should().BeTrue();
     }
 
+    [Fact]
+    public void A_relative_host_path_resolves_to_a_full_path()
+    {
+        var relative = Path.GetRelativePath(Environment.CurrentDirectory, hostFile);
+        var options = new DefaultPoolOptions { HostPath = relative };
+
+        var resolved = options.ResolveHostPath();
+
+        Path.IsPathFullyQualified(resolved).Should().BeTrue();
+        resolved.Should().Be(hostFile);
+    }
+
     [Theory]
     [MemberData(nameof(OutOfRange))]
     public void A_value_out_of_range_fails_and_names_its_key(string key, Action<DefaultPoolOptions> change)

@@ -54,6 +54,41 @@ public sealed class DefaultPoolEndToEndTests
         }
     }
 
+    [Fact]
+    public async Task A_relative_host_path_launches_the_pool()
+    {
+        var hostDirectory = Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, $"pool-host-{Guid.NewGuid():N}"));
+        foreach (var file in new[] { "Reeve.PluginHost.dll", "Reeve.PluginHost.deps.json", "Reeve.PluginHost.runtimeconfig.json", "Reeve.PluginHost.Protocol.dll" })
+        {
+            File.Copy(Path.Combine(AppContext.BaseDirectory, file), Path.Combine(hostDirectory.FullName, file));
+        }
+
+        var pool = new DefaultPoolOptions
+        {
+            HostPath = Path.GetRelativePath(Environment.CurrentDirectory, Path.Combine(hostDirectory.FullName, "Reeve.PluginHost.dll")),
+            RestartDelay = TimeSpan.FromMilliseconds(100),
+        };
+        using var supervisor = new DefaultPoolSupervisor(
+            new DotnetPoolProcessLauncher(),
+            Options.Create(new PluginPoolsOptions { Default = pool }),
+            TimeProvider.System,
+            NullLoggerFactory.Instance);
+        await supervisor.StartAsync(CancellationToken.None);
+        try
+        {
+            var replica = await supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
+
+            var ping = await Ping(replica);
+
+            ping.ProcessId.Should().Be(replica.ProcessId);
+        }
+        finally
+        {
+            await supervisor.StopAsync(CancellationToken.None);
+            hostDirectory.Delete(recursive: true);
+        }
+    }
+
     private static Task<PoolPingResponse> Ping(PoolReplica replica) =>
         replica.Session.CallAsync(
             PoolTargets.Ping,
