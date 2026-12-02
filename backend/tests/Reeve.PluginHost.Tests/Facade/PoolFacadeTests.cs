@@ -1,10 +1,12 @@
 using System.Text.Json;
 using AwesomeAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Repairs;
 using Reeve.PluginHost.Facade;
+using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Xunit;
@@ -18,11 +20,23 @@ public sealed class PoolFacadeTests
     {
         var id = Guid.NewGuid();
         var caller = new CapturingCaller();
-        await using var services = new PoolHostServices(new CreateInstanceRequest(id, "type", "path", new Dictionary<string, string>(), "replica", [], true, [], 0, Facades: []), caller, TimeProvider.System);
+        await using var services = new PoolHostServices(new CreateInstanceRequest(id, "type", "path", new Dictionary<string, string>(), "replica", [], true, [], 0, Facades: []), caller, TimeProvider.System, NullLoggerFactory.Instance);
+
+        await services.AuditSink.WriteAsync("action", "entity");
+
+        caller.Options.Should().ContainSingle().Which.Should().Be(new PoolCallOptions(PoolHostServices.CallDeadline, id.ToString("N"), id.ToString("N")));
+    }
+
+    [Fact]
+    public async Task A_blocking_protect_call_carries_the_owner_and_no_lane()
+    {
+        var id = Guid.NewGuid();
+        var caller = new CapturingCaller();
+        await using var services = new PoolHostServices(new CreateInstanceRequest(id, "type", "path", new Dictionary<string, string>(), "replica", [], true, [], 0, Facades: []), caller, TimeProvider.System, NullLoggerFactory.Instance);
 
         services.DataProtector.Protect([1, 2]);
 
-        caller.Options.Should().ContainSingle().Which.Should().Be(new PoolCallOptions(PoolHostServices.CallDeadline, id.ToString("N"), id.ToString("N")));
+        caller.Options.Should().ContainSingle().Which.Should().Be(new PoolCallOptions(PoolHostServices.CallDeadline, null, id.ToString("N")));
     }
 
     [Fact]
@@ -80,7 +94,7 @@ public sealed class PoolFacadeTests
         await rig.CreateAsync(rig.CreateRequest(id, null, ("emit", "huge-state,raw-state")));
 
         await rig.StartInstanceAsync(id);
-        await rig.WaitForLogAsync("huge-state failed with PoolCallException");
+        await rig.WaitForLogAsync("huge-state failed with ArgumentException");
         var health = await rig.HealthAsync(id);
 
         rig.Recorded<DeviceEventRequest>().Should().ContainSingle().Which.StateJson.Should().Be("{\"on\":true}");
@@ -165,7 +179,7 @@ public sealed class PoolFacadeTests
     public async Task TryGet_answers_null_for_a_gated_facade()
     {
         await using var rig = await PoolRig.StartAsync();
-        await using var services = new PoolHostServices(rig.CreateRequest(Guid.NewGuid()), rig.Caller, rig.HostTime);
+        await using var services = new PoolHostServices(rig.CreateRequest(Guid.NewGuid()), rig.Caller, rig.HostTime, rig.Logs);
         IPluginHostServices facade = services;
 
         facade.TryGet<IDeviceEventSink>().Should().BeNull();
@@ -189,7 +203,7 @@ public sealed class PoolFacadeTests
     public async Task A_state_that_cannot_be_carried_faults_the_returned_task_instead_of_throwing()
     {
         await using var rig = await PoolRig.StartAsync();
-        var sink = new PoolDeviceEventSink(Guid.NewGuid(), rig.Caller);
+        var sink = new PoolDeviceEventSink(Guid.NewGuid(), new HostCalls(Guid.NewGuid(), rig.Caller));
         Task? send = null;
 
         var call = () =>
@@ -206,7 +220,7 @@ public sealed class PoolFacadeTests
     public async Task Issue_metadata_that_cannot_be_carried_faults_the_returned_task_instead_of_throwing()
     {
         await using var rig = await PoolRig.StartAsync();
-        var registry = new PoolIssueRegistry(Guid.NewGuid(), rig.Caller);
+        var registry = new PoolIssueRegistry(Guid.NewGuid(), new HostCalls(Guid.NewGuid(), rig.Caller));
         var cycle = new Cycle();
         cycle.Next = cycle;
         var metadata = new Dictionary<string, object?> { ["cycle"] = cycle };
@@ -245,7 +259,7 @@ public sealed class PoolFacadeTests
             CancellationToken cancellationToken)
         {
             Options.Add(options);
-            return Task.FromResult((TResponse)(object)new ProtectResponse([]));
+            return Task.FromResult(typeof(TResponse) == typeof(ProtectResponse) ? (TResponse)(object)new ProtectResponse([]) : (TResponse)(object)new PoolEmpty());
         }
     }
 }

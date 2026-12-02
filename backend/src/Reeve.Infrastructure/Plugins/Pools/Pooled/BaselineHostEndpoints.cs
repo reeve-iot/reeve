@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.Logging;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions.Repairs;
@@ -11,18 +10,20 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 internal sealed partial class BaselineHostEndpoints(PooledInstances instances) : IPoolHostEndpoints
 {
+    private readonly HostEndpoints endpoints = new(instances);
+
     public void Register(PoolSession session, PoolReplicaId replicaId)
     {
         var empty = PoolProtocolJson.Default.PoolEmpty;
         var json = PoolPluginJson.Default;
 
-        Handle(session, replicaId, HostTargets.Log, json.LogBatch, empty, request => request.InstanceId, WriteLogAsync);
-        Handle(session, replicaId, HostTargets.Audit, json.AuditRequest, empty, request => request.InstanceId, WriteAuditAsync);
-        Handle(session, replicaId, HostTargets.DeviceEvent, json.DeviceEventRequest, empty, request => request.InstanceId, ReportDeviceEventAsync);
-        Handle(session, replicaId, HostTargets.RaiseIssue, json.RaiseIssueRequest, empty, request => request.InstanceId, RaiseIssueAsync);
-        Handle(session, replicaId, HostTargets.ClearIssue, json.ClearIssueRequest, empty, request => request.InstanceId, ClearIssueAsync);
-        Handle(session, replicaId, HostTargets.Protect, json.ProtectRequest, json.ProtectResponse, request => request.InstanceId, ProtectAsync);
-        Handle(session, replicaId, HostTargets.Unprotect, json.ProtectRequest, json.ProtectResponse, request => request.InstanceId, UnprotectAsync);
+        endpoints.Handle(session, replicaId, HostTargets.Log, json.LogBatch, empty, request => request.InstanceId, WriteLogAsync);
+        endpoints.Handle(session, replicaId, HostTargets.Audit, json.AuditRequest, empty, request => request.InstanceId, WriteAuditAsync);
+        endpoints.Handle(session, replicaId, HostTargets.DeviceEvent, json.DeviceEventRequest, empty, request => request.InstanceId, ReportDeviceEventAsync);
+        endpoints.Handle(session, replicaId, HostTargets.RaiseIssue, json.RaiseIssueRequest, empty, request => request.InstanceId, RaiseIssueAsync);
+        endpoints.Handle(session, replicaId, HostTargets.ClearIssue, json.ClearIssueRequest, empty, request => request.InstanceId, ClearIssueAsync);
+        endpoints.Handle(session, replicaId, HostTargets.Protect, json.ProtectRequest, json.ProtectResponse, request => request.InstanceId, ProtectAsync);
+        endpoints.Handle(session, replicaId, HostTargets.Unprotect, json.ProtectRequest, json.ProtectResponse, request => request.InstanceId, UnprotectAsync);
     }
 
     private static Task<PoolEmpty> WriteLogAsync(PooledBinding binding, LogBatch request, CancellationToken cancellationToken)
@@ -115,27 +116,4 @@ internal sealed partial class BaselineHostEndpoints(PooledInstances instances) :
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The plugin dropped {Dropped} log entries before they reached the backend.")]
     private static partial void LogDropped(ILogger logger, int dropped);
-
-    private void Handle<TRequest, TResponse>(
-        PoolSession session,
-        PoolReplicaId replicaId,
-        string target,
-        JsonTypeInfo<TRequest> requestInfo,
-        JsonTypeInfo<TResponse> responseInfo,
-        Func<TRequest, Guid> instanceOf,
-        Func<PooledBinding, TRequest, CancellationToken, Task<TResponse>> handler) =>
-        session.Handle(target, requestInfo, responseInfo, async (request, _, cancellationToken) =>
-        {
-            var instanceId = instanceOf(request);
-            var binding = instances.Find(instanceId, replicaId)
-                ?? throw new PoolCallException(PluginCallCodes.InstanceUnknown, $"The instance {instanceId:N} is not bound to this pool replica.");
-            try
-            {
-                return await handler(binding, request, cancellationToken).ConfigureAwait(false);
-            }
-            catch (Exception exception) when (exception is not (PoolCallException or OperationCanceledException))
-            {
-                throw new PoolCallException(PluginCallCodes.PluginFailed, $"{exception.GetType().Name}: {exception.Message}");
-            }
-        });
 }

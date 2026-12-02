@@ -7,7 +7,7 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.PluginHost.Facade;
 
-internal sealed class PoolDeviceEventSink(Guid instanceId, IPoolCaller host) : IDeviceEventSink
+internal sealed class PoolDeviceEventSink(Guid instanceId, HostCalls calls) : IDeviceEventSink
 {
     public Task DeviceDiscoveredAsync(TypedDiscoveredDevice device, CancellationToken cancellationToken) =>
         SendAsync(new DeviceEventRequest(instanceId, DeviceEventRequest.Discovered, device.SourceId) { Device = device }, cancellationToken);
@@ -44,11 +44,10 @@ internal sealed class PoolDeviceEventSink(Guid instanceId, IPoolCaller host) : I
             cancellationToken);
 
     private Task SendAsync(DeviceEventRequest request, CancellationToken cancellationToken) =>
-        host.CallAsync(
+        calls.OrderedAsync(
             HostTargets.DeviceEvent,
             request,
             PoolPluginJson.Default.DeviceEventRequest,
             PoolProtocolJson.Default.PoolEmpty,
-            PoolHostServices.OptionsFor(instanceId),
             cancellationToken);
 }

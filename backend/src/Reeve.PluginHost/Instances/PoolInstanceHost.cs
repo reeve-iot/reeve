@@ -220,7 +220,7 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
                 throw new PoolCallException(PluginCallCodes.PluginFailed, "The pool is shutting down and creates no instances.");
             }
 
-            var services = new PoolHostServices(request, host, timeProvider);
+            var services = new PoolHostServices(request, host, timeProvider, loggerFactory);
             PoolInstance instance;
             try
             {

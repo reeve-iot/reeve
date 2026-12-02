@@ -706,8 +706,20 @@ instance's logger at the entry's level with its exception text appended (a non-z
 `host.audit` passes the metadata on as JSON, `host.device-event` calls the sink member its kind names,
 `host.issue.raise` and `host.issue.clear` call the issue registry, and `host.protect` and `host.unprotect` call the
 instance's data protector. A call resolves its instance among the instances bound to the replica it arrived from; any
-other id is refused `instance_unknown`. A facade that throws fails only that call, with `plugin_failed` and the
-exception's type and message, so the session carries on. A canonical state whose JSON does not fit its device type is
+other id is refused `instance_unknown`. A facade that throws fails only that call, so the session carries on, and the failure travels as a
+code with string data. `HostFaultMapping` maps `PluginPermissionDeniedException` to `permission_denied` (data `permission`),
+`PeerPluginNotAvailableException` to `peer_not_available` (data `pluginTypeId` and, when its message has one, `detail`),
+`PeerPluginAmbiguousException` to `peer_ambiguous` (data `pluginTypeId` and `matchCount`), `PeerInvokeException` to
+`peer_failed`, an `ArgumentException` or a type derived from it to `argument_invalid`, and `NotSupportedException` and
+`InvalidOperationException` themselves, never a derived type, to `not_supported` and `invalid_operation`. A
+`PoolCallException` keeps its code and data. Anything else is `host_failed` with the exception's type name and message
+and no stack trace, inner exception or other text. A cancellation is not a fault and is not mapped. In the pool,
+`HostCalls` turns the code back into the SDK exception of the same type, with the same message, type id and match count
+for the peer exceptions: `deadline_exceeded` becomes a `TimeoutException`, `request_too_large` an `ArgumentException`
+that names the target and the frame limit, and any other code, or a code whose data lacks a member it needs, a
+`HostCallFailedException` that carries the target, the code and the data. A call for a gated facade the instance's host
+services do not hold is refused `facade_not_granted`. The baseline calls (audit, device event, issue, log) wait on the
+instance's lane; the data protector blocks its calling thread and carries the owner but no lane. A canonical state whose JSON does not fit its device type is
 refused `value_not_carried` with the device type in the message, and the sink is not called.
 
 A pooled plugin appears to the backend as an ordinary `IPluginFactory` and `IReevePlugin`. The factory answers from the
@@ -766,8 +778,11 @@ casts it. The proxy answers `IInputPlugin`, `INotificationSink` and `IOutputPlug
 Blocks, triggers and alert subscribers of a pooled type still load in the backend.
 
 A pooled plugin has the baseline host services: logger, audit sink, device events, issue registry, data protector, a
-cache local to the pool process, the replica id and the granted permissions and device types. `TryGet<T>()` answers null
-for every gated facade, so a type that needs a gated facade is not listed. Of the capabilities of a plugin only the
+cache local to the pool process, the replica id and the granted permissions and device types. The backend names the gated facades the
+instance's host services hold in `CreateInstanceRequest.Facades`, and `TryGet<T>()` answers the stub registered for `T`
+only when its facade name is among them; it creates the stub at the first call, answers the same object afterwards and
+disposes it with the host services. No gated facade has a stub yet, so `TryGet<T>()` answers null for every gated
+facade and a type that needs one is not listed. Of the capabilities of a plugin only the
 driver, the output and the notification capabilities are carried for a listed type: its discovery, onboarding, peer
 calls, HTTP endpoints, views, flows, drain and camera sources are not available.
 

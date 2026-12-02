@@ -1,0 +1,82 @@
+using System.Globalization;
+using System.Text.Json.Serialization.Metadata;
+using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Protocol.Frames;
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
+
+namespace Reeve.PluginHost.Facade;
+
+internal sealed class HostCalls(Guid instanceId, IPoolCaller host)
+{
+    public Task<TResponse> OrderedAsync<TRequest, TResponse>(
+        string target,
+        TRequest request,
+        JsonTypeInfo<TRequest> requestInfo,
+        JsonTypeInfo<TResponse> responseInfo,
+        CancellationToken cancellationToken) =>
+        SendAsync(target, request, requestInfo, responseInfo, PoolHostServices.OptionsFor(instanceId), cancellationToken);
+
+    public Task<TResponse> CallAsync<TRequest, TResponse>(
+        string target,
+        TRequest request,
+        JsonTypeInfo<TRequest> requestInfo,
+        JsonTypeInfo<TResponse> responseInfo,
+        CancellationToken cancellationToken,
+        TimeSpan? deadline = null) =>
+        SendAsync(
+            target,
+            request,
+            requestInfo,
+            responseInfo,
+            new PoolCallOptions(deadline ?? PoolHostServices.CallDeadline, null, instanceId.ToString("N")),
+            cancellationToken);
+
+    public TResponse Blocking<TRequest, TResponse>(
+        string target,
+        TRequest request,
+        JsonTypeInfo<TRequest> requestInfo,
+        JsonTypeInfo<TResponse> responseInfo) =>
+        CallAsync(target, request, requestInfo, responseInfo, CancellationToken.None).GetAwaiter().GetResult();
+
+    public static Exception ToPluginException(PoolCallException exception, string target)
+    {
+        var data = exception.Data;
+        return exception.Code switch
+        {
+            HostFaultCodes.PermissionDenied when data.TryGetValue(HostFaultData.Permission, out var permission) =>
+                new PluginPermissionDeniedException(permission),
+            HostFaultCodes.PeerNotAvailable when data.TryGetValue(HostFaultData.PluginTypeId, out var pluginTypeId) =>
+                new PeerPluginNotAvailableException(pluginTypeId, data.GetValueOrDefault(HostFaultData.Detail)),
+            HostFaultCodes.PeerAmbiguous when data.TryGetValue(HostFaultData.PluginTypeId, out var pluginTypeId)
+                && data.TryGetValue(HostFaultData.MatchCount, out var matchCount)
+                && int.TryParse(matchCount, NumberStyles.None, CultureInfo.InvariantCulture, out var count) =>
+                new PeerPluginAmbiguousException(pluginTypeId, count),
+            HostFaultCodes.PeerFailed => new PeerInvokeException(exception.Message),
+            HostFaultCodes.ArgumentInvalid => new ArgumentException(exception.Message),
+            HostFaultCodes.InvalidOperation => new InvalidOperationException(exception.Message),
+            HostFaultCodes.NotSupported => new NotSupportedException(exception.Message),
+            PoolCallCodes.DeadlineExceeded => new TimeoutException(exception.Message),
+            PoolCallCodes.RequestTooLarge => new ArgumentException($"The value passed to {target} does not fit into one call of {PoolFrameCodec.MaxFrameBytes} bytes."),
+            _ => new HostCallFailedException(target, exception.Code, exception.Message, data),
+        };
+    }
+
+    private async Task<TResponse> SendAsync<TRequest, TResponse>(
+        string target,
+        TRequest request,
+        JsonTypeInfo<TRequest> requestInfo,
+        JsonTypeInfo<TResponse> responseInfo,
+        PoolCallOptions options,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await host.CallAsync(target, request, requestInfo, responseInfo, options, cancellationToken).ConfigureAwait(false);
+        }
+        catch (PoolCallException exception)
+        {
+            throw ToPluginException(exception, target);
+        }
+    }
+}

@@ -5,7 +5,7 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.PluginHost.Facade;
 
-internal sealed class PoolIssueRegistry(Guid instanceId, IPoolCaller host) : IPluginIssueRegistry
+internal sealed class PoolIssueRegistry(Guid instanceId, HostCalls calls) : IPluginIssueRegistry
 {
     public async Task RaiseIssueAsync(
         string code,
@@ -40,20 +40,18 @@ internal sealed class PoolIssueRegistry(Guid instanceId, IPoolCaller host) : IPl
         ClearAsync(code, subject, cancellationToken);
 
     private Task RaiseAsync(RaiseIssueRequest request, CancellationToken cancellationToken) =>
-        host.CallAsync(
+        calls.OrderedAsync(
             HostTargets.RaiseIssue,
             request,
             PoolPluginJson.Default.RaiseIssueRequest,
             PoolProtocolJson.Default.PoolEmpty,
-            PoolHostServices.OptionsFor(instanceId),
             cancellationToken);
 
     private Task ClearAsync(string code, string? subject, CancellationToken cancellationToken) =>
-        host.CallAsync(
+        calls.OrderedAsync(
             HostTargets.ClearIssue,
             new ClearIssueRequest(instanceId, code, subject),
             PoolPluginJson.Default.ClearIssueRequest,
             PoolProtocolJson.Default.PoolEmpty,
-            PoolHostServices.OptionsFor(instanceId),
             cancellationToken);
 }

@@ -14,14 +14,16 @@ internal sealed class PoolHostServices : IPluginHostServices, IAsyncDisposable
     private readonly PoolMemoryCache cache = new();
     private readonly PoolLogForwarder logForwarder;
 
-    public PoolHostServices(CreateInstanceRequest request, IPoolCaller host, TimeProvider timeProvider)
+    public PoolHostServices(CreateInstanceRequest request, IPoolCaller host, TimeProvider timeProvider, ILoggerFactory loggerFactory)
     {
+        var calls = new HostCalls(request.InstanceId, host);
+        Facades = new PoolFacades(request, calls, timeProvider, loggerFactory.CreateLogger<PoolFacades>());
         logForwarder = new PoolLogForwarder(request.InstanceId, host, timeProvider);
         Logger = new PoolLogger(logForwarder, (LogLevel)request.MinimumLogLevel);
-        AuditSink = new PoolAuditSink(request.InstanceId, host);
-        DeviceEvents = new PoolDeviceEventSink(request.InstanceId, host);
-        IssueRegistry = new PoolIssueRegistry(request.InstanceId, host);
-        DataProtector = new PoolDataProtector(request.InstanceId, host);
+        AuditSink = new PoolAuditSink(request.InstanceId, calls);
+        DeviceEvents = new PoolDeviceEventSink(request.InstanceId, calls);
+        IssueRegistry = new PoolIssueRegistry(request.InstanceId, calls);
+        DataProtector = new PoolDataProtector(request.InstanceId, calls);
         ReplicaId = request.ReplicaId;
         GrantedPermissions = request.GrantedPermissions.ToArray();
         GrantedDeviceTypes = ScopeOf(request);
@@ -41,6 +43,8 @@ internal sealed class PoolHostServices : IPluginHostServices, IAsyncDisposable
 
     public string ReplicaId { get; }
 
+    internal PoolFacades Facades { get; }
+
     public IReadOnlyCollection<string> GrantedPermissions { get; }
 
     public PluginDeviceTypeScope GrantedDeviceTypes { get; }
@@ -48,10 +52,11 @@ internal sealed class PoolHostServices : IPluginHostServices, IAsyncDisposable
     public static PoolCallOptions OptionsFor(Guid instanceId) => new(CallDeadline, instanceId.ToString("N"), instanceId.ToString("N"));
 
     public T? TryGet<T>()
-        where T : class => null;
+        where T : class => Facades.TryGet<T>();
 
     public async ValueTask DisposeAsync()
     {
+        await Facades.DisposeAsync().ConfigureAwait(false);
         await logForwarder.DisposeAsync().ConfigureAwait(false);
         cache.Dispose();
     }

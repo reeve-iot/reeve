@@ -15,7 +15,7 @@ public sealed class PoolLogForwarderTests
     public async Task Entries_arrive_with_level_event_id_message_and_exception_text()
     {
         await using var rig = await PoolRig.StartAsync();
-        await using var services = new PoolHostServices(rig.CreateRequest(Guid.NewGuid()), rig.Caller, rig.HostTime);
+        await using var services = new PoolHostServices(rig.CreateRequest(Guid.NewGuid()), rig.Caller, rig.HostTime, rig.Logs);
 
         services.Logger.LogWarning(new EventId(42, "Named"), new InvalidOperationException("broken"), "Value {Value} failed", 7);
         await rig.WaitForAsync<LogBatch>(1);
@@ -33,7 +33,7 @@ public sealed class PoolLogForwarderTests
     {
         await using var rig = await PoolRig.StartAsync();
         var request = rig.CreateRequest(Guid.NewGuid()) with { MinimumLogLevel = (int)LogLevel.Warning };
-        await using var services = new PoolHostServices(request, rig.Caller, rig.HostTime);
+        await using var services = new PoolHostServices(request, rig.Caller, rig.HostTime, rig.Logs);
 
         services.Logger.IsEnabled(LogLevel.Information).Should().BeFalse();
         services.Logger.IsEnabled(LogLevel.Warning).Should().BeTrue();
@@ -50,7 +50,7 @@ public sealed class PoolLogForwarderTests
         const int Entries = 2000;
         await using var rig = await PoolRig.StartAsync();
         var hold = rig.HoldLogs();
-        await using var services = new PoolHostServices(rig.CreateRequest(Guid.NewGuid()), rig.Caller, rig.HostTime);
+        await using var services = new PoolHostServices(rig.CreateRequest(Guid.NewGuid()), rig.Caller, rig.HostTime, rig.Logs);
 
         for (var number = 1; number <= Entries; number++)
         {
@@ -73,7 +73,7 @@ public sealed class PoolLogForwarderTests
     {
         await using var rig = await PoolRig.StartAsync();
         var hold = rig.HoldLogs();
-        var services = new PoolHostServices(rig.CreateRequest(Guid.NewGuid()), rig.Caller, rig.HostTime);
+        var services = new PoolHostServices(rig.CreateRequest(Guid.NewGuid()), rig.Caller, rig.HostTime, rig.Logs);
 
         for (var number = 1; number <= 5; number++)
         {
@@ -92,7 +92,7 @@ public sealed class PoolLogForwarderTests
     public async Task An_entry_larger_than_a_frame_is_cut_and_the_next_entry_still_arrives()
     {
         await using var rig = await PoolRig.StartAsync();
-        await using var services = new PoolHostServices(rig.CreateRequest(Guid.NewGuid()), rig.Caller, rig.HostTime);
+        await using var services = new PoolHostServices(rig.CreateRequest(Guid.NewGuid()), rig.Caller, rig.HostTime, rig.Logs);
 
         services.Logger.LogError(new InvalidOperationException(new string('x', 2 * 1024 * 1024)), new string('m', 2 * 1024 * 1024));
         services.Logger.LogInformation("after");
@@ -107,7 +107,7 @@ public sealed class PoolLogForwarderTests
     public async Task An_event_name_longer_than_the_limit_is_forwarded_cut()
     {
         await using var rig = await PoolRig.StartAsync();
-        await using var services = new PoolHostServices(rig.CreateRequest(Guid.NewGuid()), rig.Caller, rig.HostTime);
+        await using var services = new PoolHostServices(rig.CreateRequest(Guid.NewGuid()), rig.Caller, rig.HostTime, rig.Logs);
 
         services.Logger.LogInformation(new EventId(7, new string('n', 2 * 1024 * 1024)), "named");
         await rig.WaitForLogAsync("named");
@@ -120,7 +120,7 @@ public sealed class PoolLogForwarderTests
     {
         await using var rig = await PoolRig.StartAsync();
         var hold = rig.HoldLogs();
-        await using var services = new PoolHostServices(rig.CreateRequest(Guid.NewGuid()), rig.Caller, rig.HostTime);
+        await using var services = new PoolHostServices(rig.CreateRequest(Guid.NewGuid()), rig.Caller, rig.HostTime, rig.Logs);
         var name = new string('n', 2 * 1024 * 1024);
 
         services.Logger.LogInformation("first");
@@ -146,7 +146,7 @@ public sealed class PoolLogForwarderTests
     {
         await using var rig = await PoolRig.StartAsync();
         var hold = rig.HoldLogs();
-        await using var services = new PoolHostServices(rig.CreateRequest(Guid.NewGuid()), rig.Caller, rig.HostTime);
+        await using var services = new PoolHostServices(rig.CreateRequest(Guid.NewGuid()), rig.Caller, rig.HostTime, rig.Logs);
         var text = new string('\u00e9', PoolLogForwarder.MaxTextLength);
 
         services.Logger.LogInformation("first");
@@ -170,7 +170,7 @@ public sealed class PoolLogForwarderTests
     {
         await using var rig = await PoolRig.StartAsync();
         var caller = new FailingOnceCaller(rig.Caller);
-        await using var services = new PoolHostServices(rig.CreateRequest(Guid.NewGuid()), caller, rig.HostTime);
+        await using var services = new PoolHostServices(rig.CreateRequest(Guid.NewGuid()), caller, rig.HostTime, rig.Logs);
 
         services.Logger.LogInformation("lost");
         await caller.Failed;
