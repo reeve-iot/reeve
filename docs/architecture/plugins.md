@@ -673,8 +673,8 @@ service as an object (`PluginValues.ToElement`, with `Web` and the runtime type 
 record or an anonymous object of its own, such as the metadata of an audit entry or an issue, keeps its load context
 loaded even when its own code uses source generation everywhere. A source-generated context never holds a load context,
 and neither does a value of a framework type: a `JsonElement`, a `JsonNode`, a dictionary of framework types, a string
-or a number. Each copy of an instance of a plugin whose type is held in this way that ends therefore leaves the plugin's
-assemblies in the pool process until the pool process restarts.
+or a number. When the cache holds a type of a plugin's assembly, each copy of an instance of that plugin that ends
+leaves its assemblies in the pool process until the pool process restarts.
 
 The pool keeps one slot per instance id, and every change of a slot happens under that slot's own short lock, never
 across loading, a plugin call or a pool call. A slot is creating, live, ending or gone, and a slot that is gone is
@@ -777,33 +777,34 @@ and dispose before it exits.
 ### The backend answers the pool's host calls and stands in for the plugin
 
 The backend answers the seven `host.*` targets by calling the instance's own host services: `host.log` writes to the
-instance's logger at the entry's level with its exception text appended (a non-zero dropped count becomes one
-warning), `host.audit` passes the metadata on as JSON, `host.device-event` calls the sink member its kind names,
+instance's logger at the entry's level with its exception text appended (a non-zero dropped count becomes one warning),
+`host.audit` passes the metadata on as JSON, `host.device-event` calls the sink member its kind names,
 `host.issue.raise` and `host.issue.clear` call the issue registry, and `host.protect` and `host.unprotect` call the
 instance's data protector. A call resolves its instance among the instances bound to the replica it arrived from; any
 other id is refused `instance_unknown`. A facade that throws fails only that call, so the session carries on, and the
 failure travels as a code with string data. `HostFaultMapping` maps `PluginPermissionDeniedException` to
-`permission_denied` (data `permission`), `PeerPluginNotAvailableException` to `peer_not_available` (data
-`pluginTypeId` and, when its message has one, `detail`), `PeerPluginAmbiguousException` to `peer_ambiguous` (data
-`pluginTypeId` and `matchCount`), `PeerInvokeException` to `peer_failed`, an `ArgumentException` or a type derived
-from it to `argument_invalid`, and `NotSupportedException` and `InvalidOperationException` themselves, never a derived
-type, to `not_supported` and `invalid_operation`. A `PoolCallException` keeps its code and data. An
-`OperationCanceledException` that a facade throws while the call itself is not cancelled means the host cancelled the
-work, for example on its own timeout: it is answered `host_cancelled` with the exception's message and no data. Once
-the call itself is cancelled, by the caller or by the deadline, nothing a facade throws is mapped or logged, because
-nobody waits for the answer. With the call live, anything else is `host_failed` with the exception's type name and
-message and no stack trace, inner exception or other text. Only `host_failed` is logged on the backend, at Error with
-the exception, the target and the instance id and never the request; the mapped faults are expected outcomes and are
-not logged. In the pool, `HostCalls` turns the code back into the SDK exception of the same type, with the message,
-and the type id and match count for the peer exceptions: `host_cancelled` becomes an `OperationCanceledException`,
-`deadline_exceeded` a `TimeoutException`, `request_too_large` an `ArgumentException` that names the target and the
-frame limit, and any other code, or a code whose data lacks a member it needs, a `HostCallFailedException` that names
-the target and carries the code and the data. The detail of a `PeerPluginNotAvailableException` travels in the error
-data and is cut to the data limit (512 characters), so a longer detail does not come back whole. A call for a gated
-facade the instance's host services do not hold is refused `facade_not_granted`. The baseline calls (audit, device
-event, issue, log) wait on the instance's lane; the data protector blocks its calling thread and carries the owner but
-no lane. A canonical state whose JSON does not fit its device type is refused `value_not_carried` with the device type
-in the message, and the sink is not called.
+`permission_denied` (data `permission`), `PeerPluginNotAvailableException` to `peer_not_available` (data `pluginTypeId`
+and, when its message has one, `detail`), `PeerPluginAmbiguousException` to `peer_ambiguous` (data `pluginTypeId` and
+`matchCount`), `PeerInvokeException` to `peer_failed`, an `ArgumentException` or a type derived from it to
+`argument_invalid`, and `NotSupportedException` and `InvalidOperationException` themselves, never a derived type, to
+`not_supported` and `invalid_operation`. A `PoolCallException` keeps its code and data. An `OperationCanceledException`
+that a facade throws while the call itself is not cancelled means the host cancelled the work, for example on its own
+timeout: it is answered `host_cancelled` with the exception's message and no data. Once the call itself is cancelled, by
+the caller or by the deadline, nothing a facade throws is mapped or logged, because nobody waits for the answer. With
+the call live, anything else is `host_failed` with the exception's type name and message and no stack trace, inner
+exception or other text. Only `host_failed` is logged on the backend, at Error with the exception, the target and the
+instance id and never the request; the mapped faults are expected outcomes and are not logged. In the pool, `HostCalls`
+turns the code back into the SDK exception of the same type, with the message, and the type id and match count for the
+peer exceptions: `host_cancelled` becomes an `OperationCanceledException`, `deadline_exceeded` a `TimeoutException`,
+`request_too_large` an `ArgumentException` that names the target and the frame limit, and any other code, or a code
+whose data lacks a member it needs, a `HostCallFailedException` that names the target and carries the code and the data.
+The detail of a `PeerPluginNotAvailableException` travels in the error data and is cut to the data limit (512
+characters), so a longer detail does not come back whole. A call for a gated facade the instance's host services do not
+hold is refused `facade_not_granted`. The baseline calls (audit, device event, issue, log) wait on the instance's lane;
+the data protector blocks its calling thread and carries the owner but no lane. A canonical state whose JSON does not
+fit its device type is refused `value_not_carried` with the device type in the message, and the sink is not called. A
+value of a request that cannot be carried, such as the metadata of an audit entry or an issue, is refused the same way,
+and the plugin gets a `HostCallFailedException` that carries the code, as a faulted task.
 
 A pooled plugin appears to the backend as an ordinary `IPluginFactory` and `IReevePlugin`. The factory answers from the
 type descriptor the pool produced and makes no pool call to create a plugin.

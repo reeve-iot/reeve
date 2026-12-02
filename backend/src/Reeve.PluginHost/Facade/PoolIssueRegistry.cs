@@ -7,7 +7,7 @@ namespace Reeve.PluginHost.Facade;
 
 internal sealed class PoolIssueRegistry(Guid instanceId, HostCalls calls) : IPluginIssueRegistry
 {
-    public async Task RaiseIssueAsync(
+    public Task RaiseIssueAsync(
         string code,
         IssueSeverity severity,
         string message,
@@ -15,13 +15,13 @@ internal sealed class PoolIssueRegistry(Guid instanceId, HostCalls calls) : IPlu
         string? repairFlowId = null,
         IReadOnlyDictionary<string, object?>? metadata = null,
         CancellationToken cancellationToken = default) =>
-        await RaiseAsync(
-            new RaiseIssueRequest(instanceId, code, severity, message, fixHint, repairFlowId, PluginValues.ToElements(metadata), null, null),
-            cancellationToken).ConfigureAwait(false);
+        RaiseAsync(
+            () => new RaiseIssueRequest(instanceId, code, severity, message, fixHint, repairFlowId, PluginValues.ToElements(metadata), null, null),
+            cancellationToken);
 
-    public async Task RaiseIssueAsync(IssueReport report, CancellationToken cancellationToken) =>
-        await RaiseAsync(
-            new RaiseIssueRequest(
+    public Task RaiseIssueAsync(IssueReport report, CancellationToken cancellationToken) =>
+        RaiseAsync(
+            () => new RaiseIssueRequest(
                 instanceId,
                 report.Code,
                 report.Severity,
@@ -31,7 +31,7 @@ internal sealed class PoolIssueRegistry(Guid instanceId, HostCalls calls) : IPlu
                 PluginValues.ToElements(report.Metadata),
                 report.Subject,
                 report.DocsUrl),
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken);
 
     public Task ClearIssueAsync(string code, CancellationToken cancellationToken = default) =>
         ClearAsync(code, null, cancellationToken);
@@ -39,10 +39,10 @@ internal sealed class PoolIssueRegistry(Guid instanceId, HostCalls calls) : IPlu
     public Task ClearIssueAsync(string code, string? subject, CancellationToken cancellationToken) =>
         ClearAsync(code, subject, cancellationToken);
 
-    private Task RaiseAsync(RaiseIssueRequest request, CancellationToken cancellationToken) =>
+    private Task RaiseAsync(Func<RaiseIssueRequest> build, CancellationToken cancellationToken) =>
         calls.OrderedAsync(
             HostTargets.RaiseIssue,
-            request,
+            build,
             PoolPluginJson.Default.RaiseIssueRequest,
             PoolProtocolJson.Default.PoolEmpty,
             cancellationToken);

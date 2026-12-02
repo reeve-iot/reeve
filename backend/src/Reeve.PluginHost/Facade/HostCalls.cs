@@ -17,6 +17,26 @@ internal sealed class HostCalls(Guid instanceId, IPoolCaller host)
         CancellationToken cancellationToken) =>
         SendAsync(target, request, requestInfo, responseInfo, PoolHostServices.OptionsFor(instanceId), cancellationToken);
 
+    public async Task<TResponse> OrderedAsync<TRequest, TResponse>(
+        string target,
+        Func<TRequest> build,
+        JsonTypeInfo<TRequest> requestInfo,
+        JsonTypeInfo<TResponse> responseInfo,
+        CancellationToken cancellationToken)
+    {
+        TRequest request;
+        try
+        {
+            request = build();
+        }
+        catch (PoolCallException exception)
+        {
+            throw ToPluginException(exception, target);
+        }
+
+        return await SendAsync(target, request, requestInfo, responseInfo, PoolHostServices.OptionsFor(instanceId), cancellationToken).ConfigureAwait(false);
+    }
+
     public Task<TResponse> CallAsync<TRequest, TResponse>(
         string target,
         TRequest request,

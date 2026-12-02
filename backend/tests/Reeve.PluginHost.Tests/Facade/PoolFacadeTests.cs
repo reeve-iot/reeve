@@ -261,10 +261,10 @@ public sealed class PoolFacadeTests
     }
 
     [Fact]
-    public async Task Issue_metadata_that_cannot_be_carried_faults_the_returned_task_instead_of_throwing()
+    public async Task Issue_metadata_that_cannot_be_carried_faults_the_returned_task_with_the_plugins_exception_and_sends_nothing()
     {
-        await using var rig = await PoolRig.StartAsync();
-        var registry = new PoolIssueRegistry(Guid.NewGuid(), new HostCalls(Guid.NewGuid(), rig.Caller));
+        var caller = new CapturingCaller();
+        var registry = new PoolIssueRegistry(Guid.NewGuid(), new HostCalls(Guid.NewGuid(), caller));
         var cycle = new Cycle();
         cycle.Next = cycle;
         var metadata = new Dictionary<string, object?> { ["cycle"] = cycle };
@@ -279,8 +279,28 @@ public sealed class PoolFacadeTests
         };
 
         call.Should().NotThrow();
-        (await Assert.ThrowsAsync<PoolCallException>(() => raised!)).Code.Should().Be(PluginCallCodes.ValueNotCarried);
-        (await Assert.ThrowsAsync<PoolCallException>(() => reported!)).Code.Should().Be(PluginCallCodes.ValueNotCarried);
+        (await Assert.ThrowsAsync<HostCallFailedException>(() => raised!)).Code.Should().Be(PluginCallCodes.ValueNotCarried);
+        (await Assert.ThrowsAsync<HostCallFailedException>(() => reported!)).Code.Should().Be(PluginCallCodes.ValueNotCarried);
+        caller.Options.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Audit_metadata_that_cannot_be_carried_faults_the_returned_task_with_the_plugins_exception_and_sends_nothing()
+    {
+        var caller = new CapturingCaller();
+        var sink = new PoolAuditSink(Guid.NewGuid(), new HostCalls(Guid.NewGuid(), caller));
+        var cycle = new Cycle();
+        cycle.Next = cycle;
+        Task? written = null;
+
+        var call = () =>
+        {
+            written = sink.WriteAsync("action", "entity", metadata: cycle);
+        };
+
+        call.Should().NotThrow();
+        (await Assert.ThrowsAsync<HostCallFailedException>(() => written!)).Code.Should().Be(PluginCallCodes.ValueNotCarried);
+        caller.Options.Should().BeEmpty();
     }
 
     private sealed class CacheStub;
