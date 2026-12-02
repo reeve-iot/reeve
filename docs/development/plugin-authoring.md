@@ -358,9 +358,8 @@ Write a native plugin so that it does not depend on sharing a process with the h
   thrown before any connection is made. A closed address, a name that does not resolve and a refused connection are an
   `HttpRequestException` whose inner exception is the HTTP client's SOCKS failure, where in the host process the inner
   exception comes from the guard or from the socket; do not depend on the type or text of the inner exception. A target
-  that does not answer within the connect timeout is also an `HttpRequestException`, never a `TaskCanceledException`:
-  the proxy's dial times out and answers host unreachable, or the client's own connect timeout ends the handshake with
-  the proxy. `PluginHttpClientOptions.Timeout` ends a request as it does for any `HttpClient`. A request the backend
+  that does not answer within the connect timeout is also an `HttpRequestException`: the proxy's dial times out and
+  answers host unreachable, or the client's own connect timeout ends the wait for the proxy's reply. `PluginHttpClientOptions.Timeout` ends a request as it does for any `HttpClient`. A request the backend
   cannot be asked about is an `HttpRequestException` too, with the failure as its inner exception, and the request is
   not remembered. The backend's yes for a host and port is remembered while the instance runs. A `Host` header you set
   changes the TLS host name, and with it which certificate pin applies; the connection and the grant check always follow

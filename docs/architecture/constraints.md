@@ -18,9 +18,10 @@ against (`REEVE0002`). The workload and workflow engines are consumed only as pa
 to a local copy of either is an error.
 
 `Reeve.Egress` holds the outbound-HTTP code that the backend and the pool process must run identically: the
-redirect handler, the recorded-path redaction, certificate pinning, the check of a certificate against the
-operator's listed roots, the record of a rejected certificate, the cap of a request's HTTP version at HTTP/2, so
-no request leaves over HTTP/3 (`TcpHttpVersionHandler`) and the helper that builds client TLS options without session resumption (`OutboundTls`).
+redirect handler (including the rule that keeps a GitLab request inside its project), the recorded-path redaction,
+certificate pinning, the check of a certificate against the operator's listed roots, the record of a rejected
+certificate, the cap of a request's HTTP version at HTTP/2, so no request leaves over HTTP/3
+(`TcpHttpVersionHandler`), and the helper that builds client TLS options without session resumption (`OutboundTls`).
 The two lists for `Reeve.Egress` in `backend/Directory.Build.targets` allow it a project reference to
 `Reeve.PluginAbstractions` only and a compile closure of the `Reeve.*` assemblies that project reaches
 (`REEVE0001`, `REEVE0002`). The reference list of `Reeve.PluginHost` admits `Reeve.Egress`; `Reeve.Infrastructure`
@@ -315,7 +316,7 @@ protocol error.
 
 The pool egress proxy offers username and password authentication and no other method, even when a client offers
 only "no authentication". Credentials are per instance and per start, held in memory, and refused once the instance
-stops, its start fails or the pool is lost, and the connections opened with them end at that moment. A connection is
+is disposed, its start fails or is cancelled, its binding is replaced or the pool is lost, and the connections opened with them end at that moment. A connection is
 judged against the grant of the instance its credentials name, never against anything the client sends. The proxy
 listens on loopback.
 

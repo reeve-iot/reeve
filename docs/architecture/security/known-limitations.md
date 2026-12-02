@@ -53,6 +53,8 @@ Further consequences an operator should know:
 - The 128 handshakes that may be pending are one pool for every instance and are counted before authentication. Any
   local process that holds 128 silent connections to the proxy delays the new connections of every instance until
   its connections time out (10 s each); established relays are unaffected. The backend warns once per saturation.
+- Nothing bounds the total number of relays across instances: each instance has at most 256, and every relay holds two
+  sockets on the backend. An idle relay holds no buffer; a buffer is rented only while a chunk is being copied.
 - The host in a refused admission is whatever the pool names, checked for syntax only, so a pool process can create
   blocked-egress rows and `egress.denied` alerts for hosts outside its grant. It cannot clear them: an alert is cleared
   only by a connect through the proxy.
