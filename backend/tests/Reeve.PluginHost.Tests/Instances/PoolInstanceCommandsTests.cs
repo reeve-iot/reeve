@@ -48,11 +48,14 @@ public sealed class PoolInstanceCommandsTests
     public async Task Resync_reaches_the_plugin()
     {
         await using var rig = await PoolRig.StartAsync();
-        var id = await CreatedAndStartedAsync(rig);
+        var probe = rig.NewProbe();
+        var id = Guid.NewGuid();
+        await rig.CreateAsync(rig.CreateRequest(id, probe));
+        await rig.StartInstanceAsync(id);
 
-        var answer = await rig.ResyncAsync(id);
+        await rig.ResyncAsync(id);
 
-        answer.Should().NotBeNull();
+        probe.Lines().Should().Contain("resync");
     }
 
     [Fact]

@@ -1,5 +1,5 @@
 using AwesomeAssertions;
-using Reeve.PluginAbstractions;
+using System.Runtime.Loader;
 using Reeve.PluginHost.Loading;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
@@ -18,7 +18,8 @@ public sealed class PoolFactoryScanTests
         var factory = PoolFactoryScan.Find(assembly, "POOL-FIXTURE");
 
         factory.PluginTypeId.Should().Be("pool-fixture");
-        (factory as IPluginFactory).Should().NotBeNull();
+        AssemblyLoadContext.GetLoadContext(factory.GetType().Assembly).Should().BeSameAs(AssemblyLoadContext.GetLoadContext(assembly))
+            .And.BeOfType<PoolPluginLoadContext>();
     }
 
     [Fact]
@@ -43,7 +44,7 @@ public sealed class PoolFactoryScanTests
     }
 
     [Fact]
-    public void A_registration_that_throws_is_refused()
+    public void A_factory_whose_type_id_throws_is_refused_as_factory_failed()
     {
         var assembly = Load("PluginWithThrowingFactory");
 

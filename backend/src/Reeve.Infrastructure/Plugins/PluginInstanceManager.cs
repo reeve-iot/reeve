@@ -1190,7 +1190,7 @@ public sealed partial class PluginInstanceManager(
         }
     }
 
-    private bool RunsInPool(string pluginTypeId, string assemblyPath) =>
+    internal bool RunsInPool(string pluginTypeId, string assemblyPath) =>
         pooledTypes is not null && !string.IsNullOrEmpty(assemblyPath) && pooledTypes.RunsInPool(pluginTypeId);
 
     private async Task<IPluginFactory> ResolvePooledFactoryAsync(string pluginTypeId, string assemblyPath, CancellationToken cancellationToken)

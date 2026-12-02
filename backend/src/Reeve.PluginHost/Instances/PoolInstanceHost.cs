@@ -269,7 +269,7 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
         {
             return new PoolPluginLoadContext(request.AssemblyPath, $"Plugin.{request.PluginTypeId}.{request.InstanceId:N}");
         }
-        catch (Exception exception) when (exception is not PoolCallException)
+        catch (Exception exception)
         {
             throw NotLoadable(request.AssemblyPath, exception);
         }

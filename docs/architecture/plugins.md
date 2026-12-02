@@ -675,12 +675,12 @@ ends the pool stops and disposes its instances within 5 s before it exits.
 
 The backend answers the seven `host.*` targets by calling the instance's own host services: `host.log` writes to the
 instance's logger at the entry's level with its exception text appended (a non-zero dropped count becomes one warning),
-`host.audit` passes the metadata on as JSON, `host.device-event` calls the sink member its kind names, `host.issue.raise`
-and `host.issue.clear` call the issue registry, and `host.protect` and `host.unprotect` call the instance's data
-protector. A call resolves its instance among the instances bound to the replica it arrived from; any other id is
-refused `instance_unknown`. A facade that throws fails only that call, with `plugin_failed` and the exception's type and
-message, so the session carries on. A canonical state whose JSON does not fit its device type is refused
-`value_not_carried` with the device type in the message, and the sink is not called.
+`host.audit` passes the metadata on as JSON, `host.device-event` calls the sink member its kind names,
+`host.issue.raise` and `host.issue.clear` call the issue registry, and `host.protect` and `host.unprotect` call the
+instance's data protector. A call resolves its instance among the instances bound to the replica it arrived from; any
+other id is refused `instance_unknown`. A facade that throws fails only that call, with `plugin_failed` and the
+exception's type and message, so the session carries on. A canonical state whose JSON does not fit its device type is
+refused `value_not_carried` with the device type in the message, and the sink is not called.
 
 A pooled plugin appears to the backend as an ordinary `IPluginFactory` and `IReevePlugin`. The factory answers from the
 type descriptor the pool produced and makes no pool call to create a plugin.
@@ -691,8 +691,8 @@ rows of its own build and ignores the rows of other builds, so replicas of adjac
 describe a listed type once and keep their own row, and neither reads a descriptor written by a build whose records have
 members it does not know. A replica that finds a row for the installed assembly and its own build never asks the pool.
 On a miss the replica calls `plugin.describe` on its local default pool with a 30 s deadline and stores the answer; two
-replicas of one build that store the same key both succeed and keep one row. A row for an assembly that is no longer
-installed or for another build stays in place.
+replicas of one build that store the same key both succeed and keep one row. A row for an assembly that is not
+installed, or for another build, stays in place.
 
 Starting the plugin waits for the local replica of the default pool, calls `plugin.create` with the 30 s lifecycle
 budget, binds the instance once it succeeded, then calls `plugin.start` with the same budget; a failure unbinds the
@@ -737,9 +737,11 @@ The backend reads the capabilities of a plugin object through `PluginCapabilitie
 casts it. The proxy answers `IInputPlugin`, `INotificationSink` and `IOutputPlugin` from what `plugin.create` reported.
 Blocks, triggers and alert subscribers of a pooled type still load in the backend.
 
-A pooled plugin has the baseline host services: logger, audit sink, device events, issue registry, data protector,
-a cache local to the pool process, the replica id and the granted permissions and device types. `TryGet<T>()` answers
-null for every gated facade, so a plugin that needs one cannot be listed yet.
+A pooled plugin has the baseline host services: logger, audit sink, device events, issue registry, data protector, a
+cache local to the pool process, the replica id and the granted permissions and device types. `TryGet<T>()` answers null
+for every gated facade, so a type that needs a gated facade is not listed. Of the capabilities of a plugin only the
+driver, the output and the notification capabilities are carried for a listed type: its discovery, onboarding, peer
+calls, HTTP endpoints, views, flows, drain and camera sources are not available.
 
 ### A lost pool restarts its instances
 
@@ -747,8 +749,9 @@ When the pool process is lost, every call into it fails at once with "The pool p
 running.", and the instances bound to the lost replica report `Faulted` with that text. Stopping or disposing such an
 instance completes without a call. A recovery service waits for the local replica and for its loss, then restarts each
 instance that was bound to it, four at a time. A restart waits for the next replica of the pool, so the instances come
-back when the supervisor has relaunched it. The service stops before the instances do and requests no restart once
-the host is stopping.
+back when the supervisor has relaunched it. The wait is part of the 30 s start bound: when the relaunch outlasts it, the
+restart fails with the start bound's message and the manager's recovery sweep starts the instance again with its
+backoff. The service stops before the instances do and requests no restart once the host is stopping.
 
 ### The pool process reports why it ended in its exit code
 
@@ -764,14 +767,13 @@ The backend logs the exit code with the pool id when the process ends.
 
 ### Stopping the backend stops the pool
 
-On shutdown the backend first removes the replica from the published set and signals its `Lost` token, as it does
-when a session ends, so nothing keeps using a replica that is going away. It then calls `pool.shutdown` with
-`ShutdownTimeout` as the deadline, ends its session and closes its pipe ends, which lets the pool exit. It waits up
-to `ShutdownTimeout` for the process to exit and kills it when it has not. The pool service is registered before the
-plugin host, so it stops after it and the pooled instances are stopped while the pool still runs, inside the host's
-shared shutdown budget (`Hosting:ShutdownTimeoutSeconds`). When
-the host gives up first, the backend exits, the pipes close and the pool exits by itself. Nothing is launched after
-the stop begins.
+On shutdown the backend first removes the replica from the published set and signals its `Lost` token, as it does when a
+session ends, so nothing keeps using a replica that is going away. It then calls `pool.shutdown` with `ShutdownTimeout`
+as the deadline, ends its session and closes its pipe ends, which lets the pool exit. It waits up to `ShutdownTimeout`
+for the process to exit and kills it when it has not. The pool service is registered before the plugin host, so it stops
+after it and the pooled instances are stopped while the pool still runs, inside the host's shared shutdown budget
+(`Hosting:ShutdownTimeoutSeconds`). When the host gives up first, the backend exits, the pipes close and the pool exits
+by itself. Nothing is launched after the stop begins.
 
 ## Flows
 

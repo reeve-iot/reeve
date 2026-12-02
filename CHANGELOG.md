@@ -24,8 +24,10 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   [configuration](docs/operations/configuration.md#the-default-pool-process).
 - `Plugins:Pools:Default:Types` names plugin types whose instances run in the default pool instead of the backend. A
   pooled instance has the baseline host services (logging, audit, device events, issues, data protection), is
-  restarted when the pool process is lost, and does not drain state across a reload. Nothing is listed by default, so
-  every plugin loads into the backend as before. See
+  restarted when the pool process is lost, and does not drain state across a reload. Only its driver, output and
+  notification capabilities are carried; discovery, onboarding, peer calls, HTTP endpoints, views, flows, drain and
+  camera sources of a listed type are not available. Nothing is listed by default, so every plugin loads into the
+  backend as before. See
   [the default pool process](docs/architecture/plugins.md#the-default-pool-process).
 
 ### Changed

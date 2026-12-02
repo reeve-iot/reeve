@@ -249,12 +249,14 @@ public sealed class PooledPluginTests
     public async Task A_resync_reaches_the_plugin()
     {
         await using var rig = await PooledRig.StartAsync();
-        var instance = rig.NewInstance();
+        var probe = rig.NewProbe();
+        var instance = rig.NewInstance(("probe", probe.Path));
         await instance.Plugin.StartAsync(CancellationToken.None);
 
         await instance.Plugin.TryGetCapability<IInputPlugin>()!.TriggerResyncAsync(CancellationToken.None);
 
         rig.Calls.CountOf(PluginTargets.Resync).Should().Be(1);
+        probe.Lines().Should().Contain("resync");
     }
 
     [Fact]

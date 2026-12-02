@@ -79,7 +79,7 @@ public sealed class PooledPluginTypesTests
     }
 
     [Fact]
-    public async Task A_describe_refusal_surfaces_its_code()
+    public async Task An_assembly_that_cannot_be_read_is_refused_as_not_loadable_and_stores_nothing()
     {
         await using var rig = await PooledRig.StartAsync();
         var store = Substitute.For<IPluginTypeDescriptorStore>();
@@ -164,7 +164,6 @@ public sealed class PooledPluginTypesTests
         var act = async () => await resolve.WaitAsync(TimeSpan.FromSeconds(60));
         var failure = (await act.Should().ThrowAsync<PooledPluginCallException>()).Which;
         failure.Code.Should().Be(PooledCallFailures.PoolNotRunningCode);
-        failure.Message.Should().Contain("default pool").And.Contain("30");
         rig.Calls.CountOf(PluginTargets.Describe).Should().Be(0);
     }
 

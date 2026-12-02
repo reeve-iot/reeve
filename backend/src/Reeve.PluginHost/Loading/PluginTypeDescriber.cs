@@ -14,9 +14,9 @@ public sealed class PluginTypeDescriber
     public PluginTypeDescriptor Describe(DescribeTypeRequest request)
     {
         var context = CreateContext(request.AssemblyPath);
-        ContextUsed?.Invoke(context);
         try
         {
+            ContextUsed?.Invoke(context);
             return DescribeIn(context, request);
         }
         finally
@@ -31,7 +31,7 @@ public sealed class PluginTypeDescriber
         {
             return new PoolPluginLoadContext(assemblyPath, "describe-" + Guid.NewGuid().ToString("N"));
         }
-        catch (Exception exception) when (exception is not PoolCallException)
+        catch (Exception exception)
         {
             throw NotLoadable(assemblyPath, exception);
         }

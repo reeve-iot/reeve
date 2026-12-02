@@ -115,7 +115,11 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
         return new PluginHealthReport(_status, null, DateTimeOffset.UtcNow);
     }
 
-    public Task TriggerResyncAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+    public Task TriggerResyncAsync(CancellationToken cancellationToken)
+    {
+        Probe("resync");
+        return Task.CompletedTask;
+    }
 
     public async Task SendDeviceCommandAsync(string deviceSourceId, string commandName, string payloadJson, CancellationToken cancellationToken)
     {

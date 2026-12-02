@@ -103,6 +103,16 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     }
 
     [Fact]
+    public void A_listed_type_without_an_assembly_path_is_not_started_in_the_pool()
+    {
+        manager = ManagerListing(FixtureTypeId);
+
+        manager.RunsInPool(FixtureTypeId, string.Empty).Should().BeFalse();
+        manager.RunsInPool(FixtureTypeId, "native.dll").Should().BeTrue();
+        manager.RunsInPool("unlisted", "native.dll").Should().BeFalse();
+    }
+
+    [Fact]
     public async Task The_listed_type_is_matched_ignoring_case()
     {
         InstallPoolFixture();

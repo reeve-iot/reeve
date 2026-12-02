@@ -413,13 +413,15 @@ public sealed class PoolInstanceHostTests
     }
 
     [Fact]
-    public async Task Dispose_of_an_unknown_instance_answers()
+    public async Task Dispose_of_an_unknown_instance_answers_and_leaves_no_slot_behind()
     {
         await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
 
-        var answer = await rig.DisposeInstanceAsync(Guid.NewGuid());
+        await rig.DisposeInstanceAsync(id);
+        var created = await rig.CreateAsync(rig.CreateRequest(id));
 
-        answer.Should().NotBeNull();
+        created.Capabilities.Input.Should().BeTrue();
     }
 
     [Fact]
