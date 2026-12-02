@@ -710,7 +710,7 @@ processes, and a pooled plugin that leaks memory can end the container and with 
 | `Plugins:Pools:Default:StableAfter` | `00:01:00` | How long a pool must have been running before its end resets the restart wait to `RestartDelay`. At least `RestartDelayMax` |
 | `Plugins:Pools:Default:ShutdownTimeout` | `00:00:10` | At shutdown, both the deadline of the shutdown request and how long the backend then waits for the process to exit before it kills it. 1 s to 60 s |
 | `Plugins:Pools:Default:HeartbeatSeconds` | `5` | The heartbeat interval of the session. The session ends after three silent intervals. 1 to 30 |
-| `Plugins:Pools:Default:Types` | empty | The plugin type ids whose instances run in the pool process instead of the backend, matched ignoring case. Applies to native types; a WASM type named here starts as it does without the setting. A blank entry stops the backend at start. A pooled plugin has only the baseline host services, so list a type only when it needs nothing else. For a listed type only the driver, output and notification capabilities are carried: its discovery, onboarding, peer calls, HTTP endpoints, views, flows, drain and camera sources are not available. Changing the list takes effect when the backend restarts. On Helm, supply a list as `Plugins__Pools__Default__Types__0`, `Plugins__Pools__Default__Types__1` and so on |
+| `Plugins:Pools:Default:Types` | empty | The plugin type ids whose instances run in the pool process instead of the backend, matched ignoring case. Applies to native types; a WASM type named here starts as it does without the setting. A blank entry stops the backend at start. A pooled plugin has the baseline host services and the connection ownership facade, so list a type only when it needs nothing else. For a listed type only the driver, output and notification capabilities are carried: its discovery, onboarding, peer calls, HTTP endpoints, views, flows, drain and camera sources are not available. Changing the list takes effect when the backend restarts. On Helm, supply a list as `Plugins__Pools__Default__Types__0`, `Plugins__Pools__Default__Types__1` and so on |
 
 **Connection leases of pooled plugins.** A pooled plugin's connection lease is held by the backend and checked by the pool
 every 5 s, so the mutex must still be valid for at least 10 s after a renewal interval. The host refuses to start when
@@ -719,10 +719,10 @@ every 5 s, so the mutex must still be valid for at least 10 s after a renewal in
 5 s and need at least 10 s.` The defaults leave 17 s. The check applies whether or not a type is listed. A pool that does
 not acknowledge a lost lease within 2 s is killed and restarted, and every instance in it restarts. The backend logs at
 Warning `The pool did not acknowledge that a connection lease of the plugin instance <id> is lost; its replica is
-abandoned.` and at Error `Pool default replica <id> is abandoned: it did not acknowledge a lost connection lease`. A pool
-process that has not exited 5 s after the backend killed it logs at Error `Pool default process <pid> did not exit within
-00:00:05 after it was killed.`, and the instances are restarted after that anyway; a lease is released for the pool only
-after that point.
+abandoned.` and at Error `Pool default replica <id> is abandoned: it did not acknowledge a lost connection lease`. The
+backend logs at Error `Pool default process <pid> did not exit within 00:00:05 after it was killed.` when a killed pool
+process has not exited after 5 s. The instances are restarted and the pool's leases are released after that anyway, the
+one case in which a release can come while the process could still run.
 
 ### Plugin configuration flows
 

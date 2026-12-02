@@ -629,8 +629,10 @@ Both sides send a heartbeat every `HeartbeatSeconds` and end the session when no
 when a pipe closes. The pool process exits as soon as its session ends, so it never keeps running detached from a
 backend, and it ends through `Environment.Exit`, so a thread of a plugin that never ends does not keep it alive. When
 the backend sees the session end it removes the replica from the published set and kills the process. It waits up to 5 s
-for the process to exit and logs at Error when it has not, and only then signals the replica's `Lost` token, so nothing
-is released for a lost replica while its process may still run. It starts another process after `RestartDelay`.
+for the process to exit and signals the replica's `Lost` token when it has exited or the wait has passed, so a lease is
+released for a lost replica only once its process has exited, with one exception: a process that has not exited within
+the 5 s is logged at Error and its leases are released anyway, the one case in which a release can come while the process
+could still run. It starts another process after `RestartDelay`.
 `IPoolReplicas.Abandon` ends a published replica the same way when the backend decides the pool cannot be trusted: the
 replica's session is ended at once, so calls through the replica fail with `session_ended` and the pool's requests are
 no longer served, and the kill, the exit wait and the `Lost` signal follow. It returns without waiting and does nothing
@@ -781,7 +783,8 @@ call has no retry. A gate refuses a limit whose sum with the urgent limit would 
 the 48 are for one owner, so that an instance with many slow calls cannot take every slot from the others. The owner is
 the instance: every host service call of an instance, and the backend's command, resync, redescribe and notification
 calls to it, carry the instance id as owner, while the backend's create, start, stop and dispose calls, its health read
-and its describe call carry none and are urgent. The holder calls of a pooled plugin are the exception: they carry the
+and its describe call carry none and are urgent, and the loss notice `plugin.lease.lost` is urgent and carries the
+instance id. The holder calls of a pooled plugin are the exception: they carry the
 instance id with the suffix `/holder` as owner, so they have 16 slots of their own and a burst of slow holder calls
 never queues the instance's lease checks or its other host calls. A call beyond a limit waits in a queue of its owner, calls without an
 owner sharing one, and a queue holds at most 1024 calls (`MaxQueuedPerOwner`): the call after that is refused at once
@@ -790,15 +793,15 @@ goes to the owners that have a call waiting and room to run in turn, one call ea
 first, so one owner's calls start in the order they were made and a deep backlog of one owner never delays another
 owner's call. A call marked urgent skips its owner's queue and counts neither toward the 48 nor toward the 16 of its
 owner; an urgent call beyond the 8 waits in one queue in arrival order that is served before any other. On the backend's
-side the urgent lane holds those six calls and the supervisor's shutdown call, which is sent through the gate with the
-shutdown timeout as its deadline; nothing else the backend sends is urgent. On the pool's side the host calls a plugin
+side the urgent lane holds those six calls, the loss notice and the supervisor's shutdown call, which is sent through the
+gate with the shutdown timeout as its deadline; nothing else the backend sends is urgent. On the pool's side the host calls a plugin
 blocks a thread on are urgent. Admitting a call and releasing a slot cost the same however many calls other owners have
 waiting, because they touch only the queue of one owner and the list of owners that are ready. A call's deadline starts
 when the call is made and covers the time in the queue: a call that is still queued when its deadline passes leaves the
 queue at once and fails as a call that missed its deadline does, a call that starts after waiting is given the rest of
 its deadline, and a call that is cancelled or abandoned leaves the queue at once; an owner with no call queued or
 outstanding is not tracked. The backend gives every call a deadline: 30 s for lifecycle calls, dispose, commands,
-resync, redescribe and notifications, and 2 s for a health refresh.
+resync, redescribe and notifications, and 2 s for a health refresh and for the loss notice.
 
 A failed answer carries a code, a message and optionally error data. The sender cuts the code to 128 characters, the
 message to 2048 and the data to at most 8 entries, with keys and values of at most 512 characters each; an entry
@@ -809,8 +812,9 @@ request that does not fit into a frame of 1048576 bytes fails that call with `re
 written, and the session carries on; an answer that does not fit fails with `response_too_large`.
 
 A plugin's host services call the backend through `host.log`, `host.audit`, `host.device-event`, `host.issue.raise`,
-`host.issue.clear`, `host.protect` and `host.unprotect`. Every call carries a 30 s deadline and the instance as its
-owner. The ordered calls (log, audit, device event and issues) also carry the instance's lane, so the backend handles
+`host.issue.clear`, `host.protect` and `host.unprotect`. Each of these calls carries a 30 s deadline and the instance
+as its owner. The `host.lease.*` calls carry the instance as owner as well, with 30 s for acquire and release and 5 s for
+the check, and the `host.holder.*` calls carry 45 s and the instance's holder owner. The ordered calls (log, audit, device event and issues) also carry the instance's lane, so the backend handles
 one instance's ordered calls in the order they were sent; `host.protect` and `host.unprotect` carry no lane. Calls
 from the backend to the pool carry no lane: the manager's instance lane orders an instance's lifecycle calls, and the
 other calls to the pool are not ordered with respect to each other. Log entries are queued per instance (1024 at most,
@@ -942,7 +946,7 @@ calls, HTTP endpoints, views, flows, drain and camera sources are not available.
 
 A pooled instance gets `IPluginConnectionOwnership` as an in-process plugin does, without a permission. The backend
 replica that runs the pool, its guardian, holds the real lease for the instance: a mutex on the key
-`plugin-conn:<type>:<instance>:<resource>` whose holder is the replica's slot, so nothing in the cluster tells a pooled
+`plugin-conn:<type>:<instance>:<resource>` held in the slot of that backend replica, so nothing in the cluster tells a pooled
 lease from an in-process one. The pool's copy of a lease and the backend's mutex are tied together by deadlines, never
 by the heartbeat of the session.
 
@@ -967,12 +971,12 @@ callback that blocks or throws holds nothing; `IsStillOwnedAsync` answers false 
 Disposing a lease cancels `Lost`, sends `host.lease.release` and waits for the answer. A failed release is swallowed,
 because the backend releases a lease no check lists.
 
-When a backend mutex is lost, at a fence, at drain start or at its deadline, the backend tells the pool at once with
+Whenever the backend's mutex for a lease fires `Lost`, the backend tells the pool at once with
 `plugin.lease.lost`, an urgent call with a 2 s deadline (`PooledLeaseLimits.LossDeliveryDeadline`) that carries the
 instance as owner. The backend does not dispose the lease: the pool releases it once the plugin has closed the
 connection, as an in-process plugin does. An answer, or the failure `instance_unknown`, is an acknowledgement. Anything
 else, no answer within 2 s included, abandons the replica: the backend logs at Warning "The pool did not acknowledge
-that a connection lease of the plugin instance {InstanceId:N} is lost; its replica is abandoned." and `Abandon` logs at
+that a connection lease of the plugin instance <id> is lost; its replica is abandoned." and `Abandon` logs at
 Error `Pool default replica <id> is abandoned: it did not acknowledge a lost connection lease`. The process is killed
 and every instance in the pool restarts. A notice that reaches the pool before the acquire answer carrying that lease id
 makes the pool release the lease and answer no lease. A notice and the end of the session reach the leases of an
@@ -986,7 +990,9 @@ The backend releases a pooled lease only when the pool cannot be acting on it:
 - the pool acknowledged that it is lost;
 - no check has listed it for `ClusterMutex:TimeToLive` (30 s), so the pool's own deadline has passed; the backend logs
   at Warning that the lease "was released because no check from its pool listed it";
-- the pool process has exited, which is when the replica's `Lost` token is signalled.
+- the pool process has exited, or has not within the 5 s exit wait after it was killed; the replica's `Lost` token is
+  signalled then, and a process that survives the wait is the one case in which a release can come while it could still
+  run.
 
 When an instance is unbound, whether it was stopped, restarted, deleted or lost with its pool, its leases leave the
 table at once and the caller does not wait. When the replica's `Lost` token is already cancelled the leases are
