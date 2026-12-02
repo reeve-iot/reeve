@@ -155,6 +155,9 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
             case "echo":
                 await _host.DeviceEvents.DeviceStateChangedAsync(deviceSourceId, payloadJson, cancellationToken);
                 break;
+            case "fetch":
+                await Fetch(cancellationToken);
+                break;
             default:
                 throw new NotSupportedException($"The fixture has no command {commandName}.");
         }
@@ -227,6 +230,26 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
         }
 
         Probe("disposed");
+    }
+
+    private async Task Fetch(CancellationToken cancellationToken)
+    {
+        if (_host.TryGet<IHttpEgress>() is not { } egress)
+        {
+            Probe("no-http-egress");
+            return;
+        }
+
+        using var client = egress.CreateHttpClient();
+        try
+        {
+            using var response = await client.GetAsync(Setting("http", ""), cancellationToken);
+            Probe($"fetch {(int)response.StatusCode}");
+        }
+        catch (Exception exception)
+        {
+            Probe($"fetch {exception.GetType().Name}");
+        }
     }
 
     private static void WaitForFile(string path)
