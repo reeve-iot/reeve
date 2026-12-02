@@ -2081,6 +2081,8 @@ public sealed partial class PluginInstanceManager(
 
     public bool IsInstanceRunning(Guid instanceId) => runningPlugins.ContainsKey(instanceId);
 
+    internal Task AbandonedCallsSettled(Guid instanceId) => abandonedCalls.Settled(instanceId);
+
     public IOutputPlugin? GetOutputPlugin(Guid instanceId) =>
         TryGetDispatchable(instanceId, out var plugin, out _) ? PluginCapabilities.Of<IOutputPlugin>(plugin) : null;
 
