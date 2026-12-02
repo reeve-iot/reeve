@@ -16,6 +16,12 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   validation, refuses them without `runAsRoot: true`, as the parser does. A Kubernetes namespace that enforces the
   `restricted` Pod Security Standard refuses them; `baseline` allows them.
 
+- Each backend replica starts a `Reeve.PluginHost` child process, the default pool, talks to it over two anonymous
+  pipes and restarts it with a growing delay when it ends. It loads no plugin code. The backend refuses to start
+  when `Reeve.PluginHost.dll` is missing from its directory or a `Plugins:Pools:Default` setting is out of range; the
+  image ships the file and the defaults need no configuration. See
+  [configuration](docs/operations/configuration.md#the-default-pool-process).
+
 ### Changed
 
 - **Breaking for plugins:** a plugin workflow block must be an action block, with fixed input and output ports and one

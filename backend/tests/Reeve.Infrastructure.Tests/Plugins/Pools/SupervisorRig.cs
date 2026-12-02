@@ -1,0 +1,58 @@
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Reeve.Infrastructure.Plugins.Pools;
+
+namespace Reeve.Infrastructure.Tests.Plugins.Pools;
+
+internal sealed class SupervisorRig : IAsyncDisposable
+{
+    private readonly ILoggerFactory loggerFactory;
+    private readonly List<FakePool> pools = [];
+
+    public SupervisorRig(Action<DefaultPoolOptions>? configure = null)
+    {
+        var poolOptions = new DefaultPoolOptions { HostPath = "Reeve.PluginHost.dll" };
+        configure?.Invoke(poolOptions);
+        loggerFactory = LoggerFactory.Create(builder => builder.AddProvider(Logs).SetMinimumLevel(LogLevel.Trace));
+        Supervisor = new DefaultPoolSupervisor(Launcher, Options.Create(new PluginPoolsOptions { Default = poolOptions }), Time, loggerFactory);
+    }
+
+    public ObservedTimeProvider Time { get; } = new();
+
+    public FakePoolLauncher Launcher { get; } = new();
+
+    public RecordingLoggerProvider Logs { get; } = new();
+
+    public DefaultPoolSupervisor Supervisor { get; }
+
+    public Task StartAsync() => Supervisor.StartAsync(CancellationToken.None);
+
+    public Task StopAsync() => Supervisor.StopAsync(CancellationToken.None);
+
+    public async Task<(FakePoolProcess Process, FakePool Pool, PoolReplica Replica)> PublishAsync(int launchNumber)
+    {
+        var process = await Launcher.LaunchNumberAsync(launchNumber);
+        var pool = await ConnectAsync(process);
+        var replica = await Supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None);
+        return (process, pool, replica);
+    }
+
+    public async Task<FakePool> ConnectAsync(FakePoolProcess process, Guid? replicaId = null, string poolId = PoolIds.Default, bool answersShutdown = true, Action? onShutdown = null)
+    {
+        var pool = await FakePool.ConnectAsync(process, replicaId, poolId, answersShutdown, onShutdown);
+        pools.Add(pool);
+        return pool;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await Supervisor.StopAsync(CancellationToken.None);
+        foreach (var pool in pools)
+        {
+            await pool.StopAsync();
+        }
+
+        Supervisor.Dispose();
+        loggerFactory.Dispose();
+    }
+}

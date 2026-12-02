@@ -9,6 +9,14 @@
     <ReeveAllowedProjectReference Include="__none__" />
   </ItemGroup>
 
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'Reeve.PluginHost.Protocol'">
+    <ReeveAllowedProjectReference Include="__none__" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'Reeve.PluginHost'">
+    <ReeveAllowedProjectReference Include="Reeve.PluginHost.Protocol" />
+  </ItemGroup>
+
   <ItemGroup Condition="'$(MSBuildProjectName)' == 'Reeve.Application'">
     <ReeveAllowedProjectReference Include="Reeve.Domain" />
     <ReeveAllowedProjectReference Include="Reeve.Contracts" />

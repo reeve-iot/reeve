@@ -1,0 +1,98 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Text.RegularExpressions;
+
+namespace Reeve.PluginHost;
+
+public sealed partial record PoolHostArguments(string PoolId, Guid PoolReplicaId, string InHandle, string OutHandle)
+{
+    private const string PoolOption = "--pool";
+    private const string ReplicaOption = "--replica";
+    private const string InOption = "--in";
+    private const string OutOption = "--out";
+
+    private static readonly string[] Options = [PoolOption, ReplicaOption, InOption, OutOption];
+
+    public static bool TryParse(IReadOnlyList<string> args, [NotNullWhen(true)] out PoolHostArguments? arguments, [NotNullWhen(false)] out string? error)
+    {
+        arguments = null;
+        var values = new Dictionary<string, string>();
+        var seen = new HashSet<string>();
+        string? unknown = null;
+        string? duplicate = null;
+        for (var index = 0; index < args.Count; index++)
+        {
+            var option = args[index];
+            if (!Options.Contains(option))
+            {
+                unknown ??= option;
+                continue;
+            }
+
+            if (seen.Contains(option))
+            {
+                duplicate ??= option;
+            }
+
+            seen.Add(option);
+            if (index + 1 < args.Count)
+            {
+                values.TryAdd(option, args[++index]);
+            }
+        }
+
+        if (unknown is not null)
+        {
+            error = $"Unknown option '{unknown}'.";
+            return false;
+        }
+
+        if (duplicate is not null)
+        {
+            error = $"The option {duplicate} is given more than once.";
+            return false;
+        }
+
+        foreach (var option in Options)
+        {
+            if (!values.ContainsKey(option))
+            {
+                error = $"The option {option} is required.";
+                return false;
+            }
+        }
+
+        if (!PoolIdPattern().IsMatch(values[PoolOption]))
+        {
+            error = $"The option {PoolOption} must match ^[a-z0-9-]{{1,63}}$.";
+            return false;
+        }
+
+        if (!Guid.TryParse(values[ReplicaOption], out var replicaId))
+        {
+            error = $"The option {ReplicaOption} must be a GUID.";
+            return false;
+        }
+
+        if (!IsHandle(values[InOption]))
+        {
+            error = $"The option {InOption} must be a non-negative integer.";
+            return false;
+        }
+
+        if (!IsHandle(values[OutOption]))
+        {
+            error = $"The option {OutOption} must be a non-negative integer.";
+            return false;
+        }
+
+        arguments = new PoolHostArguments(values[PoolOption], replicaId, values[InOption], values[OutOption]);
+        error = null;
+        return true;
+    }
+
+    private static bool IsHandle(string value) =>
+        value.Length > 0 && value.All(char.IsAsciiDigit) && int.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out _);
+
+    [GeneratedRegex(@"^[a-z0-9-]{1,63}\z")]
+    private static partial Regex PoolIdPattern();
+}

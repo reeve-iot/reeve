@@ -19,6 +19,7 @@
     <ProjectReference Include="..\Reeve.PluginAbstractions\Reeve.PluginAbstractions.csproj" />
     <ProjectReference Include="..\Reeve.PluginAuthoring\Reeve.PluginAuthoring.csproj" />
     <ProjectReference Include="..\Reeve.Discovery.Contracts\Reeve.Discovery.Contracts.csproj" />
+    <ProjectReference Include="..\Reeve.PluginHost.Protocol\Reeve.PluginHost.Protocol.csproj" />
     <ProjectReference Include="..\..\..\services\adapter-protocol\Reeve.Adapters.Protocol\Reeve.Adapters.Protocol.csproj" />
     <ProjectReference Include="..\..\..\services\adapter-protocol\Reeve.MatterBridge.Protocol\Reeve.MatterBridge.Protocol.csproj" />
     <PackageReference Include="Reeve.EntityFrameworkCore.AdvisoryLocks" />

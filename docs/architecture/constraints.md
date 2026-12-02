@@ -248,6 +248,20 @@ The orchestrator settings are read from `integration.workload_settings` (one jso
 pause from `core.runtime_settings`. Every write takes the advisory lock `WorkloadGatewaySettings_Writers`, writes
 the rows and the pause, and appends the `workload_settings` change entry in the same transaction.
 
+### The pool protocol is private and both sides are one build
+
+The pipes between the backend and `Reeve.PluginHost` carry a protocol that nothing else speaks and that is not a
+contract: it has no version negotiation and may change in any release. The hello carries each side's build, compared
+ordinally, and a different build is refused. The pool executable therefore ships in the same artefact as the backend,
+and nothing outside the repository may launch it or talk to it. A change to a frame or message needs no
+compatibility shim, because the two sides are never different builds.
+
+### A pool process ends with its session
+
+A pool process that loses its session exits; it never runs detached from a backend. The backend, for its part, kills
+a process whose session it lost or whose handshake it refused, and relaunches it with a growing delay. Neither side
+keeps a pool process alive to wait for the other.
+
 ## Devices and canonical contracts
 
 ### The canonical vocabulary is closed and core-owned

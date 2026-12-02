@@ -1,0 +1,236 @@
+using AwesomeAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+using Reeve.PluginHost.Protocol;
+using Reeve.PluginHost.Protocol.Frames;
+using Reeve.PluginHost.Protocol.Handshake;
+using Reeve.PluginHost.Protocol.Messages;
+using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginHost.Protocol.Tests;
+using Xunit;
+
+namespace Reeve.PluginHost.Tests;
+
+public sealed class PoolHostRunnerTests
+{
+    private const int HeartbeatSeconds = 5;
+    private static readonly Guid ReplicaId = Guid.Parse("6f0c1d3e-2b4a-4c5d-8e7f-0a1b2c3d4e5f");
+    private static readonly PoolHostArguments Arguments = new("default", ReplicaId, "7", "8");
+
+    [Fact]
+    public async Task The_hello_carries_the_build_the_pool_and_the_replica()
+    {
+        await using var rig = new Rig();
+        PoolHello? received = null;
+
+        var run = rig.Start(CancellationToken.None);
+        var result = await rig.AcceptAsync(PoolBuild.Current, hello =>
+        {
+            received = hello;
+            return null;
+        });
+
+        result.Accepted.Should().BeTrue();
+        received.Should().Be(new PoolHello(PoolBuild.Current, "default", ReplicaId, Environment.ProcessId));
+        await rig.CloseHostAsync();
+        await run;
+    }
+
+    [Fact]
+    public async Task Ping_answers_with_the_process_id_and_the_build()
+    {
+        await using var rig = new Rig();
+        var run = rig.Start(CancellationToken.None);
+        await rig.AcceptAsync(PoolBuild.Current, _ => null);
+        await using var host = rig.StartHostSession(CancellationToken.None);
+
+        var response = await host.CallAsync(PoolTargets.Ping, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolPingResponse);
+
+        response.Should().Be(new PoolPingResponse(Environment.ProcessId, PoolBuild.Current));
+        await rig.CloseHostAsync();
+        await run;
+    }
+
+    [Fact]
+    public async Task Shutdown_answers_and_the_runner_returns_zero()
+    {
+        await using var rig = new Rig();
+        var run = rig.Start(CancellationToken.None);
+        await rig.AcceptAsync(PoolBuild.Current, _ => null);
+        await using var host = rig.StartHostSession(CancellationToken.None);
+
+        var response = await host.CallAsync(PoolTargets.Shutdown, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty);
+        await rig.CloseHostAsync();
+
+        response.Should().NotBeNull();
+        (await run).Should().Be(PoolHostExitCodes.Ok);
+    }
+
+    [Fact]
+    public async Task A_refused_handshake_returns_three()
+    {
+        await using var rig = new Rig();
+        var run = rig.Start(CancellationToken.None);
+
+        var result = await rig.AcceptAsync("another-build", _ => null);
+
+        result.Refusal.Should().Be(PoolRefusals.BuildMismatch);
+        (await run).Should().Be(PoolHostExitCodes.HandshakeRefused);
+    }
+
+    [Fact]
+    public async Task The_host_closing_its_streams_returns_four()
+    {
+        await using var rig = new Rig();
+        var run = rig.Start(CancellationToken.None);
+        await rig.AcceptAsync(PoolBuild.Current, _ => null);
+
+        await rig.CloseHostAsync();
+
+        (await run).Should().Be(PoolHostExitCodes.SessionLost);
+    }
+
+    [Fact]
+    public async Task Silence_from_the_host_returns_four()
+    {
+        await using var rig = new Rig();
+        var run = rig.Start(CancellationToken.None);
+        await rig.AcceptAsync(PoolBuild.Current, _ => null);
+
+        await rig.PoolTime.WhenTimerCreated(TimeSpan.FromSeconds(HeartbeatSeconds * 3));
+        rig.PoolTime.Advance(TimeSpan.FromSeconds(HeartbeatSeconds * 3));
+
+        (await run).Should().Be(PoolHostExitCodes.SessionLost);
+    }
+
+    [Fact]
+    public async Task A_cancelled_token_returns_zero()
+    {
+        await using var rig = new Rig();
+        using var cancellation = new CancellationTokenSource();
+        var run = rig.Start(cancellation.Token);
+        await rig.AcceptAsync(PoolBuild.Current, _ => null);
+
+        await cancellation.CancelAsync();
+
+        (await run).Should().Be(PoolHostExitCodes.Ok);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(31)]
+    public async Task An_ack_with_a_heartbeat_out_of_range_returns_four(int heartbeatSeconds)
+    {
+        await using var rig = new Rig();
+        var run = rig.Start(CancellationToken.None);
+
+        await rig.WriteAckAsync(new PoolHelloAck(true, PoolBuild.Current, null, heartbeatSeconds));
+
+        (await run).Should().Be(PoolHostExitCodes.SessionLost);
+    }
+
+    private sealed class ObservedTimeProvider : FakeTimeProvider
+    {
+        private readonly object gate = new();
+        private readonly List<TimeSpan> created = [];
+        private readonly List<(TimeSpan Due, TaskCompletionSource Signal)> waiting = [];
+
+        public Task WhenTimerCreated(TimeSpan dueTime)
+        {
+            lock (gate)
+            {
+                if (created.Contains(dueTime))
+                {
+                    return Task.CompletedTask;
+                }
+
+                var signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                waiting.Add((dueTime, signal));
+                return signal.Task;
+            }
+        }
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var timer = base.CreateTimer(callback, state, dueTime, period);
+            lock (gate)
+            {
+                created.Add(dueTime);
+                foreach (var entry in waiting.Where(entry => entry.Due == dueTime))
+                {
+                    entry.Signal.TrySetResult();
+                }
+            }
+
+            return timer;
+        }
+    }
+
+    [Fact]
+    public async Task A_broken_pipe_after_the_handshake_ends_as_session_lost()
+    {
+        await using var streams = new DuplexStreams();
+        var input = new FailingReadStream(streams.AInput);
+        var runner = new PoolHostRunner(new FakeTimeProvider(), NullLoggerFactory.Instance);
+        var run = runner.RunAsync(input, streams.AOutput, Arguments, CancellationToken.None);
+        await PoolHandshake.AcceptAsync(streams.BInput, streams.BOutput, PoolBuild.Current, HeartbeatSeconds, _ => null, new FakeTimeProvider(), CancellationToken.None);
+
+        await using var host = new PoolSession(streams.BInput, streams.BOutput, new PoolSessionOptions(), new FakeTimeProvider(), NullLogger.Instance);
+        _ = host.RunAsync(CancellationToken.None);
+        await host.CallAsync(PoolTargets.Ping, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolPingResponse);
+
+        input.Fail();
+
+        (await run.WaitAsync(TimeSpan.FromSeconds(60))).Should().Be(PoolHostExitCodes.SessionLost);
+    }
+
+    private sealed class Rig : IAsyncDisposable
+    {
+        private readonly DuplexStreams streams = new();
+        private readonly CancellationTokenSource hostShutdown = new();
+        private Task<int>? run;
+
+        public ObservedTimeProvider PoolTime { get; } = new();
+        public FakeTimeProvider HostTime { get; } = new();
+
+        public Task<int> Start(CancellationToken cancellationToken)
+        {
+            var runner = new PoolHostRunner(PoolTime, NullLoggerFactory.Instance);
+            run = runner.RunAsync(streams.AInput, streams.AOutput, Arguments, cancellationToken);
+            return run;
+        }
+
+        public Task<PoolHandshakeResult> AcceptAsync(string hostBuild, Func<PoolHello, string?> admit) =>
+            PoolHandshake.AcceptAsync(streams.BInput, streams.BOutput, hostBuild, HeartbeatSeconds, admit, HostTime, CancellationToken.None);
+
+        public async Task WriteAckAsync(PoolHelloAck ack) =>
+            await PoolFrameCodec.WriteAsync(streams.BOutput, PoolProtocolJson.ToFrame(PoolFrameKind.HelloAck, ack, PoolProtocolJson.Default.PoolHelloAck), CancellationToken.None);
+
+        public PoolSession StartHostSession(CancellationToken cancellationToken)
+        {
+            var session = new PoolSession(streams.BInput, streams.BOutput, new PoolSessionOptions(), HostTime, NullLogger.Instance);
+            _ = session.RunAsync(CancellationTokenSource.CreateLinkedTokenSource(hostShutdown.Token, cancellationToken).Token);
+            return session;
+        }
+
+        public async Task CloseHostAsync()
+        {
+            await hostShutdown.CancelAsync();
+            await streams.BOutput.DisposeAsync();
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await hostShutdown.CancelAsync();
+            if (run is not null)
+            {
+                await streams.BOutput.DisposeAsync();
+                await run;
+            }
+
+            await streams.DisposeAsync();
+            hostShutdown.Dispose();
+        }
+    }
+}

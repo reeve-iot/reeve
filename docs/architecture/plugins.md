@@ -571,6 +571,68 @@ a short secret put in a template still leaks. WASM plugins cannot name a templat
 field for one. Workflow HTTP blocks and scripts keep their paths in the run log but not on the span, and the
 HTTP client factory's own request logging still writes workflow URLs to the backend log at Information.
 
+## The default pool process
+
+The backend starts one child process, `Reeve.PluginHost`, and keeps it running. The process is the default pool. No
+plugin runs in it and it loads no plugin code, so plugins run exactly as the rest of this page describes. Each
+replica starts its own pool process and none is shared between replicas.
+
+### The backend talks to the pool over two anonymous pipes
+
+The backend launches `dotnet Reeve.PluginHost.dll` with the pool id, a fresh replica id and the two inherited pipe
+handles. It writes to the pool on one pipe and reads from it on the other. The child's standard output and standard
+error are logged by the backend at Information with the pool id. The child receives only the environment variables
+on an allowlist and every variable whose name starts with `DOTNET_`, so a secret of the backend reaches it only when
+it is supplied under such a name; the list is in
+[configuration](../operations/configuration.md#the-default-pool-process). The pool process runs in the backend's
+container and shares its memory limit. The protocol on the pipes is private to the two sides: length prefixed
+frames, a hello and its acknowledgement, then requests, responses, cancellations and heartbeats. The protocol is not
+a plugin contract and carries no version negotiation.
+
+The launcher serializes pool launches, so that no pool process inherits another pool's pipe handles. Any other child
+process the backend starts while a pool is being launched can inherit them; that is accepted, because those are the
+backend's own children.
+
+### Both sides are one build
+
+The pool says its build in the hello, and the backend compares it ordinally with its own. A different build is
+refused with `build_mismatch`, as is a hello for another pool id or another replica id than the one the backend
+launched (`replica_unexpected`). `Reeve.PluginHost.dll` ships beside the backend, in the same image and the same
+publish output, so the two are the same build. A refusal, no hello within `StartTimeout` or a process that exits
+before the handshake kills the process and counts as a failed start.
+
+### A lost session ends the process, and the backend restarts it
+
+Both sides send a heartbeat every `HeartbeatSeconds` and end the session when nothing arrives for three intervals or
+when a pipe closes. The pool process exits as soon as its session ends, so it never keeps running detached from a
+backend. When the backend sees the session end it removes the replica from the published set, signals the replica's
+`Lost` token, kills the process and starts another after `RestartDelay`. Each further consecutive failed start or
+early end doubles the delay up to `RestartDelayMax`; a session that was published for at least `StableAfter` before
+it ended resets the delay. A launcher or process failure is logged and counts as a failed start; it never stops the
+backend. The settings are in [configuration](../operations/configuration.md#the-default-pool-process).
+
+### The pool process reports why it ended in its exit code
+
+The backend logs the exit code with the pool id when the process ends.
+
+| Code | Meaning |
+|---|---|
+| 0 | The session was closed or the pool was asked to shut down |
+| 1 | The pool failed with an unexpected error |
+| 2 | The command line was invalid |
+| 3 | The backend refused the handshake |
+| 4 | The session was lost (a pipe broke, the heartbeat stopped or the protocol was violated), the handshake failed or timed out, or the backend asked for a heartbeat interval out of range |
+
+### Stopping the backend stops the pool
+
+On shutdown the backend first removes the replica from the published set and signals its `Lost` token, as it does
+when a session ends, so nothing keeps using a replica that is going away. It then calls `pool.shutdown` with
+`ShutdownTimeout` as the deadline, ends its session and closes its pipe ends, which lets the pool exit. It waits up
+to `ShutdownTimeout` for the process to exit and kills it when it has not. The pool service is registered before the
+plugin host, so it stops after it, inside the host's shared shutdown budget (`Hosting:ShutdownTimeoutSeconds`). When
+the host gives up first, the backend exits, the pipes close and the pool exits by itself. Nothing is launched after
+the stop begins.
+
 ## Flows
 
 Configuration, options, action and repair flows are multi-step interactions between an operator, the host and

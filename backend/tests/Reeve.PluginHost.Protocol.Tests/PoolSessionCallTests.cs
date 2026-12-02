@@ -1,0 +1,359 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using AwesomeAssertions;
+using Reeve.PluginHost.Protocol.Frames;
+using Reeve.PluginHost.Protocol.Session;
+using Xunit;
+
+namespace Reeve.PluginHost.Protocol.Tests;
+
+public sealed class PoolSessionCallTests
+{
+    [Fact]
+    public async Task A_call_returns_the_handlers_answer()
+    {
+        await using var pair = new SessionPair();
+        pair.B.Handle("echo", (_, payload, _) => Task.FromResult(payload));
+        await pair.StartAsync();
+
+        var answer = await pair.A.CallAsync("echo", Json("{\"a\":1}"));
+
+        answer.GetProperty("a").GetInt32().Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Each_side_can_call_the_other()
+    {
+        await using var pair = new SessionPair();
+        pair.A.Handle("name", (_, _, _) => Task.FromResult(Json("\"a\"")));
+        pair.B.Handle("name", (_, _, _) => Task.FromResult(Json("\"b\"")));
+        await pair.StartAsync();
+
+        var fromB = await pair.A.CallAsync("name", Json("null"));
+        var fromA = await pair.B.CallAsync("name", Json("null"));
+
+        fromB.GetString().Should().Be("b");
+        fromA.GetString().Should().Be("a");
+    }
+
+    [Fact]
+    public async Task A_handler_can_call_back_before_it_answers()
+    {
+        await using var pair = new SessionPair();
+        pair.A.Handle("inner", (_, _, _) => Task.FromResult(Json("20")));
+        pair.B.Handle("outer", async (_, payload, cancellationToken) =>
+        {
+            var inner = await pair.B.CallAsync("inner", payload, cancellationToken: cancellationToken);
+            return Json((inner.GetInt32() + 1).ToString());
+        });
+        await pair.StartAsync();
+
+        var answer = await pair.A.CallAsync("outer", Json("null"));
+
+        answer.GetInt32().Should().Be(21);
+    }
+
+    [Fact]
+    public async Task An_unknown_target_fails_with_target_unknown()
+    {
+        await using var pair = new SessionPair();
+        await pair.StartAsync();
+
+        var call = () => pair.A.CallAsync("missing", Json("null"));
+
+        (await call.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.TargetUnknown);
+    }
+
+    [Fact]
+    public async Task A_failing_handler_answers_handler_failed_without_its_text()
+    {
+        await using var pair = new SessionPair();
+        pair.B.Handle("fail", (_, _, _) => throw new InvalidOperationException("secret detail"));
+        pair.B.Handle("ok", (_, payload, _) => Task.FromResult(payload));
+        await pair.StartAsync();
+
+        var failing = () => pair.A.CallAsync("fail", Json("null"));
+
+        var thrown = (await failing.Should().ThrowAsync<PoolCallException>()).Which;
+        thrown.Code.Should().Be(PoolCallCodes.HandlerFailed);
+        thrown.Message.Should().NotContain("secret detail");
+        (await pair.A.CallAsync("ok", Json("1"))).GetInt32().Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_handler_can_choose_its_error_code()
+    {
+        await using var pair = new SessionPair();
+        pair.B.Handle("lookup", (_, _, _) => throw new PoolCallException("not_found", "No such thing."));
+        await pair.StartAsync();
+
+        var call = () => pair.A.CallAsync("lookup", Json("null"));
+
+        var thrown = (await call.Should().ThrowAsync<PoolCallException>()).Which;
+        thrown.Code.Should().Be("not_found");
+        thrown.Message.Should().Be("No such thing.");
+    }
+
+    [Fact]
+    public async Task Cancelling_the_caller_cancels_the_handler()
+    {
+        await using var pair = new SessionPair();
+        var started = NewSignal();
+        var handlerCancelled = NewSignal();
+        pair.B.Handle("wait", async (_, _, cancellationToken) =>
+        {
+            cancellationToken.Register(() => handlerCancelled.TrySetResult());
+            started.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            return Json("null");
+        });
+        await pair.StartAsync();
+        using var cancellation = new CancellationTokenSource();
+
+        var call = pair.A.CallAsync("wait", Json("null"), cancellationToken: cancellation.Token);
+        await started.Task;
+        await cancellation.CancelAsync();
+        await handlerCancelled.Task;
+
+        var awaiting = () => call;
+        await awaiting.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
+    public async Task A_call_fails_at_its_deadline_and_cancels_the_handler()
+    {
+        await using var pair = new SessionPair();
+        var started = NewSignal();
+        var handlerCancelled = NewSignal();
+        pair.B.Handle("wait", async (_, _, cancellationToken) =>
+        {
+            cancellationToken.Register(() => handlerCancelled.TrySetResult());
+            started.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            return Json("null");
+        });
+        await pair.StartAsync();
+
+        var call = pair.A.CallAsync("wait", Json("null"), deadline: TimeSpan.FromSeconds(2));
+        await started.Task;
+        pair.TimeA.Advance(TimeSpan.FromSeconds(2));
+        await handlerCancelled.Task;
+
+        var awaiting = () => call;
+        (await awaiting.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
+    }
+
+    [Fact]
+    public async Task The_callee_enforces_the_deadline_it_was_given()
+    {
+        await using var pair = new SessionPair();
+        var started = NewSignal();
+        var handlerCancelled = NewSignal();
+        pair.B.Handle("wait", async (_, _, cancellationToken) =>
+        {
+            cancellationToken.Register(() => handlerCancelled.TrySetResult());
+            started.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            return Json("null");
+        });
+        await pair.StartAsync();
+
+        var call = pair.A.CallAsync("wait", Json("null"), deadline: TimeSpan.FromSeconds(2));
+        await started.Task;
+        pair.TimeB.Advance(TimeSpan.FromSeconds(2));
+        await handlerCancelled.Task;
+
+        var awaiting = () => call;
+        (await awaiting.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
+    }
+
+    [Fact]
+    public async Task A_request_over_the_inbound_limit_is_answered_busy()
+    {
+        await using var pair = new SessionPair(new PoolSessionOptions { MaxConcurrentInbound = 2 });
+        var release = NewSignal();
+        var bothStarted = NewSignal();
+        var running = 0;
+        pair.B.Handle("park", async (_, payload, _) =>
+        {
+            if (Interlocked.Increment(ref running) == 2)
+            {
+                bothStarted.TrySetResult();
+            }
+
+            await release.Task;
+            return payload;
+        });
+        await pair.StartAsync();
+
+        var first = pair.A.CallAsync("park", Json("1"));
+        var second = pair.A.CallAsync("park", Json("2"));
+        await bothStarted.Task;
+        var third = () => pair.A.CallAsync("park", Json("3"));
+
+        (await third.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.Busy);
+        release.SetResult();
+        (await first).GetInt32().Should().Be(1);
+        (await second).GetInt32().Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Meta_reaches_the_handler()
+    {
+        await using var pair = new SessionPair();
+        IReadOnlyDictionary<string, string>? seen = null;
+        pair.B.Handle("meta", (context, payload, _) =>
+        {
+            seen = context.Meta;
+            return Task.FromResult(payload);
+        });
+        await pair.StartAsync();
+
+        await pair.A.CallAsync("meta", Json("1"), meta: new Dictionary<string, string> { ["depth"] = "2" });
+
+        seen.Should().NotBeNull();
+        seen!["depth"].Should().Be("2");
+    }
+
+    [Fact]
+    public async Task A_typed_call_round_trips()
+    {
+        await using var pair = new SessionPair();
+        pair.B.Handle(
+            "greet",
+            SessionTestJson.Default.Greeting,
+            SessionTestJson.Default.Greeting,
+            (request, _, _) => Task.FromResult(new Greeting("Hello " + request.Name)));
+        await pair.StartAsync();
+
+        var answer = await pair.A.CallAsync("greet", new Greeting("Ada"), SessionTestJson.Default.Greeting, SessionTestJson.Default.Greeting);
+
+        answer.Name.Should().Be("Hello Ada");
+    }
+
+    [Fact]
+    public async Task A_call_on_a_session_that_is_not_running_fails()
+    {
+        await using var pair = new SessionPair();
+
+        var call = () => pair.A.CallAsync("anything", Json("null"));
+
+        (await call.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
+    }
+
+    [Fact]
+    public async Task Registering_a_target_twice_is_refused()
+    {
+        await using var pair = new SessionPair();
+        pair.A.Handle("once", (_, payload, _) => Task.FromResult(payload));
+
+        var again = () => pair.A.Handle("once", (_, payload, _) => Task.FromResult(payload));
+
+        again.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public async Task Registering_a_target_after_the_session_started_is_refused()
+    {
+        await using var pair = new SessionPair();
+        await pair.StartAsync();
+
+        var late = () => pair.A.Handle("late", (_, payload, _) => Task.FromResult(payload));
+
+        late.Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public async Task A_call_waiting_to_write_fails_with_session_ended_when_the_session_ends()
+    {
+        await using var pair = new SessionPair();
+        pair.B.Handle("echo", (_, payload, _) => Task.FromResult(payload));
+        await pair.StartAsync();
+        var held = pair.GateA.HoldNextWrite();
+        var first = pair.A.CallAsync("echo", Json("1"));
+        await held;
+        var queued = pair.A.CallAsync("echo", Json("2"));
+
+        await pair.StopAAsync();
+
+        var awaiting = () => queued;
+        (await awaiting.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
+        pair.GateA.ReleaseHeldWrite();
+        var firstAwaiting = () => first;
+        (await firstAwaiting.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
+    }
+
+    [Fact]
+    public async Task A_call_cancelled_before_its_request_is_written_never_reaches_the_handler()
+    {
+        await using var pair = new SessionPair();
+        var neverInvoked = true;
+        pair.B.Handle("never", (_, payload, _) =>
+        {
+            neverInvoked = false;
+            return Task.FromResult(payload);
+        });
+        pair.B.Handle("echo", (_, payload, _) => Task.FromResult(payload));
+        await pair.StartAsync();
+        var held = pair.GateA.HoldNextWrite();
+        var first = pair.A.CallAsync("echo", Json("1"));
+        await held;
+        using var cancellation = new CancellationTokenSource();
+        var queued = pair.A.CallAsync("never", Json("2"), cancellationToken: cancellation.Token);
+
+        await cancellation.CancelAsync();
+
+        var awaiting = () => queued;
+        await awaiting.Should().ThrowAsync<OperationCanceledException>();
+        pair.GateA.ReleaseHeldWrite();
+        (await first).GetInt32().Should().Be(1);
+        (await pair.A.CallAsync("echo", Json("3"))).GetInt32().Should().Be(3);
+        neverInvoked.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_call_waiting_to_write_fails_at_its_deadline()
+    {
+        await using var pair = new SessionPair();
+        pair.B.Handle("echo", (_, payload, _) => Task.FromResult(payload));
+        await pair.StartAsync();
+        var held = pair.GateA.HoldNextWrite();
+        var first = pair.A.CallAsync("echo", Json("1"));
+        await held;
+        var queued = pair.A.CallAsync("echo", Json("2"), deadline: TimeSpan.FromSeconds(2));
+
+        pair.TimeA.Advance(TimeSpan.FromSeconds(2));
+
+        var awaiting = () => queued;
+        (await awaiting.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
+        pair.GateA.ReleaseHeldWrite();
+        (await first).GetInt32().Should().Be(1);
+    }
+
+    [Fact]
+    public async Task An_answer_too_large_for_a_frame_fails_the_call_with_response_too_large()
+    {
+        await using var pair = new SessionPair();
+        pair.B.Handle("large", (_, _, _) => Task.FromResult(Json("\"" + new string('x', PoolFrameCodec.MaxFrameBytes) + "\"")));
+        pair.B.Handle("echo", (_, payload, _) => Task.FromResult(payload));
+        await pair.StartAsync();
+
+        var large = () => pair.A.CallAsync("large", Json("null")).WaitAsync(TimeSpan.FromSeconds(60));
+
+        (await large.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.ResponseTooLarge);
+        (await pair.A.CallAsync("echo", Json("1"))).GetInt32().Should().Be(1);
+    }
+
+    private static JsonElement Json(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        return document.RootElement.Clone();
+    }
+
+    private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+}
+
+public sealed record Greeting(string Name);
+
+[JsonSerializable(typeof(Greeting))]
+internal sealed partial class SessionTestJson : JsonSerializerContext;
