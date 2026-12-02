@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Plugins;
 
 namespace Reeve.PluginHost.Facade;
@@ -16,6 +17,9 @@ internal sealed partial class PoolFacades : IAsyncDisposable
     {
         granted = request.Facades.ToHashSet(StringComparer.Ordinal);
         this.logger = logger;
+        Add<IDeviceReadAccess>(HostFacades.DevicesRead, () => new PoolDeviceReadAccess(request.InstanceId, calls));
+        Add<IDeviceControlAccess>(HostFacades.DevicesControl, () => new PoolDeviceControlAccess(request.InstanceId, calls));
+        Add<IDeviceEventContribution>(HostFacades.DeviceEvents, () => new PoolDeviceEventContribution(request.InstanceId, calls));
     }
 
     public T? TryGet<T>()

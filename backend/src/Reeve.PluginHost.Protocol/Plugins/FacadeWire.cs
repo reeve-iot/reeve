@@ -22,6 +22,8 @@ public sealed record DeviceMetadataSetRequest(Guid InstanceId, Guid DeviceId, Js
 
 public sealed record DeviceMetadataDeleteRequest(Guid InstanceId, Guid DeviceId);
 
+public sealed record DeviceMetadataAllRequest(Guid InstanceId);
+
 public sealed record DeviceMetadataAllResponse(IReadOnlyDictionary<Guid, JsonElement?> Metadata);
 
 public sealed record DevicesCommandRequest(Guid InstanceId, Guid? UserId, Guid DeviceId, JsonElement Request);

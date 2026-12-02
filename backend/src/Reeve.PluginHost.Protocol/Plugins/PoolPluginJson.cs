@@ -55,6 +55,7 @@ namespace Reeve.PluginHost.Protocol.Plugins;
 [JsonSerializable(typeof(DeviceMetadataResponse))]
 [JsonSerializable(typeof(DeviceMetadataSetRequest))]
 [JsonSerializable(typeof(DeviceMetadataDeleteRequest))]
+[JsonSerializable(typeof(DeviceMetadataAllRequest))]
 [JsonSerializable(typeof(DeviceMetadataAllResponse))]
 [JsonSerializable(typeof(DevicesCommandRequest))]
 [JsonSerializable(typeof(DevicesRawPropertiesRequest))]

@@ -92,6 +92,7 @@ public sealed class FacadeWireTests
         Add("set", new DeviceMetadataSetRequest(InstanceId, DeviceId, Element("""{"note":"x"}""")), json.DeviceMetadataSetRequest);
         Add("clear", new DeviceMetadataSetRequest(InstanceId, DeviceId, null), json.DeviceMetadataSetRequest);
         Add("populated", new DeviceMetadataDeleteRequest(InstanceId, DeviceId), json.DeviceMetadataDeleteRequest);
+        Add("populated", new DeviceMetadataAllRequest(InstanceId), json.DeviceMetadataAllRequest);
         Add("populated", new DeviceMetadataAllResponse(new Dictionary<Guid, JsonElement?> { [DeviceId] = Element("""{"n":1}"""), [InstanceId] = null }), json.DeviceMetadataAllResponse);
         Add("scoped", new DevicesCommandRequest(InstanceId, DeviceId, DeviceId, Element("""{"values":[]}""")), json.DevicesCommandRequest);
         Add("unscoped", new DevicesCommandRequest(InstanceId, null, DeviceId, Element("""{"values":[]}""")), json.DevicesCommandRequest);

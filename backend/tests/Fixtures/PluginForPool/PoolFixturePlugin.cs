@@ -89,6 +89,8 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
             await Emit(step, cancellationToken);
         }
 
+        await FixtureFacadeActions.RunAsync(_config, _host, Probe, cancellationToken);
+
         Probe($"started {Environment.ProcessId}");
         if (Setting("echo", "") is { Length: > 0 } field && _config.TryGetValue(field, out var echoed))
         {
