@@ -7,7 +7,7 @@ namespace Reeve.PluginHost.Facade;
 
 internal sealed class PoolIssueRegistry(Guid instanceId, IPoolCaller host) : IPluginIssueRegistry
 {
-    public Task RaiseIssueAsync(
+    public async Task RaiseIssueAsync(
         string code,
         IssueSeverity severity,
         string message,
@@ -15,12 +15,12 @@ internal sealed class PoolIssueRegistry(Guid instanceId, IPoolCaller host) : IPl
         string? repairFlowId = null,
         IReadOnlyDictionary<string, object?>? metadata = null,
         CancellationToken cancellationToken = default) =>
-        RaiseAsync(
+        await RaiseAsync(
             new RaiseIssueRequest(instanceId, code, severity, message, fixHint, repairFlowId, PluginValues.ToElements(metadata), null, null),
-            cancellationToken);
+            cancellationToken).ConfigureAwait(false);
 
-    public Task RaiseIssueAsync(IssueReport report, CancellationToken cancellationToken) =>
-        RaiseAsync(
+    public async Task RaiseIssueAsync(IssueReport report, CancellationToken cancellationToken) =>
+        await RaiseAsync(
             new RaiseIssueRequest(
                 instanceId,
                 report.Code,
@@ -31,7 +31,7 @@ internal sealed class PoolIssueRegistry(Guid instanceId, IPoolCaller host) : IPl
                 PluginValues.ToElements(report.Metadata),
                 report.Subject,
                 report.DocsUrl),
-            cancellationToken);
+            cancellationToken).ConfigureAwait(false);
 
     public Task ClearIssueAsync(string code, CancellationToken cancellationToken = default) =>
         ClearAsync(code, null, cancellationToken);

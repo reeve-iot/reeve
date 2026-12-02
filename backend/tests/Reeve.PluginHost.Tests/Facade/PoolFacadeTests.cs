@@ -1,5 +1,6 @@
 using System.Text.Json;
 using AwesomeAssertions;
+using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Repairs;
@@ -170,5 +171,52 @@ public sealed class PoolFacadeTests
         await rig.WaitForAsync<DeviceEventRequest>(1);
 
         rig.Lanes.Should().OnlyContain(lane => lane == id.ToString("N"));
+    }
+
+    [Fact]
+    public async Task A_state_that_cannot_be_carried_faults_the_returned_task_instead_of_throwing()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var sink = new PoolDeviceEventSink(Guid.NewGuid(), rig.Caller);
+        Task? send = null;
+
+        var call = () =>
+        {
+            send = sink.DeviceStateChangedAsync("source-1", new MismatchedDevice(), null, CancellationToken.None);
+        };
+
+        call.Should().NotThrow();
+        var failure = await Assert.ThrowsAsync<PoolCallException>(() => send!);
+        failure.Code.Should().Be(PluginCallCodes.ValueNotCarried);
+    }
+
+    [Fact]
+    public async Task Issue_metadata_that_cannot_be_carried_faults_the_returned_task_instead_of_throwing()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var registry = new PoolIssueRegistry(Guid.NewGuid(), rig.Caller);
+        var cycle = new Cycle();
+        cycle.Next = cycle;
+        var metadata = new Dictionary<string, object?> { ["cycle"] = cycle };
+        var report = new IssueReport { Code = "c", Severity = IssueSeverity.Warning, Message = "m", Metadata = metadata };
+        Task? raised = null;
+        Task? reported = null;
+
+        var call = () =>
+        {
+            raised = registry.RaiseIssueAsync("c", IssueSeverity.Warning, "m", metadata: metadata);
+            reported = registry.RaiseIssueAsync(report, CancellationToken.None);
+        };
+
+        call.Should().NotThrow();
+        (await Assert.ThrowsAsync<PoolCallException>(() => raised!)).Code.Should().Be(PluginCallCodes.ValueNotCarried);
+        (await Assert.ThrowsAsync<PoolCallException>(() => reported!)).Code.Should().Be(PluginCallCodes.ValueNotCarried);
+    }
+
+    private sealed record MismatchedDevice() : CanonicalDevice(Guid.Empty, "source-1", "Mismatched", DeviceType.Switch, true, null);
+
+    private sealed class Cycle
+    {
+        public Cycle? Next { get; set; }
     }
 }

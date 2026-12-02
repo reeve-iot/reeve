@@ -6,7 +6,9 @@ using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
+using System.Text.Json.Serialization.Metadata;
 using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
 using Reeve.Tests.Shared;
 using Xunit;
 
@@ -18,6 +20,30 @@ public sealed class PooledPluginTypesTests
 
     private static PooledPluginTypes TypesOver(PooledRig rig, IPluginTypeDescriptorStore store, params string[] listed) =>
         new(store, rig.Replicas, rig.Instances, rig.Time, Options.Create(new PluginPoolsOptions { Default = { Types = listed } }));
+
+    private static IPoolCaller Throwing(PoolCallException exception)
+    {
+        var caller = Substitute.For<IPoolCaller>();
+        caller.CallAsync(
+                PluginTargets.Describe,
+                Arg.Any<DescribeTypeRequest>(),
+                Arg.Any<JsonTypeInfo<DescribeTypeRequest>>(),
+                Arg.Any<JsonTypeInfo<PluginTypeDescriptor>>(),
+                Arg.Any<PoolCallOptions>(),
+                Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<PluginTypeDescriptor>(exception));
+        return caller;
+    }
+
+    private static PooledPluginTypes TypesOverCaller(IPoolCaller caller)
+    {
+        var replicas = Substitute.For<IPoolReplicas>();
+        replicas.WaitForLocalAsync(PoolIds.Default, Arg.Any<CancellationToken>())
+            .Returns(new PoolReplica(PoolIds.Default, PoolReplicaId.New(), Environment.ProcessId, caller, CancellationToken.None));
+        return new PooledPluginTypes(
+            Substitute.For<IPluginTypeDescriptorStore>(), replicas, new PooledInstances(), TimeProvider.System,
+            Options.Create(new PluginPoolsOptions()));
+    }
 
     [Fact]
     public async Task A_stored_descriptor_is_used_without_asking_the_pool()
@@ -140,6 +166,38 @@ public sealed class PooledPluginTypesTests
         failure.Code.Should().Be(PooledCallFailures.PoolNotRunningCode);
         failure.Message.Should().Contain("default pool").And.Contain("30");
         rig.Calls.CountOf(PluginTargets.Describe).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_resolve_fails_with_pool_not_running_when_the_replica_was_lost()
+    {
+        await using var rig = await PooledRig.StartAsync();
+        var types = TypesOver(rig, Substitute.For<IPluginTypeDescriptorStore>());
+        await rig.LoseReplica();
+
+        var act = () => types.ResolveAsync(PooledRig.FixtureTypeId, FixturePath, CancellationToken.None);
+
+        (await act.Should().ThrowAsync<PooledPluginCallException>()).Which.Code.Should().Be(PooledCallFailures.PoolNotRunningCode);
+    }
+
+    [Fact]
+    public async Task A_resolve_fails_with_pool_not_running_when_the_replica_is_lost_during_the_describe()
+    {
+        var types = TypesOverCaller(Throwing(new PoolCallException(PoolCallCodes.SessionEnded, "The session has ended.")));
+
+        var act = () => types.ResolveAsync(PooledRig.FixtureTypeId, FixturePath, CancellationToken.None);
+
+        (await act.Should().ThrowAsync<PooledPluginCallException>()).Which.Code.Should().Be(PooledCallFailures.PoolNotRunningCode);
+    }
+
+    [Fact]
+    public async Task A_resolve_fails_with_pool_not_running_when_the_describe_misses_its_deadline()
+    {
+        var types = TypesOverCaller(Throwing(new PoolCallException(PoolCallCodes.DeadlineExceeded, "The call exceeded its deadline.")));
+
+        var act = () => types.ResolveAsync(PooledRig.FixtureTypeId, FixturePath, CancellationToken.None);
+
+        (await act.Should().ThrowAsync<PooledPluginCallException>()).Which.Code.Should().Be(PooledCallFailures.PoolNotRunningCode);
     }
 
     [Fact]

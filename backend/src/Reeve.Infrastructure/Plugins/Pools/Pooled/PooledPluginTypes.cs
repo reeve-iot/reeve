@@ -57,14 +57,12 @@ internal sealed class PooledPluginTypes(
         }
         catch (OperationCanceledException) when (budget.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
-            throw new PooledPluginCallException(
-                PooledCallFailures.PoolNotRunningCode,
-                $"The default pool did not come up within {DescribeBudget.TotalSeconds:0} s.");
+            throw PooledCallFailures.PoolNotRunningForResolve($"The default pool did not come up within {DescribeBudget.TotalSeconds:0} s.");
         }
 
         if (running.Lost.IsCancellationRequested)
         {
-            throw PooledCallFailures.PoolNotRunning();
+            throw PooledCallFailures.PoolNotRunningForResolve(PooledPlugin.PoolNotRunningMessage);
         }
 
         var remaining = DescribeBudget - timeProvider.GetElapsedTime(started);
@@ -77,6 +75,14 @@ internal sealed class PooledPluginTypes(
                 PoolPluginJson.Default.PluginTypeDescriptor,
                 new PoolCallOptions(remaining > TimeSpan.Zero ? remaining : TimeSpan.FromMilliseconds(1)),
                 cancellationToken).ConfigureAwait(false);
+        }
+        catch (PoolCallException exception) when (exception.Code == PoolCallCodes.SessionEnded)
+        {
+            throw PooledCallFailures.PoolNotRunningForResolve(PooledPlugin.PoolNotRunningMessage);
+        }
+        catch (PoolCallException exception) when (exception.Code == PoolCallCodes.DeadlineExceeded)
+        {
+            throw PooledCallFailures.PoolNotRunningForResolve($"The default pool did not describe the type within {DescribeBudget.TotalSeconds:0} s.");
         }
         catch (PoolCallException exception)
         {

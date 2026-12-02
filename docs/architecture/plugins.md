@@ -663,13 +663,13 @@ A plugin's host services call the backend through `host.log`, `host.audit`, `hos
 the backend handles one instance's calls in the order they were sent. Calls from the backend to the pool carry no lane:
 the manager's instance lane orders an instance's lifecycle calls, and the other calls to the pool are not ordered with
 respect to each other. Log entries are queued per instance (1024 at most, the oldest dropped and counted) and sent in
-batches of at most 100; a message or exception text is cut at 4096 characters per entry and a batch is closed early so
-that it fits in a frame. The backend writes the rendered message at the level the entry carries. The pool gives the
-plugin's logger the lowest level the backend's logger for the instance had enabled when the instance was created, and
-does not follow a later change. A batch that cannot be sent is counted as dropped, and the next batch reports the count.
-When an instance is disposed its pending entries are flushed for at most the 30 s facade call deadline. Data protection
-blocks the calling thread, because the plugin contract is synchronous. When the session ends the pool stops and disposes
-its instances within 5 s before it exits.
+batches of at most 100; a message or exception text is cut at 4096 characters and an event name at 256 per entry, and a
+batch is closed early so that it fits in a frame. The backend writes the rendered message at the level the entry
+carries. The pool gives the plugin's logger the lowest level the backend's logger for the instance had enabled when the
+instance was created, and does not follow a later change. A batch that cannot be sent is counted as dropped, and the
+next batch reports the count. When an instance is disposed its pending entries are flushed for at most the 30 s facade
+call deadline. Data protection blocks the calling thread, because the plugin contract is synchronous. When the session
+ends the pool stops and disposes its instances within 5 s before it exits.
 
 ### The backend answers the pool's host calls and stands in for the plugin
 
@@ -718,12 +718,13 @@ every type that is not named.
 
 The backend resolves the installed assembly and checks its compatibility as for any instance, then hashes the assembly
 and looks the type descriptor up by that hash. On a miss it asks its local pool to describe the type and stores the
-answer. Waiting for the local replica and the describe call share one 30 s budget: a pool that has not come up within
-it fails the start with `pool_not_running` and a message that the default pool did not come up, and the caller's
-cancellation still ends the wait. A failure of that step fails the start with the pool's code and message, for instance
-`assembly_not_loadable`, and does not fall back to loading the plugin in the backend. The rest of the start is the
-same as for a plugin in the backend: the identity check against the descriptor, the sensitive fields and configuration,
-the host services, the creation of the pooled plugin, and the lifecycle-bounded start, in which `plugin.create` and
+answer. Waiting for the local replica and the describe call share one 30 s budget. A pool that has not come up within
+it, a replica that is lost meanwhile and a describe call that misses the rest of the budget all fail the start with the
+one code `pool_not_running`, each with a message that says which of them happened, and the caller's cancellation still
+ends the wait. A failure of that step fails the start with the pool's code and message, for instance
+`assembly_not_loadable`, and does not fall back to loading the plugin in the backend. The rest of the start is the same
+as for a plugin in the backend: the identity check against the descriptor, the sensitive fields and configuration, the
+host services, the creation of the pooled plugin, and the lifecycle-bounded start, in which `plugin.create` and
 `plugin.start` run in the pool. The instance has no load context in the backend, so a reload allocates none and waits
 for none.
 

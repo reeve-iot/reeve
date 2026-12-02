@@ -707,7 +707,14 @@ public sealed partial class PluginInstanceManager(
             remedies.TryRemove(instanceId, out _);
             restartCounts.AddOrUpdate(instanceId, 0, (_, current) => current + 1);
             runtimeRecords.SetFinal(instanceId, pluginTypeId, loadedVersion, InstanceStatus.Running);
-            logger.LogInformation("Plugin instance {InstanceId} ({PluginTypeId}) started in isolated ALC context.", instanceId, pluginTypeId);
+            if (factory is Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginFactory)
+            {
+                logger.LogInformation("Plugin instance {InstanceId} ({PluginTypeId}) started in the default pool.", instanceId, pluginTypeId);
+            }
+            else
+            {
+                logger.LogInformation("Plugin instance {InstanceId} ({PluginTypeId}) started in isolated ALC context.", instanceId, pluginTypeId);
+            }
             _ = RequestSessionResyncAsync(instanceId);
 
             if (!string.IsNullOrEmpty(assemblyPath))
@@ -1194,7 +1201,10 @@ public sealed partial class PluginInstanceManager(
         }
         catch (Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginCallException exception)
         {
-            throw new InvalidOperationException($"The plugin type '{pluginTypeId}' cannot run in the pool ({exception.Code}): {exception.Message}", exception);
+            var wording = exception.Code == Reeve.Infrastructure.Plugins.Pools.Pooled.PooledCallFailures.PoolNotRunningCode
+                ? $"The plugin type '{pluginTypeId}' cannot start while the default pool is not running ({exception.Code}): {exception.Message}"
+                : $"The plugin type '{pluginTypeId}' cannot run in the pool ({exception.Code}): {exception.Message}";
+            throw new InvalidOperationException(wording, exception);
         }
     }
 

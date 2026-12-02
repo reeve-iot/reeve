@@ -57,6 +57,37 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_start_while_the_pool_is_not_running_fails_with_pool_not_running_and_does_not_say_the_type_cannot_run_in_the_pool()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        var types = new PooledPluginTypes(
+            Substitute.For<IPluginTypeDescriptorStore>(), rig.Replicas, rig.Instances, rig.Time,
+            Options.Create(new PluginPoolsOptions { Default = { Types = [FixtureTypeId] } }));
+        manager = NewManager(pooledTypes: types);
+        await rig.LoseReplica();
+
+        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
+
+        var reason = result.Should().BeOfType<CallResult.Failed>().Which.Reason;
+        reason.Should().Contain(PooledCallFailures.PoolNotRunningCode).And.NotContain("cannot run in the pool");
+    }
+
+    [Fact]
+    public async Task A_pooled_instance_is_logged_as_started_in_the_default_pool_and_not_in_an_isolated_context()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        var logger = new RecordingLogger<PluginInstanceManager>();
+        manager = ManagerListing(FixtureTypeId, logger);
+
+        RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None));
+
+        logger.Entries.Select(entry => entry.Message).Should().Contain(message => message.Contains("started in the default pool", StringComparison.Ordinal))
+            .And.NotContain(message => message.Contains("isolated ALC context", StringComparison.Ordinal) && message.Contains("started", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task An_instance_of_an_unlisted_type_starts_in_process()
     {
         InstallInProcessFixture();

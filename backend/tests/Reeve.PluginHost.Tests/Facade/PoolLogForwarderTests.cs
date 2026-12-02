@@ -104,6 +104,44 @@ public sealed class PoolLogForwarderTests
     }
 
     [Fact]
+    public async Task An_event_name_longer_than_the_limit_is_forwarded_cut()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        await using var services = new PoolHostServices(rig.CreateRequest(Guid.NewGuid()), rig.Caller, rig.HostTime);
+
+        services.Logger.LogInformation(new EventId(7, new string('n', 2 * 1024 * 1024)), "named");
+        await rig.WaitForLogAsync("named");
+
+        rig.Recorded<LogBatch>().SelectMany(batch => batch.Entries).Single().EventName!.Length.Should().Be(PoolLogForwarder.MaxEventNameLength);
+    }
+
+    [Fact]
+    public async Task A_hundred_entries_with_huge_event_names_stay_within_the_batch_limit_and_fit_in_frames()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var hold = rig.HoldLogs();
+        await using var services = new PoolHostServices(rig.CreateRequest(Guid.NewGuid()), rig.Caller, rig.HostTime);
+        var name = new string('n', 2 * 1024 * 1024);
+
+        services.Logger.LogInformation("first");
+        await hold.Entered;
+        for (var number = 0; number < 100; number++)
+        {
+            services.Logger.LogInformation(new EventId(number, name), "entry {Number}", number);
+        }
+
+        hold.Release();
+        await rig.WaitUntilAsync(() => Accounted(rig) == 101);
+
+        var batches = rig.Recorded<LogBatch>();
+        batches.Select(batch => JsonSerializer.SerializeToUtf8Bytes(batch, PoolPluginJson.Default.LogBatch).Length)
+            .Should().OnlyContain(length => length < 1024 * 1024);
+        batches.Select(batch => batch.Entries.Sum(entry => entry.Message.Length + (entry.Exception?.Length ?? 0) + (entry.EventName?.Length ?? 0)))
+            .Should().OnlyContain(characters => characters <= PoolLogForwarder.MaxBatchCharacters);
+        batches.Sum(batch => batch.Entries.Count).Should().Be(101);
+    }
+
+    [Fact]
     public async Task A_hundred_entries_of_maximal_text_always_fit_in_frames()
     {
         await using var rig = await PoolRig.StartAsync();

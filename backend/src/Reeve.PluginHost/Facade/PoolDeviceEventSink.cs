@@ -18,14 +18,14 @@ internal sealed class PoolDeviceEventSink(Guid instanceId, IPoolCaller host) : I
     public Task DeviceStateChangedAsync(string deviceSourceId, string stateJson, CancellationToken cancellationToken) =>
         SendAsync(new DeviceEventRequest(instanceId, DeviceEventRequest.RawState, deviceSourceId) { StateJson = stateJson }, cancellationToken);
 
-    public Task DeviceStateChangedAsync(string deviceSourceId, CanonicalDevice state, string? rawVendorPayload, CancellationToken cancellationToken) =>
-        SendAsync(
+    public async Task DeviceStateChangedAsync(string deviceSourceId, CanonicalDevice state, string? rawVendorPayload, CancellationToken cancellationToken) =>
+        await SendAsync(
             new DeviceEventRequest(instanceId, DeviceEventRequest.State, deviceSourceId)
             {
                 CanonicalState = PoolCanonicalStates.ToWire(state),
                 RawPayload = rawVendorPayload,
             },
-            cancellationToken);
+            cancellationToken).ConfigureAwait(false);
 
     public Task DeviceCapabilitiesChangedAsync(string deviceSourceId, CapabilityAvailabilityDescriptor descriptor, CancellationToken cancellationToken) =>
         SendAsync(new DeviceEventRequest(instanceId, DeviceEventRequest.Capabilities, deviceSourceId) { Descriptor = descriptor }, cancellationToken);

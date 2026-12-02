@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Reeve.Infrastructure.Plugins.Runtime;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
@@ -72,13 +73,32 @@ internal sealed partial class PoolLossRecovery(
         try
         {
             var result = await manager.RestartInstanceWithResultAsync(instanceId, cancellationToken).ConfigureAwait(false);
-            LogRestarted(logger, instanceId, result.GetType().Name);
+            if (result is CallResult.Ok)
+            {
+                LogRestarted(logger, instanceId, result.GetType().Name);
+            }
+            else
+            {
+                LogRestartNotOk(logger, instanceId, Describe(result));
+            }
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
             LogRestartFailed(logger, exception, instanceId);
         }
     }
+
+    private static string Describe(CallResult result) => result switch
+    {
+        CallResult.Failed failed => $"{nameof(CallResult.Failed)}: {failed.Reason}",
+        CallResult.FailedToStop failed => $"{nameof(CallResult.FailedToStop)}: {failed.Reason}",
+        CallResult.Refused refused => $"{nameof(CallResult.Refused)}: {refused.Kind}",
+        CallResult.NotStarted notStarted => $"{nameof(CallResult.NotStarted)}: {notStarted.Reason}",
+        _ => result.GetType().Name,
+    };
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Restarting plugin instance {InstanceId} after the pool was lost did not succeed: {Result}.")]
+    private static partial void LogRestartNotOk(ILogger logger, Guid instanceId, string result);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Pool {PoolId} was lost; restarting its {Count} plugin instances.")]
     private static partial void LogLost(ILogger logger, string poolId, int count);

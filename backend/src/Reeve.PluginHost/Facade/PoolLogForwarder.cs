@@ -10,6 +10,7 @@ internal sealed class PoolLogForwarder : IAsyncDisposable
     public const int QueueCapacity = 1024;
     public const int BatchSize = 100;
     public const int MaxTextLength = 4096;
+    public const int MaxEventNameLength = 256;
     public const int MaxBatchCharacters = 150_000;
 
     private readonly Guid instanceId;
@@ -35,7 +36,12 @@ internal sealed class PoolLogForwarder : IAsyncDisposable
     }
 
     public void Enqueue(LogEntry entry) =>
-        queue.Writer.TryWrite(entry with { Message = Truncate(entry.Message)!, Exception = Truncate(entry.Exception) });
+        queue.Writer.TryWrite(entry with
+        {
+            EventName = Truncate(entry.EventName, MaxEventNameLength),
+            Message = Truncate(entry.Message, MaxTextLength)!,
+            Exception = Truncate(entry.Exception, MaxTextLength),
+        });
 
     public async ValueTask DisposeAsync()
     {
@@ -49,14 +55,14 @@ internal sealed class PoolLogForwarder : IAsyncDisposable
         }
     }
 
-    private static string? Truncate(string? text)
+    private static string? Truncate(string? text, int limit)
     {
-        if (text is null || text.Length <= MaxTextLength)
+        if (text is null || text.Length <= limit)
         {
             return text;
         }
 
-        var length = char.IsHighSurrogate(text[MaxTextLength - 1]) ? MaxTextLength - 1 : MaxTextLength;
+        var length = char.IsHighSurrogate(text[limit - 1]) ? limit - 1 : limit;
         return text[..length];
     }
 
@@ -70,7 +76,7 @@ internal sealed class PoolLogForwarder : IAsyncDisposable
             var characters = 0;
             while (entries.Count < BatchSize && (carried is not null || reader.TryRead(out carried)))
             {
-                var size = carried!.Message.Length + (carried.Exception?.Length ?? 0);
+                var size = carried!.Message.Length + (carried.Exception?.Length ?? 0) + (carried.EventName?.Length ?? 0);
                 if (entries.Count > 0 && characters + size > MaxBatchCharacters)
                 {
                     break;

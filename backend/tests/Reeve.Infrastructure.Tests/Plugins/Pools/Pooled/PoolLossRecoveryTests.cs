@@ -1,10 +1,12 @@
 using AwesomeAssertions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Runtime;
+using Reeve.Infrastructure.Tests.Plugins;
 using Reeve.PluginAbstractions;
 using Xunit;
 
@@ -99,6 +101,24 @@ public sealed class PoolLossRecoveryTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_restart_that_does_not_succeed_is_logged_with_its_reason()
+    {
+        var replica = replicas.Publish();
+        Bind(replica, 1);
+        manager.RestartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<CallResult>(new CallResult.Failed("the pool refused the start", null)));
+        var logger = new RecordingLogger<PoolLossRecovery>();
+        await StartedAsync(logger);
+        await replicas.ServedAsync(replica).WaitAsync(HangGuard);
+
+        await replicas.LoseAsync(replica);
+
+        var entry = await logger.WaitForAsync("the pool refused the start", HangGuard);
+        entry.Should().NotBeNull();
+        entry!.Value.Level.Should().Be(LogLevel.Warning);
+    }
+
+    [Fact]
     public async Task At_most_the_restart_parallelism_instances_restart_at_once()
     {
         var replica = replicas.Publish();
@@ -147,9 +167,9 @@ public sealed class PoolLossRecoveryTests : IAsyncDisposable
         replicas.Dispose();
     }
 
-    private async Task<PoolLossRecovery> StartedAsync()
+    private async Task<PoolLossRecovery> StartedAsync(ILogger<PoolLossRecovery>? logger = null)
     {
-        var recovery = new PoolLossRecovery(replicas, instances, manager, NullLogger<PoolLossRecovery>.Instance);
+        var recovery = new PoolLossRecovery(replicas, instances, manager, logger ?? NullLogger<PoolLossRecovery>.Instance);
         services.Add(recovery);
         await recovery.StartAsync(CancellationToken.None);
         return recovery;
