@@ -62,7 +62,7 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
             }
 
             DropAbandonedHead();
-            if (outstanding < maxOutstanding && queue.Count == 0)
+            if (outstanding < maxOutstanding && queue.Count == 0 && !draining)
             {
                 outstanding++;
                 startNow = true;
@@ -73,9 +73,16 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
             }
         }
 
-        if (startNow && !pending.TryBegin())
+        if (startNow)
         {
-            Release();
+            if (!pending.TryBegin())
+            {
+                Release();
+            }
+        }
+        else
+        {
+            Drain();
         }
 
         return completion.Task;
@@ -137,27 +144,46 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
         lock (sync)
         {
             outstanding--;
+        }
+
+        Drain();
+    }
+
+    private void Drain()
+    {
+        lock (sync)
+        {
             if (draining)
             {
                 return;
             }
 
             draining = true;
-            try
+        }
+
+        while (true)
+        {
+            Pending next;
+            lock (sync)
             {
-                while (outstanding < maxOutstanding && queue.First is { } head)
+                DropAbandonedHead();
+                if (outstanding >= maxOutstanding || queue.First is not { } head)
                 {
-                    queue.RemoveFirst();
-                    outstanding++;
-                    if (!head.Value.TryBegin())
-                    {
-                        outstanding--;
-                    }
+                    draining = false;
+                    return;
                 }
+
+                next = head.Value;
+                queue.RemoveFirst();
+                outstanding++;
             }
-            finally
+
+            if (!next.TryBegin())
             {
-                draining = false;
+                lock (sync)
+                {
+                    outstanding--;
+                }
             }
         }
     }

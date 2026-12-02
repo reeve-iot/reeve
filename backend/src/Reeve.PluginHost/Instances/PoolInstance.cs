@@ -1,6 +1,5 @@
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
-using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Loading;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
@@ -11,10 +10,12 @@ internal sealed class PoolInstance(
     Guid instanceId,
     IReevePlugin plugin,
     PoolPluginLoadContext context,
-    PoolHostServices services,
+    IAsyncDisposable services,
     Action<Guid, Task> abandon)
 {
     private readonly object healthGate = new();
+    private readonly object lifecycleGate = new();
+    private readonly List<Task> lifecycleCalls = [];
     private Task<PluginHealthReport>? healthRead;
 
     public InstanceCapabilities Capabilities { get; } = new(
@@ -41,8 +42,23 @@ internal sealed class PoolInstance(
         }
         finally
         {
-            await services.DisposeAsync().ConfigureAwait(false);
-            context.Unload();
+            try
+            {
+                await services.DisposeAsync().ConfigureAwait(false);
+            }
+            finally
+            {
+                context.Unload();
+            }
+        }
+    }
+
+    public Task? UnfinishedLifecycle()
+    {
+        lock (lifecycleGate)
+        {
+            lifecycleCalls.RemoveAll(call => call.IsCompleted);
+            return lifecycleCalls.Count == 0 ? null : Task.WhenAll(lifecycleCalls.ToArray());
         }
     }
 
@@ -134,6 +150,14 @@ internal sealed class PoolInstance(
         catch (Exception exception)
         {
             task = Task.FromException<T>(exception);
+        }
+
+        if (lifecycle)
+        {
+            lock (lifecycleGate)
+            {
+                lifecycleCalls.Add(task);
+            }
         }
 
         try

@@ -9,6 +9,8 @@ internal sealed class PoolLogForwarder : IAsyncDisposable
 {
     public const int QueueCapacity = 1024;
     public const int BatchSize = 100;
+    public const int MaxTextLength = 4096;
+    public const int MaxBatchCharacters = 150_000;
 
     private readonly Guid instanceId;
     private readonly IPoolCaller host;
@@ -32,7 +34,8 @@ internal sealed class PoolLogForwarder : IAsyncDisposable
         loop = Task.Run(RunAsync);
     }
 
-    public void Enqueue(LogEntry entry) => queue.Writer.TryWrite(entry);
+    public void Enqueue(LogEntry entry) =>
+        queue.Writer.TryWrite(entry with { Message = Truncate(entry.Message)!, Exception = Truncate(entry.Exception) });
 
     public async ValueTask DisposeAsync()
     {
@@ -46,15 +49,36 @@ internal sealed class PoolLogForwarder : IAsyncDisposable
         }
     }
 
+    private static string? Truncate(string? text)
+    {
+        if (text is null || text.Length <= MaxTextLength)
+        {
+            return text;
+        }
+
+        var length = char.IsHighSurrogate(text[MaxTextLength - 1]) ? MaxTextLength - 1 : MaxTextLength;
+        return text[..length];
+    }
+
     private async Task RunAsync()
     {
         var reader = queue.Reader;
-        while (await reader.WaitToReadAsync().ConfigureAwait(false))
+        LogEntry? carried = null;
+        while (carried is not null || await reader.WaitToReadAsync().ConfigureAwait(false))
         {
             var entries = new List<LogEntry>(BatchSize);
-            while (entries.Count < BatchSize && reader.TryRead(out var entry))
+            var characters = 0;
+            while (entries.Count < BatchSize && (carried is not null || reader.TryRead(out carried)))
             {
-                entries.Add(entry);
+                var size = carried!.Message.Length + (carried.Exception?.Length ?? 0);
+                if (entries.Count > 0 && characters + size > MaxBatchCharacters)
+                {
+                    break;
+                }
+
+                entries.Add(carried);
+                characters += size;
+                carried = null;
             }
 
             var reportedDropped = Interlocked.Exchange(ref dropped, 0);
@@ -68,10 +92,10 @@ internal sealed class PoolLogForwarder : IAsyncDisposable
                     PoolHostServices.OptionsFor(instanceId),
                     CancellationToken.None).ConfigureAwait(false);
             }
-            catch (PoolCallException exception)
+            catch (Exception exception)
             {
                 Interlocked.Add(ref dropped, reportedDropped + entries.Count);
-                if (exception.Code == PoolCallCodes.SessionEnded)
+                if (exception is PoolCallException { Code: PoolCallCodes.SessionEnded })
                 {
                     return;
                 }

@@ -1,7 +1,10 @@
+using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
 using Xunit;
 
 namespace Reeve.PluginHost.Tests.Facade;
@@ -83,6 +86,85 @@ public sealed class PoolLogForwarderTests
         await disposing;
 
         rig.LogMessages().Should().Equal("entry 1", "entry 2", "entry 3", "entry 4", "entry 5");
+    }
+
+    [Fact]
+    public async Task An_entry_larger_than_a_frame_is_cut_and_the_next_entry_still_arrives()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        await using var services = new PoolHostServices(rig.CreateRequest(Guid.NewGuid()), rig.Caller, rig.HostTime);
+
+        services.Logger.LogError(new InvalidOperationException(new string('x', 2 * 1024 * 1024)), new string('m', 2 * 1024 * 1024));
+        services.Logger.LogInformation("after");
+        await rig.WaitForLogAsync("after");
+
+        var first = rig.Recorded<LogBatch>().SelectMany(batch => batch.Entries).First();
+        first.Message.Length.Should().Be(PoolLogForwarder.MaxTextLength);
+        first.Exception!.Length.Should().Be(PoolLogForwarder.MaxTextLength);
+    }
+
+    [Fact]
+    public async Task A_hundred_entries_of_maximal_text_always_fit_in_frames()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var hold = rig.HoldLogs();
+        await using var services = new PoolHostServices(rig.CreateRequest(Guid.NewGuid()), rig.Caller, rig.HostTime);
+        var text = new string('\u00e9', PoolLogForwarder.MaxTextLength);
+
+        services.Logger.LogInformation("first");
+        await hold.Entered;
+        for (var number = 0; number < 100; number++)
+        {
+            services.Logger.LogError(new InvalidOperationException(text), text);
+        }
+
+        hold.Release();
+        await rig.WaitUntilAsync(() => Accounted(rig) == 101);
+
+        var batches = rig.Recorded<LogBatch>();
+        batches.Select(batch => JsonSerializer.SerializeToUtf8Bytes(batch, PoolPluginJson.Default.LogBatch).Length)
+            .Should().OnlyContain(length => length < 1024 * 1024);
+        batches.Sum(batch => batch.Entries.Count).Should().Be(101);
+    }
+
+    [Fact]
+    public async Task A_batch_that_fails_unexpectedly_is_counted_as_dropped_and_later_entries_still_arrive()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var caller = new FailingOnceCaller(rig.Caller);
+        await using var services = new PoolHostServices(rig.CreateRequest(Guid.NewGuid()), caller, rig.HostTime);
+
+        services.Logger.LogInformation("lost");
+        await caller.Failed;
+        services.Logger.LogInformation("kept");
+        await rig.WaitForLogAsync("kept");
+
+        rig.Recorded<LogBatch>().Sum(batch => batch.Dropped).Should().Be(1);
+    }
+
+    private sealed class FailingOnceCaller(IPoolCaller inner) : IPoolCaller
+    {
+        private readonly TaskCompletionSource failed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int calls;
+
+        public Task Failed => failed.Task;
+
+        public Task<TResponse> CallAsync<TRequest, TResponse>(
+            string target,
+            TRequest request,
+            JsonTypeInfo<TRequest> requestInfo,
+            JsonTypeInfo<TResponse> responseInfo,
+            PoolCallOptions options,
+            CancellationToken cancellationToken)
+        {
+            if (Interlocked.Increment(ref calls) == 1)
+            {
+                failed.SetResult();
+                throw new InvalidOperationException("the frame did not fit");
+            }
+
+            return inner.CallAsync(target, request, requestInfo, responseInfo, options, cancellationToken);
+        }
     }
 
     private static int Accounted(PoolRig rig) =>

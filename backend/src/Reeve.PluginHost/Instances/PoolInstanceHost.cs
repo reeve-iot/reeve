@@ -17,6 +17,7 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
 
     private readonly ConcurrentDictionary<Guid, PoolInstance> instances = new();
     private readonly ConcurrentDictionary<Guid, Task> abandoned = new();
+    private readonly ConcurrentDictionary<Guid, TaskCompletionSource> creating = new();
     private readonly PluginTypeDescriber describer = new();
     private readonly ILogger logger = loggerFactory.CreateLogger<PoolInstanceHost>();
 
@@ -42,8 +43,18 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
         });
         session.Handle(PluginTargets.Dispose, instance, empty, async (request, _, token) =>
         {
+            if (creating.TryGetValue(request.InstanceId, out var creation))
+            {
+                await creation.Task.WaitAsync(token).ConfigureAwait(false);
+            }
+
             if (instances.TryRemove(request.InstanceId, out var removed))
             {
+                if (removed.UnfinishedLifecycle() is { } running)
+                {
+                    RecordRunning(request.InstanceId, running);
+                }
+
                 await removed.DisposeAsync(token).ConfigureAwait(false);
             }
 
@@ -148,31 +159,43 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
             abandoned.TryRemove(new KeyValuePair<Guid, Task>(request.InstanceId, previous));
         }
 
-        if (instances.ContainsKey(request.InstanceId))
+        var creation = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!creating.TryAdd(request.InstanceId, creation))
         {
             throw InstanceExists(request.InstanceId);
         }
 
-        var services = new PoolHostServices(request, host, timeProvider);
-        PoolInstance instance;
         try
         {
-            instance = Load(request, services);
-        }
-        catch
-        {
-            await services.DisposeAsync().ConfigureAwait(false);
-            throw;
-        }
+            if (instances.ContainsKey(request.InstanceId))
+            {
+                throw InstanceExists(request.InstanceId);
+            }
 
-        if (!instances.TryAdd(request.InstanceId, instance))
-        {
-            await instance.DisposeAsync(CancellationToken.None).ConfigureAwait(false);
-            throw InstanceExists(request.InstanceId);
-        }
+            var services = new PoolHostServices(request, host, timeProvider);
+            PoolInstance instance;
+            try
+            {
+                instance = Load(request, services);
+            }
+            catch
+            {
+                await services.DisposeAsync().ConfigureAwait(false);
+                throw;
+            }
 
-        return new CreateInstanceResponse(instance.Capabilities);
+            instances[request.InstanceId] = instance;
+            return new CreateInstanceResponse(instance.Capabilities);
+        }
+        finally
+        {
+            creating.TryRemove(request.InstanceId, out _);
+            creation.SetResult();
+        }
     }
+
+    private void RecordRunning(Guid instanceId, Task running) =>
+        abandoned.AddOrUpdate(instanceId, running, (_, earlier) => earlier.IsCompleted ? running : Task.WhenAll(earlier, running));
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private PoolInstance Load(CreateInstanceRequest request, PoolHostServices services)
@@ -184,7 +207,7 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
             ContextCreated?.Invoke(context);
             var factory = PoolFactoryScan.Find(Assemble(context, request.AssemblyPath), request.PluginTypeId);
             var plugin = Create(factory, request, services);
-            return new PoolInstance(request.InstanceId, plugin, context, services, (id, task) => abandoned[id] = task);
+            return new PoolInstance(request.InstanceId, plugin, context, services, RecordRunning);
         }
         catch
         {

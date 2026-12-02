@@ -28,6 +28,12 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
         _config = config;
         _host = host;
         _instanceNumber = Interlocked.Increment(ref _loadedInstances);
+        Probe("creating");
+        if (Setting("create", "").StartsWith("wait:", StringComparison.Ordinal))
+        {
+            WaitForFile(Setting("create", "")["wait:".Length..]);
+        }
+
         _healthMode = Setting("health", "");
         if (config.TryGetValue("health", out var health) && Enum.TryParse<PluginHealthStatus>(health, true, out var parsed))
         {
@@ -137,10 +143,30 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
     public Task<IReadOnlyCollection<NotificationChannelResult>> TestNotificationAsync(string title, string message, string? level = null, Guid? userId = null, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyCollection<NotificationChannelResult>>([new NotificationChannelResult("fixture", true, null)]);
 
-    public ValueTask DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
+        if (Setting("dispose", "").StartsWith("wait:", StringComparison.Ordinal))
+        {
+            var path = Setting("dispose", "")["wait:".Length..];
+            Probe("disposing");
+            await Task.Run(() => WaitForFile(path));
+        }
+
         Probe("disposed");
-        return ValueTask.CompletedTask;
+    }
+
+    private static void WaitForFile(string path)
+    {
+        using var signal = new ManualResetEventSlim(false);
+        using var watcher = new FileSystemWatcher(Path.GetDirectoryName(path)!);
+        watcher.Created += (_, _) => signal.Set();
+        watcher.Changed += (_, _) => signal.Set();
+        watcher.EnableRaisingEvents = true;
+        while (!File.Exists(path))
+        {
+            signal.Wait();
+            signal.Reset();
+        }
     }
 
     private async Task Emit(string step, CancellationToken cancellationToken)

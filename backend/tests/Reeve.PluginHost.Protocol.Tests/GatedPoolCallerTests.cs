@@ -1,3 +1,6 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using AwesomeAssertions;
 using Reeve.PluginHost.Protocol.Session;
 using Xunit;
@@ -50,6 +53,42 @@ public sealed class GatedPoolCallerTests
 
         await Task.WhenAll(calls).WaitAsync(HangGuard);
         peer.Seen.Should().Equal(Enumerable.Range(1, Calls));
+    }
+
+    [Fact]
+    public async Task A_call_is_not_held_up_by_the_serialisation_of_another_call_being_started()
+    {
+        await using var pair = new SessionPair();
+        var peer = new GatedPeer(3);
+        peer.Register(pair.B);
+        await pair.StartAsync();
+        using var caller = new GatedPoolCaller(pair.A, 1);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var blocking = BlockingGreetings(entered, release);
+
+        var first = Call(caller, 1);
+        await peer.Entered(1).WaitAsync(HangGuard);
+        var second = caller.CallAsync("gated", new Greeting("2"), blocking, SessionTestJson.Default.Greeting, new PoolCallOptions(), CancellationToken.None);
+        peer.Release(1);
+        await entered.Task.WaitAsync(HangGuard);
+        Task<Greeting> third;
+        try
+        {
+            third = await Task.Factory.StartNew(() => Call(caller, 3)).WaitAsync(HangGuard);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        await peer.Entered(2).WaitAsync(HangGuard);
+        peer.Release(2);
+        await peer.Entered(3).WaitAsync(HangGuard);
+        peer.Release(3);
+
+        await Task.WhenAll(first, second, third).WaitAsync(HangGuard);
+        peer.Seen.Should().Equal(1, 2, 3);
     }
 
     [Fact]
@@ -148,6 +187,13 @@ public sealed class GatedPoolCallerTests
         construct.Should().Throw<ArgumentOutOfRangeException>();
     }
 
+    private static JsonTypeInfo<Greeting> BlockingGreetings(TaskCompletionSource entered, TaskCompletionSource release)
+    {
+        var options = new JsonSerializerOptions { TypeInfoResolver = new DefaultJsonTypeInfoResolver() };
+        options.Converters.Add(new BlockingGreetingConverter(entered, release));
+        return (JsonTypeInfo<Greeting>)options.GetTypeInfo(typeof(Greeting));
+    }
+
     private static Task<Greeting> Call(GatedPoolCaller caller, int number, CancellationToken cancellationToken = default) =>
         Call(caller, number, new PoolCallOptions(), cancellationToken);
 
@@ -159,6 +205,21 @@ public sealed class GatedPoolCallerTests
             SessionTestJson.Default.Greeting,
             options,
             cancellationToken);
+
+    private sealed class BlockingGreetingConverter(TaskCompletionSource entered, TaskCompletionSource release) : JsonConverter<Greeting>
+    {
+        public override Greeting Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            throw new NotSupportedException();
+
+        public override void Write(Utf8JsonWriter writer, Greeting value, JsonSerializerOptions options)
+        {
+            entered.TrySetResult();
+            release.Task.Wait(HangGuard * 2);
+            writer.WriteStartObject();
+            writer.WriteString("Name", value.Name);
+            writer.WriteEndObject();
+        }
+    }
 
     private sealed class GatedPeer
     {
