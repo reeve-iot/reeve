@@ -148,6 +148,10 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
             case "hang":
                 await Task.Delay(Timeout.Infinite, cancellationToken);
                 break;
+            case var blocking when blocking.StartsWith("block:", StringComparison.Ordinal):
+                Probe("blocking");
+                WaitForFile(blocking["block:".Length..]);
+                break;
             case "echo":
                 await _host.DeviceEvents.DeviceStateChangedAsync(deviceSourceId, payloadJson, cancellationToken);
                 break;
@@ -193,6 +197,23 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
             var path = Setting("dispose", "")["wait:".Length..];
             Probe("disposing");
             await Task.Run(() => WaitForFile(path));
+        }
+
+        if (Setting("dispose", "").StartsWith("waitthrow:", StringComparison.Ordinal))
+        {
+            var path = Setting("dispose", "")["waitthrow:".Length..];
+            Probe("disposing");
+            await Task.Run(() => WaitForFile(path));
+            Probe("dispose-failing");
+            throw new InvalidOperationException("dispose refused after waiting");
+        }
+
+        switch (Setting("dispose", ""))
+        {
+            case "throw":
+                throw new InvalidOperationException("dispose refused");
+            case "unsupported":
+                throw new NotSupportedException("dispose refused");
         }
 
         switch (Setting("dispose-emit", ""))

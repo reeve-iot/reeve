@@ -35,6 +35,8 @@ public sealed class PluginRepositoriesApiTests : IDisposable
 
     private readonly string fixturePluginTypeId = $"repositories-hello-world-{Guid.NewGuid():N}";
 
+    private static readonly TimeSpan InstanceStart = TimeSpan.FromSeconds(10);
+
     public PluginRepositoriesApiTests(ReeveApiFactory factory)
     {
         this.factory = factory;
@@ -48,6 +50,29 @@ public sealed class PluginRepositoriesApiTests : IDisposable
         TestAuthHandler.UserName = defaultUserName;
         factory.Clock.Reset();
         factory.GitHubHttpResponder = null;
+    }
+
+    private async Task<AuditEntry?> IdentityMismatchAuditAsync()
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        return await db.AuditEntries
+            .Where(a => a.EventType == "plugin.load.identity_mismatch")
+            .OrderByDescending(a => a.CreatedAtUtc)
+            .FirstOrDefaultAsync();
+    }
+
+    private static async Task<bool> WaitUntilAsync(Func<Task<bool>> condition)
+    {
+        var deadline = DateTime.UtcNow + InstanceStart;
+        while (DateTime.UtcNow < deadline)
+        {
+            if (await condition())
+                return true;
+            await Task.Delay(TimeSpan.FromMilliseconds(100));
+        }
+
+        return await condition();
     }
 
     private async Task<Guid> SeedAdministratorAsync(string userName = "plugin-repo-admin")
@@ -396,13 +421,9 @@ public sealed class PluginRepositoriesApiTests : IDisposable
 
         enable.StatusCode.Should().Be(HttpStatusCode.OK);
 
-        using var scope = factory.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        var audit = await db.AuditEntries
-            .Where(a => a.EventType == "plugin.load.identity_mismatch")
-            .OrderByDescending(a => a.CreatedAtUtc)
-            .FirstOrDefaultAsync();
-        audit.Should().NotBeNull("starting an instance whose factory declares a different PluginTypeId must be refused and audited");
+        (await WaitUntilAsync(async () => await IdentityMismatchAuditAsync() is not null))
+            .Should().BeTrue("starting an instance whose factory declares a different PluginTypeId must be refused and audited");
+        var audit = await IdentityMismatchAuditAsync();
         audit!.MetadataJson.Should().Contain("impostor-type");
         audit.MetadataJson.Should().Contain(FactoryDeclaredPluginTypeId,
             "the audit names the type the LOADED FACTORY declares, which is the fixture DLL's own — not this class's "
@@ -435,12 +456,11 @@ public sealed class PluginRepositoriesApiTests : IDisposable
         var created = await createResponse.Content.ReadFromJsonAsync<PluginInstanceResponse>();
 
         var pluginManager = factory.Services.GetRequiredService<IPluginInstanceManager>();
-        var runningPlugin = pluginManager.GetPlugin(created!.Id);
-        runningPlugin.Should().NotBeNull(
+        (await WaitUntilAsync(() => Task.FromResult(pluginManager.GetPlugin(created!.Id) is not null))).Should().BeTrue(
             "HelloWorldPlugin.dll declares 'hello-world' matching the manifest pluginTypeId; " +
             "manifest-driven resolution and the identity guard must both pass, and StartAsync must succeed");
 
-        var health = pluginManager.GetHealth(created.Id);
+        var health = pluginManager.GetHealth(created!.Id);
         health.Status.Should().NotBe(PluginHealthStatus.Faulted,
             "a successfully started instance must not be in the faulted state");
 

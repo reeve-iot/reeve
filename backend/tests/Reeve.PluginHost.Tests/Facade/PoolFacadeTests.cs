@@ -28,7 +28,7 @@ public sealed class PoolFacadeTests
     }
 
     [Fact]
-    public async Task A_blocking_protect_call_carries_the_owner_and_no_lane()
+    public async Task A_blocking_protect_call_carries_the_owner_and_no_lane_and_is_urgent()
     {
         var id = Guid.NewGuid();
         var caller = new CapturingCaller();
@@ -36,7 +36,7 @@ public sealed class PoolFacadeTests
 
         services.DataProtector.Protect([1, 2]);
 
-        caller.Options.Should().ContainSingle().Which.Should().Be(new PoolCallOptions(PoolHostServices.CallDeadline, null, id.ToString("N")));
+        caller.Options.Should().ContainSingle().Which.Should().Be(new PoolCallOptions(PoolHostServices.CallDeadline, null, id.ToString("N"), Urgent: true));
     }
 
     [Fact]
@@ -243,15 +243,28 @@ public sealed class PoolFacadeTests
         };
 
         call.Should().NotThrow();
-        var failure = await Assert.ThrowsAsync<PoolCallException>(() => send!);
+        var failure = await Assert.ThrowsAsync<HostCallFailedException>(() => send!);
         failure.Code.Should().Be(PluginCallCodes.ValueNotCarried);
     }
 
     [Fact]
-    public async Task Issue_metadata_that_cannot_be_carried_faults_the_returned_task_instead_of_throwing()
+    public async Task A_state_with_a_null_in_a_required_member_is_refused_as_a_value_that_is_not_carried_without_the_value()
     {
         await using var rig = await PoolRig.StartAsync();
-        var registry = new PoolIssueRegistry(Guid.NewGuid(), new HostCalls(Guid.NewGuid(), rig.Caller));
+        var sink = new PoolDeviceEventSink(Guid.NewGuid(), new HostCalls(Guid.NewGuid(), rig.Caller));
+        var state = new SwitchDevice(Guid.NewGuid(), "recognisable-source", null!, true, null, []);
+
+        var failure = await Assert.ThrowsAsync<HostCallFailedException>(() => sink.DeviceStateChangedAsync("source-1", state, null, CancellationToken.None));
+
+        failure.Code.Should().Be(PluginCallCodes.ValueNotCarried);
+        failure.Message.Should().Contain("SwitchDevice").And.Contain("friendlyName").And.NotContain("recognisable-source");
+    }
+
+    [Fact]
+    public async Task Issue_metadata_that_cannot_be_carried_faults_the_returned_task_with_the_plugins_exception_and_sends_nothing()
+    {
+        var caller = new CapturingCaller();
+        var registry = new PoolIssueRegistry(Guid.NewGuid(), new HostCalls(Guid.NewGuid(), caller));
         var cycle = new Cycle();
         cycle.Next = cycle;
         var metadata = new Dictionary<string, object?> { ["cycle"] = cycle };
@@ -266,8 +279,28 @@ public sealed class PoolFacadeTests
         };
 
         call.Should().NotThrow();
-        (await Assert.ThrowsAsync<PoolCallException>(() => raised!)).Code.Should().Be(PluginCallCodes.ValueNotCarried);
-        (await Assert.ThrowsAsync<PoolCallException>(() => reported!)).Code.Should().Be(PluginCallCodes.ValueNotCarried);
+        (await Assert.ThrowsAsync<HostCallFailedException>(() => raised!)).Code.Should().Be(PluginCallCodes.ValueNotCarried);
+        (await Assert.ThrowsAsync<HostCallFailedException>(() => reported!)).Code.Should().Be(PluginCallCodes.ValueNotCarried);
+        caller.Options.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Audit_metadata_that_cannot_be_carried_faults_the_returned_task_with_the_plugins_exception_and_sends_nothing()
+    {
+        var caller = new CapturingCaller();
+        var sink = new PoolAuditSink(Guid.NewGuid(), new HostCalls(Guid.NewGuid(), caller));
+        var cycle = new Cycle();
+        cycle.Next = cycle;
+        Task? written = null;
+
+        var call = () =>
+        {
+            written = sink.WriteAsync("action", "entity", metadata: cycle);
+        };
+
+        call.Should().NotThrow();
+        (await Assert.ThrowsAsync<HostCallFailedException>(() => written!)).Code.Should().Be(PluginCallCodes.ValueNotCarried);
+        caller.Options.Should().BeEmpty();
     }
 
     private sealed class CacheStub;

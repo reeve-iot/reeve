@@ -150,7 +150,7 @@ public sealed class PoolSessionLivenessTests
         await rig.StopB.CancelAsync();
 
         (await runB).Should().Be(PoolSessionEnd.Closed);
-        handlerCancelled.Task.IsCompleted.Should().BeTrue();
+        await handlerCancelled.Task.WaitAsync(TimeSpan.FromSeconds(60));
     }
 
     [Fact]
@@ -174,7 +174,7 @@ public sealed class PoolSessionLivenessTests
         await rig.WriteToA(request);
 
         (await run).Should().Be(PoolSessionEnd.ProtocolError);
-        handlerCancelled.Task.IsCompleted.Should().BeTrue();
+        await handlerCancelled.Task.WaitAsync(TimeSpan.FromSeconds(60));
     }
 
     [Theory]
@@ -265,7 +265,7 @@ public sealed class PoolSessionLivenessTests
         await rig.StopB.CancelAsync();
 
         (await runB).Should().Be(PoolSessionEnd.Closed);
-        secondCancelled.Task.IsCompleted.Should().BeTrue();
+        await secondCancelled.Task.WaitAsync(TimeSpan.FromSeconds(60));
         var awaiting = () => pendingToPeer;
         (await awaiting.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
         release.SetResult();

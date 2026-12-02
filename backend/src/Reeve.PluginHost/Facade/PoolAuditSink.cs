@@ -7,20 +7,17 @@ namespace Reeve.PluginHost.Facade;
 
 internal sealed class PoolAuditSink(Guid instanceId, HostCalls calls) : IPluginAuditSink
 {
-    public async Task WriteAsync(
+    public Task WriteAsync(
         string action,
         string entityType,
         Guid? entityId = null,
         Guid? actorUserId = null,
         object? metadata = null,
-        CancellationToken cancellationToken = default)
-    {
-        var request = new AuditRequest(instanceId, action, entityType, entityId, actorUserId, PluginValues.ToOptionalElement(metadata));
-        await calls.OrderedAsync(
+        CancellationToken cancellationToken = default) =>
+        calls.OrderedAsync(
             HostTargets.Audit,
-            request,
+            () => new AuditRequest(instanceId, action, entityType, entityId, actorUserId, PluginValues.ToOptionalElement(metadata)),
             PoolPluginJson.Default.AuditRequest,
             PoolProtocolJson.Default.PoolEmpty,
-            cancellationToken).ConfigureAwait(false);
-    }
+            cancellationToken);
 }
