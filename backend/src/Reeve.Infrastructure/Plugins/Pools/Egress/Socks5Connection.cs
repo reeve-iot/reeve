@@ -11,7 +11,8 @@ internal sealed partial class Socks5Connection(
     Action releasePending,
     TimeProvider timeProvider,
     ILogger logger,
-    CancellationToken stopToken)
+    CancellationToken stopToken,
+    Socks5WrongCredentialsLog wrongCredentials)
 {
     private readonly TaskCompletionSource completed = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -120,7 +121,7 @@ internal sealed partial class Socks5Connection(
 
                 if (session is null)
                 {
-                    LogWrongCredentials(logger);
+                    wrongCredentials.Record();
                     await Socks5Wire.WriteAuthenticationAsync(stream, accepted: false, token);
                     return null;
                 }
@@ -208,9 +209,6 @@ internal sealed partial class Socks5Connection(
             session.Exit();
         }
     }
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "A SOCKS5 client presented credentials that match no running instance.")]
-    private static partial void LogWrongCredentials(ILogger logger);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "A SOCKS5 connection failed unexpectedly and was closed.")]
     private static partial void LogConnectionFailed(ILogger logger, Exception exception);

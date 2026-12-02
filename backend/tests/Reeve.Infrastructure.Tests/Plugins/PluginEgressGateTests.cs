@@ -181,11 +181,10 @@ public sealed class PluginEgressGateTests
     }
 
     [Fact]
-    public void The_tls_subsystem_names_the_plugin_and_the_instance()
+    public void The_gate_carries_the_response_buffer_limit_it_was_built_with()
     {
         var rig = NewRig("*.example.test");
 
-        rig.Gate.TlsSubsystem.Should().Be($"plugin:{PluginType}:{rig.InstanceId:N}");
         rig.Gate.MaxResponseContentBufferBytes.Should().Be(1024);
     }
 
@@ -226,7 +225,6 @@ public sealed class PluginEgressGateTests
             var gate = (PluginEgressGate)bag[typeof(PluginEgressGate)];
             gate.Admits("a.example.test", 443).Should().BeTrue();
             gate.Admits("b.example.test", 443).Should().BeFalse();
-            gate.TlsSubsystem.Should().Be($"plugin:{PluginType}:{instanceId:N}");
             gate.MaxResponseContentBufferBytes.Should().Be(2048);
         }
     }

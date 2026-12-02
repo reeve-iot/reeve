@@ -121,6 +121,26 @@ public sealed partial class PoolHttpEgressTests
     }
 
     [Fact]
+    public async Task A_proxy_that_holds_its_reply_past_the_connect_timeout_fails_the_request_with_a_http_request_exception()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var rig = new EgressRig(_ => SocksAnswer.Held(release.Task, new IPEndPoint(IPAddress.Loopback, 1)), connectTimeoutMs: 300);
+        using var client = rig.Egress.CreateHttpClient();
+        try
+        {
+            var failure = await Assert.ThrowsAsync<HttpRequestException>(
+                () => Guarded.For(client.GetAsync("http://granted.test:8080/", TestContext.Current.CancellationToken), "the failure"));
+
+            failure.ToString().Contains(EgressRig.Password).Should().BeFalse("the failure does not carry the password");
+            rig.Socks.Connections.Should().ContainSingle();
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+    }
+
+    [Fact]
     public async Task A_buffered_body_over_the_limit_is_refused()
     {
         await using var http = new LoopbackHttpServer(request => ServedResponse.Ok(request.Target == "/big" ? new string('x', 64) : "ok"));

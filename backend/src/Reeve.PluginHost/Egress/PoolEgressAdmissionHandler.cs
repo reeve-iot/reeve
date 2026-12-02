@@ -85,7 +85,7 @@ internal sealed class PoolEgressAdmissionHandler(Guid instanceId, HostCalls call
                         PoolHostServices.CallDeadline)
                     .ConfigureAwait(false);
             }
-            catch (Exception exception) when (exception is not OperationCanceledException)
+            catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
             {
                 throw new HttpRequestException("The backend could not be asked whether the host may be reached.", exception);
             }

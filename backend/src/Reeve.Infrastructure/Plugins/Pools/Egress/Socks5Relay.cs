@@ -43,32 +43,40 @@ internal sealed class Socks5Relay(Socket client, Socket target)
 
     private async Task CopyAsync(Socket source, Socket destination, bool towardTarget, CancellationToken cancellationToken)
     {
-        var buffer = ArrayPool<byte>.Shared.Rent(BufferSize);
         try
         {
             while (true)
             {
-                var read = await source.ReceiveAsync(buffer.AsMemory(), SocketFlags.None, cancellationToken);
-                if (read == 0)
+                await source.ReceiveAsync(Memory<byte>.Empty, SocketFlags.None, cancellationToken);
+                var buffer = ArrayPool<byte>.Shared.Rent(BufferSize);
+                try
                 {
-                    ShutdownSend(destination);
-                    return;
-                }
+                    var read = await source.ReceiveAsync(buffer.AsMemory(), SocketFlags.None, cancellationToken);
+                    if (read == 0)
+                    {
+                        ShutdownSend(destination);
+                        return;
+                    }
 
-                var chunk = buffer.AsMemory(0, read);
-                while (chunk.Length > 0)
-                {
-                    var sent = await destination.SendAsync(chunk, SocketFlags.None, cancellationToken);
-                    chunk = chunk[sent..];
-                }
+                    var chunk = buffer.AsMemory(0, read);
+                    while (chunk.Length > 0)
+                    {
+                        var sent = await destination.SendAsync(chunk, SocketFlags.None, cancellationToken);
+                        chunk = chunk[sent..];
+                    }
 
-                if (towardTarget)
-                {
-                    Interlocked.Add(ref bytesSent, read);
+                    if (towardTarget)
+                    {
+                        Interlocked.Add(ref bytesSent, read);
+                    }
+                    else
+                    {
+                        Interlocked.Add(ref bytesReceived, read);
+                    }
                 }
-                else
+                finally
                 {
-                    Interlocked.Add(ref bytesReceived, read);
+                    ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
                 }
             }
         }
@@ -80,10 +88,6 @@ internal sealed class Socks5Relay(Socket client, Socket target)
         {
             Close();
             throw;
-        }
-        finally
-        {
-            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
         }
     }
 

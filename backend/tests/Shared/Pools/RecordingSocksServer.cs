@@ -152,6 +152,11 @@ internal sealed class RecordingSocksServer : IAsyncDisposable
                 connection.TargetPort = (port[0] << 8) | port[1];
                 Publish(connection);
                 var answer = decide(connection);
+                if (answer.HoldReply is { } hold)
+                {
+                    await hold.WaitAsync(stopped.Token);
+                }
+
                 if (answer.Target is null)
                 {
                     await stream.WriteAsync(new byte[] { 5, answer.Code, 0, 1, 0, 0, 0, 0, 0, 0 }, stopped.Token);
@@ -267,8 +272,10 @@ internal sealed class SocksConnection(Socket client) : IDisposable
     }
 }
 
-internal readonly record struct SocksAnswer(byte Code, IPEndPoint? Target)
+internal readonly record struct SocksAnswer(byte Code, IPEndPoint? Target, Task? HoldReply = null)
 {
+    public static SocksAnswer Held(Task release, IPEndPoint target) => new(RecordingSocksServer.Succeeded, target, release);
+
     public static SocksAnswer Relay(IPEndPoint target) => new(RecordingSocksServer.Succeeded, target);
 
     public static SocksAnswer Refuse(byte code) => new(code, null);

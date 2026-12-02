@@ -14,11 +14,13 @@ internal sealed class PluginEgressGate(
 {
     private const string Subsystem = "plugin";
 
+    internal static string TlsSubsystemOf(string pluginTypeId, Guid instanceId) => $"plugin:{pluginTypeId}:{instanceId:N}";
+
     public PluginConnectPolicy ConnectPolicy { get; } = connectPolicy;
 
-    public string TlsSubsystem { get; } = $"plugin:{pluginTypeId}:{instanceId:N}";
+    public string TlsSubsystem { get; } = TlsSubsystemOf(pluginTypeId, instanceId);
 
-    public string PoolTlsSubsystem { get; } = $"plugin:{pluginTypeId}:{instanceId:N}:pool";
+    public string PoolTlsSubsystem { get; } = $"{TlsSubsystemOf(pluginTypeId, instanceId)}:pool";
 
     public long MaxResponseContentBufferBytes { get; } = maxResponseContentBufferBytes;
 

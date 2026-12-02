@@ -45,6 +45,11 @@ internal sealed partial class PoolEgressGrant
 
     internal bool Matches(ReadOnlySpan<byte> username, ReadOnlySpan<byte> password)
     {
+        if (Volatile.Read(ref closing) != 0)
+        {
+            return false;
+        }
+
         var matched = username.SequenceEqual(usernameBytes) & CryptographicOperations.FixedTimeEquals(password, passwordBytes);
         return matched && Volatile.Read(ref closing) == 0;
     }

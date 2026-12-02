@@ -74,6 +74,19 @@ public sealed class PoolEgressAdmissionTests
     }
 
     [Fact]
+    public async Task A_cancelled_answer_while_the_request_is_not_cancelled_fails_the_request_with_a_http_request_exception()
+    {
+        using var rig = new Rig();
+        rig.Backend.Before = (_, _, _) => throw new OperationCanceledException();
+
+        var failure = await Assert.ThrowsAsync<HttpRequestException>(() => rig.SendAsync("http://granted.test/"));
+
+        failure.Message.Should().Be("The backend could not be asked whether the host may be reached.");
+        failure.InnerException.Should().BeAssignableTo<OperationCanceledException>();
+        rig.Inner.Sent.Should().Be(0);
+    }
+
+    [Fact]
     public async Task A_cancelled_request_cancels_its_question_and_is_not_remembered()
     {
         using var rig = new Rig();

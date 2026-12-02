@@ -13,6 +13,7 @@ internal sealed partial class Socks5Server(
 {
     private static readonly TimeSpan AcceptRetryDelay = TimeSpan.FromMilliseconds(100);
 
+    private readonly Socks5WrongCredentialsLog wrongCredentials = new(timeProvider, logger);
     private readonly Lock gate = new();
     private readonly Lock lifecycle = new();
     private readonly HashSet<Socks5Connection> open = [];
@@ -240,7 +241,7 @@ internal sealed partial class Socks5Server(
             return;
         }
 
-        var connection = new Socks5Connection(accepted, authority, handshakeTimeout, ReleasePending, timeProvider, logger, stopToken);
+        var connection = new Socks5Connection(accepted, authority, handshakeTimeout, ReleasePending, timeProvider, logger, stopToken, wrongCredentials);
         lock (gate)
         {
             if (open.Add(connection) && open.Count == 1)

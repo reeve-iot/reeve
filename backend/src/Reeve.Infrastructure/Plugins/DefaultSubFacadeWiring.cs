@@ -79,7 +79,7 @@ internal sealed class DefaultSubFacadeWiring(
                 case PluginPermissions.HttpOutbound:
                 {
                     var ssrf = ssrfOptions.Value;
-                    var tlsSubsystem = $"plugin:{context.PluginTypeId}:{context.InstanceId:N}";
+                    var tlsSubsystem = PluginEgressGate.TlsSubsystemOf(context.PluginTypeId, context.InstanceId);
 
                     var guardedInner = ssrfGuard.CreateGuardedHandler(
                         ssrf.ConnectTimeout, ssrf.RequestTimeout,

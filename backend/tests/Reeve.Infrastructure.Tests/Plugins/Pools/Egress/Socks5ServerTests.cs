@@ -76,6 +76,13 @@ public sealed class Socks5ServerTests
             }
         }
 
+        public async Task WrongAttemptAsync()
+        {
+            await using var wrong = await ClientAsync();
+            (await wrong.AuthenticateAsync(FakeSocks5Authority.Username, "other")).Should().Be(1);
+            (await wrong.ReadToEndAsync("the end of the connection")).Should().BeEmpty();
+        }
+
         public async Task AssertIdleAsync()
         {
             await Awaited.For(Server.WhenIdleAsync(), "the server to close every connection");
@@ -235,6 +242,27 @@ public sealed class Socks5ServerTests
         rig.Session.Exits.Should().Be(rig.Session.Enters).And.Be(1);
         dialed.Should().NotBeNull();
         dialed!.SafeHandle.IsClosed.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Wrong_credentials_are_warned_about_once_per_interval_with_the_attempts_counted()
+    {
+        await using var rig = await ServerRig.StartAsync();
+        var warnings = () => rig.Logs.Entries.Where(entry => entry.Level == LogLevel.Warning).Select(entry => entry.Message).ToList();
+
+        await rig.WrongAttemptAsync();
+        await rig.WrongAttemptAsync();
+        await rig.WrongAttemptAsync();
+        rig.Time.Advance(Socks5WrongCredentialsLog.Interval - TimeSpan.FromSeconds(1));
+        await rig.WrongAttemptAsync();
+        var inside = warnings();
+        rig.Time.Advance(TimeSpan.FromSeconds(1));
+        await rig.WrongAttemptAsync();
+
+        inside.Should().Equal("A SOCKS5 client presented credentials that match no running instance (1 attempts since the previous line).");
+        warnings().Should().Equal(
+            "A SOCKS5 client presented credentials that match no running instance (1 attempts since the previous line).",
+            "A SOCKS5 client presented credentials that match no running instance (4 attempts since the previous line).");
     }
 
     [Fact]
