@@ -909,11 +909,11 @@ storage migration. A second call on a handle that another call is using is refus
 
 A read, an upload or a listing that has not been in use for 2 minutes is closed, and the next call on it is
 `handle_unknown`. The 2 minutes count the time between the plugin's calls to the host for that handle, from the end of
-one call to the start of the next, and a call that is running is not idle. The pool makes one call per 256 KiB read or
-written and one per 500 keys listed, so a reader that takes longer than 2 minutes to consume one chunk, or a listing
-consumer longer than 2 minutes per page, finds its handle closed. An upload sends what it has when 30 s have passed since
+one call to the start of the next, and a call that is running is not idle. The pool makes one call per chunk of at most 256 KiB read or
+written (a slow upload sends smaller chunks) and one per 500 keys listed, so a reader that takes longer than 2 minutes to consume one chunk, or a listing
+consumer longer than 2 minutes per page, finds its handle closed. An upload sends what it has once a read returns 30 s or more after
 its last chunk, so a slow steady source is not closed for idleness; a source whose single read blocks for longer than
-2 minutes still is.
+about 90 s can still be closed, because the pool checks the interval only when a read returns.
 
 Every handle of a binding is closed at once when the instance is disposed, when a newer binding replaces it and when the
 pool process is lost; the backend starts the disposal of each and does not wait for it. Closing a handle that a call is
