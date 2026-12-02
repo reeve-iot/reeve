@@ -613,6 +613,16 @@ the delay up to `RestartDelayMax`; a session that was published for at least `St
 delay. A launcher or process failure is logged and counts as a failed start; it never stops the backend. The settings
 are in [configuration](../operations/configuration.md#the-default-pool-process).
 
+The session never runs plugin code on the thread that reads frames. A handler's cancellation token is cancelled
+through `CancellationTokenSource.CancelAsync`, so the callbacks a plugin registered on it run on the thread pool,
+whether the cancel comes from a cancel frame, from the handler's deadline or from the end of the session. A callback
+that blocks delays only itself: the session keeps reading and answering, and ending the session returns without
+waiting for it. A callback that throws is logged at Error. The token sources of handlers are never disposed, so a
+cancel that is still running cannot meet a disposed source. A session that ends with a protocol error logs the error's
+code and its message, cut to the error message limit, once at Warning. Any other exception that escapes the frame
+reader is logged at Error and ends the session the same way, as a protocol error. A response for a call that is no
+longer pending, because the caller cancelled it or its deadline passed, is dropped and the session carries on.
+
 ### The pool runs plugin instances
 
 The pool answers `plugin.create`, `plugin.start`, `plugin.stop`, `plugin.dispose`, `plugin.health`, the driver targets

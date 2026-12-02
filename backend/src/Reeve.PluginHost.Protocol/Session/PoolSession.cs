@@ -153,13 +153,19 @@ public sealed partial class PoolSession : IAsyncDisposable
         {
             return PoolSessionEnd.Closed;
         }
-        catch (PoolProtocolException)
+        catch (PoolProtocolException exception)
         {
+            LogProtocolError(logger, exception.Code, PoolCallLimits.CutMessage(exception.Message));
             return PoolSessionEnd.ProtocolError;
         }
         catch (Exception exception) when (exception is IOException or ObjectDisposedException)
         {
             return sessionCancellation.IsCancellationRequested ? PoolSessionEnd.Closed : PoolSessionEnd.PeerClosed;
+        }
+        catch (Exception exception)
+        {
+            LogReaderFailed(logger, exception);
+            return PoolSessionEnd.ProtocolError;
         }
     }
 
@@ -302,11 +308,13 @@ public sealed partial class PoolSession : IAsyncDisposable
         }
     }
 
-    private void CancelHandler(InboundCall call)
+    private void CancelHandler(InboundCall call) => _ = CancelHandlerAsync(call);
+
+    private async Task CancelHandlerAsync(InboundCall call)
     {
         try
         {
-            call.Cancellation.Cancel();
+            await call.Cancellation.CancelAsync().ConfigureAwait(false);
         }
         catch (AggregateException exception)
         {
@@ -404,33 +412,41 @@ public sealed partial class PoolSession : IAsyncDisposable
             throw new PoolProtocolException("request_id_duplicate", $"Request {request.Id} is already being handled.");
         }
 
-        if (Volatile.Read(ref state) == Ended)
+        try
         {
-            CancelHandler(call);
-        }
+            if (Volatile.Read(ref state) == Ended)
+            {
+                CancelHandler(call);
+            }
 
-        if (request.DeadlineMs is { } deadlineMs)
+            if (request.DeadlineMs is { } deadlineMs)
+            {
+                call.Timer = timeProvider.CreateTimer(
+                    _ =>
+                    {
+                        call.DeadlineExpired = true;
+                        CancelHandler(call);
+                    },
+                    null,
+                    TimeSpan.FromMilliseconds(deadlineMs),
+                    Timeout.InfiniteTimeSpan);
+            }
+
+            var context = new PoolRequestContext(request.Target, request.Meta ?? NoMeta);
+            var queued = new QueuedRequest(request, call, handler, context);
+            if (request.Meta is not null && request.Meta.TryGetValue(PoolRequestMeta.Lane, out var lane))
+            {
+                Enqueue(lane, queued);
+                return;
+            }
+
+            _ = Task.Run(() => HandleAsync(queued));
+        }
+        catch
         {
-            call.Timer = timeProvider.CreateTimer(
-                _ =>
-                {
-                    call.DeadlineExpired = true;
-                    CancelHandler(call);
-                },
-                null,
-                TimeSpan.FromMilliseconds(deadlineMs),
-                Timeout.InfiniteTimeSpan);
+            await FinishAsync(request.Id, call).ConfigureAwait(false);
+            throw;
         }
-
-        var context = new PoolRequestContext(request.Target, request.Meta ?? NoMeta);
-        var queued = new QueuedRequest(request, call, handler, context);
-        if (request.Meta is not null && request.Meta.TryGetValue(PoolRequestMeta.Lane, out var lane))
-        {
-            Enqueue(lane, queued);
-            return;
-        }
-
-        _ = Task.Run(() => HandleAsync(queued));
     }
 
     private void Enqueue(string lane, QueuedRequest queued)
@@ -523,15 +539,20 @@ public sealed partial class PoolSession : IAsyncDisposable
         }
         finally
         {
-            inbound.TryRemove(request.Id, out _);
-            Interlocked.Decrement(ref inboundCount);
-            if (call.Timer is not null)
-            {
-                await call.Timer.DisposeAsync().ConfigureAwait(false);
-            }
-
-            call.Done.SetResult();
+            await FinishAsync(request.Id, call).ConfigureAwait(false);
         }
+    }
+
+    private async Task FinishAsync(long id, InboundCall call)
+    {
+        inbound.TryRemove(id, out _);
+        Interlocked.Decrement(ref inboundCount);
+        if (call.Timer is not null)
+        {
+            await call.Timer.DisposeAsync().ConfigureAwait(false);
+        }
+
+        call.Done.SetResult();
     }
 
     private async Task RespondAsync(PoolResponse response)
@@ -630,6 +651,12 @@ public sealed partial class PoolSession : IAsyncDisposable
 
     [LoggerMessage(Level = LogLevel.Error, Message = "A cancellation callback registered by a pool handler threw.")]
     private static partial void LogHandlerCancellationFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The session ended with a protocol error {Code}: {Detail}")]
+    private static partial void LogProtocolError(ILogger logger, string code, string? detail);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Reading a frame failed unexpectedly and the session ended with a protocol error.")]
+    private static partial void LogReaderFailed(ILogger logger, Exception exception);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "A heartbeat was not sent because the session is closing.")]
     private static partial void LogHeartbeatNotSent(ILogger logger);
