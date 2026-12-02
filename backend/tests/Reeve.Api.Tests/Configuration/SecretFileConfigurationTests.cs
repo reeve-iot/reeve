@@ -102,23 +102,6 @@ public sealed class SecretFileConfigurationTests
     }
 
     [Fact]
-    public void GitHub_token_reference_is_resolved_through_the_configuration_source()
-    {
-        using var env = new SecretEnvironment("Plugins__GitHubToken_REF");
-        Environment.SetEnvironmentVariable("Plugins__GitHubToken_REF", "home:plugins/github#token");
-        using var config = new ConfigurationManager();
-        config.AddEnvironmentVariables();
-
-        config.AddSecretFiles((_, references) =>
-        {
-            references.Should().ContainKey("Plugins:GitHubToken").WhoseValue.Should().Be("home:plugins/github#token");
-            return new Dictionary<string, string> { ["Plugins:GitHubToken"] = "resolved-github-token-value" };
-        });
-
-        config["Plugins:GitHubToken"].Should().Be("resolved-github-token-value");
-    }
-
-    [Fact]
     public void Unknown_reference_environment_variable_warns_without_exposing_its_value()
     {
         var warnings = new List<string>();

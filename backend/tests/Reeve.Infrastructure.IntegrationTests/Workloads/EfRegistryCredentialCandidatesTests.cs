@@ -11,7 +11,7 @@ namespace Reeve.Infrastructure.IntegrationTests.Workloads;
 public sealed class EfRegistryCredentialCandidatesTests
 {
     private const string RegistryHost = "registry.example.test:5000";
-    private static readonly Guid CredentialId = Guid.Parse("11111111-1111-4111-8111-111111111111");
+    private static readonly Guid CredentialId = Guid.Parse("0ff1c1a1-0000-4000-8000-000000000001");
     private static readonly Guid Admin = Guid.Parse("11111111-1111-4111-8111-111111111111");
     private static readonly DateTimeOffset Now = new(2026, 9, 29, 12, 0, 0, TimeSpan.Zero);
 

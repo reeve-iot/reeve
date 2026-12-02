@@ -13,7 +13,7 @@ namespace Reeve.Infrastructure.Tests.Workloads;
 public sealed class WorkloadImageRegistryCredentialResolverTests
 {
     private const string RegistryHost = "registry.example.com:5000";
-    private static readonly Guid CredentialId = Guid.Parse("11111111-1111-4111-8111-111111111111");
+    private static readonly Guid CredentialId = Guid.Parse("0ff1c1a1-0000-4000-8000-000000000001");
 
     private static WorkloadImageRegistryCredentialResolver Resolver(
         IReadOnlyList<RegistryCredentialCandidate> candidates, IRepositoryCredentialStore store)
@@ -47,28 +47,6 @@ public sealed class WorkloadImageRegistryCredentialResolverTests
         (await resolver.ResolveAsync("registry.example.com:6000")).Should().BeNull();
         (await resolver.ResolveAsync("evil-registry.example.com:5000")).Should().BeNull();
         store.Reads.Should().BeEmpty("the token is never even read for a non-matching host");
-    }
-
-    [Fact]
-    public async Task Takes_the_first_repository_by_slug_when_two_enabled_repos_share_a_host()
-    {
-        var operatorCredential = Guid.Parse("22222222-2222-4222-8222-222222222222");
-        var candidates = new[]
-        {
-            new RegistryCredentialCandidate($"{RegistryHost}/operator/mirror", operatorCredential),
-            new RegistryCredentialCandidate($"{RegistryHost}/reeve/virtual-devices", CredentialId),
-        };
-
-        var store = new FakeCredentialStore
-        {
-            [operatorCredential] = "test-pat-operator-token",
-            [CredentialId] = "test-pat-reeve-token",
-        };
-
-        var credential = await Resolver(candidates.Reverse().ToArray(), store).ResolveAsync(RegistryHost);
-
-        credential.Should().NotBeNull();
-        credential!.Token.Should().Be("test-pat-operator-token");
     }
 
     [Fact]

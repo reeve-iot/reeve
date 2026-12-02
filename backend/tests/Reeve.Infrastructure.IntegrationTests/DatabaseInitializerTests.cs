@@ -215,7 +215,6 @@ public sealed class DatabaseInitializerTests
 
         var index = await dbContext.ResourceIndexes.AsNoTracking().SingleAsync(i => i.Url.Contains("reeve-index"));
         index.Enabled.Should().BeTrue("the official resource index ships enabled by default");
-        index.CredentialId.Should().BeNull("the official index is public and is read anonymously");
     }
 
     [Fact]

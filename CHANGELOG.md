@@ -6,14 +6,6 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 
 ## [Unreleased]
 
-### Removed
-
-- `Plugins:OfficialIndexToken`. The official plugin index and its repositories are public and are read anonymously;
-  the official publisher key stays built in and trusted from the first boot. A migration detaches the official-index
-  credential from the official index and from the plugin, widget and blueprint repositories it created. A deployment
-  that still sets `Plugins__OfficialIndexToken`, `_FILE` or `_REF` should drop it: the value is ignored, and a `_REF`
-  source now logs an unknown-reference warning at start.
-
 ### Fixed
 
 - An observation that completes just as an idle session writer starts waiting is appended to the stream at once. Before,
