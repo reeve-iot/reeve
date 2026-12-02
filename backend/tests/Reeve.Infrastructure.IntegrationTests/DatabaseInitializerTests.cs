@@ -215,9 +215,7 @@ public sealed class DatabaseInitializerTests
 
         var index = await dbContext.ResourceIndexes.AsNoTracking().SingleAsync(i => i.Url.Contains("reeve-index"));
         index.Enabled.Should().BeTrue("the official resource index ships enabled by default");
-        index.CredentialId.Should().Be(SeedIds.OfficialIndexCredentialId,
-            "the official index carries the sentinel credential so its private index.json fetch and " +
-            "materialized OCI plugin pulls authenticate with the env-provided token");
+        index.CredentialId.Should().BeNull("the official index is public and is read anonymously");
     }
 
     [Fact]
@@ -364,7 +362,7 @@ public sealed class DatabaseInitializerTests
         var declaredId = Reeve.Application.Configuration.ManagedIndexIdentity.RowId("official");
         var credentialId = Reeve.Application.Configuration.ManagedIndexIdentity.CredentialId("official");
         var declaredRow = new ResourceIndex(declaredId, "Official", SeedIds.OfficialIndexUrl, "main", 0, credentialId, adminId, clock.UtcNow);
-        var emptiedSeedRow = new ResourceIndex(Guid.NewGuid(), "Reeve Official Index", SeedIds.OfficialIndexUrl, "main", 100, SeedIds.OfficialIndexCredentialId, adminId, clock.UtcNow);
+        var emptiedSeedRow = new ResourceIndex(Guid.NewGuid(), "Reeve Official Index", SeedIds.OfficialIndexUrl, "main", 100, null, adminId, clock.UtcNow);
         dbContext.ResourceIndexes.AddRange(declaredRow, emptiedSeedRow);
         await dbContext.SaveChangesAsync();
 

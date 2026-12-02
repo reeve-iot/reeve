@@ -26,7 +26,6 @@ public sealed class SecretFileConfigurationTests
     [InlineData("BootstrapAdmin__InitialPassword")]
     [InlineData("Metrics__BearerToken")]
     [InlineData("Plugins__GitHubToken")]
-    [InlineData("Plugins__OfficialIndexToken")]
     [InlineData("Database__Password")]
     [InlineData("Redis__Password")]
     [InlineData("MatterBridge__WorkloadToken")]
@@ -103,20 +102,20 @@ public sealed class SecretFileConfigurationTests
     }
 
     [Fact]
-    public void Official_index_token_reference_is_resolved_through_the_configuration_source()
+    public void GitHub_token_reference_is_resolved_through_the_configuration_source()
     {
-        using var env = new SecretEnvironment("Plugins__OfficialIndexToken_REF");
-        Environment.SetEnvironmentVariable("Plugins__OfficialIndexToken_REF", "home:plugins/index#token");
+        using var env = new SecretEnvironment("Plugins__GitHubToken_REF");
+        Environment.SetEnvironmentVariable("Plugins__GitHubToken_REF", "home:plugins/github#token");
         using var config = new ConfigurationManager();
         config.AddEnvironmentVariables();
 
         config.AddSecretFiles((_, references) =>
         {
-            references.Should().ContainKey("Plugins:OfficialIndexToken").WhoseValue.Should().Be("home:plugins/index#token");
-            return new Dictionary<string, string> { ["Plugins:OfficialIndexToken"] = "resolved-index-token-value" };
+            references.Should().ContainKey("Plugins:GitHubToken").WhoseValue.Should().Be("home:plugins/github#token");
+            return new Dictionary<string, string> { ["Plugins:GitHubToken"] = "resolved-github-token-value" };
         });
 
-        config["Plugins:OfficialIndexToken"].Should().Be("resolved-index-token-value");
+        config["Plugins:GitHubToken"].Should().Be("resolved-github-token-value");
     }
 
     [Fact]
@@ -174,17 +173,17 @@ public sealed class SecretFileConfigurationTests
     [Fact]
     public void Known_reference_environment_variable_does_not_warn()
     {
-        using var env = new SecretEnvironment("Plugins__OfficialIndexToken_REF");
-        Environment.SetEnvironmentVariable("Plugins__OfficialIndexToken_REF", "home:plugins/index#token");
+        using var env = new SecretEnvironment("Plugins__GitHubToken_REF");
+        Environment.SetEnvironmentVariable("Plugins__GitHubToken_REF", "home:plugins/github#token");
         using var config = new ConfigurationManager();
         var warnings = new List<string>();
 
         config.AddSecretFiles((_, references) => new Dictionary<string, string>
         {
-            ["Plugins:OfficialIndexToken"] = references["Plugins:OfficialIndexToken"]
+            ["Plugins:GitHubToken"] = references["Plugins:GitHubToken"]
         }, warnings.Add);
 
-        warnings.Should().NotContain(warning => warning.Contains("Plugins__OfficialIndexToken_REF", StringComparison.Ordinal));
+        warnings.Should().NotContain(warning => warning.Contains("Plugins__GitHubToken_REF", StringComparison.Ordinal));
     }
 
     [Fact]

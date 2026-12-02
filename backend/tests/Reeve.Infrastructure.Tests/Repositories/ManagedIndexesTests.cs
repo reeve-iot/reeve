@@ -96,13 +96,13 @@ public sealed class ManagedIndexesTests
     }
 
     [Fact]
-    public void The_official_index_without_a_token_uses_the_official_credential_and_with_one_its_own()
+    public void The_official_index_without_a_token_carries_no_credential_and_with_one_its_own()
     {
         var withoutToken = ManagedIndexes.Build(new ManagedIndexesOptions { Indexes = [Index("official", SeedIds.OfficialIndexUrl)] }).Indexes.Single();
         var withToken = ManagedIndexes.Build(new ManagedIndexesOptions { Indexes = [Index("official", SeedIds.OfficialIndexUrl, "test-token")] }).Indexes.Single();
 
-        withoutToken.CredentialId.Should().Be(SeedIds.OfficialIndexCredentialId);
-        withToken.CredentialId.Should().NotBe(SeedIds.OfficialIndexCredentialId);
+        withoutToken.CredentialId.Should().BeNull();
+        withToken.CredentialId.Should().Be(ManagedIndexIdentity.CredentialId("official"));
     }
 
     private static ManagedIndexOptions Declared(Action<ManagedIndexOptions> change)

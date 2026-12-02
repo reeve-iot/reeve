@@ -315,8 +315,8 @@ Remove the section and restart. The providers stored in the database are listed 
 | `Enabled` | no | `true` | |
 | `Token`, `Token_FILE`, `Token_REF` | no | | The index token, in the three [secret forms](#secrets). A file or reference belongs to the index with that `Key` |
 
-A declared index with the official index URL and no token uses `Plugins:OfficialIndexToken`, the optional GitHub token for the public official index. The token is sent only to the
-index and its child repositories.
+A declared index with the official index URL and no token is read anonymously, like the seeded official index. A
+token on it is sent only to the index and its child repositories.
 
 While `Managed:Indexes` is present:
 

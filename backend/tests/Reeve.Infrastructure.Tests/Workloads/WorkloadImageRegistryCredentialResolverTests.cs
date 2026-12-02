@@ -13,7 +13,7 @@ namespace Reeve.Infrastructure.Tests.Workloads;
 public sealed class WorkloadImageRegistryCredentialResolverTests
 {
     private const string RegistryHost = "registry.example.com:5000";
-    private static readonly Guid CredentialId = Guid.Parse("0ff1c1a1-0000-4000-8000-000000000001");
+    private static readonly Guid CredentialId = Guid.Parse("11111111-1111-4111-8111-111111111111");
 
     private static WorkloadImageRegistryCredentialResolver Resolver(
         IReadOnlyList<RegistryCredentialCandidate> candidates, IRepositoryCredentialStore store)
@@ -50,7 +50,7 @@ public sealed class WorkloadImageRegistryCredentialResolverTests
     }
 
     [Fact]
-    public async Task Prefers_the_official_index_credential_when_two_enabled_repos_share_a_host()
+    public async Task Takes_the_first_repository_by_slug_when_two_enabled_repos_share_a_host()
     {
         var operatorCredential = Guid.Parse("22222222-2222-4222-8222-222222222222");
         var candidates = new[]
@@ -62,15 +62,13 @@ public sealed class WorkloadImageRegistryCredentialResolverTests
         var store = new FakeCredentialStore
         {
             [operatorCredential] = "test-pat-operator-token",
-            [CredentialId] = "test-pat-official-index-token",
+            [CredentialId] = "test-pat-reeve-token",
         };
 
-        var credential = await Resolver(candidates, store).ResolveAsync(RegistryHost);
+        var credential = await Resolver(candidates.Reverse().ToArray(), store).ResolveAsync(RegistryHost);
 
         credential.Should().NotBeNull();
-        credential!.Token.Should().Be(
-            "test-pat-official-index-token",
-            "the official-index sentinel credential is preferred over a co-located operator repo");
+        credential!.Token.Should().Be("test-pat-operator-token");
     }
 
     [Fact]
