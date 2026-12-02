@@ -53,12 +53,18 @@ Further consequences an operator should know:
 - The 128 handshakes that may be pending are one pool for every instance and are counted before authentication. Any
   local process that holds 128 silent connections to the proxy delays the new connections of every instance until
   its connections time out (10 s each); established relays are unaffected. The backend warns once per saturation.
+- The host in a refused admission is whatever the pool names, checked for syntax only, so a pool process can create
+  blocked-egress rows and `egress.denied` alerts for hosts outside its grant. It cannot clear them: an alert is cleared
+  only by a connect through the proxy.
 - A denied admission and a refused connect are recorded for every attempt, so a plugin that loops on a host outside
   its grant fills the bounded blocked-egress recorder, as it does in process.
 - A pool can report certificate rejections only for hosts its instance's grant admits, but under a wildcard grant it
   can raise alerts for any number of distinct hosts; no cap on distinct alerts is applied.
+- A pooled instance reports the acceptance of at most 1024 distinct host and port pairs: a certificate alert the pool
+  raised for any further pair is not cleared by an acceptance. It also remembers the backend's yes for 1024 pairs, and a
+  request to any further pair asks the backend every time.
 - A host a pooled plugin uses over TLS on two or more ports produces no certificate reports, so a rejection for
-  that host raises no `tls.certificate_rejected` alert. The request is still refused.
+  that host raises no `tls.certificate_rejected` alert. The request is refused.
 
 See [egress of a pooled plugin](network-egress.md#egress-of-a-pooled-plugin).
 

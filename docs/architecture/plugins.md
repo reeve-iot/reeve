@@ -817,12 +817,12 @@ and dispose before it exits.
 
 ### The backend answers the pool's host calls and stands in for the plugin
 
-The backend answers the eleven `host.*` targets by calling the instance's own host services: `host.log` writes to the
+The backend answers the eleven `host.*` targets, most of them by calling the instance's own host services: `host.log` writes to the
 instance's logger at the entry's level with its exception text appended (a non-zero dropped count becomes one warning),
 `host.audit` passes the metadata on as JSON, `host.device-event` calls the sink member its kind names,
 `host.issue.raise` and `host.issue.clear` call the issue registry, and `host.protect` and `host.unprotect` call the
 instance's data protector. The four egress targets are described in
-[a pooled plugin's HTTP egress](#a-pooled-plugins-http-egress). A call resolves its instance among the instances bound to the replica it arrived from; any
+[a pooled plugin's HTTP egress](#a-pooled-plugins-http-egress); `host.tls.roots` answers from the backend's TLS options. A call resolves its instance among the instances bound to the replica it arrived from; any
 other id is refused `instance_unknown`. A facade that throws fails only that call, so the session carries on, and the
 failure travels as a code with string data. `HostFaultMapping` maps `PluginPermissionDeniedException` to
 `permission_denied` (data `permission`), `PeerPluginNotAvailableException` to `peer_not_available` (data `pluginTypeId`
@@ -938,12 +938,12 @@ client in the pool. `plugin.create` names `http.egress` (and `tls.trust` when th
 among the facades and carries the instance's proxy settings: the proxy's host and port, the user name (the instance id),
 the password, the connect timeout and the cap of the client's response buffer. The backend opens the credentials before it
 binds the instance, so no host call and no plugin code runs before they exist, and every way a start ends without
-a running instance (a failed create or start, a cancelled start, a lost replica) refuses them again. Disposing the
+a running instance (a failed create or start, a cancelled start, a lost replica) refuses them. Disposing the
 instance, replacing its binding and losing the pool do the same through the cleanup of the binding. A restart
 draws a new password.
 
 The client in the pool is a handler chain over the SOCKS5 proxy: a redirect is followed only by the safe redirect
-handler and every hop is a new request that is admitted and connected again, HTTP/3 is never negotiated, and the pool
+handler and every hop is a new request that passes the same admission, and a host and port not yet admitted is asked, HTTP/3 is never negotiated, and the pool
 logs each call. The proxy, the checks it makes and what the
 backend and the pool each vouch for are described in
 [egress of a pooled plugin](security/network-egress.md#egress-of-a-pooled-plugin).
@@ -954,8 +954,8 @@ The backend answers four targets for it, each resolved among the instances bound
 |---|---|---|
 | `host.egress.admit` | whether the instance's grant admits a host and port; a no is recorded as blocked egress | `facade_not_granted` for an instance without `http.outbound`, `argument_invalid` for a host that is not a name or an address literal and for a port outside 1 to 65535, `instance_unknown` |
 | `host.tls.roots` | the operator's listed CA roots as PEM | `instance_unknown` |
-| `host.tls.rejected` | files a certificate rejection for the instance | `facade_not_granted`, `argument_invalid` for a host and port the grant does not admit and for text beyond its bounds, `instance_unknown` |
-| `host.tls.accepted` | files an acceptance, which can clear a rejection | `facade_not_granted`, `argument_invalid` for a host and port the grant does not admit, `instance_unknown` |
+| `host.tls.rejected` | files a certificate rejection for the instance | `facade_not_granted`, `argument_invalid` for text beyond its bounds or holding a control character, a host that is not a name or an address literal, a port outside 1 to 65535, a host and port the grant does not admit, and policy errors outside the SSL policy error flags, `instance_unknown` |
+| `host.tls.accepted` | files an acceptance, which can clear a rejection | `facade_not_granted`, `argument_invalid` for a host that is not a name or an address literal, a port outside 1 to 65535, and a host and port the grant does not admit, `instance_unknown` |
 
 The pool asks `host.egress.admit` only to choose the exception: a refused host throws
 `PluginEgressNotAllowedException` before any connection exists. The proxy enforces the grant itself.

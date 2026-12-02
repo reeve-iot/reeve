@@ -205,10 +205,12 @@ closed without a reply, as for any other protocol error.
 - 128 handshakes in progress, counted for all instances together and before authentication. The connection past it
   is closed at once.
 - A handshake has 10 s until the client's request has been read. The dial then has the connect timeout
-  (`SsrfGuardOptions.ConnectTimeout`, 10 s by default) and the reply 10 s more, so a connection can stay pending for 30 s
-  by default.
+  (`SsrfGuard:ConnectTimeout`, 10 s by default) and the reply 10 s more, so a connection can stay pending for 30 s
+  by default. The connect timeout of the client in the pool is the same value and starts first. A target that does not
+  answer in time therefore reaches the plugin as an `HttpRequestException`, whichever timeout ends first.
 - A relay has TCP keepalive on both sockets (60 s idle, a probe every 10 s, 6 probes) and no idle timeout. It ends when
-  either side closes or resets, when the instance stops, and when the host stops.
+  both sides have closed (a close by one side is passed on as a half-close), when either side resets, when the instance
+  stops, and when the host stops.
 
 A client sees these replies: `NotAllowed` for a host outside the grant and for a blocked address, `GeneralFailure` for
 an instance that stopped or is at its limit, `HostUnreachable` for a name that does not resolve, a connect timeout and
@@ -217,25 +219,47 @@ without a reply is a handshake that timed out, a refused pending limit and a pro
 
 ### What the log holds
 
-The backend vouches for the lines it writes itself. For each relayed connection it logs the instance, host and port,
-the duration and the bytes sent and received in each direction, when the connection ends. The blocked-egress rows
-and the `egress.denied` alerts of a pooled plugin come from the proxy's own checks (the grant and the guard), and an
-alert is cleared by the next successful connect to that host and port, once the success reply has been written. A
-failed dial is not logged by the backend, and a name that does not resolve is not recorded as blocked egress, as in
-process. The backend warns once per saturation when the pending limit refuses connections and when an instance
-reaches its connection limit.
+The backend vouches for the lines it writes itself. A line about one instance is written under the logger category
+`Plugin.{plugin type id}.{instance id}` (the instance id in format `N`), and the instance is identified by that
+category, not by the message. The lines are these:
 
-The plugin process reports the rest. The instance's log holds a line per request with the method, host, redacted path,
-status and duration, and every such line ends with "(reported by the plugin process)": the backend
-does not check them, and a plugin process that lies can write any of them. Nothing of the proxy's accounting depends
-on them.
+| Level | Message | When |
+|---|---|---|
+| Information | `Plugin connection {Host}:{Port} closed after {DurationMs}ms, {BytesSent} bytes sent, {BytesReceived} bytes received` | A relayed connection ends. Under the instance's category. |
+| Warning | `Plugin '{PluginTypeId}' egress to host {Host} denied: not on the granted network allowlist.` | A host outside the grant is refused, at the admission question and at the proxy. Under the instance's category. |
+| Warning | `[SSRF guard] Blocked egress to {Host} ({Address}).` | The guard closes an address. Under the guard's category. |
+| Warning | `A SOCKS5 client presented credentials that match no running instance.` | The credentials are wrong. It names no instance and no secret. |
+| Warning | `The egress proxy is refusing connections: {Limit} handshakes are pending` | The pending-handshake limit refuses connections, once per saturation. |
+| Warning | `Plugin instance {InstanceId:N} reached its limit of {Limit} open egress connections; a connection was refused.` | An instance reaches its connection limit, once per saturation. |
+| Warning | `The SOCKS5 server failed to accept a connection and tries again.` | An accept fails and the proxy accepts again. |
+| Critical | `The egress proxy stopped accepting connections` | Accepting failed for good. Pooled egress is dead until the replica restarts. |
+| Error | `A SOCKS5 connection failed unexpectedly and was closed.` | A connection failed in a way the proxy does not expect. |
+
+The lines without an instance category are written under the category of the proxy
+(`Reeve.Infrastructure.Plugins.Pools.Egress.PoolEgressProxy`). A dial that fails with a socket error or times out is
+not logged by the backend, and a name that does not resolve is not recorded as blocked egress, as in process.
+
+The blocked-egress rows and the `egress.denied` alerts of a pooled plugin come from the backend's own checks: the
+`host.egress.admit` answer, the proxy's grant check and the guard. An alert is cleared by the next successful connect
+to that host and port through the proxy, once the success reply has been written.
+
+The plugin process reports the rest. The instance's log holds a line per request, and every such line ends with
+"(reported by the plugin process)": the backend does not check them, and a plugin process that lies can write any of
+them. Nothing of the proxy's accounting depends on them. A request that completed is written as
+`Plugin HTTP {Method} {Host}{Path} -> {Status} in {DurationMs}ms (reported by the plugin process)` at Information, with
+the redacted path, and one that failed as
+`Plugin HTTP {Method} {Host}{Path} failed ({Error}) after {DurationMs}ms (reported by the plugin process)` at Warning,
+where the error is the exception's type name.
 
 ### Admission before a dial
 
 Before a request leaves the pool, the pool asks `host.egress.admit` whether the instance's grant admits the host and
 port. A yes is remembered for that host and port, up to 1024 of them per instance; a no is asked again every time and
 recorded as blocked egress every time. A refused request throws `PluginEgressNotAllowedException` in the plugin, as in
-process, before any connection is made. A redirect is a new request and is asked again.
+process, before any connection is made. A redirect is a new request and passes the same admission; a host and port not
+yet admitted is asked. The question has a deadline of 30 s. A question that cannot be answered (the backend busy, the
+deadline, the session ended) fails the request with an `HttpRequestException` that carries the failure as its inner
+exception, and nothing is remembered.
 
 ### TLS in the pool
 
@@ -243,15 +267,21 @@ TLS runs end to end in the pool process: the proxy relays the encrypted bytes an
 validates the server certificate with the system roots and then, when the failure is a chain error, with the roots the
 operator listed in `Tls__TrustedCaCertificates`. It fetches the listed roots from the backend on first need with
 `host.tls.roots` (5 s deadline, on the thread that validates the handshake) and keeps them for the life of the
-instance, so a change to the operator's list applies to a pooled instance at its next start. A fetch that fails
+instance. The backend itself reads the list once per process, so a pooled instance fetches the list once and keeps it;
+a change to the list needs a backend restart, as for every other client. A fetch that fails
 counts as untrusted: what the list would vouch for is refused until a later validation fetches again. Certificate pins
-work as in process. A client with pins belongs to the plugin and outlives the instance's host services; its
+work as in process, except that the pin that applies follows the TLS host name, which follows a `Host` header the
+plugin sets; the grant check and the dial follow the URI. With a `Host` header that names a host other than the URI's, no
+TLS report is sent unless the header's name is itself a host the instance has used over TLS. A client with pins belongs
+to the plugin and outlives the instance's host services; its
 connections fail once the instance's credentials are refused. The pool process resumes no TLS session.
 
 The pool reports verdicts so that the operator sees the same alerts as for an in-process plugin. A rejection goes to
 the backend with `host.tls.rejected` and raises `tls.certificate_rejected`; a later acceptance goes with
-`host.tls.accepted` and clears it. The pool queues at most 64 reports per instance and drops one when the queue is
-full. The backend takes a report only for a host and port the instance's grant admits, bounds the text it carries, and
+`host.tls.accepted` and clears it. The pool queues at most 64 reports per instance and drops a report that finds the queue
+full. A rejection is queued every time. An acceptance is queued once per host and port, until a rejection of that host
+and port or a failed send makes it eligible again, and for at most 1024 host and port pairs per instance; the
+acceptances of further pairs are never reported. The backend takes a report only for a host and port the instance's grant admits, bounds the text it carries, and
 files it under a subsystem of its own, `plugin:{type}:{instance}:pool`. A pool therefore cannot clear an alert the
 backend raised itself, which uses `plugin:{type}:{instance}`, and an operator sees a certificate alert from the
 backend and one from the pool as two alerts. The validation callback of a client behind a proxy does not know the destination
@@ -338,7 +368,8 @@ embedded-credential and DNS refusals cannot be fixed by allowlisting at all.
 
 Outbound calls from vended plugin clients and from workflow script blocks record the URL, sanitised with
 secrets and authorization headers stripped, and the response status, visible in the plugin call log and the
-workflow execution log.
+workflow execution log. A pooled plugin's calls are not in the plugin call log: its pool process writes them to the
+instance's log (see [what the log holds](#what-the-log-holds)).
 
 ## TLS trust for a private CA
 
@@ -380,7 +411,8 @@ the negotiated stream, the one place the handshake can be controlled, so it neve
 list. 
 ### No TLS session resumption
 
-The `Reeve.Api` process never resumes a TLS session: it runs with `System.Net.Security.DisableTlsResume`,
+The `Reeve.Api` process and the pool process (`Reeve.PluginHost`) never resume a TLS session: each runs with
+`System.Net.Security.DisableTlsResume`,
 and the clients the host builds also turn resumption off in their own options
 ([constraint](../constraints.md#outbound-tls-clients-do-not-resume-sessions)). A resumed session is
 validated against the leaf cached in the session, not the one the server currently serves, and the
@@ -430,7 +462,7 @@ untrusted code is the sandboxed plugin lane; see [plugin trust](plugin-trust.md)
 | An integration silently reaches nothing | A private or loopback target refused at connect time. Read the blocked-egress log. |
 | A plugin cannot reach a service on the Reeve host's loopback | Loopback is always closed to plugins. Only an exact `IpAddress` entry of the allowlist opens it. |
 | A plugin's HTTP calls bypass the deployment's HTTP proxy | The vended client never uses the system proxy, so the address check sees the real target. A pooled plugin's client uses the backend's own proxy and nothing else. |
-| A pooled plugin's request fails with an `HttpRequestException` | The proxy refused the connection or could not dial it, and the inner exception is the HTTP client's SOCKS failure. A closed address leaves a blocked-egress row; an unresolvable name and a refused connection leave none. A host outside the grant throws `PluginEgressNotAllowedException` instead. |
+| A pooled plugin's request fails with an `HttpRequestException` | The proxy refused the connection or could not dial it, and the inner exception is the HTTP client's SOCKS failure. A closed address leaves a blocked-egress row; an unresolvable name and a refused connection leave none. A target that does not answer within the connect timeout ends the same way, whether the proxy's dial or the client's own connect timeout, which is the same value and starts first, expires first. The backend not answering the admission question fails the request the same way. A host outside the grant throws `PluginEgressNotAllowedException` instead. |
 | A plugin's OAuth step fails with `oauth_token_endpoint_not_granted` | The token endpoint's host is not among the hosts the plugin requests. The plugin has to request it. |
 | OIDC sign-in fails against an identity provider on the LAN | The back-channel refuses private addresses unless `Authentication:Oidc:AllowPrivateMetadata` is on or the provider's host is on the private-host list. Read the blocked-egress log for `core:oidc`. |
 | A plugin cannot reach a LAN service under a fixed manifest name | `Plugins:Egress:LanOnlyThroughOwnerAddresses` is on. The address has to come from the owner, or the host has to be on the operator's private-host list. |

@@ -275,7 +275,7 @@ instance's log, and each ends with "(reported by the plugin process)". Bodies, h
 which may hold a credential: the log and the trace span's `url.full` carry the route template the
 plugin set for the request, or a per-process keyed fingerprint of the path. A denial lands on the egress
 dashboard, attributed to the plugin type and instance, and raises an `egress.denied` alert for that instance, host
-and port that the instance's next allowed call to them clears. It raises no plugin issue.
+and port that the instance's next allowed call to them clears (for a pooled plugin, its next successful connect through the proxy). It raises no plugin issue.
 
 Every WASM module the host loads runs under the same limits, whether it is loaded to read its `describe` at
 install or boot, to run a workflow block, or for a plugin instance or trigger: its memory cannot grow past 512

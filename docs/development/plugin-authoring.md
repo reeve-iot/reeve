@@ -354,7 +354,7 @@ Write a native plugin so that it does not depend on sharing a process with the h
 
 - A plugin an operator lists in `Plugins:Pools:Default:Types` runs in the pool process, not in the host process. That process sees only the environment variables of [the allowlist](../operations/configuration.md#the-default-pool-process) (`PATH`, `HOME`, `USER`, `TMPDIR`, `TMP`, `TEMP`, `LANG`, `LC_ALL`, `TZ`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `XDG_CACHE_HOME`, `SystemRoot`) and every `DOTNET_` variable, so any other variable set for the container, `LD_LIBRARY_PATH` included, does not reach it. Take configuration from the plugin's own settings, not from the environment. The pool shares the container's memory limit with the host, so a leak in a pooled plugin can end the replica.
 - The client `IHttpEgress.CreateHttpClient` vends in the pool process reaches the network through the backend's SOCKS5 proxy
-  and applies the same grant and address rules. A host outside the grant is still a `PluginEgressNotAllowedException`,
+  and applies the same grant and address rules. A host outside the grant is a `PluginEgressNotAllowedException`,
   thrown before any connection is made. A closed address, a name that does not resolve and a refused connection are an
   `HttpRequestException` whose inner exception is the HTTP client's SOCKS failure, where in the host process the inner
   exception comes from the guard or from the socket; do not depend on the type or text of the inner exception. A target
