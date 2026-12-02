@@ -18,6 +18,8 @@ internal sealed class RecordingLoggerProvider : ILoggerProvider
         }
     }
 
+    public Func<string, bool>? ThrowWhen { get; set; }
+
     public ILogger CreateLogger(string categoryName) => new RecordingLogger(this);
 
     public void Dispose()
@@ -33,9 +35,15 @@ internal sealed class RecordingLoggerProvider : ILoggerProvider
 
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
+            var message = formatter(state, exception);
             lock (owner.gate)
             {
-                owner.entries.Add((logLevel, formatter(state, exception)));
+                owner.entries.Add((logLevel, message));
+            }
+
+            if (owner.ThrowWhen?.Invoke(message) == true)
+            {
+                throw new InvalidOperationException("The logger provider failed.");
             }
         }
     }

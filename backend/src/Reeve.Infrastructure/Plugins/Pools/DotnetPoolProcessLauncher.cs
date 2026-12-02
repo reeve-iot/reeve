@@ -2,6 +2,7 @@ using System.Collections;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO.Pipes;
+using System.Runtime.ExceptionServices;
 using System.Text;
 
 namespace Reeve.Infrastructure.Plugins.Pools;
@@ -137,13 +138,27 @@ internal sealed class DotnetPoolProcessLauncher : IPoolProcessLauncher
                 return;
             }
 
-            if (!Exited.IsCompleted)
+            ExceptionDispatchInfo? killFailure = null;
+            try
             {
-                Kill();
+                if (!Exited.IsCompleted)
+                {
+                    Kill();
+                }
+            }
+            catch (Exception exception)
+            {
+                killFailure = ExceptionDispatchInfo.Capture(exception);
             }
 
             await toPool.DisposeAsync().ConfigureAwait(false);
             await fromPool.DisposeAsync().ConfigureAwait(false);
+            if (killFailure is not null)
+            {
+                process.Dispose();
+                killFailure.Throw();
+            }
+
             await Task.WhenAll(Exited, standardOutput.Completed, standardError.Completed).ConfigureAwait(false);
             process.Dispose();
         }

@@ -147,7 +147,14 @@ internal sealed partial class DefaultPoolSupervisor(
             {
                 process.Kill();
             }
+        }
+        catch (Exception exception)
+        {
+            LogReplicaFailed(logger, exception, PoolIds.Default);
+        }
 
+        try
+        {
             await process.DisposeAsync().ConfigureAwait(false);
             if (process.Exited.IsCompletedSuccessfully)
             {
@@ -164,7 +171,6 @@ internal sealed partial class DefaultPoolSupervisor(
     {
         if (!await AcceptAsync(process, replicaId, stoppingToken).ConfigureAwait(false))
         {
-            process.Kill();
             return null;
         }
 
@@ -176,16 +182,15 @@ internal sealed partial class DefaultPoolSupervisor(
         var run = session.RunAsync(sessionStop.Token);
         var replica = new PoolReplica(PoolIds.Default, replicaId, process.ProcessId, session, lost.Token);
         var publishedAt = timeProvider.GetTimestamp();
-        Publish(replica);
-        LogPublished(logger, PoolIds.Default, replicaId.Value, process.ProcessId);
-
-        var stopRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await using var registration = stoppingToken.Register(() => stopRequested.TrySetResult());
         var stopping = false;
         var end = PoolSessionEnd.Closed;
         TimeSpan publishedFor;
         try
         {
+            Publish(replica);
+            LogPublished(logger, PoolIds.Default, replicaId.Value, process.ProcessId);
+            var stopRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            await using var registration = stoppingToken.Register(() => stopRequested.TrySetResult());
             if (await Task.WhenAny(run, stopRequested.Task).ConfigureAwait(false) == run)
             {
                 end = await AwaitEndAsync(run).ConfigureAwait(false);
@@ -209,7 +214,6 @@ internal sealed partial class DefaultPoolSupervisor(
         }
 
         LogSessionEnded(logger, PoolIds.Default, end);
-        KillQuietly(process);
         return publishedFor;
     }
 
@@ -231,18 +235,6 @@ internal sealed partial class DefaultPoolSupervisor(
         try
         {
             await lost.CancelAsync().ConfigureAwait(false);
-        }
-        catch (Exception exception)
-        {
-            LogReplicaFailed(logger, exception, PoolIds.Default);
-        }
-    }
-
-    private void KillQuietly(IPoolProcess process)
-    {
-        try
-        {
-            process.Kill();
         }
         catch (Exception exception)
         {

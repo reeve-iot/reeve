@@ -260,8 +260,29 @@ public sealed class DefaultPoolSupervisorTests
         await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(1), 2);
         rig.Time.Advance(TimeSpan.FromSeconds(1));
         await rig.Launcher.LaunchNumberAsync(4).WaitAsync(HangGuard);
+        await process.Disposed.WaitAsync(HangGuard);
 
         rig.Supervisor.TryGetLocal("default").Should().BeNull();
+        process.KillCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_failure_right_after_publishing_still_unpublishes_and_cancels_lost()
+    {
+        await using var rig = new SupervisorRig();
+        var failures = 0;
+        rig.Logs.ThrowWhen = message => message.Contains("is running as process", StringComparison.Ordinal) && Interlocked.Increment(ref failures) == 1;
+        await rig.StartAsync();
+        var waiting = rig.Supervisor.WaitForLocalAsync("default", CancellationToken.None);
+        var process = await rig.Launcher.LaunchNumberAsync(1);
+        await rig.ConnectAsync(process);
+        var replica = await waiting.WaitAsync(HangGuard);
+
+        await LostAsync(replica);
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(1), 1);
+        rig.Supervisor.TryGetLocal("default").Should().BeNull();
+        rig.Time.Advance(TimeSpan.FromSeconds(1));
+        await rig.Launcher.LaunchNumberAsync(2).WaitAsync(HangGuard);
     }
 
     [Fact]

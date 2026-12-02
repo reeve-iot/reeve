@@ -8,6 +8,8 @@ internal sealed class FakePoolProcess(PoolLaunchRequest request, Action<string> 
     private readonly DuplexStreams streams = new();
     private readonly TaskCompletionSource<int> exited = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource killed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource disposed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private int killCount;
 
     public PoolLaunchRequest Request { get; } = request;
 
@@ -25,10 +27,15 @@ internal sealed class FakePoolProcess(PoolLaunchRequest request, Action<string> 
 
     public Task Killed => killed.Task;
 
+    public Task Disposed => disposed.Task;
+
+    public int KillCount => Volatile.Read(ref killCount);
+
     public Exception? KillFailure { get; set; }
 
     public void Kill()
     {
+        Interlocked.Increment(ref killCount);
         killed.TrySetResult();
         if (KillFailure is { } failure)
         {
@@ -48,5 +55,6 @@ internal sealed class FakePoolProcess(PoolLaunchRequest request, Action<string> 
     {
         await streams.AOutput.DisposeAsync();
         await streams.AInput.DisposeAsync();
+        disposed.TrySetResult();
     }
 }
