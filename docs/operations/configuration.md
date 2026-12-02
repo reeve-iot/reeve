@@ -712,7 +712,6 @@ processes, and a pooled plugin that leaks memory can end the container and with 
 | `Plugins:Pools:Default:HeartbeatSeconds` | `5` | The heartbeat interval of the session. The session ends after three silent intervals. 1 to 30 |
 | `Plugins:Pools:Default:Types` | empty | The plugin type ids whose instances run in the pool process instead of the backend, matched ignoring case. Applies to native types; a WASM type named here starts as it does without the setting. A blank entry stops the backend at start. A pooled plugin has the baseline host services and the gated facades its grant holds, except `IHttpEgress`, `IHostTlsTrust`, `IObjectStorageAccess`, `IOutputPluginLocator` and the device state feeds, so list a type only when it needs none of them. For a listed type only the driver, output, notification and peer call capabilities are carried: its discovery, onboarding, HTTP endpoints, views, flows, drain and camera sources are not available. Changing the list takes effect when the backend restarts. On Helm, supply a list as `Plugins__Pools__Default__Types__0`, `Plugins__Pools__Default__Types__1` and so on |
 
-
 **Connection leases of pooled plugins.** A pooled plugin's connection lease is held by the backend and checked by the
 pool every 5 s, so the mutex must still be valid for at least 10 s after a renewal interval. The host refuses to start,
 when a type is listed, when `ClusterMutex:TimeToLive` minus the cluster `SafetyMargin` minus

@@ -275,10 +275,10 @@ keeps a pool process alive to wait for the other.
 
 Every call into a pool is awaited with a deadline and a cancellation token, and the deadline covers the time the call
 waits for a free place at the gate: lifecycle, dispose, driver, notification and peer calls carry 30 s and a health
-refresh 2 s. No `.Result`, `.Wait()` or `GetAwaiter().GetResult()` in the backend waits for one, and no lock is held
-across a pool call or across a plugin's `StartAsync` and `StopAsync`. The pool blocks in three places, the data
-protector, `IPeerPluginInvoke.GetPeers()` and `OAuthRefreshContextRegistry.Register` and `Remove`, because the plugin
-contract is synchronous there.
+refresh and the loss notice of a connection lease 2 s. No `.Result`, `.Wait()` or `GetAwaiter().GetResult()` in the
+backend waits for one, and no lock is held across a pool call or across a plugin's `StartAsync` and `StopAsync`. The
+pool blocks in three places, the data protector, `IPeerPluginInvoke.GetPeers()` and
+`OAuthRefreshContextRegistry.Register` and `Remove`, because the plugin contract is synchronous there.
 
 ### A host endpoint resolves its instance within the calling replica
 
@@ -314,8 +314,10 @@ error message or error data on either side; an error about a value names its typ
 A call from a pool that a plugin awaits and that can run long, such as a peer call, an awaited workload command or a
 catch-up, carries the owner and no lane, so it neither waits behind the instance's log entries and device events nor
 holds them up, and two pooled plugins that call each other never wait on each other's lanes. A call that carries a
-timeout of its own has a deadline of that timeout plus 10 s, and every other call has 30 s. Each instance has at most 16
-outstanding calls in each direction, so a long call cannot take the places of other instances.
+timeout of its own has a deadline of that timeout plus 10 s, and every other call has 30 s, except the lease check with
+5 s and the holder calls with 45 s. Each instance has at most 16 outstanding calls in each direction, and its lease
+calls and its holder calls have 16 of their own, so a long call cannot take the places of other instances or of the
+lease check.
 
 ### Capability interfaces are read through `PluginCapabilities`
 
