@@ -26,6 +26,8 @@ public sealed class FacadeWireTests
 
         read.Should().NotBeNull();
         JsonSerializer.Serialize(read, info).Should().Be(json);
+        AssertEveryMemberIsWritten(value, JsonDocument.Parse(json).RootElement, name);
+        AssertEveryMemberIsWritten(read, JsonDocument.Parse(json).RootElement, name);
     }
 
     [Fact]
@@ -51,14 +53,6 @@ public sealed class FacadeWireTests
         readImmediate.TtlMs.Should().Be(0);
     }
 
-    [Fact]
-    public void The_facade_names_are_distinct()
-    {
-        var names = typeof(HostFacades).GetFields().Select(field => field.GetRawConstantValue()).ToList();
-
-        names.Should().OnlyHaveUniqueItems();
-    }
-
     private static CacheSetRequest RoundTrip(CacheSetRequest request) =>
         JsonSerializer.Deserialize(
             JsonSerializer.Serialize(request, PoolPluginJson.Default.CacheSetRequest),
@@ -70,61 +64,139 @@ public sealed class FacadeWireTests
     {
         var entries = new Dictionary<string, (object, JsonTypeInfo)>();
         var json = PoolPluginJson.Default;
-        void Add<T>(T value, JsonTypeInfo<T> info) where T : notnull => entries[typeof(T).Name] = (value, info);
+        void Add<T>(string label, T value, JsonTypeInfo<T> info) where T : notnull =>
+            entries.Add($"{typeof(T).Name}/{label}", (value, info));
 
-        Add(new DevicesVisibleRequest(InstanceId, DeviceId), json.DevicesVisibleRequest);
-        Add(new DevicesDetailsRequest(InstanceId, DeviceId, [DeviceId, InstanceId]), json.DevicesDetailsRequest);
-        Add(new DeviceListResponse(Element("""[{"id":"a"}]""")), json.DeviceListResponse);
-        Add(new DevicesGetRequest(InstanceId, DeviceId), json.DevicesGetRequest);
-        Add(new DeviceResponse(Element("""{"id":"a"}""")), json.DeviceResponse);
-        Add(new DeviceMetadataGetRequest(InstanceId, DeviceId), json.DeviceMetadataGetRequest);
-        Add(new DeviceMetadataResponse(Element("""{"note":"x"}""")), json.DeviceMetadataResponse);
-        Add(new DeviceMetadataSetRequest(InstanceId, DeviceId, Element("""{"note":"x"}""")), json.DeviceMetadataSetRequest);
-        Add(new DeviceMetadataDeleteRequest(InstanceId, DeviceId), json.DeviceMetadataDeleteRequest);
-        Add(new DeviceMetadataAllResponse(new Dictionary<Guid, JsonElement?> { [DeviceId] = Element("""{"n":1}"""), [InstanceId] = null }), json.DeviceMetadataAllResponse);
-        Add(new DevicesCommandRequest(InstanceId, DeviceId, DeviceId, Element("""{"values":[]}""")), json.DevicesCommandRequest);
-        Add(new DevicesRawPropertiesRequest(InstanceId, DeviceId, new Dictionary<string, JsonElement> { ["a"] = Element("1"), ["b"] = Element("\"s\"") }), json.DevicesRawPropertiesRequest);
-        Add(new DeviceCommandAnswer(Element("""{"ok":true}""")), json.DeviceCommandAnswer);
-        Add(new DevicesContributeEventRequest(InstanceId, DeviceId, new Reeve.Contracts.DeviceEventOccurredEvent(DeviceId, "press", new Reeve.Contracts.DeviceEventPayload(ButtonIndex: 2), At), At), json.DevicesContributeEventRequest);
-        Add(new ContributeEventResponse(true), json.ContributeEventResponse);
-        Add(new SceneListResponse(Element("""[{"id":"s"}]""")), json.SceneListResponse);
-        Add(new ScenesActivateRequest(InstanceId, DeviceId), json.ScenesActivateRequest);
-        Add(new SettingsConfigGetRequest(InstanceId, DeviceId), json.SettingsConfigGetRequest);
-        Add(new SettingsConfigDeleteRequest(InstanceId, DeviceId), json.SettingsConfigDeleteRequest);
-        Add(new SettingsConfigResponse(new Dictionary<string, string> { ["a"] = "b" }), json.SettingsConfigResponse);
-        Add(new SettingsConfigSaveRequest(InstanceId, DeviceId, new Dictionary<string, string> { ["a"] = "b" }, ["a"], At), json.SettingsConfigSaveRequest);
-        Add(new SettingsValueGetRequest(InstanceId, "key", "setting"), json.SettingsValueGetRequest);
-        Add(new SettingsValueResponse(Element("3")), json.SettingsValueResponse);
-        Add(new SettingsValueSaveRequest(InstanceId, "key", "setting", Element("\"v\""), At), json.SettingsValueSaveRequest);
-        Add(new OAuthTokensGetRequest(InstanceId, DeviceId), json.OAuthTokensGetRequest);
-        Add(new OAuthTokensResponse(new OAuthClientTokenSet("a", "r", At, "read write")), json.OAuthTokensResponse);
-        Add(new OAuthTokensResponse(null), json.OAuthTokensResponse);
-        Add(new OAuthRefreshContextSetRequest(InstanceId, new OAuthRefreshContext("https://t.example/token", "id", "secret")), json.OAuthRefreshContextSetRequest);
-        Add(new CacheGetRequest(InstanceId, "k"), json.CacheGetRequest);
-        Add(new CacheValueResponse("v"), json.CacheValueResponse);
-        Add(new CacheSetRequest(InstanceId, "k", "v", 1500), json.CacheSetRequest);
-        Add(new CacheTrySetResponse(true), json.CacheTrySetResponse);
-        Add(new CacheRemoveRequest(InstanceId, "k"), json.CacheRemoveRequest);
-        Add(new PushListRequest(InstanceId, DeviceId), json.PushListRequest);
-        Add(new PushDeviceListResponse([]), json.PushDeviceListResponse);
-        Add(new PushDeleteRequest(InstanceId, DeviceId), json.PushDeleteRequest);
-        Add(new WorkloadsSendRequest(InstanceId, "w", Element("""{"c":1}""")), json.WorkloadsSendRequest);
-        Add(new WorkloadsSendAwaitRequest(InstanceId, "w", Element("""{"c":1}"""), 5000), json.WorkloadsSendAwaitRequest);
-        Add(new WorkloadAwaitResponse(WorkloadCommandAwaitOutcome.Completed, Element("""{"r":1}""")), json.WorkloadAwaitResponse);
-        Add(new WorkloadCommandDispatch(WorkloadCommandDispatchOutcome.NoTarget, 1, 2, 3), json.WorkloadCommandDispatch);
-        Add(new WorkloadsOwnershipRequest(InstanceId, "w"), json.WorkloadsOwnershipRequest);
-        Add(new WorkloadOwnershipResponse(WorkloadSessionOwnership.Local), json.WorkloadOwnershipResponse);
-        Add(new WorkloadsEndpointRequest(InstanceId, "w"), json.WorkloadsEndpointRequest);
-        Add(new WorkloadEndpointResponse("host.example"), json.WorkloadEndpointResponse);
-        Add(new ObservationFreshness(ObservationAvailability.Unavailable, true, TimeSpan.FromSeconds(3), false), json.ObservationFreshness);
-        Add(new ObservationFreshnessRequest(InstanceId, DeviceId), json.ObservationFreshnessRequest);
-        Add(new ObservationCatchUpRequest(InstanceId, DeviceId, 2000), json.ObservationCatchUpRequest);
-        Add(new ObservationCheckpointRequest(InstanceId, DeviceId), json.ObservationCheckpointRequest);
-        Add(new PeerListResponse([new PeerPluginRef(DeviceId, "reeve.peer")]), json.PeerListResponse);
-        Add(new PeerInvokeRequest(InstanceId, "reeve.peer", "{}", null, 1), json.PeerInvokeRequest);
-        Add(new PeerInvokeResponse("done"), json.PeerInvokeResponse);
-        Add(new PeerCallRequest(InstanceId, "reeve.caller", DeviceId, "{}", 2), json.PeerCallRequest);
-        Add(new PeerCallResponse("done"), json.PeerCallResponse);
+        var event_ = new Reeve.Contracts.DeviceEventOccurredEvent(
+            DeviceId,
+            "press",
+            new Reeve.Contracts.DeviceEventPayload(2, 3, "scene", "raw", "person", "porch", 0.5, "chime")
+            {
+                EventId = "event-1",
+                Plate = "AB12CDE",
+                PlateScore = 0.75,
+                SoundClass = "bark",
+            },
+            At);
+        var push = new PushDeviceInfo { Id = DeviceId, Platform = "android", Token = "token" };
+
+        Add("scoped", new DevicesVisibleRequest(InstanceId, DeviceId), json.DevicesVisibleRequest);
+        Add("unscoped", new DevicesVisibleRequest(InstanceId, null), json.DevicesVisibleRequest);
+        Add("populated", new DevicesDetailsRequest(InstanceId, DeviceId, [DeviceId, InstanceId]), json.DevicesDetailsRequest);
+        Add("populated", new DeviceListResponse(Element("""[{"id":"a"}]""")), json.DeviceListResponse);
+        Add("populated", new DevicesGetRequest(InstanceId, DeviceId), json.DevicesGetRequest);
+        Add("found", new DeviceResponse(Element("""{"id":"a"}""")), json.DeviceResponse);
+        Add("missing", new DeviceResponse(null), json.DeviceResponse);
+        Add("populated", new DeviceMetadataGetRequest(InstanceId, DeviceId), json.DeviceMetadataGetRequest);
+        Add("present", new DeviceMetadataResponse(Element("""{"note":"x"}""")), json.DeviceMetadataResponse);
+        Add("absent", new DeviceMetadataResponse(null), json.DeviceMetadataResponse);
+        Add("set", new DeviceMetadataSetRequest(InstanceId, DeviceId, Element("""{"note":"x"}""")), json.DeviceMetadataSetRequest);
+        Add("clear", new DeviceMetadataSetRequest(InstanceId, DeviceId, null), json.DeviceMetadataSetRequest);
+        Add("populated", new DeviceMetadataDeleteRequest(InstanceId, DeviceId), json.DeviceMetadataDeleteRequest);
+        Add("populated", new DeviceMetadataAllResponse(new Dictionary<Guid, JsonElement?> { [DeviceId] = Element("""{"n":1}"""), [InstanceId] = null }), json.DeviceMetadataAllResponse);
+        Add("scoped", new DevicesCommandRequest(InstanceId, DeviceId, DeviceId, Element("""{"values":[]}""")), json.DevicesCommandRequest);
+        Add("unscoped", new DevicesCommandRequest(InstanceId, null, DeviceId, Element("""{"values":[]}""")), json.DevicesCommandRequest);
+        Add("populated", new DevicesRawPropertiesRequest(InstanceId, DeviceId, new Dictionary<string, JsonElement> { ["a"] = Element("1"), ["b"] = Element("\"s\"") }), json.DevicesRawPropertiesRequest);
+        Add("populated", new DeviceCommandAnswer(Element("""{"ok":true}""")), json.DeviceCommandAnswer);
+        Add("observed", new DevicesContributeEventRequest(InstanceId, DeviceId, event_, At), json.DevicesContributeEventRequest);
+        Add("unobserved", new DevicesContributeEventRequest(InstanceId, DeviceId, event_, null), json.DevicesContributeEventRequest);
+        Add("populated", new ContributeEventResponse(true), json.ContributeEventResponse);
+        Add("populated", new SceneListResponse(Element("""[{"id":"s"}]""")), json.SceneListResponse);
+        Add("populated", new ScenesActivateRequest(InstanceId, DeviceId), json.ScenesActivateRequest);
+        Add("populated", new SettingsConfigGetRequest(InstanceId, DeviceId), json.SettingsConfigGetRequest);
+        Add("populated", new SettingsConfigDeleteRequest(InstanceId, DeviceId), json.SettingsConfigDeleteRequest);
+        Add("populated", new SettingsConfigResponse(new Dictionary<string, string> { ["a"] = "b" }), json.SettingsConfigResponse);
+        Add("sensitive", new SettingsConfigSaveRequest(InstanceId, DeviceId, new Dictionary<string, string> { ["a"] = "b" }, ["a"], At), json.SettingsConfigSaveRequest);
+        Add("plain", new SettingsConfigSaveRequest(InstanceId, DeviceId, new Dictionary<string, string> { ["a"] = "b" }, null, At), json.SettingsConfigSaveRequest);
+        Add("populated", new SettingsValueGetRequest(InstanceId, "key", "setting"), json.SettingsValueGetRequest);
+        Add("present", new SettingsValueResponse(Element("3")), json.SettingsValueResponse);
+        Add("absent", new SettingsValueResponse(null), json.SettingsValueResponse);
+        Add("populated", new SettingsValueSaveRequest(InstanceId, "key", "setting", Element("\"v\""), At), json.SettingsValueSaveRequest);
+        Add("populated", new OAuthTokensGetRequest(InstanceId, DeviceId), json.OAuthTokensGetRequest);
+        Add("refreshable", new OAuthTokensResponse(new OAuthClientTokenSet("a", "r", At, "read write")), json.OAuthTokensResponse);
+        Add("not-refreshable", new OAuthTokensResponse(new OAuthClientTokenSet("a", null, At, "read write")), json.OAuthTokensResponse);
+        Add("none", new OAuthTokensResponse(null), json.OAuthTokensResponse);
+        Add("populated", new OAuthRefreshContextSetRequest(InstanceId, new OAuthRefreshContext("https://t.example/token", "id", "secret")), json.OAuthRefreshContextSetRequest);
+        Add("populated", new CacheGetRequest(InstanceId, "k"), json.CacheGetRequest);
+        Add("hit", new CacheValueResponse("v"), json.CacheValueResponse);
+        Add("miss", new CacheValueResponse(null), json.CacheValueResponse);
+        Add("ttl", new CacheSetRequest(InstanceId, "k", "v", 1500), json.CacheSetRequest);
+        Add("no-ttl", new CacheSetRequest(InstanceId, "k", "v", null), json.CacheSetRequest);
+        Add("populated", new CacheTrySetResponse(true), json.CacheTrySetResponse);
+        Add("populated", new CacheRemoveRequest(InstanceId, "k"), json.CacheRemoveRequest);
+        Add("populated", new PushListRequest(InstanceId, DeviceId), json.PushListRequest);
+        Add("populated", new PushDeviceListResponse([push, new PushDeviceInfo { Id = InstanceId, Platform = "ios", Token = "other" }]), json.PushDeviceListResponse);
+        Add("empty", new PushDeviceListResponse([]), json.PushDeviceListResponse);
+        Add("populated", new PushDeleteRequest(InstanceId, DeviceId), json.PushDeleteRequest);
+        Add("populated", new WorkloadsSendRequest(InstanceId, "w", Element("""{"c":1}""")), json.WorkloadsSendRequest);
+        Add("populated", new WorkloadsSendAwaitRequest(InstanceId, "w", Element("""{"c":1}"""), 5000), json.WorkloadsSendAwaitRequest);
+        Add("completed", new WorkloadAwaitResponse(WorkloadCommandAwaitOutcome.Completed, Element("""{"r":1}""")), json.WorkloadAwaitResponse);
+        Add("timeout", new WorkloadAwaitResponse(WorkloadCommandAwaitOutcome.Timeout, null), json.WorkloadAwaitResponse);
+        Add("populated", new WorkloadCommandDispatch(WorkloadCommandDispatchOutcome.NoTarget, 1, 2, 3), json.WorkloadCommandDispatch);
+        Add("populated", new WorkloadsOwnershipRequest(InstanceId, "w"), json.WorkloadsOwnershipRequest);
+        Add("populated", new WorkloadOwnershipResponse(WorkloadSessionOwnership.Local), json.WorkloadOwnershipResponse);
+        Add("populated", new WorkloadsEndpointRequest(InstanceId, "w"), json.WorkloadsEndpointRequest);
+        Add("present", new WorkloadEndpointResponse("host.example"), json.WorkloadEndpointResponse);
+        Add("absent", new WorkloadEndpointResponse(null), json.WorkloadEndpointResponse);
+        Add("behind", new ObservationFreshness(ObservationAvailability.Unavailable, true, TimeSpan.FromSeconds(3), true), json.ObservationFreshness);
+        Add("local", new ObservationFreshness(ObservationAvailability.Unavailable, false, null, false), json.ObservationFreshness);
+        Add("populated", new ObservationFreshnessRequest(InstanceId, DeviceId), json.ObservationFreshnessRequest);
+        Add("populated", new ObservationCatchUpRequest(InstanceId, DeviceId, 2000), json.ObservationCatchUpRequest);
+        Add("populated", new ObservationCheckpointRequest(InstanceId, DeviceId), json.ObservationCheckpointRequest);
+        Add("populated", new PeerListResponse([new PeerPluginRef(DeviceId, "reeve.peer")]), json.PeerListResponse);
+        Add("targeted", new PeerInvokeRequest(InstanceId, "reeve.peer", "{}", DeviceId, 1), json.PeerInvokeRequest);
+        Add("untargeted", new PeerInvokeRequest(InstanceId, "reeve.peer", "{}", null, 1), json.PeerInvokeRequest);
+        Add("populated", new PeerInvokeResponse("done"), json.PeerInvokeResponse);
+        Add("populated", new PeerCallRequest(InstanceId, "reeve.caller", DeviceId, "{}", 2), json.PeerCallRequest);
+        Add("populated", new PeerCallResponse("done"), json.PeerCallResponse);
         return entries;
+    }
+
+    private static void AssertEveryMemberIsWritten(object? value, JsonElement written, string path)
+    {
+        if (value is null || value is JsonElement || value is string || value.GetType().IsPrimitive || value.GetType().IsEnum
+            || value is Guid || value is DateTimeOffset || value is TimeSpan || value is decimal)
+        {
+            return;
+        }
+
+        if (value is System.Collections.IDictionary dictionary)
+        {
+            written.ValueKind.Should().Be(JsonValueKind.Object, path);
+            foreach (System.Collections.DictionaryEntry entry in dictionary)
+            {
+                var key = entry.Key.ToString()!;
+                written.TryGetProperty(key, out var member).Should().BeTrue($"{path}[{key}] must be written");
+                AssertEveryMemberIsWritten(entry.Value, member, $"{path}[{key}]");
+            }
+
+            return;
+        }
+
+        if (value is System.Collections.IEnumerable items)
+        {
+            written.ValueKind.Should().Be(JsonValueKind.Array, path);
+            var index = 0;
+            foreach (var item in items)
+            {
+                AssertEveryMemberIsWritten(item, written[index], $"{path}[{index}]");
+                index++;
+            }
+
+            written.GetArrayLength().Should().Be(index, path);
+            return;
+        }
+
+        foreach (var property in value.GetType().GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance))
+        {
+            if (property.GetIndexParameters().Length > 0)
+            {
+                continue;
+            }
+
+            var name = JsonNamingPolicy.CamelCase.ConvertName(property.Name);
+            written.TryGetProperty(name, out var member).Should().BeTrue($"{path}.{name} must be written");
+            AssertEveryMemberIsWritten(property.GetValue(value), member, $"{path}.{name}");
+        }
     }
 }

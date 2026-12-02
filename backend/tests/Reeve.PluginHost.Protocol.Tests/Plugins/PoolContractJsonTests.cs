@@ -117,6 +117,23 @@ public sealed class PoolContractJsonTests
             .Where(error => error.Code == PluginCallCodes.ValueNotCarried && error.Message.Contains(nameof(SceneSummaryResponse)));
     }
 
+    [Fact]
+    public void An_undefined_element_is_refused_with_value_not_carried_and_the_type_name()
+    {
+        var bind = () => PoolContractJson.FromElement<SceneSummaryResponse>(default);
+
+        bind.Should().Throw<PoolCallException>()
+            .Where(error => error.Code == PluginCallCodes.ValueNotCarried && error.Message.Contains(nameof(SceneSummaryResponse)));
+    }
+
+    [Fact]
+    public void The_options_of_the_contract_refuse_a_change()
+    {
+        var change = () => PoolContractJson.Options.PropertyNamingPolicy = null;
+
+        change.Should().Throw<InvalidOperationException>();
+    }
+
     private static void AssertSurvives<T>(T value)
     {
         var expected = JsonSerializer.Serialize(value, HttpApi);
