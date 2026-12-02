@@ -272,11 +272,11 @@ keeps a pool process alive to wait for the other.
 ### The backend never blocks on a pool call
 
 Every call into a pool is awaited with a deadline and a cancellation token, and the deadline covers the time the call
-waits for a free place at the gate: lifecycle, dispose, driver and notification calls carry 30 s and a health refresh
-2 s. No `.Result`, `.Wait()` or `GetAwaiter().GetResult()` in the backend waits for one, and no lock is held across a
-pool call or across a plugin's `StartAsync` and `StopAsync`. The pool blocks in three places, the data protector,
-`IPeerPluginInvoke.GetPeers()` and `OAuthRefreshContextRegistry.Register` and `Remove`, because the plugin contract is
-synchronous there.
+waits for a free place at the gate: lifecycle, dispose, driver, notification and peer calls carry 30 s and a health
+refresh 2 s. No `.Result`, `.Wait()` or `GetAwaiter().GetResult()` in the backend waits for one, and no lock is held
+across a pool call or across a plugin's `StartAsync` and `StopAsync`. The pool blocks in three places, the data
+protector, `IPeerPluginInvoke.GetPeers()` and `OAuthRefreshContextRegistry.Register` and `Remove`, because the plugin
+contract is synchronous there.
 
 ### A host endpoint resolves its instance within the calling replica
 
@@ -296,8 +296,8 @@ lifecycle calls, and every other call to the pool is not ordered with respect to
 A `host.*` endpoint that serves a gated facade gets the facade from the host services bound to the instance with
 `TryGet<T>()` and calls it. It never builds a facade, a store or a scope of its own, so the grant, the device type
 scope, the ownership checks and the audit of a pooled plugin are the ones of a plugin in the backend, and a facade the
-host services do not hold is refused `facade_not_granted`. The pool performs no check of its own and a stub in the pool
-decides nothing: it turns a call into a request and the answer back into the SDK's result.
+host services do not hold is refused `facade_not_granted`. The pool performs no authorization or ownership check of its
+own: a stub turns a call into a request and the answer back into the SDK's result.
 
 ### A facade failure crosses as a code and named values
 
