@@ -6,6 +6,12 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 
 ## [Unreleased]
 
+### Fixed
+
+- An observation that completes just as an idle session writer starts waiting is appended to the stream at once. Before,
+  the writer could miss the wake-up and hold the observation until its next heartbeat, up to one heartbeat interval
+  (1 s by default) later.
+
 ## [1.2.0] - 2026-12-01
 
 Upgrading from 1.1.0:

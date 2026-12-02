@@ -1326,6 +1326,19 @@ public sealed class ObservationSessionWriterTests(RedisContainerFixture redis) :
     }
 
     [Fact]
+    public async Task An_observation_completed_while_the_idle_pump_arms_its_wait_is_appended_without_waiting_for_a_heartbeat()
+    {
+        var time = new IdleWaitHook(TimeSpan.FromMinutes(1));
+        await using var h = Build(A, Fast(heartbeatMs: 600_000), time: time);
+        time.OnIdleWait = () => h.Assign();
+        h.Start();
+
+        await EventuallyAsync(() => Task.FromResult(time.Fired), "the idle pump armed its wait");
+        await EventuallyAsync(async () => (await DataEntriesAsync()).Length == 1, "the observation completed meanwhile appended");
+        h.Writer.Heartbeats.Should().Be(0);
+    }
+
+    [Fact]
     public async Task A_write_cancelled_in_flight_makes_the_close_flush_swap_the_write_permission_first()
     {
         var (writerStore, writerConnection) = await WriterStoreAsync();
@@ -1612,6 +1625,21 @@ public sealed class ObservationSessionWriterTests(RedisContainerFixture redis) :
             var timer = _fake.CreateTimer(callback, state, dueTime, period);
             Interlocked.Increment(ref _timers);
             return timer;
+        }
+    }
+
+    private sealed class IdleWaitHook(TimeSpan atLeast) : TimeProvider
+    {
+        private int _fired;
+
+        public Action? OnIdleWait { get; set; }
+
+        public bool Fired => Volatile.Read(ref _fired) == 1;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            if (dueTime >= atLeast && Interlocked.Exchange(ref _fired, 1) == 0) OnIdleWait?.Invoke();
+            return base.CreateTimer(callback, state, dueTime, period);
         }
     }
 
