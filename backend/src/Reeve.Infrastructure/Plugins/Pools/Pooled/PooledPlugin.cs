@@ -83,6 +83,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
         catch
         {
             replica = null;
+            exposed = null;
             if (cancellationToken.IsCancellationRequested)
             {
                 instances.Unbind(bound);

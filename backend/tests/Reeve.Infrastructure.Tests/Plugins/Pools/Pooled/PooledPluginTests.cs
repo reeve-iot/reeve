@@ -152,6 +152,43 @@ public sealed class PooledPluginTests
     }
 
     [Fact]
+    public async Task A_start_cancelled_after_the_pool_answered_it_ends_cancelled_and_unbinds_before_the_dispose()
+    {
+        using var probe = new ProbeFile();
+        var cleanup = new ObservingCleanup(() => probe.Lines().Contains("disposed"));
+        await using var rig = await PooledRig.StartAsync(cleanup: cleanup);
+        var instance = rig.NewInstance(("probe", probe.Path), ("dispose-emit", "event"));
+        using var cancellation = new CancellationTokenSource();
+        rig.Calls.OnAnswered(PluginTargets.Start, () => cancellation.Cancel());
+
+        var start = () => instance.Plugin.StartAsync(cancellation.Token);
+
+        await start.Should().ThrowAsync<OperationCanceledException>();
+        cleanup.Observed.Should().Equal(false);
+        instance.Binding.Should().BeNull();
+        instance.Events.ReceivedCalls().Should().BeEmpty();
+        instance.Plugin.TryGetCapability<IInputPlugin>().Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_start_that_succeeded_keeps_accepting_host_calls_after_its_token_is_cancelled()
+    {
+        await using var rig = await PooledRig.StartAsync();
+        var instance = rig.NewInstance();
+        using var cancellation = new CancellationTokenSource();
+        await instance.Plugin.StartAsync(cancellation.Token);
+
+        await cancellation.CancelAsync();
+
+        instance.Binding.Should().NotBeNull();
+        await rig.FromPoolAsync(
+            HostTargets.DeviceEvent,
+            new DeviceEventRequest(instance.InstanceId, DeviceEventRequest.Removed, Source),
+            PoolPluginJson.Default.DeviceEventRequest);
+        await instance.Events.Received(1).DeviceRemovedAsync(Source, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task A_plugin_whose_health_getter_throws_at_start_is_running_and_unhealthy()
     {
         await using var rig = await PooledRig.StartAsync();

@@ -790,8 +790,9 @@ Starting the plugin waits for the local replica of the default pool, binds the i
 `plugin.start` with the same budget; a failure attempts `plugin.dispose` once while the instance is still bound, so the plugin's log of the failure and the
 host calls of its dispose are served, and unbinds the instance afterwards. A start that is cancelled, which includes one
 that hit its 30 s bound, unbinds first: the plugin manager disposes the host services as soon as it stops waiting, so the
-binding refuses every host call from the moment the start's token is cancelled, and the dispose of that copy gets no
-host services. The input,
+binding refuses every host call that arrives after the start's token is cancelled, and the dispose of that copy gets no
+host services. A start whose pool answer arrives after its token was cancelled ends cancelled the same way, and a start
+that finished inside its bound keeps accepting host calls whatever happens to the token later. The input,
 notification sink and output capabilities the pool reports are exposed as proxies that call the matching `plugin.*`
 targets. A pool call that fails maps to `NotSupportedException` for `plugin_not_supported`, `TimeoutException` for
 `deadline_exceeded`, and otherwise to `PooledPluginCallException` carrying the code; a call after the pool process was
