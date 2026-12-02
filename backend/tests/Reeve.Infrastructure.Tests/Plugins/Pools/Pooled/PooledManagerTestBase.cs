@@ -1,0 +1,111 @@
+using System.Text.Json;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
+using Reeve.Application.Telemetry;
+using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Integrations;
+using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.Infrastructure.Plugins.Runtime;
+using Reeve.Infrastructure.Tests.Automations;
+using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Loading;
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.Tests.Shared;
+
+namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
+
+public abstract class PooledManagerTestBase : PluginInstanceManagerExitTestCore
+{
+    private const string FixtureName = "PluginForPool/PluginForPool";
+    private const string InProcessFixtureName = "PluginWithJsonState/PluginWithJsonState";
+    private const string FixtureTypeId = "pool-fixture";
+    private const string InstalledVersion = "1.0.0";
+
+    private readonly string database = "pooled_manager_" + Guid.NewGuid().ToString("N");
+
+    protected override IServiceScopeFactory ScopeFactory(IServiceCollection services)
+    {
+        services.AddLogging();
+        services.AddDbContext<ReeveDbContext>(options => options.UseInMemoryDatabase(database).ConfigureWarnings(IgnoreTransactions));
+        services.AddScoped(_ => _audit);
+        services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
+        services.AddScoped<PluginSensitiveConfigMigrator>();
+        services.AddScoped(provider => IntegrationSettingsStoreTestFactory.Create(
+            provider.GetRequiredService<ReeveDbContext>(), new EphemeralDataProtectionProvider(),
+            NullLogger<IntegrationSettingsStore>.Instance));
+        return services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
+    }
+
+    protected override DomainMetrics CreateMetrics() => TestDomainMetrics.Create();
+
+    protected void InstallPoolFixture()
+    {
+        Install(InstalledVersion, FixtureName, FixtureTypeId);
+        using var db = NewDb();
+        db.PluginInstallations.Add(new PluginInstallation(
+            Guid.NewGuid(), FixtureTypeId, InstalledVersion, Guid.NewGuid(), DateTimeOffset.UtcNow));
+        db.PluginInstances.Add(new PluginInstance(_instanceId, FixtureTypeId, "Instance", true, DateTimeOffset.UtcNow));
+        db.SaveChanges();
+    }
+
+    protected void InstallInProcessFixture()
+    {
+        Install(InstalledVersion, InProcessFixtureName);
+        using var db = NewDb();
+        db.PluginInstallations.Add(new PluginInstallation(
+            Guid.NewGuid(), TypeId, InstalledVersion, Guid.NewGuid(), DateTimeOffset.UtcNow));
+        db.PluginInstances.Add(new PluginInstance(_instanceId, TypeId, "Instance", true, DateTimeOffset.UtcNow));
+        db.SaveChanges();
+    }
+
+    private protected static IPluginTypeDescriptorStore StoredFixtureDescriptor()
+    {
+        var described = new PluginTypeDescriber().Describe(
+            new DescribeTypeRequest(PoolFixtureAssemblies.PathOf("PluginForPool"), FixtureTypeId));
+        var withoutSecrets = described with
+        {
+            ConfigurationSchema = described.ConfigurationSchema.Select(field => field with { Sensitive = false }).ToList(),
+        };
+        var store = Substitute.For<IPluginTypeDescriptorStore>();
+        store.FindAsync(FixtureTypeId, Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(withoutSecrets);
+        return store;
+    }
+
+    protected void SetConfig(params (string Key, string Value)[] config)
+    {
+        var key = _instanceId.ToString("N");
+        using var db = NewDb();
+        db.IntegrationSettings.RemoveRange(db.IntegrationSettings.Where(setting => setting.IntegrationKey == key));
+        db.IntegrationSettings.Add(new IntegrationSetting(
+            Guid.NewGuid(), key, "settings",
+            JsonSerializer.Serialize(config.ToDictionary(pair => pair.Key, pair => pair.Value)), DateTimeOffset.UtcNow));
+        db.SaveChanges();
+    }
+
+    protected static void RequireOk(CallResult result)
+    {
+        if (result is CallResult.Failed failed)
+        {
+            throw new InvalidOperationException($"The call failed: {failed.Reason}");
+        }
+
+        if (result is not CallResult.Ok)
+        {
+            throw new InvalidOperationException($"The call did not succeed: {result}");
+        }
+    }
+
+    protected void HostServicesAre(IPluginHostServices host) =>
+        _hostServices.CreateAsync(Arg.Any<PluginHostServicesContext>(), Arg.Any<CancellationToken>()).Returns(host);
+
+    private ReeveDbContext NewDb() => new(new DbContextOptionsBuilder<ReeveDbContext>().UseInMemoryDatabase(database).ConfigureWarnings(IgnoreTransactions).Options);
+
+    private static void IgnoreTransactions(WarningsConfigurationBuilder warnings) =>
+        warnings.Ignore(InMemoryEventId.TransactionIgnoredWarning);
+}

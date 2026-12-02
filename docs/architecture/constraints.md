@@ -262,6 +262,36 @@ A pool process that loses its session exits; it never runs detached from a backe
 a process whose session it lost or whose handshake it refused, and relaunches it with a growing delay. Neither side
 keeps a pool process alive to wait for the other.
 
+### The backend never blocks on a pool call
+
+Every call into a pool is awaited with a deadline and a cancellation token. No `.Result`, `.Wait()` or
+`GetAwaiter().GetResult()` in the backend waits for one, and no lock is held across a pool call or across a plugin's
+`StartAsync` and `StopAsync`. The pool blocks in exactly one place, the data protector, because the plugin contract is
+synchronous.
+
+### A host endpoint resolves its instance within the calling replica
+
+A pool performs no authorization. A `host.*` call names an instance id, and the backend resolves it only among the
+instances bound to the replica the call arrived from; any other id is refused `instance_unknown`, so a pool cannot act
+for an instance another replica or another pool runs.
+
+### One instance's calls are ordered by its lane
+
+Calls that belong to one instance carry its lane, and the receiving side handles them in the order they were sent,
+whichever side sends them. Calls of different instances run concurrently.
+
+### Capability interfaces are read through `PluginCapabilities`
+
+Code that needs a plugin's or a factory's optional interface asks `PluginCapabilities.Of<T>` or
+`PluginCapabilities.Has<T>`. A cast fails for a proxy, which implements only the interfaces its pool reported and
+answers the others through `IPluginCapabilitySource`.
+
+### A type descriptor is derived data outside the change log
+
+`integration.plugin_type_descriptors` holds what a pool reported about a plugin assembly, keyed by type id, assembly
+hash and schema number. A row can always be rebuilt by describing the assembly again, so it is not recorded in the
+change log. A replica that finds no row describes the assembly through its own pool and stores the answer.
+
 ## Devices and canonical contracts
 
 ### The canonical vocabulary is closed and core-owned

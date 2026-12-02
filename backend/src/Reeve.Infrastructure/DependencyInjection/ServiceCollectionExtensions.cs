@@ -901,11 +901,13 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.IPluginTypeDescriptorStore>(),
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolReplicas>(),
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledInstances>(),
-            TimeProvider.System));
+            TimeProvider.System,
+            sp.GetRequiredService<IOptions<Reeve.Infrastructure.Plugins.Pools.PluginPoolsOptions>>()));
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.BaselineHostEndpoints>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolHostEndpoints>(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.BaselineHostEndpoints>());
         services.AddHostedService(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.DefaultPoolSupervisor>());
         services.AddHostedService<PluginHostedService>();
+        services.AddHostedService<Reeve.Infrastructure.Plugins.Pools.Pooled.PoolLossRecovery>();
         services.AddHostedService<Reeve.Infrastructure.Plugins.PluginInstanceRecoveryHostedService>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.PluginInstanceOutageRecorder>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.IPluginInstanceOutageDrain>(

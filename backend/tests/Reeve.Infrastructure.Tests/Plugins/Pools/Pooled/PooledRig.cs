@@ -75,22 +75,9 @@ internal sealed class PooledRig : IAsyncDisposable
 
     public RigInstance NewInstance(Guid instanceId, params (string Key, string Value)[] config)
     {
-        var logger = new RecordingLogger();
-        var events = Substitute.For<IDeviceEventSink>();
-        var audit = Substitute.For<IPluginAuditSink>();
-        var issues = Substitute.For<IPluginIssueRegistry>();
-        var protector = Substitute.For<IPluginDataProtector>();
-        var host = Substitute.For<IPluginHostServices>();
-        host.Logger.Returns(logger);
-        host.DeviceEvents.Returns(events);
-        host.AuditSink.Returns(audit);
-        host.IssueRegistry.Returns(issues);
-        host.DataProtector.Returns(protector);
-        host.ReplicaId.Returns("backend-replica");
-        host.GrantedPermissions.Returns(["devices.read"]);
-        host.GrantedDeviceTypes.Returns(PluginDeviceTypeScope.AllTypes);
-        var plugin = (PooledPlugin)Factory.Create(instanceId, config.ToDictionary(pair => pair.Key, pair => pair.Value), host);
-        return new RigInstance(instanceId, host, logger, events, audit, issues, protector, plugin, Instances, ReplicaId);
+        var fakes = PoolHostFakes.Create();
+        var plugin = (PooledPlugin)Factory.Create(instanceId, config.ToDictionary(pair => pair.Key, pair => pair.Value), fakes.Host);
+        return new RigInstance(instanceId, fakes.Host, fakes.Logger, fakes.Events, fakes.Audit, fakes.Issues, fakes.Protector, plugin, Instances, ReplicaId);
     }
 
     public Task<TResponse> FromPoolAsync<TRequest, TResponse>(

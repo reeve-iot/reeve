@@ -84,6 +84,37 @@ public sealed class PluginPoolsOptionsTests : IDisposable
     }
 
     [Fact]
+    public void Types_is_empty_by_default()
+    {
+        new DefaultPoolOptions().Types.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void A_blank_type_entry_fails_validation(string entry)
+    {
+        File.WriteAllBytes(hostFile, []);
+        var options = new PluginPoolsOptions { Default = { HostPath = hostFile, Types = ["pool-fixture", entry] } };
+
+        var result = new PluginPoolsOptionsValidator().Validate(null, options);
+
+        result.Failed.Should().BeTrue();
+        result.FailureMessage.Should().Contain("Plugins:Pools:Default:Types");
+    }
+
+    [Fact]
+    public void Named_types_pass_validation()
+    {
+        File.WriteAllBytes(hostFile, []);
+        var options = new PluginPoolsOptions { Default = { HostPath = hostFile, Types = ["pool-fixture", "other"] } };
+
+        var result = new PluginPoolsOptionsValidator().Validate(null, options);
+
+        result.Succeeded.Should().BeTrue();
+    }
+
+    [Fact]
     public void The_host_path_defaults_to_the_file_beside_the_backend()
     {
         new DefaultPoolOptions().ResolveHostPath().Should().Be(Path.Combine(AppContext.BaseDirectory, "Reeve.PluginHost.dll"));

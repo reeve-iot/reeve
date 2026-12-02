@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Options;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
@@ -8,11 +9,14 @@ internal sealed class PooledPluginTypes(
     IPluginTypeDescriptorStore store,
     IPoolReplicas replicas,
     PooledInstances instances,
-    TimeProvider timeProvider) : IPooledPluginTypes
+    TimeProvider timeProvider,
+    IOptions<PluginPoolsOptions> options) : IPooledPluginTypes
 {
     public static readonly TimeSpan DescribeBudget = TimeSpan.FromSeconds(30);
 
-    public bool RunsInPool(string pluginTypeId) => false;
+    private readonly HashSet<string> listed = new(options.Value.Default.Types, StringComparer.OrdinalIgnoreCase);
+
+    public bool RunsInPool(string pluginTypeId) => listed.Contains(pluginTypeId);
 
     public async Task<IPluginFactory> ResolveAsync(string pluginTypeId, string assemblyPath, CancellationToken cancellationToken)
     {
