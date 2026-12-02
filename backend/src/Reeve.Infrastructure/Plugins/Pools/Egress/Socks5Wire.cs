@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Buffers.Binary;
 using System.Net;
+using System.Security.Cryptography;
 using System.Text;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Egress;
@@ -67,10 +68,18 @@ internal static class Socks5Wire
             throw new Socks5ProtocolException("The client sent an empty user name.");
         }
 
-        var username = await ReadAsync(stream, header[1], cancellationToken);
-        var passwordLength = (await ReadAsync(stream, 1, cancellationToken))[0];
-        var password = await ReadAsync(stream, passwordLength, cancellationToken);
-        return new Socks5Credentials(username, password);
+        var username = await ReadSecretAsync(stream, header[1], cancellationToken);
+        try
+        {
+            var passwordLength = (await ReadAsync(stream, 1, cancellationToken))[0];
+            var password = await ReadSecretAsync(stream, passwordLength, cancellationToken);
+            return new Socks5Credentials(username, password);
+        }
+        catch
+        {
+            CryptographicOperations.ZeroMemory(username);
+            throw;
+        }
     }
 
     public static Task WriteAuthenticationAsync(Stream stream, bool accepted, CancellationToken cancellationToken) =>
@@ -140,6 +149,28 @@ internal static class Socks5Wire
     private static async Task<byte[]> ReadAsync(Stream stream, int count, CancellationToken cancellationToken)
     {
         var buffer = new byte[count];
+        await FillAsync(stream, buffer, cancellationToken);
+        return buffer;
+    }
+
+    private static async Task<byte[]> ReadSecretAsync(Stream stream, int count, CancellationToken cancellationToken)
+    {
+        var buffer = new byte[count];
+        try
+        {
+            await FillAsync(stream, buffer, cancellationToken);
+        }
+        catch
+        {
+            CryptographicOperations.ZeroMemory(buffer);
+            throw;
+        }
+
+        return buffer;
+    }
+
+    private static async Task FillAsync(Stream stream, byte[] buffer, CancellationToken cancellationToken)
+    {
         try
         {
             await stream.ReadExactlyAsync(buffer, cancellationToken);
@@ -148,8 +179,6 @@ internal static class Socks5Wire
         {
             throw new Socks5ProtocolException("The client closed the connection inside a SOCKS message.");
         }
-
-        return buffer;
     }
 
     private static async Task WriteAsync(Stream stream, byte[] message, CancellationToken cancellationToken)

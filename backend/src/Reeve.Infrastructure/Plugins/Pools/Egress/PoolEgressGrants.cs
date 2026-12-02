@@ -25,6 +25,7 @@ internal sealed partial class PoolEgressGrant
     private readonly byte[] passwordBytes;
     private int inside;
     private int closing;
+    private int limitReported;
 
     public PoolEgressGrant(Guid instanceId, PluginEgressGate gate, byte[] username, byte[] password, ILogger logger)
     {
@@ -71,8 +72,11 @@ internal sealed partial class PoolEgressGrant
         }
     }
 
+    public bool TryMarkLimitReported() => Interlocked.Exchange(ref limitReported, 1) == 0;
+
     public void Exit()
     {
+        Volatile.Write(ref limitReported, 0);
         if (Interlocked.Decrement(ref inside) < 0)
         {
             Interlocked.Increment(ref inside);

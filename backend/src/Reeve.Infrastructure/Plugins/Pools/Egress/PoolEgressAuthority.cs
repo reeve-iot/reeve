@@ -38,7 +38,11 @@ internal sealed partial class PoolEgressSession(
             return Socks5Entry.Closed;
         }
 
-        LogLimitReached(logger, grant.InstanceId, PoolEgressLimits.MaxConnectionsPerInstance);
+        if (grant.TryMarkLimitReported())
+        {
+            LogLimitReached(logger, grant.InstanceId, PoolEgressLimits.MaxConnectionsPerInstance);
+        }
+
         return Socks5Entry.Full;
     }
 
@@ -57,6 +61,11 @@ internal sealed partial class PoolEgressSession(
 
     public async Task<Socks5Dial> DialAsync(string host, int port, CancellationToken cancellationToken)
     {
+        if (!grant.Gate.Admits(host, port))
+        {
+            return Socks5Dial.Failed(Socks5Reply.NotAllowed);
+        }
+
         using var timeout = new CancellationTokenSource(connectTimeout, timeProvider);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
         try

@@ -35,7 +35,7 @@ internal sealed class PluginEgressGate(
 
     public void AddressRefused(SsrfBlockedException blocked) =>
         Record(new BlockedEgressSignal(
-            Host: blocked.Host, Port: blocked.Port, Scheme: null, ResolvedIp: blocked.ResolvedIp?.ToString(),
+            Host: blocked.Host.ToLowerInvariant(), Port: blocked.Port, Scheme: null, ResolvedIp: blocked.ResolvedIp?.ToString(),
             Reason: blocked.Reason.ToString(), Subsystem: Subsystem,
             PluginTypeId: pluginTypeId, PluginInstanceId: instanceId,
             WorkflowExecutionId: null, ActorUserId: null));
@@ -45,7 +45,7 @@ internal sealed class PluginEgressGate(
     public void ConnectionClosed(string host, int port, TimeSpan duration, long bytesSent, long bytesReceived) =>
         logger.LogInformation(
             "Plugin connection {Host}:{Port} closed after {DurationMs}ms, {BytesSent} bytes sent, {BytesReceived} bytes received",
-            host, port, (long)duration.TotalMilliseconds, bytesSent, bytesReceived);
+            host.ToLowerInvariant(), port, (long)duration.TotalMilliseconds, bytesSent, bytesReceived);
 
     private void Record(BlockedEgressSignal signal) => blockedEgress?.Record(signal);
 }

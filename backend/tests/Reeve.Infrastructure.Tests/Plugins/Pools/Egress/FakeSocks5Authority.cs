@@ -86,7 +86,13 @@ internal sealed class FakeSocks5Session : ISocks5Session
     public Task<Socks5Dial> DialAsync(string host, int port, CancellationToken cancellationToken) =>
         Dial(host, port, cancellationToken);
 
-    public void Connected(string host, int port) => Interlocked.Increment(ref connected);
+    public TaskCompletionSource ConnectedSignal { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public void Connected(string host, int port)
+    {
+        Interlocked.Increment(ref connected);
+        ConnectedSignal.TrySetResult();
+    }
 
     public void Ended(string host, int port, TimeSpan duration, long bytesSent, long bytesReceived)
     {

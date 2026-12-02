@@ -85,6 +85,24 @@ public sealed class PoolEgressRelayTests
     }
 
     [Fact]
+    public async Task Data_sent_in_the_write_of_the_request_reaches_the_target_after_the_reply_in_order()
+    {
+        var targetReceived = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var rig = await EgressProxyRig.StartAsync(async socket =>
+            targetReceived.SetResult(await LoopbackTarget.ReadToEndAsync(socket)));
+        var instance = rig.Open(TargetHost);
+        await using var client = await rig.ConnectAsync(
+            instance, TargetHost, rig.Target.Port, trailing: Encoding.ASCII.GetBytes("first,"));
+
+        client.Reply.Should().Be(Socks5Reply.Succeeded);
+        await client.SendAsync(Encoding.ASCII.GetBytes("second"));
+        client.ShutdownSend();
+
+        Encoding.ASCII.GetString(await Awaited.For(targetReceived.Task, "the target to read both writes")).Should().Be("first,second");
+        await rig.AssertIdleAsync();
+    }
+
+    [Fact]
     public async Task A_side_that_stops_sending_still_receives_the_rest()
     {
         var targetReceived = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);

@@ -117,6 +117,40 @@ public sealed class PluginEgressGateTests
     }
 
     [Fact]
+    public void A_refused_address_is_recorded_with_a_lowercased_host()
+    {
+        var rig = NewRig("*.example.test");
+        var blocked = new SsrfBlockedException(SsrfBlockReason.BlockedPrivateIp, "API.Example.TEST", 443, IPAddress.Parse("192.0.2.7"), "blocked");
+
+        rig.Gate.AddressRefused(blocked);
+
+        rig.Recorded.Signals.Should().ContainSingle().Subject.Host.Should().Be("api.example.test");
+    }
+
+    [Fact]
+    public void A_connection_with_a_mixed_case_host_clears_the_open_alert_of_the_lowercased_host()
+    {
+        var rig = NewRig("*.example.test");
+        var alert = EgressAlertFingerprint.TryCreate("plugin", rig.InstanceId, "a.example.test", 443)!;
+        rig.Alerts.MarkOpen(alert);
+
+        rig.Gate.Connected("A.Example.TEST", 443);
+
+        rig.Alerts.Contains(alert).Should().BeFalse();
+    }
+
+    [Fact]
+    public void A_closed_connection_with_a_mixed_case_host_is_logged_lowercased()
+    {
+        var rig = NewRig("*.example.test");
+
+        rig.Gate.ConnectionClosed("A.Example.TEST", 443, TimeSpan.FromMilliseconds(5), 1, 2);
+
+        rig.Logger.Entries.Should().ContainSingle().Subject.Message
+            .Should().Be("Plugin connection a.example.test:443 closed after 5ms, 1 bytes sent, 2 bytes received");
+    }
+
+    [Fact]
     public void A_connection_clears_the_open_alert_of_its_host_and_port_only()
     {
         var rig = NewRig("*.example.test");

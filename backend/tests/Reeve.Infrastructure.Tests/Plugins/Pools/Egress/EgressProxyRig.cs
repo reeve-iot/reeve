@@ -19,7 +19,7 @@ internal sealed class EgressProxyRig : IAsyncDisposable
 {
     public const string PluginType = "p.type";
 
-    public static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(7);
+    public static readonly TimeSpan ConnectTimeout = new SsrfGuardOptions().ConnectTimeout;
 
     private static readonly PoolReplicaId Replica = PoolReplicaId.New();
 
@@ -107,13 +107,14 @@ internal sealed class EgressProxyRig : IAsyncDisposable
 
     public Task<SocksClient> RawClientAsync() => SocksClient.ConnectAsync(Proxy.EndPoint);
 
-    public async Task<SocksClient> ConnectAsync(RigInstance instance, string host, int port, byte command = 1)
+    public async Task<SocksClient> ConnectAsync(
+        RigInstance instance, string host, int port, byte command = 1, byte[]? trailing = null)
     {
         var client = await RawClientAsync();
         try
         {
             (await client.AuthenticateAsync(instance.Credentials.Username, instance.Credentials.Password)).Should().Be(0);
-            await client.RequestAsync(host, port, command);
+            await client.RequestAsync(host, port, command, trailing);
             return client;
         }
         catch

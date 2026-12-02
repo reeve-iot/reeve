@@ -55,7 +55,13 @@ internal sealed class Socks5Relay(Socket client, Socket target)
                     return;
                 }
 
-                await destination.SendAsync(buffer.AsMemory(0, read), SocketFlags.None, cancellationToken);
+                var chunk = buffer.AsMemory(0, read);
+                while (chunk.Length > 0)
+                {
+                    var sent = await destination.SendAsync(chunk, SocketFlags.None, cancellationToken);
+                    chunk = chunk[sent..];
+                }
+
                 if (towardTarget)
                 {
                     Interlocked.Add(ref bytesSent, read);

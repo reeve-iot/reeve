@@ -86,7 +86,7 @@ internal sealed class SocksClient(Socket socket) : IAsyncDisposable
         return (await ReadExactlyAsync(2, "the authentication status"))[1];
     }
 
-    public async Task<Socks5Reply> RequestAsync(string host, int port, byte command = 1)
+    public async Task<Socks5Reply> RequestAsync(string host, int port, byte command = 1, byte[]? trailing = null)
     {
         var request = new List<byte> { 5, command, 0 };
         if (host.StartsWith('['))
@@ -109,6 +109,11 @@ internal sealed class SocksClient(Socket socket) : IAsyncDisposable
 
         request.Add((byte)(port >> 8));
         request.Add((byte)port);
+        if (trailing is not null)
+        {
+            request.AddRange(trailing);
+        }
+
         await SendAsync([.. request]);
         var reply = await ReadExactlyAsync(10, "the reply to the request");
         Reply = (Socks5Reply)reply[1];

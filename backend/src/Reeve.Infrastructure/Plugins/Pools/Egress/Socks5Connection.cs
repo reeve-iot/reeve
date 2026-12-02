@@ -33,7 +33,7 @@ internal sealed partial class Socks5Connection(
         }
         catch (Exception exception)
         {
-            LogConnectionFailed(logger, exception);
+            TryLogConnectionFailed(exception);
         }
         finally
         {
@@ -42,6 +42,25 @@ internal sealed partial class Socks5Connection(
     }
 
     public void MarkCompleted() => completed.TrySetResult();
+
+    private void TryLogConnectionFailed(Exception exception)
+    {
+        try
+        {
+            LogConnectionFailed(logger, exception);
+        }
+        catch (Exception)
+        {
+            return;
+        }
+    }
+
+    private async Task WriteReplyAsync(Stream stream, Socks5Reply reply)
+    {
+        using var deadline = new CancellationTokenSource(handshakeTimeout, timeProvider);
+        using var writing = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token, stopToken);
+        await Socks5Wire.WriteReplyAsync(stream, reply, writing.Token);
+    }
 
     private async Task<Established?> HandshakeAsync()
     {
@@ -60,9 +79,8 @@ internal sealed partial class Socks5Connection(
             }
         }
 
-        void ReleaseAll()
+        void ReleaseEntry()
         {
-            ReleasePending();
             target?.Dispose();
             target = null;
             if (entered)
@@ -75,77 +93,78 @@ internal sealed partial class Socks5Connection(
         try
         {
             client.NoDelay = true;
-            using var deadline = new CancellationTokenSource(handshakeTimeout, timeProvider);
-            using var handshake = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token, stopToken);
-            var token = handshake.Token;
+            Socks5Keepalive.Apply(client);
             var stream = new NetworkStream(client, ownsSocket: false);
-
-            if (!await Socks5Wire.ReadGreetingAsync(stream, token))
+            Socks5Request request;
+            using (var deadline = new CancellationTokenSource(handshakeTimeout, timeProvider))
+            using (var handshake = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token, stopToken))
             {
-                ReleaseAll();
-                await Socks5Wire.WriteMethodAsync(stream, passwordAuthentication: false, token);
-                return null;
+                var token = handshake.Token;
+                if (!await Socks5Wire.ReadGreetingAsync(stream, token))
+                {
+                    await Socks5Wire.WriteMethodAsync(stream, passwordAuthentication: false, token);
+                    return null;
+                }
+
+                await Socks5Wire.WriteMethodAsync(stream, passwordAuthentication: true, token);
+                var credentials = await Socks5Wire.ReadCredentialsAsync(stream, token);
+                try
+                {
+                    session = authority.Authenticate(credentials.Username, credentials.Password);
+                }
+                finally
+                {
+                    CryptographicOperations.ZeroMemory(credentials.Username);
+                    CryptographicOperations.ZeroMemory(credentials.Password);
+                }
+
+                if (session is null)
+                {
+                    LogWrongCredentials(logger);
+                    await Socks5Wire.WriteAuthenticationAsync(stream, accepted: false, token);
+                    return null;
+                }
+
+                await Socks5Wire.WriteAuthenticationAsync(stream, accepted: true, token);
+                request = await Socks5Wire.ReadRequestAsync(stream, token);
             }
 
-            await Socks5Wire.WriteMethodAsync(stream, passwordAuthentication: true, token);
-            var credentials = await Socks5Wire.ReadCredentialsAsync(stream, token);
-            try
-            {
-                session = authority.Authenticate(credentials.Username, credentials.Password);
-            }
-            finally
-            {
-                CryptographicOperations.ZeroMemory(credentials.Username);
-                CryptographicOperations.ZeroMemory(credentials.Password);
-            }
-
-            if (session is null)
-            {
-                LogWrongCredentials(logger);
-                ReleaseAll();
-                await Socks5Wire.WriteAuthenticationAsync(stream, accepted: false, token);
-                return null;
-            }
-
-            await Socks5Wire.WriteAuthenticationAsync(stream, accepted: true, token);
-            var request = await Socks5Wire.ReadRequestAsync(stream, token);
             if (!request.IsConnect)
             {
-                ReleaseAll();
-                await Socks5Wire.WriteReplyAsync(stream, Socks5Reply.CommandNotSupported, token);
+                await WriteReplyAsync(stream, Socks5Reply.CommandNotSupported);
                 return null;
             }
 
             if (session.TryEnter() != Socks5Entry.Entered)
             {
-                ReleaseAll();
-                await Socks5Wire.WriteReplyAsync(stream, Socks5Reply.GeneralFailure, token);
+                await WriteReplyAsync(stream, Socks5Reply.GeneralFailure);
                 return null;
             }
 
             entered = true;
-            using var dialing = CancellationTokenSource.CreateLinkedTokenSource(token, session.Closed);
             if (!session.Admit(request.Host, request.Port))
             {
-                ReleaseAll();
-                await Socks5Wire.WriteReplyAsync(stream, Socks5Reply.NotAllowed, dialing.Token);
+                ReleaseEntry();
+                await WriteReplyAsync(stream, Socks5Reply.NotAllowed);
                 return null;
             }
 
+            using var dialing = CancellationTokenSource.CreateLinkedTokenSource(stopToken, session.Closed);
             var dial = await session.DialAsync(request.Host, request.Port, dialing.Token);
             if (dial.Socket is null)
             {
-                ReleaseAll();
-                await Socks5Wire.WriteReplyAsync(stream, dial.Reply, dialing.Token);
+                ReleaseEntry();
+                await WriteReplyAsync(stream, dial.Reply);
                 return null;
             }
 
             target = dial.Socket;
             target.NoDelay = true;
+            Socks5Keepalive.Apply(target);
+            await WriteReplyAsync(stream, Socks5Reply.Succeeded);
+            ReleasePending();
             var startedAt = timeProvider.GetTimestamp();
             session.Connected(request.Host, request.Port);
-            ReleasePending();
-            await Socks5Wire.WriteReplyAsync(stream, Socks5Reply.Succeeded, dialing.Token);
             handedOver = true;
             return new Established(session, target, request.Host, request.Port, startedAt);
         }
@@ -153,7 +172,7 @@ internal sealed partial class Socks5Connection(
         {
             if (!handedOver)
             {
-                ReleaseAll();
+                ReleaseEntry();
             }
 
             ReleasePending();
