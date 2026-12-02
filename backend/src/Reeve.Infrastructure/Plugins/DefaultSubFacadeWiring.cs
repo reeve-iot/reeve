@@ -8,6 +8,7 @@ using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
+using Reeve.Egress;
 using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Integrations.MatterBridge;
@@ -208,19 +209,6 @@ internal sealed class PooledHttpEgress(
         var allowlist = new PluginEgressAllowlistHandler(egress, pluginTypeId, logger) { InnerHandler = versionCap };
         var logging = new LoggingHttpHandler(callSink, HttpCallPathPolicy.Redacted) { InnerHandler = allowlist };
         return new SafeRedirectHandler { InnerHandler = logging };
-    }
-}
-
-internal sealed class TcpHttpVersionHandler : DelegatingHandler
-{
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-    {
-        if (request.Version >= System.Net.HttpVersion.Version30 || request.VersionPolicy == HttpVersionPolicy.RequestVersionOrHigher)
-        {
-            request.Version = System.Net.HttpVersion.Version20;
-            request.VersionPolicy = HttpVersionPolicy.RequestVersionOrLower;
-        }
-        return base.SendAsync(request, cancellationToken);
     }
 }
 

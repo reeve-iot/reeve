@@ -4,6 +4,7 @@ using System.Net.Sockets;
 using System.Security.Cryptography.X509Certificates;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Reeve.Egress;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
 

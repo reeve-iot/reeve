@@ -17,6 +17,12 @@ declares the projects it may reference (`REEVE0001`) and the full `Reeve.*` asse
 against (`REEVE0002`). The workload and workflow engines are consumed only as packages, so a project reference
 to a local copy of either is an error.
 
+`Reeve.Egress` holds the outbound-HTTP code that the backend and the pool process must run identically: the
+redirect handler, the recorded-path redaction, certificate pinning, the check of a certificate against the
+operator's listed roots, and the record of a rejected certificate. It references `Reeve.PluginAbstractions` and
+nothing else; `Reeve.Infrastructure` and `Reeve.PluginHost` may reference it. The two lists in
+`backend/Directory.Build.targets` enforce this like those of the other layers (`REEVE0001`, `REEVE0002`).
+
 ### Core holds no plugin knowledge
 
 No backend project references a plugin project or package (`REEVE0003`). Plugins live in separate repositories

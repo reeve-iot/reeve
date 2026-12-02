@@ -1,6 +1,6 @@
 using System.Net.Security;
 
-namespace Reeve.Infrastructure.Security;
+namespace Reeve.Egress;
 
 internal static class OutboundTls
 {
