@@ -5,6 +5,7 @@ using NSubstitute.ExceptionExtensions;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Protocol.Plugins;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
@@ -273,9 +274,9 @@ public sealed class DeviceFacadeTests
     }
 
     [Theory]
-    [InlineData("devices.feed")]
-    [InlineData("devices.feed-typed")]
-    public async Task Subscribing_to_a_state_feed_is_refused_as_not_supported(string action)
+    [InlineData("devices.feed", FeedKind.State)]
+    [InlineData("devices.feed-typed", FeedKind.Typed)]
+    public async Task Subscribing_to_a_state_feed_registers_a_subscription_of_that_kind_with_the_backend(string action, FeedKind kind)
     {
         await using var rig = await PooledRig.StartAsync();
         var probe = rig.NewProbe();
@@ -284,10 +285,10 @@ public sealed class DeviceFacadeTests
 
         await instance.Plugin.StartAsync(CancellationToken.None);
 
-        var outcome = Outcomes(probe).Should().ContainSingle().Which;
-        outcome.Failed.Should().BeTrue();
-        outcome.Field("type").Should().Be(nameof(NotSupportedException));
-        outcome.Field("message").Should().Be("Device state feeds are not available to a plugin that runs in a pool.");
+        Outcomes(probe).Should().ContainSingle().Which.Failed.Should().BeFalse();
+        var request = rig.FeedSubscribes.Should().ContainSingle().Which;
+        request.InstanceId.Should().Be(instance.InstanceId);
+        request.Kind.Should().Be(kind);
     }
 
     [Fact]

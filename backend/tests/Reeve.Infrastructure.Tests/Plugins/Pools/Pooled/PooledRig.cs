@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Infrastructure.Plugins.Pools;
@@ -42,6 +43,11 @@ internal sealed class PooledRig : IAsyncDisposable
             endpoints.Register(Pair.B, Host);
         }
 
+        Pair.A.Handle(FeedTargets.Subscribe, PoolFeedJson.Default.FeedSubscribeRequest, PoolProtocolJson.Default.PoolEmpty, (request, _, _) =>
+        {
+            FeedSubscribes.Enqueue(request);
+            return Task.FromResult(new PoolEmpty());
+        });
         new BaselineHostEndpoints(new HostEndpoints(Instances, BackendLog)).Register(Pair.A, ReplicaId);
         new DeviceHostEndpoints(new HostEndpoints(Instances, BackendLog)).Register(Pair.A, ReplicaId);
         new DataHostEndpoints(new HostEndpoints(Instances, BackendLog), Instances).Register(Pair.A, ReplicaId);
@@ -54,6 +60,8 @@ internal sealed class PooledRig : IAsyncDisposable
         Descriptor = new PluginTypeDescriber().Describe(new DescribeTypeRequest(assemblyPath, FixtureTypeId));
         Factory = new PooledPluginFactory(Descriptor, assemblyPath, Replicas, Instances, Time);
     }
+
+    public ConcurrentQueue<FeedSubscribeRequest> FeedSubscribes { get; } = new();
 
     public RecordingLogger<HostEndpoints> BackendLog { get; } = new();
 

@@ -1,16 +1,17 @@
 using System.Text.Json;
 using Reeve.Contracts;
 using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Feeds;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.PluginHost.Facade;
 
-internal sealed class PoolDeviceReadAccess(Guid instanceId, HostCalls calls) : IDeviceReadAccess
+internal sealed class PoolDeviceReadAccess(Guid instanceId, HostCalls calls, Func<PoolStateFeeds?> feeds) : IDeviceReadAccess
 {
-    public IDeviceStateFeed StateFeed { get; } = new UnavailableDeviceStateFeed();
+    public IDeviceStateFeed StateFeed => Feeds().State;
 
-    public ITypedDeviceStateFeed TypedStateFeed { get; } = new UnavailableTypedDeviceStateFeed();
+    public ITypedDeviceStateFeed TypedStateFeed => Feeds().Typed;
 
     public IPluginDeviceMetadata DeviceMetadata { get; } = new PoolDeviceMetadata(instanceId, calls);
 
@@ -59,6 +60,9 @@ internal sealed class PoolDeviceReadAccess(Guid instanceId, HostCalls calls) : I
             ct).ConfigureAwait(false);
         return answer.Device is { } device ? WithClrValues(Read<TypedDeviceDetailResponse>(device, HostTargets.DevicesGet)) : null;
     }
+
+    private PoolStateFeeds Feeds() =>
+        feeds() ?? throw new ObjectDisposedException(nameof(IDeviceReadAccess));
 
     private static IReadOnlyCollection<TypedDeviceSummaryResponse> ReadSummaries(JsonElement devices, string target) =>
         Read<IReadOnlyCollection<TypedDeviceSummaryResponse>>(devices, target).Select(WithClrValues).ToList();
