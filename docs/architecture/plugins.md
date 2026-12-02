@@ -606,11 +606,12 @@ before the handshake kills the process and counts as a failed start.
 
 Both sides send a heartbeat every `HeartbeatSeconds` and end the session when nothing arrives for three intervals or
 when a pipe closes. The pool process exits as soon as its session ends, so it never keeps running detached from a
-backend. When the backend sees the session end it removes the replica from the published set, signals the replica's
-`Lost` token, kills the process and starts another after `RestartDelay`. Each further consecutive failed start or
-early end doubles the delay up to `RestartDelayMax`; a session that was published for at least `StableAfter` before
-it ended resets the delay. A launcher or process failure is logged and counts as a failed start; it never stops the
-backend. The settings are in [configuration](../operations/configuration.md#the-default-pool-process).
+backend, and it ends through `Environment.Exit`, so a thread of a plugin that never ends does not keep it alive. When
+the backend sees the session end it removes the replica from the published set, signals the replica's `Lost` token,
+kills the process and starts another after `RestartDelay`. Each further consecutive failed start or early end doubles
+the delay up to `RestartDelayMax`; a session that was published for at least `StableAfter` before it ended resets the
+delay. A launcher or process failure is logged and counts as a failed start; it never stops the backend. The settings
+are in [configuration](../operations/configuration.md#the-default-pool-process).
 
 ### The pool runs plugin instances
 

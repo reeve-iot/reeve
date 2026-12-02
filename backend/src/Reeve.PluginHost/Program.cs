@@ -3,48 +3,54 @@ using System.Runtime.InteropServices;
 using Microsoft.Extensions.Logging;
 using Reeve.PluginHost;
 
-if (!PoolHostArguments.TryParse(args, out var arguments, out var error))
-{
-    await Console.Error.WriteLineAsync(error);
-    return PoolHostExitCodes.BadArguments;
-}
+Environment.Exit(await RunHostAsync(args));
+return 0;
 
-using var shutdown = new CancellationTokenSource();
-using var terminate = PosixSignalRegistration.Create(PosixSignal.SIGTERM, context =>
+static async Task<int> RunHostAsync(string[] args)
 {
-    context.Cancel = true;
-    shutdown.Cancel();
-});
-Console.CancelKeyPress += (_, eventArgs) =>
-{
-    eventArgs.Cancel = true;
-    shutdown.Cancel();
-};
-
-using var loggerFactory = LoggerFactory.Create(logging => logging
-    .AddSimpleConsole(options => options.SingleLine = true)
-    .AddConsole(options => options.LogToStandardErrorThreshold = LogLevel.Trace));
-
-try
-{
-    await using var input = await OpenAsync(PipeDirection.In, arguments.InHandle, "--in");
-    if (input is null)
+    if (!PoolHostArguments.TryParse(args, out var arguments, out var error))
     {
+        await Console.Error.WriteLineAsync(error);
         return PoolHostExitCodes.BadArguments;
     }
 
-    await using var output = await OpenAsync(PipeDirection.Out, arguments.OutHandle, "--out");
-    if (output is null)
+    using var shutdown = new CancellationTokenSource();
+    using var terminate = PosixSignalRegistration.Create(PosixSignal.SIGTERM, context =>
     {
-        return PoolHostExitCodes.BadArguments;
-    }
+        context.Cancel = true;
+        shutdown.Cancel();
+    });
+    Console.CancelKeyPress += (_, eventArgs) =>
+    {
+        eventArgs.Cancel = true;
+        shutdown.Cancel();
+    };
 
-    return await new PoolHostRunner(TimeProvider.System, loggerFactory).RunAsync(input, output, arguments, shutdown.Token);
-}
-catch (Exception exception)
-{
-    loggerFactory.CreateLogger("Reeve.PluginHost").LogCritical(exception, "The pool process failed.");
-    return PoolHostExitCodes.Failed;
+    using var loggerFactory = LoggerFactory.Create(logging => logging
+        .AddSimpleConsole(options => options.SingleLine = true)
+        .AddConsole(options => options.LogToStandardErrorThreshold = LogLevel.Trace));
+
+    try
+    {
+        await using var input = await OpenAsync(PipeDirection.In, arguments.InHandle, "--in");
+        if (input is null)
+        {
+            return PoolHostExitCodes.BadArguments;
+        }
+
+        await using var output = await OpenAsync(PipeDirection.Out, arguments.OutHandle, "--out");
+        if (output is null)
+        {
+            return PoolHostExitCodes.BadArguments;
+        }
+
+        return await new PoolHostRunner(TimeProvider.System, loggerFactory).RunAsync(input, output, arguments, shutdown.Token);
+    }
+    catch (Exception exception)
+    {
+        loggerFactory.CreateLogger("Reeve.PluginHost").LogCritical(exception, "The pool process failed.");
+        return PoolHostExitCodes.Failed;
+    }
 }
 
 static async Task<AnonymousPipeClientStream?> OpenAsync(PipeDirection direction, string handle, string option)
