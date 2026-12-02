@@ -13,7 +13,7 @@ internal sealed class PooledInstances
 
     public void Bind(PooledBinding binding) => bindings[binding.InstanceId] = binding;
 
-    public void Unbind(Guid instanceId) => bindings.TryRemove(instanceId, out _);
+    public void Unbind(PooledBinding binding) => bindings.TryRemove(KeyValuePair.Create(binding.InstanceId, binding));
 
     public PooledBinding? Find(Guid instanceId, PoolReplicaId replicaId) =>
         bindings.TryGetValue(instanceId, out var binding) && binding.ReplicaId == replicaId ? binding : null;

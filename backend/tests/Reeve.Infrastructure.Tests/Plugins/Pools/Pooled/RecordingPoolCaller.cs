@@ -11,6 +11,7 @@ internal sealed class RecordingPoolCaller(IPoolCaller inner) : IPoolCaller
     private readonly List<string> targets = [];
     private readonly List<(string Target, int Count, TaskCompletionSource Signal)> waiting = [];
     private readonly Dictionary<string, Hold> holds = [];
+    private readonly Dictionary<string, Block> blocks = [];
 
     public IReadOnlyList<string> Targets
     {
@@ -34,6 +35,17 @@ internal sealed class RecordingPoolCaller(IPoolCaller inner) : IPoolCaller
         }
 
         return hold;
+    }
+
+    public Block BlockCalls(string target)
+    {
+        var block = new Block();
+        lock (gate)
+        {
+            blocks[target] = block;
+        }
+
+        return block;
     }
 
     public async Task WaitForCallAsync(string target, int count = 1)
@@ -62,6 +74,7 @@ internal sealed class RecordingPoolCaller(IPoolCaller inner) : IPoolCaller
         CancellationToken cancellationToken)
     {
         Hold? hold;
+        Block? block;
         lock (gate)
         {
             targets.Add(target);
@@ -73,8 +86,10 @@ internal sealed class RecordingPoolCaller(IPoolCaller inner) : IPoolCaller
             }
 
             holds.TryGetValue(target, out hold);
+            blocks.TryGetValue(target, out block);
         }
 
+        block?.Pass();
         if (hold is not null)
         {
             await hold.PassAsync();
@@ -90,5 +105,21 @@ internal sealed class RecordingPoolCaller(IPoolCaller inner) : IPoolCaller
         public void Release() => release.TrySetResult();
 
         public Task PassAsync() => release.Task;
+    }
+
+    internal sealed class Block
+    {
+        private readonly TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly ManualResetEventSlim release = new(false);
+
+        public Task Entered => entered.Task;
+
+        public void Release() => release.Set();
+
+        public void Pass()
+        {
+            entered.TrySetResult();
+            release.Wait();
+        }
     }
 }

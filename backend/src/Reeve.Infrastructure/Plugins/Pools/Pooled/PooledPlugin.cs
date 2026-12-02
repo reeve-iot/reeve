@@ -21,6 +21,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
     private readonly TimeProvider timeProvider;
     private readonly PooledHealth health;
     private volatile PoolReplica? replica;
+    private volatile PooledBinding? binding;
     private volatile Exposed? exposed;
 
     public PooledPlugin(
@@ -51,7 +52,9 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         var running = await replicas.WaitForLocalAsync(PoolIds.Default, cancellationToken).ConfigureAwait(false);
-        instances.Bind(new PooledBinding(InstanceId, running.ReplicaId, host));
+        var bound = new PooledBinding(InstanceId, running.ReplicaId, host);
+        binding = bound;
+        instances.Bind(bound);
         try
         {
             var created = await InvokeAsync(
@@ -76,7 +79,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
         }
         catch
         {
-            instances.Unbind(InstanceId);
+            instances.Unbind(bound);
             replica = null;
             await TryDisposeRemoteAsync(running).ConfigureAwait(false);
             throw;
@@ -120,7 +123,10 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
         }
         finally
         {
-            instances.Unbind(InstanceId);
+            if (binding is { } current)
+            {
+                instances.Unbind(current);
+            }
         }
     }
 

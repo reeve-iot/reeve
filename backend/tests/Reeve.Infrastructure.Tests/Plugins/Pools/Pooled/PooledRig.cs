@@ -71,9 +71,10 @@ internal sealed class PooledRig : IAsyncDisposable
         return probe;
     }
 
-    public RigInstance NewInstance(params (string Key, string Value)[] config)
+    public RigInstance NewInstance(params (string Key, string Value)[] config) => NewInstance(Guid.NewGuid(), config);
+
+    public RigInstance NewInstance(Guid instanceId, params (string Key, string Value)[] config)
     {
-        var instanceId = Guid.NewGuid();
         var logger = new RecordingLogger();
         var events = Substitute.For<IDeviceEventSink>();
         var audit = Substitute.For<IPluginAuditSink>();

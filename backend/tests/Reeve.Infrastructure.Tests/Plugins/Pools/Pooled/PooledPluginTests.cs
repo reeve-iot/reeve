@@ -5,6 +5,8 @@ using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Discovery;
 using Reeve.PluginAbstractions.Reload;
+using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Xunit;
@@ -224,6 +226,35 @@ public sealed class PooledPluginTests
         await instance.Plugin.TryGetCapability<IInputPlugin>()!.TriggerResyncAsync(CancellationToken.None);
 
         rig.Calls.CountOf(PluginTargets.Resync).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Disposing_an_older_object_does_not_unbind_a_newer_object_of_the_same_instance()
+    {
+        await using var rig = await PooledRig.StartAsync();
+        var instanceId = Guid.NewGuid();
+        var older = rig.NewInstance(instanceId);
+        await older.Plugin.StartAsync(CancellationToken.None);
+        var replica = rig.Replicas.TryGetLocal(PoolIds.Default)!;
+        await replica.Caller.CallAsync(
+            PluginTargets.Dispose,
+            new InstanceRef(instanceId),
+            PoolPluginJson.Default.InstanceRef,
+            PoolProtocolJson.Default.PoolEmpty,
+            default,
+            CancellationToken.None);
+        var newer = rig.NewInstance(instanceId);
+        await newer.Plugin.StartAsync(CancellationToken.None);
+
+        await older.Plugin.DisposeAsync();
+
+        newer.Binding.Should().NotBeNull();
+        await rig.FromPoolAsync(
+            HostTargets.DeviceEvent,
+            new DeviceEventRequest(instanceId, DeviceEventRequest.Removed, Source),
+            PoolPluginJson.Default.DeviceEventRequest);
+        await newer.Events.Received(1).DeviceRemovedAsync(Source, Arg.Any<CancellationToken>());
+        older.Events.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]

@@ -10,6 +10,8 @@ public sealed class PooledHealthTests
 {
     private const string Source = "dev-1";
 
+    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
+
     [Fact]
     public async Task The_first_read_after_start_is_the_start_answer()
     {
@@ -89,6 +91,26 @@ public sealed class PooledHealthTests
         var report = instance.Plugin.GetHealth();
         report.Status.Should().Be(PluginHealthStatus.Unhealthy);
         report.Message.Should().StartWith("The plugin's health getter threw ").And.Contain("health refused");
+    }
+
+    [Fact]
+    public async Task A_read_returns_while_the_refresh_is_stuck_sending()
+    {
+        await using var rig = await PooledRig.StartAsync();
+        var instance = rig.NewInstance();
+        await instance.Plugin.StartAsync(CancellationToken.None);
+        var block = rig.Calls.BlockCalls(PluginTargets.Health);
+
+        var read = Task.Run(instance.Plugin.GetHealth);
+        var report = await read.WaitAsync(HangGuard);
+        await block.Entered.WaitAsync(HangGuard);
+        var again = instance.Plugin.GetHealth();
+        block.Release();
+        await instance.Plugin.HealthSettled.WaitAsync(HangGuard);
+
+        report.Status.Should().Be(PluginHealthStatus.Healthy);
+        again.Status.Should().Be(PluginHealthStatus.Healthy);
+        rig.Calls.CountOf(PluginTargets.Health).Should().Be(1);
     }
 
     [Fact]

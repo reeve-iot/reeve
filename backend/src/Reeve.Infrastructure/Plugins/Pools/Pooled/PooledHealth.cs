@@ -58,7 +58,7 @@ internal sealed class PooledHealth(Func<Task<PluginHealthReport>> read, TimeProv
 
         if (refresh is not null)
         {
-            _ = RefreshAsync(refresh);
+            _ = Task.Run(() => RefreshAsync(refresh));
         }
 
         return report;
