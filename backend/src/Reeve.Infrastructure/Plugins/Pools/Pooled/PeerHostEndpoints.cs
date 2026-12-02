@@ -7,6 +7,8 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 internal sealed class PeerHostEndpoints(HostEndpoints endpoints) : IPoolHostEndpoints
 {
+    public const int MaxPluginTypeIdLength = 512;
+
     public void Register(PoolSession session, PoolReplicaId replicaId)
     {
         var json = PoolPluginJson.Default;
@@ -23,6 +25,11 @@ internal sealed class PeerHostEndpoints(HostEndpoints endpoints) : IPoolHostEndp
         if (request.Depth is < 0 or > PeerCallDepth.Max)
         {
             throw new PoolCallException(PoolCallCodes.MalformedRequest, $"The peer call depth must be between 0 and {PeerCallDepth.Max}.");
+        }
+
+        if (string.IsNullOrWhiteSpace(request.PluginTypeId) || request.PluginTypeId.Length > MaxPluginTypeIdLength)
+        {
+            throw new PoolCallException(PoolCallCodes.MalformedRequest, $"The peer plugin type id must hold between 1 and {MaxPluginTypeIdLength} characters.");
         }
 
         var peers = HostEndpoints.Facade<IPeerPluginInvoke>(binding);

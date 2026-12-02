@@ -195,26 +195,106 @@ public sealed class PeerCallTests
     }
 
     [Fact]
-    public async Task A_cancelled_peer_call_returns_at_once_though_the_peer_ignores_its_token()
+    public async Task A_cancelled_peer_call_frees_the_pools_slot_though_the_peer_ignores_its_token()
     {
-        await using var scene = await Scene.StartAsync();
+        await using var scene = await Scene.StartAsync(new PoolSessionOptions { MaxConcurrentInbound = 2 });
         var peer = scene.Pooled("type-q", ("peer", "block"), ("facade-gate", scene.Gate("block")));
         await scene.StartAsync(peer, "the peer to start");
         var callerId = scene.InProcess("type-caller", null);
-        using var cancellation = new CancellationTokenSource();
-        var call = scene.AccessOf(callerId).InvokeAsync("type-q", "x", ct: cancellation.Token);
+        using var first = new CancellationTokenSource();
+        using var second = new CancellationTokenSource();
+        var firstCall = scene.AccessOf(callerId).InvokeAsync("type-q", "x", ct: first.Token);
+        var secondCall = scene.AccessOf(callerId).InvokeAsync("type-q", "y", ct: second.Token);
 
         try
         {
-            await scene.WaitForLineAsync(peer, "peer-entered", "the peer to enter its handler");
-            await cancellation.CancelAsync();
-            var cancelled = async () => await scene.Guarded(call, "the cancelled peer call to return");
-            await cancelled.Should().ThrowAsync<OperationCanceledException>();
+            await scene.WaitForLineAsync(peer, "peer-entered", "the peer to enter its handler", count: 2);
+            var full = await Record.ExceptionAsync(() => scene.HealthAsync(peer));
+            full.Should().BeOfType<PoolCallException>().Which.Code.Should().Be(PoolCallCodes.Busy, "both handler slots of the pool session are held by the blocked peer");
+
+            await first.CancelAsync();
+            await second.CancelAsync();
+            await scene.Observe(firstCall);
+            await scene.Observe(secondCall);
+            await scene.EventuallyAnswersAsync(peer);
         }
         finally
         {
+            await first.CancelAsync();
+            await second.CancelAsync();
             File.WriteAllText(scene.Gate("block"), "go");
+            await scene.Observe(firstCall);
+            await scene.Observe(secondCall);
         }
+
+        firstCall.IsCanceled.Should().BeTrue();
+        secondCall.IsCanceled.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_handler_that_answers_null_is_refused_as_a_peer_failure()
+    {
+        await using var scene = await Scene.StartAsync();
+        var peer = scene.Pooled("type-q", ("peer", "null"));
+        await scene.StartAsync(peer, "the peer to start");
+        var callerId = scene.InProcess("type-caller", null);
+
+        var call = async () => await scene.Guarded(scene.AccessOf(callerId).InvokeAsync("type-q", "x"), "the peer to answer");
+
+        var failure = await call.Should().ThrowAsync<PeerInvokeException>();
+        failure.Which.Message.Should().Be("The peer handler answered nothing.");
+    }
+
+    [Fact]
+    public async Task A_handler_that_cancels_itself_without_a_cancelled_token_is_a_generic_peer_failure_and_is_audited_as_failed()
+    {
+        await using var scene = await Scene.StartAsync();
+        var peer = scene.Pooled("type-q", ("peer", "cancel"));
+        await scene.StartAsync(peer, "the peer to start");
+        var callerId = scene.InProcess("type-caller", null);
+
+        var call = async () => await scene.Guarded(scene.AccessOf(callerId).InvokeAsync("type-q", "x"), "the peer to answer");
+
+        var failure = await call.Should().ThrowAsync<PeerInvokeException>();
+        failure.Which.Message.Should().Be("Peer 'type-q' failed to handle the call.");
+        await scene.Audit.Received(1).WriteAsync(
+            "peer-invoke", "plugin", peer.Id, Arg.Any<Guid?>(),
+            Arg.Is<object?>(metadata => Outcome(metadata) == "failed"), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task An_empty_peer_type_id_is_refused_before_the_facade_is_called(string pluginTypeId)
+    {
+        await using var scene = await Scene.StartAsync();
+        await RefusesTypeIdAsync(scene, pluginTypeId);
+    }
+
+    [Fact]
+    public async Task A_peer_type_id_longer_than_the_limit_is_refused_before_the_facade_is_called()
+    {
+        await using var scene = await Scene.StartAsync();
+        await RefusesTypeIdAsync(scene, new string('t', 513));
+    }
+
+    private static async Task RefusesTypeIdAsync(Scene scene, string pluginTypeId)
+    {
+        var peers = Substitute.For<IPeerPluginInvoke>();
+        var instance = scene.Rig.NewInstance();
+        instance.Host.Has<IPeerPluginInvoke>().Returns(true);
+        instance.Host.TryGet<IPeerPluginInvoke>().Returns(peers);
+        instance.Bind();
+
+        var call = async () => await scene.Rig.FromPoolAsync(
+            HostTargets.PeersInvoke,
+            new PeerInvokeRequest(instance.InstanceId, pluginTypeId, "x", null, 0),
+            PoolPluginJson.Default.PeerInvokeRequest,
+            PoolPluginJson.Default.PeerInvokeResponse);
+
+        var failure = await call.Should().ThrowAsync<PoolCallException>();
+        failure.Which.Code.Should().Be(PoolCallCodes.MalformedRequest);
+        await peers.DidNotReceiveWithAnyArgs().InvokeAsync(default!, default!, default, default);
     }
 
     [Theory]
@@ -303,7 +383,7 @@ public sealed class PeerCallTests
 
         public IPluginAuditSink Audit { get; } = Substitute.For<IPluginAuditSink>();
 
-        public static async Task<Scene> StartAsync() => new(await PooledRig.StartAsync());
+        public static async Task<Scene> StartAsync(PoolSessionOptions? options = null) => new(await PooledRig.StartAsync(options));
 
         public string Gate(string name) => gates.Path(name);
 
@@ -316,6 +396,11 @@ public sealed class PeerCallTests
 
         public async Task StartAsync(Peer peer, string waitedFor)
         {
+            lock (gate)
+            {
+                started.Add(peer);
+            }
+
             try
             {
                 await peer.Instance.Plugin.StartAsync(CancellationToken.None).WaitAsync(Guard);
@@ -323,11 +408,6 @@ public sealed class PeerCallTests
             catch (TimeoutException)
             {
                 throw new TimeoutException($"The test waited {Guard.TotalSeconds:0} s for {waitedFor}; the probe holds: {Text(peer)}");
-            }
-
-            lock (gate)
-            {
-                started.Add(peer);
             }
         }
 
@@ -356,11 +436,43 @@ public sealed class PeerCallTests
             }
         }
 
-        public async Task WaitForLineAsync(Peer peer, string line, string waitedFor)
+        public Task<PluginHealthReport> HealthAsync(Peer peer) =>
+            Rig.Pair.A.CallAsync(
+                PluginTargets.Health,
+                new InstanceRef(peer.Id),
+                PoolPluginJson.Default.InstanceRef,
+                PoolPluginJson.Default.PluginHealthReport,
+                null,
+                null,
+                CancellationToken.None);
+
+        public async Task EventuallyAnswersAsync(Peer peer)
+        {
+            using var deadline = new CancellationTokenSource(Guard);
+            while (true)
+            {
+                try
+                {
+                    await HealthAsync(peer);
+                    return;
+                }
+                catch (PoolCallException exception) when (exception.Code == PoolCallCodes.Busy)
+                {
+                    if (deadline.IsCancellationRequested)
+                    {
+                        throw new TimeoutException($"The test waited {Guard.TotalSeconds:0} s for the pool to free the slots of the cancelled peer calls; the probe holds: {Text(peer)}");
+                    }
+
+                    await Task.Yield();
+                }
+            }
+        }
+
+        public async Task WaitForLineAsync(Peer peer, string line, string waitedFor, int count = 1)
         {
             try
             {
-                await peer.Probe.WaitForLineAsync(line).WaitAsync(Guard);
+                await peer.Probe.WaitForLineAsync(line, count).WaitAsync(Guard);
             }
             catch (TimeoutException)
             {
@@ -380,14 +492,49 @@ public sealed class PeerCallTests
                 running = [.. started];
             }
 
-            gates.ReleaseAll();
-            foreach (var peer in running.Reverse())
+            try
             {
-                await peer.Instance.Plugin.DisposeAsync();
-            }
+                gates.ReleaseAll();
+                var failures = new List<Exception>();
+                foreach (var peer in running.Reverse())
+                {
+                    try
+                    {
+                        await peer.Instance.Plugin.DisposeAsync().AsTask().WaitAsync(Guard);
+                    }
+                    catch (Exception exception)
+                    {
+                        failures.Add(exception);
+                    }
+                }
 
-            await Rig.DisposeAsync();
-            gates.Dispose();
+                if (failures.Count > 0)
+                {
+                    throw new AggregateException("A peer failed to dispose.", failures);
+                }
+            }
+            finally
+            {
+                try
+                {
+                    await Rig.DisposeAsync();
+                }
+                finally
+                {
+                    gates.Dispose();
+                }
+            }
+        }
+
+        public async Task Observe(Task task)
+        {
+            try
+            {
+                await task.WaitAsync(Guard);
+            }
+            catch (Exception)
+            {
+            }
         }
 
         private Peer Pooled(Guid id, string typeId, bool grantInvoke, (string Key, string Value)[] config)

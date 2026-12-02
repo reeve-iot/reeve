@@ -19,8 +19,28 @@ public sealed partial class PoolFixturePlugin : IPeerCallHandler
                 throw new InvalidOperationException("peer handler refused");
             case "block":
                 Probe("peer-entered");
-                await Task.Run(() => FixtureGates.WaitForFile(_config["facade-gate"]));
+                var released = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                var gate = _config["facade-gate"];
+                _background.Start(token =>
+                {
+                    try
+                    {
+                        FixtureGates.WaitForFile(gate, token);
+                        released.TrySetResult();
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        released.TrySetCanceled(token);
+                    }
+
+                    return Task.CompletedTask;
+                });
+                await released.Task;
                 return payload;
+            case "null":
+                return null!;
+            case "cancel":
+                throw new OperationCanceledException("peer handler cancelled itself");
             case "audit":
                 await _host.AuditSink.WriteAsync("fixture.peer", "fixture", null, null, null, ct);
                 return payload;
