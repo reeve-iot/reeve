@@ -15,6 +15,8 @@ public sealed class FacadeContext(IReadOnlyDictionary<string, string> config, IP
 {
     public IPluginHostServices Host { get; } = host;
 
+    public IReadOnlyDictionary<string, string> Config => config;
+
     public CancellationToken Token { get; } = cancellationToken;
 
     public Guid User => Guid.Parse(config["facade-user"]);
