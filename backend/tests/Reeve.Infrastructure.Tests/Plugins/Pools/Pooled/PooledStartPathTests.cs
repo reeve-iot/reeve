@@ -226,6 +226,62 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_pooled_instance_that_exposes_peer_calls_is_listed_by_the_real_manager_and_answers_through_the_pool()
+    {
+        InstallPoolFixture();
+        SetConfig(("peer", "echo"));
+        manager = ManagerListing(FixtureTypeId);
+        RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None));
+        var callerId = Guid.NewGuid();
+        var access = new PluginPeerInvokeAccess(callerId, manager, Substitute.For<IPluginAuditSink>());
+
+        var listed = manager.GetPeerCallableInstances();
+        var invocation = access.InvokeAsync(FixtureTypeId, "hello");
+        string answer;
+        try
+        {
+            answer = await invocation.WaitAsync(HangGuard);
+        }
+        catch (TimeoutException) when (!invocation.IsCompleted)
+        {
+            throw new TimeoutException($"The test waited {HangGuard.TotalSeconds:0} s for the pooled peer to answer the invoke.");
+        }
+
+        var peer = listed.Should().ContainSingle().Which;
+        peer.InstanceId.Should().Be(_instanceId);
+        peer.PluginTypeId.Should().Be(FixtureTypeId);
+        peer.Handler.ExposesPeerCalls.Should().BeTrue();
+        access.GetPeers().Should().ContainSingle().Which.InstanceId.Should().Be(_instanceId);
+        answer.Should().Be($"unknown:{callerId:N}:hello");
+    }
+
+    [Fact]
+    public async Task A_pooled_instance_that_hides_its_peer_handler_is_not_listed_and_cannot_be_invoked()
+    {
+        InstallPoolFixture();
+        SetConfig(("peer", "hidden"));
+        manager = ManagerListing(FixtureTypeId);
+        RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None));
+        var access = new PluginPeerInvokeAccess(Guid.NewGuid(), manager, Substitute.For<IPluginAuditSink>());
+
+        manager.GetPeerCallableInstances().Should().BeEmpty();
+        var invoke = async () =>
+        {
+            var invocation = access.InvokeAsync(FixtureTypeId, "hello");
+            try
+            {
+                await invocation.WaitAsync(HangGuard);
+            }
+            catch (TimeoutException) when (!invocation.IsCompleted)
+            {
+                throw new TimeoutException($"The test waited {HangGuard.TotalSeconds:0} s for the hidden peer to refuse the invoke.");
+            }
+        };
+
+        await invoke.Should().ThrowAsync<PeerPluginNotAvailableException>();
+    }
+
+    [Fact]
     public async Task Stopping_the_instance_disposes_it_in_the_pool()
     {
         InstallPoolFixture();

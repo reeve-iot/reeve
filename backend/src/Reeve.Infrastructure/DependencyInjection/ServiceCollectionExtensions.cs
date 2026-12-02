@@ -908,6 +908,11 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Egress.PoolEgressAccess>()));
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.BaselineHostEndpoints>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolHostEndpoints>(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.BaselineHostEndpoints>());
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolHostEndpoints, Reeve.Infrastructure.Plugins.Pools.Pooled.DeviceHostEndpoints>();
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolHostEndpoints, Reeve.Infrastructure.Plugins.Pools.Pooled.DataHostEndpoints>();
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolHostEndpoints, Reeve.Infrastructure.Plugins.Pools.Pooled.WorkloadHostEndpoints>();
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolHostEndpoints, Reeve.Infrastructure.Plugins.Pools.Pooled.PeerHostEndpoints>();
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledInstanceCleanup, Reeve.Infrastructure.Plugins.Pools.Pooled.OAuthRefreshContextCleanup>();
         Reeve.Infrastructure.Plugins.Pools.Egress.PoolEgressRegistration.AddPoolEgress(services);
         services.AddPluginPoolHostedServices();
         services.AddHostedService<Reeve.Infrastructure.Plugins.PluginInstanceRecoveryHostedService>();

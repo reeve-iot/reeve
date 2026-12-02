@@ -773,10 +773,10 @@ deadline passed at once, while the other side keeps the slot until that call's h
 holds more such calls than the spare slots cover, a call that the gate admitted can be answered `busy`, and an urgent
 call has no retry. A gate refuses a limit whose sum with the urgent limit would reach the other side's 64. At most 16 of
 the 48 are for one owner, so that an instance with many slow calls cannot take every slot from the others. The owner is
-the instance: every host service call of an instance, and the backend's command, resync, redescribe and notification
-calls to it, carry the instance id as owner, while the backend's create, start, stop and dispose calls, its health read
-and its describe call carry none and are urgent. A call beyond a limit waits in a queue of its owner, calls without an
-owner sharing one, and a queue holds at most 1024 calls (`MaxQueuedPerOwner`): the call after that is refused at once
+the instance: every host service call of an instance, and the backend's command, resync, redescribe, notification and
+peer calls to it, carry the instance id as owner, while the backend's create, start, stop and dispose calls, its health
+read and its describe call carry none and are urgent. A call beyond a limit waits in a queue of its owner, calls without
+an owner sharing one, and a queue holds at most 1024 calls (`MaxQueuedPerOwner`): the call after that is refused at once
 with `busy`, so one instance's backlog costs neither unbounded memory nor the calls of other instances. A freed slot
 goes to the owners that have a call waiting and room to run in turn, one call each, the owner after the one served last
 first, so one owner's calls start in the order they were made and a deep backlog of one owner never delays another
@@ -790,7 +790,7 @@ when the call is made and covers the time in the queue: a call that is still que
 queue at once and fails as a call that missed its deadline does, a call that starts after waiting is given the rest of
 its deadline, and a call that is cancelled or abandoned leaves the queue at once; an owner with no call queued or
 outstanding is not tracked. The backend gives every call a deadline: 30 s for lifecycle calls, dispose, commands,
-resync, redescribe and notifications, and 2 s for a health refresh.
+resync, redescribe, notifications and peer calls, and 2 s for a health refresh.
 
 A failed answer carries a code, a message and optionally error data. The sender cuts the code to 128 characters, the
 message to 2048 and the data to at most 8 entries, with keys and values of at most 512 characters each; an entry
@@ -800,28 +800,29 @@ the caller's `PoolCallException` never exceeds them whatever the peer wrote; its
 request that does not fit into a frame of 1048576 bytes fails that call with `request_too_large` before anything is
 written, and the session carries on; an answer that does not fit fails with `response_too_large`.
 
-A plugin's host services call the backend through `host.log`, `host.audit`, `host.device-event`, `host.issue.raise`,
-`host.issue.clear`, `host.protect` and `host.unprotect`. Every call carries a 30 s deadline and the instance as its
-owner. The ordered calls (log, audit, device event and issues) also carry the instance's lane, so the backend handles
-one instance's ordered calls in the order they were sent; `host.protect` and `host.unprotect` carry no lane. Calls
-from the backend to the pool carry no lane: the manager's instance lane orders an instance's lifecycle calls, and the
-other calls to the pool are not ordered with respect to each other. Log entries are queued per instance (1024 at most,
-the oldest dropped and counted) and sent in batches of at most 100; a message or exception text is cut at 4096
+The baseline host services call the backend through `host.log`, `host.audit`, `host.device-event`, `host.issue.raise`,
+`host.issue.clear`, `host.protect` and `host.unprotect`; each of these calls carries a 30 s deadline and the instance as
+its owner. The ordered calls (log, audit, device event and issues) also carry the instance's lane, so the backend
+handles one instance's ordered calls in the order they were sent; `host.protect` and `host.unprotect` carry no lane.
+Calls from the backend to the pool carry no lane: the manager's instance lane orders an instance's lifecycle calls, and
+the other calls to the pool are not ordered with respect to each other. Log entries are queued per instance (1024 at
+most, the oldest dropped and counted) and sent in batches of at most 100; a message or exception text is cut at 4096
 characters and an event name at 256 per entry, and a batch is closed early so that it fits in a frame. The backend
 writes the rendered message at the level the entry carries. The pool gives the plugin's logger the lowest level the
-backend's logger for the instance had enabled when the instance was created, and does not follow a later change. A
-batch that cannot be sent is counted as dropped, and the next batch reports the count. When an instance is disposed
-its pending entries are flushed for at most the 30 s facade call deadline. Data protection blocks the calling thread,
+backend's logger for the instance had enabled when the instance was created, and does not follow a later change. A batch
+that cannot be sent is counted as dropped, and the next batch reports the count. When an instance is disposed its
+pending entries are flushed for at most the 30 s facade call deadline. Data protection blocks the calling thread,
 because the plugin contract is synchronous. When the session ends the pool waits at most 5 s for its instances to stop
 and dispose before it exits.
 
 ### The backend answers the pool's host calls and stands in for the plugin
 
-The backend answers the eleven `host.*` targets, most of them by calling the instance's own host services: `host.log` writes to the
+The backend answers the 47 `host.*` targets: the seven baseline targets by calling the instance's own host services: `host.log` writes to the
 instance's logger at the entry's level with its exception text appended (a non-zero dropped count becomes one warning),
 `host.audit` passes the metadata on as JSON, `host.device-event` calls the sink member its kind names,
 `host.issue.raise` and `host.issue.clear` call the issue registry, and `host.protect` and `host.unprotect` call the
-instance's data protector. The four egress targets are described in
+instance's data protector. The gated targets are listed in
+[a pooled plugin's host services](#a-pooled-plugins-host-services), and the four egress targets are described in
 [a pooled plugin's HTTP egress](#a-pooled-plugins-http-egress); `host.tls.roots` answers from the backend's TLS options. A call resolves its instance among the instances bound to the replica it arrived from; any
 other id is refused `instance_unknown`. A facade that throws fails only that call, so the session carries on, and the
 failure travels as a code with string data. `HostFaultMapping` maps `PluginPermissionDeniedException` to
@@ -882,10 +883,10 @@ that hit its 30 s bound, unbinds first: the plugin manager disposes the host ser
 binding refuses every host call that arrives after the start's token is cancelled, and the dispose of that copy gets no
 host services. A start whose pool answer arrives after its token was cancelled ends cancelled the same way, and a start
 that finished inside its bound keeps accepting host calls whatever happens to the token later. The input,
-notification sink and output capabilities the pool reports are exposed as proxies that call the matching `plugin.*`
-targets. A pool call that fails maps to `NotSupportedException` for `plugin_not_supported`, `TimeoutException` for
-`deadline_exceeded`, and otherwise to `PooledPluginCallException` carrying the code; a call after the pool process was
-lost fails at once with the text "The pool process that ran this plugin is not running."
+notification sink, output and peer call capabilities the pool reports are exposed as proxies that call the matching
+`plugin.*` targets. A pool call that fails maps to `NotSupportedException` for `plugin_not_supported`,
+`TimeoutException` for `deadline_exceeded`, and otherwise to `PooledPluginCallException` carrying the code; a call after
+the pool process was lost fails at once with the text "The pool process that ran this plugin is not running."
 
 `GetHealth()` never blocks and never throws. It returns the last report and, when no refresh is running, starts one with
 a 2 s deadline that includes the time the refresh waits for a free place at the gate, so a read sees the answer of the
@@ -919,17 +920,136 @@ instance does not drain state across a reload: the proxy exposes no drain capabi
 instance without capturing or restoring state.
 
 The backend reads the capabilities of a plugin object through `PluginCapabilities`, which asks the proxy and never
-casts it. The proxy answers `IInputPlugin`, `INotificationSink` and `IOutputPlugin` from what `plugin.create` reported.
-Blocks, triggers and alert subscribers of a pooled type still load in the backend.
+casts it. The proxy answers `IInputPlugin`, `INotificationSink`, `IOutputPlugin` and `IPeerCallHandler` from what
+`plugin.create` reported. Blocks, triggers and alert subscribers of a pooled type still load in the backend.
 
-A pooled plugin has the baseline host services: logger, audit sink, device events, issue registry, data protector, a
-cache local to the pool process, the replica id and the granted permissions and device types. The backend names the
-gated facades the instance's host services hold in `CreateInstanceRequest.Facades`, and `TryGet<T>()` answers the stub
-registered for `T` only when its facade name is among them; it creates the stub at the first call, answers the same
-object afterwards and disposes it with the host services. The stubs a pooled instance can have are `IHttpEgress` and
-`IHostTlsTrust`; `TryGet<T>()` answers null for every other gated facade, and a type that needs one is not listed. Of the capabilities of a plugin only the driver,
-the output and the notification capabilities are carried for a listed type: its discovery, onboarding, peer calls,
-HTTP endpoints, views, flows, drain and camera sources are not available.
+A pooled plugin has the baseline host services (logger, audit sink, device events, issue registry, data protector, a
+cache local to the pool process, the replica id and the granted permissions and device types) and the gated facades its
+grant holds, described in [a pooled plugin's host services](#a-pooled-plugins-host-services). Of the capabilities of a
+plugin the driver, the output, the notification and the peer call capabilities are carried for a listed type: its
+discovery, onboarding, HTTP endpoints, views, flows, drain and camera sources are not available.
+
+### A pooled plugin's host services
+
+The backend names the gated facades the instance's host services hold in `CreateInstanceRequest.Facades` when it
+creates the instance. `TryGet<T>()` in the pool answers the stub registered for `T` when its facade name is among them
+and `null` when it is not, so a facade the grant does not hold reads the same in the pool as in the backend. The pool
+creates a stub at the first call, answers the same object afterwards and disposes it with the host services. The
+interfaces `IObjectStorageAccess`, `IOutputPluginLocator` and `IPluginConnectionOwnership` are not carried:
+`TryGet<T>()` answers `null` for them whatever the grant, and a type that needs one is not listed. `IHttpEgress` and
+`IHostTlsTrust` are carried when the grant holds `http.outbound`, as [a pooled plugin's HTTP egress](#a-pooled-plugins-http-egress)
+describes; their four `host.*` targets are not in the table below. The device state feeds of `IDeviceReadAccess` exist, but `Subscribe` throws
+`NotSupportedException` and `Unsubscribe` does nothing, so a type that needs a feed is not listed either.
+
+| Facade | Interface | `host.*` targets |
+|---|---|---|
+| `devices.read` | `IDeviceReadAccess` | `devices.visible`, `devices.details`, `devices.get`, `devices.metadata.get`, `devices.metadata.set`, `devices.metadata.delete`, `devices.metadata.all` |
+| `devices.control` | `IDeviceControlAccess` | `devices.command`, `devices.raw-properties` |
+| `devices.events` | `IDeviceEventContribution` | `devices.contribute-event` |
+| `scenes` | `ISceneControlAccess` | `scenes.list`, `scenes.activate` |
+| `settings` | `ISettingsStoreAccess` | `settings.config.get`, `settings.config.save`, `settings.config.delete`, `settings.value.get`, `settings.value.save` |
+| `oauth.tokens` | `IOAuthClientTokenAccess` | `oauth.tokens.get` |
+| `cache` | `IPluginDistributedCache` | `cache.get`, `cache.get-delete`, `cache.set`, `cache.try-set`, `cache.remove` |
+| `push.devices` | `IPushDeviceAccess` | `push.list`, `push.delete` |
+| `workloads.commands` | `IWorkloadCommandSender` | `workloads.send`, `workloads.send-await`, `workloads.ownership` |
+| `workloads.observation` | `IWorkloadObservationView` | `observation.freshness`, `observation.catch-up`, `observation.checkpoint` |
+| `workloads.endpoints` | `IWorkloadEndpointResolver` | `workloads.endpoint` |
+| `peers` | `IPeerPluginInvoke` | `peers.list`, `peers.invoke` |
+
+Every instance holds `workloads.endpoints`; the other facades follow the grant. The scene service and the settings
+store reach the plugin through the facade's own lambda: the lambda runs in the pool and the service or store it
+receives is a stub whose members are the targets above. The registration of an OAuth refresh context uses
+`host.oauth.refresh-context.set` and `host.oauth.refresh-context.clear`, which no facade gates.
+
+The backend answers each target by asking the instance's own host services for the facade and calling it, the object
+`DefaultSubFacadeWiring` built for the instance, so the grant, the device type scope, the ownership checks and the
+audit run in the backend exactly as for a plugin that runs there. The pool performs no authorization or ownership
+check. A target whose facade the host services do not hold is refused `facade_not_granted`. A call can name only an
+instance that its own pool replica runs: the id in the request is resolved among the instances bound to the replica the
+call came from, and any other id is refused `instance_unknown`. The backend cannot tell which instance in the process
+made a call, so the pool process is the boundary.
+
+The baseline calls that carry the instance's lane are the log, audit, device event and issue calls. A gated call
+carries the owner and no lane: the plugin awaits it and orders its own calls, and a long call, such as a peer call or an
+awaited workload command, cannot hold up the instance's log entries and device events, or wait on its own lane for a
+plugin that calls back. A call has a deadline of 30 s that covers the time it waits at the gate. A call that carries a
+timeout of its own, `SendAdapterCommandAndAwaitAsync` and `CatchUpAsync`, has that timeout plus 10 s, so the host's
+answer to the timeout arrives before the deadline does. A call a plugin blocks a thread on is urgent and carries the
+owner and no lane: the data protector, `GetPeers()` and the registration and removal of an OAuth refresh context.
+
+An instance has at most 16 outstanding calls to the backend and at most 16 from it, inside the 48 each direction
+allows, so one instance with slow calls cannot take every place. The calls of the backend that count toward the 16 of
+an instance are its commands, typed commands, resync, redescribe, notifications and peer calls to the plugin; its
+create, start, stop, dispose and health calls are urgent, carry no owner and count toward neither limit. From the pool,
+every call of an instance counts toward its 16 except the calls a plugin blocks a thread on (the data protector,
+`GetPeers()` and the registration and removal of an OAuth refresh context). Those are urgent and count toward neither
+limit; they share the 8 urgent places of the pool's direction with every instance of the pool process.
+
+A failure of a facade call crosses as a code, a message and at most 8 named string values; a serialized exception never
+crosses. The pool re-creates the exception the SDK documents for the code and gives the plugin nothing else, and
+`HostCallFailedException` is internal to the pool process, so the plugin can only catch it as `Exception`, which is what
+an exception from inside the host is to a plugin in the backend. `HostFaultMapping` produces the codes from the
+exceptions of the facades, `HostCalls` consumes them.
+
+| Code | Raised for | Exception in the plugin |
+|---|---|---|
+| `permission_denied` | `PluginPermissionDeniedException` (data `permission`) | `PluginPermissionDeniedException` with that code |
+| `peer_not_available` | `PeerPluginNotAvailableException` (data `pluginTypeId`, `detail`) | `PeerPluginNotAvailableException` |
+| `peer_ambiguous` | `PeerPluginAmbiguousException` (data `pluginTypeId`, `matchCount`) | `PeerPluginAmbiguousException` |
+| `peer_failed` | `PeerInvokeException` | `PeerInvokeException` |
+| `argument_invalid` | `ArgumentException` and derived types | `ArgumentException` |
+| `invalid_operation` | `InvalidOperationException` itself | `InvalidOperationException` |
+| `not_supported` | `NotSupportedException` itself | `NotSupportedException` |
+| `cryptography_failed` | `CryptographicException` and derived types | `CryptographicException` |
+| `host_cancelled` | an `OperationCanceledException` the facade threw while the call's own token was not cancelled | `OperationCanceledException` |
+| `deadline_exceeded` | the call missed its deadline | `TimeoutException` |
+| `request_too_large` | the request does not fit into a frame | `ArgumentException` that names the target and the limit |
+| `host_failed` | any other exception, with its type name and message | `HostCallFailedException` |
+| any other code, such as `facade_not_granted`, `value_not_carried`, `instance_unknown`, `malformed_request`, `response_too_large`, `busy`, `session_ended` | | `HostCallFailedException` |
+
+A code whose data lacks a member the exception needs also becomes a `HostCallFailedException`. A facade's own
+cancellation reaches the plugin as an `OperationCanceledException`. A value or an answer larger than one frame (1 MiB)
+fails the call: a request is refused before anything is sent, with an `ArgumentException` that names the target and the
+limit, and an answer fails with `response_too_large`, whose message names the limit. A device list whose JSON exceeds
+one frame (1 MiB) does not fit. A stored setting that does not bind to the plugin's type fails with an error that names
+the type and never the value.
+
+A pooled plugin differs from one in the backend as follows.
+
+- The current value of an unmapped device property is a string, a boolean, a `long` or a `double`; `null` stays `null`
+  and an array or an object stays a `JsonElement`.
+- The lambda of `WithSceneServiceAsync` and of `WithSettingsStoreAsync` runs in the pool, and each call on the service
+  or the store is its own call into a backend scope, so two calls in one lambda are not one transaction.
+- `SaveValueAsync<TValue>` serializes by the declared type, as it does in the backend, and a stored value the plugin's
+  type cannot bind fails the call.
+- A time to live of the distributed cache travels in whole milliseconds, rounded up, and `null` stays `null`.
+- `SendAdapterCommandAndAwaitAsync` refuses a timeout that is not positive, as the backend does, and a timeout longer
+  than `int.MaxValue` milliseconds (about 24.8 days). `CatchUpAsync` takes what the view in the backend takes: a timeout
+  of zero, a negative timeout and `Timeout.InfiniteTimeSpan` mean no wait, and a timeout longer than `int.MaxValue`
+  milliseconds, about 24.8 days, is carried as that maximum.
+- `GetPeers()` and the registration and removal of an OAuth refresh context block the calling thread, because their
+  members are synchronous, as the data protector does.
+- The device state feeds refuse `Subscribe`, as above.
+
+A peer call needs the capability of the target: the pool reports `ExposesPeerCalls` of the plugin once, in the answer to
+`plugin.create`, and a later change of it is not seen until the instance is created again. `host.peers.invoke` carries
+the depth of the peer calls that led to the call, `plugin.peer.call` carries it back, and the pool keeps it in an
+`AsyncLocal` as the backend does, so the limit of 8 holds across processes. The depth a pool sends is taken as given
+within 0 to 8: `host.peers.invoke` refuses another depth, and a plugin type id that is empty, blank or longer than
+512 characters, with `malformed_request`. The limit stops an accidental loop; a deliberate loop is bounded by the 16
+outstanding calls of an instance and the 30 s deadline. A handler in the pool that throws `PeerInvokeException` reaches
+the caller as a `PeerInvokeException` with its message, cut to the error message limit; any other failure of the handler
+is the backend's "failed to handle the call", and a handler that answers `null` fails the call with "The peer handler
+answered nothing." A handler that throws `OperationCanceledException` while its token is not cancelled fails the call.
+A plugin in the backend sees the cancellation instead.
+
+A plugin registers its OAuth refresh context with `OAuthRefreshContextRegistry.Register`, from `StartAsync` or from a
+task it started there. In the pool the registration is a blocking call to the backend, which sets the context in the
+registry that the token refresh reads for the instance id, and `Remove` clears it. The backend also clears the context
+when the instance is stopped or disposed, when its start fails and when its pool is lost, through the cleanup that runs
+when an instance is unbound. A registration that arrives after the instance was unbound is cleared at once, so a
+stopped instance leaves no context behind. Registering for another instance is refused in the pool and never reaches the
+backend.
 
 ### A pooled plugin's HTTP egress
 

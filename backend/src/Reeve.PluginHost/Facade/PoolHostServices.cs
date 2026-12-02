@@ -11,6 +11,8 @@ internal sealed class PoolHostServices : IPluginHostServices, IAsyncDisposable
 {
     public static readonly TimeSpan CallDeadline = TimeSpan.FromSeconds(30);
 
+    public static readonly TimeSpan TimedCallMargin = TimeSpan.FromSeconds(10);
+
     private readonly PoolMemoryCache cache = new();
     private readonly PoolLogForwarder logForwarder;
 
@@ -25,6 +27,7 @@ internal sealed class PoolHostServices : IPluginHostServices, IAsyncDisposable
         DeviceEvents = new PoolDeviceEventSink(request.InstanceId, calls);
         IssueRegistry = new PoolIssueRegistry(request.InstanceId, calls);
         DataProtector = new PoolDataProtector(request.InstanceId, calls);
+        RefreshContexts = new PoolOAuthRefreshContexts(request.InstanceId, calls);
         ReplicaId = request.ReplicaId;
         GrantedPermissions = request.GrantedPermissions.ToArray();
         GrantedDeviceTypes = ScopeOf(request);
@@ -45,6 +48,8 @@ internal sealed class PoolHostServices : IPluginHostServices, IAsyncDisposable
     public string ReplicaId { get; }
 
     internal PoolFacades Facades { get; }
+
+    internal PoolOAuthRefreshContexts RefreshContexts { get; }
 
     public IReadOnlyCollection<string> GrantedPermissions { get; }
 

@@ -44,12 +44,26 @@ public abstract class PooledManagerTestBase : PluginInstanceManagerExitTestCore
 
     protected override DomainMetrics CreateMetrics() => TestDomainMetrics.Create();
 
-    protected void InstallPoolFixture()
+    protected void InstallPoolFixture(IReadOnlyCollection<string>? requestedPermissions = null)
     {
         Install(InstalledVersion, FixtureName, FixtureTypeId);
         using var db = NewDb();
-        db.PluginInstallations.Add(new PluginInstallation(
-            Guid.NewGuid(), FixtureTypeId, InstalledVersion, Guid.NewGuid(), DateTimeOffset.UtcNow));
+        var installation = new PluginInstallation(
+            Guid.NewGuid(), FixtureTypeId, InstalledVersion, Guid.NewGuid(), DateTimeOffset.UtcNow);
+        if (requestedPermissions is not null)
+        {
+            installation.SetArtifactSnapshot(null, JsonSerializer.Serialize(new
+            {
+                pluginTypeId = FixtureTypeId,
+                version = InstalledVersion,
+                displayName = "Fixture",
+                dllAssetName = "PluginForPool.dll",
+                sha256 = new string('0', 64),
+                permissions = requestedPermissions,
+            }));
+        }
+
+        db.PluginInstallations.Add(installation);
         db.PluginInstances.Add(new PluginInstance(_instanceId, FixtureTypeId, "Instance", true, DateTimeOffset.UtcNow));
         db.SaveChanges();
     }
