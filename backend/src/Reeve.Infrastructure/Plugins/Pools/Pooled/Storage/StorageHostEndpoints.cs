@@ -19,6 +19,10 @@ internal sealed class StorageHostEndpoints(HostEndpoints endpoints, PooledHandle
         endpoints.Handle(session, replicaId, StorageTargets.Metadata, json.StorageKeyRequest, json.StorageMetadataResponse, request => request.InstanceId, MetadataAsync);
         endpoints.Handle(session, replicaId, StorageTargets.Delete, json.StorageKeyRequest, json.StorageFlagResponse, request => request.InstanceId, DeleteAsync);
         endpoints.Handle(session, replicaId, StorageTargets.Limits, instance, json.StorageLimitsResponse, request => request.InstanceId, LimitsAsync);
+        endpoints.Handle(session, replicaId, StorageTargets.Put, json.StoragePutRequest, empty, request => request.InstanceId, PutAsync);
+        endpoints.Handle(session, replicaId, StorageTargets.WriteOpen, json.StorageWriteOpenRequest, json.StorageWriteOpenResponse, request => request.InstanceId, WriteOpenAsync);
+        endpoints.Handle(session, replicaId, StorageTargets.WriteChunk, json.StorageWriteChunkRequest, empty, request => request.InstanceId, WriteChunkAsync);
+        endpoints.Handle(session, replicaId, StorageTargets.WriteCommit, json.StorageHandleRequest, empty, request => request.InstanceId, WriteCommitAsync);
         endpoints.Handle(session, replicaId, StorageTargets.ReadOpen, json.StorageKeyRequest, json.StorageReadOpenResponse, request => request.InstanceId, ReadOpenAsync);
         endpoints.Handle(session, replicaId, StorageTargets.ReadNext, json.StorageHandleRequest, json.StorageChunkResponse, request => request.InstanceId, ReadNextAsync);
         endpoints.Handle(session, replicaId, StorageTargets.ListOpen, json.StorageListOpenRequest, json.StorageListResponse, request => request.InstanceId, ListOpenAsync);
@@ -60,6 +64,55 @@ internal sealed class StorageHostEndpoints(HostEndpoints endpoints, PooledHandle
 
     private static Task<StorageLimitsResponse> LimitsAsync(PooledBinding binding, InstanceRef request, CancellationToken cancellationToken) =>
         GuardedAsync(() => Task.FromResult(new StorageLimitsResponse(StorageOf(binding).Limits.MaxObjectSizeBytes)));
+
+    private static Task<PoolEmpty> PutAsync(PooledBinding binding, StoragePutRequest request, CancellationToken cancellationToken) =>
+        GuardedAsync(async () =>
+        {
+            RequireChunkSize(request.Data);
+            await StorageOf(binding).PutBytesAsync(request.Key, request.Data, new PutOptions(request.Sensitive), cancellationToken).ConfigureAwait(false);
+            return new PoolEmpty();
+        });
+
+    private Task<StorageWriteOpenResponse> WriteOpenAsync(PooledBinding binding, StorageWriteOpenRequest request, CancellationToken cancellationToken) =>
+        GuardedAsync(() =>
+        {
+            var upload = PooledUpload.Start(StorageOf(binding), request.Key, request.SizeHint, new PutOptions(request.Sensitive));
+            var handleId = handles.Open(binding, upload, closeWhenIdle: true);
+            return Task.FromResult(new StorageWriteOpenResponse(handleId));
+        });
+
+    private Task<PoolEmpty> WriteChunkAsync(PooledBinding binding, StorageWriteChunkRequest request, CancellationToken cancellationToken) =>
+        GuardedAsync(async () =>
+        {
+            RequireChunkSize(request.Data);
+            return await StepAsync<PooledUpload, PoolEmpty>(
+                binding,
+                request.HandleId,
+                async upload =>
+                {
+                    await upload.WriteAsync(request.Data, cancellationToken).ConfigureAwait(false);
+                    return (new PoolEmpty(), false);
+                }).ConfigureAwait(false);
+        });
+
+    private Task<PoolEmpty> WriteCommitAsync(PooledBinding binding, StorageHandleRequest request, CancellationToken cancellationToken) =>
+        GuardedAsync(() =>
+            StepAsync<PooledUpload, PoolEmpty>(
+                binding,
+                request.HandleId,
+                async upload =>
+                {
+                    await upload.CommitAsync(cancellationToken).ConfigureAwait(false);
+                    return (new PoolEmpty(), true);
+                }));
+
+    private static void RequireChunkSize(byte[] data)
+    {
+        if (data.Length > StorageWireLimits.ChunkBytes)
+        {
+            throw new PoolCallException(HostFaultCodes.ArgumentInvalid, $"A chunk holds at most {StorageWireLimits.ChunkBytes} bytes.");
+        }
+    }
 
     private Task<StorageReadOpenResponse> ReadOpenAsync(PooledBinding binding, StorageKeyRequest request, CancellationToken cancellationToken) =>
         GuardedAsync(async () =>

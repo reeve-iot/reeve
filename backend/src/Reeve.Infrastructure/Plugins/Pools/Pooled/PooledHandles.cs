@@ -14,6 +14,11 @@ internal static class PooledHandleLimits
     public static readonly TimeSpan IdleTimeout = TimeSpan.FromMinutes(2);
 }
 
+internal interface IPooledHandleAbort
+{
+    void Abort();
+}
+
 internal sealed class PooledHandleUse<T>(T resource, Action release) : IDisposable
     where T : class
 {
@@ -138,6 +143,10 @@ internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<P
         {
             await DisposeEntryAsync(entry!).ConfigureAwait(false);
         }
+        else if (entry is not null)
+        {
+            AbortInUse(entry);
+        }
     }
 
     public int Count<T>(PooledBinding binding)
@@ -149,28 +158,57 @@ internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<P
         }
     }
 
-    public void Unbound(PooledBinding binding)
+    public bool IsInUse(PooledBinding binding, Guid handleId)
     {
-        foreach (var entry in DetachAll(binding))
+        lock (gate)
         {
-            StartDisposal(entry);
+            return table.TryGetValue(binding, out var handles) && handles.TryGetValue(handleId, out var entry) && entry.InUse;
         }
     }
 
-    public async ValueTask DisposeAsync() =>
-        await Task.WhenAll(DetachEverything().Select(DisposeEntryAsync)).ConfigureAwait(false);
+    public void Unbound(PooledBinding binding)
+    {
+        var (toDispose, toAbort) = DetachAll(binding);
+        foreach (var entry in toDispose)
+        {
+            StartDisposal(entry);
+        }
+
+        foreach (var entry in toAbort)
+        {
+            AbortInUse(entry);
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        var (toDispose, toAbort) = DetachEverything();
+        foreach (var entry in toAbort)
+        {
+            AbortInUse(entry);
+        }
+
+        await Task.WhenAll(toDispose.Select(DisposeEntryAsync)).ConfigureAwait(false);
+    }
 
     public void Dispose()
     {
-        foreach (var entry in DetachEverything())
+        var (toDispose, toAbort) = DetachEverything();
+        foreach (var entry in toDispose)
         {
             StartDisposal(entry);
         }
+
+        foreach (var entry in toAbort)
+        {
+            AbortInUse(entry);
+        }
     }
 
-    private List<Entry> DetachEverything()
+    private (List<Entry> ToDispose, List<Entry> ToAbort) DetachEverything()
     {
         List<Entry> toDispose = [];
+        List<Entry> toAbort = [];
         lock (gate)
         {
             disposed = true;
@@ -182,18 +220,23 @@ internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<P
                     {
                         toDispose.Add(entry);
                     }
+                    else
+                    {
+                        toAbort.Add(entry);
+                    }
                 }
             }
 
             table.Clear();
         }
 
-        return toDispose;
+        return (toDispose, toAbort);
     }
 
-    private List<Entry> DetachAll(PooledBinding binding)
+    private (List<Entry> ToDispose, List<Entry> ToAbort) DetachAll(PooledBinding binding)
     {
         List<Entry> toDispose = [];
+        List<Entry> toAbort = [];
         lock (gate)
         {
             unbound.AddOrUpdate(binding, binding);
@@ -205,11 +248,32 @@ internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<P
                     {
                         toDispose.Add(entry);
                     }
+                    else
+                    {
+                        toAbort.Add(entry);
+                    }
                 }
             }
         }
 
-        return toDispose;
+        return (toDispose, toAbort);
+    }
+
+    private void AbortInUse(Entry entry)
+    {
+        if (entry.Resource is not IPooledHandleAbort abortable)
+        {
+            return;
+        }
+
+        try
+        {
+            abortable.Abort();
+        }
+        catch (Exception exception)
+        {
+            LogCloseFailed(logger, exception, entry.Binding.InstanceId, entry.HandleId);
+        }
     }
 
     private static bool Detach(Entry entry)

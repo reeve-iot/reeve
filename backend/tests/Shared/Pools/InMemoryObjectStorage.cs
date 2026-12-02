@@ -9,8 +9,10 @@ internal sealed partial class InMemoryObjectStorage(long maxObjectSizeBytes = 50
     private readonly object gate = new();
     private readonly Dictionary<string, Stored> objects = [];
     private readonly List<ThrottledStream> opened = [];
+    private readonly List<PutRecord> puts = [];
     private readonly TimeProvider time = timeProvider ?? TimeProvider.System;
     private Exception? nextFailure;
+    private TaskCompletionSource? putReadGate;
     private int openListings;
     private int listingDisposals;
 
@@ -26,6 +28,19 @@ internal sealed partial class InMemoryObjectStorage(long maxObjectSizeBytes = 50
             }
         }
     }
+
+    public IReadOnlyList<PutRecord> Puts
+    {
+        get
+        {
+            lock (gate)
+            {
+                return puts.ToList();
+            }
+        }
+    }
+
+    public void HoldPutReads(TaskCompletionSource readGate) => Volatile.Write(ref putReadGate, readGate);
 
     public int OpenListings => Volatile.Read(ref openListings);
 
@@ -134,25 +149,47 @@ internal sealed partial class InMemoryObjectStorage(long maxObjectSizeBytes = 50
 
     public async Task PutStreamAsync(string key, Stream source, long? sizeHint = null, PutOptions? options = null, CancellationToken ct = default)
     {
-        ThrowIfFailing();
-        ValidateKey(key);
-        if (sizeHint is { } hint)
-        {
-            EnsureWithinCap(hint);
-        }
-
-        using var collected = new MemoryStream();
-        var buffer = new byte[16 * 1024];
-        int read;
-        while ((read = await source.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
-        {
-            EnsureWithinCap(collected.Length + read);
-            collected.Write(buffer, 0, read);
-        }
-
+        var record = new PutRecord(key, ct);
         lock (gate)
         {
-            Store(key, collected.ToArray(), options?.Sensitive ?? false);
+            puts.Add(record);
+        }
+
+        try
+        {
+            ThrowIfFailing();
+            ValidateKey(key);
+            if (sizeHint is { } hint)
+            {
+                EnsureWithinCap(hint);
+            }
+
+            var held = Volatile.Read(ref putReadGate);
+            if (held is not null)
+            {
+                record.ReadHeldSource.TrySetResult();
+                await held.Task.WaitAsync(ct).ConfigureAwait(false);
+            }
+
+            using var collected = new MemoryStream();
+            var buffer = new byte[16 * 1024];
+            int read;
+            while ((read = await source.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+            {
+                EnsureWithinCap(collected.Length + read);
+                collected.Write(buffer, 0, read);
+            }
+
+            ct.ThrowIfCancellationRequested();
+            ThrowIfFailing();
+            lock (gate)
+            {
+                Store(key, collected.ToArray(), options?.Sensitive ?? false);
+            }
+        }
+        finally
+        {
+            record.EndedSource.TrySetResult();
         }
     }
 
@@ -233,7 +270,7 @@ internal sealed partial class InMemoryObjectStorage(long maxObjectSizeBytes = 50
     {
         if (size > Limits.MaxObjectSizeBytes)
         {
-            throw new ArgumentException($"The object of {size} bytes exceeds the cap of {Limits.MaxObjectSizeBytes} bytes.");
+            throw new ArgumentOutOfRangeException(nameof(size), size, $"Object size {size} bytes exceeds the maximum of {Limits.MaxObjectSizeBytes} bytes.");
         }
     }
 
@@ -262,6 +299,21 @@ internal sealed partial class InMemoryObjectStorage(long maxObjectSizeBytes = 50
     private sealed record Stored(byte[] Data, bool Sensitive, DateTimeOffset CreatedUtc, DateTimeOffset UpdatedUtc)
     {
         public ObjectMetadata Metadata(string key) => new(key, Data.LongLength, CreatedUtc, UpdatedUtc);
+    }
+
+    internal sealed class PutRecord(string key, CancellationToken token)
+    {
+        internal TaskCompletionSource ReadHeldSource { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        internal TaskCompletionSource EndedSource { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public string Key { get; } = key;
+
+        public CancellationToken Token { get; } = token;
+
+        public Task ReadHeld => ReadHeldSource.Task;
+
+        public Task Ended => EndedSource.Task;
     }
 
     internal sealed class ThrottledStream(byte[] data, int maxBytesPerRead) : Stream

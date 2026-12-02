@@ -88,6 +88,18 @@ internal sealed class StorageEndpointRig : IAsyncDisposable
     public Task<PoolEmpty> CloseAsync(Guid handleId, Guid? instanceId = null) =>
         CallAsync(StorageTargets.Close, new StorageHandleRequest(instanceId ?? InstanceId, handleId), PoolStorageJson.Default.StorageHandleRequest, PoolProtocolJson.Default.PoolEmpty);
 
+    public Task<PoolEmpty> PutAsync(string key, byte[] data, bool sensitive = false, Guid? instanceId = null) =>
+        CallAsync(StorageTargets.Put, new StoragePutRequest(instanceId ?? InstanceId, key, data, sensitive), PoolStorageJson.Default.StoragePutRequest, PoolProtocolJson.Default.PoolEmpty);
+
+    public Task<StorageWriteOpenResponse> WriteOpenAsync(string key, long? sizeHint = null, bool sensitive = false, Guid? instanceId = null) =>
+        CallAsync(StorageTargets.WriteOpen, new StorageWriteOpenRequest(instanceId ?? InstanceId, key, sizeHint, sensitive), PoolStorageJson.Default.StorageWriteOpenRequest, PoolStorageJson.Default.StorageWriteOpenResponse);
+
+    public Task<PoolEmpty> WriteChunkAsync(Guid handleId, byte[] data, Guid? instanceId = null, CancellationToken cancellationToken = default) =>
+        Pair.B.CallAsync(StorageTargets.WriteChunk, new StorageWriteChunkRequest(instanceId ?? InstanceId, handleId, data), PoolStorageJson.Default.StorageWriteChunkRequest, PoolProtocolJson.Default.PoolEmpty, null, null, cancellationToken);
+
+    public Task<PoolEmpty> WriteCommitAsync(Guid handleId, Guid? instanceId = null, CancellationToken cancellationToken = default) =>
+        Pair.B.CallAsync(StorageTargets.WriteCommit, new StorageHandleRequest(instanceId ?? InstanceId, handleId), PoolStorageJson.Default.StorageHandleRequest, PoolProtocolJson.Default.PoolEmpty, null, null, cancellationToken);
+
     public async ValueTask DisposeAsync()
     {
         await Pair.DisposeAsync();
