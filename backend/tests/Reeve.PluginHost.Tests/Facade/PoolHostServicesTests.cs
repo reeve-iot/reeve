@@ -48,12 +48,10 @@ public sealed class PoolHostServicesTests
         host.TryGet<IObjectStorageAccess>().Should().BeNull();
         host.TryGet<IOutputPluginLocator>().Should().BeNull();
         host.TryGet<IHostTlsTrust>().Should().BeNull();
-        host.TryGet<IPluginConnectionOwnership>().Should().BeNull();
         host.Has<IHttpEgress>().Should().BeFalse();
         host.Has<IObjectStorageAccess>().Should().BeFalse();
         host.Has<IOutputPluginLocator>().Should().BeFalse();
         host.Has<IHostTlsTrust>().Should().BeFalse();
-        host.Has<IPluginConnectionOwnership>().Should().BeFalse();
     }
 
     [Fact]

@@ -108,6 +108,8 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
 
     public async ValueTask DisposeAsync() => await StopAllAsync(CancellationToken.None).ConfigureAwait(false);
 
+    internal IReadOnlyCollection<Guid> InstanceIds => slots.Keys.ToArray();
+
     internal PoolHostServices? HostServicesOf(Guid instanceId) =>
         slots.TryGetValue(instanceId, out var slot) ? slot.TryHostServices() : null;
 

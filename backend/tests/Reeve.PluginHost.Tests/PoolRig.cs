@@ -44,9 +44,10 @@ internal sealed class PoolRig : IAsyncDisposable
     public GatedPoolCaller Caller { get; }
     public PoolInstanceHost Host { get; }
 
-    public static async Task<PoolRig> StartAsync(Action<PoolPluginLoadContext>? contextCreated = null, PoolSessionOptions? sessionOptions = null)
+    public static async Task<PoolRig> StartAsync(Action<PoolPluginLoadContext>? contextCreated = null, PoolSessionOptions? sessionOptions = null, Action<PoolRig>? beforeStart = null)
     {
         var rig = new PoolRig(contextCreated, sessionOptions);
+        beforeStart?.Invoke(rig);
         await rig.Pair.StartAsync();
         return rig;
     }

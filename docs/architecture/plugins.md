@@ -929,8 +929,9 @@ A pooled plugin has the baseline host services: logger, audit sink, device event
 cache local to the pool process, the replica id and the granted permissions and device types. The backend names the
 gated facades the instance's host services hold in `CreateInstanceRequest.Facades`, and `TryGet<T>()` answers the stub
 registered for `T` only when its facade name is among them; it creates the stub at the first call, answers the same
-object afterwards and disposes it with the host services. No gated facade has a stub yet, so `TryGet<T>()` answers
-null for every gated facade and a type that needs one is not listed. Of the capabilities of a plugin only the driver,
+object afterwards and disposes it with the host services. The connection ownership facade
+(`IPluginConnectionOwnership`) is the gated facade a pooled instance carries; `TryGet<T>()` answers null for every other
+gated facade and a type that needs one is not listed. Of the capabilities of a plugin only the driver,
 the output and the notification capabilities are carried for a listed type: its discovery, onboarding, peer calls,
 HTTP endpoints, views, flows, drain and camera sources are not available.
 

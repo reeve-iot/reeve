@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Reeve.PluginAbstractions.Cluster;
 using Reeve.PluginHost.Protocol.Plugins;
 
 namespace Reeve.PluginHost.Facade;
@@ -16,6 +17,7 @@ internal sealed partial class PoolFacades : IAsyncDisposable
     {
         granted = request.Facades.ToHashSet(StringComparer.Ordinal);
         this.logger = logger;
+        Add<IPluginConnectionOwnership>(HostFacades.ConnectionOwnership, () => new PoolConnectionOwnership(request.InstanceId, calls, timeProvider, logger));
     }
 
     public T? TryGet<T>()
@@ -40,6 +42,15 @@ internal sealed partial class PoolFacades : IAsyncDisposable
             }
 
             return (T)registration.Stub;
+        }
+    }
+
+    internal T? TryGetCreated<T>()
+        where T : class
+    {
+        lock (gate)
+        {
+            return registrations.TryGetValue(typeof(T), out var registration) ? registration.Stub as T : null;
         }
     }
 

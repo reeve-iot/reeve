@@ -11,7 +11,7 @@ public sealed partial class PoolSession : IAsyncDisposable
 {
     private const int NotStarted = 0;
     private const int Running = 1;
-    private const int Ended = 2;
+    private const int Finished = 2;
     private const int NotEnded = -1;
 
     private const string HandlerFailedMessage = "The handler failed.";
@@ -30,9 +30,11 @@ public sealed partial class PoolSession : IAsyncDisposable
     private readonly Dictionary<string, Queue<QueuedRequest>> lanes = [];
     private readonly SemaphoreSlim writeLock = new(1, 1);
     private readonly CancellationTokenSource sessionCancellation = new();
+    private readonly CancellationTokenSource endedCancellation = new();
     private int state = NotStarted;
     private int endReason = NotEnded;
     private int heartbeatQueued;
+    private int endedSignalled;
     private int inboundCount;
     private long lastRequestId;
 
@@ -64,6 +66,8 @@ public sealed partial class PoolSession : IAsyncDisposable
         this.timeProvider = timeProvider;
         this.logger = logger;
     }
+
+    public CancellationToken Ended => endedCancellation.Token;
 
     public void Handle(string target, PoolRequestHandler handler)
     {
@@ -311,8 +315,9 @@ public sealed partial class PoolSession : IAsyncDisposable
     private void End(PoolSessionEnd reason)
     {
         Interlocked.CompareExchange(ref endReason, (int)reason, NotEnded);
-        Interlocked.Exchange(ref state, Ended);
+        Interlocked.Exchange(ref state, Finished);
         sessionCancellation.Cancel();
+        SignalEnded();
         foreach (var id in pending.Keys)
         {
             if (pending.TryRemove(id, out var removed))
@@ -324,6 +329,26 @@ public sealed partial class PoolSession : IAsyncDisposable
         foreach (var call in inbound.Values)
         {
             CancelHandler(call);
+        }
+    }
+
+    private void SignalEnded()
+    {
+        if (Interlocked.Exchange(ref endedSignalled, 1) == 0)
+        {
+            _ = CancelEndedAsync();
+        }
+    }
+
+    private async Task CancelEndedAsync()
+    {
+        try
+        {
+            await endedCancellation.CancelAsync().ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            LogEndedCancellationFailed(logger, exception);
         }
     }
 
@@ -433,7 +458,7 @@ public sealed partial class PoolSession : IAsyncDisposable
 
         try
         {
-            if (Volatile.Read(ref state) == Ended)
+            if (Volatile.Read(ref state) == Finished)
             {
                 CancelHandler(call);
             }
@@ -679,6 +704,9 @@ public sealed partial class PoolSession : IAsyncDisposable
 
     [LoggerMessage(Level = LogLevel.Error, Message = "A cancellation callback registered by a pool handler threw.")]
     private static partial void LogHandlerCancellationFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A callback registered on the end of the session threw.")]
+    private static partial void LogEndedCancellationFailed(ILogger logger, Exception exception);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The session ended with a protocol error {Code}: {Detail}")]
     private static partial void LogProtocolError(ILogger logger, string code, string? detail);
