@@ -1,5 +1,7 @@
 using Microsoft.Extensions.Logging;
+using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Storage;
 
 namespace Reeve.PluginHost.Facade;
 
@@ -16,6 +18,7 @@ internal sealed partial class PoolFacades : IAsyncDisposable
     {
         granted = request.Facades.ToHashSet(StringComparer.Ordinal);
         this.logger = logger;
+        Add<IObjectStorageAccess>(HostFacades.Storage, () => new PoolObjectStorageAccess(new PoolObjectStorage(request.InstanceId, calls)));
     }
 
     public T? TryGet<T>()
