@@ -184,6 +184,35 @@ public sealed class PooledPluginTests
     }
 
     [Fact]
+    public async Task A_host_call_made_while_the_plugin_is_being_created_reaches_the_backend()
+    {
+        await using var rig = await PooledRig.StartAsync();
+        var instance = rig.NewInstance(("ctor-event", "1"));
+
+        await instance.Plugin.StartAsync(CancellationToken.None);
+
+        await instance.Events.Received(1).DeviceStateChangedAsync("ctor-1", "{\"n\":1}", Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_refused_create_leaves_no_binding()
+    {
+        await using var rig = await PooledRig.StartAsync();
+        var instance = rig.NewInstance();
+        var request = new CreateInstanceRequest(
+            instance.InstanceId, PooledRig.FixtureTypeId, PoolFixtureAssemblies.PathOf("PluginForPool"),
+            new Dictionary<string, string>(), rig.ReplicaId.Value.ToString("D"), [], true, [], 0);
+        await rig.Calls.CallAsync(
+            PluginTargets.Create, request, PoolPluginJson.Default.CreateInstanceRequest,
+            PoolPluginJson.Default.CreateInstanceResponse, new PoolCallOptions(), CancellationToken.None);
+
+        var start = () => instance.Plugin.StartAsync(CancellationToken.None);
+
+        (await start.Should().ThrowAsync<PooledPluginCallException>()).Which.Code.Should().Be(PluginCallCodes.InstanceExists);
+        instance.Binding.Should().BeNull();
+    }
+
+    [Fact]
     public async Task A_command_that_never_returns_fails_at_the_call_deadline()
     {
         await using var rig = await PooledRig.StartAsync(new PoolSessionOptions { HeartbeatInterval = TimeSpan.FromDays(1), LivenessTimeout = TimeSpan.FromDays(3) });

@@ -694,13 +694,13 @@ On a miss the replica calls `plugin.describe` on its local default pool with a 3
 replicas of one build that store the same key both succeed and keep one row. A row for an assembly that is not
 installed, or for another build, stays in place.
 
-Starting the plugin waits for the local replica of the default pool, calls `plugin.create` with the 30 s lifecycle
-budget, binds the instance once it succeeded, then calls `plugin.start` with the same budget; a failure unbinds the
-instance and attempts `plugin.dispose` once. The input, notification sink and output capabilities the pool reports are
-exposed as proxies that call the matching `plugin.*` targets. A pool call that fails maps to `NotSupportedException` for
-`plugin_not_supported`, `TimeoutException` for `deadline_exceeded`, and otherwise to `PooledPluginCallException`
-carrying the code; a call after the pool process was lost fails at once with the text "The pool process that ran this
-plugin is not running."
+Starting the plugin waits for the local replica of the default pool, binds the instance to the replica before it calls
+`plugin.create` with the 30 s lifecycle budget, so host calls made while the plugin is created are accepted, then calls
+`plugin.start` with the same budget; a failure unbinds the instance and attempts `plugin.dispose` once. The input,
+notification sink and output capabilities the pool reports are exposed as proxies that call the matching `plugin.*`
+targets. A pool call that fails maps to `NotSupportedException` for `plugin_not_supported`, `TimeoutException` for
+`deadline_exceeded`, and otherwise to `PooledPluginCallException` carrying the code; a call after the pool process was
+lost fails at once with the text "The pool process that ran this plugin is not running."
 
 `GetHealth()` never blocks and never throws. It returns the last report and, when no refresh is running, starts one with
 a 2 s deadline that includes the time the refresh waits for a free place at the gate, so a read sees the answer of the

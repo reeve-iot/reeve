@@ -34,6 +34,11 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
             WaitForFile(Setting("create", "")["wait:".Length..]);
         }
 
+        if (Setting("ctor-event", "") == "1")
+        {
+            host.DeviceEvents.DeviceStateChangedAsync("ctor-1", "{\"n\":1}", CancellationToken.None).GetAwaiter().GetResult();
+        }
+
         _healthMode = Setting("health", "");
         if (config.TryGetValue("health", out var health) && Enum.TryParse<PluginHealthStatus>(health, true, out var parsed))
         {
