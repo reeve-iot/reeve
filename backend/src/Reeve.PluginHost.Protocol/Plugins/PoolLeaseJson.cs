@@ -1,0 +1,16 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Reeve.PluginHost.Protocol.Plugins;
+
+[JsonSourceGenerationOptions(JsonSerializerDefaults.Web, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, RespectNullableAnnotations = true, RespectRequiredConstructorParameters = true)]
+[JsonSerializable(typeof(LeaseAcquireRequest))]
+[JsonSerializable(typeof(LeaseAcquireResponse))]
+[JsonSerializable(typeof(LeaseCheckRequest))]
+[JsonSerializable(typeof(LeaseCheckResponse))]
+[JsonSerializable(typeof(LeaseReleaseRequest))]
+[JsonSerializable(typeof(LeaseLostNotice))]
+[JsonSerializable(typeof(HolderTypedCommandRequest))]
+[JsonSerializable(typeof(HolderRawCommandRequest))]
+[JsonSerializable(typeof(HolderResyncRequest))]
+public sealed partial class PoolLeaseJson : JsonSerializerContext;

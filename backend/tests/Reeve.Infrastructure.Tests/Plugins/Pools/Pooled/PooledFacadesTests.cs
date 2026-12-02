@@ -5,6 +5,7 @@ using NSubstitute.ExceptionExtensions;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.Cluster;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
@@ -29,6 +30,15 @@ public sealed class PooledFacadesTests
         var names = PooledFacades.NamesHeldBy(host);
 
         names.Should().Equal(HostFacades.DevicesRead, HostFacades.Peers);
+    }
+
+    [Fact]
+    public void Host_services_that_hold_the_connection_ownership_name_it()
+    {
+        var host = Substitute.For<IPluginHostServices>();
+        host.Has<IPluginConnectionOwnership>().Returns(true);
+
+        PooledFacades.NamesHeldBy(host).Should().Equal(HostFacades.ConnectionOwnership);
     }
 
     [Fact]

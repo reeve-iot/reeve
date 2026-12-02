@@ -8,6 +8,8 @@ using Microsoft.Extensions.Hosting;
 using NSubstitute;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Plugins.Pools.Leases;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Tests.Shared;
 using StackExchange.Redis;
 using Xunit;
@@ -18,6 +20,24 @@ public sealed class PoolRegistrationTests
 {
     [Fact]
     public void The_pool_process_launcher_and_the_supervisor_are_built_from_the_real_registration()
+    {
+        using var provider = BuildProvider();
+
+        provider.GetRequiredService<IPoolProcessLauncher>().Should().BeOfType<DotnetPoolProcessLauncher>();
+        provider.GetRequiredService<DefaultPoolSupervisor>().Should().NotBeNull();
+    }
+
+    [Fact]
+    public void The_lease_endpoints_and_the_lease_cleanup_are_built_from_the_real_registration()
+    {
+        using var provider = BuildProvider();
+
+        provider.GetServices<IPoolHostEndpoints>().Should().ContainSingle(endpoints => endpoints is LeaseHostEndpoints);
+        provider.GetServices<IPooledInstanceCleanup>().Should().ContainSingle(cleanup => cleanup is PooledLeases);
+        provider.GetRequiredService<PooledInstances>().Should().NotBeNull();
+    }
+
+    private static ServiceProvider BuildProvider()
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
@@ -36,10 +56,7 @@ public sealed class PoolRegistrationTests
         services.RemoveAll<IConnectionMultiplexer>();
         services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
         services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
-        using var provider = services.BuildServiceProvider();
-
-        provider.GetRequiredService<IPoolProcessLauncher>().Should().BeOfType<DotnetPoolProcessLauncher>();
-        provider.GetRequiredService<DefaultPoolSupervisor>().Should().NotBeNull();
+        return services.BuildServiceProvider();
     }
 
     private sealed class StubEnvironment : IWebHostEnvironment
