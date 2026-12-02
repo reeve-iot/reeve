@@ -614,13 +614,15 @@ delay. A launcher or process failure is logged and counts as a failed start; it 
 are in [configuration](../operations/configuration.md#the-default-pool-process).
 
 The backend releases a process that has exited without waiting for its descendants. It reads the pool's output until
-both streams end, but for at most `OutputDrainBudget` (2 s) after the exit, and then disposes the process handle, so a
-child that a plugin started and that still holds the pool's output cannot keep the pool from being launched again.
+both streams end, but for at most `OutputDrainBudget` (2 s) after the exit. It then disposes the two output readers,
+which ends the reads that are still pending, and the process handle. A child that a plugin started and that still holds
+the pool's output cannot keep the pool from being launched again, and what it writes later is no longer logged.
 Each relaunch the supervisor schedules is counted in `reeve_pool_restarts_total`.
 
 The backend keeps the last 20 lines of the pool's output, each cut to `PoolCallLimits.MaxErrorMessageLength`. When a
 pool ends that the backend did not ask to stop, or that exits with a code other than 0 after it was asked to, the
-backend logs one Error entry with the pool id, the replica id, how the session ended, the exit code and those lines. An
+backend logs one Error entry with the pool id, the replica id, how the session ended, whether it asked the pool to stop
+and whether it had to kill the process, the exit code and those lines. An
 unhandled exception on a plugin thread is in them, with the stack that names the plugin. Lines the backend could not
 log are counted, and the count is logged at Warning when the process is released.
 

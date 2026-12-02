@@ -24,6 +24,8 @@ internal sealed partial class DefaultPoolSupervisor(
         internal PoolSessionEnd? SessionEnd { get; set; }
 
         internal bool AskedToStop { get; set; }
+
+        internal bool Killed { get; set; }
     }
 
     private readonly DefaultPoolOptions pool = options.Value.Default;
@@ -175,7 +177,7 @@ internal sealed partial class DefaultPoolSupervisor(
         {
             if (!process.Exited.IsCompleted)
             {
-                end.AskedToStop = true;
+                end.Killed = true;
                 process.Kill();
             }
         }
@@ -212,6 +214,7 @@ internal sealed partial class DefaultPoolSupervisor(
                 replicaId.Value,
                 end.SessionEnd?.ToString() ?? "none",
                 end.AskedToStop,
+                end.Killed,
                 exitCode?.ToString(CultureInfo.InvariantCulture) ?? "unknown",
                 Environment.NewLine + (output.Length == 0 ? "(no output)" : string.Join(Environment.NewLine, output)));
         }
@@ -422,8 +425,8 @@ internal sealed partial class DefaultPoolSupervisor(
     [LoggerMessage(Level = LogLevel.Information, Message = "Pool {PoolId} process exited with code {ExitCode}.")]
     private static partial void LogProcessExited(ILogger logger, string poolId, int exitCode);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Pool {PoolId} replica {ReplicaId} ended (session end: {SessionEnd}, asked to stop: {AskedToStop}) with exit code {ExitCode}. Last output:{Output}")]
-    private static partial void LogEnded(ILogger logger, string poolId, Guid replicaId, string sessionEnd, bool askedToStop, string exitCode, string output);
+    [LoggerMessage(Level = LogLevel.Error, Message = "Pool {PoolId} replica {ReplicaId} ended (session end: {SessionEnd}, asked to stop: {AskedToStop}, killed: {Killed}) with exit code {ExitCode}. Last output:{Output}")]
+    private static partial void LogEnded(ILogger logger, string poolId, Guid replicaId, string sessionEnd, bool askedToStop, bool killed, string exitCode, string output);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Pool {PoolId} output dropped {Count} lines.")]
     private static partial void LogOutputDropped(ILogger logger, string poolId, long count);

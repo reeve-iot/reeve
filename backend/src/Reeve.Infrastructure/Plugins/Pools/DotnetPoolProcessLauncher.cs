@@ -17,7 +17,12 @@ internal sealed class DotnetPoolProcessLauncher : IPoolProcessLauncher
 
     private readonly string? hostExecutable;
 
-    internal DotnetPoolProcessLauncher(string? hostExecutable = null)
+    public DotnetPoolProcessLauncher()
+        : this(null)
+    {
+    }
+
+    internal DotnetPoolProcessLauncher(string? hostExecutable)
     {
         this.hostExecutable = hostExecutable;
     }
@@ -101,7 +106,7 @@ internal sealed class DotnetPoolProcessLauncher : IPoolProcessLauncher
             .Cast<DictionaryEntry>()
             .Select(entry => new KeyValuePair<string, string>((string)entry.Key, (string?)entry.Value ?? string.Empty));
 
-    private sealed class DotnetPoolProcess : IPoolProcess
+    internal sealed class DotnetPoolProcess : IPoolProcess
     {
         private readonly Process process;
         private readonly AnonymousPipeServerStream toPool;
@@ -129,6 +134,8 @@ internal sealed class DotnetPoolProcessLauncher : IPoolProcessLauncher
         public Stream ToPool => toPool;
 
         public Task<int> Exited { get; }
+
+        public Task OutputEnded => Task.WhenAll(standardOutput.Completed, standardError.Completed);
 
         public IReadOnlyList<string> LastOutputLines => tail.Snapshot();
 
@@ -182,6 +189,8 @@ internal sealed class DotnetPoolProcessLauncher : IPoolProcessLauncher
             {
             }
 
+            process.StandardOutput.Dispose();
+            process.StandardError.Dispose();
             process.Dispose();
         }
 

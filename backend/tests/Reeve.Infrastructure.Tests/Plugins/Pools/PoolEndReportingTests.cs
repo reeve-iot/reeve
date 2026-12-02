@@ -36,6 +36,21 @@ public sealed class PoolEndReportingTests
     }
 
     [Fact]
+    public async Task A_pool_killed_after_its_session_ended_is_not_reported_as_asked_to_stop()
+    {
+        await using var rig = new SupervisorRig();
+        await rig.StartAsync();
+        var (process, _, _) = await rig.PublishAsync(1);
+
+        process.ClosePoolSide();
+        await process.Killed.WaitAsync(HangGuard);
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(1));
+
+        rig.Logs.Entries.Should().ContainSingle(entry =>
+            entry.Level == LogLevel.Error && entry.Message.Contains("asked to stop: False") && entry.Message.Contains("killed: True"));
+    }
+
+    [Fact]
     public async Task A_pool_that_exits_zero_after_it_was_asked_to_stop_logs_nothing_at_error()
     {
         await using var rig = new SupervisorRig();

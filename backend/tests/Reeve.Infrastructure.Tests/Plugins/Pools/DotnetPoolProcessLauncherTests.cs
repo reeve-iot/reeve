@@ -132,6 +132,8 @@ public sealed class DotnetPoolProcessLauncherTests
             (await process.Exited.WaitAsync(HangGuard)).Should().Be(0);
 
             await process.DisposeAsync().AsTask().WaitAsync(HangGuard);
+
+            await ((DotnetPoolProcessLauncher.DotnetPoolProcess)process).OutputEnded.WaitAsync(HangGuard);
         }
         finally
         {
