@@ -45,7 +45,7 @@ internal sealed class PoolHostServices : IPluginHostServices, IAsyncDisposable
 
     public PluginDeviceTypeScope GrantedDeviceTypes { get; }
 
-    public static PoolCallOptions OptionsFor(Guid instanceId) => new(CallDeadline, instanceId.ToString("N"));
+    public static PoolCallOptions OptionsFor(Guid instanceId) => new(CallDeadline, instanceId.ToString("N"), instanceId.ToString("N"));
 
     public T? TryGet<T>()
         where T : class => null;

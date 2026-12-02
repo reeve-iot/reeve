@@ -304,6 +304,23 @@ public sealed class PooledPluginTests
     }
 
     [Fact]
+    public async Task Calls_of_an_instance_carry_its_owner_and_lifecycle_calls_carry_none()
+    {
+        await using var rig = await PooledRig.StartAsync();
+        var probe = rig.NewProbe();
+        var instance = rig.NewInstance(("probe", probe.Path));
+        await instance.Plugin.StartAsync(CancellationToken.None);
+
+        await instance.Plugin.TryGetCapability<IInputPlugin>()!.TriggerResyncAsync(CancellationToken.None);
+        await instance.Plugin.DisposeAsync();
+
+        rig.Calls.OwnersOf(PluginTargets.Resync).Should().Equal(instance.InstanceId.ToString("N"));
+        rig.Calls.OwnersOf(PluginTargets.Create).Should().Equal((string?)null);
+        rig.Calls.OwnersOf(PluginTargets.Start).Should().Equal((string?)null);
+        rig.Calls.OwnersOf(PluginTargets.Dispose).Should().Equal((string?)null);
+    }
+
+    [Fact]
     public async Task Disposing_an_older_object_does_not_unbind_a_newer_object_of_the_same_instance()
     {
         await using var rig = await PooledRig.StartAsync();

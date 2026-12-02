@@ -13,6 +13,7 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
     private readonly int maxOutstanding;
     private readonly object sync = new();
     private readonly LinkedList<Pending> queue = new();
+    private readonly Dictionary<string, int> outstandingByOwner = [];
     private int outstanding;
     private bool closed;
     private bool draining;
@@ -59,6 +60,7 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
         var completion = new TaskCompletionSource<TResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
         Pending? pending = null;
         pending = new Pending(
+            options.Owner,
             options.Deadline,
             timeProvider.GetTimestamp(),
             remaining => Begin(
@@ -79,9 +81,9 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
                 return Task.FromException<TResponse>(Ended());
             }
 
-            if (outstanding < maxOutstanding && queue.Count == 0 && !draining)
+            if (queue.Count == 0 && !draining && HasRoom(pending.Owner))
             {
-                outstanding++;
+                Take(pending.Owner);
                 startNow = true;
             }
             else if (Volatile.Read(ref pending.State) == Waiting)
@@ -102,7 +104,7 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
         {
             if (!pending.TryBegin(timeProvider))
             {
-                Release();
+                Release(pending.Owner);
             }
         }
         else
@@ -184,15 +186,36 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
         finally
         {
             pending.Registration.Dispose();
-            Release();
+            Release(pending.Owner);
         }
     }
 
-    private void Release()
+    private bool HasRoom(string? owner) =>
+        outstanding < maxOutstanding && (owner is null || !outstandingByOwner.TryGetValue(owner, out var count) || count < PoolCallLimits.MaxOutstandingPerOwner);
+
+    private void Take(string? owner)
+    {
+        outstanding++;
+        if (owner is not null)
+        {
+            outstandingByOwner[owner] = outstandingByOwner.GetValueOrDefault(owner) + 1;
+        }
+    }
+
+    private void Free(string? owner)
+    {
+        outstanding--;
+        if (owner is not null && --outstandingByOwner[owner] == 0)
+        {
+            outstandingByOwner.Remove(owner);
+        }
+    }
+
+    private void Release(string? owner)
     {
         lock (sync)
         {
-            outstanding--;
+            Free(owner);
         }
 
         Drain();
@@ -212,34 +235,47 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
 
         while (true)
         {
-            Pending next;
+            List<Pending> batch = [];
             lock (sync)
             {
-                if (outstanding >= maxOutstanding || queue.First is not { } head)
+                for (var node = queue.First; node is not null && outstanding < maxOutstanding;)
+                {
+                    var following = node.Next;
+                    if (HasRoom(node.Value.Owner))
+                    {
+                        Take(node.Value.Owner);
+                        batch.Add(node.Value);
+                        queue.Remove(node);
+                        node.Value.Node = null;
+                    }
+
+                    node = following;
+                }
+
+                if (batch.Count == 0)
                 {
                     draining = false;
                     return;
                 }
-
-                next = head.Value;
-                queue.RemoveFirst();
-                next.Node = null;
-                outstanding++;
             }
 
-            if (!next.TryBegin(timeProvider))
+            foreach (var next in batch)
             {
-                lock (sync)
+                if (!next.TryBegin(timeProvider))
                 {
-                    outstanding--;
+                    lock (sync)
+                    {
+                        Free(next.Owner);
+                    }
                 }
             }
         }
     }
 
-    private sealed class Pending(TimeSpan? deadline, long enteredAt, Action<TimeSpan?> begin)
+    private sealed class Pending(string? owner, TimeSpan? deadline, long enteredAt, Action<TimeSpan?> begin)
     {
         public int State;
+        public string? Owner { get; } = owner;
         public CancellationTokenRegistration Registration;
         public Action<Exception>? Fail;
         public LinkedListNode<Pending>? Node;

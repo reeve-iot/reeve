@@ -14,6 +14,17 @@ namespace Reeve.PluginHost.Tests.Facade;
 public sealed class PoolFacadeTests
 {
     [Fact]
+    public void A_facade_call_of_an_instance_is_ordered_in_its_lane_and_counted_against_its_owner()
+    {
+        var id = Guid.NewGuid();
+
+        var options = PoolHostServices.OptionsFor(id);
+
+        options.Lane.Should().Be(id.ToString("N"));
+        options.Owner.Should().Be(id.ToString("N"));
+    }
+
+    [Fact]
     public async Task Each_device_event_kind_reaches_the_backend_with_its_values()
     {
         await using var rig = await PoolRig.StartAsync();
@@ -68,7 +79,7 @@ public sealed class PoolFacadeTests
         await rig.CreateAsync(rig.CreateRequest(id, null, ("emit", "huge-state,raw-state")));
 
         await rig.StartInstanceAsync(id);
-        await rig.WaitForLogAsync("huge-state failed with PoolProtocolException");
+        await rig.WaitForLogAsync("huge-state failed with PoolCallException");
         var health = await rig.HealthAsync(id);
 
         rig.Recorded<DeviceEventRequest>().Should().ContainSingle().Which.StateJson.Should().Be("{\"on\":true}");

@@ -9,6 +9,7 @@ internal sealed class RecordingPoolCaller(IPoolCaller inner) : IPoolCaller
 
     private readonly object gate = new();
     private readonly List<string> targets = [];
+    private readonly List<(string Target, string? Owner)> owners = [];
     private readonly List<(string Target, int Count, TaskCompletionSource Signal)> waiting = [];
     private readonly Dictionary<string, Hold> holds = [];
     private readonly Dictionary<string, Block> blocks = [];
@@ -21,6 +22,14 @@ internal sealed class RecordingPoolCaller(IPoolCaller inner) : IPoolCaller
             {
                 return targets.ToList();
             }
+        }
+    }
+
+    public IReadOnlyList<string?> OwnersOf(string target)
+    {
+        lock (gate)
+        {
+            return owners.Where(entry => entry.Target == target).Select(entry => entry.Owner).ToList();
         }
     }
 
@@ -78,6 +87,7 @@ internal sealed class RecordingPoolCaller(IPoolCaller inner) : IPoolCaller
         lock (gate)
         {
             targets.Add(target);
+            owners.Add((target, options.Owner));
             var reached = targets.Count(candidate => candidate == target);
             foreach (var entry in waiting.Where(entry => entry.Target == target && reached >= entry.Count).ToList())
             {

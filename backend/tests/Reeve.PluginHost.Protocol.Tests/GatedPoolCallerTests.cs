@@ -265,6 +265,166 @@ public sealed class GatedPoolCallerTests
         construct.Should().Throw<ArgumentOutOfRangeException>();
     }
 
+    [Fact]
+    public async Task An_owner_at_its_limit_does_not_delay_another_owners_calls()
+    {
+        await using var pair = new SessionPair();
+        var peer = new GatedPeer(21);
+        peer.Register(pair.B);
+        await pair.StartAsync();
+        using var caller = new GatedPoolCaller(pair.A, pair.TimeA);
+        var owner = new PoolCallOptions(Owner: "a");
+
+        var held = Enumerable.Range(1, 20).Select(number => Call(caller, number, owner)).ToList();
+        for (var number = 1; number <= PoolCallLimits.MaxOutstandingPerOwner; number++)
+        {
+            await peer.Entered(number).WaitAsync(HangGuard);
+        }
+
+        var other = Call(caller, 21, new PoolCallOptions(Owner: "b"));
+        await peer.Entered(21).WaitAsync(HangGuard);
+        peer.Release(21);
+        await other.WaitAsync(HangGuard);
+
+        peer.Seen.Should().BeEquivalentTo(Enumerable.Range(1, 16).Append(21));
+        caller.Queued.Should().Be(4);
+        for (var number = 1; number <= 20; number++)
+        {
+            peer.Release(number);
+        }
+
+        await Task.WhenAll(held).WaitAsync(HangGuard);
+    }
+
+    [Fact]
+    public async Task An_owners_waiting_calls_start_in_arrival_order_as_its_slots_free_up()
+    {
+        await using var pair = new SessionPair();
+        var peer = new GatedPeer(20);
+        peer.Register(pair.B);
+        await pair.StartAsync();
+        using var caller = new GatedPoolCaller(pair.A, pair.TimeA);
+        var owner = new PoolCallOptions(Owner: "a");
+
+        var calls = Enumerable.Range(1, 20).Select(number => Call(caller, number, owner)).ToList();
+        for (var number = 1; number <= 16; number++)
+        {
+            await peer.Entered(number).WaitAsync(HangGuard);
+        }
+
+        for (var number = 17; number <= 20; number++)
+        {
+            peer.Release(number - 16);
+            await peer.Entered(number).WaitAsync(HangGuard);
+        }
+
+        peer.Seen.Take(16).Should().BeEquivalentTo(Enumerable.Range(1, 16));
+        peer.Seen.Skip(16).Should().Equal(17, 18, 19, 20);
+        for (var number = 1; number <= 20; number++)
+        {
+            peer.Release(number);
+        }
+
+        await Task.WhenAll(calls).WaitAsync(HangGuard);
+    }
+
+    [Fact]
+    public async Task Calls_without_an_owner_are_limited_only_by_the_total()
+    {
+        await using var pair = new SessionPair();
+        var peer = new GatedPeer(PoolCallLimits.MaxOutstanding + 1);
+        peer.Register(pair.B);
+        await pair.StartAsync();
+        using var caller = new GatedPoolCaller(pair.A, pair.TimeA);
+
+        var calls = Enumerable.Range(1, PoolCallLimits.MaxOutstanding + 1).Select(number => Call(caller, number)).ToList();
+        for (var number = 1; number <= PoolCallLimits.MaxOutstanding; number++)
+        {
+            await peer.Entered(number).WaitAsync(HangGuard);
+        }
+
+        caller.Queued.Should().Be(1);
+        peer.Release(1);
+        await peer.Entered(PoolCallLimits.MaxOutstanding + 1).WaitAsync(HangGuard);
+        for (var number = 2; number <= PoolCallLimits.MaxOutstanding + 1; number++)
+        {
+            peer.Release(number);
+        }
+
+        await Task.WhenAll(calls).WaitAsync(HangGuard);
+    }
+
+    [Fact]
+    public async Task The_total_limit_still_holds_across_owners()
+    {
+        await using var pair = new SessionPair();
+        var peer = new GatedPeer(65);
+        peer.Register(pair.B);
+        await pair.StartAsync();
+        using var caller = new GatedPoolCaller(pair.A, pair.TimeA);
+
+        var calls = new List<Task<Greeting>>();
+        for (var number = 1; number <= 64; number++)
+        {
+            calls.Add(Call(caller, number, new PoolCallOptions(Owner: $"owner-{(number - 1) / 16}")));
+        }
+
+        calls.Add(Call(caller, 65, new PoolCallOptions(Owner: "owner-4")));
+        for (var number = 1; number <= PoolCallLimits.MaxOutstanding; number++)
+        {
+            await peer.Entered(number).WaitAsync(HangGuard);
+        }
+
+        peer.Seen.Should().BeEquivalentTo(Enumerable.Range(1, PoolCallLimits.MaxOutstanding));
+        caller.Queued.Should().Be(17);
+        peer.Release(1);
+        await peer.Entered(49).WaitAsync(HangGuard);
+        peer.Seen.Should().HaveCount(PoolCallLimits.MaxOutstanding + 1);
+        for (var number = 2; number <= 65; number++)
+        {
+            peer.Release(number);
+        }
+
+        await Task.WhenAll(calls).WaitAsync(HangGuard);
+        peer.MaxConcurrent.Should().Be(PoolCallLimits.MaxOutstanding);
+    }
+
+    [Fact]
+    public async Task A_waiting_call_of_a_full_owner_fails_at_its_deadline_and_leaves_the_queue()
+    {
+        await using var pair = new SessionPair();
+        var peer = new GatedPeer(18);
+        peer.Register(pair.B);
+        await pair.StartAsync();
+        using var caller = new GatedPoolCaller(pair.A, pair.TimeA);
+        var deadline = TimeSpan.FromSeconds(5);
+
+        var held = Enumerable.Range(1, 16).Select(number => Call(caller, number, new PoolCallOptions(Owner: "a"))).ToList();
+        for (var number = 1; number <= 16; number++)
+        {
+            await peer.Entered(number).WaitAsync(HangGuard);
+        }
+
+        var waiting = Call(caller, 17, new PoolCallOptions(deadline, Owner: "a"));
+        var queuedBehind = Call(caller, 18, new PoolCallOptions(Owner: "a"));
+        caller.Queued.Should().Be(2);
+        pair.TimeA.Advance(deadline);
+
+        var failure = await waiting.Invoking(task => task).Should().ThrowAsync<PoolCallException>().WaitAsync(HangGuard);
+        failure.Which.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
+        caller.Queued.Should().Be(1);
+        peer.Release(1);
+        await peer.Entered(18).WaitAsync(HangGuard);
+        peer.Seen.Should().NotContain(17);
+        for (var number = 2; number <= 16; number++)
+        {
+            peer.Release(number);
+        }
+
+        peer.Release(18);
+        await Task.WhenAll(held.Append(queuedBehind)).WaitAsync(HangGuard);
+    }
+
     private static JsonTypeInfo<Greeting> BlockingGreetings(TaskCompletionSource entered, TaskCompletionSource release)
     {
         var options = new JsonSerializerOptions { TypeInfoResolver = new DefaultJsonTypeInfoResolver() };

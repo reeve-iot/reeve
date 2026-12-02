@@ -659,12 +659,23 @@ call of the slot, so a dispose waits for a getter that is still running.
 
 A host call that waits on its instance's lane holds one of the backend's inbound slots (64 per session). A call that was
 cancelled, or whose deadline passed while it waited, keeps its slot until it reaches the head of its lane. Each side
-therefore keeps at most 48 of its own requests outstanding, which stays below the other side's inbound limit. A call
-beyond the 48 waits in a queue that starts calls in the order they were made. Its deadline starts when the call is made
-and covers the time in the queue: a call that is still queued when its deadline passes leaves the queue at once and
+therefore keeps at most 48 of its own requests outstanding, which stays below the other side's inbound limit, and at
+most 16 of them for one owner, so that an instance with many slow calls cannot take every slot from the others. The
+owner is the instance: every host service call of an instance, and the backend's command, resync, redescribe and
+notification calls to it, carry the instance id as owner, while lifecycle, dispose, health and describe calls carry none
+and count only toward the 48. A call beyond a limit waits in a queue; among the calls that may start, the one made first
+starts first, so one owner's calls start in the order they were made while another owner's call passes them. Its
+deadline starts when the call is made and covers the time in the queue: a call that is still queued when its deadline passes leaves the queue at once and
 fails as a call that missed its deadline does, a call that starts after waiting is given the rest of its deadline, and a
-call that is cancelled or abandoned leaves the queue at once. The backend gives every call a deadline: 30 s for
+call that is cancelled or abandoned leaves the queue at once. Starting waiting calls looks at each queued call once, so
+its cost grows with the queue, while leaving the queue stays constant. The backend gives every call a deadline: 30 s for
 lifecycle calls, dispose, commands, resync, redescribe and notifications, and 2 s for a health refresh.
+
+A failed answer carries a code, a message of at most 2048 characters and optionally error data: at most 8 entries,
+each value at most 512 characters; what exceeds this is dropped or cut, and a cut never splits a surrogate pair. The
+caller's `PoolCallException` exposes the same entries, empty when there are none. A request that does not fit into a
+frame of 1048576 bytes fails that call with `request_too_large` before anything is written, and the session carries on;
+an answer that does not fit fails with `response_too_large`.
 
 A plugin's host services call the backend through `host.log`, `host.audit`, `host.device-event`, `host.issue.raise`,
 `host.issue.clear`, `host.protect` and `host.unprotect`. Every call carries a 30 s deadline and the instance's lane, so

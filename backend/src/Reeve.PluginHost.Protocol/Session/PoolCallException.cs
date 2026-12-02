@@ -1,8 +1,19 @@
 namespace Reeve.PluginHost.Protocol.Session;
 
-public sealed class PoolCallException(string code, string message) : Exception(message)
+public sealed class PoolCallException : Exception
 {
-    public string Code { get; } = code;
+    private static readonly IReadOnlyDictionary<string, string> NoData = new Dictionary<string, string>();
+
+    public PoolCallException(string code, string message, IReadOnlyDictionary<string, string>? data = null)
+        : base(message)
+    {
+        Code = code;
+        Data = data is { Count: > 0 } ? new Dictionary<string, string>(data) : NoData;
+    }
+
+    public string Code { get; }
+
+    public new IReadOnlyDictionary<string, string> Data { get; }
 }
 
 public static class PoolCallCodes
@@ -11,6 +22,7 @@ public static class PoolCallCodes
     public const string HandlerFailed = "handler_failed";
     public const string DeadlineExceeded = "deadline_exceeded";
     public const string Busy = "busy";
+    public const string RequestTooLarge = "request_too_large";
     public const string ResponseTooLarge = "response_too_large";
     public const string SessionEnded = "session_ended";
     public const string MalformedRequest = "malformed_request";
@@ -25,5 +37,8 @@ public static class PoolRequestMeta
 public static class PoolCallLimits
 {
     public const int MaxOutstanding = 48;
+    public const int MaxOutstandingPerOwner = 16;
     public const int MaxErrorMessageLength = 2048;
+    public const int MaxErrorDataEntries = 8;
+    public const int MaxErrorDataValueLength = 512;
 }
