@@ -21,6 +21,7 @@ public sealed partial class PoolFixturePlugin : IInputPlugin, INotificationSink
     private readonly IPluginHostServices _host;
     private readonly int _instanceNumber;
     private readonly FixtureBackground _background = new();
+    private readonly Lock _probeLock = new();
     private PluginHealthStatus _status = PluginHealthStatus.Healthy;
     private string _healthMode;
 
@@ -335,7 +336,10 @@ public sealed partial class PoolFixturePlugin : IInputPlugin, INotificationSink
     {
         if (_config.TryGetValue("probe", out var path) && path.Length > 0)
         {
-            File.AppendAllText(path, line + Environment.NewLine);
+            lock (_probeLock)
+            {
+                File.AppendAllText(path, line + Environment.NewLine);
+            }
         }
     }
 }

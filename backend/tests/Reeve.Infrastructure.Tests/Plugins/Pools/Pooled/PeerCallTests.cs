@@ -208,7 +208,7 @@ public sealed class PeerCallTests
 
         try
         {
-            await scene.WaitForLineAsync(peer, "peer-entered", "the peer to enter its handler", count: 2);
+            await scene.WaitForLineAsync(peer, "peer-entered", "the peer to enter its handler", count: 2, watched: [firstCall, secondCall]);
             var full = await Record.ExceptionAsync(() => scene.HealthAsync(peer));
             full.Should().BeOfType<PoolCallException>().Which.Code.Should().Be(PoolCallCodes.Busy, "both handler slots of the pool session are held by the blocked peer");
 
@@ -468,11 +468,19 @@ public sealed class PeerCallTests
             }
         }
 
-        public async Task WaitForLineAsync(Peer peer, string line, string waitedFor, int count = 1)
+        public async Task WaitForLineAsync(Peer peer, string line, string waitedFor, int count = 1, Task[]? watched = null)
         {
             try
             {
-                await peer.Probe.WaitForLineAsync(line, count).WaitAsync(Guard);
+                var reached = peer.Probe.WaitForLineAsync(line, count);
+                var finished = await Task.WhenAny([reached, .. watched ?? []]).WaitAsync(Guard);
+                if (finished != reached)
+                {
+                    await finished;
+                    throw new InvalidOperationException($"A call that was to wait for {waitedFor} ended early; the probe holds: {Text(peer)}");
+                }
+
+                await reached;
             }
             catch (TimeoutException)
             {
