@@ -97,7 +97,28 @@ internal sealed class PoolRig : IAsyncDisposable
     public Task<PoolEmpty> DisposeInstanceAsync(Guid instanceId, CancellationToken cancellationToken = default) =>
         CallEmptyAsync(PluginTargets.Dispose, instanceId, cancellationToken);
 
-    public Task<PoolEmpty> ResyncAsync(Guid instanceId, CancellationToken cancellationToken = default, bool forwarded = false) =>
+    public Task<PoolEmpty> ResyncAsync(Guid instanceId, CancellationToken cancellationToken = default) =>
+        CallEmptyAsync(PluginTargets.Resync, instanceId, cancellationToken);
+
+    public Task<PoolEmpty> CommandAsync(Guid instanceId, string source, string name, string payloadJson, CancellationToken cancellationToken = default) =>
+        CallAsync(
+            PluginTargets.Command,
+            new RawCommandRequest(instanceId, source, name, payloadJson),
+            PoolPluginJson.Default.RawCommandRequest,
+            PoolProtocolJson.Default.PoolEmpty,
+            null,
+            cancellationToken);
+
+    public Task<PoolEmpty> TypedCommandAsync(Guid instanceId, string source, DeviceCommand command, CancellationToken cancellationToken = default) =>
+        CallAsync(
+            PluginTargets.TypedCommand,
+            new TypedCommandRequest(instanceId, source, command),
+            PoolPluginJson.Default.TypedCommandRequest,
+            PoolProtocolJson.Default.PoolEmpty,
+            null,
+            cancellationToken);
+
+    public Task<PoolEmpty> ResyncForwardedAsync(Guid instanceId, bool forwarded, CancellationToken cancellationToken = default) =>
         CallAsync(
             PluginTargets.Resync,
             new ResyncRequest(instanceId, forwarded),
@@ -106,7 +127,7 @@ internal sealed class PoolRig : IAsyncDisposable
             null,
             cancellationToken);
 
-    public Task<PoolEmpty> CommandAsync(Guid instanceId, string source, string name, string payloadJson, CancellationToken cancellationToken = default, bool forwarded = false) =>
+    public Task<PoolEmpty> CommandForwardedAsync(Guid instanceId, string source, string name, string payloadJson, bool forwarded, CancellationToken cancellationToken = default) =>
         CallAsync(
             PluginTargets.Command,
             new RawCommandRequest(instanceId, source, name, payloadJson, forwarded),
@@ -115,7 +136,7 @@ internal sealed class PoolRig : IAsyncDisposable
             null,
             cancellationToken);
 
-    public Task<PoolEmpty> TypedCommandAsync(Guid instanceId, string source, DeviceCommand command, CancellationToken cancellationToken = default, bool forwarded = false) =>
+    public Task<PoolEmpty> TypedCommandForwardedAsync(Guid instanceId, string source, DeviceCommand command, bool forwarded, CancellationToken cancellationToken = default) =>
         CallAsync(
             PluginTargets.TypedCommand,
             new TypedCommandRequest(instanceId, source, command, forwarded),

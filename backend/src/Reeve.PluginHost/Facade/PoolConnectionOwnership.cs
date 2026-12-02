@@ -7,7 +7,7 @@ using Reeve.PluginHost.Protocol.Plugins;
 
 namespace Reeve.PluginHost.Facade;
 
-internal sealed partial class PoolConnectionOwnership(Guid instanceId, HostCalls calls, TimeProvider timeProvider, ILogger logger)
+internal sealed partial class PoolConnectionOwnership(Guid instanceId, HostCalls calls, TimeProvider timeProvider, ILogger logger, bool ready = true)
     : IPluginConnectionOwnership, IAsyncDisposable
 {
     private readonly object gate = new();
@@ -19,12 +19,14 @@ internal sealed partial class PoolConnectionOwnership(Guid instanceId, HostCalls
     private bool checking;
     private bool disposed;
     private bool lostForGood;
+    private bool isReady = ready;
 
     public bool IsMultiReplica => true;
 
     public async Task<IPluginConnectionLease?> TryAcquireAsync(string resourceId, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(resourceId);
+        RequireReady();
         BeginAcquire();
         try
         {
@@ -95,6 +97,25 @@ internal sealed partial class PoolConnectionOwnership(Guid instanceId, HostCalls
                 cancellationToken,
                 PoolLeaseLimits.HolderCallDeadline,
                 holder: true));
+    }
+
+    internal int LeaseCount
+    {
+        get
+        {
+            lock (gate)
+            {
+                return leases.Count;
+            }
+        }
+    }
+
+    internal void MarkReady()
+    {
+        lock (gate)
+        {
+            isReady = true;
+        }
     }
 
     internal void Attach(IReevePlugin plugin)
@@ -177,6 +198,17 @@ internal sealed partial class PoolConnectionOwnership(Guid instanceId, HostCalls
         foreach (var lease in held)
         {
             lease.Lose();
+        }
+    }
+
+    internal void Forget(PoolLease lease)
+    {
+        lock (gate)
+        {
+            if (leases.TryGetValue(lease.Id, out var held) && ReferenceEquals(held, lease))
+            {
+                leases.Remove(lease.Id);
+            }
         }
     }
 
@@ -273,6 +305,17 @@ internal sealed partial class PoolConnectionOwnership(Guid instanceId, HostCalls
         }
 
         return lease;
+    }
+
+    private void RequireReady()
+    {
+        lock (gate)
+        {
+            if (!isReady)
+            {
+                throw new InvalidOperationException("A connection lease can be acquired once the plugin instance has been created: from StartAsync on, not from its factory or constructor.");
+            }
+        }
     }
 
     private void BeginAcquire()

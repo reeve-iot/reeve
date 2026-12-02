@@ -371,8 +371,10 @@ public sealed class PoolHolderCallTests
         await using var attachedLate = new PoolFacades(request, calls, time, new RecordingLoggerFactory().CreateLogger("facades"));
         var early = attachedLate.TryGet<IPluginConnectionOwnership>();
         attachedLate.Attach(plugin);
+        attachedLate.MarkPublished();
         await using var attachedFirst = new PoolFacades(request, calls, time, new RecordingLoggerFactory().CreateLogger("facades"));
         attachedFirst.Attach(plugin);
+        attachedFirst.MarkPublished();
         var late = attachedFirst.TryGet<IPluginConnectionOwnership>();
         caller.Script(LeaseTargets.Acquire, _ => new LeaseAcquireResponse("lease-a", 27_000));
         caller.Script(LeaseTargets.Release, _ => new PoolEmpty());

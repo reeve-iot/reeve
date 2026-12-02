@@ -14,12 +14,13 @@ internal sealed partial class PoolFacades : IAsyncDisposable
     private readonly ILogger logger;
     private IReevePlugin? plugin;
     private bool disposed;
+    private bool published;
 
     public PoolFacades(CreateInstanceRequest request, HostCalls calls, TimeProvider timeProvider, ILogger logger)
     {
         granted = request.Facades.ToHashSet(StringComparer.Ordinal);
         this.logger = logger;
-        Add<IPluginConnectionOwnership>(HostFacades.ConnectionOwnership, () => new PoolConnectionOwnership(request.InstanceId, calls, timeProvider, logger));
+        Add<IPluginConnectionOwnership>(HostFacades.ConnectionOwnership, () => new PoolConnectionOwnership(request.InstanceId, calls, timeProvider, logger, published));
     }
 
     public T? TryGet<T>()
@@ -55,6 +56,20 @@ internal sealed partial class PoolFacades : IAsyncDisposable
         }
 
         return (T)stub;
+    }
+
+    internal void MarkPublished()
+    {
+        PoolConnectionOwnership? ownership;
+        lock (gate)
+        {
+            published = true;
+            ownership = registrations.TryGetValue(typeof(IPluginConnectionOwnership), out var registration)
+                ? registration.Stub as PoolConnectionOwnership
+                : null;
+        }
+
+        ownership?.MarkReady();
     }
 
     internal void Attach(IReevePlugin created)

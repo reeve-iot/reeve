@@ -856,7 +856,7 @@ public sealed class PoolInstanceHostTests
         await rig.CreateAsync(rig.CreateRequest(again, null, ("holder", "rethrow")) with { Facades = [HostFacades.ConnectionOwnership] }).WaitAsync(HangGuard);
 
         var argument = await Assert.ThrowsAsync<PoolCallException>(() => rig.ResyncAsync(invalid).WaitAsync(HangGuard));
-        var secondHop = await Assert.ThrowsAsync<PoolCallException>(() => rig.ResyncAsync(again, forwarded: true).WaitAsync(HangGuard));
+        var secondHop = await Assert.ThrowsAsync<PoolCallException>(() => rig.ResyncForwardedAsync(again, true).WaitAsync(HangGuard));
 
         argument.Code.Should().Be(PluginCallCodes.PluginArgumentInvalid);
         secondHop.Code.Should().Be(PluginCallCodes.PluginForwardedAgain);
@@ -865,9 +865,9 @@ public sealed class PoolInstanceHostTests
     private static Task SendAsync(PoolRig rig, Guid id, InputCall call, bool forwarded) =>
         (call switch
         {
-            InputCall.Resync => rig.ResyncAsync(id, forwarded: forwarded),
-            InputCall.Raw => rig.CommandAsync(id, "dev-1", "echo", "{}", forwarded: forwarded),
-            _ => rig.TypedCommandAsync(id, "dev-1", DeviceCommand.Single(DeviceType.Switch, DeviceCommandValue.Toggle("power", true)), forwarded: forwarded),
+            InputCall.Resync => rig.ResyncForwardedAsync(id, forwarded),
+            InputCall.Raw => rig.CommandForwardedAsync(id, "dev-1", "echo", "{}", forwarded),
+            _ => rig.TypedCommandForwardedAsync(id, "dev-1", DeviceCommand.Single(DeviceType.Switch, DeviceCommandValue.Toggle("power", true)), forwarded),
         }).WaitAsync(HangGuard);
 
     [MethodImpl(MethodImplOptions.NoInlining)]

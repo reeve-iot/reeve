@@ -119,6 +119,7 @@ internal sealed partial class PoolLease : IPluginConnectionLease
         }
 
         Interlocked.Exchange(ref timer, null)?.Dispose();
+        owner.Forget(this);
         _ = CancelLostAsync();
         return true;
     }

@@ -42,6 +42,44 @@ public sealed class PoolConnectionOwnershipTests
     }
 
     [Fact]
+    public async Task An_acquire_before_the_instance_is_published_is_refused_without_a_call()
+    {
+        var instanceId = Guid.NewGuid();
+        var caller = new ScriptedPoolCaller();
+        await using var ownership = new PoolConnectionOwnership(
+            instanceId, new HostCalls(instanceId, caller), new FakeTimeProvider(), new RecordingLoggerFactory().CreateLogger("ownership"), ready: false);
+
+        var acquire = () => ownership.TryAcquireAsync("resource-1").WaitAsync(Guard);
+
+        await acquire.Should().ThrowAsync<InvalidOperationException>().WithMessage("*once the plugin instance has been created*");
+        caller.Calls.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_stub_obtained_while_the_instance_is_being_created_refuses_until_the_instance_is_published()
+    {
+        var request = new CreateInstanceRequest(Guid.NewGuid(), "t", "a.dll", new Dictionary<string, string>(), "r", [], true, [], 0, [HostFacades.ConnectionOwnership]);
+        var caller = new ScriptedPoolCaller();
+        caller.Script(LeaseTargets.Acquire, _ => new LeaseAcquireResponse("lease-1", 27_000));
+        caller.Script(LeaseTargets.Release, _ => new PoolEmpty());
+        var calls = new HostCalls(request.InstanceId, caller);
+        await using var creating = new PoolFacades(request, calls, new FakeTimeProvider(), new RecordingLoggerFactory().CreateLogger("facades"));
+        var early = creating.TryGet<IPluginConnectionOwnership>()!;
+
+        var refused = () => early.TryAcquireAsync("resource-1").WaitAsync(Guard);
+        await refused.Should().ThrowAsync<InvalidOperationException>();
+        caller.Calls.Should().BeEmpty();
+        creating.MarkPublished();
+
+        await using var lease = await early.TryAcquireAsync("resource-1");
+        lease.Should().NotBeNull();
+        await using var published = new PoolFacades(request, calls, new FakeTimeProvider(), new RecordingLoggerFactory().CreateLogger("facades"));
+        published.MarkPublished();
+        await using var late = await published.TryGet<IPluginConnectionOwnership>()!.TryAcquireAsync("resource-2");
+        late.Should().NotBeNull();
+    }
+
+    [Fact]
     public async Task A_resource_a_peer_holds_answers_null()
     {
         await using var rig = new Rig();
@@ -412,6 +450,35 @@ public sealed class PoolConnectionOwnershipTests
         await lease.DisposeAsync();
 
         rig.Caller.CallsTo(LeaseTargets.Release).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_lost_lease_is_dropped_from_the_table_and_still_released_when_disposed()
+    {
+        await using var rig = new Rig();
+        rig.Caller.Script(LeaseTargets.Acquire, call => new LeaseAcquireResponse("lease-" + ((LeaseAcquireRequest)call.Request).ResourceId, 27_000));
+        var first = (await rig.Ownership.TryAcquireAsync("resource-1"))!;
+        var second = (await rig.Ownership.TryAcquireAsync("resource-2"))!;
+        var third = (await rig.Ownership.TryAcquireAsync("resource-3"))!;
+        rig.Ownership.LeaseCount.Should().Be(3);
+
+        rig.Ownership.Lose(["lease-resource-1"]);
+
+        rig.Ownership.LeaseCount.Should().Be(2);
+        await WhenCancelled(first.Lost);
+        (await first.IsStillOwnedAsync()).Should().BeFalse();
+        rig.Ownership.Owns("resource-1").Should().BeFalse();
+        rig.Ownership.Owns("resource-2").Should().BeTrue();
+        rig.Caller.CallsTo(LeaseTargets.Release).Should().BeEmpty();
+        await first.DisposeAsync();
+        rig.Caller.CallsTo(LeaseTargets.Release).Should().ContainSingle().Which.Request.Should().Be(new LeaseReleaseRequest(rig.InstanceId, "lease-resource-1"));
+
+        rig.Ownership.LoseAll();
+
+        rig.Ownership.LeaseCount.Should().Be(0);
+        await Task.WhenAll(WhenCancelled(second.Lost), WhenCancelled(third.Lost));
+        await second.DisposeAsync();
+        rig.Caller.CallsTo(LeaseTargets.Release).Should().HaveCount(2);
     }
 
     [Fact]

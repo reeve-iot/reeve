@@ -970,6 +970,9 @@ lease's `Lost` token is cancelled on the thread pool and never inline on a frame
 callback that blocks or throws holds nothing; `IsStillOwnedAsync` answers false from the moment the loss is known.
 Disposing a lease cancels `Lost`, sends `host.lease.release` and waits for the answer. A failed release is swallowed,
 because the backend releases a lease no check lists.
+A lost lease leaves the pool's table at once; disposing it later still sends the release. The pool refuses an acquire
+with `InvalidOperationException` until the instance is published, because only a published instance can be told that a
+lease is lost: a factory or constructor cannot take a lease, `StartAsync` can.
 
 Whenever the backend's mutex for a lease fires `Lost`, the backend tells the pool at once with `plugin.lease.lost`, an
 urgent call with a 2 s deadline (`PooledLeaseLimits.LossDeliveryDeadline`) that carries the instance as owner. The
