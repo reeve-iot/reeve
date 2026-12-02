@@ -23,6 +23,8 @@ public sealed class FacadeContext(IReadOnlyDictionary<string, string> config, IP
 
     public Guid Device => Guid.Parse(config["facade-device"]);
 
+    public DateTimeOffset? Observed => config.TryGetValue("facade-observed", out var value) ? DateTimeOffset.Parse(value, System.Globalization.CultureInfo.InvariantCulture) : null;
+
     public string Arg => config["facade-arg"];
 
     public T ArgJson<T>() => JsonSerializer.Deserialize<T>(Arg, JsonSerializerOptions.Web)!;
@@ -40,16 +42,39 @@ public static class FixtureFacadeActions
         }
 
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        using var waiterStop = new CancellationTokenSource();
+        Task? waiter = null;
         if (config.TryGetValue("facade-cancel-after", out var gate))
         {
-            _ = Task.Run(() =>
+            waiter = Task.Run(() =>
             {
-                FixtureGates.WaitForFile(gate);
-                cancellation.Cancel();
+                try
+                {
+                    FixtureGates.WaitForFile(gate, waiterStop.Token);
+                    cancellation.Cancel();
+                }
+                catch (OperationCanceledException)
+                {
+                }
             });
         }
 
-        var context = new FacadeContext(config, host, cancellation.Token);
+        try
+        {
+            await RunActionsAsync(names, new FacadeContext(config, host, cancellation.Token), probe);
+        }
+        finally
+        {
+            await waiterStop.CancelAsync();
+            if (waiter is not null)
+            {
+                await waiter;
+            }
+        }
+    }
+
+    private static async Task RunActionsAsync(string names, FacadeContext context, Action<string> probe)
+    {
         foreach (var name in names.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
             if (!Known.Value.TryGetValue(name, out var action))
@@ -80,7 +105,7 @@ public static class FixtureFacadeActions
 
 internal static class FixtureGates
 {
-    public static void WaitForFile(string path)
+    public static void WaitForFile(string path, CancellationToken cancellationToken = default)
     {
         using var signal = new ManualResetEventSlim(false);
         using var watcher = new FileSystemWatcher(Path.GetDirectoryName(path)!);
@@ -89,7 +114,7 @@ internal static class FixtureGates
         watcher.EnableRaisingEvents = true;
         while (!File.Exists(path))
         {
-            signal.Wait();
+            signal.Wait(cancellationToken);
             signal.Reset();
         }
     }

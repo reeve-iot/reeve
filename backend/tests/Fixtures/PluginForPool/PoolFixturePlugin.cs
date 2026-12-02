@@ -231,19 +231,7 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
         Probe("disposed");
     }
 
-    private static void WaitForFile(string path)
-    {
-        using var signal = new ManualResetEventSlim(false);
-        using var watcher = new FileSystemWatcher(Path.GetDirectoryName(path)!);
-        watcher.Created += (_, _) => signal.Set();
-        watcher.Changed += (_, _) => signal.Set();
-        watcher.EnableRaisingEvents = true;
-        while (!File.Exists(path))
-        {
-            signal.Wait();
-            signal.Reset();
-        }
-    }
+    private static void WaitForFile(string path) => FixtureGates.WaitForFile(path);
 
     private async Task Emit(string step, CancellationToken cancellationToken)
     {

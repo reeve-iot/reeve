@@ -49,6 +49,31 @@ public sealed class DeviceFacadeTests
     }
 
     [Fact]
+    public async Task Unmapped_values_of_visible_devices_and_of_details_arrive_as_clr_values()
+    {
+        await using var rig = await PooledRig.StartAsync();
+        var probe = rig.NewProbe();
+        var id = Guid.NewGuid();
+        var instance = rig.NewInstance(
+            ("probe", probe.Path),
+            ("facade", "devices.visible-types,devices.details-types"),
+            ("facade-user", UserId.ToString()),
+            ("facade-arg", id.ToString()));
+        var read = Grant<IDeviceReadAccess>(instance);
+        IReadOnlyCollection<TypedDeviceSummaryResponse> summaries = [Summary("Lamp", "a"), Summary("Fan", 1.5), Summary("Plug", true)];
+        IReadOnlyCollection<TypedDeviceDetailResponse> details = [Detail(id, "a", 1.5, true)];
+        read.GetVisibleDevicesAsync(Arg.Any<CancellationToken>()).Returns(summaries);
+        read.GetVisibleDevicesForUserAsync(UserId, Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>()).Returns(details);
+
+        await instance.Plugin.StartAsync(CancellationToken.None);
+
+        var outcomes = Outcomes(probe);
+        outcomes.Should().HaveCount(2);
+        outcomes[0].Json.Should().Be("[\"String\",\"Double\",\"Boolean\"]");
+        outcomes[1].Json.Should().Be("[\"String\",\"Double\",\"Boolean\"]");
+    }
+
+    [Fact]
     public async Task Device_details_pass_the_user_and_the_ids_in_order()
     {
         await using var rig = await PooledRig.StartAsync();
@@ -125,7 +150,7 @@ public sealed class DeviceFacadeTests
         await metadata.Received(1).DeleteAsync(DeviceId, Arg.Any<CancellationToken>());
         var outcome = Outcomes(probe).Should().ContainSingle().Which;
         outcome.Failed.Should().BeFalse();
-        outcome.Json.Should().Be($"{{\"get\":{{\"read\":true}},\"all\":{{\"{DeviceId}\":[1,2],\"{UserId}\":null}}}}");
+        outcome.Json.Should().Be($"{{\"afterSet\":{JsonSerializer.Serialize(Stored)},\"get\":{{\"read\":true}},\"all\":{{\"{DeviceId}\":[1,2],\"{UserId}\":null}}}}");
     }
 
     [Fact]
@@ -228,18 +253,22 @@ public sealed class DeviceFacadeTests
         await using var rig = await PooledRig.StartAsync();
         var probe = rig.NewProbe();
         var occurred = new DeviceEventOccurredEvent(DeviceId, "button", new DeviceEventPayload(ButtonIndex: 2), DateTimeOffset.UnixEpoch);
+        var observed = new DateTimeOffset(2026, 3, 4, 5, 6, 7, TimeSpan.Zero);
         var instance = rig.NewInstance(
             ("probe", probe.Path),
             ("facade", "devices.contribute"),
             ("facade-device", DeviceId.ToString()),
+            ("facade-observed", observed.ToString("O", System.Globalization.CultureInfo.InvariantCulture)),
             ("facade-arg", JsonSerializer.Serialize(occurred, JsonSerializerOptions.Web)));
         var contribution = Grant<IDeviceEventContribution>(instance);
         DeviceEventOccurredEvent? received = null;
-        contribution.ContributeEventAsync(DeviceId, Arg.Do<DeviceEventOccurredEvent>(value => received = value), null, Arg.Any<CancellationToken>()).Returns(accepted);
+        DateTimeOffset? receivedObserved = null;
+        contribution.ContributeEventAsync(DeviceId, Arg.Do<DeviceEventOccurredEvent>(value => received = value), Arg.Do<DateTimeOffset?>(value => receivedObserved = value), Arg.Any<CancellationToken>()).Returns(accepted);
 
         await instance.Plugin.StartAsync(CancellationToken.None);
 
         received.Should().Be(occurred);
+        receivedObserved.Should().Be(observed);
         Outcomes(probe).Should().ContainSingle().Which.Json.Should().Be(accepted ? "true" : "false");
     }
 
@@ -297,6 +326,7 @@ public sealed class DeviceFacadeTests
         await instance.Plugin.StartAsync(CancellationToken.None);
 
         var outcomes = Outcomes(probe);
+        outcomes.Should().HaveCount(2);
         outcomes[0].Json.Should().Be("false");
         outcomes[1].Failed.Should().BeTrue();
         read.ReceivedCalls().Should().BeEmpty();

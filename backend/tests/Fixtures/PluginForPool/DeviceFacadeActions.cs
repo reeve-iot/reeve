@@ -22,6 +22,11 @@ public sealed class DeviceFacadeActions : IFixtureFacadeActions
                 context.User,
                 context.Arg.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(Guid.Parse).ToList(),
                 context.Token),
+        ["devices.visible-types"] = async context =>
+            (await Read(context).GetVisibleDevicesAsync(context.Token)).SelectMany(device => device.UnmappedProperties).Select(property => property.CurrentValue?.GetType().Name).ToList(),
+        ["devices.details-types"] = async context =>
+            (await Read(context).GetVisibleDevicesForUserAsync(context.User, context.Arg.Split(',').Select(Guid.Parse).ToList(), context.Token))
+                .SelectMany(device => device.UnmappedProperties).Select(property => property.CurrentValue?.GetType().Name).ToList(),
         ["devices.get"] = async context => await Read(context).GetDeviceAsync(context.Device, context.Token),
         ["devices.unmapped-types"] = async context =>
             (await Read(context).GetDeviceAsync(context.Device, context.Token))!.UnmappedProperties
@@ -32,6 +37,7 @@ public sealed class DeviceFacadeActions : IFixtureFacadeActions
             var metadata = Read(context).DeviceMetadata;
             using var document = JsonDocument.Parse(context.Arg);
             await metadata.SetAsync(context.Device, document, context.Token);
+            var afterSet = document.RootElement.GetRawText();
             using var read = await metadata.GetAsync(context.Device, context.Token);
             var all = await metadata.GetAllAsync(context.Token);
             var allJson = all.ToDictionary(pair => pair.Key, pair => pair.Value?.RootElement.Clone());
@@ -41,7 +47,7 @@ public sealed class DeviceFacadeActions : IFixtureFacadeActions
             }
 
             await metadata.DeleteAsync(context.Device, context.Token);
-            return new { get = read?.RootElement.Clone(), all = allJson };
+            return new { afterSet, get = read?.RootElement.Clone(), all = allJson };
         },
         ["devices.command"] = async context =>
         {
@@ -54,7 +60,7 @@ public sealed class DeviceFacadeActions : IFixtureFacadeActions
         ["devices.raw"] = async context =>
             await Control(context).SetRawPropertiesAsync(context.Device, context.ArgJson<Dictionary<string, JsonElement>>(), context.Token),
         ["devices.contribute"] = async context =>
-            await context.Host.TryGet<IDeviceEventContribution>()!.ContributeEventAsync(context.Device, context.ArgJson<DeviceEventOccurredEvent>(), null, context.Token),
+            await context.Host.TryGet<IDeviceEventContribution>()!.ContributeEventAsync(context.Device, context.ArgJson<DeviceEventOccurredEvent>(), context.Observed, context.Token),
         ["devices.feed"] = context =>
         {
             Read(context).StateFeed.Subscribe((_, _) => Task.CompletedTask);

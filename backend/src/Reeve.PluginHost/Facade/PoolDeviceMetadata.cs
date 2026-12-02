@@ -38,8 +38,8 @@ internal sealed class PoolDeviceMetadata(Guid instanceId, HostCalls calls) : IPl
     {
         var answer = await calls.CallAsync(
             HostTargets.DevicesMetadataAll,
-            new DeviceMetadataAllRequest(instanceId),
-            PoolPluginJson.Default.DeviceMetadataAllRequest,
+            new InstanceRef(instanceId),
+            PoolPluginJson.Default.InstanceRef,
             PoolPluginJson.Default.DeviceMetadataAllResponse,
             ct).ConfigureAwait(false);
         return answer.Metadata.ToDictionary(pair => pair.Key, pair => Own(pair.Value));

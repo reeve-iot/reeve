@@ -20,7 +20,7 @@ internal sealed class DeviceHostEndpoints(HostEndpoints endpoints) : IPoolHostEn
         endpoints.Handle(session, replicaId, HostTargets.DevicesMetadataGet, json.DeviceMetadataGetRequest, json.DeviceMetadataResponse, request => request.InstanceId, MetadataGetAsync);
         endpoints.Handle(session, replicaId, HostTargets.DevicesMetadataSet, json.DeviceMetadataSetRequest, empty, request => request.InstanceId, MetadataSetAsync);
         endpoints.Handle(session, replicaId, HostTargets.DevicesMetadataDelete, json.DeviceMetadataDeleteRequest, empty, request => request.InstanceId, MetadataDeleteAsync);
-        endpoints.Handle(session, replicaId, HostTargets.DevicesMetadataAll, json.DeviceMetadataAllRequest, json.DeviceMetadataAllResponse, request => request.InstanceId, MetadataAllAsync);
+        endpoints.Handle(session, replicaId, HostTargets.DevicesMetadataAll, json.InstanceRef, json.DeviceMetadataAllResponse, request => request.InstanceId, MetadataAllAsync);
         endpoints.Handle(session, replicaId, HostTargets.DevicesCommand, json.DevicesCommandRequest, json.DeviceCommandAnswer, request => request.InstanceId, CommandAsync);
         endpoints.Handle(session, replicaId, HostTargets.DevicesRawProperties, json.DevicesRawPropertiesRequest, json.DeviceCommandAnswer, request => request.InstanceId, RawPropertiesAsync);
         endpoints.Handle(session, replicaId, HostTargets.DevicesContributeEvent, json.DevicesContributeEventRequest, json.ContributeEventResponse, request => request.InstanceId, ContributeEventAsync);
@@ -68,7 +68,7 @@ internal sealed class DeviceHostEndpoints(HostEndpoints endpoints) : IPoolHostEn
         return new PoolEmpty();
     }
 
-    private static async Task<DeviceMetadataAllResponse> MetadataAllAsync(PooledBinding binding, DeviceMetadataAllRequest request, CancellationToken cancellationToken)
+    private static async Task<DeviceMetadataAllResponse> MetadataAllAsync(PooledBinding binding, InstanceRef request, CancellationToken cancellationToken)
     {
         var all = await HostEndpoints.Facade<IDeviceReadAccess>(binding).DeviceMetadata.GetAllAsync(cancellationToken).ConfigureAwait(false);
         try
