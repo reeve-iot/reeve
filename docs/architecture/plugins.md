@@ -470,6 +470,32 @@ recovery sweep or the next generation. Starts are never awaited under the instan
 slow start would stall every later edit of the instance and every pass, and a newer edit could not cancel it. Boot waits a bounded time for each start
 ([constraints](constraints.md#boot-never-waits-unbounded-for-one-plugins-start)).
 
+### The host releases the JSON serializer's type caches when native plugin code ends
+
+`System.Text.Json` keeps the metadata it builds for a type by reflection in a cache per `JsonSerializerOptions`
+and the accessors it emits in a static cache. Both belong to the process, not to a load context. The
+`JsonSerializerOptions.Default` and `JsonSerializerOptions.Web` singletons live as long as the process, and
+options instances that compare equal share one cache. A plugin type in any of these caches keeps its
+collectible load context loaded, whoever serialized it: the host writing a plugin's audit or issue metadata,
+or the plugin storing its own state or calling `System.Net.Http.Json`.
+
+After a native instance stops, and after a start attempt that ends without a running instance, the host
+invokes the cache-clearing handler `System.Text.Json` registers for metadata updates. The handler clears the
+metadata cache of every live options instance in the process and the emitted-accessor cache, so the next
+garbage collection frees the unloaded context. The unload re-check invokes it again before each forced
+collection, which frees a context that a task the plugin left running serialized into after the stop. The
+next serialization of each type in the process rebuilds that type's metadata; that is what a stop costs.
+
+The host does not build the contract of plugin types with a resolver of its own. A resolver covers only what
+the host serializes, and a plugin's own use of the shared singletons pins its context all the same. Metadata
+from a source-generated `JsonSerializerContext` lives in the plugin's assembly and enters neither cache
+([JSON source generation](../development/json-source-generation.md)).
+
+Only `System.Text.Json` is released. A context that another process-wide cache holds stays loaded and counts
+towards `reeve_plugin_alc_retained_total` ([observability](../operations/observability.md)). On a runtime
+without the handler the host logs one warning, and plugin types stay cached until the framework prunes them
+([constraints](constraints.md#native-plugin-code-that-ended-is-followed-by-a-serializer-cache-release)).
+
 ### Instance health is the fleet's verdict
 
 An instance's `healthStatus` and `healthMessage` are composed by one host reader from shared state only, so

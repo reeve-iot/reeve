@@ -20,6 +20,7 @@ These mistakes compile and fail silently or break the protocol.
 | Throwing on a missing capability | An existing installation does not gain a newly requested permission on upgrade. | Check for the capability and degrade to an actionable unhealthy state. |
 | A device credential in a fixture | Tests assert on shape, so a real secret produces a green suite and no signal. | Keep credentials out of source, test constants, example configuration, published artifacts and diagnostics exports. |
 | A static reference to a socket or native handle | It blocks the load context from unloading, and an unload can orphan a live connection. | Dispose in the unloading handler. |
+| Serializing your own types after `DisposeAsync` returned | The type is cached in the host process again after the host released it, and your load context stays loaded until a later re-check. | End background work in `StopAsync`, and prefer a source-generated context. See [serializing your own types](#serializing-your-own-types). |
 | Parsing an operator-supplied address with the framework parser | It accepts historical shorthand, so a three-part or zero-padded address resolves to a different host than the operator typed. | Parse strictly. |
 
 ## Project setup
@@ -238,6 +239,15 @@ Implement start, stop, health and async disposal. **`StartAsync` must observe it
 | `NotConfigured` | Required configuration is missing. |
 | `Unknown` | Registered but not running. |
 | `Faulted` | Host-set only. Threw during start. |
+
+### Serializing your own types
+
+Every reflection-based `System.Text.Json` call on one of your types caches that type in the host process, outside your load context. That covers `JsonSerializer.Serialize(value)` and `Deserialize<T>`, the `System.Net.Http.Json` helpers (`GetFromJsonAsync`, `PostAsJsonAsync`, `ReadFromJsonAsync`), options you create yourself, and the host serializing an object of your type that you handed it as audit or issue metadata. A cached type keeps your load context, and every assembly in it, loaded. The host clears these caches when your instance stops and when a start fails, so a stop, a reload and an update unload your code ([the plugin host](../architecture/plugins.md#the-host-releases-the-json-serializers-type-caches-when-native-plugin-code-ends)). Two habits keep that working:
+
+- **Prefer a source-generated `JsonSerializerContext` for your own types.** Generated metadata lives in your assembly and never enters the process caches, so there is nothing to release. Pass `MyJson.Default.MyRecord` to `JsonSerializer`, to the `System.Net.Http.Json` overloads that take a `JsonTypeInfo<T>`, and to the host seams that accept one ([JSON source generation](json-source-generation.md)).
+- **Serialize nothing after `DisposeAsync` returns.** A task that outlives the instance and serializes one of your types caches it again after the host's release. Your context then stays loaded until the host checks the unloaded context again, one minute, ten minutes and one hour after the stop.
+
+The host releases `System.Text.Json` only. A library that caches your types in static state outside your load context, in the framework or in an assembly the host shares with you, keeps your context loaded until the backend restarts. One hour after the stop the host logs a warning that names the plugin and counts the context in `reeve_plugin_alc_retained_total`. A library you ship in your own artifact loads into your context and unloads with it.
 
 ### HTTP endpoints
 
