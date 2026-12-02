@@ -376,5 +376,7 @@ These are not security boundaries, but an operator reading the figures they affe
 - **A pooled plugin's object reads hold whole objects in the backend's memory.** A read is served to the pool in
   chunks of 256 KiB, but the backend loads the whole object first, as it does for a plugin in the backend. A pooled
   instance can hold up to 64 reads open and each stays until its plugin finishes it or 2 minutes pass without a use,
-  so the memory a pooled plugin can pin is 64 times the storage's object size cap, which is 5 GiB by default for the
-  filesystem and S3 backends. The pin is in the backend replica, not in the pool process.
+  so the memory a pooled plugin can pin is up to 64 times the smaller of the storage's object size cap, which is 5 GiB
+  by default for the filesystem and S3 backends, and about 2 GiB, the most one in-memory buffer holds. An object above
+  that cannot be read at all. The loads in progress are not bounded per instance below the pool session's limit of
+  concurrent host calls. The pin is in the backend replica, not in the pool process.

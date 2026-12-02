@@ -900,34 +900,55 @@ storage facade on the backend, so the namespace stays the one of the plugin type
 
 Something a pooled instance has open in the backend and uses over several calls is a handle: an entry in `PooledHandles`,
 keyed by the instance's binding, not by the instance id, so a replaced binding is a different key and a call that names
-a handle of another binding is refused `handle_unknown`. Three kinds of handle exist: a read of an object, an upload and
-a key listing. An instance holds at most 64 handles, of which at most 4 are uploads, and the one that would exceed
-either limit is refused `handle_limit`; an upload is capped on its own because it holds the storage gate's lease, which
-for the database backend is a connection in a transaction, from its open until its end. A second call on a handle that
-another call is using is refused `handle_busy`. A read, an upload or a listing that has not been in use for 2 minutes is
-closed, and the next call on it is `handle_unknown`. Every handle of a binding is closed at once when the instance is
-disposed, when a newer binding replaces it and when the pool process is lost; the backend starts the disposal of each and
-does not wait for it. Closing a handle that a call is using aborts an upload at once and disposes any other resource when the call ends. A resource handed to the
-registry belongs to it from that call on, including when the registry refuses it. A handle whose open call timed out
-before its answer reached the pool is not known to the plugin and stays until the idle close.
+a handle of another binding is refused `handle_unknown`. Three kinds of handle a plugin can open exist: a read of an
+object, an upload and a key listing. An instance holds at most 64 handles, of which at most 4 are uploads, and the one
+that would exceed either limit is refused `handle_limit`. An upload is capped on its own because it holds the storage
+gate's lease from its open until its end, and the lease is a database connection inside a transaction for every backend.
+The cap is per instance and nothing bounds the uploads of a replica, and a lease that is held delays the drain of a
+storage migration. A second call on a handle that another call is using is refused `handle_busy`.
+
+A read, an upload or a listing that has not been in use for 2 minutes is closed, and the next call on it is
+`handle_unknown`. The 2 minutes count the time between the plugin's calls to the host for that handle, from the end of
+one call to the start of the next, and a call that is running is not idle. The pool makes one call per 256 KiB read or
+written and one per 500 keys listed, so a reader that takes longer than 2 minutes to consume one chunk, or a listing
+consumer longer than 2 minutes per page, finds its handle closed. An upload sends what it has when 30 s have passed since
+its last chunk, so a slow steady source is not closed for idleness; a source whose single read blocks for longer than
+2 minutes still is.
+
+Every handle of a binding is closed at once when the instance is disposed, when a newer binding replaces it and when the
+pool process is lost; the backend starts the disposal of each and does not wait for it. Closing a handle that a call is
+using aborts an upload at once, unless its commit has started, and disposes any other resource when the call ends. A
+resource handed to the registry belongs to it from that call on, including when the registry refuses it. A handle whose
+open call timed out before its answer reached the pool is not known to the plugin and stays until the idle close.
 
 A stream crosses the boundary as calls, not as a new kind of frame. An object is read in chunks of at most 256 KiB, one
-`host.storage.read.next` call per chunk, so the reader sets the pace: the backend reads the next chunk from the storage
-only when the pool asks for it. A write is answered when the storage has taken the bytes: a chunk of an upload goes into a
-pipe that pauses its writer at 1 MiB, and the answer comes when the pipe has accepted it, so a storage that reads slowly
-delays the plugin. The bytes of a chunk travel as base64url text, which keeps a full chunk inside the frame limit after
-the escaping of the message. An object of up to one chunk is read by the one `read.open` call and written by the one
-`put` call, with no handle. A key listing comes in pages of 500 keys. A call that is cancelled or fails closes its
-handle. A read loads the whole object into the backend's memory before it hands out its first byte
-([known limitations](security/known-limitations.md#operational-limitations)).
+`host.storage.read.next` call per chunk, so the reader sets the pace: the backend hands out the next chunk only when the
+pool asks for it, because it already holds the whole object in memory. A write is answered when the storage has taken the
+bytes: a chunk of an upload goes into a pipe that pauses its writer at 1 MiB, and the answer comes when the pipe has
+accepted it, so a storage that reads slowly delays the plugin. The bytes of a chunk travel as base64url text, which keeps
+a full chunk inside the frame limit after the escaping of the message. `PutBytesAsync` of up to one chunk is the one `put`
+call, with no handle; above one chunk it is an upload, and `PutStreamAsync` always opens an upload. A read of up to one
+chunk is answered by the one `read.open` call, with no handle. A key listing comes in pages of 500 keys. A call that is
+cancelled or fails closes its handle, except a call that was refused `handle_busy`, which leaves the handle to the call
+using it, and one refused `handle_unknown`, for which there is none.
 
-An upload stores nothing until it is committed. `write.open` starts the storage's put over the reading end of the pipe;
+A read loads the whole object into the backend's memory before it answers the first chunk, as it does for a plugin in
+the backend ([known limitations](security/known-limitations.md#operational-limitations)). Opening a read has a budget of
+2 minutes, after which the plugin gets a `TimeoutException`. An object too large for one in-memory buffer, about 2 GiB,
+cannot be read, in a pool or in process.
+
+An upload that ends before its last bytes were handed to the storage stores nothing. `write.open` opens the handle and
+then starts the storage's put over the reading end of the pipe, so a refused open takes nothing from the storage;
 `write.commit` ends the pipe and waits for the put, with a budget of 2 minutes, and answers its result or its failure. An
 upload that is closed, idle for 2 minutes, left open when its instance ends, or failed in a chunk is aborted: the put's
-token is cancelled and the put is awaited, so the storage sees an aborted stream and keeps no part of the object. This is
-guaranteed until the commit hands the end of the stream to the storage. A commit that is cancelled or runs out of its
-budget is ambiguous, because a rename or a transaction commit that has begun cannot be cancelled: the object may or may
-not be stored. An object over the storage's cap fails at a chunk or at the commit as `argument_invalid`.
+token is cancelled and the put is awaited, so the storage sees an aborted stream and keeps no part of the object. The
+same holds when the plugin's call fails or is cancelled and when the pool is lost. Once the commit has handed the end of
+the stream to the storage, a commit that is cancelled or runs out of its budget is ambiguous, because a rename or a
+transaction commit that has begun cannot be cancelled: the object may or may not be stored. The S3 backend may store an
+upload earlier: when the upload carries a size hint within the cap and is not sensitive, the backend sends the object
+with a fixed content length equal to the hint, so the object can be stored as soon as its last byte has arrived, before
+the commit. An object over the storage's cap fails at the open when its size hint already exceeds the cap, and otherwise
+at a chunk or at the commit, as `argument_invalid`.
 
 A storage failure keeps the exception type the plugin sees in process where that type is public: a migration in progress
 and an unavailable backend travel as their own codes, `storage_migration_in_progress` and `storage_unavailable`, and come
@@ -935,7 +956,8 @@ back as `ObjectStorageMigrationInProgressException` and `ObjectStorageUnavailabl
 of the storage, such as an invalid key or an object over the cap, comes back as `ArgumentException`. Any other failure of
 the storage backend comes back as a host call failure, an exception of a type the plugin cannot name. A read stream of a
 pooled instance is forward-only: it reports its length and cannot seek. Its storage calls carry the instance as owner and
-no lane, so a transfer does not hold back the instance's ordered calls.
+no lane, so a transfer does not hold back the instance's ordered calls; `Limits` is the exception, a blocking, urgent
+call.
 
 ### A listed type starts through the pool
 
