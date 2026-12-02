@@ -99,6 +99,9 @@ internal sealed class DefaultSubFacadeWiring(
                         egress, context.PluginTypeId, egressLogger, sink, guardedInner, PinnedHandler,
                         egressOptions.Value.MaxResponseContentBufferBytes);
                     bag.Own(guardedInner);
+                    bag[typeof(PluginEgressGate)] = new PluginEgressGate(
+                        connectPolicy, context.PluginTypeId, context.InstanceId, egressLogger, openEgressAlerts,
+                        _blockedEgress.Value, egressOptions.Value.MaxResponseContentBufferBytes);
                     break;
                 }
                 case PluginPermissions.Cache:
