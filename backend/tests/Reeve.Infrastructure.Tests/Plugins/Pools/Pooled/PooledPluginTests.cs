@@ -421,6 +421,69 @@ public sealed class PooledPluginTests
     }
 
     [Fact]
+    public async Task Lifecycle_and_health_calls_are_urgent_and_calls_with_an_owner_are_not()
+    {
+        await using var rig = await PooledRig.StartAsync();
+        var instance = rig.NewInstance(("redescribe", "described"));
+        await instance.Plugin.StartAsync(CancellationToken.None);
+        var input = instance.Plugin.TryGetCapability<IInputPlugin>()!;
+        var sink = instance.Plugin.TryGetCapability<INotificationSink>()!;
+
+        await input.TriggerResyncAsync(CancellationToken.None);
+        await input.SendDeviceCommandAsync(Source, "set-health", "\"Degraded\"", CancellationToken.None);
+        await input.SendDeviceCommandAsync(Source, DeviceCommand.Single(DeviceType.Switch, DeviceCommandValue.Toggle("power", true)), CancellationToken.None);
+        await input.RedescribeDeviceAsync(Source, new RedescribeOptions(), CancellationToken.None);
+        await sink.SendNotificationAsync("hello", "world", "info", null, CancellationToken.None);
+        await sink.TestNotificationAsync("hello", "world", null, null, CancellationToken.None);
+        instance.Plugin.GetHealth();
+        await instance.Plugin.HealthSettled;
+        await instance.Plugin.StopAsync(CancellationToken.None);
+        await instance.Plugin.DisposeAsync();
+
+        foreach (var target in new[] { PluginTargets.Create, PluginTargets.Start, PluginTargets.Stop, PluginTargets.Dispose, PluginTargets.Health })
+        {
+            rig.Calls.UrgencyOf(target).Should().NotBeEmpty(target).And.OnlyContain(urgent => urgent, target);
+        }
+
+        foreach (var target in new[] { PluginTargets.Resync, PluginTargets.Command, PluginTargets.TypedCommand, PluginTargets.Redescribe, PluginTargets.Notify, PluginTargets.TestNotify })
+        {
+            rig.Calls.UrgencyOf(target).Should().NotBeEmpty(target).And.OnlyContain(urgent => !urgent, target);
+        }
+    }
+
+    [Fact]
+    public async Task A_start_and_a_dispose_are_answered_while_every_ordinary_slot_is_taken_and_parked()
+    {
+        await using var rig = await PooledRig.StartAsync();
+        var instance = rig.NewInstance();
+        var other = rig.NewInstance();
+        await other.Plugin.StartAsync(CancellationToken.None);
+        await other.Plugin.TryGetCapability<IInputPlugin>()!.SendDeviceCommandAsync(Source, "set-health-mode", "\"hang\"", CancellationToken.None);
+        using var release = new CancellationTokenSource();
+        var fillers = Enumerable.Range(0, PoolCallLimits.MaxOutstanding)
+            .Select(_ => rig.Calls.CallAsync(
+                PluginTargets.Health,
+                new InstanceRef(other.InstanceId),
+                PoolPluginJson.Default.InstanceRef,
+                PoolPluginJson.Default.PluginHealthReport,
+                new PoolCallOptions(),
+                release.Token))
+            .ToList();
+        await rig.Calls.WaitForCallAsync(PluginTargets.Health, PoolCallLimits.MaxOutstanding);
+
+        await instance.Plugin.StartAsync(CancellationToken.None).WaitAsync(HangGuard);
+        await instance.Plugin.DisposeAsync().AsTask().WaitAsync(HangGuard);
+
+        rig.Calls.CountOf(PluginTargets.Start).Should().Be(2);
+        rig.Calls.CountOf(PluginTargets.Dispose).Should().Be(1);
+        await release.CancelAsync();
+        foreach (var filler in fillers)
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => filler);
+        }
+    }
+
+    [Fact]
     public async Task Disposing_an_older_object_does_not_unbind_a_newer_object_of_the_same_instance()
     {
         await using var rig = await PooledRig.StartAsync();

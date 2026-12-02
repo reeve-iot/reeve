@@ -99,6 +99,23 @@ public sealed class PoolEndReportingTests
     }
 
     [Fact]
+    public async Task A_pool_that_exits_during_the_handshake_while_the_backend_runs_is_logged_at_error()
+    {
+        await using var rig = new SupervisorRig();
+        await rig.StartAsync();
+        var process = await rig.Launcher.LaunchNumberAsync(1);
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(30));
+        process.EmitOutput("could not start");
+
+        process.Exit(3);
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(1));
+
+        var errors = rig.Logs.Entries.Where(entry => entry.Level == LogLevel.Error).ToList();
+        errors.Should().ContainSingle();
+        errors[0].Message.Should().Contain("session end: none").And.Contain("asked to stop: False").And.Contain("exit code 3").And.Contain("could not start");
+    }
+
+    [Fact]
     public async Task A_backend_stop_during_the_handshake_logs_nothing_at_error_and_still_ends_the_process()
     {
         await using var rig = new SupervisorRig();
@@ -125,6 +142,29 @@ public sealed class PoolEndReportingTests
 
         rig.Logs.Entries.Should().ContainSingle(entry =>
             entry.Level == LogLevel.Error && entry.Message.Contains("asked to stop: False") && entry.Message.Contains("killed: True"));
+    }
+
+    [Fact]
+    public async Task A_pool_that_was_asked_to_stop_and_does_not_exit_is_killed_and_reported_as_asked_and_killed()
+    {
+        await using var rig = new SupervisorRig();
+        await rig.StartAsync();
+        var process = await rig.Launcher.LaunchNumberAsync(1);
+        var pool = await rig.ConnectAsync(process, answersShutdown: false);
+        await rig.Supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None);
+        var ten = TimeSpan.FromSeconds(10);
+
+        var stopping = rig.StopAsync();
+        await pool.ShutdownRequested.WaitAsync(HangGuard);
+        await rig.Time.WaitForTimerAsync(ten, 1);
+        rig.Time.Advance(ten);
+        await rig.Time.WaitForTimerAsync(ten, 2);
+        rig.Time.Advance(ten);
+        await process.Killed.WaitAsync(HangGuard);
+        await stopping.WaitAsync(HangGuard);
+
+        rig.Logs.Entries.Should().ContainSingle(entry =>
+            entry.Level == LogLevel.Error && entry.Message.Contains("asked to stop: True") && entry.Message.Contains("killed: True"));
     }
 
     [Fact]

@@ -653,9 +653,11 @@ Each relaunch the supervisor schedules is counted in `reeve_pool_restarts_total`
 The backend keeps the last 20 lines of the pool's output (`PoolOutputTail.MaxLines`). When a pool ends that the backend
 did not ask to stop, or that exits with a code other than 0 after it was asked to, the backend logs one Error entry with
 the pool id, the replica id, how the session ended, whether it asked the pool to stop and whether it had to kill the
-process, the exit code and the tail of those lines. The tail holds whole lines only, newest first until
-`PoolCallLimits.MaxErrorMessageLength` is reached, joined by ` | `, with a line break inside a line written as its
-escape; a line longer than the limit is left out and counted in the entry. A backend that is stopping while the pool has
+process, the exit code and the tail of those lines. The tail holds whole lines only: the newest lines that fit
+`PoolCallLimits.MaxErrorMessageLength` are kept, shown oldest first in the order they were written and joined by
+` | `. A line longer than the limit is left out and counted in a closing note, `N line(s) too long to show`, and the
+note's length is reserved inside the limit, so the tail never exceeds it. The pool's output reader ends a line at a line
+feed and drops carriage returns, so a line holds no line break. A backend that is stopping while the pool has
 not yet said hello writes no Error entry. An unhandled exception on a plugin thread is normally in the tail, with the
 stack that names the plugin. Lines the backend could not log are counted, and the count is logged at Warning with the
 replica id when the process is released.
@@ -767,15 +769,17 @@ holds more such calls than the spare slots cover, a call that the gate admitted 
 call has no retry. A gate refuses a limit whose sum with the urgent limit would reach the other side's 64. At most 16 of
 the 48 are for one owner, so that an instance with many slow calls cannot take every slot from the others. The owner is
 the instance: every host service call of an instance, and the backend's command, resync, redescribe and notification
-calls to it, carry the instance id as owner, while lifecycle, dispose, health and describe calls carry none and count
-only toward the 48. A call beyond a limit waits in a queue of its owner, calls without an owner sharing one, and a queue
+calls to it, carry the instance id as owner, while the backend's create, start, stop and dispose calls, its health read
+and its describe call carry none and are urgent. A call beyond a limit waits in a queue of its owner, calls without an owner sharing one, and a queue
 holds at most 1024 calls (`MaxQueuedPerOwner`): the call after that is refused at once with `busy`, so one instance's
 backlog costs neither unbounded memory nor the calls of other instances. A freed slot goes to the owners that have a
 call waiting and room to run in turn, one call each, the owner after the one served last first, so one owner's calls
 start in the order they were made and a deep backlog of one owner never delays another owner's call. A call marked
 urgent skips its owner's queue and counts neither toward the 48 nor toward the 16 of its owner; an urgent call beyond
-the 8 waits in one queue in arrival order that is served before any other. The host calls a plugin blocks a thread on
-are urgent. Admitting a call and releasing a slot cost the same however many calls other owners have waiting, because
+the 8 waits in one queue in arrival order that is served before any other. On the backend's side the urgent lane holds
+those six calls and the supervisor's shutdown call, which is sent through the gate with the shutdown timeout as its
+deadline; nothing else the backend sends is urgent. On the pool's side the host calls a plugin blocks a thread on are
+urgent. Admitting a call and releasing a slot cost the same however many calls other owners have waiting, because
 they touch only the queue of one owner and the list of owners that are ready. A call's deadline starts when the call is
 made and covers the time in the queue: a call that is still queued when its deadline passes leaves the queue at once and
 fails as a call that missed its deadline does, a call that starts after waiting is given the rest of its deadline, and a
@@ -838,10 +842,10 @@ data and is cut to the data limit (512 characters), so a longer detail does not 
 facade the instance's host services do not hold is refused `facade_not_granted`. The baseline calls (audit, device
 event, issue, log) wait on the instance's lane; the data protector blocks its calling thread and carries the owner but
 no lane. A canonical state whose JSON does not fit its device type is refused `value_not_carried` with the device type
-in the message, and the sink is not called. A value the pool converts before it sends, such as the metadata of an audit
-entry or an issue or a canonical state, that cannot be carried is refused `value_not_carried` and the plugin gets a
-`HostCallFailedException` that carries the code, as a faulted task; a member the session itself serializes that cannot
-be written is refused `malformed_request`.
+in the message, and the sink is not called. The same code refuses a value the pool converts before it sends, such as the
+metadata of an audit entry or of an issue, when it cannot be carried; the plugin gets a `HostCallFailedException` that
+carries the code, as a faulted task. A member of a request that the session itself serializes and cannot write is
+refused `malformed_request`.
 
 A pooled plugin appears to the backend as an ordinary `IPluginFactory` and `IReevePlugin`. The factory answers from the
 type descriptor the pool produced and makes no pool call to create a plugin.

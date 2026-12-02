@@ -85,6 +85,7 @@ public sealed class PooledPluginTypesTests
         var factory = await TypesOver(rig, store).ResolveAsync(PooledRig.FixtureTypeId, FixturePath, CancellationToken.None);
 
         rig.Calls.OwnersOf(PluginTargets.Describe).Should().Equal((string?)null);
+        rig.Calls.UrgencyOf(PluginTargets.Describe).Should().Equal(true);
         rig.Calls.CountOf(PluginTargets.Describe).Should().Be(1);
         factory.ConfigurationSchema.Select(field => field.Name).Should().Equal("mode", "token");
         await store.Received(1).SaveAsync(

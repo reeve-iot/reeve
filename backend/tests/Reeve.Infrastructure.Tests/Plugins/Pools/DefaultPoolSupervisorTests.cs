@@ -413,6 +413,53 @@ public sealed class DefaultPoolSupervisorTests
     }
 
     [Fact]
+    public async Task A_line_break_inside_an_output_line_reaches_the_log_escaped()
+    {
+        await using var rig = new SupervisorRig();
+        await rig.StartAsync();
+        var process = await rig.Launcher.LaunchNumberAsync(1);
+
+        process.EmitOutput("first\r\nforged\nsecond");
+
+        var entry = rig.Logs.Entries.Single(candidate => candidate.Message.Contains("first"));
+        entry.Level.Should().Be(Microsoft.Extensions.Logging.LogLevel.Information);
+        entry.Message.Should().Contain("first\\r\\nforged\\nsecond").And.NotContain("\r").And.NotContain("\n");
+    }
+
+    [Fact]
+    public async Task The_shutdown_call_waits_for_an_urgent_slot_and_is_never_the_ninth_urgent_call()
+    {
+        await using var rig = new SupervisorRig();
+        await rig.StartAsync();
+        var process = await rig.Launcher.LaunchNumberAsync(1);
+        var parkedAtShutdown = -1;
+        FakePool? pool = null;
+        pool = await rig.ConnectAsync(process, onShutdown: () => parkedAtShutdown = pool!.Parked);
+        var replica = await rig.Supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None);
+        var holding = Enumerable.Range(0, PoolCallLimits.MaxUrgentOutstanding)
+            .Select(_ => replica.Caller.CallAsync(
+                FakePool.ParkTarget,
+                new PoolEmpty(),
+                PoolProtocolJson.Default.PoolEmpty,
+                PoolProtocolJson.Default.PoolEmpty,
+                new PoolCallOptions(Urgent: true),
+                CancellationToken.None))
+            .ToList();
+        await pool.WaitForParkedAsync(PoolCallLimits.MaxUrgentOutstanding).WaitAsync(HangGuard);
+
+        var stopping = rig.StopAsync();
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(10), 1);
+        pool.ReleaseParked();
+        await pool.ShutdownRequested.WaitAsync(HangGuard);
+        pool.ReleaseParked(PoolCallLimits.MaxUrgentOutstanding);
+        await stopping.WaitAsync(HangGuard);
+
+        parkedAtShutdown.Should().Be(PoolCallLimits.MaxUrgentOutstanding - 1);
+        process.Killed.IsCompleted.Should().BeFalse();
+        await Task.WhenAll(holding).WaitAsync(HangGuard);
+    }
+
+    [Fact]
     public async Task A_launcher_that_throws_counts_as_a_failed_start_and_is_tried_again()
     {
         await using var rig = new SupervisorRig();

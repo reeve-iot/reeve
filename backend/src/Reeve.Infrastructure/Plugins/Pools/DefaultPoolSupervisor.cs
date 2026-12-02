@@ -280,7 +280,7 @@ internal sealed partial class DefaultPoolSupervisor(
 
         if (stopping)
         {
-            await ShutDownAsync(process, session, sessionStop, run).ConfigureAwait(false);
+            await ShutDownAsync(process, caller, replicaEnd, sessionStop, run).ConfigureAwait(false);
             return null;
         }
 
@@ -355,16 +355,17 @@ internal sealed partial class DefaultPoolSupervisor(
             ? null
             : PoolRefusals.ReplicaUnexpected;
 
-    private async Task ShutDownAsync(IPoolProcess process, PoolSession session, CancellationTokenSource sessionStop, Task<PoolSessionEnd> run)
+    private async Task ShutDownAsync(IPoolProcess process, GatedPoolCaller caller, ReplicaEnd replicaEnd, CancellationTokenSource sessionStop, Task<PoolSessionEnd> run)
     {
         try
         {
-            await session.CallAsync(
+            await caller.CallAsync(
                 PoolTargets.Shutdown,
                 new PoolEmpty(),
                 PoolProtocolJson.Default.PoolEmpty,
                 PoolProtocolJson.Default.PoolEmpty,
-                pool.ShutdownTimeout).ConfigureAwait(false);
+                new PoolCallOptions(pool.ShutdownTimeout, Urgent: true),
+                CancellationToken.None).ConfigureAwait(false);
         }
         catch (PoolCallException exception)
         {
@@ -381,6 +382,7 @@ internal sealed partial class DefaultPoolSupervisor(
         if (await Task.WhenAny(exited, windowElapsed).ConfigureAwait(false) != exited)
         {
             LogShutdownKilled(logger, PoolIds.Default);
+            replicaEnd.Killed = true;
             process.Kill();
         }
 

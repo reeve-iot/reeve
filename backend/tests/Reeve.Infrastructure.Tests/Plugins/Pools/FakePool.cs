@@ -19,6 +19,10 @@ internal sealed class FakePool
     private readonly CancellationTokenSource stop = new();
     private readonly TaskCompletionSource shutdownRequested = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly bool exitsWithSession;
+    private readonly SemaphoreSlim parkReleases = new(0);
+    private readonly object parkGate = new();
+    private readonly List<(int Count, TaskCompletionSource Signal)> parkWaiters = [];
+    private int parked;
     private Task<PoolSessionEnd>? run;
 
     private FakePool(FakePoolProcess process, PoolHelloAck ack, bool answersShutdown, Action? onShutdown)
@@ -32,6 +36,24 @@ internal sealed class FakePool
             PoolProtocolJson.Default.PoolEmpty,
             PoolProtocolJson.Default.PoolPingResponse,
             (_, _, _) => Task.FromResult(new PoolPingResponse(FakeProcessId, PoolBuild.Current)));
+        session.Handle(
+            ParkTarget,
+            PoolProtocolJson.Default.PoolEmpty,
+            PoolProtocolJson.Default.PoolEmpty,
+            async (_, _, cancellationToken) =>
+            {
+                EnterPark();
+                try
+                {
+                    await parkReleases.WaitAsync(cancellationToken);
+                }
+                finally
+                {
+                    LeavePark();
+                }
+
+                return new PoolEmpty();
+            });
         session.Handle(
             PoolTargets.Shutdown,
             PoolProtocolJson.Default.PoolEmpty,
@@ -49,7 +71,37 @@ internal sealed class FakePool
             });
     }
 
+    public const string ParkTarget = "test.park";
+
     public PoolHelloAck Ack { get; }
+
+    public int Parked
+    {
+        get
+        {
+            lock (parkGate)
+            {
+                return parked;
+            }
+        }
+    }
+
+    public void ReleaseParked(int count = 1) => parkReleases.Release(count);
+
+    public Task WaitForParkedAsync(int count)
+    {
+        lock (parkGate)
+        {
+            if (parked >= count)
+            {
+                return Task.CompletedTask;
+            }
+
+            var signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            parkWaiters.Add((count, signal));
+            return signal.Task;
+        }
+    }
 
     public Task<JsonElement> CallHostAsync(string target, JsonElement payload) => session.CallAsync(target, payload);
 
@@ -77,6 +129,27 @@ internal sealed class FakePool
         }
 
         await session.DisposeAsync();
+    }
+
+    private void EnterPark()
+    {
+        lock (parkGate)
+        {
+            parked++;
+            foreach (var waiter in parkWaiters.Where(waiter => parked >= waiter.Count).ToList())
+            {
+                parkWaiters.Remove(waiter);
+                waiter.Signal.TrySetResult();
+            }
+        }
+    }
+
+    private void LeavePark()
+    {
+        lock (parkGate)
+        {
+            parked--;
+        }
     }
 
     private async Task<PoolSessionEnd> RunAsync()

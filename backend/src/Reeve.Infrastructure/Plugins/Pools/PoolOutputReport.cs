@@ -16,20 +16,21 @@ internal static class PoolOutputReport
         }
 
         var limit = PoolCallLimits.MaxErrorMessageLength;
+        var tooLong = lines.Count(line => LogValue.Safe(line)!.Length > limit);
+        var note = tooLong == 0 ? null : TooLongNote(tooLong);
+        var budget = note is null ? limit : limit - Separator.Length - note.Length;
         var kept = new List<string>();
         var length = 0;
-        var tooLong = 0;
         for (var index = lines.Count - 1; index >= 0; index--)
         {
             var line = LogValue.Safe(lines[index])!;
             if (line.Length > limit)
             {
-                tooLong++;
                 continue;
             }
 
             var added = line.Length + (kept.Count == 0 ? 0 : Separator.Length);
-            if (length + added > limit)
+            if (length + added > budget)
             {
                 break;
             }
@@ -40,12 +41,14 @@ internal static class PoolOutputReport
 
         kept.Reverse();
         var text = string.Join(Separator, kept);
-        if (tooLong == 0)
+        if (note is null)
         {
             return text;
         }
 
-        var note = string.Create(CultureInfo.InvariantCulture, $"{tooLong} {(tooLong == 1 ? "line" : "lines")} too long to show");
         return kept.Count == 0 ? note : $"{text}{Separator}{note}";
     }
+
+    private static string TooLongNote(int count) =>
+        string.Create(CultureInfo.InvariantCulture, $"{count} {(count == 1 ? "line" : "lines")} too long to show");
 }
