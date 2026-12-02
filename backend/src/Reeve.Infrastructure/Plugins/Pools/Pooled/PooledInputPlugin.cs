@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization.Metadata;
 using Reeve.Contracts.Devices.Canonical;
+using Reeve.Infrastructure.Plugins.Cluster.HolderCalls;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -14,19 +15,19 @@ internal sealed class PooledInputPlugin(PooledPlugin owner, InstanceCapabilities
     public bool SupportsRedescribe => capabilities.Redescribe;
 
     public Task TriggerResyncAsync(CancellationToken cancellationToken) =>
-        CallAsync(PluginTargets.Resync, new InstanceRef(Owner.InstanceId), PoolPluginJson.Default.InstanceRef, cancellationToken);
+        CallAsync(PluginTargets.Resync, new ResyncRequest(Owner.InstanceId, ForwardedPluginCall.IsRunning), PoolPluginJson.Default.ResyncRequest, cancellationToken);
 
     public Task SendDeviceCommandAsync(string deviceSourceId, string commandName, string payloadJson, CancellationToken cancellationToken) =>
         CallAsync(
             PluginTargets.Command,
-            new RawCommandRequest(Owner.InstanceId, deviceSourceId, commandName, payloadJson),
+            new RawCommandRequest(Owner.InstanceId, deviceSourceId, commandName, payloadJson, ForwardedPluginCall.IsRunning),
             PoolPluginJson.Default.RawCommandRequest,
             cancellationToken);
 
     public Task SendDeviceCommandAsync(string deviceSourceId, DeviceCommand command, CancellationToken cancellationToken) =>
         CallAsync(
             PluginTargets.TypedCommand,
-            new TypedCommandRequest(Owner.InstanceId, deviceSourceId, command),
+            new TypedCommandRequest(Owner.InstanceId, deviceSourceId, command, ForwardedPluginCall.IsRunning),
             PoolPluginJson.Default.TypedCommandRequest,
             cancellationToken);
 

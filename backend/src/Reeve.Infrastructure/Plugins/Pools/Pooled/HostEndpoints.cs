@@ -15,7 +15,8 @@ internal sealed partial class HostEndpoints(PooledInstances instances, ILogger<H
         JsonTypeInfo<TRequest> requestInfo,
         JsonTypeInfo<TResponse> responseInfo,
         Func<TRequest, Guid> instanceOf,
-        Func<PooledBinding, TRequest, CancellationToken, Task<TResponse>> handler) =>
+        Func<PooledBinding, TRequest, CancellationToken, Task<TResponse>> handler,
+        Func<Exception, PoolCallException?>? faultOf = null) =>
         session.Handle(target, requestInfo, responseInfo, async (request, _, cancellationToken) =>
         {
             var instanceId = instanceOf(request);
@@ -32,7 +33,7 @@ internal sealed partial class HostEndpoints(PooledInstances instances, ILogger<H
             }
             catch (Exception exception) when (exception is not PoolCallException && !cancellationToken.IsCancellationRequested)
             {
-                var fault = HostFaultMapping.ToCallException(exception);
+                var fault = faultOf?.Invoke(exception) ?? HostFaultMapping.ToCallException(exception);
                 if (fault.Code == HostFaultCodes.HostFailed)
                 {
                     LogFacadeFailed(logger, exception, target, instanceId);

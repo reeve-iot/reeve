@@ -23,6 +23,8 @@ internal static class PoolLeaseRegistration
         services.AddSingleton<IPooledInstanceCleanup>(sp => sp.GetRequiredService<PooledLeases>());
         services.AddSingleton<LeaseHostEndpoints>();
         services.AddSingleton<IPoolHostEndpoints>(sp => sp.GetRequiredService<LeaseHostEndpoints>());
+        services.AddSingleton<HolderHostEndpoints>();
+        services.AddSingleton<IPoolHostEndpoints>(sp => sp.GetRequiredService<HolderHostEndpoints>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<ClusterMutexOptions>, PoolLeaseMutexOptionsValidator>());
         services.AddOptions<ClusterMutexOptions>().ValidateOnStart();
         return services;

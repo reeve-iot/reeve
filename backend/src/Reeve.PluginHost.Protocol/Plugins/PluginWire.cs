@@ -44,9 +44,11 @@ public sealed record CreateInstanceResponse(InstanceCapabilities Capabilities);
 
 public sealed record InstanceRef(Guid InstanceId);
 
-public sealed record RawCommandRequest(Guid InstanceId, string DeviceSourceId, string CommandName, string PayloadJson);
+public sealed record ResyncRequest(Guid InstanceId, bool Forwarded = false);
 
-public sealed record TypedCommandRequest(Guid InstanceId, string DeviceSourceId, DeviceCommand Command);
+public sealed record RawCommandRequest(Guid InstanceId, string DeviceSourceId, string CommandName, string PayloadJson, bool Forwarded = false);
+
+public sealed record TypedCommandRequest(Guid InstanceId, string DeviceSourceId, DeviceCommand Command, bool Forwarded = false);
 
 public sealed record RedescribeRequest(Guid InstanceId, string SourceId, RedescribeOptions Options);
 

@@ -1,4 +1,6 @@
 using Microsoft.Extensions.Logging;
+using Reeve.Contracts.Devices.Canonical;
+using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -12,6 +14,7 @@ internal sealed partial class PoolConnectionOwnership(Guid instanceId, HostCalls
     private readonly Dictionary<string, PoolLease> leases = [];
     private readonly HashSet<string> lostBeforeKnown = [];
     private readonly CancellationTokenSource stop = new();
+    private IInputPlugin? attached;
     private int acquiring;
     private bool checking;
     private bool disposed;
@@ -40,6 +43,68 @@ internal sealed partial class PoolConnectionOwnership(Guid instanceId, HostCalls
         }
     }
 
+    public Task SendDeviceCommandToHolderAsync(string resourceId, string deviceSourceId, DeviceCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(resourceId);
+        ArgumentException.ThrowIfNullOrEmpty(deviceSourceId);
+        ArgumentNullException.ThrowIfNull(command);
+        return HolderCallAsync(
+            resourceId,
+            input => input.SendDeviceCommandAsync(deviceSourceId, command, cancellationToken),
+            () => calls.CallAsync(
+                LeaseTargets.HolderCommand,
+                new HolderTypedCommandRequest(instanceId, resourceId, deviceSourceId, command),
+                PoolLeaseJson.Default.HolderTypedCommandRequest,
+                PoolProtocolJson.Default.PoolEmpty,
+                cancellationToken,
+                PoolLeaseLimits.HolderCallDeadline));
+    }
+
+    public Task SendDeviceCommandToHolderAsync(string resourceId, string deviceSourceId, string commandName, string payloadJson,
+        CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(resourceId);
+        ArgumentException.ThrowIfNullOrEmpty(deviceSourceId);
+        ArgumentNullException.ThrowIfNull(commandName);
+        ArgumentNullException.ThrowIfNull(payloadJson);
+        return HolderCallAsync(
+            resourceId,
+            input => input.SendDeviceCommandAsync(deviceSourceId, commandName, payloadJson, cancellationToken),
+            () => calls.CallAsync(
+                LeaseTargets.HolderRawCommand,
+                new HolderRawCommandRequest(instanceId, resourceId, deviceSourceId, commandName, payloadJson),
+                PoolLeaseJson.Default.HolderRawCommandRequest,
+                PoolProtocolJson.Default.PoolEmpty,
+                cancellationToken,
+                PoolLeaseLimits.HolderCallDeadline));
+    }
+
+    public Task TriggerResyncOnHolderAsync(string resourceId, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(resourceId);
+        return HolderCallAsync(
+            resourceId,
+            input => input.TriggerResyncAsync(cancellationToken),
+            () => calls.CallAsync(
+                LeaseTargets.HolderResync,
+                new HolderResyncRequest(instanceId, resourceId),
+                PoolLeaseJson.Default.HolderResyncRequest,
+                PoolProtocolJson.Default.PoolEmpty,
+                cancellationToken,
+                PoolLeaseLimits.HolderCallDeadline));
+    }
+
+    internal void Attach(IReevePlugin plugin)
+    {
+        lock (gate)
+        {
+            if (!disposed)
+            {
+                Volatile.Write(ref attached, plugin as IInputPlugin);
+            }
+        }
+    }
+
     public async ValueTask DisposeAsync()
     {
         PoolLease[] held;
@@ -51,6 +116,7 @@ internal sealed partial class PoolConnectionOwnership(Guid instanceId, HostCalls
             }
 
             disposed = true;
+            Volatile.Write(ref attached, null);
             held = leases.Values.ToArray();
         }
 
@@ -127,6 +193,29 @@ internal sealed partial class PoolConnectionOwnership(Guid instanceId, HostCalls
         }
 
         await SendReleaseAsync(lease.Id).ConfigureAwait(false);
+    }
+
+    private async Task HolderCallAsync(string resourceId, Func<IInputPlugin, Task> runHere, Func<Task<PoolEmpty>> send)
+    {
+        if (PoolForwardedCall.IsRunning)
+        {
+            throw new PluginHolderUnavailableException(resourceId, PluginHolderUnavailableReason.AlreadyForwarded);
+        }
+
+        if (Volatile.Read(ref attached) is { } input && Owns(resourceId))
+        {
+            await PoolForwardedCall.RunAsync(() => runHere(input)).ConfigureAwait(false);
+            return;
+        }
+
+        try
+        {
+            await send().ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            throw PoolHolderFaults.ToPluginException(exception, resourceId);
+        }
     }
 
     private IPluginConnectionLease? Take(LeaseAcquireResponse response, string resourceId, long sentAt)

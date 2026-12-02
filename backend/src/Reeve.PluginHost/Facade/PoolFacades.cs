@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
 using Reeve.PluginHost.Protocol.Plugins;
 
@@ -11,6 +12,7 @@ internal sealed partial class PoolFacades : IAsyncDisposable
     private readonly Dictionary<Type, Registration> registrations = [];
     private readonly List<object> created = [];
     private readonly ILogger logger;
+    private IReevePlugin? plugin;
     private bool disposed;
 
     public PoolFacades(CreateInstanceRequest request, HostCalls calls, TimeProvider timeProvider, ILogger logger)
@@ -23,6 +25,8 @@ internal sealed partial class PoolFacades : IAsyncDisposable
     public T? TryGet<T>()
         where T : class
     {
+        object stub;
+        IReevePlugin? attachTo = null;
         lock (gate)
         {
             if (!registrations.TryGetValue(typeof(T), out var registration) || !granted.Contains(registration.FacadeName))
@@ -39,10 +43,37 @@ internal sealed partial class PoolFacades : IAsyncDisposable
 
                 registration.Stub = registration.Create();
                 created.Add(registration.Stub);
+                attachTo = plugin;
             }
 
-            return (T)registration.Stub;
+            stub = registration.Stub;
         }
+
+        if (attachTo is not null && stub is PoolConnectionOwnership ownership)
+        {
+            ownership.Attach(attachTo);
+        }
+
+        return (T)stub;
+    }
+
+    internal void Attach(IReevePlugin created)
+    {
+        PoolConnectionOwnership? ownership;
+        lock (gate)
+        {
+            if (disposed)
+            {
+                return;
+            }
+
+            plugin = created;
+            ownership = registrations.TryGetValue(typeof(IPluginConnectionOwnership), out var registration)
+                ? registration.Stub as PoolConnectionOwnership
+                : null;
+        }
+
+        ownership?.Attach(created);
     }
 
     internal T? TryGetCreated<T>()
@@ -65,6 +96,7 @@ internal sealed partial class PoolFacades : IAsyncDisposable
             }
 
             disposed = true;
+            plugin = null;
             stubs = created.ToList();
         }
 

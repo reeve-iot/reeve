@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.Cluster;
 using Reeve.PluginAbstractions.Repairs;
 
 namespace PluginForPool;
@@ -129,14 +130,15 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
         return new PluginHealthReport(_status, null, DateTimeOffset.UtcNow);
     }
 
-    public Task TriggerResyncAsync(CancellationToken cancellationToken)
+    public async Task TriggerResyncAsync(CancellationToken cancellationToken)
     {
         Probe("resync");
-        return Task.CompletedTask;
+        await HolderCallAsync((ownership, resource) => ownership.TriggerResyncOnHolderAsync(resource, cancellationToken));
     }
 
     public async Task SendDeviceCommandAsync(string deviceSourceId, string commandName, string payloadJson, CancellationToken cancellationToken)
     {
+        await HolderCallAsync((ownership, resource) => ownership.SendDeviceCommandToHolderAsync(resource, deviceSourceId, commandName, payloadJson, cancellationToken));
         switch (commandName)
         {
             case "set-health":
@@ -167,6 +169,7 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
             throw new NotSupportedException("typed commands are refused");
         }
 
+        await HolderCallAsync((ownership, resource) => ownership.SendDeviceCommandToHolderAsync(resource, deviceSourceId, command, cancellationToken));
         var isOn = command.Values.FirstOrDefault()?.BoolValue ?? false;
         await _host.DeviceEvents.DeviceStateChangedAsync(deviceSourceId, SwitchState(deviceSourceId, isOn), null, cancellationToken);
     }
@@ -227,6 +230,32 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
         }
 
         Probe("disposed");
+    }
+
+    private async Task HolderCallAsync(Func<IPluginConnectionOwnership, string, Task> call)
+    {
+        if (!_config.TryGetValue("holder", out var mode))
+        {
+            return;
+        }
+
+        var ownership = _host.TryGet<IPluginConnectionOwnership>()!;
+        var resource = Setting("holder-resource", "peer-resource");
+        if (mode == "rethrow")
+        {
+            await call(ownership, resource);
+            return;
+        }
+
+        try
+        {
+            await call(ownership, resource);
+            Probe("holder:ok");
+        }
+        catch (Exception exception)
+        {
+            Probe($"holder:{exception.GetType().Name}:{(exception as PluginHolderUnavailableException)?.Reason}");
+        }
     }
 
     private static void WaitForFile(string path)

@@ -55,9 +55,9 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
             return new PoolEmpty();
         });
         session.Handle(PluginTargets.Health, instance, health, (request, _, token) => Find(request.InstanceId).HealthAsync(token));
-        session.Handle(PluginTargets.Resync, instance, empty, async (request, _, token) =>
+        session.Handle(PluginTargets.Resync, PoolPluginJson.Default.ResyncRequest, empty, async (request, _, token) =>
         {
-            await Find(request.InstanceId).ResyncAsync(token).ConfigureAwait(false);
+            await Find(request.InstanceId).ResyncAsync(request.Forwarded, token).ConfigureAwait(false);
             return new PoolEmpty();
         });
         session.Handle(PluginTargets.Command, PoolPluginJson.Default.RawCommandRequest, empty, async (request, _, token) =>
@@ -272,6 +272,7 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
             ContextCreated?.Invoke(context);
             var factory = PoolFactoryScan.Find(Assemble(context, request.AssemblyPath), request.PluginTypeId);
             var plugin = Create(factory, request, services);
+            services.Facades.Attach(plugin);
             return new PoolInstance(request.InstanceId, plugin, context, services, slot);
         }
         catch
