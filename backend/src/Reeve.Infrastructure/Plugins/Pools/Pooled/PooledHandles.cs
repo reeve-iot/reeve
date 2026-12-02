@@ -23,6 +23,11 @@ internal interface IPooledHandleAbort
     void Abort();
 }
 
+internal interface IPooledHandleRelease
+{
+    void ReleaseNow();
+}
+
 internal sealed class PooledHandleUse<T>(T resource, Action release) : IDisposable
     where T : class
 {
@@ -179,6 +184,7 @@ internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<P
         var (toDispose, toAbort) = DetachAll(binding);
         foreach (var entry in toDispose)
         {
+            ReleaseNow(entry);
             StartDisposal(entry);
         }
 
@@ -204,6 +210,7 @@ internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<P
         var (toDispose, toAbort) = DetachEverything();
         foreach (var entry in toDispose)
         {
+            ReleaseNow(entry);
             StartDisposal(entry);
         }
 
@@ -277,6 +284,23 @@ internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<P
         try
         {
             abortable.Abort();
+        }
+        catch (Exception exception)
+        {
+            LogCloseFailed(logger, exception, entry.Binding.InstanceId, entry.HandleId);
+        }
+    }
+
+    private void ReleaseNow(Entry entry)
+    {
+        if (entry.Resource is not IPooledHandleRelease releasable)
+        {
+            return;
+        }
+
+        try
+        {
+            releasable.ReleaseNow();
         }
         catch (Exception exception)
         {

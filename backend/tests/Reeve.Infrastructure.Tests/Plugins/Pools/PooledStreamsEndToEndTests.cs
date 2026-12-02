@@ -111,6 +111,18 @@ public sealed class PooledStreamsEndToEndTests : PooledManagerTestBase, IAsyncLi
         }
     }
 
+    private static async Task<T> Guarded<T>(Task<T> waited, string waitedFor)
+    {
+        try
+        {
+            return await waited.WaitAsync(HangGuard);
+        }
+        catch (TimeoutException)
+        {
+            throw new TimeoutException($"The end-to-end rig waited {HangGuard.TotalSeconds:0} s for {waitedFor}.");
+        }
+    }
+
     private static byte[] Pattern(int length) =>
         Enumerable.Range(0, length).Select(index => (byte)((index * 31) + 7)).ToArray();
 
@@ -122,9 +134,9 @@ public sealed class PooledStreamsEndToEndTests : PooledManagerTestBase, IAsyncLi
         host.Host.Has<IObjectStorageAccess>().Returns(true);
     }
 
-    private DeviceFeeds DeviceReadIsGranted()
+    private DeviceFeeds DeviceReadIsGranted(PluginDeviceTypeScope? scope = null)
     {
-        var feeds = new DeviceFeeds(_instanceId);
+        var feeds = new DeviceFeeds(_instanceId, scope ?? PluginDeviceTypeScope.AllTypes);
         var access = Substitute.For<IDeviceReadAccess>();
         access.StateFeed.Returns(feeds.ScopedState);
         access.TypedStateFeed.Returns(feeds.ScopedTyped);
@@ -238,10 +250,10 @@ public sealed class PooledStreamsEndToEndTests : PooledManagerTestBase, IAsyncLi
         var feeds = DeviceReadIsGranted();
         var probe = NewProbe();
         SetConfig(("probe", probe.Path), ("feed", "state"));
-        var first = await supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
+        var first = await Guarded(supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None), "the first pool replica");
         _ = await StartAsync(probe);
         await feeds.PublishStateAsync("fixture-1", "{\"n\":1}");
-        await probe.WaitForLineAsync("feed:fixture-1:{\"n\":1}");
+        await Guarded(probe.WaitForLineAsync("feed:fixture-1:{\"n\":1}"), "the first state to reach the plugin");
         var restarted = new TaskCompletionSource<CallResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         var observingManager = Substitute.For<IPluginInstanceManager>();
         observingManager.RestartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
@@ -257,19 +269,35 @@ public sealed class PooledStreamsEndToEndTests : PooledManagerTestBase, IAsyncLi
 
         launcher.KillAll();
 
-        RequireOk(await restarted.Task.WaitAsync(HangGuard));
-        var second = await supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
-        await probe.WaitForLineAsync($"started {second.ProcessId}");
+        RequireOk(await Guarded(restarted.Task, "the instance to restart in the relaunched pool"));
+        var second = await Guarded(supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None), "the relaunched pool replica");
+        await Guarded(probe.WaitForLineAsync($"started {second.ProcessId}"), "the instance to start in the relaunched pool");
+        await Guarded(feeds.State.Unsubscribed, "the old subscription to be released");
         await feeds.PublishStateAsync("fixture-1", "{\"n\":2}");
-        await probe.WaitForLineAsync("feed:fixture-1:{\"n\":2}");
+        await Guarded(probe.WaitForLineAsync("feed:fixture-1:{\"n\":2}"), "the second state to reach the relaunched plugin");
         await feeds.PublishStateAsync("fixture-1", "{\"n\":3}");
-        await probe.WaitForLineAsync("feed:fixture-1:{\"n\":3}");
+        await Guarded(probe.WaitForLineAsync("feed:fixture-1:{\"n\":3}"), "the third state to reach the relaunched plugin");
 
         second.ProcessId.Should().NotBe(first.ProcessId);
         var lines = probe.Lines();
         var relaunched = lines.Skip(lines.ToList().IndexOf($"started {second.ProcessId}") + 1).Where(line => line.StartsWith("feed:", StringComparison.Ordinal)).ToList();
         relaunched.Should().Equal(["feed:fixture-1:{\"n\":2}", "feed:fixture-1:{\"n\":3}"], string.Join(" | ", lines));
         feeds.State.Held.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_pooled_plugin_sees_the_foreign_devices_of_its_device_types_only()
+    {
+        var feeds = DeviceReadIsGranted(PluginDeviceTypeScope.FromNames(["Light"]));
+        var probe = NewProbe();
+        SetConfig(("probe", probe.Path), ("feed", "state"));
+        _ = await StartAsync(probe);
+
+        await feeds.PublishForeignStateAsync("foreign-lock", "Lock", "{\"locked\":true}");
+        await feeds.PublishForeignStateAsync("foreign-light", "Light", "{\"on\":true}");
+        await Guarded(probe.WaitForLineAsync("feed:foreign-light:{\"on\":true}"), "the admitted foreign state to reach the plugin");
+
+        probe.Lines().Where(line => line.StartsWith("feed:", StringComparison.Ordinal)).Should().Equal("feed:foreign-light:{\"on\":true}");
     }
 
     private sealed class DeviceFeeds : IDisposable
@@ -283,13 +311,13 @@ public sealed class PooledStreamsEndToEndTests : PooledManagerTestBase, IAsyncLi
         private readonly PluginScopedDeviceStateFeed stateFeed;
         private readonly PluginScopedTypedDeviceStateFeed typedFeed;
 
-        public DeviceFeeds(Guid instanceId)
+        public DeviceFeeds(Guid instanceId, PluginDeviceTypeScope scope)
         {
             this.instanceId = instanceId;
             State = new FeedEndpointRig.ObservedStateFeed(stateSource);
             Typed = new FeedEndpointRig.ObservedTypedFeed(typedSource);
-            stateFeed = new PluginScopedDeviceStateFeed(instanceId, PluginDeviceTypeScope.AllTypes, ownership, State, NullLogger.Instance, TimeProvider.System);
-            typedFeed = new PluginScopedTypedDeviceStateFeed(instanceId, PluginDeviceTypeScope.AllTypes, ownership, Typed, NullLogger.Instance, TimeProvider.System);
+            stateFeed = new PluginScopedDeviceStateFeed(instanceId, scope, ownership, State, NullLogger.Instance, TimeProvider.System);
+            typedFeed = new PluginScopedTypedDeviceStateFeed(instanceId, scope, ownership, Typed, NullLogger.Instance, TimeProvider.System);
         }
 
         public IDeviceStateFeed ScopedState => stateFeed;
@@ -304,6 +332,13 @@ public sealed class PooledStreamsEndToEndTests : PooledManagerTestBase, IAsyncLi
         {
             Own(sourceId);
             return stateSource.PublishAsync(new DeviceStateSnapshot(DeviceId, sourceId, stateJson, DateTimeOffset.UtcNow, null), CancellationToken.None);
+        }
+
+        public Task PublishForeignStateAsync(string sourceId, string deviceType, string stateJson)
+        {
+            var foreignDeviceId = Guid.NewGuid();
+            ownership.Upsert(sourceId, new OwnedDevice(Guid.NewGuid(), foreignDeviceId, deviceType));
+            return stateSource.PublishAsync(new DeviceStateSnapshot(foreignDeviceId, sourceId, stateJson, DateTimeOffset.UtcNow, null), CancellationToken.None);
         }
 
         public Task PublishTypedAsync(string sourceId, string deviceType, bool online, IReadOnlyDictionary<string, JsonElement> properties)

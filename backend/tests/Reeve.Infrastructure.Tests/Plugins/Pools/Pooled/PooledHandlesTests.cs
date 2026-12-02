@@ -236,6 +236,71 @@ public sealed class PooledHandlesTests
     }
 
     [Fact]
+    public async Task Unbinding_releases_a_releasable_handle_before_it_returns()
+    {
+        var handles = Handles();
+        var binding = Bind();
+        var releasable = new Releasable();
+        handles.Open(binding, releasable, closeWhenIdle: false);
+
+        handles.Unbound(binding);
+
+        releasable.ReleaseCount.Should().Be(1);
+        await releasable.Disposed.WaitAsync(Guard);
+        releasable.ReleaseCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Disposing_the_registry_releases_a_releasable_handle_before_it_returns()
+    {
+        var handles = Handles();
+        var binding = Bind();
+        var releasable = new Releasable();
+        handles.Open(binding, releasable, closeWhenIdle: false);
+
+        handles.Dispose();
+
+        releasable.ReleaseCount.Should().Be(1);
+        await releasable.Disposed.WaitAsync(Guard);
+    }
+
+    [Fact]
+    public async Task A_release_that_fails_is_logged_and_does_not_stop_the_other_releases()
+    {
+        var logs = new WarningSignal();
+        var handles = new PooledHandles(clock, logs);
+        var binding = Bind();
+        var failing = new Releasable { Fails = true };
+        var healthy = new Releasable();
+        var failingId = handles.Open(binding, failing, closeWhenIdle: false);
+        handles.Open(binding, healthy, closeWhenIdle: false);
+
+        handles.Unbound(binding);
+
+        var warning = await logs.FirstWarning.WaitAsync(Guard);
+        healthy.ReleaseCount.Should().Be(1);
+        warning.Message.Should().Contain(failingId.ToString("N"));
+        warning.Exception.Should().BeOfType<InvalidOperationException>();
+        await Task.WhenAll(failing.Disposed, healthy.Disposed).WaitAsync(Guard);
+    }
+
+    [Fact]
+    public async Task A_releasable_handle_in_use_is_not_released_until_its_use_ends()
+    {
+        var handles = Handles();
+        var binding = Bind();
+        var releasable = new Releasable();
+        var id = handles.Open(binding, releasable, closeWhenIdle: false);
+        var use = handles.Use<Releasable>(binding, id);
+
+        handles.Unbound(binding);
+
+        releasable.ReleaseCount.Should().Be(0);
+        use.Dispose();
+        await releasable.Disposed.WaitAsync(Guard);
+    }
+
+    [Fact]
     public async Task Unbinding_returns_without_waiting_for_a_disposal_that_does_not_finish()
     {
         var handles = Handles();
@@ -404,6 +469,33 @@ public sealed class PooledHandlesTests
             {
                 firstWarning.TrySetResult((formatter(state, exception), exception));
             }
+        }
+    }
+
+    private sealed class Releasable : IAsyncDisposable, IPooledHandleRelease
+    {
+        private readonly TaskCompletionSource disposed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int releaseCount;
+
+        public Task Disposed => disposed.Task;
+
+        public int ReleaseCount => Volatile.Read(ref releaseCount);
+
+        public bool Fails { get; init; }
+
+        public void ReleaseNow()
+        {
+            Interlocked.Increment(ref releaseCount);
+            if (Fails)
+            {
+                throw new InvalidOperationException("The resource failed to release.");
+            }
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            disposed.TrySetResult();
+            return ValueTask.CompletedTask;
         }
     }
 

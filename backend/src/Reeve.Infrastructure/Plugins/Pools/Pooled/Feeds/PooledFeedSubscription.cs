@@ -15,7 +15,7 @@ internal static class PooledFeedLimits
     public static readonly TimeSpan WarningInterval = TimeSpan.FromMinutes(1);
 }
 
-internal sealed partial class PooledFeedSubscription : IAsyncDisposable
+internal sealed partial class PooledFeedSubscription : IAsyncDisposable, IPooledHandleRelease
 {
     private readonly PooledBinding binding;
     private readonly Guid subscriptionId;
@@ -84,13 +84,17 @@ internal sealed partial class PooledFeedSubscription : IAsyncDisposable
         }
     }
 
-    public ValueTask DisposeAsync()
+    public void ReleaseNow()
     {
         if (Interlocked.Exchange(ref disposed, 1) == 0)
         {
             Unsubscribe();
         }
+    }
 
+    public ValueTask DisposeAsync()
+    {
+        ReleaseNow();
         return ValueTask.CompletedTask;
     }
 

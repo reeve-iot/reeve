@@ -1170,7 +1170,7 @@ created in the pool, for instance for a handler subscribed in the plugin's const
 subscription stays.
 
 Subscriptions end when the instance stops, is replaced or its pool is lost: unbinding the instance closes every handle
-of the binding, which unsubscribes the relays from the feeds. A relaunched instance subscribes again from its own start,
+of the binding, which unsubscribes the relays from the feeds before the unbinding returns. A relaunched instance subscribes again from its own start,
 so a handler is called once per update after a relaunch, never twice.
 
 ### A lost pool restarts its instances

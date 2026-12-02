@@ -181,6 +181,8 @@ internal sealed class FeedEndpointRig : IAsyncDisposable
 
         public PooledBinding Binding { get; } = binding;
 
+        public IReadOnlyCollection<object> ScopedFeeds => [stateFeed, typedFeed];
+
         public ObservedStateFeed State { get; } = state;
 
         public ObservedTypedFeed Typed { get; } = typed;

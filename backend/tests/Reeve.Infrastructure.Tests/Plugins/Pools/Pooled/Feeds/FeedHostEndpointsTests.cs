@@ -1,5 +1,6 @@
 using System.Text.Json;
 using AwesomeAssertions;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -7,6 +8,7 @@ using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled.Feeds;
 using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.Repairs;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
@@ -410,6 +412,47 @@ public sealed class FeedHostEndpointsTests
         bound.Typed.Held.Should().Be(0);
         await bound.PublishStateAsync("0xabc", StateOf(1));
         rig.Calls.CountOf(FeedTargets.State).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Unbinding_the_instance_has_released_its_subscriptions_when_it_returns()
+    {
+        await using var rig = await FeedEndpointRig.StartAsync();
+        var bound = rig.Bind();
+        await rig.SubscribeAsync(bound);
+        await rig.SubscribeAsync(bound, FeedKind.Typed);
+
+        rig.Instances.Unbind(bound.Binding);
+
+        bound.State.Held.Should().Be(0);
+        bound.Typed.Held.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Disposing_the_host_services_right_after_unbinding_logs_no_leaked_subscription()
+    {
+        await using var rig = await FeedEndpointRig.StartAsync();
+        var bound = rig.Bind();
+        await rig.SubscribeAsync(bound);
+        await rig.SubscribeAsync(bound, FeedKind.Typed);
+        var logger = new RecordingLogger();
+        var services = new PluginHostServices(
+            Substitute.For<IPluginAuditSink>(),
+            Substitute.For<IDeviceEventSink>(),
+            Substitute.For<IMemoryCache>(),
+            logger,
+            Substitute.For<IPluginIssueRegistry>(),
+            Substitute.For<IPluginDataProtector>(),
+            "replica",
+            [],
+            PluginDeviceTypeScope.AllTypes,
+            new Dictionary<Type, object>(),
+            bound.ScopedFeeds);
+
+        rig.Instances.Unbind(bound.Binding);
+        await services.DisposeAsync();
+
+        logger.Entries.Should().NotContain(entry => entry.Level == LogLevel.Warning);
     }
 
     [Fact]
