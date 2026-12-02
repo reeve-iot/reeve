@@ -44,7 +44,7 @@ internal static class PluginWireSamples
         Add("empty", new LogBatch(InstanceId, [], 0), json.LogBatch);
         Add("populated", new AuditRequest(InstanceId, "created", "device", InstanceId, InstanceId, JsonDocument.Parse("""{"a":1}""").RootElement.Clone()), json.AuditRequest);
         Add("unattributed", new AuditRequest(InstanceId, "created", "device", null, null, null), json.AuditRequest);
-        Add("discovered", new DeviceEventRequest(InstanceId, DeviceEventRequest.Availability, "src") { Online = true, ObservedAtUtc = At }, json.DeviceEventRequest);
+        Add("availability", new DeviceEventRequest(InstanceId, DeviceEventRequest.Availability, "src") { Online = true, ObservedAtUtc = At }, json.DeviceEventRequest);
         Add("state", new DeviceEventRequest(InstanceId, DeviceEventRequest.State, "src") { StateJson = "{}", CanonicalState = PoolCanonicalStates.ToWire(fan), ObservedAtUtc = At }, json.DeviceEventRequest);
         Add("populated", PoolCanonicalStates.ToWire(fan), json.PoolCanonicalState);
         Add("populated", new RaiseIssueRequest(InstanceId, "code", IssueSeverity.Error, "message", "hint", "flow", new Dictionary<string, JsonElement> { ["a"] = JsonDocument.Parse("1").RootElement.Clone() }, "subject", "https://example.com/docs"), json.RaiseIssueRequest);

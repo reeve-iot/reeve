@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using AwesomeAssertions;
+using Microsoft.Extensions.Logging;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
@@ -128,6 +129,56 @@ public sealed class PoolInstanceBlockingTests
     }
 
     [Fact]
+    public async Task A_dispose_abandoned_at_cancellation_logs_the_later_failure_of_the_plugins_dispose_and_leaves_it_observed()
+    {
+        const string Failure = "dispose refused after waiting";
+        var gate = new object();
+        var unobserved = new List<string>();
+        void Collect(object? sender, UnobservedTaskExceptionEventArgs args)
+        {
+            lock (gate)
+            {
+                unobserved.AddRange(args.Exception.InnerExceptions.Select(inner => inner.Message));
+            }
+        }
+
+        TaskScheduler.UnobservedTaskException += Collect;
+        try
+        {
+            await using var rig = await PoolRig.StartAsync();
+            var probe = rig.NewProbe();
+            var id = Guid.NewGuid();
+            var release = Path.Combine(Path.GetDirectoryName(probe.Path)!, "release-abandoned-dispose");
+            await rig.CreateAsync(rig.CreateRequest(id, probe, ("dispose", "waitthrow:" + release)));
+
+            await DisposeAbandonedAsync(rig, probe, id, release);
+            for (var attempt = 0; attempt < 20 && !Seen(); attempt++)
+            {
+                await Task.Yield();
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+            }
+
+            Seen().Should().BeFalse();
+            await rig.Logs.WaitForAsync(entry => entry.Level == LogLevel.Warning && entry.Message.Contains(id.ToString()));
+            rig.Logs.Entries.Count(entry => entry.Level == LogLevel.Warning && entry.Message.Contains(id.ToString())).Should().Be(1);
+            rig.Logs.Entries.Single(entry => entry.Level == LogLevel.Warning && entry.Message.Contains(id.ToString())).Exception!.Message.Should().Contain(Failure);
+
+            bool Seen()
+            {
+                lock (gate)
+                {
+                    return unobserved.Any(message => message.Contains(Failure));
+                }
+            }
+        }
+        finally
+        {
+            TaskScheduler.UnobservedTaskException -= Collect;
+        }
+    }
+
+    [Fact]
     public async Task Plugin_code_invoked_through_the_host_for_an_unknown_instance_is_refused()
     {
         await using var rig = await PoolRig.StartAsync();
@@ -149,6 +200,18 @@ public sealed class PoolInstanceBlockingTests
 
         failure.Code.Should().Be(PluginCallCodes.PluginFailed);
         failure.Message.Should().Be("InvalidOperationException: refused");
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static async Task DisposeAbandonedAsync(PoolRig rig, Reeve.Tests.Shared.ProbeFile probe, Guid id, string release)
+    {
+        using var cancellation = new CancellationTokenSource();
+        var dispose = rig.DisposeInstanceAsync(id, cancellation.Token);
+        await probe.WaitForLineAsync("disposing");
+        await cancellation.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => dispose);
+        await File.WriteAllTextAsync(release, "go");
+        await probe.WaitForLineAsync("dispose-failing");
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

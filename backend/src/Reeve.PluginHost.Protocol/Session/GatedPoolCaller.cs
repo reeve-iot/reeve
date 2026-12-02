@@ -24,9 +24,9 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
 
     public GatedPoolCaller(PoolSession session, TimeProvider timeProvider, int maxOutstanding = PoolCallLimits.MaxOutstanding)
     {
-        if (maxOutstanding < 1 || maxOutstanding + PoolCallLimits.MaxUrgentOutstanding > new PoolSessionOptions().MaxConcurrentInbound)
+        if (maxOutstanding < 1 || maxOutstanding + PoolCallLimits.MaxUrgentOutstanding >= new PoolSessionOptions().MaxConcurrentInbound)
         {
-            throw new ArgumentOutOfRangeException(nameof(maxOutstanding), "The limit plus the urgent limit must not exceed the default inbound limit of the peer.");
+            throw new ArgumentOutOfRangeException(nameof(maxOutstanding), "The limit plus the urgent limit must stay below the default inbound limit of the peer.");
         }
 
         this.session = session;
@@ -94,11 +94,9 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
         {
             if (closed)
             {
-                pending.Registration.Dispose();
-                return Task.FromException<TResponse>(Ended());
+                refusal = Ended();
             }
-
-            if (pending.Urgent)
+            else if (pending.Urgent)
             {
                 if (urgentQueue.Count == 0 && !draining && urgentOutstanding < PoolCallLimits.MaxUrgentOutstanding)
                 {

@@ -38,11 +38,16 @@ internal static class PluginCalls
         }
     }
 
-    private static TTask Observed<TTask>(TTask task)
+    public static TTask Observed<TTask>(TTask task, Action<Exception>? failed = null)
         where TTask : Task
     {
         task.ContinueWith(
-            static finished => _ = finished.Exception,
+            static (finished, state) =>
+            {
+                var exception = finished.Exception!.GetBaseException();
+                ((Action<Exception>?)state)?.Invoke(exception);
+            },
+            failed,
             CancellationToken.None,
             TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default);

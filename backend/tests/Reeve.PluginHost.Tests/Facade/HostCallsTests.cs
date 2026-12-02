@@ -284,6 +284,20 @@ public sealed class HostCallsTests
         caller.Options.Should().ContainSingle().Which.Deadline.Should().Be(TimeSpan.FromMinutes(5));
     }
 
+    [Fact]
+    public async Task A_request_with_a_null_in_a_required_member_reaches_the_plugin_as_a_failed_host_call_without_the_value()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var calls = new HostCalls(InstanceId, rig.Caller);
+        var request = new CacheSetRequest(InstanceId, null!, "recognisable-value", null);
+
+        var failure = await Assert.ThrowsAsync<HostCallFailedException>(
+            () => calls.CallAsync(Target, request, PoolPluginJson.Default.CacheSetRequest, Empty, CancellationToken.None));
+
+        failure.Code.Should().Be(PoolCallCodes.MalformedRequest);
+        failure.Message.Should().Contain(Target).And.Contain("CacheSetRequest").And.Contain("'key'").And.NotContain("recognisable-value");
+    }
+
     private static JsonTypeInfo<PoolEmpty> Empty => PoolProtocolJson.Default.PoolEmpty;
 
     private static HostCalls Failing(string code, string message, params (string Key, string Value)[] data) =>

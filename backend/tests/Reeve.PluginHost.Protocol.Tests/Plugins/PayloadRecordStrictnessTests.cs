@@ -64,31 +64,61 @@ public sealed class PayloadRecordStrictnessTests
 
     private static IEnumerable<Type> RecordTypesOf(object? value)
     {
-        if (value is null || value.GetType().Assembly != Protocol)
-        {
-            if (value is IEnumerable items and not string)
-            {
-                foreach (var item in items)
-                {
-                    foreach (var type in RecordTypesOf(item is DictionaryEntry entry ? entry.Value : item))
-                    {
-                        yield return type;
-                    }
-                }
-            }
+        var types = new HashSet<Type>();
+        Walk(value, types, new HashSet<object>(ReferenceEqualityComparer.Instance));
+        return types;
+    }
 
-            yield break;
+    private static void Walk(object? value, HashSet<Type> types, HashSet<object> seen)
+    {
+        if (value is null || value is string)
+        {
+            return;
         }
 
-        yield return value.GetType();
-        foreach (var property in value.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance))
+        var type = value.GetType();
+        if (!type.IsValueType && !seen.Add(value))
         {
-            foreach (var type in RecordTypesOf(property.GetValue(value)))
+            return;
+        }
+
+        if (value is IDictionary dictionary)
+        {
+            foreach (DictionaryEntry entry in dictionary)
             {
-                yield return type;
+                Walk(entry.Value, types, seen);
+            }
+
+            return;
+        }
+
+        if (value is IEnumerable items)
+        {
+            foreach (var item in items)
+            {
+                Walk(item, types, seen);
+            }
+
+            return;
+        }
+
+        if (!IsRecord(type))
+        {
+            return;
+        }
+
+        types.Add(type);
+        foreach (var property in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+        {
+            if (property.GetIndexParameters().Length == 0)
+            {
+                Walk(property.GetValue(value), types, seen);
             }
         }
     }
+
+    private static bool IsRecord(Type type) =>
+        !type.IsArray && !type.IsEnum && (type.IsClass || type.IsValueType) && type.Assembly == Protocol;
 
     private static void Collect(object? value, JsonNode written, string path, List<(string, bool, Func<JsonNode>)> mutations)
     {
@@ -119,7 +149,7 @@ public sealed class PayloadRecordStrictnessTests
             return;
         }
 
-        if (value.GetType().Assembly != Protocol || written is not JsonObject node)
+        if (!IsRecord(value.GetType()) || written is not JsonObject node)
         {
             return;
         }

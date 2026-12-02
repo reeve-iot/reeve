@@ -115,7 +115,15 @@ internal sealed partial class PoolInstance(
     {
         var teardown = StopAndDisposeAsync(time, stopBudget, logger, cancellationToken);
         call.Attach(teardown);
-        await teardown.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await teardown.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            _ = PluginCalls.Observed(teardown, exception => LogAbandonedDisposeFailed(logger, exception, instanceId));
+            throw;
+        }
     }
 
     private async Task StopAndDisposeAsync(TimeProvider time, TimeSpan stopBudget, ILogger logger, CancellationToken cancellationToken)
@@ -215,6 +223,9 @@ internal sealed partial class PoolInstance(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The StopAsync of the instance {InstanceId} before its dispose was cut off by the cancellation of the dispose call; the dispose waits for it.")]
     private static partial void LogLateStopCutOff(ILogger logger, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Disposing the instance {InstanceId} failed after its dispose call was abandoned.")]
+    private static partial void LogAbandonedDisposeFailed(ILogger logger, Exception exception, Guid instanceId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The StopAsync of the instance {InstanceId} before its dispose failed.")]
     private static partial void LogLateStopFailed(ILogger logger, Exception exception, Guid instanceId);

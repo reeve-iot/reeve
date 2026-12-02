@@ -603,21 +603,23 @@ publish output, so the two are the same build.
 A refusal, no hello within `StartTimeout` or a process that exits before the handshake kills the process and counts as
 a failed start.
 
-The build identifies the sources of the wire, not only the release: the informational version, a `+`, and a
-16-character hash over the source files of the protocol project and of every project it references, directly or
-transitively (the plugin SDK, the contracts and the adapter protocol), stamped into the protocol assembly as a
-constant at compile time. When the informational version already has a `+` part, the hash follows it after a `.`. A
-change to a record that crosses the pipes, in any of those projects, gives a different build, so a pool and a backend
-built from different sources refuse each other and a descriptor row stored by one is not read by the other. The hash
-covers source text with line endings normalised, never a path, a time or a machine name, so the two ends of one build
-agree; builds made on other machines or operating systems are not promised to agree. A peer that reports only the
-version number is refused. The backend and the pool process load the protocol assembly of the same build.
+The build is the informational version, a `+`, and a 16-character hash over the source files of the protocol project and
+of every project it references, directly or transitively (the plugin SDK, the contracts and the adapter protocol),
+stamped into the protocol assembly as a constant at compile time. When the informational version already has a `+` part,
+the hash follows it after a `.`. A change to a record that crosses the pipes, in any of those projects, gives a
+different build, so a pool and a backend built from different sources refuse each other and a descriptor row stored by
+one is not read by the other. The hash covers source text with line endings normalised, never a path, a time or a
+machine name, so the two ends of one build agree; builds made on other machines or operating systems are not promised to
+agree. A peer that reports only the version number is refused. The backend and the pool process load the protocol
+assembly of the same build.
 
-A payload record that the session deserializes is checked against its type: a member without a default is required,
-even when it is nullable (then it is present as `null`), and a member that is not nullable does not accept `null`. A
-request that fails the check is answered with `malformed_request` and no handler runs. A wire member that may be absent
-is declared with a default. The same rule holds when a value is written: a `null` in a non-nullable member of a payload,
-for example a plugin factory that returns `null` for the description of a descriptor, is refused and not sent.
+A payload record that the session deserializes is checked against its type: a member without a default is required, even
+when it is nullable (then it is present as `null`), and a member that is not nullable does not accept `null`. A request
+that fails the check is answered with `malformed_request` and no handler runs. A wire member that may be absent is
+declared with a default. The same rule holds when a value is written: a `null` in a non-nullable member of a payload,
+for example a plugin factory that returns `null` for the description of a descriptor, is refused and not sent. A call
+whose request cannot be written fails with `malformed_request`, and a handler whose answer cannot be written answers
+`malformed_response`, not `handler_failed`. The message names the record type and the member, and never carries a value.
 
 ### A lost session ends the process, and the backend restarts it
 
@@ -642,22 +644,37 @@ longer pending, because the caller cancelled it or its deadline passed, is dropp
 
 ### The pool runs plugin instances
 
-A handler never runs plugin code itself, except that `plugin.create` runs the factory and reads the capability
-getters in its own handler. Every call into a created instance, a start, stop, dispose, resync, command, typed
-command, redescribe, notification, test notification and the health getter, starts on the thread pool and the handler
-awaits it with its own cancellation token. A handler therefore returns when its call is cancelled, whatever the plugin
-does: the plugin's task goes on and its later failure is observed, never left unobserved. A plugin that blocks a thread
-in a call holds that thread and nothing else, so it cannot take one of the session's 64 inbound slots for good. The
-same entry point is available to the endpoint sets, which call it through `PoolInstanceHost.InvokePluginAsync` with an
-instance id; it refuses an unknown id as `instance_unknown` and answers a failure of the plugin as `plugin_failed`
-(`plugin_not_supported` for a `NotSupportedException`). What the slot tracks for start, stop and dispose is the
-plugin's task, not the handler's, so an abandoned call keeps its slot ending until the plugin returns.
+A handler never runs plugin code itself, except that `plugin.create` runs the factory and reads the capability getters
+in its own handler, and `plugin.describe` scans the assembly for its factory and reads the factory's getters in its own
+handler. A getter that hangs in either holds the handler's inbound slot and its pool thread until it returns, so a type
+whose getter hangs costs one of the session's 64 slots for every describe or create that reaches it. Every call into a
+created instance, a start, stop, dispose, resync, command, typed command, redescribe, notification, test notification
+and the health getter, starts on the thread pool and the handler awaits it with its own cancellation token. A handler
+therefore returns when its call is cancelled, whatever the plugin does: the plugin's task goes on and its later failure
+is observed, never left unobserved. A plugin that blocks a thread in a call holds that thread and nothing else, so it
+cannot take one of the session's 64 inbound slots for good. The same entry point is available to the endpoint sets,
+which call it through `PoolInstanceHost.InvokePluginAsync` with an instance id; it refuses an unknown id as
+`instance_unknown` and answers a failure of the plugin as `plugin_failed` (`plugin_not_supported` for a
+`NotSupportedException`). What the slot tracks for start, stop and dispose is the plugin's task, not the handler's, so
+an abandoned call keeps its slot ending until the plugin returns. A dispose whose call was cancelled logs a later
+failure of the plugin's dispose at Warning with the instance id.
 
 The pool answers `plugin.create`, `plugin.start`, `plugin.stop`, `plugin.dispose`, `plugin.health`, the driver targets
 and the notification sink targets, then registers every endpoint set the pool process lists on the same session. The
 host services of an instance are available from the moment its create succeeded until its dispose begins. Each
 instance loads into its own collectible load context named `Plugin.<type>.<instance>`, so two instances of one type
 share no statics.
+
+System.Text.Json caches the metadata of reflection-based serialization per `Type`. With `JsonSerializerOptions.Web`,
+`JsonSerializerOptions.Default` or an options object equal to one of them, such as one built with
+`JsonSerializerDefaults.Web`, a type that a plugin's assembly defines stays referenced by that cache, and the plugin's
+load context is not unloaded for as long as the process runs. The pool serializes a value that a plugin hands to a host
+service as an object (`PluginValues.ToElement`, with `Web` and the runtime type of the value), so a plugin that passes a
+record or an anonymous object of its own, such as the metadata of an audit entry or an issue, keeps its load context
+loaded even when its own code uses source generation everywhere. A source-generated context never holds a load context,
+and neither does a value of a framework type: a `JsonElement`, a `JsonNode`, a dictionary of framework types, a string
+or a number. Each copy of an instance that ends therefore leaves the plugin's assemblies in the pool process until the
+pool process restarts.
 
 The pool keeps one slot per instance id, and every change of a slot happens under that slot's own short lock, never
 across loading, a plugin call or a pool call. A slot is creating, live, ending or gone, and a slot that is gone is
@@ -707,27 +724,31 @@ that id refused `previous_copy_running`; the pool runs the one hung getter per i
 exception the getter throws itself, a `TimeoutException` included, is reported as the getter's exception, not as a
 missed deadline.
 
-A host call that waits on its instance's lane holds one of the backend's inbound slots (64 per session). A call that
-was cancelled, or whose deadline passed while it waited, keeps its slot until it reaches the head of its lane. Each
-side therefore keeps at most 48 of its own requests outstanding, which stays below the other side's inbound limit, and
-at most 16 of them for one owner, so that an instance with many slow calls cannot take every slot from the others. The
-owner is the instance: every host service call of an instance, and the backend's command, resync, redescribe and
-notification calls to it, carry the instance id as owner, while lifecycle, dispose, health and describe calls carry
-none and count only toward the 48. A call beyond a limit waits in a queue of its owner, calls without an owner sharing one, and a queue holds at most 1024
-calls (`MaxQueuedPerOwner`): the call after that is refused at once with `busy`, so one instance's backlog costs
-neither unbounded memory nor the calls of other instances. A freed slot goes to the owners that have a call waiting and
-room to run in turn, one call each, the owner after the one served last first, so one owner's calls start in the
-order they were made and a deep backlog of one owner never delays another owner's call. A call marked urgent skips its
-owner's queue and counts neither toward the 48 nor toward the 16 of its owner: up to 16 urgent calls
-(`MaxUrgentOutstanding`) are outstanding beside the 48, which together are the 64 inbound slots of the other side, and
-an urgent call beyond them waits in one queue in arrival order that is served before any other. The host calls a plugin
-blocks a thread on are urgent. Admitting a call and releasing a slot cost the same however many calls other owners have waiting, because
-they touch only the queue of one owner and the list of owners that are ready. Its deadline starts when the call is made
-and covers the time in the queue: a call that is still queued when its deadline passes leaves the queue at once and
-fails as a call that missed its deadline does, a call that starts after waiting is given the rest of its deadline, and
-a call that is cancelled or abandoned leaves the queue at once; an owner with no call queued or outstanding is not
-tracked. The backend gives every call a deadline: 30 s for
-lifecycle calls, dispose, commands, resync, redescribe and notifications, and 2 s for a health refresh.
+A host call that waits on its instance's lane holds one of the backend's inbound slots; a session accepts 64 inbound
+calls at a time (`MaxConcurrentInbound`) and answers the 65th `busy`. A call that was cancelled, or whose deadline
+passed while it waited, keeps its slot until it reaches the head of its lane. Each side therefore keeps at most 48 of
+its own requests outstanding (`MaxOutstanding`) and, beside them, at most 8 urgent ones (`MaxUrgentOutstanding`). The
+sum, 56, stays below the other side's 64 slots, and the 8 that are spare cover the moments in which the caller has freed
+a slot that the other side has not yet released: the other side writes the response before it frees the slot, and it
+keeps the slot of a cancelled call until the handler returns. A call that the gate admits is therefore never answered
+`busy`, which matters for an urgent call because it has no retry. A gate refuses a limit whose sum with the urgent limit
+would reach the other side's 64. At most 16 of the 48 are for one owner, so that an instance with many slow calls cannot
+take every slot from the others. The owner is the instance: every host service call of an instance, and the backend's
+command, resync, redescribe and notification calls to it, carry the instance id as owner, while lifecycle, dispose,
+health and describe calls carry none and count only toward the 48. A call beyond a limit waits in a queue of its owner,
+calls without an owner sharing one, and a queue holds at most 1024 calls (`MaxQueuedPerOwner`): the call after that is
+refused at once with `busy`, so one instance's backlog costs neither unbounded memory nor the calls of other instances.
+A freed slot goes to the owners that have a call waiting and room to run in turn, one call each, the owner after the one
+served last first, so one owner's calls start in the order they were made and a deep backlog of one owner never delays
+another owner's call. A call marked urgent skips its owner's queue and counts neither toward the 48 nor toward the 16 of
+its owner; an urgent call beyond the 8 waits in one queue in arrival order that is served before any other. The host
+calls a plugin blocks a thread on are urgent. Admitting a call and releasing a slot cost the same however many calls
+other owners have waiting, because they touch only the queue of one owner and the list of owners that are ready. A
+call's deadline starts when the call is made and covers the time in the queue: a call that is still queued when its
+deadline passes leaves the queue at once and fails as a call that missed its deadline does, a call that starts after
+waiting is given the rest of its deadline, and a call that is cancelled or abandoned leaves the queue at once; an owner
+with no call queued or outstanding is not tracked. The backend gives every call a deadline: 30 s for lifecycle calls,
+dispose, commands, resync, redescribe and notifications, and 2 s for a health refresh.
 
 A failed answer carries a code, a message and optionally error data. The sender cuts the code to 128 characters, the
 message to 2048 and the data to at most 8 entries, with keys and values of at most 512 characters each; an entry
@@ -791,13 +812,14 @@ the reason of a redescribe result, the message of the health report from a start
 name and error message of a test notification result.
 
 The descriptor is stored as data in `integration.plugin_type_descriptors`, keyed by the lower-cased type id, the SHA-256
-of the plugin assembly and the build of the backend that stored it (the version and the hash of the protocol sources). A row belongs to one build: a replica reads only the
-rows of its own build and ignores the rows of other builds, so replicas of adjacent releases that run side by side each
-describe a listed type once and keep their own row, and neither reads a descriptor written by a build whose records have
-members it does not know. A replica that finds a row for the installed assembly and its own build never asks the pool.
-On a miss the replica calls `plugin.describe` on its local default pool with a 30 s deadline and stores the answer; two
-replicas of one build that store the same key both succeed and keep one row. A row for an assembly that is not
-installed, or for another build, stays in place.
+of the plugin assembly and the build of the backend that stored it (the version and the hash of the sources of the
+protocol project and the projects it references). A row belongs to one build: a replica reads only the rows of its own
+build and ignores the rows of other builds, so replicas of adjacent releases that run side by side each describe a
+listed type once and keep their own row, and neither reads a descriptor written by a build whose records have members it
+does not know. A replica that finds a row for the installed assembly and its own build never asks the pool. On a miss
+the replica calls `plugin.describe` on its local default pool with a 30 s deadline and stores the answer; two replicas
+of one build that store the same key both succeed and keep one row. A row for an assembly that is not installed, or for
+another build, stays in place.
 
 Starting the plugin waits for the local replica of the default pool, binds the instance to the replica before it calls
 `plugin.create` with the 30 s lifecycle budget, so host calls made while the plugin is created are accepted, then calls

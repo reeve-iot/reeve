@@ -2,7 +2,7 @@ namespace Reeve.Tests.Shared;
 
 internal static class PoolFixtureGates
 {
-    private static readonly string[] Prefixes = ["blockthrow:", "block:", "wait:"];
+    private static readonly string[] Prefixes = ["blockthrow:", "waitthrow:", "block:", "wait:"];
 
     public static IEnumerable<string> PathsIn(IEnumerable<(string Key, string Value)> config) =>
         config

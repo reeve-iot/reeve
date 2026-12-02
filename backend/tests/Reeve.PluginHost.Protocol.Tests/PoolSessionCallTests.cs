@@ -400,6 +400,54 @@ public sealed class PoolSessionCallTests
     }
 
     [Fact]
+    public async Task A_handler_answering_a_record_with_a_null_in_a_required_member_fails_as_malformed_response_without_the_value()
+    {
+        await using var pair = new SessionPair();
+        var valid = new Protocol.Plugins.CacheSetRequest(Guid.NewGuid(), "k", "v", null);
+        pair.B.Handle(
+            "answer",
+            Protocol.Plugins.PoolPluginJson.Default.CacheSetRequest,
+            Protocol.Plugins.PoolPluginJson.Default.CacheSetRequest,
+            (request, _, _) => Task.FromResult(request with { Key = null!, Value = "recognisable-value" }));
+        await pair.StartAsync();
+
+        var call = () => pair.A.CallAsync(
+            "answer",
+            valid,
+            Protocol.Plugins.PoolPluginJson.Default.CacheSetRequest,
+            Protocol.Plugins.PoolPluginJson.Default.CacheSetRequest);
+
+        var thrown = (await call.Should().ThrowAsync<PoolCallException>().WaitAsync(TimeSpan.FromSeconds(60))).Which;
+        thrown.Code.Should().Be(PoolCallCodes.MalformedResponse);
+        thrown.Message.Should().Contain("CacheSetRequest").And.Contain("'key'").And.NotContain("recognisable-value");
+    }
+
+    [Fact]
+    public async Task A_call_whose_request_has_a_null_in_a_required_member_fails_as_malformed_request_without_the_value_and_sends_nothing()
+    {
+        await using var pair = new SessionPair();
+        var invoked = 0;
+        pair.B.Handle("answer", (_, payload, _) =>
+        {
+            Interlocked.Increment(ref invoked);
+            return Task.FromResult(payload);
+        });
+        await pair.StartAsync();
+        var request = new Protocol.Plugins.CacheSetRequest(Guid.NewGuid(), null!, "recognisable-value", null);
+
+        var call = () => pair.A.CallAsync(
+            "answer",
+            request,
+            Protocol.Plugins.PoolPluginJson.Default.CacheSetRequest,
+            Protocol.Plugins.PoolPluginJson.Default.CacheSetRequest);
+
+        var thrown = (await call.Should().ThrowAsync<PoolCallException>().WaitAsync(TimeSpan.FromSeconds(60))).Which;
+        thrown.Code.Should().Be(PoolCallCodes.MalformedRequest);
+        thrown.Message.Should().Contain("CacheSetRequest").And.Contain("'key'").And.NotContain("recognisable-value");
+        invoked.Should().Be(0);
+    }
+
+    [Fact]
     public async Task An_error_message_longer_than_the_cap_is_cut_and_still_delivered()
     {
         await using var pair = new SessionPair();

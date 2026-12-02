@@ -90,7 +90,14 @@ public sealed partial class PoolSession : IAsyncDisposable
         {
             var request = DeserializeRequest(payload, requestInfo);
             var response = await handler(request, context, cancellationToken).ConfigureAwait(false);
-            return JsonSerializer.SerializeToElement(response, responseInfo);
+            try
+            {
+                return JsonSerializer.SerializeToElement(response, responseInfo);
+            }
+            catch (JsonException exception)
+            {
+                throw Unwritable(PoolCallCodes.MalformedResponse, "response", responseInfo.Type, exception);
+            }
         });
 
     public async Task<PoolSessionEnd> RunAsync(CancellationToken cancellationToken)
@@ -242,7 +249,16 @@ public sealed partial class PoolSession : IAsyncDisposable
         IReadOnlyDictionary<string, string>? meta = null,
         CancellationToken cancellationToken = default)
     {
-        var payload = JsonSerializer.SerializeToElement(request, requestInfo);
+        JsonElement payload;
+        try
+        {
+            payload = JsonSerializer.SerializeToElement(request, requestInfo);
+        }
+        catch (JsonException exception)
+        {
+            throw Unwritable(PoolCallCodes.MalformedRequest, "request", requestInfo.Type, exception);
+        }
+
         var response = await CallAsync(target, payload, deadline, meta, cancellationToken).ConfigureAwait(false);
         try
         {
@@ -282,6 +298,9 @@ public sealed partial class PoolSession : IAsyncDisposable
             throw new PoolCallException(PoolCallCodes.MalformedRequest, "The request payload does not fit the expected type.");
         }
     }
+
+    private static PoolCallException Unwritable(string code, string kind, Type type, JsonException exception) =>
+        new(code, PoolCallLimits.CutMessage($"The {kind} of type {type.Name} cannot be written at {exception.Path ?? "$"}: {exception.Message}"));
 
     private static int DeadlineMilliseconds(TimeSpan deadline) =>
         (int)Math.Min(Math.Ceiling(deadline.TotalMilliseconds), int.MaxValue);

@@ -256,13 +256,17 @@ public sealed class GatedPoolCallerTests
     }
 
     [Fact]
-    public async Task The_limit_must_be_below_the_default_inbound_limit()
+    public async Task The_limit_plus_the_urgent_limit_must_stay_below_the_default_inbound_limit()
     {
         await using var pair = new SessionPair();
+        var largest = new PoolSessionOptions().MaxConcurrentInbound - PoolCallLimits.MaxUrgentOutstanding - 1;
 
-        var construct = () => new GatedPoolCaller(pair.A, pair.TimeA, 64);
+        var accepted = () => new GatedPoolCaller(pair.A, pair.TimeA, largest).Dispose();
+        var refused = () => new GatedPoolCaller(pair.A, pair.TimeA, largest + 1);
 
-        construct.Should().Throw<ArgumentOutOfRangeException>();
+        accepted.Should().NotThrow();
+        refused.Should().Throw<ArgumentOutOfRangeException>()
+            .WithMessage("The limit plus the urgent limit must stay below the default inbound limit of the peer.*");
     }
 
     [Fact]
@@ -455,7 +459,7 @@ public sealed class GatedPoolCallerTests
     }
 
     [Fact]
-    public async Task The_seventeenth_urgent_call_waits_for_an_urgent_slot_and_starts_before_any_queued_call()
+    public async Task An_urgent_call_beyond_the_urgent_limit_waits_for_an_urgent_slot_and_starts_before_any_queued_call()
     {
         await using var pair = new SessionPair();
         var urgent = PoolCallLimits.MaxUrgentOutstanding;

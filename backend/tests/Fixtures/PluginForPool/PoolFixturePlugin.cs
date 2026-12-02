@@ -196,6 +196,15 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
             await Task.Run(() => WaitForFile(path));
         }
 
+        if (Setting("dispose", "").StartsWith("waitthrow:", StringComparison.Ordinal))
+        {
+            var path = Setting("dispose", "")["waitthrow:".Length..];
+            Probe("disposing");
+            await Task.Run(() => WaitForFile(path));
+            Probe("dispose-failing");
+            throw new InvalidOperationException("dispose refused after waiting");
+        }
+
         switch (Setting("dispose", ""))
         {
             case "throw":
