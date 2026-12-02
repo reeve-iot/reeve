@@ -9,6 +9,19 @@ using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using System.Diagnostics.Metrics;
+using System.Runtime.Loader;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Reeve.Application.Abstractions;
+using Reeve.Application.Plugins.Validation;
+using Reeve.Application.Telemetry;
+using Reeve.Application.Versioning;
+using Reeve.Infrastructure.Cluster;
+using Reeve.Infrastructure.Discovery.Matchers;
+using Reeve.Infrastructure.Plugins;
+using Reeve.Tests.Shared;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
@@ -278,5 +291,76 @@ public sealed class PooledPluginTests
         await instance.Plugin.DisposeAsync();
         rig.Calls.Targets.Should().HaveCount(callsBefore);
         instance.Binding.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GetInputPlugin_answers_the_pooled_driver()
+    {
+        await using var rig = await PooledRig.StartAsync();
+        var instance = rig.NewInstance();
+        await instance.Plugin.StartAsync(CancellationToken.None);
+        var manager = NewManager();
+        manager.RegisterTestPlugin(instance.InstanceId, instance.Plugin, PooledRig.FixtureTypeId);
+
+        var input = manager.GetInputPlugin(instance.InstanceId);
+
+        input.Should().NotBeNull();
+        await input!.SendDeviceCommandAsync(Source, "echo", "{\"on\":true}", CancellationToken.None);
+        await instance.Events.Received(1).DeviceStateChangedAsync(Source, "{\"on\":true}", Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task GetOutputPlugins_includes_a_pooled_notification_sink()
+    {
+        await using var rig = await PooledRig.StartAsync();
+        var instance = rig.NewInstance();
+        await instance.Plugin.StartAsync(CancellationToken.None);
+        var manager = NewManager();
+        manager.RegisterTestPlugin(instance.InstanceId, instance.Plugin, PooledRig.FixtureTypeId);
+
+        var outputs = manager.GetOutputPlugins();
+
+        var output = outputs.Should().ContainSingle(pair => pair.InstanceId == instance.InstanceId).Which;
+        output.Plugin.Should().BeSameAs(instance.Plugin.TryGetCapability<INotificationSink>());
+    }
+
+    private static PluginInstanceManager NewManager()
+    {
+        var scopeFactory = new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
+        return new PluginInstanceManager(
+            new PluginRegistry(
+                new Dictionary<string, IPluginFactory>(),
+                new DiscoveryMatcherIndex([]),
+                timeProvider: TimeProvider.System,
+                bootOnlyPartContexts: new Dictionary<string, AssemblyLoadContext>()),
+            Options.Create(new PluginsOptions()),
+            new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance),
+            new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance),
+            new InfrastructureDeviceEventFeed(NullLogger<InfrastructureDeviceEventFeed>.Instance),
+            new PluginDeviceOwnershipIndex(),
+            scopeFactory,
+            NullLoggerFactory.Instance,
+            Substitute.For<IPluginHostServicesFactory>(),
+            Substitute.For<IPluginSystemUserResolver>(),
+            Substitute.For<ISystemClock>(),
+            NullLogger<PluginInstanceManager>.Instance,
+            new DomainMetrics(new MeterFactory()),
+            Substitute.For<IPluginPreflightValidator>(),
+            Substitute.For<ICompatibilityEnforcer>(),
+            instanceRows: new TablePluginInstanceRowStore(scopeFactory),
+            timeProvider: TimeProvider.System,
+            eligibility: new ReplicaEligibility(),
+            generationGuard: PermissivePluginGenerationGuard.Instance,
+            runtimeRecords: TestPluginRuntimeRecords.Create(),
+            hostRuntime: HostRuntimeVersion.Current);
+    }
+
+    private sealed class MeterFactory : IMeterFactory
+    {
+        public Meter Create(MeterOptions options) => new(options.Name, options.Version);
+
+        public void Dispose()
+        {
+        }
     }
 }

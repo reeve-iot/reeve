@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Telemetry;
+using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
 
 namespace Reeve.Infrastructure.Workloads.Gateway.Observation;
@@ -493,7 +494,7 @@ internal sealed class ObservationInstanceReader : IAsyncDisposable
                 if (Suppressed()) return ObservationRestoreOutcome.Suppressed;
                 var loaded = _router.ResolvePluginIncarnation(_pluginInstanceId);
                 if (loaded is not { } current || current.Number != _incarnation
-                    || current.Plugin is not IAdapterObservationCheckpointSource checkpoints)
+                    || PluginCapabilities.Of<IAdapterObservationCheckpointSource>(current.Plugin) is not { } checkpoints)
                     return ObservationRestoreOutcome.Suppressed;
                 overrunning = await RestoreWithinBoundAsync(checkpoints, checkpoint, ct).ConfigureAwait(false);
                 if (overrunning is not null)
@@ -602,7 +603,7 @@ internal sealed class ObservationInstanceReader : IAsyncDisposable
                 return;
             }
 
-            if (current.Plugin is not IAdapterObservationConsumer consumer) return;
+            if (PluginCapabilities.Of<IAdapterObservationConsumer>(current.Plugin) is not { } consumer) return;
             if (delivery.Gap is { } reason)
                 await consumer.OnObservationGapAsync(new AdapterObservationGap(_instance, reason), ct).ConfigureAwait(false);
             else if (delivery.Entry is { } entry)

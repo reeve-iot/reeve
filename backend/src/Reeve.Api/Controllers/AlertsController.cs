@@ -56,7 +56,7 @@ public sealed class AlertsController(
             request.SinkInstanceIds.Distinct().Count() != request.SinkInstanceIds.Count)
             return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, "sinkInstanceIds must contain at most 20 unique ids."));
 
-        var liveSinks = plugins.GetOutputPlugins().Where(pair => pair.Plugin is INotificationSink).Select(pair => pair.InstanceId).ToHashSet();
+        var liveSinks = plugins.GetOutputPlugins().Where(pair => PluginCapabilities.Has<INotificationSink>(pair.Plugin)).Select(pair => pair.InstanceId).ToHashSet();
         var current = await AlertDeliverySettings.ReadAsync(db, cancellationToken);
         var existing = await AlertDeliverySinks.ExistingAsync(db, request.SinkInstanceIds, cancellationToken);
         var kept = request.SinkInstanceIds.Where(id => existing.Contains(id)).ToArray();
@@ -94,7 +94,7 @@ public sealed class AlertsController(
     private async Task<AlertDeliveryResponse> BuildDeliveryResponseAsync(AlertDeliverySettings settings, CancellationToken ct)
     {
         var selectedIds = settings.SinkInstanceIds.ToHashSet();
-        var loaded = plugins.GetOutputPlugins().Where(pair => pair.Plugin is INotificationSink).Select(pair => pair.InstanceId).ToHashSet();
+        var loaded = plugins.GetOutputPlugins().Where(pair => PluginCapabilities.Has<INotificationSink>(pair.Plugin)).Select(pair => pair.InstanceId).ToHashSet();
         var instances = await db.PluginInstances.AsNoTracking()
             .Where(instance => selectedIds.Contains(instance.Id) || loaded.Contains(instance.Id))
             .OrderBy(instance => instance.DisplayName)

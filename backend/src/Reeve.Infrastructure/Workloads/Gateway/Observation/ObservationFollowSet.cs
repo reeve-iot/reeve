@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Telemetry;
+using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
 using Reeve.Workloads.Abstractions;
 using WorkloadInstanceRef = Reeve.PluginAbstractions.WorkloadInstanceRef;
@@ -153,7 +154,7 @@ internal sealed class ObservationFollowSet : IAsyncDisposable
             if (optIn.IsOff) return null;
             var loaded = _router.ResolvePluginIncarnation(followed.PluginInstanceId);
             if (loaded is not { } current || current.Number != consumer.Incarnation) return null;
-            return new Binding(current.Number, current.Plugin is IAdapterObservationCheckpointSource, optIn.Opt);
+            return new Binding(current.Number, PluginCapabilities.Has<IAdapterObservationCheckpointSource>(current.Plugin), optIn.Opt);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

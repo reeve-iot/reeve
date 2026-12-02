@@ -46,7 +46,7 @@ public sealed class RepairFlowOrchestrator(
                 return flows;
             }
         }
-        return pluginRegistry.Find(pluginTypeId) is IRepairFlowFactory factory ? factory.RepairFlows : [];
+        return PluginCapabilities.Of<IRepairFlowFactory>(pluginRegistry.Find(pluginTypeId)) is { } factory ? factory.RepairFlows : [];
     }
 
     public async Task<RepairFlowStartResult> StartAsync(Guid userId, Guid issueId, CancellationToken cancellationToken)

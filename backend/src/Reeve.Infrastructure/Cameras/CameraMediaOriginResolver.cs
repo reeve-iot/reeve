@@ -21,7 +21,7 @@ public sealed class CameraMediaOriginResolver(
         string deviceSourceId,
         CancellationToken cancellationToken)
     {
-        if (pluginInstanceManager.GetPlugin(pluginInstanceId) is not ICameraMediaSource source)
+        if (PluginCapabilities.Of<ICameraMediaSource>(pluginInstanceManager.GetPlugin(pluginInstanceId)) is not { } source)
         {
             return null;
         }

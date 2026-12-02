@@ -1684,7 +1684,7 @@ public sealed partial class PluginInstanceManager(
 
         if (drainedState is not null
             && runningPlugins.TryGetValue(instanceId, out var freshEntry)
-            && freshEntry.Plugin is IPluginDrainable drainableFresh)
+            && PluginCapabilities.Of<IPluginDrainable>(freshEntry.Plugin) is { } drainableFresh)
         {
             Exception? restoreFailure = null;
             try
@@ -1719,7 +1719,7 @@ public sealed partial class PluginInstanceManager(
     {
         var stopToken = op.StopToken;
         byte[]? drainedState = null;
-        if (runningPlugins.TryGetValue(instanceId, out var running) && running.Plugin is IPluginDrainable drainableRunning)
+        if (runningPlugins.TryGetValue(instanceId, out var running) && PluginCapabilities.Of<IPluginDrainable>(running.Plugin) is { } drainableRunning)
         {
             drainedState = await TryCaptureDrainStateAsync(instanceId, pluginTypeId, oldVersion, drainableRunning, stopToken);
         }
@@ -2014,14 +2014,14 @@ public sealed partial class PluginInstanceManager(
     {
         if (TryGetDispatchable(instanceId, out var plugin, out var pluginTypeId))
         {
-            var isInput = plugin is IInputPlugin;
+            var isInput = PluginCapabilities.Has<IInputPlugin>(plugin);
             if (logger.IsEnabled(LogLevel.Debug))
             {
                 var interfaces = string.Join(", ", plugin.GetType().GetInterfaces().Select(i => i.FullName));
                 logger.LogDebug("Checking if plugin {InstanceId} ({PluginTypeId}) is IInputPlugin. Result: {IsInput}. Type: {Type}. Interfaces: {Interfaces}",
                     instanceId, pluginTypeId, isInput, plugin.GetType().FullName, interfaces);
             }
-            return plugin as IInputPlugin;
+            return PluginCapabilities.Of<IInputPlugin>(plugin);
         }
         return null;
     }
@@ -2032,7 +2032,7 @@ public sealed partial class PluginInstanceManager(
     public bool IsInstanceRunning(Guid instanceId) => runningPlugins.ContainsKey(instanceId);
 
     public IOutputPlugin? GetOutputPlugin(Guid instanceId) =>
-        TryGetDispatchable(instanceId, out var plugin, out _) ? plugin as IOutputPlugin : null;
+        TryGetDispatchable(instanceId, out var plugin, out _) ? PluginCapabilities.Of<IOutputPlugin>(plugin) : null;
 
     public IReadOnlyCollection<(Guid InstanceId, IOutputPlugin Plugin)> GetOutputPlugins() => OutputPluginsOfType(null);
 
@@ -2045,10 +2045,11 @@ public sealed partial class PluginInstanceManager(
             return [];
         using var view = generationGuard.OpenDispatch();
         return runningPlugins
-            .Where(e => e.Value.Plugin is IOutputPlugin
-                && (pluginTypeId is null || string.Equals(e.Value.PluginTypeId, pluginTypeId, StringComparison.OrdinalIgnoreCase))
+            .Where(e => (pluginTypeId is null || string.Equals(e.Value.PluginTypeId, pluginTypeId, StringComparison.OrdinalIgnoreCase))
                 && Admitted(view, e.Key, e.Value.PluginTypeId))
-            .Select(e => (e.Key, (IOutputPlugin)e.Value.Plugin))
+            .Select(e => (InstanceId: e.Key, Plugin: PluginCapabilities.Of<IOutputPlugin>(e.Value.Plugin)))
+            .Where(e => e.Plugin is not null)
+            .Select(e => (e.InstanceId, e.Plugin!))
             .ToList();
     }
 
@@ -2058,8 +2059,9 @@ public sealed partial class PluginInstanceManager(
             return [];
         using var view = generationGuard.OpenDispatch();
         return runningPlugins
-            .Where(e => e.Value.Plugin is IPeerCallHandler { ExposesPeerCalls: true } && Admitted(view, e.Key, e.Value.PluginTypeId))
-            .Select(e => (e.Key, e.Value.PluginTypeId, (IPeerCallHandler)e.Value.Plugin))
+            .Select(e => (InstanceId: e.Key, e.Value.PluginTypeId, Handler: PluginCapabilities.Of<IPeerCallHandler>(e.Value.Plugin)))
+            .Where(e => e.Handler is { ExposesPeerCalls: true } && Admitted(view, e.InstanceId, e.PluginTypeId))
+            .Select(e => (e.InstanceId, e.PluginTypeId, e.Handler!))
             .ToList();
     }
 
@@ -2069,8 +2071,9 @@ public sealed partial class PluginInstanceManager(
             return [];
         using var view = generationGuard.OpenDispatch();
         return runningPlugins
-            .Where(e => e.Value.Plugin is IDiscoveryProvider && Admitted(view, e.Key, e.Value.PluginTypeId))
-            .Select(e => (IDiscoveryProvider)e.Value.Plugin)
+            .Where(e => Admitted(view, e.Key, e.Value.PluginTypeId))
+            .Select(e => PluginCapabilities.Of<IDiscoveryProvider>(e.Value.Plugin))
+            .OfType<IDiscoveryProvider>()
             .ToList();
     }
 
@@ -2078,8 +2081,9 @@ public sealed partial class PluginInstanceManager(
     {
         using var view = generationGuard.OpenDispatch();
         return runningPlugins
-            .Where(e => e.Value.Plugin is IDeviceOnboardingProvider && Admitted(view, e.Key, e.Value.PluginTypeId))
-            .Select(e => (IDeviceOnboardingProvider)e.Value.Plugin)
+            .Where(e => Admitted(view, e.Key, e.Value.PluginTypeId))
+            .Select(e => PluginCapabilities.Of<IDeviceOnboardingProvider>(e.Value.Plugin))
+            .OfType<IDeviceOnboardingProvider>()
             .ToList();
     }
 
@@ -2252,7 +2256,7 @@ public sealed partial class PluginInstanceManager(
 
     public Reeve.PluginAbstractions.Repairs.IRepairFlowFactory? GetRepairFlowFactory(Guid instanceId) =>
         TryGetAdmitted(instanceId, out var entry)
-            ? entry.Factory as Reeve.PluginAbstractions.Repairs.IRepairFlowFactory
+            ? PluginCapabilities.Of<Reeve.PluginAbstractions.Repairs.IRepairFlowFactory>(entry.Factory)
             : null;
 
     public IHttpEndpointPlugin? GetRunningEndpointPlugin(string pluginTypeId)
@@ -2270,7 +2274,7 @@ public sealed partial class PluginInstanceManager(
                 continue;
             }
 
-            if (entry.Plugin is not IHttpEndpointPlugin endpoint)
+            if (PluginCapabilities.Of<IHttpEndpointPlugin>(entry.Plugin) is not { } endpoint)
             {
                 continue;
             }

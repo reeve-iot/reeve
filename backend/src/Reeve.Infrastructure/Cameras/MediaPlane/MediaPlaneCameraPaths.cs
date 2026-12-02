@@ -20,7 +20,7 @@ public sealed class MediaPlaneCameraPaths(
         CancellationToken cancellationToken)
     {
         if (!options.Value.IsConfigured
-            || pluginInstanceManager.GetPlugin(pluginInstanceId) is not ICameraPlaneIngestSource declaring)
+            || PluginCapabilities.Of<ICameraPlaneIngestSource>(pluginInstanceManager.GetPlugin(pluginInstanceId)) is not { } declaring)
         {
             return new PlaneIngest(null, false);
         }

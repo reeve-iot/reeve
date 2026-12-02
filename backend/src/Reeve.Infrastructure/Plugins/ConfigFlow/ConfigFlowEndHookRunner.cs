@@ -169,7 +169,7 @@ public sealed class ConfigFlowEndHookRunner(
         if (target.IsActionFlow)
         {
             var flow = target.ActionInstanceId is { } instanceId && target.ActionId is { } actionId
-                && pluginInstanceManager.GetPlugin(instanceId) is IInstanceActionFlowProvider provider
+                && PluginCapabilities.Of<IInstanceActionFlowProvider>(pluginInstanceManager.GetPlugin(instanceId)) is { } provider
                     ? provider.InstanceActionFlows.FirstOrDefault(f => string.Equals(f.ActionId, actionId, StringComparison.Ordinal))
                     : null;
             if (flow is not null)
@@ -180,7 +180,7 @@ public sealed class ConfigFlowEndHookRunner(
             return;
         }
 
-        if (target.PluginTypeId.Length != 0 && await ResolveFactoryAsync(target.PluginTypeId, ct) is IConfigFlowFactory factory)
+        if (target.PluginTypeId.Length != 0 && PluginCapabilities.Of<IConfigFlowFactory>(await ResolveFactoryAsync(target.PluginTypeId, ct)) is { } factory)
         {
             await factory.OnFlowEndedAsync(target.FlowId, reason, ct);
         }

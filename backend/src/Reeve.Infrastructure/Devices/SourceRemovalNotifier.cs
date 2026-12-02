@@ -55,7 +55,7 @@ public sealed class SourceRemovalNotifier(
                     continue;
                 }
 
-                if (plugin is not IDeviceSourceRemovalHandler handler)
+                if (PluginCapabilities.Of<IDeviceSourceRemovalHandler>(plugin) is not { } handler)
                 {
                     continue;
                 }

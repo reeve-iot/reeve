@@ -10,7 +10,7 @@ internal static class SourceRemovalNotices
 
     public static string? Describe(IPluginInstanceManager plugins, Guid pluginInstanceId, string externalId, ILogger logger)
     {
-        if (plugins.GetPlugin(pluginInstanceId) is not IDeviceSourceRemovalHandler handler)
+        if (PluginCapabilities.Of<IDeviceSourceRemovalHandler>(plugins.GetPlugin(pluginInstanceId)) is not { } handler)
         {
             return null;
         }
