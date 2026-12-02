@@ -5,10 +5,10 @@ namespace Reeve.PluginHost.Instances;
 internal static class PluginCalls
 {
     public static Task Start(Func<CancellationToken, Task> call, CancellationToken cancellationToken) =>
-        Task.Run(() => call(cancellationToken), CancellationToken.None);
+        Observed(Task.Run(() => call(cancellationToken), CancellationToken.None));
 
     public static Task<T> Start<T>(Func<CancellationToken, Task<T>> call, CancellationToken cancellationToken) =>
-        Task.Run(() => call(cancellationToken), CancellationToken.None);
+        Observed(Task.Run(() => call(cancellationToken), CancellationToken.None));
 
     public static async Task RunAsync(Func<CancellationToken, Task> call, CancellationToken cancellationToken, LifecycleCall? tracked = null)
     {
@@ -36,6 +36,17 @@ internal static class PluginCalls
         {
             throw Failed(exception, cancellationToken);
         }
+    }
+
+    private static TTask Observed<TTask>(TTask task)
+        where TTask : Task
+    {
+        task.ContinueWith(
+            static finished => _ = finished.Exception,
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+        return task;
     }
 
     private static Exception Failed(Exception exception, CancellationToken cancellationToken)

@@ -636,7 +636,8 @@ longer pending, because the caller cancelled it or its deadline passed, is dropp
 
 ### The pool runs plugin instances
 
-A handler never runs plugin code itself. Every call into a plugin, a start, stop, dispose, resync, command, typed
+A handler never runs plugin code itself, except that `plugin.create` runs the factory and reads the capability
+getters in its own handler. Every call into a created instance, a start, stop, dispose, resync, command, typed
 command, redescribe, notification, test notification and the health getter, starts on the thread pool and the handler
 awaits it with its own cancellation token. A handler therefore returns when its call is cancelled, whatever the plugin
 does: the plugin's task goes on and its later failure is observed, never left unobserved. A plugin that blocks a thread
@@ -660,7 +661,9 @@ decides which of these a slot is from one read under the slot's lock, so a slot 
 answered `instance_exists`. Each start, stop or dispose call of an instance registers with its slot before the first
 line of plugin code runs, and only a live slot accepts one; any other call for a slot that is not live is refused
 `instance_unknown`. A start whose slot left the live state while it ran answers `instance_unknown` and reads no
-health. A dispose for an id that is still being created waits for the creation and then disposes the instance.
+health; a dispose that begins after that check runs beside the read, and the start then answers its report, as a
+`plugin.health` that races a dispose does. A dispose for an id that is still being created waits for the creation and
+then disposes the instance.
 
 The plugin's `DisposeAsync`, the dispose of its host services and the unload of its load context never run while a
 start or stop call of that instance is still running, even one the backend gave up waiting for. `plugin.dispose` marks

@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using AwesomeAssertions;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -85,43 +86,40 @@ public sealed class PoolInstanceBlockingTests
     public async Task Plugin_code_invoked_through_the_host_is_abandoned_at_cancellation_and_its_later_failure_is_observed()
     {
         const string Failure = "abandoned plugin call failed late";
+        var gate = new object();
         var unobserved = new List<string>();
-        void Collect(object? sender, UnobservedTaskExceptionEventArgs args) => unobserved.AddRange(args.Exception.InnerExceptions.Select(inner => inner.Message));
+        void Collect(object? sender, UnobservedTaskExceptionEventArgs args)
+        {
+            lock (gate)
+            {
+                unobserved.AddRange(args.Exception.InnerExceptions.Select(inner => inner.Message));
+            }
+        }
+
         TaskScheduler.UnobservedTaskException += Collect;
         try
         {
             await using var rig = await PoolRig.StartAsync();
             var id = Guid.NewGuid();
             await rig.CreateAsync(rig.CreateRequest(id));
-            using var entered = new ManualResetEventSlim();
-            using var release = new ManualResetEventSlim();
-            using var finished = new ManualResetEventSlim();
-            using var cancellation = new CancellationTokenSource();
 
-            var invocation = rig.Host.InvokePluginAsync(
-                id,
-                _ =>
+            await AbandonedAndFailedAsync(rig, id, Failure);
+            for (var attempt = 0; attempt < 20 && !Seen(); attempt++)
+            {
+                await Task.Yield();
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+            }
+
+            Seen().Should().BeFalse();
+
+            bool Seen()
+            {
+                lock (gate)
                 {
-                    try
-                    {
-                        entered.Set();
-                        release.Wait();
-                        throw new InvalidOperationException(Failure);
-                    }
-                    finally
-                    {
-                        finished.Set();
-                    }
-                },
-                cancellation.Token);
-            await Task.Run(() => entered.Wait(AnswerGuard)).WaitAsync(AnswerGuard);
-            await cancellation.CancelAsync();
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => invocation);
-            release.Set();
-            await Task.Run(() => finished.Wait(AnswerGuard)).WaitAsync(AnswerGuard);
-            await ForgetAsync();
-
-            unobserved.Should().NotContain(Failure);
+                    return unobserved.Contains(Failure);
+                }
+            }
         }
         finally
         {
@@ -153,14 +151,34 @@ public sealed class PoolInstanceBlockingTests
         failure.Message.Should().Be("InvalidOperationException: refused");
     }
 
-    private static async Task ForgetAsync()
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static async Task AbandonedAndFailedAsync(PoolRig rig, Guid id, string failure)
     {
-        for (var attempt = 0; attempt < 20; attempt++)
-        {
-            await Task.Yield();
-            GC.Collect();
-            GC.WaitForPendingFinalizers();
-        }
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        using var finished = new ManualResetEventSlim();
+        using var cancellation = new CancellationTokenSource();
+        var invocation = rig.Host.InvokePluginAsync(
+            id,
+            _ =>
+            {
+                try
+                {
+                    entered.Set();
+                    release.Wait();
+                    throw new InvalidOperationException(failure);
+                }
+                finally
+                {
+                    finished.Set();
+                }
+            },
+            cancellation.Token);
+        await Task.Run(() => entered.Wait(AnswerGuard)).WaitAsync(AnswerGuard);
+        await cancellation.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => invocation);
+        release.Set();
+        await Task.Run(() => finished.Wait(AnswerGuard)).WaitAsync(AnswerGuard);
     }
 
     private static async Task<T> AnsweredAsync<T>(Func<Task<T>> call)

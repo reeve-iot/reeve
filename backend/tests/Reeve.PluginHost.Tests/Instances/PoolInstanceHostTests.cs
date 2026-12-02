@@ -738,6 +738,31 @@ public sealed class PoolInstanceHostTests
         recreated.Capabilities.Input.Should().BeTrue();
     }
 
+    [Fact]
+    public async Task A_dispose_that_throws_fails_with_the_plugins_message_as_plugin_failed()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        await rig.CreateAsync(rig.CreateRequest(id, null, ("dispose", "throw")));
+
+        var failure = await Assert.ThrowsAsync<PoolCallException>(() => rig.DisposeInstanceAsync(id));
+
+        failure.Code.Should().Be(PluginCallCodes.PluginFailed);
+        failure.Message.Should().Be("InvalidOperationException: dispose refused");
+    }
+
+    [Fact]
+    public async Task A_dispose_that_throws_not_supported_fails_as_plugin_not_supported()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        await rig.CreateAsync(rig.CreateRequest(id, null, ("dispose", "unsupported")));
+
+        var failure = await Assert.ThrowsAsync<PoolCallException>(() => rig.DisposeInstanceAsync(id));
+
+        failure.Code.Should().Be(PluginCallCodes.PluginNotSupported);
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static async Task CreateStartAndDisposeAsync(PoolRig rig)
     {

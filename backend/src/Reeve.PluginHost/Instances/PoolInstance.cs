@@ -99,8 +99,7 @@ internal sealed partial class PoolInstance(
                 LogLateStopCutOff(logger, instanceId);
             }
 
-            await running.ContinueWith(static _ => { }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default)
-                .ConfigureAwait(false);
+            await Task.WhenAny(running).ConfigureAwait(false);
         }
         catch (Exception exception)
         {
@@ -130,10 +129,6 @@ internal sealed partial class PoolInstance(
         try
         {
             await PluginCalls.RunAsync(_ => plugin.DisposeAsync().AsTask(), CancellationToken.None).ConfigureAwait(false);
-        }
-        catch (Exception exception)
-        {
-            throw PluginFailures.ToCallException(exception);
         }
         finally
         {
