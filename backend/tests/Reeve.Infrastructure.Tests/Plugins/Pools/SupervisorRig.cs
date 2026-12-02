@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Infrastructure.Plugins.Pools;
@@ -9,13 +10,15 @@ internal sealed class SupervisorRig : IAsyncDisposable
     private readonly ILoggerFactory loggerFactory;
     private readonly List<FakePool> pools = [];
 
-    public SupervisorRig(Action<DefaultPoolOptions>? configure = null)
+    public SupervisorRig(Action<DefaultPoolOptions>? configure = null, params IPoolHostEndpoints[] endpoints)
     {
         var poolOptions = new DefaultPoolOptions { HostPath = "Reeve.PluginHost.dll" };
         configure?.Invoke(poolOptions);
         loggerFactory = LoggerFactory.Create(builder => builder.AddProvider(Logs).SetMinimumLevel(LogLevel.Trace));
-        Supervisor = new DefaultPoolSupervisor(Launcher, Options.Create(new PluginPoolsOptions { Default = poolOptions }), Time, loggerFactory);
+        Supervisor = new DefaultPoolSupervisor(Launcher, Options.Create(new PluginPoolsOptions { Default = poolOptions }), Time, loggerFactory, endpoints, Lifetime);
     }
+
+    public TestHostApplicationLifetime Lifetime { get; } = new();
 
     public ObservedTimeProvider Time { get; } = new();
 

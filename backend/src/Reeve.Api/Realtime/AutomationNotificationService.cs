@@ -30,9 +30,10 @@ public sealed class AutomationNotificationService(
             ("the connected clients", () => hubContext.Clients.User(userId.ToString()).SendAsync("notification", frame, cancellationToken)),
         };
         targets.AddRange(pluginInstanceManager.GetOutputPlugins()
-            .Where(p => p.Plugin is INotificationSink)
+            .Select(p => (p.InstanceId, Sink: PluginCapabilities.Of<INotificationSink>(p.Plugin)))
+            .Where(p => p.Sink is not null)
             .Select(p => ($"notification sink {p.InstanceId}", (Func<Task>)(() =>
-                ((INotificationSink)p.Plugin).SendNotificationAsync(title, message, level, userId, cancellationToken)))));
+                p.Sink!.SendNotificationAsync(title, message, level, userId, cancellationToken)))));
 
         var outcomes = await Task.WhenAll(targets.Select(async target =>
         {

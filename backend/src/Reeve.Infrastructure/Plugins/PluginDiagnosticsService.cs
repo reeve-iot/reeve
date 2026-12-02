@@ -72,13 +72,13 @@ public sealed class PluginDiagnosticsService(
 
         IReadOnlyDictionary<string, object?>? pluginCustomData = null;
         var runningPlugin = pluginInstanceManager.GetLoadedPlugin(instanceId);
-        if (runningPlugin is IPluginDiagnostics diagnosticsPlugin)
+        if (PluginCapabilities.Of<IPluginDiagnostics>(runningPlugin) is { } diagnosticsPlugin)
         {
             pluginCustomData = await CollectPluginCustomDataAsync(diagnosticsPlugin, instanceId, cancellationToken);
         }
 
         DiagnosticsViewDescriptor? view = null;
-        if (runningPlugin is IPluginDiagnosticsView diagnosticsView)
+        if (PluginCapabilities.Of<IPluginDiagnosticsView>(runningPlugin) is { } diagnosticsView)
         {
             view = await BuildPluginViewAsync(diagnosticsView, instanceId, cancellationToken);
         }

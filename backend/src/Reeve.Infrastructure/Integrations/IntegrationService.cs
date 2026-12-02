@@ -171,7 +171,7 @@ public sealed class IntegrationService(
             throw new InvalidOperationException($"Plugin instance '{instanceId}' is not loaded or available.");
         }
 
-        var notificationSink = outputPlugin as INotificationSink;
+        var notificationSink = PluginCapabilities.Of<INotificationSink>(outputPlugin);
         if (notificationSink is null)
         {
             throw new InvalidOperationException($"Plugin instance '{instanceId}' is not a notification plugin.");

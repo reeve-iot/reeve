@@ -154,7 +154,7 @@ public sealed class ConfigFlowOrchestrator(
         var factory = await ResolveTypeAsync(pluginTypeId, ct)
             ?? throw new ArgumentException($"Plugin type '{pluginTypeId}' not found.", nameof(pluginTypeId));
 
-        var flowFactory = factory as IConfigFlowFactory;
+        var flowFactory = PluginCapabilities.Of<IConfigFlowFactory>(factory);
         var startStep = flowFactory?.StartStep
             ?? throw new InvalidOperationException($"Plugin '{pluginTypeId}' does not support config flows.");
 
@@ -229,7 +229,7 @@ public sealed class ConfigFlowOrchestrator(
         }
 
         var factory = await ResolveTypeAsync(state.PluginTypeId, ct);
-        var flowFactory = factory as IConfigFlowFactory;
+        var flowFactory = PluginCapabilities.Of<IConfigFlowFactory>(factory);
         if (flowFactory is null)
         {
             await CleanUpFlowAsync(state, userId, ct);
@@ -532,7 +532,7 @@ public sealed class ConfigFlowOrchestrator(
 
         var factory = await ResolveTypeAsync(current.PluginTypeId, ct)
             ?? throw new ArgumentException($"Plugin type '{current.PluginTypeId}' not found.", nameof(instanceId));
-        var flowFactory = factory as IConfigFlowFactory
+        var flowFactory = PluginCapabilities.Of<IConfigFlowFactory>(factory)
             ?? throw new InvalidOperationException($"Plugin '{current.PluginTypeId}' does not support config flows.");
         var startStep = flowFactory.StartStep
             ?? throw new InvalidOperationException($"Plugin '{current.PluginTypeId}' does not declare a StartStep.");
@@ -719,7 +719,7 @@ public sealed class ConfigFlowOrchestrator(
     {
         var plugin = pluginInstanceManager.GetPlugin(instanceId)
             ?? throw new ArgumentException($"Plugin instance '{instanceId}' is not running.", nameof(instanceId));
-        if (plugin is not IInstanceActionFlowProvider provider)
+        if (PluginCapabilities.Of<IInstanceActionFlowProvider>(plugin) is not { } provider)
         {
             throw new ArgumentException(
                 $"Plugin instance '{instanceId}' does not expose instance action flows.", nameof(instanceId));

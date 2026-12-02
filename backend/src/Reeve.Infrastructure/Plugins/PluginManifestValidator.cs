@@ -49,7 +49,7 @@ internal static class PluginManifestValidator
             }
         }
 
-        if (factory is IConfigFlowFactory cff && cff.StartStep is { } start)
+        if (PluginCapabilities.Of<IConfigFlowFactory>(factory) is { StartStep: { } start })
         {
             ValidateOAuth2Recursively(start, factory.PluginTypeId, allowNonPkcePluginTypes, errors);
         }

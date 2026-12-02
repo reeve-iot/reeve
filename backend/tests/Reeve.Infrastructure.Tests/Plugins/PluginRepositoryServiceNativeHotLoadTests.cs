@@ -866,6 +866,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
 
         public Task StopInstanceAsync(Guid instanceId, CancellationToken cancellationToken) => Task.CompletedTask;
         public Task RestartInstanceAsync(Guid instanceId, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task<Reeve.Infrastructure.Plugins.Runtime.CallResult> RestartInstanceWithResultAsync(Guid instanceId, CancellationToken cancellationToken) => throw new NotSupportedException();
         public ValueTask<IAsyncDisposable> BeginSwapAsync(IReadOnlyCollection<Guid> instanceIds, CancellationToken cancellationToken)
             => ValueTask.FromResult<IAsyncDisposable>(NoPluginReloadGuard.Nothing);
         public IInputPlugin? GetInputPlugin(Guid instanceId) => null;

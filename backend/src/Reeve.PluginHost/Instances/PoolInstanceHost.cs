@@ -1,0 +1,318 @@
+using System.Collections.Concurrent;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using Microsoft.Extensions.Logging;
+using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Facade;
+using Reeve.PluginHost.Loading;
+using Reeve.PluginHost.Protocol.Messages;
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
+
+namespace Reeve.PluginHost.Instances;
+
+public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider timeProvider, ILoggerFactory loggerFactory) : IAsyncDisposable
+{
+    public static readonly TimeSpan ShutdownBudget = TimeSpan.FromSeconds(5);
+
+    public static readonly TimeSpan LateStopBudget = TimeSpan.FromSeconds(30);
+
+    private readonly ConcurrentDictionary<Guid, PoolInstanceSlot> slots = new();
+    private readonly PluginTypeDescriber describer = new();
+    private readonly ILogger logger = loggerFactory.CreateLogger<PoolInstanceHost>();
+
+    private bool stopping;
+
+    internal Action<PoolPluginLoadContext>? ContextCreated { get; init; }
+
+    public void Register(PoolSession session)
+    {
+        var empty = PoolProtocolJson.Default.PoolEmpty;
+        var instance = PoolPluginJson.Default.InstanceRef;
+        var health = PoolPluginJson.Default.PluginHealthReport;
+
+        session.Handle(
+            PluginTargets.Describe,
+            PoolPluginJson.Default.DescribeTypeRequest,
+            PoolPluginJson.Default.PluginTypeDescriptor,
+            (request, _, _) => Task.FromResult(describer.Describe(request)));
+        session.Handle(PluginTargets.Create, PoolPluginJson.Default.CreateInstanceRequest, PoolPluginJson.Default.CreateInstanceResponse, (request, _, _) => CreateAsync(request));
+        session.Handle(PluginTargets.Start, instance, health, (request, _, token) => Find(request.InstanceId).StartAsync(token));
+        session.Handle(PluginTargets.Stop, instance, empty, async (request, _, token) =>
+        {
+            await Find(request.InstanceId).StopAsync(token).ConfigureAwait(false);
+            return new PoolEmpty();
+        });
+        session.Handle(PluginTargets.Dispose, instance, empty, async (request, _, token) =>
+        {
+            if (slots.TryGetValue(request.InstanceId, out var slot))
+            {
+                await DisposeSlotAsync(slot, token).ConfigureAwait(false);
+            }
+
+            return new PoolEmpty();
+        });
+        session.Handle(PluginTargets.Health, instance, health, (request, _, token) => Find(request.InstanceId).HealthAsync(token));
+        session.Handle(PluginTargets.Resync, instance, empty, async (request, _, token) =>
+        {
+            await Find(request.InstanceId).ResyncAsync(token).ConfigureAwait(false);
+            return new PoolEmpty();
+        });
+        session.Handle(PluginTargets.Command, PoolPluginJson.Default.RawCommandRequest, empty, async (request, _, token) =>
+        {
+            await Find(request.InstanceId).CommandAsync(request, token).ConfigureAwait(false);
+            return new PoolEmpty();
+        });
+        session.Handle(PluginTargets.TypedCommand, PoolPluginJson.Default.TypedCommandRequest, empty, async (request, _, token) =>
+        {
+            await Find(request.InstanceId).TypedCommandAsync(request, token).ConfigureAwait(false);
+            return new PoolEmpty();
+        });
+        session.Handle(
+            PluginTargets.Redescribe,
+            PoolPluginJson.Default.RedescribeRequest,
+            PoolPluginJson.Default.RedescribeAnswer,
+            (request, _, token) => Find(request.InstanceId).RedescribeAsync(request, token));
+        session.Handle(PluginTargets.Notify, PoolPluginJson.Default.NotifyRequest, empty, async (request, _, token) =>
+        {
+            await Find(request.InstanceId).NotifyAsync(request, token).ConfigureAwait(false);
+            return new PoolEmpty();
+        });
+        session.Handle(
+            PluginTargets.TestNotify,
+            PoolPluginJson.Default.NotifyRequest,
+            PoolPluginJson.Default.TestNotifyResponse,
+            (request, _, token) => Find(request.InstanceId).TestNotifyAsync(request, token));
+    }
+
+    public async Task StopAllAsync(CancellationToken cancellationToken)
+    {
+        Volatile.Write(ref stopping, true);
+        var ending = slots.Values.Where(slot => slot.TryClaimShutdown()).Select(slot => StopAndDisposeAsync(slot, cancellationToken)).ToList();
+        if (ending.Count == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            await Task.WhenAll(ending).WaitAsync(ShutdownBudget, timeProvider, cancellationToken).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            LogShutdownBudgetExceeded(logger, ShutdownBudget);
+        }
+    }
+
+    public async ValueTask DisposeAsync() => await StopAllAsync(CancellationToken.None).ConfigureAwait(false);
+
+    internal Task WhenCopyEnded(Guid instanceId) =>
+        slots.TryGetValue(instanceId, out var slot) ? slot.Ended : Task.CompletedTask;
+
+    private async Task StopAndDisposeAsync(PoolInstanceSlot slot, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await slot.Creation.WaitAsync(cancellationToken).ConfigureAwait(false);
+            if (slot.TryLive() is { } live)
+            {
+                await live.StopAsync(cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            LogStopFailed(logger, exception, slot.InstanceId);
+        }
+
+        try
+        {
+            await DisposeSlotAsync(slot, cancellationToken).ConfigureAwait(false);
+            await slot.Ended.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            LogDisposeFailed(logger, exception, slot.InstanceId);
+        }
+    }
+
+    private async Task DisposeSlotAsync(PoolInstanceSlot slot, CancellationToken cancellationToken)
+    {
+        await slot.Creation.WaitAsync(cancellationToken).ConfigureAwait(false);
+        if (slot.BeginDispose() is not { } ticket)
+        {
+            return;
+        }
+
+        if (ticket.IsDeferred)
+        {
+            _ = DisposeWhenCallsEndedAsync(slot, ticket);
+            return;
+        }
+
+        await DisposeTicketAsync(slot, ticket.Instance, ticket.Call!, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task DisposeTicketAsync(PoolInstanceSlot slot, PoolInstance instance, LifecycleCall call, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await instance.DisposeAsync(call, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            slot.Retire();
+        }
+    }
+
+    private async Task DisposeWhenCallsEndedAsync(PoolInstanceSlot slot, DisposalTicket ticket)
+    {
+        try
+        {
+            await Task.WhenAll(ticket.InFlight.Select(call => call.Ended)).ConfigureAwait(false);
+            if (ticket.InFlight.Any(call => call.Kind == LifecycleKind.Start && call.Succeeded))
+            {
+                await ticket.Instance.StopAfterLateStartAsync(timeProvider, LateStopBudget, logger).ConfigureAwait(false);
+            }
+
+            await DisposeTicketAsync(slot, ticket.Instance, slot.ContinueDispose(), CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            LogDisposeFailed(logger, exception, slot.InstanceId);
+        }
+    }
+
+    private PoolInstance Find(Guid instanceId) =>
+        slots.TryGetValue(instanceId, out var slot)
+            ? slot.Live()
+            : throw new PoolCallException(PluginCallCodes.InstanceUnknown, $"The instance {instanceId:N} is not running in this pool.");
+
+    private PoolInstanceSlot Reserve(Guid instanceId)
+    {
+        var slot = new PoolInstanceSlot(instanceId, Remove);
+        while (!slots.TryAdd(instanceId, slot))
+        {
+            if (slots.TryGetValue(instanceId, out var existing))
+            {
+                if (existing.IsGone)
+                {
+                    Remove(existing);
+                    continue;
+                }
+
+                throw existing.IsEnding
+                    ? new PoolCallException(PluginCallCodes.PreviousCopyRunning, $"A lifecycle call of an earlier copy of the instance {instanceId:N} is still running.")
+                    : InstanceExists(instanceId);
+            }
+        }
+
+        return slot;
+    }
+
+    private void Remove(PoolInstanceSlot slot) =>
+        slots.TryRemove(new KeyValuePair<Guid, PoolInstanceSlot>(slot.InstanceId, slot));
+
+    private async Task<CreateInstanceResponse> CreateAsync(CreateInstanceRequest request)
+    {
+        var slot = Reserve(request.InstanceId);
+        try
+        {
+            if (Volatile.Read(ref stopping))
+            {
+                throw new PoolCallException(PluginCallCodes.PluginFailed, "The pool is shutting down and creates no instances.");
+            }
+
+            var services = new PoolHostServices(request, host, timeProvider);
+            PoolInstance instance;
+            try
+            {
+                instance = Load(request, services, slot);
+            }
+            catch
+            {
+                await services.DisposeAsync().ConfigureAwait(false);
+                throw;
+            }
+
+            slot.Publish(instance);
+            return new CreateInstanceResponse(instance.Capabilities);
+        }
+        catch
+        {
+            slot.Abort();
+            throw;
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private PoolInstance Load(CreateInstanceRequest request, PoolHostServices services, PoolInstanceSlot slot)
+    {
+        PoolPluginLoadContext? context = null;
+        try
+        {
+            context = NewContext(request);
+            ContextCreated?.Invoke(context);
+            var factory = PoolFactoryScan.Find(Assemble(context, request.AssemblyPath), request.PluginTypeId);
+            var plugin = Create(factory, request, services);
+            return new PoolInstance(request.InstanceId, plugin, context, services, slot);
+        }
+        catch
+        {
+            context?.Unload();
+            throw;
+        }
+    }
+
+    private static PoolPluginLoadContext NewContext(CreateInstanceRequest request)
+    {
+        try
+        {
+            return new PoolPluginLoadContext(request.AssemblyPath, $"Plugin.{request.PluginTypeId}.{request.InstanceId:N}");
+        }
+        catch (Exception exception)
+        {
+            throw NotLoadable(request.AssemblyPath, exception);
+        }
+    }
+
+    private static Assembly Assemble(PoolPluginLoadContext context, string assemblyPath)
+    {
+        try
+        {
+            return context.LoadFromAssemblyPath(Path.GetFullPath(assemblyPath));
+        }
+        catch (Exception exception) when (exception is IOException or BadImageFormatException or UnauthorizedAccessException or ArgumentException)
+        {
+            throw NotLoadable(assemblyPath, exception);
+        }
+    }
+
+    private static IReevePlugin Create(IPluginFactory factory, CreateInstanceRequest request, PoolHostServices services)
+    {
+        try
+        {
+            return factory.Create(request.InstanceId, request.Config, services);
+        }
+        catch (Exception exception)
+        {
+            throw new PoolCallException(
+                PluginCallCodes.FactoryFailed,
+                $"The factory {factory.GetType().FullName} failed to create the instance: {exception.GetBaseException().Message}");
+        }
+    }
+
+    private static PoolCallException NotLoadable(string assemblyPath, Exception exception) =>
+        new(PluginCallCodes.AssemblyNotLoadable, $"The assembly {assemblyPath} cannot be loaded: {exception.Message}");
+
+    private static PoolCallException InstanceExists(Guid instanceId) =>
+        new(PluginCallCodes.InstanceExists, $"The instance {instanceId:N} already exists in this pool.");
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Stopping the plugin instances did not end within {Budget}.")]
+    private static partial void LogShutdownBudgetExceeded(ILogger logger, TimeSpan budget);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Stopping the instance {InstanceId} failed.")]
+    private static partial void LogStopFailed(ILogger logger, Exception exception, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Disposing the instance {InstanceId} failed.")]
+    private static partial void LogDisposeFailed(ILogger logger, Exception exception, Guid instanceId);
+}

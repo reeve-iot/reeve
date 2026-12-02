@@ -1,0 +1,61 @@
+using Reeve.Contracts.Devices.Canonical;
+using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.Discovery;
+
+namespace Reeve.PluginHost.Protocol.Plugins;
+
+public sealed record DescribeTypeRequest(string AssemblyPath, string PluginTypeId);
+
+public sealed record PluginTypeDescriptor(
+    string PluginTypeId,
+    string DisplayName,
+    string Description,
+    PluginCategory Category,
+    IReadOnlyList<PluginConfigField> ConfigurationSchema,
+    IReadOnlyList<PluginDiscoveryMatcher> DiscoveryMatchers,
+    IReadOnlyList<string> RequestedPermissions,
+    IReadOnlyList<string> RequestedDeviceTypes,
+    IReadOnlyList<string> RequestedHosts,
+    string? DeploymentManifestJson,
+    bool IsSystem,
+    IReadOnlyList<string> FactoryCapabilities);
+
+public sealed record CreateInstanceRequest(
+    Guid InstanceId,
+    string PluginTypeId,
+    string AssemblyPath,
+    IReadOnlyDictionary<string, string> Config,
+    string ReplicaId,
+    IReadOnlyList<string> GrantedPermissions,
+    bool AllDeviceTypesGranted,
+    IReadOnlyList<string> GrantedDeviceTypes,
+    int MinimumLogLevel);
+
+public sealed record InstanceCapabilities(bool Input, bool Output, bool NotificationSink, bool TypedCommands, bool Redescribe);
+
+public sealed record CreateInstanceResponse(InstanceCapabilities Capabilities);
+
+public sealed record InstanceRef(Guid InstanceId);
+
+public sealed record RawCommandRequest(Guid InstanceId, string DeviceSourceId, string CommandName, string PayloadJson);
+
+public sealed record TypedCommandRequest(Guid InstanceId, string DeviceSourceId, DeviceCommand Command);
+
+public sealed record RedescribeRequest(Guid InstanceId, string SourceId, RedescribeOptions Options);
+
+public sealed record RedescribeAnswer(
+    string Kind,
+    IReadOnlyList<TypedDiscoveredDevice>? Devices,
+    IReadOnlyList<string>? ReplacesSourceIds,
+    IReadOnlyList<SourceChannelReplacement>? Replacements,
+    string? Reason)
+{
+    public const string Described = "described";
+    public const string NotSupported = "not_supported";
+    public const string Unreachable = "unreachable";
+    public const string NotOwner = "not_owner";
+}
+
+public sealed record NotifyRequest(Guid InstanceId, string Title, string Message, string? Level, Guid? UserId);
+
+public sealed record TestNotifyResponse(IReadOnlyList<NotificationChannelResult> Results);

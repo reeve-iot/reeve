@@ -78,7 +78,8 @@ public sealed partial class PluginInstanceManager(
     Reeve.Application.Versioning.IHostRuntimeVersion hostRuntime,
     ISystemAlertBus? systemAlertBus = null,
     IPluginReloadGuard? reloadGuard = null,
-    IHostApplicationLifetime? lifetime = null) : IPluginInstanceManager, IOutputPluginsByType, IRunningPluginGrants, IRunningPluginInstances, IPluginFaultSnapshot, Reeve.Infrastructure.Plugins.Cluster.IPluginInstanceStarter
+    IHostApplicationLifetime? lifetime = null,
+    Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes? pooledTypes = null) : IPluginInstanceManager, IOutputPluginsByType, IRunningPluginGrants, IRunningPluginInstances, IPluginFaultSnapshot, Reeve.Infrastructure.Plugins.Cluster.IPluginInstanceStarter
 {
     internal static readonly TimeSpan DrainCaptureBudget = TimeSpan.FromSeconds(5);
     internal TimeSpan UnloadWait { get; set; } = TimeSpan.FromSeconds(5);
@@ -438,33 +439,12 @@ public sealed partial class PluginInstanceManager(
             }
             compatibilityWarning = judged.Warning;
 
-            var loadContext = existingLoadContext;
-
-            if (loadContext == null && !string.IsNullOrEmpty(assemblyPath))
-            {
-                allocatedLoadContext = loadContext = new PluginLoadContext(assemblyPath, $"Plugin.{pluginTypeId}.{instanceId:N}");
-            }
-
-            IPluginFactory? factory = null;
-            if (loadContext != null && !string.IsNullOrEmpty(assemblyPath))
-            {
-                var loaded = LoadFactoryAndFailure(assemblyPath, loadContext, pluginTypeId);
-                factory = loaded.Factory;
-                if (factory != null)
-                {
-                    loadedVersion = pin;
-                }
-                else
-                {
-                    logger.LogError("Failed to load plugin factory for '{PluginTypeId}' from assembly {AssemblyPath} in isolated context; isolation will be degraded. Falling back to registry factory.",
-                        pluginTypeId, assemblyPath);
-                    if (loaded.Failure is { } failure)
-                    {
-                        runtimeRecords.RecordOccurrence(pluginTypeId, new FaultSubject.Instance(instanceId),
-                            failure.JudgesArtifact ? pin : null, failure.Reason);
-                    }
-                }
-            }
+            var (factory, loadContext, allocated) = await ObtainFactoryAsync(
+                instanceId, pluginTypeId, assemblyPath, pin, existingLoadContext, cancellationToken).ConfigureAwait(false);
+            if (allocated)
+                allocatedLoadContext = loadContext;
+            if (factory != null)
+                loadedVersion = pin;
 
             if (factory == null)
             {
@@ -727,7 +707,14 @@ public sealed partial class PluginInstanceManager(
             remedies.TryRemove(instanceId, out _);
             restartCounts.AddOrUpdate(instanceId, 0, (_, current) => current + 1);
             runtimeRecords.SetFinal(instanceId, pluginTypeId, loadedVersion, InstanceStatus.Running);
-            logger.LogInformation("Plugin instance {InstanceId} ({PluginTypeId}) started in isolated ALC context.", instanceId, pluginTypeId);
+            if (factory is Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginFactory)
+            {
+                logger.LogInformation("Plugin instance {InstanceId} ({PluginTypeId}) started in the default pool.", instanceId, pluginTypeId);
+            }
+            else
+            {
+                logger.LogInformation("Plugin instance {InstanceId} ({PluginTypeId}) started in isolated ALC context.", instanceId, pluginTypeId);
+            }
             _ = RequestSessionResyncAsync(instanceId);
 
             if (!string.IsNullOrEmpty(assemblyPath))
@@ -1163,6 +1150,64 @@ public sealed partial class PluginInstanceManager(
         return string.Concat(segments.Select(s => char.ToUpper(s[0]) + s.Substring(1)));
     }
 
+    private async Task<(IPluginFactory? Factory, PluginLoadContext? LoadContext, bool Allocated)> ObtainFactoryAsync(
+        Guid instanceId, string pluginTypeId, string assemblyPath, string? pin, PluginLoadContext? existingLoadContext,
+        CancellationToken cancellationToken)
+    {
+        if (RunsInPool(pluginTypeId, assemblyPath))
+        {
+            var pooled = await ResolvePooledFactoryAsync(pluginTypeId, assemblyPath, cancellationToken).ConfigureAwait(false);
+            return (pooled, null, false);
+        }
+
+        if (string.IsNullOrEmpty(assemblyPath))
+            return (null, existingLoadContext, false);
+
+        var allocated = existingLoadContext is null
+            ? new PluginLoadContext(assemblyPath, $"Plugin.{pluginTypeId}.{instanceId:N}")
+            : null;
+        var loadContext = existingLoadContext ?? allocated!;
+        try
+        {
+            var loaded = LoadFactoryAndFailure(assemblyPath, loadContext, pluginTypeId);
+            if (loaded.Factory is null)
+            {
+                logger.LogError("Failed to load plugin factory for '{PluginTypeId}' from assembly {AssemblyPath} in isolated context; isolation will be degraded. Falling back to registry factory.",
+                    pluginTypeId, assemblyPath);
+                if (loaded.Failure is { } failure)
+                {
+                    runtimeRecords.RecordOccurrence(pluginTypeId, new FaultSubject.Instance(instanceId),
+                        failure.JudgesArtifact ? pin : null, failure.Reason);
+                }
+            }
+
+            return (loaded.Factory, loadContext, allocated is not null);
+        }
+        catch
+        {
+            allocated?.Unload();
+            throw;
+        }
+    }
+
+    internal bool RunsInPool(string pluginTypeId, string assemblyPath) =>
+        pooledTypes is not null && !string.IsNullOrEmpty(assemblyPath) && pooledTypes.RunsInPool(pluginTypeId);
+
+    private async Task<IPluginFactory> ResolvePooledFactoryAsync(string pluginTypeId, string assemblyPath, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await pooledTypes!.ResolveAsync(pluginTypeId, assemblyPath, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginCallException exception)
+        {
+            var wording = exception.Code == Reeve.Infrastructure.Plugins.Pools.Pooled.PooledCallFailures.PoolNotRunningCode
+                ? $"The plugin type '{pluginTypeId}' cannot start while the default pool is not running ({exception.Code}): {exception.Message}"
+                : $"The plugin type '{pluginTypeId}' cannot run in the pool ({exception.Code}): {exception.Message}";
+            throw new InvalidOperationException(wording, exception);
+        }
+    }
+
     private IPluginFactory? LoadFactoryFromAssemblyInContext(string assemblyPath, PluginLoadContext context, string pluginTypeId)
         => LoadFactoryAndFailure(assemblyPath, context, pluginTypeId).Factory;
 
@@ -1252,6 +1297,11 @@ public sealed partial class PluginInstanceManager(
         cancellationToken.IsCancellationRequested
             ? LaneAnswers.ForOwnCancel(LaneRequestKind.Stop, LaneRole.OwnerResult, IsStopping).Result
             : LaneAnswers.Answer(await RequestStop(instanceId, cancellationToken).ConfigureAwait(false), LaneRole.OwnerResult).Result;
+
+    public async Task<CallResult> RestartInstanceWithResultAsync(Guid instanceId, CancellationToken cancellationToken) =>
+        cancellationToken.IsCancellationRequested
+            ? LaneAnswers.ForOwnCancel(LaneRequestKind.Restart, LaneRole.OwnerResult, IsStopping).Result
+            : LaneAnswers.Answer(await RequestRestart(instanceId, cancellationToken).ConfigureAwait(false), LaneRole.OwnerResult).Result;
 
     public async Task RestartInstanceAsync(Guid instanceId, CancellationToken cancellationToken)
     {
@@ -1666,10 +1716,10 @@ public sealed partial class PluginInstanceManager(
             }
             else
             {
-                logger.LogInformation("Plugin instance {InstanceId} had no isolated ALC; reloading from registry factory.", instanceId);
+                logger.LogInformation("Plugin instance {InstanceId} had no isolated ALC; reloading without an unload wait.", instanceId);
             }
 
-            if (!string.IsNullOrEmpty(assemblyPath))
+            if (!string.IsNullOrEmpty(assemblyPath) && !RunsInPool(pluginTypeId, assemblyPath))
             {
                 newLoadContext = new PluginLoadContext(assemblyPath, $"Plugin.{pluginTypeId}.{instanceId:N}");
             }
@@ -1684,7 +1734,7 @@ public sealed partial class PluginInstanceManager(
 
         if (drainedState is not null
             && runningPlugins.TryGetValue(instanceId, out var freshEntry)
-            && freshEntry.Plugin is IPluginDrainable drainableFresh)
+            && PluginCapabilities.Of<IPluginDrainable>(freshEntry.Plugin) is { } drainableFresh)
         {
             Exception? restoreFailure = null;
             try
@@ -1719,7 +1769,7 @@ public sealed partial class PluginInstanceManager(
     {
         var stopToken = op.StopToken;
         byte[]? drainedState = null;
-        if (runningPlugins.TryGetValue(instanceId, out var running) && running.Plugin is IPluginDrainable drainableRunning)
+        if (runningPlugins.TryGetValue(instanceId, out var running) && PluginCapabilities.Of<IPluginDrainable>(running.Plugin) is { } drainableRunning)
         {
             drainedState = await TryCaptureDrainStateAsync(instanceId, pluginTypeId, oldVersion, drainableRunning, stopToken);
         }
@@ -2014,14 +2064,14 @@ public sealed partial class PluginInstanceManager(
     {
         if (TryGetDispatchable(instanceId, out var plugin, out var pluginTypeId))
         {
-            var isInput = plugin is IInputPlugin;
+            var isInput = PluginCapabilities.Has<IInputPlugin>(plugin);
             if (logger.IsEnabled(LogLevel.Debug))
             {
                 var interfaces = string.Join(", ", plugin.GetType().GetInterfaces().Select(i => i.FullName));
                 logger.LogDebug("Checking if plugin {InstanceId} ({PluginTypeId}) is IInputPlugin. Result: {IsInput}. Type: {Type}. Interfaces: {Interfaces}",
                     instanceId, pluginTypeId, isInput, plugin.GetType().FullName, interfaces);
             }
-            return plugin as IInputPlugin;
+            return PluginCapabilities.Of<IInputPlugin>(plugin);
         }
         return null;
     }
@@ -2032,7 +2082,7 @@ public sealed partial class PluginInstanceManager(
     public bool IsInstanceRunning(Guid instanceId) => runningPlugins.ContainsKey(instanceId);
 
     public IOutputPlugin? GetOutputPlugin(Guid instanceId) =>
-        TryGetDispatchable(instanceId, out var plugin, out _) ? plugin as IOutputPlugin : null;
+        TryGetDispatchable(instanceId, out var plugin, out _) ? PluginCapabilities.Of<IOutputPlugin>(plugin) : null;
 
     public IReadOnlyCollection<(Guid InstanceId, IOutputPlugin Plugin)> GetOutputPlugins() => OutputPluginsOfType(null);
 
@@ -2045,10 +2095,11 @@ public sealed partial class PluginInstanceManager(
             return [];
         using var view = generationGuard.OpenDispatch();
         return runningPlugins
-            .Where(e => e.Value.Plugin is IOutputPlugin
-                && (pluginTypeId is null || string.Equals(e.Value.PluginTypeId, pluginTypeId, StringComparison.OrdinalIgnoreCase))
+            .Where(e => (pluginTypeId is null || string.Equals(e.Value.PluginTypeId, pluginTypeId, StringComparison.OrdinalIgnoreCase))
                 && Admitted(view, e.Key, e.Value.PluginTypeId))
-            .Select(e => (e.Key, (IOutputPlugin)e.Value.Plugin))
+            .Select(e => (InstanceId: e.Key, Plugin: PluginCapabilities.Of<IOutputPlugin>(e.Value.Plugin)))
+            .Where(e => e.Plugin is not null)
+            .Select(e => (e.InstanceId, e.Plugin!))
             .ToList();
     }
 
@@ -2058,8 +2109,9 @@ public sealed partial class PluginInstanceManager(
             return [];
         using var view = generationGuard.OpenDispatch();
         return runningPlugins
-            .Where(e => e.Value.Plugin is IPeerCallHandler { ExposesPeerCalls: true } && Admitted(view, e.Key, e.Value.PluginTypeId))
-            .Select(e => (e.Key, e.Value.PluginTypeId, (IPeerCallHandler)e.Value.Plugin))
+            .Select(e => (InstanceId: e.Key, e.Value.PluginTypeId, Handler: PluginCapabilities.Of<IPeerCallHandler>(e.Value.Plugin)))
+            .Where(e => e.Handler is { ExposesPeerCalls: true } && Admitted(view, e.InstanceId, e.PluginTypeId))
+            .Select(e => (e.InstanceId, e.PluginTypeId, e.Handler!))
             .ToList();
     }
 
@@ -2069,8 +2121,9 @@ public sealed partial class PluginInstanceManager(
             return [];
         using var view = generationGuard.OpenDispatch();
         return runningPlugins
-            .Where(e => e.Value.Plugin is IDiscoveryProvider && Admitted(view, e.Key, e.Value.PluginTypeId))
-            .Select(e => (IDiscoveryProvider)e.Value.Plugin)
+            .Where(e => Admitted(view, e.Key, e.Value.PluginTypeId))
+            .Select(e => PluginCapabilities.Of<IDiscoveryProvider>(e.Value.Plugin))
+            .OfType<IDiscoveryProvider>()
             .ToList();
     }
 
@@ -2078,8 +2131,9 @@ public sealed partial class PluginInstanceManager(
     {
         using var view = generationGuard.OpenDispatch();
         return runningPlugins
-            .Where(e => e.Value.Plugin is IDeviceOnboardingProvider && Admitted(view, e.Key, e.Value.PluginTypeId))
-            .Select(e => (IDeviceOnboardingProvider)e.Value.Plugin)
+            .Where(e => Admitted(view, e.Key, e.Value.PluginTypeId))
+            .Select(e => PluginCapabilities.Of<IDeviceOnboardingProvider>(e.Value.Plugin))
+            .OfType<IDeviceOnboardingProvider>()
             .ToList();
     }
 
@@ -2252,7 +2306,7 @@ public sealed partial class PluginInstanceManager(
 
     public Reeve.PluginAbstractions.Repairs.IRepairFlowFactory? GetRepairFlowFactory(Guid instanceId) =>
         TryGetAdmitted(instanceId, out var entry)
-            ? entry.Factory as Reeve.PluginAbstractions.Repairs.IRepairFlowFactory
+            ? PluginCapabilities.Of<Reeve.PluginAbstractions.Repairs.IRepairFlowFactory>(entry.Factory)
             : null;
 
     public IHttpEndpointPlugin? GetRunningEndpointPlugin(string pluginTypeId)
@@ -2270,7 +2324,7 @@ public sealed partial class PluginInstanceManager(
                 continue;
             }
 
-            if (entry.Plugin is not IHttpEndpointPlugin endpoint)
+            if (PluginCapabilities.Of<IHttpEndpointPlugin>(entry.Plugin) is not { } endpoint)
             {
                 continue;
             }

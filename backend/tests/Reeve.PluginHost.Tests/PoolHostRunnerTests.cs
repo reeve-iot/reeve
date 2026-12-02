@@ -5,8 +5,10 @@ using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Frames;
 using Reeve.PluginHost.Protocol.Handshake;
 using Reeve.PluginHost.Protocol.Messages;
+using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginHost.Protocol.Tests;
+using Reeve.Tests.Shared;
 using Xunit;
 
 namespace Reeve.PluginHost.Tests;
@@ -130,6 +132,56 @@ public sealed class PoolHostRunnerTests
         (await run).Should().Be(PoolHostExitCodes.SessionLost);
     }
 
+    [Fact]
+    public async Task Instances_are_stopped_and_disposed_before_the_runner_returns_when_the_session_is_lost()
+    {
+        await using var rig = new Rig();
+        var probe = rig.NewProbe();
+        var run = rig.Start(CancellationToken.None);
+        await rig.AcceptAsync(PoolBuild.Current, _ => null);
+        await using var host = rig.StartHostSession(CancellationToken.None);
+        await StartFixtureInstanceAsync(host, probe);
+
+        await rig.CloseHostAsync();
+
+        (await run.WaitAsync(TimeSpan.FromSeconds(60))).Should().Be(PoolHostExitCodes.SessionLost);
+        probe.Lines().Should().Contain(["started " + Environment.ProcessId, "stopped", "disposed"]);
+    }
+
+    [Fact]
+    public async Task Instances_are_stopped_and_disposed_before_the_runner_returns_after_a_shutdown_request()
+    {
+        await using var rig = new Rig();
+        var probe = rig.NewProbe();
+        var run = rig.Start(CancellationToken.None);
+        await rig.AcceptAsync(PoolBuild.Current, _ => null);
+        await using var host = rig.StartHostSession(CancellationToken.None);
+        await StartFixtureInstanceAsync(host, probe);
+
+        await host.CallAsync(PoolTargets.Shutdown, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty);
+        await rig.CloseHostAsync();
+
+        (await run.WaitAsync(TimeSpan.FromSeconds(60))).Should().Be(PoolHostExitCodes.Ok);
+        probe.Lines().Should().Contain(["stopped", "disposed"]);
+    }
+
+    private static async Task StartFixtureInstanceAsync(PoolSession host, ProbeFile probe)
+    {
+        var id = Guid.NewGuid();
+        var request = new CreateInstanceRequest(
+            id,
+            "pool-fixture",
+            PoolFixtureAssemblies.PathOf("PluginForPool"),
+            new Dictionary<string, string> { ["probe"] = probe.Path },
+            "replica-1",
+            [],
+            true,
+            [],
+            0);
+        await host.CallAsync(PluginTargets.Create, request, PoolPluginJson.Default.CreateInstanceRequest, PoolPluginJson.Default.CreateInstanceResponse);
+        await host.CallAsync(PluginTargets.Start, new InstanceRef(id), PoolPluginJson.Default.InstanceRef, PoolPluginJson.Default.PluginHealthReport);
+    }
+
     private sealed class ObservedTimeProvider : FakeTimeProvider
     {
         private readonly object gate = new();
@@ -189,10 +241,18 @@ public sealed class PoolHostRunnerTests
     {
         private readonly DuplexStreams streams = new();
         private readonly CancellationTokenSource hostShutdown = new();
+        private readonly List<ProbeFile> probes = [];
         private Task<int>? run;
 
         public ObservedTimeProvider PoolTime { get; } = new();
         public FakeTimeProvider HostTime { get; } = new();
+
+        public ProbeFile NewProbe()
+        {
+            var probe = new ProbeFile();
+            probes.Add(probe);
+            return probe;
+        }
 
         public Task<int> Start(CancellationToken cancellationToken)
         {
@@ -231,6 +291,10 @@ public sealed class PoolHostRunnerTests
 
             await streams.DisposeAsync();
             hostShutdown.Dispose();
+            foreach (var probe in probes)
+            {
+                probe.Dispose();
+            }
         }
     }
 }

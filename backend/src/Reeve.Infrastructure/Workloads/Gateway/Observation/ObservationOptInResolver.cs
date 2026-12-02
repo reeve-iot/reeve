@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
+using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
 
 namespace Reeve.Infrastructure.Workloads.Gateway.Observation;
@@ -39,7 +40,7 @@ internal sealed class ObservationOptInResolver(
         var target = await targets.ResolveTargetAsync(instanceId, ct).ConfigureAwait(false);
         if (target is not { ModuleInstanceId: var owner, WorkloadId: var workloadId } || owner == Guid.Empty) return null;
         if (router.ResolvePluginIncarnation(owner) is not { } loaded) return null;
-        return loaded.Plugin is IAdapterObservationCheckpointSource source
+        return PluginCapabilities.Of<IAdapterObservationCheckpointSource>(loaded.Plugin) is { } source
             ? new ObservationCheckpointTarget(new WorkloadInstanceRef(instanceId, workloadId), owner, loaded.Number, source)
             : null;
     }
@@ -50,7 +51,7 @@ internal sealed class ObservationOptInResolver(
         var target = await targets.ResolveTargetAsync(instanceId, ct).ConfigureAwait(false);
         if (target is not { ModuleInstanceId: var owner, WorkloadId: var workloadId } || owner == Guid.Empty) return null;
         if (router.ResolvePluginIncarnation(owner) is not { } loaded) return null;
-        return loaded.Plugin is IAdapterObservationConsumer consumer
+        return PluginCapabilities.Of<IAdapterObservationConsumer>(loaded.Plugin) is { } consumer
             ? new ObservationConsumerTarget(new WorkloadInstanceRef(instanceId, workloadId), owner, loaded.Number, consumer)
             : null;
     }

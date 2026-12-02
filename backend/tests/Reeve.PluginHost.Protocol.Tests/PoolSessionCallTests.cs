@@ -344,6 +344,58 @@ public sealed class PoolSessionCallTests
         (await pair.A.CallAsync("echo", Json("1"))).GetInt32().Should().Be(1);
     }
 
+    [Fact]
+    public async Task A_typed_call_fails_as_malformed_response_when_the_answer_does_not_fit_the_type()
+    {
+        await using var pair = new SessionPair();
+        pair.B.Handle("text", (_, _, _) => Task.FromResult(Json("\"text\"")));
+        await pair.StartAsync();
+
+        var call = () => pair.A.CallAsync("text", new Greeting("a"), SessionTestJson.Default.Greeting, SessionTestJson.Default.Greeting);
+
+        (await call.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.MalformedResponse);
+    }
+
+    [Fact]
+    public async Task A_typed_handler_answers_malformed_request_for_a_payload_that_does_not_fit_the_type()
+    {
+        await using var pair = new SessionPair();
+        pair.B.Handle("greet", SessionTestJson.Default.Greeting, SessionTestJson.Default.Greeting, (request, _, _) => Task.FromResult(request));
+        await pair.StartAsync();
+
+        var call = () => pair.A.CallAsync("greet", Json("5"));
+
+        (await call.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.MalformedRequest);
+    }
+
+    [Fact]
+    public async Task An_error_message_longer_than_the_cap_is_cut_and_still_delivered()
+    {
+        await using var pair = new SessionPair();
+        pair.B.Handle("long", (_, _, _) => throw new PoolCallException("x", new string('m', 2_000_000)));
+        await pair.StartAsync();
+
+        var call = () => pair.A.CallAsync("long", Json("null"));
+
+        var thrown = (await call.Should().ThrowAsync<PoolCallException>()).Which;
+        thrown.Code.Should().Be("x");
+        thrown.Message.Should().HaveLength(PoolCallLimits.MaxErrorMessageLength);
+    }
+
+    [Fact]
+    public async Task An_error_message_cut_inside_a_surrogate_pair_keeps_valid_text()
+    {
+        await using var pair = new SessionPair();
+        var message = new string('m', PoolCallLimits.MaxErrorMessageLength - 1) + "\U0001F600" + "tail";
+        pair.B.Handle("long", (_, _, _) => throw new PoolCallException("x", message));
+        await pair.StartAsync();
+
+        var call = () => pair.A.CallAsync("long", Json("null"));
+
+        var thrown = (await call.Should().ThrowAsync<PoolCallException>()).Which;
+        thrown.Message.Should().Be(new string('m', PoolCallLimits.MaxErrorMessageLength - 1));
+    }
+
     private static JsonElement Json(string json)
     {
         using var document = JsonDocument.Parse(json);

@@ -66,7 +66,7 @@ public sealed class BabyMonitorPictureProbe(IServiceScopeFactory scopes, IPlugin
         {
             var opener = services.GetRequiredService<ICameraWebRtcSessionOpener>();
             return await BoundedAsync(token => opener.CanNegotiateAsync(route.PluginInstanceId, route.ExternalId, token), new Slot(route.PluginInstanceId, route.ExternalId, Step.Negotiate), StepBudget, abandoned, ct)
-                ? BabyMonitorVerdict.Ok : plugin is ICameraWebRtcSource ? null : BabyMonitorVerdict.Ok;
+                ? BabyMonitorVerdict.Ok : PluginCapabilities.Has<ICameraWebRtcSource>(plugin) ? null : BabyMonitorVerdict.Ok;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex)

@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Reeve.PluginHost.Instances;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Handshake;
 using Reeve.PluginHost.Protocol.Messages;
@@ -63,7 +64,12 @@ public sealed partial class PoolHostRunner(TimeProvider timeProvider, ILoggerFac
                 return Task.FromResult(new PoolEmpty());
             });
 
+        using var caller = new GatedPoolCaller(session, timeProvider);
+        await using var instances = new PoolInstanceHost(caller, timeProvider, loggerFactory);
+        instances.Register(session);
+
         var end = await session.RunAsync(cancellationToken).ConfigureAwait(false);
+        await instances.StopAllAsync(CancellationToken.None).ConfigureAwait(false);
         if (end == PoolSessionEnd.Closed || Volatile.Read(ref shutdownRequested))
         {
             return PoolHostExitCodes.Ok;

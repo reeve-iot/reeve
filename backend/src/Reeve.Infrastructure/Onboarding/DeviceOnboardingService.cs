@@ -413,7 +413,7 @@ public sealed class DeviceOnboardingService : IDeviceOnboardingService
 
     private IDeviceOnboardingProvider? ResolveOfferable(Guid instanceId, HashSet<IDeviceOnboardingProvider> offerable)
     {
-        if (_plugins.GetPlugin(instanceId) is IDeviceOnboardingProvider provider && offerable.Contains(provider))
+        if (PluginCapabilities.Of<IDeviceOnboardingProvider>(_plugins.GetPlugin(instanceId)) is { } provider && offerable.Contains(provider))
         {
             return provider;
         }

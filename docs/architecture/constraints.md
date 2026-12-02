@@ -262,6 +262,41 @@ A pool process that loses its session exits; it never runs detached from a backe
 a process whose session it lost or whose handshake it refused, and relaunches it with a growing delay. Neither side
 keeps a pool process alive to wait for the other.
 
+### The backend never blocks on a pool call
+
+Every call into a pool is awaited with a deadline and a cancellation token, and the deadline covers the time the call
+waits for a free place at the gate: lifecycle, dispose, driver and notification calls carry 30 s and a health refresh
+2 s. No `.Result`, `.Wait()` or `GetAwaiter().GetResult()` in the backend waits for one, and no lock is held across a
+pool call or across a plugin's `StartAsync` and `StopAsync`. The pool blocks in exactly one place, the data protector,
+because the plugin contract is synchronous.
+
+### A host endpoint resolves its instance within the calling replica
+
+A pool performs no authorization. A `host.*` call names an instance id, and the backend resolves it only among the
+instances bound to the replica the call arrived from; any other id is refused `instance_unknown`, so a pool cannot act
+for an instance another replica or another pool runs.
+
+### One instance's calls from the pool are ordered by its lane
+
+Calls from a pool to the backend that belong to one instance carry its lane, and the backend handles them in the order
+they were sent. Calls of different instances run concurrently. Calls from the backend to a pool carry no lane: the
+manager's instance lane orders an instance's lifecycle calls, and every other call to the pool is not ordered with
+respect to the others.
+
+### Capability interfaces are read through `PluginCapabilities`
+
+Code that needs a plugin's or a factory's optional interface asks `PluginCapabilities.Of<T>` or
+`PluginCapabilities.Has<T>`. A cast fails for a proxy, which implements only the interfaces its pool reported and
+answers the others through `IPluginCapabilitySource`.
+
+### A type descriptor is derived data outside the change log
+
+`integration.plugin_type_descriptors` holds what a pool reported about a plugin assembly, keyed by type id, assembly
+hash and the build that stored it. A row belongs to one build and replicas read only the rows of their own build, so
+builds of adjacent releases that run side by side never read each other's rows. A row can always be rebuilt by
+describing the assembly again, so it is not recorded in the change log. A replica that finds no row for its build
+describes the assembly through its own pool and stores the answer.
+
 ## Devices and canonical contracts
 
 ### The canonical vocabulary is closed and core-owned
@@ -386,14 +421,14 @@ index that omits the partitioning column. Hypertables, the continuous aggregate,
 compression and retention policies are declared on the model and emitted as typed operations, so any context
 that applies a migration registers the TimescaleDB provider. Realtime aggregation on the continuous aggregate stays off.
 
-### The schema is one migration, applied at boot under a lock
+### The schema is a migration chain, applied at boot under a lock
 
-The host's schema is one migration, `InitialSchema`, in `backend/src/Reeve.Infrastructure/Migrations` with one
-model snapshot. It holds the operations EF Core cannot express: `lower()` indexes, the retention policy,
-workflow foreign keys and indexes, and the `dashboards.view` grant. The cluster, workflow and workloads
-libraries own their tables and histories. A host migration neither creates nor alters a library table, though it
+The host's schema is a chain of migrations in `backend/src/Reeve.Infrastructure/Migrations` with one model
+snapshot. The first, `InitialSchema`, holds the operations EF Core cannot express: `lower()` indexes, the
+retention policy, workflow foreign keys and indexes, and the `dashboards.view` grant. The cluster, workflow and
+workloads libraries own their tables and histories. A host migration neither creates nor alters a library table, though it
 may add a key or an index on one, so the library chain runs first. The boot order is the cluster runner, the
-workflow migrator, the host migration, then the workloads migrator.
+workflow migrator, the host migrations, then the workloads migrator.
 
 The API applies pending migrations at startup, then runs seeders. One replica takes the
 boot lock (`BootLock`, a session advisory lock) while the others wait and retry, so operators need no separate
@@ -523,7 +558,7 @@ asynchronous ones.
 The migration job, a replica that migrates at start and the sweep run the same schema path in one order: the
 [window check](#a-release-rolls-inside-its-window-and-a-full-stop-is-kept-for-the-rest), then the cluster
 library's schema, then its version floor where one is raised, then the remaining chains in the order given in
-[the schema section](#the-schema-is-one-migration-applied-at-boot-under-a-lock). The cluster schema comes first
+[the schema section](#the-schema-is-a-migration-chain-applied-at-boot-under-a-lock). The cluster schema comes first
 because the host's seeds are captured into its change log, and a seed written before those tables exist is lost
 to every peer.
 

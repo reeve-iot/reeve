@@ -26,4 +26,10 @@
     <ProjectReference Include="..\..\src\Reeve.PluginHost.Protocol\Reeve.PluginHost.Protocol.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="..\Shared\Pools\DuplexStreams.cs" Link="Shared\Pools\DuplexStreams.cs" />
+    <Compile Include="..\Shared\Pools\GatedStream.cs" Link="Shared\Pools\GatedStream.cs" />
+    <Compile Include="..\Shared\Pools\SessionPair.cs" Link="Shared\Pools\SessionPair.cs" />
+  </ItemGroup>
+
 </Project>

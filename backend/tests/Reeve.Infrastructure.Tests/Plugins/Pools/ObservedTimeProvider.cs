@@ -10,6 +10,14 @@ internal sealed class ObservedTimeProvider : FakeTimeProvider
     private readonly Dictionary<TimeSpan, int> created = [];
     private readonly List<(TimeSpan DueTime, int Count, TaskCompletionSource Signal)> waiters = [];
 
+    public int CreatedCount(TimeSpan dueTime)
+    {
+        lock (gate)
+        {
+            return created.GetValueOrDefault(dueTime);
+        }
+    }
+
     public async Task WaitForTimerAsync(TimeSpan dueTime, int count = 1)
     {
         Task wait;

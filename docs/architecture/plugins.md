@@ -573,9 +573,10 @@ HTTP client factory's own request logging still writes workflow URLs to the back
 
 ## The default pool process
 
-The backend starts one child process, `Reeve.PluginHost`, and keeps it running. The process is the default pool. No
-plugin runs in it and it loads no plugin code, so plugins run exactly as the rest of this page describes. Each
-replica starts its own pool process and none is shared between replicas.
+The backend starts one child process, `Reeve.PluginHost`, and keeps it running. The process is the default pool. The
+instances of a plugin type named in `Plugins:Pools:Default:Types` run in it; every other type loads into the backend and
+runs exactly as the rest of this page describes. Each replica starts its own pool process and none is shared between
+replicas.
 
 ### The backend talks to the pool over two anonymous pipes
 
@@ -605,11 +606,152 @@ before the handshake kills the process and counts as a failed start.
 
 Both sides send a heartbeat every `HeartbeatSeconds` and end the session when nothing arrives for three intervals or
 when a pipe closes. The pool process exits as soon as its session ends, so it never keeps running detached from a
-backend. When the backend sees the session end it removes the replica from the published set, signals the replica's
-`Lost` token, kills the process and starts another after `RestartDelay`. Each further consecutive failed start or
-early end doubles the delay up to `RestartDelayMax`; a session that was published for at least `StableAfter` before
-it ended resets the delay. A launcher or process failure is logged and counts as a failed start; it never stops the
-backend. The settings are in [configuration](../operations/configuration.md#the-default-pool-process).
+backend, and it ends through `Environment.Exit`, so a thread of a plugin that never ends does not keep it alive. When
+the backend sees the session end it removes the replica from the published set, signals the replica's `Lost` token,
+kills the process and starts another after `RestartDelay`. Each further consecutive failed start or early end doubles
+the delay up to `RestartDelayMax`; a session that was published for at least `StableAfter` before it ended resets the
+delay. A launcher or process failure is logged and counts as a failed start; it never stops the backend. The settings
+are in [configuration](../operations/configuration.md#the-default-pool-process).
+
+### The pool runs plugin instances
+
+The pool answers `plugin.create`, `plugin.start`, `plugin.stop`, `plugin.dispose`, `plugin.health`, the driver targets
+and the notification sink targets. Each instance loads into its own collectible load context named
+`Plugin.<type>.<instance>`, so two instances of one type share no statics.
+
+The pool keeps one slot per instance id, and every change of a slot happens under that slot's own short lock, never
+across loading, a plugin call or a pool call. A slot is creating, live, ending or gone, and a slot that is gone is
+removed. A create adds the slot atomically: an id whose slot is creating or live is refused `instance_exists`, and an
+id whose slot is ending is refused `previous_copy_running`; a slot that is already gone counts as absent. Each start,
+stop or dispose call of an instance registers with its slot before the first line of plugin code runs, and only a live
+slot accepts one; any other call for a slot that is not live is refused `instance_unknown`. A start whose slot left
+the live state while it ran answers `instance_unknown` and reads no health. A dispose for an id that is still being
+created waits for the creation and then disposes the instance.
+
+The plugin's `DisposeAsync`, the dispose of its host services and the unload of its load context never run while a
+start or stop call of that instance is still running, even one the backend gave up waiting for. `plugin.dispose`
+marks the slot ending. When no start or stop call is running, the pool disposes inline and answers afterwards. When
+one is running, the pool hands the rest to a background task and answers at once. The task waits for every call that
+was running when the dispose was requested, calls `StopAsync` if one of them was a start that returned successfully,
+bounded by 30 s, then disposes. A start that failed or was cancelled is not stopped, and a stop that fails or overruns
+is logged, though an overrunning stop is still waited for before the dispose runs. The slot is removed when the last
+call and the dispose have ended. When the session ends, the pool stops every live slot, waits for the slots that are
+ending, and disposes all of them within 5 s, including those still being created, and creates no further instance. One
+health getter runs per instance at a time; a refresh that arrives while it runs awaits the same read.
+
+The backend reads the refusals of a slot as follows. `instance_exists` and `previous_copy_running` mean the previous
+copy of the instance has not left the pool yet, so a replacement for the same id is not started before the old object
+was stopped and disposed; the second one also means that a call of the old copy or its dispose still runs.
+`instance_unknown` means the pool has no live instance under that id, which is what a call after a dispose or a lost
+session meets.
+
+`plugin.create` runs the plugin factory synchronously in its handler. A constructor that hangs holds one pool thread,
+and the backend's start fails at the 30 s lifecycle budget. `plugin.start` answers the plugin's health, so a health
+getter that hangs or throws at start makes the start fail.
+
+A host call that waits on its instance's lane holds one of the backend's inbound slots (64 per session). A call that was
+cancelled, or whose deadline passed while it waited, keeps its slot until it reaches the head of its lane. Each side
+therefore keeps at most 48 of its own requests outstanding, which stays below the other side's inbound limit. A call
+beyond the 48 waits in a queue that starts calls in the order they were made. Its deadline starts when the call is made
+and covers the time in the queue: a call that is still queued when its deadline passes leaves the queue at once and
+fails as a call that missed its deadline does, a call that starts after waiting is given the rest of its deadline, and a
+call that is cancelled or abandoned leaves the queue at once. The backend gives every call a deadline: 30 s for
+lifecycle calls, dispose, commands, resync, redescribe and notifications, and 2 s for a health refresh.
+
+A plugin's host services call the backend through `host.log`, `host.audit`, `host.device-event`, `host.issue.raise`,
+`host.issue.clear`, `host.protect` and `host.unprotect`. Every call carries a 30 s deadline and the instance's lane, so
+the backend handles one instance's calls in the order they were sent. Calls from the backend to the pool carry no lane:
+the manager's instance lane orders an instance's lifecycle calls, and the other calls to the pool are not ordered with
+respect to each other. Log entries are queued per instance (1024 at most, the oldest dropped and counted) and sent in
+batches of at most 100; a message or exception text is cut at 4096 characters and an event name at 256 per entry, and a
+batch is closed early so that it fits in a frame. The backend writes the rendered message at the level the entry
+carries. The pool gives the plugin's logger the lowest level the backend's logger for the instance had enabled when the
+instance was created, and does not follow a later change. A batch that cannot be sent is counted as dropped, and the
+next batch reports the count. When an instance is disposed its pending entries are flushed for at most the 30 s facade
+call deadline. Data protection blocks the calling thread, because the plugin contract is synchronous. When the session
+ends the pool stops and disposes its instances within 5 s before it exits.
+
+### The backend answers the pool's host calls and stands in for the plugin
+
+The backend answers the seven `host.*` targets by calling the instance's own host services: `host.log` writes to the
+instance's logger at the entry's level with its exception text appended (a non-zero dropped count becomes one warning),
+`host.audit` passes the metadata on as JSON, `host.device-event` calls the sink member its kind names,
+`host.issue.raise` and `host.issue.clear` call the issue registry, and `host.protect` and `host.unprotect` call the
+instance's data protector. A call resolves its instance among the instances bound to the replica it arrived from; any
+other id is refused `instance_unknown`. A facade that throws fails only that call, with `plugin_failed` and the
+exception's type and message, so the session carries on. A canonical state whose JSON does not fit its device type is
+refused `value_not_carried` with the device type in the message, and the sink is not called.
+
+A pooled plugin appears to the backend as an ordinary `IPluginFactory` and `IReevePlugin`. The factory answers from the
+type descriptor the pool produced and makes no pool call to create a plugin.
+
+The descriptor is stored as data in `integration.plugin_type_descriptors`, keyed by the lower-cased type id, the SHA-256
+of the plugin assembly and the build of the backend that stored it. A row belongs to one build: a replica reads only the
+rows of its own build and ignores the rows of other builds, so replicas of adjacent releases that run side by side each
+describe a listed type once and keep their own row, and neither reads a descriptor written by a build whose records have
+members it does not know. A replica that finds a row for the installed assembly and its own build never asks the pool.
+On a miss the replica calls `plugin.describe` on its local default pool with a 30 s deadline and stores the answer; two
+replicas of one build that store the same key both succeed and keep one row. A row for an assembly that is not
+installed, or for another build, stays in place.
+
+Starting the plugin waits for the local replica of the default pool, binds the instance to the replica before it calls
+`plugin.create` with the 30 s lifecycle budget, so host calls made while the plugin is created are accepted, then calls
+`plugin.start` with the same budget; a failure unbinds the instance and attempts `plugin.dispose` once. The input,
+notification sink and output capabilities the pool reports are exposed as proxies that call the matching `plugin.*`
+targets. A pool call that fails maps to `NotSupportedException` for `plugin_not_supported`, `TimeoutException` for
+`deadline_exceeded`, and otherwise to `PooledPluginCallException` carrying the code; a call after the pool process was
+lost fails at once with the text "The pool process that ran this plugin is not running."
+
+`GetHealth()` never blocks and never throws. It returns the last report and, when no refresh is running, starts one with
+a 2 s deadline that includes the time the refresh waits for a free place at the gate, so a read sees the answer of the
+refresh before it: the health the backend shows lags the plugin by one read. The first report is the one `plugin.start`
+answered. A refresh that misses its deadline stores `Unhealthy` ("The plugin's health getter did not answer within
+2 s."), and one that fails in the plugin stores `Unhealthy` with the plugin's message. After the replica is lost the
+report is `Faulted`.
+
+### A listed type starts through the pool
+
+An instance starts in the pool when its plugin type id is listed in `Plugins:Pools:Default:Types` (compared ignoring
+case) and the installed artifact is a native assembly. The setting is a list of type ids, empty by default, and an
+empty entry stops the backend at start. A WASM type named in it starts as it does without the setting, and so does
+every type that is not named.
+
+The backend resolves the installed assembly and checks its compatibility as for any instance, then hashes the assembly
+and looks the type descriptor up by that hash. On a miss it asks its local pool to describe the type and stores the
+answer. Waiting for the local replica and the describe call share one 30 s budget. A pool that has not come up within
+it, a replica that is lost meanwhile and a describe call that misses the rest of the budget all fail the start with the
+one code `pool_not_running`, each with a message that says which of them happened, and the caller's cancellation still
+ends the wait. A failure of that step fails the start with the pool's code and message, for instance
+`assembly_not_loadable`, and does not fall back to loading the plugin in the backend. The rest of the start is the same
+as for a plugin in the backend: the identity check against the descriptor, the sensitive fields and configuration, the
+host services, the creation of the pooled plugin, and the lifecycle-bounded start, in which `plugin.create` and
+`plugin.start` run in the pool. The instance has no load context in the backend, so a reload allocates none and waits
+for none.
+
+A stop, restart, configuration change or reload stops and disposes the pooled plugin, which sends `plugin.dispose`,
+before the replacement starts, so the pool never meets a second create for an id that still has a slot. A pooled
+instance does not drain state across a reload: the proxy exposes no drain capability, so the reload restarts the
+instance without capturing or restoring state.
+
+The backend reads the capabilities of a plugin object through `PluginCapabilities`, which asks the proxy and never
+casts it. The proxy answers `IInputPlugin`, `INotificationSink` and `IOutputPlugin` from what `plugin.create` reported.
+Blocks, triggers and alert subscribers of a pooled type still load in the backend.
+
+A pooled plugin has the baseline host services: logger, audit sink, device events, issue registry, data protector, a
+cache local to the pool process, the replica id and the granted permissions and device types. `TryGet<T>()` answers null
+for every gated facade, so a type that needs a gated facade is not listed. Of the capabilities of a plugin only the
+driver, the output and the notification capabilities are carried for a listed type: its discovery, onboarding, peer
+calls, HTTP endpoints, views, flows, drain and camera sources are not available.
+
+### A lost pool restarts its instances
+
+When the pool process is lost, every call into it fails at once with "The pool process that ran this plugin is not
+running.", and the instances bound to the lost replica report `Faulted` with that text. Stopping or disposing such an
+instance completes without a call. A recovery service waits for the local replica and for its loss, then restarts each
+instance that was bound to it, four at a time. A restart waits for the next replica of the pool, so the instances come
+back when the supervisor has relaunched it. The wait is part of the 30 s start bound: when the relaunch outlasts it, the
+restart fails with the start bound's message and the manager's recovery sweep starts the instance again with its
+backoff. The service stops before the instances do and requests no restart once the host is stopping.
 
 ### The pool process reports why it ended in its exit code
 
@@ -625,13 +767,13 @@ The backend logs the exit code with the pool id when the process ends.
 
 ### Stopping the backend stops the pool
 
-On shutdown the backend first removes the replica from the published set and signals its `Lost` token, as it does
-when a session ends, so nothing keeps using a replica that is going away. It then calls `pool.shutdown` with
-`ShutdownTimeout` as the deadline, ends its session and closes its pipe ends, which lets the pool exit. It waits up
-to `ShutdownTimeout` for the process to exit and kills it when it has not. The pool service is registered before the
-plugin host, so it stops after it, inside the host's shared shutdown budget (`Hosting:ShutdownTimeoutSeconds`). When
-the host gives up first, the backend exits, the pipes close and the pool exits by itself. Nothing is launched after
-the stop begins.
+On shutdown the backend first removes the replica from the published set and signals its `Lost` token, as it does when a
+session ends, so nothing keeps using a replica that is going away. It then calls `pool.shutdown` with `ShutdownTimeout`
+as the deadline, ends its session and closes its pipe ends, which lets the pool exit. It waits up to `ShutdownTimeout`
+for the process to exit and kills it when it has not. The pool service is registered before the plugin host, so it stops
+after it and the pooled instances are stopped while the pool still runs, inside the host's shared shutdown budget
+(`Hosting:ShutdownTimeoutSeconds`). When the host gives up first, the backend exits, the pipes close and the pool exits
+by itself. Nothing is launched after the stop begins.
 
 ## Flows
 

@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Messages;
+using Reeve.PluginHost.Protocol.Session;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools;
@@ -25,7 +26,9 @@ public sealed class DefaultPoolEndToEndTests
             new DotnetPoolProcessLauncher(),
             Options.Create(new PluginPoolsOptions { Default = pool }),
             TimeProvider.System,
-            NullLoggerFactory.Instance);
+            NullLoggerFactory.Instance,
+            [],
+            new TestHostApplicationLifetime());
         await supervisor.StartAsync(CancellationToken.None);
         try
         {
@@ -58,9 +61,9 @@ public sealed class DefaultPoolEndToEndTests
     public async Task A_relative_host_path_launches_the_pool()
     {
         var hostDirectory = Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, $"pool-host-{Guid.NewGuid():N}"));
-        foreach (var file in new[] { "Reeve.PluginHost.dll", "Reeve.PluginHost.deps.json", "Reeve.PluginHost.runtimeconfig.json", "Reeve.PluginHost.Protocol.dll" })
+        foreach (var file in Directory.EnumerateFiles(AppContext.BaseDirectory))
         {
-            File.Copy(Path.Combine(AppContext.BaseDirectory, file), Path.Combine(hostDirectory.FullName, file));
+            File.Copy(file, Path.Combine(hostDirectory.FullName, Path.GetFileName(file)));
         }
 
         var pool = new DefaultPoolOptions
@@ -72,7 +75,9 @@ public sealed class DefaultPoolEndToEndTests
             new DotnetPoolProcessLauncher(),
             Options.Create(new PluginPoolsOptions { Default = pool }),
             TimeProvider.System,
-            NullLoggerFactory.Instance);
+            NullLoggerFactory.Instance,
+            [],
+            new TestHostApplicationLifetime());
         await supervisor.StartAsync(CancellationToken.None);
         try
         {
@@ -90,10 +95,11 @@ public sealed class DefaultPoolEndToEndTests
     }
 
     private static Task<PoolPingResponse> Ping(PoolReplica replica) =>
-        replica.Session.CallAsync(
+        replica.Caller.CallAsync(
             PoolTargets.Ping,
             new PoolEmpty(),
             PoolProtocolJson.Default.PoolEmpty,
             PoolProtocolJson.Default.PoolPingResponse,
-            cancellationToken: CancellationToken.None).WaitAsync(HangGuard);
+            new PoolCallOptions(),
+            CancellationToken.None).WaitAsync(HangGuard);
 }

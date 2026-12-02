@@ -123,7 +123,7 @@ public sealed class PluginManagementService(
         var responses = new List<PluginTypeResponse>();
         foreach (var factory in factories)
         {
-            var configFlowFactory = factory as IConfigFlowFactory;
+            var configFlowFactory = PluginCapabilities.Of<IConfigFlowFactory>(factory);
             var supportsConfigFlow = configFlowFactory?.StartStep is not null;
             instanceSummaries.TryGetValue(factory.PluginTypeId, out var summary);
             var verified = IsVerified(installations, factory.PluginTypeId, trustedKeys);
@@ -255,7 +255,7 @@ public sealed class PluginManagementService(
         foreach (var instance in enabledInstances)
         {
             var plugin = pluginInstanceManager.GetLoadedPlugin(instance.Id);
-            if (plugin is not Reeve.PluginAbstractions.Navigation.IPluginNavigationProvider navProvider)
+            if (PluginCapabilities.Of<Reeve.PluginAbstractions.Navigation.IPluginNavigationProvider>(plugin) is not { } navProvider)
             {
                 continue;
             }
@@ -273,7 +273,7 @@ public sealed class PluginManagementService(
             }
 
             IReadOnlyCollection<string>? declaredViewIds = null;
-            if (plugin is Reeve.PluginAbstractions.Views.IPluginViewProvider viewProvider)
+            if (PluginCapabilities.Of<Reeve.PluginAbstractions.Views.IPluginViewProvider>(plugin) is { } viewProvider)
             {
                 try
                 {
@@ -1584,7 +1584,7 @@ public sealed class PluginManagementService(
     private IReadOnlyCollection<PluginViewDescriptorDto>? BuildInstanceViews(Guid instanceId)
     {
         var plugin = pluginInstanceManager.GetLoadedPlugin(instanceId);
-        if (plugin is not Reeve.PluginAbstractions.Views.IPluginViewProvider provider)
+        if (PluginCapabilities.Of<Reeve.PluginAbstractions.Views.IPluginViewProvider>(plugin) is not { } provider)
         {
             return null;
         }
@@ -1612,13 +1612,13 @@ public sealed class PluginManagementService(
         }
 
         var actions = new List<PluginInstanceActionDescriptor>();
-        if (plugin is INotificationSink)
+        if (PluginCapabilities.Has<INotificationSink>(plugin))
         {
             actions.Add(new PluginInstanceActionDescriptor(
                 PluginInstanceActionKind.TestNotification, "Send test", []));
         }
 
-        if (plugin is Reeve.PluginAbstractions.Actions.IInstanceActionFlowProvider afp)
+        if (PluginCapabilities.Of<Reeve.PluginAbstractions.Actions.IInstanceActionFlowProvider>(plugin) is { } afp)
         {
             try
             {

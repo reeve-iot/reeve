@@ -1,0 +1,53 @@
+using System.Text.Json.Serialization.Metadata;
+using Reeve.Contracts.Devices.Canonical;
+using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Protocol.Messages;
+using Reeve.PluginHost.Protocol.Plugins;
+
+namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
+
+internal sealed class PooledInputPlugin(PooledPlugin owner, InstanceCapabilities capabilities) : PooledPluginProxy(owner), IInputPlugin
+{
+    public bool SupportsTypedCommands => capabilities.TypedCommands;
+
+    public bool SupportsRedescribe => capabilities.Redescribe;
+
+    public Task TriggerResyncAsync(CancellationToken cancellationToken) =>
+        CallAsync(PluginTargets.Resync, new InstanceRef(Owner.InstanceId), PoolPluginJson.Default.InstanceRef, cancellationToken);
+
+    public Task SendDeviceCommandAsync(string deviceSourceId, string commandName, string payloadJson, CancellationToken cancellationToken) =>
+        CallAsync(
+            PluginTargets.Command,
+            new RawCommandRequest(Owner.InstanceId, deviceSourceId, commandName, payloadJson),
+            PoolPluginJson.Default.RawCommandRequest,
+            cancellationToken);
+
+    public Task SendDeviceCommandAsync(string deviceSourceId, DeviceCommand command, CancellationToken cancellationToken) =>
+        CallAsync(
+            PluginTargets.TypedCommand,
+            new TypedCommandRequest(Owner.InstanceId, deviceSourceId, command),
+            PoolPluginJson.Default.TypedCommandRequest,
+            cancellationToken);
+
+    public async ValueTask<RedescribeResult> RedescribeDeviceAsync(string sourceId, RedescribeOptions options, CancellationToken ct)
+    {
+        var answer = await Owner.CallAsync(
+            PluginTargets.Redescribe,
+            new RedescribeRequest(Owner.InstanceId, sourceId, options),
+            PoolPluginJson.Default.RedescribeRequest,
+            PoolPluginJson.Default.RedescribeAnswer,
+            PooledPlugin.CallDeadline,
+            ct).ConfigureAwait(false);
+        return answer.Kind switch
+        {
+            RedescribeAnswer.Described => new RedescribeResult.Described(answer.Devices ?? [], answer.ReplacesSourceIds, answer.Replacements),
+            RedescribeAnswer.Unreachable => new RedescribeResult.Unreachable(answer.Reason ?? string.Empty),
+            RedescribeAnswer.NotOwner => new RedescribeResult.NotOwner(),
+            RedescribeAnswer.NotSupported => new RedescribeResult.NotSupported(answer.Reason),
+            _ => throw new PooledPluginCallException(PluginCallCodes.PluginFailed, $"The plugin answered a redescribe result of the unknown kind '{answer.Kind}'."),
+        };
+    }
+
+    private Task CallAsync<TRequest>(string target, TRequest request, JsonTypeInfo<TRequest> requestInfo, CancellationToken cancellationToken) =>
+        Owner.CallAsync(target, request, requestInfo, PoolProtocolJson.Default.PoolEmpty, PooledPlugin.CallDeadline, cancellationToken);
+}

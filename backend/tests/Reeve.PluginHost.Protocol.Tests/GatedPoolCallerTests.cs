@@ -1,0 +1,375 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
+using AwesomeAssertions;
+using Reeve.PluginHost.Protocol.Session;
+using Xunit;
+
+namespace Reeve.PluginHost.Protocol.Tests;
+
+public sealed class GatedPoolCallerTests
+{
+    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
+
+    [Fact]
+    public async Task No_more_than_the_limit_of_calls_are_outstanding()
+    {
+        await using var pair = new SessionPair();
+        var peer = new GatedPeer(3);
+        peer.Register(pair.B);
+        await pair.StartAsync();
+        using var caller = new GatedPoolCaller(pair.A, pair.TimeA, 2);
+
+        var calls = Enumerable.Range(1, 3).Select(number => Call(caller, number)).ToList();
+        await peer.Entered(1).WaitAsync(HangGuard);
+        await peer.Entered(2).WaitAsync(HangGuard);
+
+        peer.Seen.Should().BeEquivalentTo([1, 2]);
+        calls[2].IsCompleted.Should().BeFalse();
+        peer.Release(1);
+        await peer.Entered(3).WaitAsync(HangGuard);
+        peer.Release(2);
+        peer.Release(3);
+        await Task.WhenAll(calls).WaitAsync(HangGuard);
+        peer.MaxConcurrent.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Calls_started_in_order_reach_a_lane_in_order_while_others_wait()
+    {
+        const int Calls = 200;
+        await using var pair = new SessionPair();
+        var peer = new GatedPeer(Calls);
+        peer.Register(pair.B);
+        await pair.StartAsync();
+        using var caller = new GatedPoolCaller(pair.A, pair.TimeA, 3);
+
+        var calls = Enumerable.Range(1, Calls).Select(number => Call(caller, number, new PoolCallOptions(Lane: "ordered"))).ToList();
+        for (var number = 1; number <= Calls; number++)
+        {
+            await peer.Entered(number).WaitAsync(HangGuard);
+            peer.Release(number);
+        }
+
+        await Task.WhenAll(calls).WaitAsync(HangGuard);
+        peer.Seen.Should().Equal(Enumerable.Range(1, Calls));
+    }
+
+    [Fact]
+    public async Task A_call_is_not_held_up_by_the_serialisation_of_another_call_being_started()
+    {
+        await using var pair = new SessionPair();
+        var peer = new GatedPeer(3);
+        peer.Register(pair.B);
+        await pair.StartAsync();
+        using var caller = new GatedPoolCaller(pair.A, pair.TimeA, 1);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var blocking = BlockingGreetings(entered, release);
+
+        var first = Call(caller, 1);
+        await peer.Entered(1).WaitAsync(HangGuard);
+        var second = caller.CallAsync("gated", new Greeting("2"), blocking, SessionTestJson.Default.Greeting, new PoolCallOptions(), CancellationToken.None);
+        peer.Release(1);
+        await entered.Task.WaitAsync(HangGuard);
+        Task<Greeting> third;
+        try
+        {
+            third = await Task.Factory.StartNew(() => Call(caller, 3)).WaitAsync(HangGuard);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        await peer.Entered(2).WaitAsync(HangGuard);
+        peer.Release(2);
+        await peer.Entered(3).WaitAsync(HangGuard);
+        peer.Release(3);
+
+        await Task.WhenAll(first, second, third).WaitAsync(HangGuard);
+        peer.Seen.Should().Equal(1, 2, 3);
+    }
+
+    [Fact]
+    public async Task A_waiting_call_is_cancelled_by_its_token_without_being_sent()
+    {
+        await using var pair = new SessionPair();
+        var peer = new GatedPeer(3);
+        peer.Register(pair.B);
+        await pair.StartAsync();
+        using var caller = new GatedPoolCaller(pair.A, pair.TimeA, 1);
+        using var cancellation = new CancellationTokenSource();
+
+        var first = Call(caller, 1);
+        await peer.Entered(1).WaitAsync(HangGuard);
+        var waiting = Call(caller, 2, cancellation.Token);
+        await cancellation.CancelAsync();
+        await waiting.Invoking(task => task).Should().ThrowAsync<OperationCanceledException>();
+        peer.Release(1);
+        await first.WaitAsync(HangGuard);
+        var third = Call(caller, 3);
+        await peer.Entered(3).WaitAsync(HangGuard);
+        peer.Release(3);
+        await third.WaitAsync(HangGuard);
+
+        peer.Seen.Should().Equal(1, 3);
+    }
+
+    [Fact]
+    public async Task A_call_still_queued_at_its_deadline_fails_as_a_missed_deadline()
+    {
+        await using var pair = new SessionPair();
+        var peer = new GatedPeer(2);
+        peer.Register(pair.B);
+        await pair.StartAsync();
+        using var caller = new GatedPoolCaller(pair.A, pair.TimeA, 1);
+        var deadline = TimeSpan.FromSeconds(5);
+
+        var first = Call(caller, 1);
+        await peer.Entered(1).WaitAsync(HangGuard);
+        var waiting = Call(caller, 2, new PoolCallOptions(deadline));
+        caller.Queued.Should().Be(1);
+        pair.TimeA.Advance(deadline);
+
+        var failure = await waiting.Invoking(task => task).Should().ThrowAsync<PoolCallException>().WaitAsync(HangGuard);
+        failure.Which.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
+        caller.Queued.Should().Be(0);
+        peer.Release(1);
+        await first.WaitAsync(HangGuard);
+        peer.Seen.Should().Equal(1);
+    }
+
+    [Fact]
+    public async Task A_call_that_starts_after_waiting_gets_the_remaining_deadline()
+    {
+        await using var pair = new SessionPair();
+        var peer = new GatedPeer(2);
+        peer.Register(pair.B);
+        await pair.StartAsync();
+        using var caller = new GatedPoolCaller(pair.A, pair.TimeA, 1);
+
+        var first = Call(caller, 1);
+        await peer.Entered(1).WaitAsync(HangGuard);
+        var second = Call(caller, 2, new PoolCallOptions(TimeSpan.FromSeconds(10)));
+        pair.TimeA.Advance(TimeSpan.FromSeconds(4));
+        peer.Release(1);
+        await first.WaitAsync(HangGuard);
+        await peer.Entered(2).WaitAsync(HangGuard);
+
+        pair.TimeA.Advance(TimeSpan.FromSeconds(5));
+        second.IsCompleted.Should().BeFalse();
+        pair.TimeA.Advance(TimeSpan.FromSeconds(1));
+        var failure = await second.Invoking(task => task).Should().ThrowAsync<PoolCallException>().WaitAsync(HangGuard);
+        failure.Which.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
+        peer.Release(2);
+    }
+
+    [Fact]
+    public async Task A_cancelled_waiter_in_the_middle_of_the_queue_is_removed_at_once()
+    {
+        await using var pair = new SessionPair();
+        var peer = new GatedPeer(4);
+        peer.Register(pair.B);
+        await pair.StartAsync();
+        using var caller = new GatedPoolCaller(pair.A, pair.TimeA, 1);
+        using var cancellation = new CancellationTokenSource();
+
+        var first = Call(caller, 1);
+        await peer.Entered(1).WaitAsync(HangGuard);
+        var second = Call(caller, 2);
+        var middle = Call(caller, 3, cancellation.Token);
+        var last = Call(caller, 4);
+        caller.Queued.Should().Be(3);
+        await cancellation.CancelAsync();
+
+        await middle.Invoking(task => task).Should().ThrowAsync<OperationCanceledException>();
+        caller.Queued.Should().Be(2);
+        peer.Release(1);
+        await peer.Entered(2).WaitAsync(HangGuard);
+        peer.Release(2);
+        await peer.Entered(4).WaitAsync(HangGuard);
+        peer.Release(4);
+        await Task.WhenAll(first, second, last).WaitAsync(HangGuard);
+        peer.Seen.Should().Equal(1, 2, 4);
+    }
+
+    [Fact]
+    public async Task The_lane_option_travels_as_request_meta()
+    {
+        await using var pair = new SessionPair();
+        var lanes = new List<string?>();
+        pair.B.Handle(
+            "greet",
+            SessionTestJson.Default.Greeting,
+            SessionTestJson.Default.Greeting,
+            (request, context, _) =>
+            {
+                lock (lanes)
+                {
+                    lanes.Add(context.Meta.GetValueOrDefault(PoolRequestMeta.Lane));
+                }
+
+                return Task.FromResult(request);
+            });
+        await pair.StartAsync();
+        using var caller = new GatedPoolCaller(pair.A, pair.TimeA);
+
+        await caller.CallAsync("greet", new Greeting("a"), SessionTestJson.Default.Greeting, SessionTestJson.Default.Greeting, new PoolCallOptions(Lane: "instance-1"), CancellationToken.None);
+        await caller.CallAsync("greet", new Greeting("b"), SessionTestJson.Default.Greeting, SessionTestJson.Default.Greeting, new PoolCallOptions(), CancellationToken.None);
+
+        lanes.Should().Equal("instance-1", null);
+    }
+
+    [Fact]
+    public async Task Calls_in_flight_and_waiting_fail_as_session_ended_when_the_session_ends()
+    {
+        await using var pair = new SessionPair();
+        var peer = new GatedPeer(2);
+        peer.Register(pair.B);
+        await pair.StartAsync();
+        using var caller = new GatedPoolCaller(pair.A, pair.TimeA, 1);
+
+        var inFlight = Call(caller, 1);
+        await peer.Entered(1).WaitAsync(HangGuard);
+        var waiting = Call(caller, 2);
+        await pair.StopAAsync();
+
+        (await inFlight.Invoking(task => task).Should().ThrowAsync<PoolCallException>().WaitAsync(HangGuard)).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
+        (await waiting.Invoking(task => task).Should().ThrowAsync<PoolCallException>().WaitAsync(HangGuard)).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
+        peer.Release(1);
+    }
+
+    [Fact]
+    public async Task A_call_on_a_disposed_caller_fails_as_session_ended()
+    {
+        await using var pair = new SessionPair();
+        var peer = new GatedPeer(1);
+        peer.Register(pair.B);
+        await pair.StartAsync();
+        var caller = new GatedPoolCaller(pair.A, pair.TimeA, 1);
+        caller.Dispose();
+
+        var call = () => Call(caller, 1);
+
+        (await call.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
+    }
+
+    [Fact]
+    public async Task The_limit_must_be_below_the_default_inbound_limit()
+    {
+        await using var pair = new SessionPair();
+
+        var construct = () => new GatedPoolCaller(pair.A, pair.TimeA, 64);
+
+        construct.Should().Throw<ArgumentOutOfRangeException>();
+    }
+
+    private static JsonTypeInfo<Greeting> BlockingGreetings(TaskCompletionSource entered, TaskCompletionSource release)
+    {
+        var options = new JsonSerializerOptions { TypeInfoResolver = new DefaultJsonTypeInfoResolver() };
+        options.Converters.Add(new BlockingGreetingConverter(entered, release));
+        return (JsonTypeInfo<Greeting>)options.GetTypeInfo(typeof(Greeting));
+    }
+
+    private static Task<Greeting> Call(GatedPoolCaller caller, int number, CancellationToken cancellationToken = default) =>
+        Call(caller, number, new PoolCallOptions(), cancellationToken);
+
+    private static Task<Greeting> Call(GatedPoolCaller caller, int number, PoolCallOptions options, CancellationToken cancellationToken = default) =>
+        caller.CallAsync(
+            "gated",
+            new Greeting(number.ToString()),
+            SessionTestJson.Default.Greeting,
+            SessionTestJson.Default.Greeting,
+            options,
+            cancellationToken);
+
+    private sealed class BlockingGreetingConverter(TaskCompletionSource entered, TaskCompletionSource release) : JsonConverter<Greeting>
+    {
+        public override Greeting Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            throw new NotSupportedException();
+
+        public override void Write(Utf8JsonWriter writer, Greeting value, JsonSerializerOptions options)
+        {
+            entered.TrySetResult();
+            release.Task.Wait(HangGuard * 2);
+            writer.WriteStartObject();
+            writer.WriteString("Name", value.Name);
+            writer.WriteEndObject();
+        }
+    }
+
+    private sealed class GatedPeer
+    {
+        private readonly Lock gate = new();
+        private readonly List<int> seen = [];
+        private readonly TaskCompletionSource[] entered;
+        private readonly TaskCompletionSource[] released;
+        private int running;
+        private int maxConcurrent;
+
+        public GatedPeer(int count)
+        {
+            entered = Enumerable.Range(0, count + 1).Select(_ => NewSignal()).ToArray();
+            released = Enumerable.Range(0, count + 1).Select(_ => NewSignal()).ToArray();
+        }
+
+        public IReadOnlyList<int> Seen
+        {
+            get
+            {
+                lock (gate)
+                {
+                    return [.. seen];
+                }
+            }
+        }
+
+        public int MaxConcurrent
+        {
+            get
+            {
+                lock (gate)
+                {
+                    return maxConcurrent;
+                }
+            }
+        }
+
+        public Task Entered(int number) => entered[number].Task;
+
+        public void Release(int number) => released[number].TrySetResult();
+
+        public void Register(PoolSession session) =>
+            session.Handle(
+                "gated",
+                SessionTestJson.Default.Greeting,
+                SessionTestJson.Default.Greeting,
+                async (request, _, cancellationToken) =>
+                {
+                    var number = int.Parse(request.Name);
+                    lock (gate)
+                    {
+                        seen.Add(number);
+                        running++;
+                        maxConcurrent = Math.Max(maxConcurrent, running);
+                    }
+
+                    entered[number].TrySetResult();
+                    try
+                    {
+                        await released[number].Task.WaitAsync(cancellationToken);
+                        return request;
+                    }
+                    finally
+                    {
+                        lock (gate)
+                        {
+                            running--;
+                        }
+                    }
+                });
+
+        private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+}

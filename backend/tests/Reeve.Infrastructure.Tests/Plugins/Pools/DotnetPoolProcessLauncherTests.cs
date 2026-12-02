@@ -5,6 +5,8 @@ using Reeve.PluginHost;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Handshake;
 using Reeve.PluginHost.Protocol.Messages;
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.Tests.Shared;
 using Reeve.PluginHost.Protocol.Session;
 using Xunit;
 
@@ -84,6 +86,39 @@ public sealed class DotnetPoolProcessLauncherTests
     }
 
     [Fact]
+    public async Task A_host_whose_session_is_lost_exits_although_a_plugin_thread_never_ends()
+    {
+        await using var process = Launch();
+        await AcceptAsync(process, _ => null);
+        await using var session = StartSession(process, out var run, out var stop);
+        await StartForegroundThreadPluginAsync(session);
+        await stop.CancelAsync();
+        await run;
+
+        await process.ToPool.DisposeAsync();
+        await process.FromPool.DisposeAsync();
+
+        (await process.Exited.WaitAsync(HangGuard)).Should().Be(PoolHostExitCodes.SessionLost);
+    }
+
+    [Fact]
+    public async Task A_host_asked_to_shut_down_exits_with_zero_although_a_plugin_thread_never_ends()
+    {
+        await using var process = Launch();
+        await AcceptAsync(process, _ => null);
+        await using var session = StartSession(process, out var run, out var stop);
+        await StartForegroundThreadPluginAsync(session);
+
+        await session.CallAsync(PoolTargets.Shutdown, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty);
+        await stop.CancelAsync();
+        await run;
+        await process.ToPool.DisposeAsync();
+        await process.FromPool.DisposeAsync();
+
+        (await process.Exited.WaitAsync(HangGuard)).Should().Be(PoolHostExitCodes.Ok);
+    }
+
+    [Fact]
     public async Task Kill_ends_the_process()
     {
         await using var process = Launch();
@@ -157,6 +192,23 @@ public sealed class DotnetPoolProcessLauncherTests
             "--replica", replicaId.Value.ToString("D"),
             "--in", "7",
             "--out", "8");
+    }
+
+    private async Task StartForegroundThreadPluginAsync(PoolSession session)
+    {
+        var instanceId = Guid.NewGuid();
+        var create = new CreateInstanceRequest(
+            instanceId,
+            "pool-fixture",
+            PoolFixtureAssemblies.PathOf("PluginForPool"),
+            new Dictionary<string, string> { ["thread"] = "foreground" },
+            replicaId.Value.ToString("D"),
+            [],
+            true,
+            [],
+            0);
+        await session.CallAsync(PluginTargets.Create, create, PoolPluginJson.Default.CreateInstanceRequest, PoolPluginJson.Default.CreateInstanceResponse);
+        await session.CallAsync(PluginTargets.Start, new InstanceRef(instanceId), PoolPluginJson.Default.InstanceRef, PoolPluginJson.Default.PluginHealthReport);
     }
 
     private static async Task ReadToEndAsync(Stream stream)

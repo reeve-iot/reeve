@@ -71,7 +71,7 @@ public abstract class PluginInstanceManagerExitTestCore : IDisposable
         new TablePluginInstanceRowStore(scopeFactory);
 
 
-    protected void Install(string version, string fixture)
+    protected void Install(string version, string fixture, string? pluginTypeId = null)
     {
         var installDir = Path.Combine(_root, "repo", version);
         Directory.CreateDirectory(installDir);
@@ -79,7 +79,7 @@ public abstract class PluginInstanceManagerExitTestCore : IDisposable
             File.Copy(dll, Path.Combine(installDir, Path.GetFileName(dll)), overwrite: true);
         File.WriteAllText(Path.Combine(installDir, InstalledPluginManifest.FileName), $$"""
             {
-              "pluginTypeId": "{{TypeId}}",
+              "pluginTypeId": "{{pluginTypeId ?? TypeId}}",
               "version": "{{version}}",
               "displayName": "Fixture",
               "dllAssetName": "{{Path.GetFileName(FixtureDll(fixture))}}",
@@ -94,7 +94,8 @@ public abstract class PluginInstanceManagerExitTestCore : IDisposable
 
     protected PluginInstanceManager NewManager(
         IPluginFactory? registryFactory = null, string? registeredAt = Registered, IReadOnlySet<string>? instanceless = null,
-        ILogger<PluginInstanceManager>? logger = null, DomainMetrics? metrics = null)
+        ILogger<PluginInstanceManager>? logger = null, DomainMetrics? metrics = null,
+        Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes? pooledTypes = null)
     {
         var services = new ServiceCollection();
         var ingestCacheClock = Substitute.For<ISystemClock>();
@@ -143,7 +144,8 @@ public abstract class PluginInstanceManagerExitTestCore : IDisposable
             lifetime: _lifetime,
             instanceRows: CreateInstanceRowStore(scopeFactory),
             timeProvider: ManagerTimeProvider, hostRuntime: ManagerRuntimeVersion, eligibility: _eligibility,
-            generationGuard: CreateGenerationGuard());
+            generationGuard: CreateGenerationGuard(),
+            pooledTypes: pooledTypes);
     }
 
     protected virtual Reeve.Infrastructure.Plugins.Cluster.IPluginGenerationGuard CreateGenerationGuard() => PermissivePluginGenerationGuard.Instance;
