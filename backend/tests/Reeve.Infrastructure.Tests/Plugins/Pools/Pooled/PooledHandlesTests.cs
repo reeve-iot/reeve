@@ -241,33 +241,70 @@ public sealed class PooledHandlesTests
     [Fact]
     public async Task A_resource_that_fails_to_close_does_not_keep_the_others_open()
     {
-        var handles = Handles();
+        var logs = new WarningSignal();
+        var handles = new PooledHandles(clock, logs);
         var binding = Bind();
         var failing = new Tracked { Fails = true };
         var healthy = new Tracked();
-        handles.Open(binding, failing, closeWhenIdle: false);
+        var failingId = handles.Open(binding, failing, closeWhenIdle: false);
         handles.Open(binding, healthy, closeWhenIdle: false);
 
         handles.Unbound(binding);
 
-        await Task.WhenAll(failing.Disposed, healthy.Disposed).WaitAsync(Guard);
+        var warning = await logs.FirstWarning.WaitAsync(Guard);
+        await healthy.Disposed.WaitAsync(Guard);
+        warning.Message.Should().Contain(failingId.ToString("N"));
+        warning.Exception.Should().BeOfType<InvalidOperationException>();
         handles.Count<Tracked>(binding).Should().Be(0);
     }
 
     [Fact]
     public async Task A_resource_that_fails_to_close_at_the_idle_timeout_is_logged()
     {
-        var logs = new RecordingLoggerProvider();
-        using var factory = LoggerFactory.Create(builder => builder.AddProvider(logs));
-        var handles = new PooledHandles(clock, factory.CreateLogger<PooledHandles>());
+        var logs = new WarningSignal();
+        var handles = new PooledHandles(clock, logs);
         var binding = Bind();
         var failing = new Tracked { Fails = true };
-        handles.Open(binding, failing, closeWhenIdle: true);
+        var id = handles.Open(binding, failing, closeWhenIdle: true);
 
         clock.Advance(PooledHandleLimits.IdleTimeout);
 
-        await failing.Disposed.WaitAsync(Guard);
-        await WaitForAsync(() => logs.Entries.Any(entry => entry.Level == LogLevel.Warning));
+        var warning = await logs.FirstWarning.WaitAsync(Guard);
+        warning.Message.Should().Contain(id.ToString("N"));
+        warning.Exception.Should().BeOfType<InvalidOperationException>();
+    }
+
+    [Fact]
+    public async Task Unbinding_while_a_handle_is_in_use_disposes_it_when_the_use_ends()
+    {
+        var handles = Handles();
+        var binding = Bind();
+        var resource = new Tracked();
+        var id = handles.Open(binding, resource, closeWhenIdle: false);
+        var use = handles.Use<Tracked>(binding, id);
+
+        handles.Unbound(binding);
+
+        CodeOf(() => handles.Use<Tracked>(binding, id)).Should().Be(HandleCodes.Unknown);
+        resource.DisposeCount.Should().Be(0);
+        use.Dispose();
+        await resource.Disposed.WaitAsync(Guard);
+    }
+
+    [Fact]
+    public async Task Opening_on_an_unbound_binding_is_refused_and_its_resource_disposed()
+    {
+        var handles = Handles();
+        var binding = Bind();
+        handles.Unbound(binding);
+        var late = new Tracked();
+        var lateWithId = new Tracked();
+
+        CodeOf(() => handles.Open(binding, late, closeWhenIdle: false)).Should().Be(PluginCallCodes.InstanceUnknown);
+        CodeOf(() => handles.Open(binding, Guid.NewGuid(), lateWithId, closeWhenIdle: false)).Should().Be(PluginCallCodes.InstanceUnknown);
+
+        await Task.WhenAll(late.Disposed, lateWithId.Disposed).WaitAsync(Guard);
+        handles.Count<Tracked>(binding).Should().Be(0);
     }
 
     [Fact]
@@ -292,9 +329,24 @@ public sealed class PooledHandlesTests
         use.Dispose();
         await inUse.Disposed.WaitAsync(Guard);
         var late = new Tracked();
-        var open = () => handles.Open(first, late, closeWhenIdle: false);
-        open.Should().Throw<ObjectDisposedException>();
+        CodeOf(() => handles.Open(first, late, closeWhenIdle: false)).Should().Be(PluginCallCodes.InstanceUnknown);
         await late.Disposed.WaitAsync(Guard);
+    }
+
+    [Fact]
+    public async Task A_synchronous_dispose_of_the_registry_closes_what_it_holds()
+    {
+        var handles = Handles();
+        var binding = Bind();
+        var idle = new Tracked();
+        var kept = new Tracked();
+        handles.Open(binding, idle, closeWhenIdle: true);
+        var keptId = handles.Open(binding, kept, closeWhenIdle: false);
+
+        handles.Dispose();
+
+        CodeOf(() => handles.Use<Tracked>(binding, keptId)).Should().Be(HandleCodes.Unknown);
+        await Task.WhenAll(idle.Disposed, kept.Disposed).WaitAsync(Guard);
     }
 
     private static string CodeOf(Action action)
@@ -309,20 +361,30 @@ public sealed class PooledHandlesTests
         return thrown.Code;
     }
 
-    private static async Task WaitForAsync(Func<bool> condition)
-    {
-        using var cancellation = new CancellationTokenSource(Guard);
-        while (!condition())
-        {
-            await Task.Yield();
-            cancellation.Token.ThrowIfCancellationRequested();
-        }
-    }
-
     private PooledHandles Handles() => new(clock, NullLogger<PooledHandles>.Instance);
 
     private PooledBinding Bind(Guid? instanceId = null) =>
         new(instanceId ?? Guid.NewGuid(), replica, Substitute.For<IPluginHostServices>());
+
+    private sealed class WarningSignal : ILogger<PooledHandles>
+    {
+        private readonly TaskCompletionSource<(string Message, Exception? Exception)> firstWarning = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<(string Message, Exception? Exception)> FirstWarning => firstWarning.Task;
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == LogLevel.Warning)
+            {
+                firstWarning.TrySetResult((formatter(state, exception), exception));
+            }
+        }
+    }
 
     private sealed class OtherTracked : IAsyncDisposable
     {

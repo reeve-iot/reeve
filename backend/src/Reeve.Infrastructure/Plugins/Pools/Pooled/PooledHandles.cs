@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -30,12 +31,14 @@ internal sealed class PooledHandleUse<T>(T resource, Action release) : IDisposab
 }
 
 internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<PooledHandles> logger)
-    : IPooledInstanceCleanup, IAsyncDisposable
+    : IPooledInstanceCleanup, IAsyncDisposable, IDisposable
 {
     private readonly object gate = new();
 
     [SingleNodeState("The handles the instances of this process opened in this replica. A peer replica holds its own, a restarted process starts with none, and the pool that held the other end of a handle is gone with the process.")]
     private readonly Dictionary<PooledBinding, Dictionary<Guid, Entry>> table = [];
+
+    private readonly ConditionalWeakTable<PooledBinding, object> unbound = [];
 
     private bool disposed;
 
@@ -52,9 +55,9 @@ internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<P
         Exception? refusal = null;
         lock (gate)
         {
-            if (disposed)
+            if (disposed || unbound.TryGetValue(binding, out _))
             {
-                refusal = new ObjectDisposedException(nameof(PooledHandles));
+                refusal = new PoolCallException(PluginCallCodes.InstanceUnknown, "The instance is no longer bound to this pool replica.");
             }
             else
             {
@@ -154,7 +157,18 @@ internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<P
         }
     }
 
-    public async ValueTask DisposeAsync()
+    public async ValueTask DisposeAsync() =>
+        await Task.WhenAll(DetachEverything().Select(DisposeEntryAsync)).ConfigureAwait(false);
+
+    public void Dispose()
+    {
+        foreach (var entry in DetachEverything())
+        {
+            StartDisposal(entry);
+        }
+    }
+
+    private List<Entry> DetachEverything()
     {
         List<Entry> toDispose = [];
         lock (gate)
@@ -174,7 +188,7 @@ internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<P
             table.Clear();
         }
 
-        await Task.WhenAll(toDispose.Select(DisposeEntryAsync)).ConfigureAwait(false);
+        return toDispose;
     }
 
     private List<Entry> DetachAll(PooledBinding binding)
@@ -182,6 +196,7 @@ internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<P
         List<Entry> toDispose = [];
         lock (gate)
         {
+            unbound.AddOrUpdate(binding, binding);
             if (table.Remove(binding, out var handles))
             {
                 foreach (var entry in handles.Values)
