@@ -50,6 +50,36 @@ public sealed class PoolHandshakeTests
     }
 
     [Fact]
+    public async Task Two_ends_of_one_build_shake_hands()
+    {
+        await using var streams = new DuplexStreams();
+        var time = new FakeTimeProvider();
+
+        var ack = PoolHandshake.SendHelloAsync(streams.AInput, streams.AOutput, HelloFor(PoolBuild.Current), time, CancellationToken.None);
+        var result = await PoolHandshake.AcceptAsync(streams.BInput, streams.BOutput, PoolBuild.Current, 5, _ => null, time, CancellationToken.None);
+
+        result.Accepted.Should().BeTrue();
+        (await ack).Accepted.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_peer_that_reports_only_the_version_number_is_refused()
+    {
+        var versionOnly = typeof(PoolBuild).Assembly
+            .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+            .Cast<System.Reflection.AssemblyInformationalVersionAttribute>()
+            .Single().InformationalVersion;
+        await using var streams = new DuplexStreams();
+        var time = new FakeTimeProvider();
+
+        var ack = PoolHandshake.SendHelloAsync(streams.AInput, streams.AOutput, HelloFor(versionOnly), time, CancellationToken.None);
+        var result = await PoolHandshake.AcceptAsync(streams.BInput, streams.BOutput, PoolBuild.Current, 5, _ => null, time, CancellationToken.None);
+
+        result.Refusal.Should().Be("build_mismatch");
+        (await ack).Refusal.Should().Be("build_mismatch");
+    }
+
+    [Fact]
     public async Task Builds_are_compared_ordinally()
     {
         await using var streams = new DuplexStreams();

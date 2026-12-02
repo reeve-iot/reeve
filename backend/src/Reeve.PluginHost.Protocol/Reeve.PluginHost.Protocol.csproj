@@ -13,4 +13,55 @@
     <ProjectReference Include="..\Reeve.PluginAbstractions\Reeve.PluginAbstractions.csproj" />
   </ItemGroup>
 
+  <UsingTask TaskName="HashCompileInputs" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Files ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+      <ProjectDirectory Required="true" />
+      <Hash Output="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.Linq" />
+      <Using Namespace="System.Security.Cryptography" />
+      <Using Namespace="System.Text" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+var root = Path.GetFullPath(ProjectDirectory).TrimEnd('/', '\\') + "/";
+var entries = Files
+    .Select(item => Path.GetFullPath(item.GetMetadata("FullPath")))
+    .Select(full => full.Replace('\\', '/'))
+    .Select(full => new { Name = full.StartsWith(root, StringComparison.Ordinal) ? full.Substring(root.Length) : "external/" + Path.GetFileName(full), Full = full })
+    .Where(entry => !entry.Name.StartsWith("obj/", StringComparison.Ordinal) && !entry.Name.StartsWith("bin/", StringComparison.Ordinal))
+    .OrderBy(entry => entry.Name, StringComparer.Ordinal)
+    .ToList();
+var text = new StringBuilder();
+using (var sha = SHA256.Create())
+{
+    foreach (var entry in entries)
+    {
+        text.Append(entry.Name).Append('\n');
+        text.Append(BitConverter.ToString(sha.ComputeHash(File.ReadAllBytes(entry.Full)))).Append('\n');
+    }
+
+    var digest = sha.ComputeHash(Encoding.UTF8.GetBytes(text.ToString()));
+    Hash = BitConverter.ToString(digest).Replace("-", "").Substring(0, 16).ToLowerInvariant();
+}
+]]></Code>
+    </Task>
+  </UsingTask>
+
+  <Target Name="StampPoolBuildSource" BeforeTargets="BeforeCompile;CoreCompile">
+    <HashCompileInputs Files="@(Compile)" ProjectDirectory="$(MSBuildProjectDirectory)">
+      <Output TaskParameter="Hash" PropertyName="PoolBuildSourceHash" />
+    </HashCompileInputs>
+    <PropertyGroup>
+      <PoolBuildSourceFile>$(IntermediateOutputPath)PoolBuildSource.g.cs</PoolBuildSourceFile>
+      <PoolBuildSourceText>namespace Reeve.PluginHost.Protocol%3B%0A%0Ainternal static class PoolBuildSource%0A{%0A    internal const string Identity = "$(PoolBuildSourceHash)"%3B%0A}%0A</PoolBuildSourceText>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(PoolBuildSourceFile)" Lines="$(PoolBuildSourceText)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <Compile Include="$(PoolBuildSourceFile)" />
+      <FileWrites Include="$(PoolBuildSourceFile)" />
+    </ItemGroup>
+  </Target>
+
 </Project>

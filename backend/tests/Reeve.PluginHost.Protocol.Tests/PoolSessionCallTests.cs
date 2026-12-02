@@ -369,6 +369,26 @@ public sealed class PoolSessionCallTests
         (await call.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.MalformedRequest);
     }
 
+    [Theory]
+    [InlineData("""{"instanceId":"0b9f6c34-8e1a-4d52-a7c3-5e2d9b1f4a68","dropped":0}""")]
+    [InlineData("""{"instanceId":"0b9f6c34-8e1a-4d52-a7c3-5e2d9b1f4a68","entries":null,"dropped":0}""")]
+    public async Task A_request_without_a_member_its_record_requires_is_refused_as_malformed(string payload)
+    {
+        await using var pair = new SessionPair();
+        var invoked = 0;
+        pair.B.Handle("log", Protocol.Plugins.PoolPluginJson.Default.LogBatch, Protocol.Plugins.PoolPluginJson.Default.LogBatch, (request, _, _) =>
+        {
+            Interlocked.Increment(ref invoked);
+            return Task.FromResult(request);
+        });
+        await pair.StartAsync();
+
+        var call = () => pair.A.CallAsync("log", Json(payload)).WaitAsync(TimeSpan.FromSeconds(60));
+
+        (await call.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.MalformedRequest);
+        invoked.Should().Be(0);
+    }
+
     [Fact]
     public async Task An_error_message_longer_than_the_cap_is_cut_and_still_delivered()
     {

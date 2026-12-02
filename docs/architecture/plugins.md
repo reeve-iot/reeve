@@ -599,7 +599,18 @@ backend's own children.
 The pool says its build in the hello, and the backend compares it ordinally with its own. A different build is
 refused with `build_mismatch`, as is a hello for another pool id or another replica id than the one the backend
 launched (`replica_unexpected`). `Reeve.PluginHost.dll` ships beside the backend, in the same image and the same
-publish output, so the two are the same build. A refusal, no hello within `StartTimeout` or a process that exits
+publish output, so the two are the same build.
+
+The build identifies the compilation of the protocol assembly, not only the release: the informational version, a
+`+`, and a 16-character hash of the protocol project's source files, stamped as a constant at compile time (when the
+informational version already has a `+` part, the hash follows it after a `.`). Two builds of one release from
+different sources differ, two builds from the same sources agree on any machine, and a peer that reports only the
+version number is refused. The backend and the pool compile the protocol project once each from the same files, so
+a change to the wire cannot go unnoticed by the handshake.
+
+A payload record that the session deserializes is checked against its type: a member without a default is required
+and a member that is not nullable does not accept `null`. A request that fails the check is answered with
+`malformed_request` and no handler runs. A wire member that may be absent is declared nullable or with a default. A refusal, no hello within `StartTimeout` or a process that exits
 before the handshake kills the process and counts as a failed start.
 
 ### A lost session ends the process, and the backend restarts it
@@ -771,7 +782,7 @@ the reason of a redescribe result, the message of the health report from a start
 name and error message of a test notification result.
 
 The descriptor is stored as data in `integration.plugin_type_descriptors`, keyed by the lower-cased type id, the SHA-256
-of the plugin assembly and the build of the backend that stored it. A row belongs to one build: a replica reads only the
+of the plugin assembly and the build of the backend that stored it (the version and the hash of the protocol sources). A row belongs to one build: a replica reads only the
 rows of its own build and ignores the rows of other builds, so replicas of adjacent releases that run side by side each
 describe a listed type once and keep their own row, and neither reads a descriptor written by a build whose records have
 members it does not know. A replica that finds a row for the installed assembly and its own build never asks the pool.

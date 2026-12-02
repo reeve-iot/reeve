@@ -292,7 +292,7 @@ answers the others through `IPluginCapabilitySource`.
 ### A type descriptor is derived data outside the change log
 
 `integration.plugin_type_descriptors` holds what a pool reported about a plugin assembly, keyed by type id, assembly
-hash and the build that stored it. A row belongs to one build and replicas read only the rows of their own build, so
+hash and the build that stored it (its version and a hash of the protocol sources, so two source builds of one release differ). A row belongs to one build and replicas read only the rows of their own build, so
 builds of adjacent releases that run side by side never read each other's rows. A row can always be rebuilt by
 describing the assembly again, so it is not recorded in the change log. A replica that finds no row for its build
 describes the assembly through its own pool and stores the answer.

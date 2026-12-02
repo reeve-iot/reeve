@@ -1,0 +1,57 @@
+using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
+using Reeve.Contracts;
+using Reeve.Contracts.Devices.Canonical;
+using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.Repairs;
+using Reeve.PluginHost.Protocol.Plugins;
+
+namespace Reeve.PluginHost.Protocol.Tests.Plugins;
+
+internal static class PluginWireSamples
+{
+    private static readonly Guid InstanceId = Guid.Parse("0b9f6c34-8e1a-4d52-a7c3-5e2d9b1f4a68");
+    private static readonly DateTimeOffset At = new(2026, 12, 2, 9, 15, 0, TimeSpan.Zero);
+
+    public static Dictionary<string, (object Value, JsonTypeInfo Info)> Entries()
+    {
+        var entries = new Dictionary<string, (object, JsonTypeInfo)>();
+        var json = PoolPluginJson.Default;
+        void Add<T>(string label, T value, JsonTypeInfo<T> info) where T : notnull =>
+            entries.Add($"{typeof(T).Name}/{label}", (value, info));
+
+        var descriptor = new PluginTypeDescriptor(
+            "reeve.demo", "Demo", "A demo plugin", PluginCategory.InputOutput,
+            [new PluginConfigField("host", "Host", PluginConfigFieldType.Text, true, false, "localhost", "The host")],
+            [], ["network"], ["Light"], ["*.example.com"], "{\"image\":\"demo\"}", false, []);
+        var fan = new FanDevice(InstanceId, "src", "Fan", true, At, true) { ReportedKeys = new HashSet<string> { "isOn" } };
+        var command = new DeviceCommand(DeviceType.Light, [DeviceCommandValue.Toggle("isOn", true)]);
+
+        Add("populated", new DescribeTypeRequest("/plugins/demo.dll", "reeve.demo"), json.DescribeTypeRequest);
+        Add("populated", descriptor, json.PluginTypeDescriptor);
+        Add("populated", new CreateInstanceRequest(InstanceId, "reeve.demo", "/plugins/demo.dll", new Dictionary<string, string> { ["host"] = "x" }, "replica", ["network"], false, ["Light"], 2, ["devices"]), json.CreateInstanceRequest);
+        Add("populated", new CreateInstanceResponse(new InstanceCapabilities(true, true, false, true, false, true)), json.CreateInstanceResponse);
+        Add("populated", new InstanceRef(InstanceId), json.InstanceRef);
+        Add("populated", new RawCommandRequest(InstanceId, "src", "toggle", "{}"), json.RawCommandRequest);
+        Add("populated", new TypedCommandRequest(InstanceId, "src", command), json.TypedCommandRequest);
+        Add("populated", new RedescribeRequest(InstanceId, "src", new RedescribeOptions(true, false)), json.RedescribeRequest);
+        Add("described", new RedescribeAnswer(RedescribeAnswer.Described, [], [], [], null), json.RedescribeAnswer);
+        Add("refused", new RedescribeAnswer(RedescribeAnswer.Unreachable, null, null, null, "offline"), json.RedescribeAnswer);
+        Add("populated", new NotifyRequest(InstanceId, "title", "message", "info", InstanceId), json.NotifyRequest);
+        Add("unaddressed", new NotifyRequest(InstanceId, "title", "message", null, null), json.NotifyRequest);
+        Add("populated", new TestNotifyResponse([new NotificationChannelResult("push", true, null)]), json.TestNotifyResponse);
+        Add("populated", new LogBatch(InstanceId, [new LogEntry(2, 7, "Started", "message", null), new LogEntry(4, 8, null, "failed", "trace")], 3), json.LogBatch);
+        Add("empty", new LogBatch(InstanceId, [], 0), json.LogBatch);
+        Add("populated", new AuditRequest(InstanceId, "created", "device", InstanceId, InstanceId, JsonDocument.Parse("""{"a":1}""").RootElement.Clone()), json.AuditRequest);
+        Add("unattributed", new AuditRequest(InstanceId, "created", "device", null, null, null), json.AuditRequest);
+        Add("discovered", new DeviceEventRequest(InstanceId, DeviceEventRequest.Availability, "src") { Online = true, ObservedAtUtc = At }, json.DeviceEventRequest);
+        Add("state", new DeviceEventRequest(InstanceId, DeviceEventRequest.State, "src") { StateJson = "{}", CanonicalState = PoolCanonicalStates.ToWire(fan), ObservedAtUtc = At }, json.DeviceEventRequest);
+        Add("populated", PoolCanonicalStates.ToWire(fan), json.PoolCanonicalState);
+        Add("populated", new RaiseIssueRequest(InstanceId, "code", IssueSeverity.Error, "message", "hint", "flow", new Dictionary<string, JsonElement> { ["a"] = JsonDocument.Parse("1").RootElement.Clone() }, "subject", "https://example.com/docs"), json.RaiseIssueRequest);
+        Add("minimal", new RaiseIssueRequest(InstanceId, "code", IssueSeverity.Warning, "message", null, null, null, null, null), json.RaiseIssueRequest);
+        Add("populated", new ClearIssueRequest(InstanceId, "code", "subject"), json.ClearIssueRequest);
+        Add("populated", new ProtectRequest(InstanceId, [1, 2, 3]), json.ProtectRequest);
+        Add("populated", new ProtectResponse([1, 2, 3]), json.ProtectResponse);
+        return entries;
+    }
+}
