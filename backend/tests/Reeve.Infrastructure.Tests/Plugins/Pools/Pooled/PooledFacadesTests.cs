@@ -119,7 +119,7 @@ public sealed class PooledFacadesTests
     }
 
     [Fact]
-    public async Task A_call_the_caller_cancels_ends_with_the_callers_cancellation_and_is_not_mapped()
+    public async Task A_facade_that_fails_because_the_call_was_cancelled_is_neither_mapped_nor_logged()
     {
         var fakes = PoolHostFakes.Create();
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -128,16 +128,24 @@ public sealed class PooledFacadesTests
             async (_, cancellationToken) =>
             {
                 started.SetResult();
-                await Task.Delay(Timeout.Infinite, cancellationToken);
+                try
+                {
+                    await Task.Delay(Timeout.Infinite, cancellationToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw new IOException("the stream was closed by the cancellation");
+                }
             });
         using var cancellation = new CancellationTokenSource();
-
         var call = endpoint.CallAsync(cancellation.Token);
         await started.Task.WaitAsync(TimeSpan.FromSeconds(60));
         await cancellation.CancelAsync();
-
         var awaiting = async () => await call.WaitAsync(TimeSpan.FromSeconds(60));
         await awaiting.Should().ThrowAsync<OperationCanceledException>();
+
+        await endpoint.EndBackendCallsAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(60));
+
         endpoint.Logger.Logged.Should().NotContain(entry => entry.Level >= LogLevel.Error);
     }
 
@@ -224,6 +232,8 @@ public sealed class PooledFacadesTests
 
         public Task<ProtectResponse> CallAsync(CancellationToken cancellationToken = default) =>
             pair.B.CallAsync(Target, new ProtectRequest(InstanceId, [7]), PoolPluginJson.Default.ProtectRequest, PoolPluginJson.Default.ProtectResponse, null, null, cancellationToken);
+
+        public ValueTask EndBackendCallsAsync() => pair.A.DisposeAsync();
 
         public ValueTask DisposeAsync() => pair.DisposeAsync();
     }

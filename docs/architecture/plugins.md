@@ -721,28 +721,28 @@ failure travels as a code with string data. `HostFaultMapping` maps `PluginPermi
 from it to `argument_invalid`, and `NotSupportedException` and `InvalidOperationException` themselves, never a derived
 type, to `not_supported` and `invalid_operation`. A `PoolCallException` keeps its code and data. An
 `OperationCanceledException` that a facade throws while the call itself is not cancelled means the host cancelled the
-work, for example on its own timeout: it is answered `host_cancelled` with the exception's message and no data. One
-thrown because the call was cancelled, by the caller or by the deadline, is not mapped, because nobody waits for its
-answer. Anything else is `host_failed` with the exception's type name and message and no stack trace, inner exception
-or other text. Only `host_failed` is logged on the backend, at Error with the exception, the target and the instance
-id and never the request; the mapped faults are expected outcomes and are not logged. In the pool, `HostCalls` turns
-the code back into the SDK exception of the same type, with the message, and the type id and match count for the peer
-exceptions: `host_cancelled` becomes an `OperationCanceledException`, `deadline_exceeded` a `TimeoutException`,
-`request_too_large` an `ArgumentException` that names the target and the frame limit, and any other code, or a code
-whose data lacks a member it needs, a `HostCallFailedException` that names the target and carries the code and the
-data. The detail of a `PeerPluginNotAvailableException` travels in the error data and is cut to the data limit (512
-characters), so a longer detail does not come back whole. A call for a gated facade the instance's host services do
-not hold is refused `facade_not_granted`. The baseline calls (audit, device event, issue, log) wait on the instance's
-lane; the data protector blocks its calling thread and carries the owner but no lane. A canonical state whose JSON
-does not fit its device type is refused `value_not_carried` with the device type in the message, and the sink is not
-called.
+work, for example on its own timeout: it is answered `host_cancelled` with the exception's message and no data. Once
+the call itself is cancelled, by the caller or by the deadline, nothing a facade throws is mapped or logged, because
+nobody waits for the answer. With the call live, anything else is `host_failed` with the exception's type name and
+message and no stack trace, inner exception or other text. Only `host_failed` is logged on the backend, at Error with
+the exception, the target and the instance id and never the request; the mapped faults are expected outcomes and are
+not logged. In the pool, `HostCalls` turns the code back into the SDK exception of the same type, with the message,
+and the type id and match count for the peer exceptions: `host_cancelled` becomes an `OperationCanceledException`,
+`deadline_exceeded` a `TimeoutException`, `request_too_large` an `ArgumentException` that names the target and the
+frame limit, and any other code, or a code whose data lacks a member it needs, a `HostCallFailedException` that names
+the target and carries the code and the data. The detail of a `PeerPluginNotAvailableException` travels in the error
+data and is cut to the data limit (512 characters), so a longer detail does not come back whole. A call for a gated
+facade the instance's host services do not hold is refused `facade_not_granted`. The baseline calls (audit, device
+event, issue, log) wait on the instance's lane; the data protector blocks its calling thread and carries the owner but
+no lane. A canonical state whose JSON does not fit its device type is refused `value_not_carried` with the device type
+in the message, and the sink is not called.
 
 A pooled plugin appears to the backend as an ordinary `IPluginFactory` and `IReevePlugin`. The factory answers from the
 type descriptor the pool produced and makes no pool call to create a plugin.
 
-Text that a pool answers and the backend stores, shows or puts into an exception is cut to 2048 characters, the limit of
-an error message: the reason of a redescribe result, the unknown kind named in its failure, the message of a health
-report, and the channel name and error of a test notification result.
+The backend cuts the following texts a pool answers to 2048 characters, the limit of an error message: the kind and
+the reason of a redescribe result, the message of the health report from a start and from a health read, and the channel
+name and error message of a test notification result.
 
 The descriptor is stored as data in `integration.plugin_type_descriptors`, keyed by the lower-cased type id, the SHA-256
 of the plugin assembly and the build of the backend that stored it. A row belongs to one build: a replica reads only the

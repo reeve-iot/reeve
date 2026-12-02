@@ -25,7 +25,7 @@ internal sealed partial class HostEndpoints(PooledInstances instances, ILogger<H
             {
                 return await handler(binding, request, cancellationToken).ConfigureAwait(false);
             }
-            catch (Exception exception) when (exception is not PoolCallException && (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested))
+            catch (Exception exception) when (exception is not PoolCallException && !cancellationToken.IsCancellationRequested)
             {
                 var fault = HostFaultMapping.ToCallException(exception);
                 if (fault.Code == HostFaultCodes.HostFailed)
