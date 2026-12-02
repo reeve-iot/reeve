@@ -191,8 +191,8 @@ author, never as product copy.
 ### Published packages open their internals only to the host
 
 A library package published for outside code grants `InternalsVisibleTo` only to the host assemblies declared in
-`ReevePackageInternalsVisibleTo` (`Reeve.PluginAbstractions` to `Reeve.Infrastructure`), never to a test
-assembly. `REEVE0006` fails `dotnet pack` for an undeclared name.
+`ReevePackageInternalsVisibleTo` (`Reeve.PluginAbstractions` to `Reeve.Infrastructure` and `Reeve.PluginHost`),
+never to a test assembly. `REEVE0006` fails `dotnet pack` for an undeclared name.
 
 ### Plugin contracts are append-only and move in lockstep
 
