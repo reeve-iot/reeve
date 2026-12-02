@@ -179,6 +179,8 @@ The egress guard covers the vended HTTP facade alone. A raw socket or a self-con
   path or query, because webhook APIs put credentials there. Records name the host and either the template the
   plugin set or a keyed fingerprint.
 - Every refusal of the vended HTTP client is written to the blocked-egress log.
+- A plugin in the default pool reaches the network through the same checks: its vended client sends every request to the
+  backend's proxy, which applies the grant and the address rule at connect.
 
 ### A plugin cannot steer its own allowlist
 
@@ -298,6 +300,29 @@ Calls from a pool to the backend that belong to one instance carry its lane, and
 they were sent. Calls of different instances run concurrently. Calls from the backend to a pool carry no lane: the
 manager's instance lane orders an instance's lifecycle calls, and every other call to the pool is not ordered with
 respect to the others.
+
+### The pool never resolves a name it sends to the proxy
+
+A pooled plugin's HTTP client hands the proxy the host name as it is, and the proxy's guard resolves it once, in the
+backend, and dials the addresses it checked. Nothing in the pool process resolves a name it then asks the proxy to
+reach, and nothing in the backend dials a name a second time, so the grant and the address rule are judged on the
+same answer. An address literal is never resolved, and a SOCKS request that names an IP address as a domain is a
+protocol error.
+
+### The proxy never accepts a connection without credentials
+
+The pool egress proxy offers username and password authentication and no other method, even when a client offers
+only "no authentication". Credentials are per instance and per start, held in memory, and refused once the instance
+stops, its start fails or the pool is lost, and the connections opened with them end at that moment. A connection is
+judged against the grant of the instance its credentials name, never against anything the client sends. The proxy
+listens on loopback.
+
+### A report from a pool is never trusted to clear what the backend observed itself
+
+A pool reports certificate rejections and acceptances for its instances, and the backend takes a report only for a
+host and port the instance's grant admits. It files the report under a subsystem of its own
+(`plugin:{type}:{instance}:pool`), apart from the subsystem the backend's own clients use for the instance, so what a pool
+says can neither raise nor clear an alert the backend raised from its own observation.
 
 ### Capability interfaces are read through `PluginCapabilities`
 

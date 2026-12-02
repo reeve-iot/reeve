@@ -325,6 +325,7 @@ A refused certificate raises the alert with the subsystem, the host and the cert
 The checked connections are:
 
 - the guarded outbound handler (subsystems such as `core:oci`, `core:webhook` and `plugin:{type}:{instance id}`)
+- the client of a plugin in the default pool, which reports its verdicts to the backend (subsystem `plugin:{type}:{instance id}:pool`, so it never clears an alert the backend raised for the instance itself)
 - every other HTTP client without a validation callback of its own (the subsystem is the client name)
 - Vault secret providers (`secret-provider:{id}`)
 
