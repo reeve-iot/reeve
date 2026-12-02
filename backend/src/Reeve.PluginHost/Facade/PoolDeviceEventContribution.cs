@@ -8,6 +8,7 @@ internal sealed class PoolDeviceEventContribution(Guid instanceId, HostCalls cal
 {
     public async Task<bool> ContributeEventAsync(Guid deviceId, DeviceEventOccurredEvent @event, DateTimeOffset? observedAtUtc, CancellationToken ct)
     {
+        ArgumentNullException.ThrowIfNull(@event);
         var answer = await calls.CallAsync(
             HostTargets.DevicesContributeEvent,
             new DevicesContributeEventRequest(instanceId, deviceId, @event, observedAtUtc),

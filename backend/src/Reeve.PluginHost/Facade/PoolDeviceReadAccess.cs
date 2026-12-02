@@ -38,6 +38,7 @@ internal sealed class PoolDeviceReadAccess(Guid instanceId, HostCalls calls) : I
 
     public async Task<IReadOnlyCollection<TypedDeviceDetailResponse>> GetVisibleDevicesForUserAsync(Guid userId, IReadOnlyCollection<Guid> deviceIds, CancellationToken ct)
     {
+        ArgumentNullException.ThrowIfNull(deviceIds);
         var answer = await calls.CallAsync(
             HostTargets.DevicesDetails,
             new DevicesDetailsRequest(instanceId, userId, deviceIds.ToList()),

@@ -153,7 +153,7 @@ public sealed class PeerInvokeDispatcherTests
     }
 
     [Fact]
-    public async Task The_depth_entered_by_a_pool_endpoint_counts_toward_the_limit()
+    public async Task A_depth_entered_from_outside_counts_toward_the_limit()
     {
         var invoked = false;
         var (sut, _, audit, _) = Build(Peer("spotify", payload =>

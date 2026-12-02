@@ -23,13 +23,16 @@ internal sealed class PoolSettingsStore(Guid instanceId, HostCalls calls) : IInt
         IReadOnlyDictionary<string, string> config,
         IEnumerable<string>? sensitiveFieldNames,
         DateTimeOffset updatedAtUtc,
-        CancellationToken cancellationToken = default) =>
-        calls.CallAsync(
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        return calls.CallAsync(
             HostTargets.SettingsConfigSave,
             new SettingsConfigSaveRequest(instanceId, targetInstanceId, config, sensitiveFieldNames?.ToList(), updatedAtUtc),
             PoolPluginJson.Default.SettingsConfigSaveRequest,
             PoolProtocolJson.Default.PoolEmpty,
             cancellationToken);
+    }
 
     public Task DeleteInstanceConfigAsync(Guid targetInstanceId, CancellationToken cancellationToken = default) =>
         calls.CallAsync(
@@ -39,16 +42,22 @@ internal sealed class PoolSettingsStore(Guid instanceId, HostCalls calls) : IInt
             PoolProtocolJson.Default.PoolEmpty,
             cancellationToken);
 
-    public Task SaveValueAsync<TValue>(string integrationKey, string settingKey, TValue value, DateTimeOffset updatedAtUtc, CancellationToken cancellationToken) =>
-        calls.CallAsync(
+    public Task SaveValueAsync<TValue>(string integrationKey, string settingKey, TValue value, DateTimeOffset updatedAtUtc, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(integrationKey);
+        ArgumentNullException.ThrowIfNull(settingKey);
+        return calls.CallAsync(
             HostTargets.SettingsValueSave,
             () => new SettingsValueSaveRequest(instanceId, integrationKey, settingKey, PluginValues.ToElement<TValue>(value), updatedAtUtc),
             PoolPluginJson.Default.SettingsValueSaveRequest,
             PoolProtocolJson.Default.PoolEmpty,
             cancellationToken);
+    }
 
     public async Task<TValue?> GetValueAsync<TValue>(string integrationKey, string settingKey, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(integrationKey);
+        ArgumentNullException.ThrowIfNull(settingKey);
         var answer = await calls.CallAsync(
             HostTargets.SettingsValueGet,
             new SettingsValueGetRequest(instanceId, integrationKey, settingKey),

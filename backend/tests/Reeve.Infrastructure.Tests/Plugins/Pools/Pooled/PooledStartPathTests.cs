@@ -233,7 +233,16 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         var access = new PluginPeerInvokeAccess(callerId, manager, Substitute.For<IPluginAuditSink>());
 
         var listed = manager.GetPeerCallableInstances();
-        var answer = await access.InvokeAsync(FixtureTypeId, "hello").WaitAsync(HangGuard);
+        var invocation = access.InvokeAsync(FixtureTypeId, "hello");
+        string answer;
+        try
+        {
+            answer = await invocation.WaitAsync(HangGuard);
+        }
+        catch (TimeoutException) when (!invocation.IsCompleted)
+        {
+            throw new TimeoutException($"The test waited {HangGuard.TotalSeconds:0} s for the pooled peer to answer the invoke.");
+        }
 
         var peer = listed.Should().ContainSingle().Which;
         peer.InstanceId.Should().Be(_instanceId);
@@ -253,7 +262,18 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         var access = new PluginPeerInvokeAccess(Guid.NewGuid(), manager, Substitute.For<IPluginAuditSink>());
 
         manager.GetPeerCallableInstances().Should().BeEmpty();
-        var invoke = async () => await access.InvokeAsync(FixtureTypeId, "hello").WaitAsync(HangGuard);
+        var invoke = async () =>
+        {
+            var invocation = access.InvokeAsync(FixtureTypeId, "hello");
+            try
+            {
+                await invocation.WaitAsync(HangGuard);
+            }
+            catch (TimeoutException) when (!invocation.IsCompleted)
+            {
+                throw new TimeoutException($"The test waited {HangGuard.TotalSeconds:0} s for the hidden peer to refuse the invoke.");
+            }
+        };
 
         await invoke.Should().ThrowAsync<PeerPluginNotAvailableException>();
     }

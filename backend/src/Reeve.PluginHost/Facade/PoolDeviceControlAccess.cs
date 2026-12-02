@@ -9,14 +9,21 @@ namespace Reeve.PluginHost.Facade;
 
 internal sealed class PoolDeviceControlAccess(Guid instanceId, HostCalls calls) : IDeviceControlAccess
 {
-    public Task<DeviceCommandResponse> SendCanonicalCommandAsync(Guid deviceId, CanonicalDeviceCommandRequest request, CancellationToken ct) =>
-        CommandAsync(null, deviceId, request, ct);
+    public Task<DeviceCommandResponse> SendCanonicalCommandAsync(Guid deviceId, CanonicalDeviceCommandRequest request, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return CommandAsync(null, deviceId, request, ct);
+    }
 
-    public Task<DeviceCommandResponse> SendCanonicalCommandForUserAsync(Guid userId, Guid deviceId, CanonicalDeviceCommandRequest request, CancellationToken ct) =>
-        CommandAsync(userId, deviceId, request, ct);
+    public Task<DeviceCommandResponse> SendCanonicalCommandForUserAsync(Guid userId, Guid deviceId, CanonicalDeviceCommandRequest request, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return CommandAsync(userId, deviceId, request, ct);
+    }
 
     public async Task<DeviceCommandResponse> SetRawPropertiesAsync(Guid deviceId, IReadOnlyDictionary<string, JsonElement> properties, CancellationToken ct)
     {
+        ArgumentNullException.ThrowIfNull(properties);
         var answer = await calls.CallAsync(
             HostTargets.DevicesRawProperties,
             new DevicesRawPropertiesRequest(instanceId, deviceId, properties),
