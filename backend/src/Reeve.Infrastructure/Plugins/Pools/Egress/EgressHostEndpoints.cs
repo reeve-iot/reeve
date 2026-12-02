@@ -15,12 +15,6 @@ internal sealed class EgressHostEndpoints(
     ITlsRejectionSink tlsRejections,
     IOptions<TlsOptions> tlsOptions) : IPoolHostEndpoints
 {
-    public const int MaxHostLength = EgressReportText.MaxHostLength;
-    public const int MaxCertificateTextLength = 1024;
-    public const int MaxThumbprintLength = 128;
-    public const int MaxChainStatusLength = 64;
-    public const int MaxChainStatusCount = 16;
-
     private const int PolicyErrorMask = (int)SslPolicyErrors.RemoteCertificateNotAvailable
         | (int)SslPolicyErrors.RemoteCertificateNameMismatch
         | (int)SslPolicyErrors.RemoteCertificateChainErrors;
@@ -57,12 +51,12 @@ internal sealed class EgressHostEndpoints(
     {
         var gate = HostEndpoints.Facade<PluginEgressGate>(binding);
         RequireReportedHost(gate, request.Host, request.Port);
-        RequireText(request.Issuer, MaxCertificateTextLength, "issuer");
-        RequireText(request.Subject, MaxCertificateTextLength, "subject");
-        RequireText(request.ThumbprintSha256, MaxThumbprintLength, "thumbprint");
-        if (request.ChainStatus is null || request.ChainStatus.Count > MaxChainStatusCount)
+        RequireText(request.Issuer, TlsReportLimits.CertificateTextLength, "issuer");
+        RequireText(request.Subject, TlsReportLimits.CertificateTextLength, "subject");
+        RequireText(request.ThumbprintSha256, TlsReportLimits.ThumbprintLength, "thumbprint");
+        if (request.ChainStatus is null || request.ChainStatus.Count > TlsReportLimits.ChainStatusCount)
         {
-            throw new ArgumentException($"The chain status lists more than {MaxChainStatusCount} entries.");
+            throw new ArgumentException($"The chain status lists more than {TlsReportLimits.ChainStatusCount} entries.");
         }
 
         foreach (var status in request.ChainStatus)
@@ -72,7 +66,7 @@ internal sealed class EgressHostEndpoints(
                 throw new ArgumentException("The chain status lists an empty entry.");
             }
 
-            RequireText(status, MaxChainStatusLength, "chain status");
+            RequireText(status, TlsReportLimits.ChainStatusLength, "chain status");
         }
 
         if (request.PolicyErrors < 0 || (request.PolicyErrors & ~PolicyErrorMask) != 0)

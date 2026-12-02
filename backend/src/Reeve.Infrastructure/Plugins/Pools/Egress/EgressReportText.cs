@@ -1,18 +1,17 @@
 using System.Buffers;
 using System.Net;
+using Reeve.PluginHost.Protocol.Plugins;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Egress;
 
 internal static class EgressReportText
 {
-    public const int MaxHostLength = 255;
-
     private static readonly SearchValues<char> HostNameChars =
         SearchValues.Create("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-");
 
     public static bool IsHost(string? host)
     {
-        if (string.IsNullOrEmpty(host) || host.Length > MaxHostLength)
+        if (string.IsNullOrEmpty(host) || host.Length > TlsReportLimits.HostLength)
         {
             return false;
         }

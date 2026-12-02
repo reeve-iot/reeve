@@ -1,4 +1,5 @@
 using System.Net.Security;
+using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using Reeve.Egress;
@@ -49,11 +50,11 @@ public sealed class PoolTlsReportsTests
 
         await rig.Backend.WaitForCallsAsync(EgressTargets.TlsRejected, 1);
         var sent = rig.Backend.Requests<TlsRejectedRequest>(EgressTargets.TlsRejected).Single();
-        sent.Issuer.Should().StartWith("CN=Bad").And.HaveLength(PoolTlsReports.MaxCertificateTextLength).And.NotContain("\u0007");
-        sent.Subject.Should().HaveLength(PoolTlsReports.MaxCertificateTextLength).And.NotContain("\u001b");
-        sent.ThumbprintSha256.Should().HaveLength(PoolTlsReports.MaxThumbprintLength);
-        sent.ChainStatus.Should().HaveCount(PoolTlsReports.MaxChainStatusCount);
-        sent.ChainStatus.Should().OnlyContain(status => status.Length == PoolTlsReports.MaxChainStatusLength && !status.Contains('\n'));
+        sent.Issuer.Should().StartWith("CN=Bad").And.HaveLength(TlsReportLimits.CertificateTextLength).And.NotContain("\u0007");
+        sent.Subject.Should().HaveLength(TlsReportLimits.CertificateTextLength).And.NotContain("\u001b");
+        sent.ThumbprintSha256.Should().HaveLength(TlsReportLimits.ThumbprintLength);
+        sent.ChainStatus.Should().HaveCount(TlsReportLimits.ChainStatusCount);
+        sent.ChainStatus.Should().OnlyContain(status => status.Length == TlsReportLimits.ChainStatusLength && !status.Contains('\n'));
     }
 
     [Fact]
@@ -169,6 +170,56 @@ public sealed class PoolTlsReportsTests
     }
 
     [Fact]
+    public async Task An_acceptance_whose_send_failed_is_sent_when_the_host_is_accepted_again()
+    {
+        await using var rig = new Rig();
+        var failing = true;
+        rig.Backend.Before = (_, _, _) => failing
+            ? throw new PoolCallException(HostFaultCodes.HostFailed, "the backend failed")
+            : Task.CompletedTask;
+
+        rig.Reports.Accepted("granted.test", 443);
+        await rig.Backend.WaitForCallsAsync(EgressTargets.TlsAccepted, 1);
+        failing = false;
+        await Guarded.For(AcceptUntilSentTwiceAsync(rig), "the repeated acceptance");
+
+        await rig.DisposeAsync();
+        rig.Backend.Requests<TlsAcceptedRequest>(EgressTargets.TlsAccepted).Select(request => (request.Host, request.Port))
+            .Should().Equal(("granted.test", 443), ("granted.test", 443));
+    }
+
+    [Fact]
+    public async Task Text_is_never_cut_inside_a_surrogate_pair_and_a_lone_surrogate_becomes_a_question_mark()
+    {
+        await using var rig = new Rig();
+        var straddling = new string('x', TlsReportLimits.CertificateTextLength - 1) + "\U0001F600" + "tail";
+        var lone = "CN=\uD800a\uDC00b";
+        var rejection = new TlsRejection(straddling, SslPolicyErrors.RemoteCertificateChainErrors, [lone], lone, null, null, null);
+
+        rig.Reports.Rejected("granted.test", 443, rejection);
+
+        await rig.Backend.WaitForCallsAsync(EgressTargets.TlsRejected, 1);
+        var sent = rig.Backend.Requests<TlsRejectedRequest>(EgressTargets.TlsRejected).Single();
+        Printable(sent.Issuer).Should().Be(new string('x', TlsReportLimits.CertificateTextLength - 1));
+        Printable(sent.Subject!).Should().Be("CN=?a?b");
+        sent.ChainStatus.Select(Printable).Should().Equal("CN=?a?b");
+        var serialize = () => JsonSerializer.Serialize(sent, PoolEgressJson.Default.TlsRejectedRequest);
+        serialize.Should().NotThrow();
+    }
+
+    [Fact]
+    public async Task A_surrogate_pair_inside_the_limit_is_kept()
+    {
+        await using var rig = new Rig();
+        var rejection = new TlsRejection("CN=\U0001F600", SslPolicyErrors.RemoteCertificateChainErrors, [], null, null, null, null);
+
+        rig.Reports.Rejected("granted.test", 443, rejection);
+
+        await rig.Backend.WaitForCallsAsync(EgressTargets.TlsRejected, 1);
+        rig.Backend.Requests<TlsRejectedRequest>(EgressTargets.TlsRejected).Single().Issuer.Should().Be("CN=\U0001F600");
+    }
+
+    [Fact]
     public async Task Disposing_gives_up_on_a_send_that_never_ends()
     {
         var rig = new Rig();
@@ -202,6 +253,18 @@ public sealed class PoolTlsReportsTests
 
         after.Should().NotThrow();
         rig.Backend.Calls.Should().BeEmpty();
+    }
+
+    private static string Printable(string text) =>
+        string.Concat(text.Select(character => char.IsSurrogate(character) ? $"<{(int)character:X4}>" : character.ToString()));
+
+    private static async Task AcceptUntilSentTwiceAsync(Rig rig)
+    {
+        while (rig.Backend.Requests<TlsAcceptedRequest>(EgressTargets.TlsAccepted).Count < 2)
+        {
+            rig.Reports.Accepted("granted.test", 443);
+            await Task.Yield();
+        }
     }
 
     private sealed class Rig : IAsyncDisposable

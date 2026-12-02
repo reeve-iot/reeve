@@ -94,7 +94,7 @@ public sealed class EgressHostEndpointsTests
         "[::1",
         "::1]",
         "1.2.3.4\r\n",
-        new string('h', EgressHostEndpoints.MaxHostLength + 1),
+        new string('h', TlsReportLimits.HostLength + 1),
     };
 
     [Theory]
@@ -357,12 +357,12 @@ public sealed class EgressHostEndpointsTests
 
     public static TheoryData<string, Func<TlsRejectedRequest, TlsRejectedRequest>> Oversized => new()
     {
-        { "host", request => request with { Host = new string('h', EgressHostEndpoints.MaxHostLength + 1) } },
-        { "issuer", request => request with { Issuer = new string('i', EgressHostEndpoints.MaxCertificateTextLength + 1) } },
-        { "subject", request => request with { Subject = new string('s', EgressHostEndpoints.MaxCertificateTextLength + 1) } },
-        { "thumbprint", request => request with { ThumbprintSha256 = new string('a', EgressHostEndpoints.MaxThumbprintLength + 1) } },
-        { "one chain status", request => request with { ChainStatus = [new string('c', EgressHostEndpoints.MaxChainStatusLength + 1)] } },
-        { "too many chain statuses", request => request with { ChainStatus = Enumerable.Repeat("PartialChain", EgressHostEndpoints.MaxChainStatusCount + 1).ToList() } },
+        { "host", request => request with { Host = new string('h', TlsReportLimits.HostLength + 1) } },
+        { "issuer", request => request with { Issuer = new string('i', TlsReportLimits.CertificateTextLength + 1) } },
+        { "subject", request => request with { Subject = new string('s', TlsReportLimits.CertificateTextLength + 1) } },
+        { "thumbprint", request => request with { ThumbprintSha256 = new string('a', TlsReportLimits.ThumbprintLength + 1) } },
+        { "one chain status", request => request with { ChainStatus = [new string('c', TlsReportLimits.ChainStatusLength + 1)] } },
+        { "too many chain statuses", request => request with { ChainStatus = Enumerable.Repeat("PartialChain", TlsReportLimits.ChainStatusCount + 1).ToList() } },
         { "unknown policy error bits", request => request with { PolicyErrors = 8 } },
         { "negative policy errors", request => request with { PolicyErrors = -1 } },
     };
@@ -387,11 +387,11 @@ public sealed class EgressHostEndpointsTests
         var instance = rig.BindWithGate("*.example.test");
         var request = Rejection(instance.InstanceId) with
         {
-            Host = new string('h', EgressHostEndpoints.MaxHostLength - ".example.test".Length) + ".example.test",
-            Issuer = new string('i', EgressHostEndpoints.MaxCertificateTextLength),
-            Subject = new string('s', EgressHostEndpoints.MaxCertificateTextLength),
-            ThumbprintSha256 = new string('a', EgressHostEndpoints.MaxThumbprintLength),
-            ChainStatus = Enumerable.Repeat(new string('c', EgressHostEndpoints.MaxChainStatusLength), EgressHostEndpoints.MaxChainStatusCount).ToList(),
+            Host = new string('h', TlsReportLimits.HostLength - ".example.test".Length) + ".example.test",
+            Issuer = new string('i', TlsReportLimits.CertificateTextLength),
+            Subject = new string('s', TlsReportLimits.CertificateTextLength),
+            ThumbprintSha256 = new string('a', TlsReportLimits.ThumbprintLength),
+            ChainStatus = Enumerable.Repeat(new string('c', TlsReportLimits.ChainStatusLength), TlsReportLimits.ChainStatusCount).ToList(),
         };
 
         await rig.RejectedAsync(request);

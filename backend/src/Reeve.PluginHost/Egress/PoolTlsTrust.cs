@@ -67,13 +67,7 @@ internal sealed partial class PoolTlsTrust : IHostTlsTrust, IDisposable
             roots = null;
         }
 
-        if (kept is not null)
-        {
-            foreach (var certificate in kept)
-            {
-                certificate.Dispose();
-            }
-        }
+        Release(kept);
     }
 
     private X509Certificate2Collection? Roots()
@@ -106,25 +100,48 @@ internal sealed partial class PoolTlsTrust : IHostTlsTrust, IDisposable
         }
 
         X509Certificate2Collection? fetched = null;
+        X509Certificate2Collection? answer = null;
         try
         {
             fetched = Fetch();
         }
         finally
         {
+            X509Certificate2Collection? orphan = null;
             lock (gate)
             {
                 fetching = null;
-                if (fetched is not null && !disposed)
+                if (fetched is not null)
                 {
-                    roots = fetched;
+                    if (disposed)
+                    {
+                        orphan = fetched;
+                    }
+                    else
+                    {
+                        roots = answer = fetched;
+                    }
                 }
             }
 
-            mine.SetResult(fetched);
+            Release(orphan);
+            mine.SetResult(answer);
         }
 
-        return fetched;
+        return answer;
+    }
+
+    private static void Release(X509Certificate2Collection? collection)
+    {
+        if (collection is null)
+        {
+            return;
+        }
+
+        foreach (var certificate in collection)
+        {
+            certificate.Dispose();
+        }
     }
 
     private X509Certificate2Collection? Fetch()

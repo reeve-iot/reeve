@@ -61,12 +61,14 @@ public sealed class PoolEgressAdmissionTests
         using var rig = new Rig();
         rig.Backend.Before = (_, _, _) => throw new PoolCallException(HostFaultCodes.HostFailed, "the backend failed");
 
-        var failure = await Assert.ThrowsAsync<HostCallFailedException>(() => rig.SendAsync("http://granted.test/"));
+        var failure = await Assert.ThrowsAsync<HttpRequestException>(() => rig.SendAsync("http://granted.test/"));
         rig.Backend.Before = null;
         await rig.SendAsync("http://granted.test/");
         await rig.SendAsync("http://granted.test/");
 
-        failure.Code.Should().Be(HostFaultCodes.HostFailed);
+        failure.Message.Should().Be("The backend could not be asked whether the host may be reached.");
+        failure.InnerException.Should().BeOfType<HostCallFailedException>().Which.Code.Should().Be(HostFaultCodes.HostFailed);
+        failure.InnerException.Should().NotBeOfType<PoolCallException>();
         rig.Backend.Requests<EgressAdmitRequest>(EgressTargets.Admit).Should().HaveCount(2);
         rig.Inner.Sent.Should().Be(2);
     }

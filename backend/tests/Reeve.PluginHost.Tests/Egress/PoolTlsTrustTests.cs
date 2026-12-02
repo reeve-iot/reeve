@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net.Security;
 using System.Security.Cryptography.X509Certificates;
 using AwesomeAssertions;
@@ -124,6 +125,51 @@ public sealed class PoolTlsTrustTests
     [Fact]
     public async Task Validations_that_run_together_fetch_the_roots_once()
     {
+        const int validators = 4;
+        using var ca = new TestCa();
+        using var leaf = ca.IssueServer("granted.test");
+        using var rig = new Rig();
+        rig.Backend.RootsPem = ca.Pem;
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var threads = new ConcurrentBag<Thread>();
+        rig.Backend.Before = async (_, _, _) =>
+        {
+            entered.TrySetResult();
+            await release.Task;
+        };
+
+        var validations = Enumerable.Range(0, validators)
+            .Select(_ => Task.Factory.StartNew(
+                () =>
+                {
+                    threads.Add(Thread.CurrentThread);
+                    return rig.Trust.IsTrusted(leaf, null, ChainErrors);
+                },
+                CancellationToken.None,
+                TaskCreationOptions.LongRunning,
+                TaskScheduler.Default))
+            .ToList();
+        try
+        {
+            await Guarded.For(entered.Task, "the roots call");
+            var settled = await Task.Run(() => SpinWait.SpinUntil(() => threads.Count == validators && threads.All(IsBlocked), TimeSpan.FromSeconds(60)));
+            settled.Should().BeTrue("every validation must be waiting for the roots before the first answer is released");
+        }
+        finally
+        {
+            release.SetResult();
+        }
+
+        var verdicts = await Guarded.For(Task.WhenAll(validations), "the validations");
+
+        verdicts.Should().OnlyContain(verdict => verdict);
+        rig.Backend.Requests<InstanceRef>(EgressTargets.TlsRoots).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_fetch_that_ends_after_the_disposal_is_refused_and_not_kept()
+    {
         using var ca = new TestCa();
         using var leaf = ca.IssueServer("granted.test");
         using var rig = new Rig();
@@ -136,12 +182,21 @@ public sealed class PoolTlsTrustTests
             await release.Task;
         };
 
-        var validations = Enumerable.Range(0, 4).Select(_ => Task.Run(() => rig.Trust.IsTrusted(leaf, null, ChainErrors))).ToList();
-        await Guarded.For(entered.Task, "the roots call");
-        release.SetResult();
-        var verdicts = await Guarded.For(Task.WhenAll(validations), "the validations");
+        var validation = Task.Run(() => rig.Trust.IsTrusted(leaf, null, ChainErrors));
+        try
+        {
+            await Guarded.For(entered.Task, "the roots call");
+            rig.Trust.Dispose();
+        }
+        finally
+        {
+            release.SetResult();
+        }
 
-        verdicts.Should().OnlyContain(verdict => verdict);
+        var verdict = await Guarded.For(validation, "the validation");
+        var later = rig.Trust.IsTrusted(leaf, null, ChainErrors);
+
+        (verdict, later).Should().Be((false, false));
         rig.Backend.Requests<InstanceRef>(EgressTargets.TlsRoots).Should().ContainSingle();
     }
 
@@ -160,6 +215,8 @@ public sealed class PoolTlsTrustTests
         matching.Should().BeTrue();
         mismatched.Should().BeFalse();
     }
+
+    private static bool IsBlocked(Thread thread) => thread.ThreadState.HasFlag(ThreadState.WaitSleepJoin);
 
     private sealed class Rig : IDisposable
     {

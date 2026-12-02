@@ -12,8 +12,7 @@ internal sealed partial class PoolFacades : IAsyncDisposable
     private readonly Dictionary<Type, Registration> registrations = [];
     private readonly List<object> created = [];
     private readonly ILogger logger;
-    private PoolTlsTrust? tlsTrust;
-    private PoolTlsReports? tlsReports;
+    private readonly List<IAsyncDisposable> owned = [];
     private bool disposed;
 
     public PoolFacades(CreateInstanceRequest request, HostCalls calls, TimeProvider timeProvider, ILogger logger, ILogger? pluginLogger = null)
@@ -21,17 +20,7 @@ internal sealed partial class PoolFacades : IAsyncDisposable
         RequireProxySettings(request);
         granted = request.Facades.ToHashSet(StringComparer.Ordinal);
         this.logger = logger;
-        var instanceId = request.InstanceId;
-        var instanceLogger = pluginLogger ?? logger;
-        PoolTlsTrust Trust() => tlsTrust ??= new PoolTlsTrust(instanceId, calls, instanceLogger);
-        PoolTlsReports Reports() => tlsReports ??= new PoolTlsReports(instanceId, calls, timeProvider, instanceLogger);
-        Add<IHostTlsTrust>(HostFacades.TlsTrust, Trust);
-        if (request.Egress is { } egress)
-        {
-            Add<IHttpEgress>(
-                HostFacades.HttpEgress,
-                () => new PoolHttpEgress(instanceId, egress, calls, instanceLogger, Trust(), Reports(), timeProvider));
-        }
+        PoolEgressFacades.Register(this, request, calls, timeProvider, pluginLogger ?? logger);
     }
 
     internal static void RequireProxySettings(CreateInstanceRequest request)
@@ -70,6 +59,7 @@ internal sealed partial class PoolFacades : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         List<object> stubs;
+        List<IAsyncDisposable> pieces;
         lock (gate)
         {
             if (disposed)
@@ -79,14 +69,7 @@ internal sealed partial class PoolFacades : IAsyncDisposable
 
             disposed = true;
             stubs = created.ToList();
-        }
-
-        PoolTlsReports? reports;
-        PoolTlsTrust? trust;
-        lock (gate)
-        {
-            reports = tlsReports;
-            trust = tlsTrust;
+            pieces = owned.ToList();
         }
 
         stubs.Reverse();
@@ -110,25 +93,21 @@ internal sealed partial class PoolFacades : IAsyncDisposable
             }
         }
 
-        if (reports is not null)
+        pieces.Reverse();
+        foreach (var piece in pieces)
         {
-            await DisposeQuietlyAsync(reports).ConfigureAwait(false);
-        }
-
-        trust?.Dispose();
-    }
-
-    private async ValueTask DisposeQuietlyAsync(PoolTlsReports reports)
-    {
-        try
-        {
-            await reports.DisposeAsync().ConfigureAwait(false);
-        }
-        catch (Exception exception)
-        {
-            LogStubDisposeFailed(logger, exception, nameof(PoolTlsReports));
+            try
+            {
+                await piece.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                LogStubDisposeFailed(logger, exception, piece.GetType().Name);
+            }
         }
     }
+
+    internal void Own(IAsyncDisposable piece) => owned.Add(piece);
 
     internal void Add<T>(string facadeName, Func<T> stub)
         where T : class =>

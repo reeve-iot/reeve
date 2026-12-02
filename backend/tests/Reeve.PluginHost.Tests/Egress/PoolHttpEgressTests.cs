@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using AwesomeAssertions;
@@ -28,12 +29,41 @@ public sealed partial class PoolHttpEgressTests
         connection.OfferedMethods.Should().Contain((byte)2);
         connection.Username.Should().Be(EgressRig.Username);
         connection.Password.Should().Be(EgressRig.Password);
+        connection.Command.Should().Be(1, "the proxy is asked to CONNECT");
         connection.AddressType.Should().Be(3, "the name goes to the proxy as a name");
         connection.Host.Should().Be("granted.invalid");
         connection.TargetPort.Should().Be(http.Port);
         http.Requests.Should().ContainSingle().Which.Headers["Host"].Should().Be($"granted.invalid:{http.Port}");
         rig.Backend.Requests<EgressAdmitRequest>(EgressTargets.Admit).Should().ContainSingle()
             .Which.Should().Be(new EgressAdmitRequest(rig.InstanceId, "granted.invalid", http.Port));
+    }
+
+    [Theory]
+    [InlineData("127.0.0.1", 1)]
+    [InlineData("[::1]", 4)]
+    [InlineData("localhost", 3)]
+    public async Task A_loopback_target_still_goes_through_the_proxy(string authority, byte addressType)
+    {
+        if (addressType == 4 && !CanBindIpv6Loopback())
+        {
+            Assert.Skip("The IPv6 loopback cannot be bound on this machine.");
+        }
+
+        await using var http = new LoopbackHttpServer(_ => ServedResponse.Ok("hello"));
+        await using var rig = new EgressRig(_ => SocksAnswer.Relay(http.EndPoint));
+        using var client = rig.Egress.CreateHttpClient();
+
+        var body = await Guarded.For(client.GetStringAsync($"http://{authority}:{http.Port}/", TestContext.Current.CancellationToken), "the response");
+
+        var expectedHost = authority.Trim('[', ']');
+        body.Should().Be("hello");
+        var connection = rig.Socks.Connections.Should().ContainSingle().Subject;
+        connection.AddressType.Should().Be(addressType);
+        connection.Host.Should().Be(expectedHost);
+        connection.TargetPort.Should().Be(http.Port);
+        http.Requests.Should().ContainSingle("the only connection the server saw is the one the proxy relayed");
+        rig.Backend.Requests<EgressAdmitRequest>(EgressTargets.Admit).Should().ContainSingle()
+            .Which.Should().Be(new EgressAdmitRequest(rig.InstanceId, expectedHost, http.Port));
     }
 
     [Fact]
@@ -196,25 +226,24 @@ public sealed partial class PoolHttpEgressTests
         using var leaf = ca.IssueServer("granted.test");
         await using var tls = new LoopbackTlsServer(leaf);
         await using var rig = new EgressRig(_ => SocksAnswer.Relay(new IPEndPoint(IPAddress.Loopback, tls.Port)));
+        rig.Backend.RootsPem = ca.Pem;
         var url = $"https://granted.test:{tls.Port}/";
         using var pinned = rig.Egress.CreateHttpClient(Pins("granted.test", Convert.ToHexString(SHA256.HashData(leaf.RawData))));
         using var wrongPin = rig.Egress.CreateHttpClient(Pins("granted.test", new string('0', 64)));
         using var unpinned = rig.Egress.CreateHttpClient();
 
         var accepted = await Guarded.For(pinned.GetStringAsync(url, TestContext.Current.CancellationToken), "the pinned response");
-        var refusedByPin = await Assert.ThrowsAsync<HttpRequestException>(() => Guarded.For(wrongPin.GetStringAsync(url, TestContext.Current.CancellationToken), "the wrong pin"));
-        var refusedByTrust = await Assert.ThrowsAsync<HttpRequestException>(() => Guarded.For(unpinned.GetStringAsync(url, TestContext.Current.CancellationToken), "the unlisted root"));
+        await Assert.ThrowsAsync<HttpRequestException>(() => Guarded.For(wrongPin.GetStringAsync(url, TestContext.Current.CancellationToken), "the wrong pin"));
+        var viaRoots = await Guarded.For(unpinned.GetStringAsync(url, TestContext.Current.CancellationToken), "the unpinned response");
 
-        accepted.Should().Be("OK");
-        refusedByPin.Should().NotBeNull();
-        refusedByTrust.Should().NotBeNull();
-        tls.Requests.Should().Be(1);
-        await rig.Backend.WaitForCallsAsync(EgressTargets.TlsAccepted, 1);
-        rig.Backend.Requests<TlsAcceptedRequest>(EgressTargets.TlsAccepted).Should().ContainSingle()
-            .Which.Should().Be(new TlsAcceptedRequest(rig.InstanceId, "granted.test", tls.Port));
-        await rig.Backend.WaitForCallsAsync(EgressTargets.TlsRejected, 2);
-        rig.Backend.Requests<TlsRejectedRequest>(EgressTargets.TlsRejected).Should()
-            .OnlyContain(report => report.Host == "granted.test" && report.Port == tls.Port && report.InstanceId == rig.InstanceId);
+        (accepted, viaRoots).Should().Be(("OK", "OK"));
+        tls.Requests.Should().Be(2);
+        await rig.Backend.WaitForCallsAsync(EgressTargets.TlsAccepted, 2);
+        await rig.Backend.WaitForCallsAsync(EgressTargets.TlsRejected, 1);
+        rig.Backend.Requests<TlsAcceptedRequest>(EgressTargets.TlsAccepted)
+            .Should().OnlyContain(report => report.Host == "granted.test" && report.Port == tls.Port && report.InstanceId == rig.InstanceId);
+        rig.Backend.Requests<TlsRejectedRequest>(EgressTargets.TlsRejected).Should().ContainSingle()
+            .Which.Should().Match<TlsRejectedRequest>(report => report.Host == "granted.test" && report.Port == tls.Port && report.InstanceId == rig.InstanceId);
     }
 
     [Fact]
@@ -298,6 +327,20 @@ public sealed partial class PoolHttpEgressTests
         finally
         {
             await services.DisposeAsync();
+        }
+    }
+
+    private static bool CanBindIpv6Loopback()
+    {
+        try
+        {
+            using var socket = new Socket(AddressFamily.InterNetworkV6, SocketType.Stream, ProtocolType.Tcp);
+            socket.Bind(new IPEndPoint(IPAddress.IPv6Loopback, 0));
+            return true;
+        }
+        catch (SocketException)
+        {
+            return false;
         }
     }
 

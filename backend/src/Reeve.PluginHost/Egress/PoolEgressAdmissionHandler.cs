@@ -73,14 +73,23 @@ internal sealed class PoolEgressAdmissionHandler(Guid instanceId, HostCalls call
         var secure = uri.Scheme == Uri.UriSchemeHttps;
         if (!admitted.Admits(host, port, secure))
         {
-            var answer = await calls.CallAsync(
-                    EgressTargets.Admit,
-                    new EgressAdmitRequest(instanceId, host, port),
-                    PoolEgressJson.Default.EgressAdmitRequest,
-                    PoolEgressJson.Default.EgressAdmitResponse,
-                    cancellationToken,
-                    PoolHostServices.CallDeadline)
-                .ConfigureAwait(false);
+            EgressAdmitResponse answer;
+            try
+            {
+                answer = await calls.CallAsync(
+                        EgressTargets.Admit,
+                        new EgressAdmitRequest(instanceId, host, port),
+                        PoolEgressJson.Default.EgressAdmitRequest,
+                        PoolEgressJson.Default.EgressAdmitResponse,
+                        cancellationToken,
+                        PoolHostServices.CallDeadline)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                throw new HttpRequestException("The backend could not be asked whether the host may be reached.", exception);
+            }
+
             if (!answer.Admitted)
             {
                 throw new PluginEgressNotAllowedException(uri.Host);

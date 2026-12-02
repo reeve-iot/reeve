@@ -140,6 +140,7 @@ internal sealed class RecordingSocksServer : IAsyncDisposable
                 connection.Password = Encoding.UTF8.GetString(await ReadAsync(stream, passwordLength));
                 await stream.WriteAsync(new byte[] { 1, 0 }, stopped.Token);
                 var request = await ReadAsync(stream, 4);
+                connection.Command = request[1];
                 connection.AddressType = request[3];
                 connection.Host = request[3] switch
                 {
@@ -218,6 +219,8 @@ internal sealed class SocksConnection(Socket client) : IDisposable
     public string Username { get; set; } = string.Empty;
 
     public string Password { get; set; } = string.Empty;
+
+    public byte Command { get; set; }
 
     public byte AddressType { get; set; }
 

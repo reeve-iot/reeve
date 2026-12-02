@@ -1,0 +1,68 @@
+using Microsoft.Extensions.Logging;
+using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Facade;
+using Reeve.PluginHost.Protocol.Plugins;
+
+namespace Reeve.PluginHost.Egress;
+
+internal static class PoolEgressFacades
+{
+    public static void Register(PoolFacades facades, CreateInstanceRequest request, HostCalls calls, TimeProvider timeProvider, ILogger logger)
+    {
+        var shared = new SharedPieces(request.InstanceId, calls, timeProvider, logger);
+        facades.Own(shared);
+        facades.Add<IHostTlsTrust>(HostFacades.TlsTrust, shared.Trust);
+        if (request.Egress is { } egress)
+        {
+            facades.Add<IHttpEgress>(
+                HostFacades.HttpEgress,
+                () => new PoolHttpEgress(request.InstanceId, egress, calls, logger, shared.Trust(), shared.Reports(), timeProvider));
+        }
+    }
+
+    private sealed class SharedPieces(Guid instanceId, HostCalls calls, TimeProvider timeProvider, ILogger logger) : IAsyncDisposable
+    {
+        private readonly object gate = new();
+        private PoolTlsTrust? trust;
+        private PoolTlsReports? reports;
+
+        public PoolTlsTrust Trust()
+        {
+            lock (gate)
+            {
+                return trust ??= new PoolTlsTrust(instanceId, calls, logger);
+            }
+        }
+
+        public PoolTlsReports Reports()
+        {
+            lock (gate)
+            {
+                return reports ??= new PoolTlsReports(instanceId, calls, timeProvider, logger);
+            }
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            PoolTlsReports? closingReports;
+            PoolTlsTrust? closingTrust;
+            lock (gate)
+            {
+                closingReports = reports;
+                closingTrust = trust;
+            }
+
+            try
+            {
+                if (closingReports is not null)
+                {
+                    await closingReports.DisposeAsync().ConfigureAwait(false);
+                }
+            }
+            finally
+            {
+                closingTrust?.Dispose();
+            }
+        }
+    }
+}

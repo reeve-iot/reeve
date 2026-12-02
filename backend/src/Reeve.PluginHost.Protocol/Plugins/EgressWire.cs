@@ -10,6 +10,15 @@ public static class EgressTargets
     public const string TlsAccepted = "host.tls.accepted";
 }
 
+public static class TlsReportLimits
+{
+    public const int HostLength = 255;
+    public const int CertificateTextLength = 1024;
+    public const int ThumbprintLength = 128;
+    public const int ChainStatusLength = 64;
+    public const int ChainStatusCount = 16;
+}
+
 public sealed record PoolEgressSettings(
     string ProxyHost,
     int ProxyPort,
