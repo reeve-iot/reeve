@@ -628,14 +628,16 @@ whose request cannot be written fails with `malformed_request`, and a handler wh
 Both sides send a heartbeat every `HeartbeatSeconds` and end the session when nothing arrives for three intervals or
 when a pipe closes. The pool process exits as soon as its session ends, so it never keeps running detached from a
 backend, and it ends through `Environment.Exit`, so a thread of a plugin that never ends does not keep it alive. When
-the backend sees the session end it removes the replica from the published set and kills the process. It waits up to
-5 s for the process to exit and logs at Error when it has not, and only then signals the replica's `Lost` token, so
-nothing is released for a lost replica while its process may still run. It starts another process after `RestartDelay`.
-`IPoolReplicas.Abandon` ends a published replica the same way when the backend decides the pool cannot be trusted; it
-returns without waiting and does nothing for a replica that is not published. Each further consecutive failed start or early end doubles
-the delay up to `RestartDelayMax`; a session that was published for at least `StableAfter` before it ended resets the
-delay. A launcher or process failure is logged and counts as a failed start; it never stops the backend. The settings
-are in [configuration](../operations/configuration.md#the-default-pool-process).
+the backend sees the session end it removes the replica from the published set and kills the process. It waits up to 5 s
+for the process to exit and logs at Error when it has not, and only then signals the replica's `Lost` token, so nothing
+is released for a lost replica while its process may still run. It starts another process after `RestartDelay`.
+`IPoolReplicas.Abandon` ends a published replica the same way when the backend decides the pool cannot be trusted: the
+replica's session is ended at once, so calls through the replica fail with `session_ended` and the pool's requests are
+no longer served, and the kill, the exit wait and the `Lost` signal follow. It returns without waiting and does nothing
+for a replica that is not published or once the host is stopping. Each further consecutive failed start or early end
+doubles the delay up to `RestartDelayMax`; a session that was published for at least `StableAfter` before it ended
+resets the delay. A launcher or process failure is logged and counts as a failed start; it never stops the backend. The
+settings are in [configuration](../operations/configuration.md#the-default-pool-process).
 
 The session never runs plugin code on the thread that reads frames. A handler's cancellation token is cancelled
 through `CancellationTokenSource.CancelAsync`, so the callbacks a plugin registered on it run on the thread pool,
@@ -934,8 +936,10 @@ HTTP endpoints, views, flows, drain and camera sources are not available.
 
 ### A lost pool restarts its instances
 
-When the pool process is lost, every call into it fails at once with "The pool process that ran this plugin is not
-running.", and the instances bound to the lost replica report `Faulted` with that text. Stopping or disposing such an
+When the session with the pool process ends, whether it was lost or the replica was abandoned, every call into the
+replica fails at once. The instances bound to the replica report `Faulted` with "The pool process that ran this plugin
+is not running." and are restarted once the replica's `Lost` token is signalled, which on a lost session or an abandoned
+replica is after the process has exited or the 5 s exit wait has passed. Stopping or disposing such an
 instance completes without a call. A recovery service waits for the local replica and for its loss, then restarts each
 instance that was bound to it, four at a time. The recovery service removes the bindings of the lost replica when it
 observes the loss, before any restart, and everything bound to an instance is released then: each binding is removed
@@ -962,16 +966,16 @@ The backend logs the exit code with the pool id when the process ends.
 
 ### Stopping the backend stops the pool
 
-On shutdown the backend first removes the replica from the published set and signals its `Lost` token, so nothing
-keeps using a replica that is going away; unlike a lost session, it does not wait for the process to exit first. It then sends `pool.shutdown` through the replica's
-gate as an urgent call with `ShutdownTimeout` as the deadline. The call waits its turn in the urgent lane when 8 urgent
-calls are outstanding, and its deadline counts the time it waits. A call that is still waiting when the deadline passes
-is never sent: the pool is not asked, the backend logs that the shutdown was not acknowledged and carries on. The
-backend then ends its session and closes its pipe ends, which lets the pool exit. It waits up to `ShutdownTimeout` for
-the process to exit and kills it when it has not. The pool service is registered before the plugin host, so it stops
-after it and the pooled instances are stopped while the pool still runs, inside the host's shared shutdown budget
-(`Hosting:ShutdownTimeoutSeconds`). When the host gives up first, the backend exits, the pipes close and the pool exits
-by itself. Nothing is launched after the stop begins.
+On shutdown the backend first removes the replica from the published set and signals its `Lost` token, so nothing keeps
+using a replica that is going away; unlike a lost session, it does not wait for the process to exit first. It then sends
+`pool.shutdown` through the replica's gate as an urgent call with `ShutdownTimeout` as the deadline. The call waits its
+turn in the urgent lane when 8 urgent calls are outstanding, and its deadline counts the time it waits. A call that is
+still waiting when the deadline passes is never sent: the pool is not asked, the backend logs that the shutdown was not
+acknowledged and carries on. The backend then ends its session and closes its pipe ends, which lets the pool exit. It
+waits up to `ShutdownTimeout` for the process to exit and kills it when it has not. The pool service is registered
+before the plugin host, so it stops after it and the pooled instances are stopped while the pool still runs, inside the
+host's shared shutdown budget (`Hosting:ShutdownTimeoutSeconds`). When the host gives up first, the backend exits, the
+pipes close and the pool exits by itself. Nothing is launched after the stop begins.
 
 ## Flows
 

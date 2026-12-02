@@ -194,7 +194,7 @@ public sealed class DefaultPoolSupervisorTests
         await rig.StartAsync();
         var (process, _, replica) = await rig.PublishAsync(1);
         process.IgnoresKill = true;
-        var exitWait = DefaultPoolSupervisor.ExitWait;
+        var exitWait = TimeSpan.FromSeconds(5);
 
         process.ClosePoolSide();
         await process.Killed.WaitAsync(HangGuard);
@@ -205,7 +205,6 @@ public sealed class DefaultPoolSupervisorTests
         await LostAsync(replica);
 
         lostBeforeTheWait.Should().BeFalse();
-        exitWait.Should().Be(TimeSpan.FromSeconds(5));
         rig.Logs.Entries.Where(entry => entry.Level == Microsoft.Extensions.Logging.LogLevel.Error && entry.Message.Contains("did not exit")).Should().ContainSingle();
     }
 
@@ -230,6 +229,69 @@ public sealed class DefaultPoolSupervisorTests
         rig.Logs.Entries.Should().ContainSingle(entry =>
             entry.Level == Microsoft.Extensions.Logging.LogLevel.Error
             && entry.Message.Contains("is abandoned: the lease check failed"));
+    }
+
+    [Fact]
+    public async Task An_abandoned_replica_ends_its_session_at_once_and_is_lost_after_the_exit_wait()
+    {
+        await using var rig = new SupervisorRig(options => options.HeartbeatSeconds = 30);
+        await rig.StartAsync();
+        var (process, _, replica) = await rig.PublishAsync(1);
+        process.IgnoresKill = true;
+        var exitWait = TimeSpan.FromSeconds(5);
+
+        rig.Supervisor.Abandon(replica.ReplicaId, "the lease check failed");
+        var call = replica.Caller.CallAsync(
+            FakePool.ParkTarget,
+            new PoolEmpty(),
+            PoolProtocolJson.Default.PoolEmpty,
+            PoolProtocolJson.Default.PoolEmpty,
+            new PoolCallOptions(),
+            CancellationToken.None);
+        var failure = await call.Invoking(task => task.WaitAsync(HangGuard)).Should().ThrowAsync<PoolCallException>();
+        await process.Killed.WaitAsync(HangGuard);
+        await rig.Time.WaitForTimerAsync(exitWait, 1);
+        var lostBeforeTheWait = replica.Lost.IsCancellationRequested;
+        rig.Time.Advance(exitWait - TimeSpan.FromMilliseconds(1));
+        var lostJustBefore = replica.Lost.IsCancellationRequested;
+        rig.Time.Advance(TimeSpan.FromMilliseconds(1));
+        await LostAsync(replica);
+
+        failure.Which.Code.Should().Be(PoolCallCodes.SessionEnded);
+        lostBeforeTheWait.Should().BeFalse();
+        lostJustBefore.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Abandoning_a_replica_twice_does_nothing_the_second_time()
+    {
+        await using var rig = new SupervisorRig();
+        await rig.StartAsync();
+        var (process, _, replica) = await rig.PublishAsync(1);
+
+        rig.Supervisor.Abandon(replica.ReplicaId, "the first reason");
+        rig.Supervisor.Abandon(replica.ReplicaId, "the second reason");
+        await LostAsync(replica);
+
+        process.KillCount.Should().Be(1);
+        rig.Logs.Entries.Should().ContainSingle(entry => entry.Message.Contains("is abandoned"));
+    }
+
+    [Fact]
+    public async Task Abandoning_while_the_host_is_stopping_does_nothing()
+    {
+        await using var rig = new SupervisorRig();
+        await rig.StartAsync();
+        var process = await rig.Launcher.LaunchNumberAsync(1);
+        PoolReplica? replica = null;
+        await rig.ConnectAsync(process, onShutdown: () => rig.Supervisor.Abandon(replica!.ReplicaId, "too late"));
+        replica = await rig.Supervisor.WaitForLocalAsync("default", CancellationToken.None);
+
+        await rig.StopAsync();
+
+        process.KillCount.Should().Be(0);
+        (await process.Exited).Should().Be(0);
+        rig.Logs.Entries.Should().NotContain(entry => entry.Message.Contains("is abandoned"));
     }
 
     [Fact]

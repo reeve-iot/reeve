@@ -31,7 +31,6 @@ internal sealed partial class DefaultPoolSupervisor(
         internal bool Killed { get; set; }
 
         internal bool StoppedBeforeSession { get; set; }
-
     }
 
     private readonly DefaultPoolOptions pool = options.Value.Default;
@@ -294,11 +293,17 @@ internal sealed partial class DefaultPoolSupervisor(
                 stopping = true;
                 replicaEnd.AskedToStop = true;
             }
+            else
+            {
+                await sessionStop.CancelAsync().ConfigureAwait(false);
+                end = await AwaitEndAsync(run).ConfigureAwait(false);
+                replicaEnd.SessionEnd = end;
+            }
         }
         finally
         {
             publishedFor = timeProvider.GetElapsedTime(publishedAt);
-            Unpublish(replica);
+            Unpublish(replica, abandonment);
             if (stopping)
             {
                 await CancelLostAsync(lost).ConfigureAwait(false);
@@ -470,10 +475,15 @@ internal sealed partial class DefaultPoolSupervisor(
         waiters.TrySetResult(replica);
     }
 
-    private void Unpublish(PoolReplica replica)
+    private void Unpublish(PoolReplica replica, TaskCompletionSource abandonment)
     {
         lock (gate)
         {
+            if (ReferenceEquals(abandoned, abandonment))
+            {
+                abandoned = null;
+            }
+
             if (ReferenceEquals(current, replica))
             {
                 current = null;
