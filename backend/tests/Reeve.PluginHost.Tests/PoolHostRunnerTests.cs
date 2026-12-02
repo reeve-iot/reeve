@@ -136,7 +136,7 @@ public sealed class PoolHostRunnerTests
     public async Task Instances_are_stopped_and_disposed_before_the_runner_returns_when_the_session_is_lost()
     {
         await using var rig = new Rig();
-        using var probe = new ProbeFile();
+        var probe = rig.NewProbe();
         var run = rig.Start(CancellationToken.None);
         await rig.AcceptAsync(PoolBuild.Current, _ => null);
         await using var host = rig.StartHostSession(CancellationToken.None);
@@ -152,7 +152,7 @@ public sealed class PoolHostRunnerTests
     public async Task Instances_are_stopped_and_disposed_before_the_runner_returns_after_a_shutdown_request()
     {
         await using var rig = new Rig();
-        using var probe = new ProbeFile();
+        var probe = rig.NewProbe();
         var run = rig.Start(CancellationToken.None);
         await rig.AcceptAsync(PoolBuild.Current, _ => null);
         await using var host = rig.StartHostSession(CancellationToken.None);
@@ -241,10 +241,18 @@ public sealed class PoolHostRunnerTests
     {
         private readonly DuplexStreams streams = new();
         private readonly CancellationTokenSource hostShutdown = new();
+        private readonly List<ProbeFile> probes = [];
         private Task<int>? run;
 
         public ObservedTimeProvider PoolTime { get; } = new();
         public FakeTimeProvider HostTime { get; } = new();
+
+        public ProbeFile NewProbe()
+        {
+            var probe = new ProbeFile();
+            probes.Add(probe);
+            return probe;
+        }
 
         public Task<int> Start(CancellationToken cancellationToken)
         {
@@ -283,6 +291,10 @@ public sealed class PoolHostRunnerTests
 
             await streams.DisposeAsync();
             hostShutdown.Dispose();
+            foreach (var probe in probes)
+            {
+                probe.Dispose();
+            }
         }
     }
 }

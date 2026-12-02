@@ -30,6 +30,12 @@ internal sealed class CapturingPoolLauncher : IPoolProcessLauncher
         return process;
     }
 
+    public async Task KillAllAndWaitAsync()
+    {
+        KillAll();
+        await Task.WhenAll(Launched.Select(process => process.Exited)).WaitAsync(TimeSpan.FromSeconds(60));
+    }
+
     public void KillAll()
     {
         foreach (var process in Launched)

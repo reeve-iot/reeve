@@ -23,6 +23,7 @@ public sealed class PooledPluginEndToEndTests : PooledManagerTestBase, IAsyncLif
     private readonly PooledInstances instances = new();
     private readonly PoolHostFakes host = PoolHostFakes.Create();
     private readonly List<IAsyncDisposable> started = [];
+    private readonly List<ProbeFile> probes = [];
     private DefaultPoolSupervisor supervisor = null!;
     private PluginInstanceManager manager = null!;
 
@@ -66,15 +67,26 @@ public sealed class PooledPluginEndToEndTests : PooledManagerTestBase, IAsyncLif
         }
         finally
         {
-            launcher.KillAll();
+            await launcher.KillAllAndWaitAsync();
             supervisor.Dispose();
+            foreach (var probe in probes)
+            {
+                probe.Dispose();
+            }
         }
+    }
+
+    private ProbeFile NewProbe()
+    {
+        var probe = new ProbeFile();
+        probes.Add(probe);
+        return probe;
     }
 
     [Fact]
     public async Task A_listed_plugin_runs_in_the_pool_process_and_its_device_event_reaches_the_backend_sink()
     {
-        using var probe = new ProbeFile();
+        var probe = NewProbe();
         SetConfig(("emit", "discover"), ("probe", probe.Path));
         var replica = await supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
 
@@ -91,7 +103,7 @@ public sealed class PooledPluginEndToEndTests : PooledManagerTestBase, IAsyncLif
     [Fact]
     public async Task Instances_restart_on_the_next_replica_after_the_pool_is_killed()
     {
-        using var probe = new ProbeFile();
+        var probe = NewProbe();
         SetConfig(("probe", probe.Path));
         var first = await supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
         RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard));

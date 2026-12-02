@@ -109,7 +109,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     public async Task A_start_that_overruns_fails_at_the_lifecycle_budget_and_the_instance_starts_again()
     {
         InstallPoolFixture();
-        using var probe = new ProbeFile();
+        var probe = rig.NewProbe();
         var clock = new TimerCountingTimeProvider();
         ManagerTimeProvider = clock;
         var logger = new RecordingLogger<PluginInstanceManager>();
@@ -139,7 +139,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     public async Task Stopping_the_instance_disposes_it_in_the_pool()
     {
         InstallPoolFixture();
-        using var probe = new ProbeFile();
+        var probe = rig.NewProbe();
         SetConfig(("probe", probe.Path));
         manager = ManagerListing(FixtureTypeId);
         RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None));
@@ -158,8 +158,8 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     public async Task A_config_change_restarts_the_instance_in_the_pool_with_the_new_config()
     {
         InstallPoolFixture();
-        using var first = new ProbeFile();
-        using var second = new ProbeFile();
+        var first = rig.NewProbe();
+        var second = rig.NewProbe();
         SetConfig(("probe", first.Path));
         manager = ManagerListing(FixtureTypeId);
         RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None));
@@ -179,7 +179,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     public async Task Reloading_a_pooled_instance_restarts_it_in_the_pool()
     {
         InstallPoolFixture();
-        using var probe = new ProbeFile();
+        var probe = rig.NewProbe();
         SetConfig(("probe", probe.Path));
         manager = ManagerListing(FixtureTypeId);
         RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None));

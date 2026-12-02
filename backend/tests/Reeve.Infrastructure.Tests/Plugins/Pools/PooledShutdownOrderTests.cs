@@ -26,6 +26,7 @@ public sealed class PooledShutdownOrderTests : PooledManagerTestBase, IAsyncLife
     private readonly CapturingPoolLauncher launcher = new();
     private readonly PooledInstances instances = new();
     private readonly PoolHostFakes fakes = PoolHostFakes.Create();
+    private readonly List<ProbeFile> probes = [];
     private DefaultPoolSupervisor? supervisor;
     private IHost? host;
 
@@ -43,15 +44,20 @@ public sealed class PooledShutdownOrderTests : PooledManagerTestBase, IAsyncLife
         }
         finally
         {
-            launcher.KillAll();
+            await launcher.KillAllAndWaitAsync();
             supervisor?.Dispose();
+            foreach (var probe in probes)
+            {
+                probe.Dispose();
+            }
         }
     }
 
     [Fact]
     public async Task Stopping_the_host_stops_pooled_instances_before_the_pool_exits_and_restarts_nothing()
     {
-        using var probe = new ProbeFile();
+        var probe = new ProbeFile();
+        probes.Add(probe);
         InstallPoolFixture();
         SetConfig(("probe", probe.Path));
         HostServicesAre(fakes.Host);
