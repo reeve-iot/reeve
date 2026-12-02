@@ -39,6 +39,11 @@ internal sealed class FeedInstanceEndpoints : IPoolInstanceEndpoints
     {
         if (instances.HostServicesOf(instanceId)?.TryGet<PoolStateFeeds>() is not { } feeds)
         {
+            if (instances.IsCreating(instanceId))
+            {
+                throw new PoolCallException(PluginCallCodes.InstanceUnknown, $"The instance {instanceId:N} is still being created and cannot take a delivery yet.");
+            }
+
             return new FeedDeliveryResponse(false);
         }
 
@@ -65,6 +70,6 @@ internal sealed class FeedInstanceEndpoints : IPoolInstanceEndpoints
             wire.SourceId,
             wire.DeviceType,
             wire.Online,
-            wire.Properties.ToDictionary(pair => pair.Key, pair => pair.Value.Clone()),
+            wire.Properties.ToDictionary(pair => pair.Key, pair => pair.Value),
             wire.CapturedAtUtc);
 }

@@ -111,6 +111,9 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
     internal PoolHostServices? HostServicesOf(Guid instanceId) =>
         slots.TryGetValue(instanceId, out var slot) ? slot.TryHostServices() : null;
 
+    internal bool IsCreating(Guid instanceId) =>
+        slots.TryGetValue(instanceId, out var slot) && slot.Presence == PoolInstanceSlot.SlotPresence.Present && slot.TryLive() is null;
+
     internal Task InvokePluginAsync(Guid instanceId, Func<CancellationToken, Task> call, CancellationToken cancellationToken)
     {
         _ = Find(instanceId);

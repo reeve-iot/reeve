@@ -4,6 +4,7 @@ using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Feeds;
 using Reeve.PluginHost.Instances;
 using Reeve.PluginHost.Protocol.Messages;
+using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginHost.Protocol.Plugins;
 using Xunit;
 
@@ -13,8 +14,9 @@ public sealed class FeedInstanceEndpointsTests
 {
     private static readonly TimeSpan Guard = TimeSpan.FromSeconds(30);
 
-    private static Task<PoolRig> StartRigAsync(TaskCompletionSource<FeedSubscribeRequest>? subscribed = null) =>
+    private static Task<PoolRig> StartRigAsync(TaskCompletionSource<FeedSubscribeRequest>? subscribed = null, Action<Reeve.PluginHost.Loading.PoolPluginLoadContext>? contextCreated = null) =>
         PoolRig.StartAsync(
+            contextCreated,
             instanceEndpoints: [new FeedInstanceEndpoints()],
             backendHandlers: session => session.Handle(
                 FeedTargets.Subscribe,
@@ -195,5 +197,35 @@ public sealed class FeedInstanceEndpointsTests
         {
             gate.TrySetResult();
         }
+    }
+
+    [Fact]
+    public async Task A_delivery_for_an_instance_still_being_created_fails_the_call_instead_of_ending_the_subscription()
+    {
+        using var gate = new ManualResetEventSlim();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var rig = await StartRigAsync(contextCreated: _ =>
+        {
+            entered.TrySetResult();
+            gate.Wait(Guard);
+        });
+        var id = Guid.NewGuid();
+        Task creating = rig.CreateAsync(rig.CreateRequest(id) with { Facades = [HostFacades.DevicesRead] });
+
+        try
+        {
+            await entered.Task.WaitAsync(Guard);
+
+            var failure = await Assert.ThrowsAsync<PoolCallException>(() => DeliverStateAsync(rig, id, Guid.NewGuid(), StateWire()));
+
+            failure.Code.Should().Be(PluginCallCodes.InstanceUnknown);
+        }
+        finally
+        {
+            gate.Set();
+        }
+
+        await creating.WaitAsync(Guard);
+        (await DeliverStateAsync(rig, id, Guid.NewGuid(), StateWire())).Known.Should().BeFalse();
     }
 }

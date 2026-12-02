@@ -51,6 +51,11 @@ internal sealed class PoolFeedTable<TSnapshot>(Guid instanceId, FeedKind kind, H
             var mapped = ToPluginException(exception);
             Detach(entry);
             entry.Outcome.TrySetResult(mapped);
+            if (!IsRefusal(exception))
+            {
+                _ = SendUnsubscribeAsync(entry.Id);
+            }
+
             if (ReferenceEquals(mapped, exception))
             {
                 throw;
@@ -78,7 +83,7 @@ internal sealed class PoolFeedTable<TSnapshot>(Guid instanceId, FeedKind kind, H
         }
 
         CancelRunning(entry);
-        _ = SendUnsubscribeAsync(entry);
+        _ = SendUnsubscribeAfterOutcomeAsync(entry);
     }
 
     public async Task<bool> DeliverAsync(Guid subscriptionId, TSnapshot snapshot, CancellationToken cancellationToken)
@@ -101,7 +106,10 @@ internal sealed class PoolFeedTable<TSnapshot>(Guid instanceId, FeedKind kind, H
             using var registration = cancellationToken.Register(() => scope.RequestCancel(CancelFailed));
             try
             {
-                await entry.Handler(snapshot, scope.Token).ConfigureAwait(false);
+                if (entry.Handler(snapshot, scope.Token) is { } running)
+                {
+                    await running.ConfigureAwait(false);
+                }
             }
             catch (OperationCanceledException) when (scope.Token.IsCancellationRequested)
             {
@@ -183,25 +191,36 @@ internal sealed class PoolFeedTable<TSnapshot>(Guid instanceId, FeedKind kind, H
 
     private void CancelFailed(Exception exception) => PoolFeedLog.CancelFailed(logger, exception, kind, instanceId);
 
-    private async Task SendUnsubscribeAsync(Entry entry)
+    private static bool IsRefusal(Exception exception) =>
+        exception is ArgumentException or HostCallFailedException
+        {
+            Code: FeedCodes.SubscriptionLimit or HandleCodes.Limit or HostFaultCodes.FacadeNotGranted or PluginCallCodes.InstanceUnknown,
+        };
+
+    private async Task SendUnsubscribeAfterOutcomeAsync(Entry entry)
+    {
+        if (await entry.Outcome.Task.ConfigureAwait(false) is not null)
+        {
+            return;
+        }
+
+        await SendUnsubscribeAsync(entry.Id).ConfigureAwait(false);
+    }
+
+    private async Task SendUnsubscribeAsync(Guid subscriptionId)
     {
         try
         {
-            if (await entry.Outcome.Task.ConfigureAwait(false) is not null)
-            {
-                return;
-            }
-
             await calls.CallAsync(
                 FeedTargets.Unsubscribe,
-                new FeedUnsubscribeRequest(instanceId, entry.Id),
+                new FeedUnsubscribeRequest(instanceId, subscriptionId),
                 PoolFeedJson.Default.FeedUnsubscribeRequest,
                 PoolProtocolJson.Default.PoolEmpty,
                 CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception exception)
         {
-            PoolFeedLog.UnsubscribeFailed(logger, exception, kind, entry.Id, instanceId);
+            PoolFeedLog.UnsubscribeFailed(logger, exception, kind, subscriptionId, instanceId);
         }
     }
 
