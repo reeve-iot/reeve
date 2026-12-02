@@ -14,6 +14,7 @@ public static class HostFacades
     public const string WorkloadObservation = "workloads.observation";
     public const string WorkloadEndpoints = "workloads.endpoints";
     public const string Peers = "peers";
+    public const string Storage = "storage";
 }
 
 public static class HostFaultCodes

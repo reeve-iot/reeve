@@ -1,0 +1,237 @@
+using System.Buffers;
+using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.ObjectStorage;
+using Reeve.PluginHost.Protocol.Messages;
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
+
+namespace Reeve.Infrastructure.Plugins.Pools.Pooled.Storage;
+
+internal sealed class StorageHostEndpoints(HostEndpoints endpoints, PooledHandles handles) : IPoolHostEndpoints
+{
+    public void Register(PoolSession session, PoolReplicaId replicaId)
+    {
+        var json = PoolStorageJson.Default;
+        var instance = PoolPluginJson.Default.InstanceRef;
+        var empty = PoolProtocolJson.Default.PoolEmpty;
+
+        endpoints.Handle(session, replicaId, StorageTargets.Exists, json.StorageKeyRequest, json.StorageFlagResponse, request => request.InstanceId, ExistsAsync);
+        endpoints.Handle(session, replicaId, StorageTargets.Metadata, json.StorageKeyRequest, json.StorageMetadataResponse, request => request.InstanceId, MetadataAsync);
+        endpoints.Handle(session, replicaId, StorageTargets.Delete, json.StorageKeyRequest, json.StorageFlagResponse, request => request.InstanceId, DeleteAsync);
+        endpoints.Handle(session, replicaId, StorageTargets.Limits, instance, json.StorageLimitsResponse, request => request.InstanceId, LimitsAsync);
+        endpoints.Handle(session, replicaId, StorageTargets.ReadOpen, json.StorageKeyRequest, json.StorageReadOpenResponse, request => request.InstanceId, ReadOpenAsync);
+        endpoints.Handle(session, replicaId, StorageTargets.ReadNext, json.StorageHandleRequest, json.StorageChunkResponse, request => request.InstanceId, ReadNextAsync);
+        endpoints.Handle(session, replicaId, StorageTargets.ListOpen, json.StorageListOpenRequest, json.StorageListResponse, request => request.InstanceId, ListOpenAsync);
+        endpoints.Handle(session, replicaId, StorageTargets.ListNext, json.StorageHandleRequest, json.StorageListResponse, request => request.InstanceId, ListNextAsync);
+        endpoints.Handle(session, replicaId, StorageTargets.Close, json.StorageHandleRequest, empty, request => request.InstanceId, CloseAsync);
+    }
+
+    private static IObjectStorage StorageOf(PooledBinding binding) =>
+        HostEndpoints.Facade<IObjectStorageAccess>(binding).Storage;
+
+    private static async Task<T> GuardedAsync<T>(Func<Task<T>> operation)
+    {
+        try
+        {
+            return await operation().ConfigureAwait(false);
+        }
+        catch (ObjectStorageMigrationInProgressException exception)
+        {
+            throw new PoolCallException(StorageFaultCodes.MigrationInProgress, exception.Message);
+        }
+        catch (ObjectStorageUnavailableException exception)
+        {
+            throw new PoolCallException(StorageFaultCodes.Unavailable, exception.Message);
+        }
+    }
+
+    private static Task<StorageFlagResponse> ExistsAsync(PooledBinding binding, StorageKeyRequest request, CancellationToken cancellationToken) =>
+        GuardedAsync(async () => new StorageFlagResponse(await StorageOf(binding).ExistsAsync(request.Key, cancellationToken).ConfigureAwait(false)));
+
+    private static Task<StorageMetadataResponse> MetadataAsync(PooledBinding binding, StorageKeyRequest request, CancellationToken cancellationToken) =>
+        GuardedAsync(async () =>
+        {
+            var metadata = await StorageOf(binding).GetMetadataAsync(request.Key, cancellationToken).ConfigureAwait(false);
+            return new StorageMetadataResponse(metadata is null ? null : new StorageMetadataWire(metadata.Key, metadata.SizeBytes, metadata.CreatedUtc, metadata.UpdatedUtc));
+        });
+
+    private static Task<StorageFlagResponse> DeleteAsync(PooledBinding binding, StorageKeyRequest request, CancellationToken cancellationToken) =>
+        GuardedAsync(async () => new StorageFlagResponse(await StorageOf(binding).DeleteAsync(request.Key, cancellationToken).ConfigureAwait(false)));
+
+    private static Task<StorageLimitsResponse> LimitsAsync(PooledBinding binding, InstanceRef request, CancellationToken cancellationToken) =>
+        GuardedAsync(() => Task.FromResult(new StorageLimitsResponse(StorageOf(binding).Limits.MaxObjectSizeBytes)));
+
+    private Task<StorageReadOpenResponse> ReadOpenAsync(PooledBinding binding, StorageKeyRequest request, CancellationToken cancellationToken) =>
+        GuardedAsync(async () =>
+        {
+            var stream = await StorageOf(binding).OpenReadAsync(request.Key, cancellationToken).ConfigureAwait(false);
+            if (stream is null)
+            {
+                return new StorageReadOpenResponse(false, null, null, [], true);
+            }
+
+            try
+            {
+                var length = stream.CanSeek ? stream.Length : (long?)null;
+                var (data, ended) = await ReadChunkAsync(stream, cancellationToken).ConfigureAwait(false);
+                if (ended)
+                {
+                    await stream.DisposeAsync().ConfigureAwait(false);
+                    return new StorageReadOpenResponse(true, null, length, data, true);
+                }
+
+                var handleId = handles.Open(binding, new ReadHandle(stream), closeWhenIdle: true);
+                return new StorageReadOpenResponse(true, handleId, length, data, false);
+            }
+            catch
+            {
+                await stream.DisposeAsync().ConfigureAwait(false);
+                throw;
+            }
+        });
+
+    private Task<StorageChunkResponse> ReadNextAsync(PooledBinding binding, StorageHandleRequest request, CancellationToken cancellationToken) =>
+        GuardedAsync(async () =>
+        {
+            using var use = handles.Use<ReadHandle>(binding, request.HandleId);
+            try
+            {
+                var (data, ended) = await ReadChunkAsync(use.Resource.Stream, cancellationToken).ConfigureAwait(false);
+                if (ended)
+                {
+                    await handles.CloseAsync(binding, request.HandleId).ConfigureAwait(false);
+                }
+
+                return new StorageChunkResponse(data, ended);
+            }
+            catch
+            {
+                await handles.CloseAsync(binding, request.HandleId).ConfigureAwait(false);
+                throw;
+            }
+        });
+
+    private Task<StorageListResponse> ListOpenAsync(PooledBinding binding, StorageListOpenRequest request, CancellationToken cancellationToken) =>
+        GuardedAsync(async () =>
+        {
+            var storage = StorageOf(binding);
+            var list = new ListHandle(token => storage.ListKeysAsync(request.KeyPrefix, token));
+            try
+            {
+                var (keys, ended) = await list.NextPageAsync(cancellationToken).ConfigureAwait(false);
+                if (ended)
+                {
+                    await list.DisposeAsync().ConfigureAwait(false);
+                    return new StorageListResponse(null, keys, true);
+                }
+
+                var handleId = handles.Open(binding, list, closeWhenIdle: true);
+                return new StorageListResponse(handleId, keys, false);
+            }
+            catch
+            {
+                await list.DisposeAsync().ConfigureAwait(false);
+                throw;
+            }
+        });
+
+    private Task<StorageListResponse> ListNextAsync(PooledBinding binding, StorageHandleRequest request, CancellationToken cancellationToken) =>
+        GuardedAsync(async () =>
+        {
+            using var use = handles.Use<ListHandle>(binding, request.HandleId);
+            try
+            {
+                var (keys, ended) = await use.Resource.NextPageAsync(cancellationToken).ConfigureAwait(false);
+                if (ended)
+                {
+                    await handles.CloseAsync(binding, request.HandleId).ConfigureAwait(false);
+                }
+
+                return new StorageListResponse(ended ? null : request.HandleId, keys, ended);
+            }
+            catch
+            {
+                await handles.CloseAsync(binding, request.HandleId).ConfigureAwait(false);
+                throw;
+            }
+        });
+
+    private async Task<PoolEmpty> CloseAsync(PooledBinding binding, StorageHandleRequest request, CancellationToken cancellationToken)
+    {
+        await handles.CloseAsync(binding, request.HandleId).ConfigureAwait(false);
+        return new PoolEmpty();
+    }
+
+    private static async Task<(byte[] Data, bool Ended)> ReadChunkAsync(Stream stream, CancellationToken cancellationToken)
+    {
+        var buffer = ArrayPool<byte>.Shared.Rent(StorageWireLimits.ChunkBytes);
+        try
+        {
+            var filled = 0;
+            var ended = false;
+            while (filled < StorageWireLimits.ChunkBytes)
+            {
+                var read = await stream.ReadAsync(buffer.AsMemory(filled, StorageWireLimits.ChunkBytes - filled), cancellationToken).ConfigureAwait(false);
+                if (read == 0)
+                {
+                    ended = true;
+                    break;
+                }
+
+                filled += read;
+            }
+
+            return (buffer.AsSpan(0, filled).ToArray(), ended);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
+    private sealed class ReadHandle(Stream stream) : IAsyncDisposable
+    {
+        public Stream Stream { get; } = stream;
+
+        public ValueTask DisposeAsync() => Stream.DisposeAsync();
+    }
+
+    private sealed class ListHandle : IAsyncDisposable
+    {
+        private readonly CancellationTokenSource source = new();
+        private readonly IAsyncEnumerator<string> enumerator;
+
+        public ListHandle(Func<CancellationToken, IAsyncEnumerable<string>> keys) =>
+            enumerator = keys(source.Token).GetAsyncEnumerator(source.Token);
+
+        public async Task<(IReadOnlyList<string> Keys, bool Ended)> NextPageAsync(CancellationToken cancellationToken)
+        {
+            using var registration = cancellationToken.Register(static state => ((CancellationTokenSource)state!).Cancel(), source);
+            cancellationToken.ThrowIfCancellationRequested();
+            var keys = new List<string>();
+            while (keys.Count < StorageWireLimits.ListPageKeys)
+            {
+                if (!await enumerator.MoveNextAsync().ConfigureAwait(false))
+                {
+                    return (keys, true);
+                }
+
+                keys.Add(enumerator.Current);
+            }
+
+            return (keys, false);
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            try
+            {
+                await enumerator.DisposeAsync().ConfigureAwait(false);
+            }
+            finally
+            {
+                source.Dispose();
+            }
+        }
+    }
+}
