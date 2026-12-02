@@ -2,7 +2,7 @@ namespace Reeve.Egress;
 
 public static class GitLabRedirects
 {
-    private const string GitLabProjectsApiPrefix = "/api/v4/projects/";
+    internal const string GitLabProjectsApiPrefix = "/api/v4/projects/";
 
     public static bool StaysInProject(Uri from, Uri to) =>
         from.Scheme == Uri.UriSchemeHttps
@@ -13,7 +13,7 @@ public static class GitLabRedirects
         && ProjectOfRequest(to) is { } target
         && source.Equals(target, StringComparison.OrdinalIgnoreCase);
 
-    private static string? ApiProjectOf(Uri request)
+    internal static string? ApiProjectOf(Uri request)
     {
         if (!request.AbsolutePath.StartsWith(GitLabProjectsApiPrefix, StringComparison.OrdinalIgnoreCase))
             return null;
@@ -38,6 +38,6 @@ public static class GitLabRedirects
         return Uri.UnescapeDataString(string.Join('/', segments[..marker]));
     }
 
-    private static bool HasDotSegment(string escapedPath) =>
+    internal static bool HasDotSegment(string escapedPath) =>
         escapedPath.Split('/').Select(Uri.UnescapeDataString).Any(segment => segment is "." or "..");
 }

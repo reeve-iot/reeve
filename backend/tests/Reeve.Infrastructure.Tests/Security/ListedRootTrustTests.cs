@@ -14,12 +14,20 @@ public sealed class ListedRootTrustTests
     {
         await using var server = new LoopbackTlsServer(leaf);
         Verdict? verdict = null;
-        await server.ConnectAsync(host, (_, certificate, chain, errors) =>
+        var handshake = server.ConnectAsync(host, (_, certificate, chain, errors) =>
         {
             var trusted = ListedRootTrust.IsTrusted(roots, certificate as X509Certificate2, chain, errors);
             verdict = new Verdict(trusted, chain is null ? null : ListedRootTrust.RefusedStatus(chain));
             return trusted;
         });
+        try
+        {
+            await handshake.WaitAsync(TimeSpan.FromSeconds(30));
+        }
+        catch (TimeoutException)
+        {
+            throw new TimeoutException($"The TLS handshake to '{host}' did not finish within 30 seconds.");
+        }
         return verdict ?? throw new InvalidOperationException("The handshake never reached the validation callback.");
     }
 
@@ -50,7 +58,7 @@ public sealed class ListedRootTrustTests
         var verdict = await JudgeAsync(leaf, "localhost", other.AsCollection());
 
         verdict.Trusted.Should().BeFalse();
-        verdict.Refused.Should().NotBeNullOrEmpty();
+        verdict.Refused.Should().Contain(status => status == "PartialChain" || status == "UntrustedRoot");
     }
 
     [Fact]
@@ -59,8 +67,10 @@ public sealed class ListedRootTrustTests
         using var ca = new TestCa();
         using var leaf = ca.IssueServer("other.example");
 
-        var verdict = await JudgeAsync(leaf, "localhost", ca.AsCollection());
+        var matching = await JudgeAsync(leaf, "other.example", ca.AsCollection());
+        var mismatched = await JudgeAsync(leaf, "localhost", ca.AsCollection());
 
-        verdict.Trusted.Should().BeFalse();
+        matching.Trusted.Should().BeTrue("the name matches here");
+        mismatched.Trusted.Should().BeFalse("the certificate names another host");
     }
 }
