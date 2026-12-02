@@ -15,8 +15,8 @@ using Reeve.Infrastructure.Persistence;
 namespace Reeve.Infrastructure.Migrations;
 
 [DbContext(typeof(ReeveDbContext))]
-[Migration("20261202092835_PluginTypeDescriptors")]
-partial class _20261202092835_PluginTypeDescriptors
+[Migration("20261202145837_PluginTypeDescriptors")]
+partial class _20261202145837_PluginTypeDescriptors
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -3024,6 +3024,10 @@ partial class _20261202092835_PluginTypeDescriptors
 
         modelBuilder.Entity("Reeve.Domain.Entities.PluginTypeDescriptorRecord", b =>
             {
+                b.Property<string>("PoolId")
+                    .HasColumnType("text")
+                    .HasColumnName("pool_id");
+
                 b.Property<string>("PluginTypeId")
                     .HasColumnType("text")
                     .HasColumnName("plugin_type_id");
@@ -3045,7 +3049,7 @@ partial class _20261202092835_PluginTypeDescriptors
                     .HasColumnType("jsonb")
                     .HasColumnName("descriptor");
 
-                b.HasKey("PluginTypeId", "AssemblySha256", "Build");
+                b.HasKey("PoolId", "PluginTypeId", "AssemblySha256", "Build");
 
                 b.ToTable("plugin_type_descriptors", "integration");
             });

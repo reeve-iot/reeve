@@ -92,6 +92,7 @@ internal sealed class HostCalls(Guid instanceId, IPoolCaller host)
             HostFaultCodes.ArgumentInvalid => new ArgumentException(exception.Message),
             HostFaultCodes.InvalidOperation => new InvalidOperationException(exception.Message),
             HostFaultCodes.NotSupported => new NotSupportedException(exception.Message),
+            HostFaultCodes.CryptographyFailed => new System.Security.Cryptography.CryptographicException(exception.Message),
             PoolCallCodes.DeadlineExceeded => new TimeoutException(exception.Message),
             PoolCallCodes.RequestTooLarge => new ArgumentException($"The value passed to {target} does not fit into one call of {PoolFrameCodec.MaxFrameBytes} bytes."),
             _ => new HostCallFailedException(target, exception.Code, exception.Message, data),

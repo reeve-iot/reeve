@@ -10,9 +10,11 @@ internal sealed class RecordingPoolCaller(IPoolCaller inner) : IPoolCaller
     private readonly object gate = new();
     private readonly List<string> targets = [];
     private readonly List<(string Target, string? Owner)> owners = [];
+    private readonly List<(string Target, bool Urgent)> urgents = [];
     private readonly List<(string Target, int Count, TaskCompletionSource Signal)> waiting = [];
     private readonly Dictionary<string, Hold> holds = [];
     private readonly Dictionary<string, Block> blocks = [];
+    private readonly Dictionary<string, Action> answered = [];
 
     public IReadOnlyList<string> Targets
     {
@@ -33,6 +35,14 @@ internal sealed class RecordingPoolCaller(IPoolCaller inner) : IPoolCaller
         }
     }
 
+    public IReadOnlyList<bool> UrgencyOf(string target)
+    {
+        lock (gate)
+        {
+            return urgents.Where(entry => entry.Target == target).Select(entry => entry.Urgent).ToList();
+        }
+    }
+
     public int CountOf(string target) => Targets.Count(candidate => candidate == target);
 
     public Hold HoldCalls(string target)
@@ -44,6 +54,14 @@ internal sealed class RecordingPoolCaller(IPoolCaller inner) : IPoolCaller
         }
 
         return hold;
+    }
+
+    public void OnAnswered(string target, Action action)
+    {
+        lock (gate)
+        {
+            answered[target] = action;
+        }
     }
 
     public Block BlockCalls(string target)
@@ -88,6 +106,7 @@ internal sealed class RecordingPoolCaller(IPoolCaller inner) : IPoolCaller
         {
             targets.Add(target);
             owners.Add((target, options.Owner));
+            urgents.Add((target, options.Urgent));
             var reached = targets.Count(candidate => candidate == target);
             foreach (var entry in waiting.Where(entry => entry.Target == target && reached >= entry.Count).ToList())
             {
@@ -105,7 +124,15 @@ internal sealed class RecordingPoolCaller(IPoolCaller inner) : IPoolCaller
             await hold.PassAsync();
         }
 
-        return await inner.CallAsync(target, request, requestInfo, responseInfo, options, cancellationToken);
+        var response = await inner.CallAsync(target, request, requestInfo, responseInfo, options, cancellationToken);
+        Action? afterwards;
+        lock (gate)
+        {
+            answered.TryGetValue(target, out afterwards);
+        }
+
+        afterwards?.Invoke();
+        return response;
     }
 
     internal sealed class Hold

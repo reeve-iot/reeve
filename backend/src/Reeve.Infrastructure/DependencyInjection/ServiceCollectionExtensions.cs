@@ -896,7 +896,8 @@ public static class ServiceCollectionExtensions
         services.AddPooledInstances();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.IPluginTypeDescriptorStore>(sp => new Reeve.Infrastructure.Plugins.Pools.Pooled.PluginTypeDescriptorStore(
             sp.GetRequiredService<IServiceScopeFactory>(),
-            TimeProvider.System));
+            TimeProvider.System,
+            sp.GetRequiredService<ILogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PluginTypeDescriptorStore>>()));
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes>(sp => new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginTypes(
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.IPluginTypeDescriptorStore>(),
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolReplicas>(),

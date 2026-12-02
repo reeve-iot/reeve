@@ -48,6 +48,9 @@ applied separately from serving traffic runs the API with `--migrate-only`, whic
 `ReeveDatabaseInitializer` refuses to boot a database whose migration history holds an id this build does not
 know.
 
+`integration.plugin_type_descriptors` is derived data: what a pool reported about a plugin assembly, keyed by pool id,
+lower-cased type id, assembly SHA-256 and the storing build. A row can always be rebuilt by describing the assembly again.
+
 A schema rollback is never a downgrade command. It is a restore from backup, or a hand-written procedure that
 reverses the specific object. During such surgery the migration ledger is left alone, so the database stays
 knowingly out of step with the model until the object is converted back.

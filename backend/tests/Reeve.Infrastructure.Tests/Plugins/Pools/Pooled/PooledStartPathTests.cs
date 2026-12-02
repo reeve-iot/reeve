@@ -177,6 +177,52 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_host_call_never_runs_against_disposed_host_services_after_a_start_that_timed_out()
+    {
+        InstallPoolFixture();
+        var probe = rig.NewProbe();
+        var releaseDispose = Path.Combine(Path.GetDirectoryName(probe.Path)!, "release-dispose");
+        var clock = new TimerCountingTimeProvider();
+        ManagerTimeProvider = clock;
+        var disposable = PoolHostFakes.Create(disposable: true);
+        var hostDisposed = 0;
+        var servedAfterDispose = 0;
+        ((IAsyncDisposable)disposable.Host).When(services => services.DisposeAsync()).Do(_ => Interlocked.Exchange(ref hostDisposed, 1));
+        disposable.Events.WhenForAnyArgs(events => events.DeviceStateChangedAsync(default!, default!, default))
+            .Do(_ =>
+            {
+                if (Volatile.Read(ref hostDisposed) == 1)
+                {
+                    Interlocked.Increment(ref servedAfterDispose);
+                }
+            });
+        HostServicesAre(disposable.Host);
+        SetConfig(("start", "wait"), ("probe", probe.Path), ("dispose", "wait:" + releaseDispose), ("dispose-emit", "event"));
+        manager = ManagerListing(FixtureTypeId);
+        try
+        {
+            var start = manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
+            await rig.Calls.WaitForCallAsync(PluginTargets.Start);
+            await AdvanceUntilCompletedAsync(clock, start);
+            (await start).Should().BeOfType<CallResult.Failed>();
+            await probe.WaitForLineAsync("disposing");
+        }
+        finally
+        {
+            await File.WriteAllTextAsync(releaseDispose, "released");
+        }
+
+        await rig.Host.WhenCopyEnded(_instanceId);
+        await Spin.UntilAsync(
+            () => Volatile.Read(ref hostDisposed) == 1,
+            HangGuard,
+            "the host services of the abandoned start were never disposed");
+        rig.Calls.CountOf(PluginTargets.Dispose).Should().Be(1);
+        servedAfterDispose.Should().Be(0);
+        rig.Instances.BoundTo(rig.ReplicaId).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Stopping_the_instance_disposes_it_in_the_pool()
     {
         InstallPoolFixture();

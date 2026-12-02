@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Reeve.Infrastructure.Migrations;
 
 /// <inheritdoc />
-public partial class _20261202092835_PluginTypeDescriptors : Migration
+public partial class _20261202145837_PluginTypeDescriptors : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -16,6 +16,7 @@ public partial class _20261202092835_PluginTypeDescriptors : Migration
             schema: "integration",
             columns: table => new
             {
+                pool_id = table.Column<string>(type: "text", nullable: false),
                 plugin_type_id = table.Column<string>(type: "text", nullable: false),
                 assembly_sha256 = table.Column<string>(type: "text", nullable: false),
                 build = table.Column<string>(type: "text", nullable: false),
@@ -24,7 +25,7 @@ public partial class _20261202092835_PluginTypeDescriptors : Migration
             },
             constraints: table =>
             {
-                table.PrimaryKey("PK_plugin_type_descriptors", x => new { x.plugin_type_id, x.assembly_sha256, x.build });
+                table.PrimaryKey("PK_plugin_type_descriptors", x => new { x.pool_id, x.plugin_type_id, x.assembly_sha256, x.build });
             });
     }
 

@@ -9,6 +9,7 @@ internal sealed class FakePoolProcess(PoolLaunchRequest request, Action<string> 
     private readonly TaskCompletionSource<int> exited = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource killed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource disposed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly PoolOutputTail tail = new();
     private int killCount;
 
     public PoolLaunchRequest Request { get; } = request;
@@ -24,6 +25,10 @@ internal sealed class FakePoolProcess(PoolLaunchRequest request, Action<string> 
     public Stream PoolOutput => streams.BOutput;
 
     public Task<int> Exited => exited.Task;
+
+    public IReadOnlyList<string> LastOutputLines => tail.Snapshot();
+
+    public long DroppedOutputLines { get; set; }
 
     public Task Killed => killed.Task;
 
@@ -47,7 +52,11 @@ internal sealed class FakePoolProcess(PoolLaunchRequest request, Action<string> 
 
     public void Exit(int exitCode) => exited.TrySetResult(exitCode);
 
-    public void EmitOutput(string line) => onOutputLine(line);
+    public void EmitOutput(string line)
+    {
+        tail.Add(line);
+        onOutputLine(line);
+    }
 
     public void ClosePoolSide() => streams.BOutput.Dispose();
 

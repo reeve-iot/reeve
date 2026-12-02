@@ -162,6 +162,9 @@ internal sealed class PooledRig : IAsyncDisposable
     {
         public PoolReplica? TryGetLocal(string poolId) => replica;
 
+        public PoolReplica? Find(PoolReplicaId replicaId) =>
+            replica.ReplicaId == replicaId && !replica.Lost.IsCancellationRequested ? replica : null;
+
         public Task<PoolReplica> WaitForLocalAsync(string poolId, CancellationToken cancellationToken) => Task.FromResult(replica);
     }
 }

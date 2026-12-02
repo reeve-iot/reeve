@@ -12,15 +12,28 @@ internal sealed class DotnetPoolProcessLauncher : IPoolProcessLauncher
     private const string HostPathVariable = "DOTNET_HOST_PATH";
     private const string DefaultHost = "dotnet";
 
+    private static readonly TimeSpan OutputDrainBudget = TimeSpan.FromSeconds(2);
     private static readonly Lock LaunchGate = new();
+
+    private readonly string? hostExecutable;
+
+    public DotnetPoolProcessLauncher()
+        : this(null)
+    {
+    }
+
+    internal DotnetPoolProcessLauncher(string? hostExecutable)
+    {
+        this.hostExecutable = hostExecutable;
+    }
 
     public IPoolProcess Launch(PoolLaunchRequest request, Action<string> onOutputLine)
     {
-        var (process, toPool, fromPool) = Start(request);
+        var (process, toPool, fromPool) = Start(request, hostExecutable);
         return new DotnetPoolProcess(process, toPool, fromPool, onOutputLine);
     }
 
-    private static (Process Process, AnonymousPipeServerStream ToPool, AnonymousPipeServerStream FromPool) Start(PoolLaunchRequest request)
+    private static (Process Process, AnonymousPipeServerStream ToPool, AnonymousPipeServerStream FromPool) Start(PoolLaunchRequest request, string? hostExecutable)
     {
         lock (LaunchGate)
         {
@@ -28,7 +41,7 @@ internal sealed class DotnetPoolProcessLauncher : IPoolProcessLauncher
             var fromPool = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable);
             try
             {
-                var startInfo = CreateStartInfo(request, toPool.GetClientHandleAsString(), fromPool.GetClientHandleAsString(), CurrentEnvironment());
+                var startInfo = CreateStartInfo(request, toPool.GetClientHandleAsString(), fromPool.GetClientHandleAsString(), CurrentEnvironment(), hostExecutable);
                 var process = Process.Start(startInfo) ?? throw new InvalidOperationException("The pool process did not start.");
                 toPool.DisposeLocalCopyOfClientHandle();
                 fromPool.DisposeLocalCopyOfClientHandle();
@@ -44,9 +57,10 @@ internal sealed class DotnetPoolProcessLauncher : IPoolProcessLauncher
     }
 
     internal static ProcessStartInfo CreateStartInfo(
-        PoolLaunchRequest request, string inHandle, string outHandle, IEnumerable<KeyValuePair<string, string>> parentEnvironment)
+        PoolLaunchRequest request, string inHandle, string outHandle, IEnumerable<KeyValuePair<string, string>> parentEnvironment,
+        string? hostExecutable = null)
     {
-        var startInfo = new ProcessStartInfo(ResolveHost())
+        var startInfo = new ProcessStartInfo(hostExecutable ?? ResolveHost())
         {
             UseShellExecute = false,
             RedirectStandardOutput = true,
@@ -92,11 +106,12 @@ internal sealed class DotnetPoolProcessLauncher : IPoolProcessLauncher
             .Cast<DictionaryEntry>()
             .Select(entry => new KeyValuePair<string, string>((string)entry.Key, (string?)entry.Value ?? string.Empty));
 
-    private sealed class DotnetPoolProcess : IPoolProcess
+    internal sealed class DotnetPoolProcess : IPoolProcess
     {
         private readonly Process process;
         private readonly AnonymousPipeServerStream toPool;
         private readonly AnonymousPipeServerStream fromPool;
+        private readonly PoolOutputTail tail = new();
         private readonly PoolOutputPump standardOutput;
         private readonly PoolOutputPump standardError;
         private int disposed;
@@ -107,8 +122,8 @@ internal sealed class DotnetPoolProcessLauncher : IPoolProcessLauncher
             this.toPool = toPool;
             this.fromPool = fromPool;
             ProcessId = process.Id;
-            standardOutput = new PoolOutputPump(process.StandardOutput, onOutputLine);
-            standardError = new PoolOutputPump(process.StandardError, onOutputLine);
+            standardOutput = new PoolOutputPump(process.StandardOutput, onOutputLine, tail);
+            standardError = new PoolOutputPump(process.StandardError, onOutputLine, tail);
             Exited = WaitForExitAsync();
         }
 
@@ -119,6 +134,12 @@ internal sealed class DotnetPoolProcessLauncher : IPoolProcessLauncher
         public Stream ToPool => toPool;
 
         public Task<int> Exited { get; }
+
+        public Task OutputEnded => Task.WhenAll(standardOutput.Completed, standardError.Completed);
+
+        public IReadOnlyList<string> LastOutputLines => tail.Snapshot();
+
+        public long DroppedOutputLines => standardOutput.DroppedLines + standardError.DroppedLines;
 
         public void Kill()
         {
@@ -159,7 +180,17 @@ internal sealed class DotnetPoolProcessLauncher : IPoolProcessLauncher
                 killFailure.Throw();
             }
 
-            await Task.WhenAll(Exited, standardOutput.Completed, standardError.Completed).ConfigureAwait(false);
+            await Exited.ConfigureAwait(false);
+            try
+            {
+                await Task.WhenAll(standardOutput.Completed, standardError.Completed).WaitAsync(OutputDrainBudget).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+            }
+
+            process.StandardOutput.Dispose();
+            process.StandardError.Dispose();
             process.Dispose();
         }
 

@@ -239,7 +239,7 @@ Debug IDs come from the files' content, so upload from the same build that produ
 | `Reeve.MediaPlane` | Viewer negotiations through the media plane, when viewer STUN is configured |
 | `Reeve.Helpers` | Helper evaluation: requests triggered, requests dropped on queue overflow, dependency rows, queue depth |
 | `Reeve.Infrastructure.Observability` | The secret-masking registry (`reeve_known_secret_*`) |
-| `Reeve.Infrastructure.Plugins` | Native plugin load-context unloads (`reeve_plugin_alc_*`) |
+| `Reeve.Infrastructure.Plugins` | Native plugin load-context unloads (`reeve_plugin_alc_*`) and pool process restarts (`reeve_pool_restarts_total`) |
 | `Reeve.Wasm` | The embedded WASM runtime: compiled modules held in its cache |
 | `Reeve.Cluster` | The cluster library (membership, ownership, fencing, change log, request admission), exported by name. The `reeve_cluster_*` rows below list its instruments, names and tag values. Its histograms keep the library's second-sized bucket advice |
 | `Reeve.Plugins.*` | Any loaded plugin. Subscribed by wildcard, so a plugin naming its meter in that namespace is collected with no host change; the host knows about no specific plugin |
@@ -292,6 +292,7 @@ advises.
 | Login attempts | Result | Authentication health |
 | Analytics routing | Source (`raw` or `hourly`) | Which store analytics queries land on; a ratio near zero or one means the routing threshold is mistuned for the workload |
 | Database activity and query timing | — | Connection pressure and slow queries |
+| Pool restarts | `pool_id` | Pool processes launched again after one ended or failed to start. The backend counts each relaunch it schedules, so a rate above zero for a pool that nobody stopped is a crash loop; the Error entry of the pool's end names the cause |
 | Plugin context unloads | Plugin type, kind (`instance` or `factory`) | Unload checks in progress, which drop to zero after the one-hour check even when a context is retained, and contexts still alive at that check |
 | Observation replication | Workload id, plus kind, reason, outcome, side or path | Traffic replicated per workload, stream bytes against their share, gaps by reason, how far replicas trail the owner, handovers by outcome, paused writers and the budget report |
 
@@ -340,6 +341,7 @@ data, use `tools/sql-plan-compare`.
 | `reeve_known_secret_oversized_registrations_total` | counter | Observed secret values skipped by the masking registry for size ([secret masking](#secret-masking)) |
 | `reeve_plugin_alc_unloading` | gauge | Native plugin load contexts that have begun unloading |
 | `reeve_plugin_alc_retained_total` | counter | Contexts still alive at the one-hour check |
+| `reeve_pool_restarts_total` | counter | `pool_id` (`default`): each relaunch the supervisor schedules after a pool process ended or failed to start. Not counted: a stop with the backend |
 | `reeve.analytics.routing` | counter | `source` (`raw \| hourly`) |
 | `reeve_cluster_replica_phase` | observable gauge | `phase` (`starting`, `loading`, `catching_up`, `activated`, `serving`, `fencing`, `fenced`, `draining`, `exited`): 1 for the current phase, 0 for the others |
 | `reeve_cluster_fences_total` | counter | `trigger` (`fence_start`, `applier_stall`, `stuck_attempt`, `fatal_fault`, `zero_row_renewal`, `timeline`, `unanswered_activation`). A database switchover or failover fences a serving replica once: with `timeline` when its renewal reaches the new primary before its fence start, otherwise with `fence_start` or `zero_row_renewal` |

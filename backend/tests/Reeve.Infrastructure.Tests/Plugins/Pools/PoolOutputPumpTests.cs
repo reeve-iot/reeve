@@ -23,6 +23,19 @@ public sealed class PoolOutputPumpTests
     }
 
     [Fact]
+    public async Task The_last_twenty_lines_are_kept()
+    {
+        await using var streams = new DuplexStreams();
+        var pump = new PoolOutputPump(new StreamReader(streams.BInput), _ => { });
+
+        await WriteAsync(streams, string.Concat(Enumerable.Range(1, 30).Select(number => $"line {number}\n")));
+        await streams.AOutput.DisposeAsync();
+        await pump.Completed.WaitAsync(TimeSpan.FromSeconds(60));
+
+        pump.LastLines.Should().Equal(Enumerable.Range(11, 20).Select(number => $"line {number}"));
+    }
+
+    [Fact]
     public async Task A_line_longer_than_the_cap_is_cut()
     {
         await using var streams = new DuplexStreams();

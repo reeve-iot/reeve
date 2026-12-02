@@ -1274,7 +1274,8 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
         modelBuilder.Entity<PluginTypeDescriptorRecord>(builder =>
         {
             builder.ToTable("plugin_type_descriptors", "integration");
-            builder.HasKey(entity => new { entity.PluginTypeId, entity.AssemblySha256, entity.Build });
+            builder.HasKey(entity => new { entity.PoolId, entity.PluginTypeId, entity.AssemblySha256, entity.Build });
+            builder.Property(entity => entity.PoolId).HasColumnName("pool_id").HasColumnType("text");
             builder.Property(entity => entity.PluginTypeId).HasColumnName("plugin_type_id").HasColumnType("text");
             builder.Property(entity => entity.AssemblySha256).HasColumnName("assembly_sha256").HasColumnType("text");
             builder.Property(entity => entity.Build).HasColumnName("build").HasColumnType("text");

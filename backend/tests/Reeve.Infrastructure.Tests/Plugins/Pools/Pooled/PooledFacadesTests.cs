@@ -188,6 +188,36 @@ public sealed class PooledFacadesTests
         (await call.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PluginCallCodes.InstanceUnknown);
     }
 
+    [Fact]
+    public async Task An_unknown_instance_is_refused_and_noted_at_debug()
+    {
+        await using var endpoint = await FacadeEndpoint.StartAsync<IDeviceReadAccess>(null);
+
+        var call = () => endpoint.CallAsync();
+
+        await call.Should().ThrowAsync<PoolCallException>();
+        var entry = endpoint.Logger.Logged.Should().ContainSingle().Subject;
+        entry.Level.Should().Be(LogLevel.Debug);
+        entry.Message.Should().Contain(Target).And.Contain(endpoint.InstanceId.ToString("N"));
+    }
+
+    [Fact]
+    public async Task An_unprotect_that_fails_is_answered_cryptography_failed_with_its_message_and_not_logged_at_error()
+    {
+        var fakes = PoolHostFakes.Create();
+        await using var endpoint = await FacadeEndpoint.StartAsync<IDeviceReadAccess>(
+            fakes.Host,
+            (_, _) => throw new System.Security.Cryptography.CryptographicException("The payload was protected with another key ring."));
+
+        var call = () => endpoint.CallAsync();
+
+        var failed = await call.Should().ThrowAsync<PoolCallException>();
+        failed.Which.Code.Should().Be(HostFaultCodes.CryptographyFailed);
+        failed.Which.Message.Should().Be("The payload was protected with another key ring.");
+        failed.Which.Data.Should().BeEmpty();
+        endpoint.Logger.Logged.Should().NotContain(entry => entry.Level >= LogLevel.Error);
+    }
+
     private sealed class FacadeEndpoint<T> : IAsyncDisposable
         where T : class
     {

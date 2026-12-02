@@ -49,6 +49,11 @@ internal sealed class SupervisorRig : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        foreach (var pool in pools)
+        {
+            pool.AnswerShutdown();
+        }
+
         await Supervisor.StopAsync(CancellationToken.None);
         foreach (var pool in pools)
         {

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
@@ -31,6 +32,7 @@ internal static class HostFaultMapping
                 }),
             OperationCanceledException => new PoolCallException(HostFaultCodes.HostCancelled, exception.Message, NoData),
             PeerInvokeException => new PoolCallException(HostFaultCodes.PeerFailed, exception.Message, NoData),
+            CryptographicException => new PoolCallException(HostFaultCodes.CryptographyFailed, exception.Message, NoData),
             ArgumentException => new PoolCallException(HostFaultCodes.ArgumentInvalid, exception.Message, NoData),
             _ when exception.GetType() == typeof(NotSupportedException) => new PoolCallException(HostFaultCodes.NotSupported, exception.Message, NoData),
             _ when exception.GetType() == typeof(InvalidOperationException) => new PoolCallException(HostFaultCodes.InvalidOperation, exception.Message, NoData),

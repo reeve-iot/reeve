@@ -16,12 +16,14 @@ internal sealed class PoolOutputPump
         FullMode = BoundedChannelFullMode.Wait,
     });
 
+    private readonly PoolOutputTail tail;
     private readonly TextReader reader;
     private readonly Action<string> onLine;
     private long droppedLines;
 
-    internal PoolOutputPump(TextReader reader, Action<string> onLine)
+    internal PoolOutputPump(TextReader reader, Action<string> onLine, PoolOutputTail? tail = null)
     {
+        this.tail = tail ?? new PoolOutputTail();
         this.reader = reader;
         this.onLine = onLine;
         ReadCompleted = Task.Run(ReadAsync);
@@ -31,6 +33,8 @@ internal sealed class PoolOutputPump
     internal Task ReadCompleted { get; }
 
     internal Task Completed { get; }
+
+    internal IReadOnlyList<string> LastLines => tail.Snapshot();
 
     internal long DroppedLines => Interlocked.Read(ref droppedLines);
 
@@ -75,6 +79,7 @@ internal sealed class PoolOutputPump
     {
         var text = line.ToString();
         line.Clear();
+        tail.Add(text);
         if (!lines.Writer.TryWrite(text))
         {
             Interlocked.Increment(ref droppedLines);

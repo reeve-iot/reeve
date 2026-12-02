@@ -20,6 +20,14 @@ internal sealed class ControllableReplicas : IPoolReplicas, IDisposable
         }
     }
 
+    public PoolReplica? Find(PoolReplicaId replicaId)
+    {
+        lock (gate)
+        {
+            return current is { } replica && replica.ReplicaId == replicaId ? replica : null;
+        }
+    }
+
     public async Task<PoolReplica> WaitForLocalAsync(string poolId, CancellationToken cancellationToken)
     {
         Task<PoolReplica> waiting;

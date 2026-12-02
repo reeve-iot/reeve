@@ -103,6 +103,16 @@ public sealed class HostCallsTests
     }
 
     [Fact]
+    public async Task An_unprotect_that_failed_becomes_a_cryptographic_exception_with_its_message()
+    {
+        var calls = Failing(HostFaultCodes.CryptographyFailed, "The key ring was lost.");
+
+        var failure = await Assert.ThrowsAsync<System.Security.Cryptography.CryptographicException>(() => calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None));
+
+        failure.Message.Should().Be("The key ring was lost.");
+    }
+
+    [Fact]
     public async Task A_refused_operation_becomes_a_not_supported_exception_with_its_message()
     {
         var calls = Failing(HostFaultCodes.NotSupported, "Not here.");

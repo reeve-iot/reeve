@@ -10,5 +10,9 @@ internal interface IPoolProcess : IAsyncDisposable
 
     Task<int> Exited { get; }
 
+    IReadOnlyList<string> LastOutputLines { get; }
+
+    long DroppedOutputLines { get; }
+
     void Kill();
 }

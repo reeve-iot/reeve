@@ -6,7 +6,47 @@ using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
-internal sealed record PooledBinding(Guid InstanceId, PoolReplicaId ReplicaId, IPluginHostServices HostServices);
+internal sealed class PooledBinding(Guid instanceId, PoolReplicaId replicaId, IPluginHostServices hostServices)
+{
+    private const int Started = 0;
+    private const int Starting = 1;
+    private const int Abandoned = 2;
+
+    private CancellationToken startToken;
+    private int state;
+
+    public Guid InstanceId { get; } = instanceId;
+
+    public PoolReplicaId ReplicaId { get; } = replicaId;
+
+    public IPluginHostServices HostServices { get; } = hostServices;
+
+    public bool StartAbandoned
+    {
+        get
+        {
+            var current = Volatile.Read(ref state);
+            return current == Abandoned || (current == Starting && startToken.IsCancellationRequested);
+        }
+    }
+
+    public void BeginStart(CancellationToken cancellationToken)
+    {
+        startToken = cancellationToken;
+        Volatile.Write(ref state, Starting);
+    }
+
+    public void EndStart()
+    {
+        if (startToken.IsCancellationRequested)
+        {
+            Volatile.Write(ref state, Abandoned);
+            throw new OperationCanceledException(startToken);
+        }
+
+        Interlocked.CompareExchange(ref state, Started, Starting);
+    }
+}
 
 internal sealed partial class PooledInstances
 {
@@ -68,7 +108,7 @@ internal sealed partial class PooledInstances
     }
 
     public PooledBinding? Find(Guid instanceId, PoolReplicaId replicaId) =>
-        bindings.TryGetValue(instanceId, out var binding) && binding.ReplicaId == replicaId ? binding : null;
+        bindings.TryGetValue(instanceId, out var binding) && binding.ReplicaId == replicaId && !binding.StartAbandoned ? binding : null;
 
     public IReadOnlyList<Guid> BoundTo(PoolReplicaId replicaId) =>
         bindings.Values.Where(binding => binding.ReplicaId == replicaId).Select(binding => binding.InstanceId).ToList();

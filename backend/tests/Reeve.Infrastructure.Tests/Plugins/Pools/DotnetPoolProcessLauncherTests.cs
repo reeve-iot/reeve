@@ -119,6 +119,30 @@ public sealed class DotnetPoolProcessLauncherTests
     }
 
     [Fact]
+    public async Task A_descendant_that_holds_the_output_does_not_keep_the_pool_from_being_released()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "The test host is a POSIX shell script.");
+        var directory = Directory.CreateTempSubdirectory("pool-descendant-");
+        var pidFile = Path.Combine(directory.FullName, "descendant.pid");
+        var script = Path.Combine(directory.FullName, "host.sh");
+        await File.WriteAllTextAsync(script, $"/bin/sleep 600 &\necho $! > '{pidFile}'\nexit 0\n");
+        var process = new DotnetPoolProcessLauncher("/bin/sh").Launch(new PoolLaunchRequest("default", replicaId, script), _ => { });
+        try
+        {
+            (await WithinGuardAsync(process.Exited, "The pool process")).Should().Be(0);
+
+            await WithinGuardAsync(process.DisposeAsync().AsTask(), "The release of the pool process while a descendant holds its output");
+
+            await WithinGuardAsync(((DotnetPoolProcessLauncher.DotnetPoolProcess)process).OutputEnded, "The output readers of the pool process");
+        }
+        finally
+        {
+            EndDescendant(pidFile);
+            directory.Delete(true);
+        }
+    }
+
+    [Fact]
     public async Task Kill_ends_the_process()
     {
         await using var process = Launch();
@@ -210,6 +234,45 @@ public sealed class DotnetPoolProcessLauncherTests
             Facades: []);
         await session.CallAsync(PluginTargets.Create, create, PoolPluginJson.Default.CreateInstanceRequest, PoolPluginJson.Default.CreateInstanceResponse);
         await session.CallAsync(PluginTargets.Start, new InstanceRef(instanceId), PoolPluginJson.Default.InstanceRef, PoolPluginJson.Default.PluginHealthReport);
+    }
+
+    private static async Task<T> WithinGuardAsync<T>(Task<T> task, string what)
+    {
+        await WithinGuardAsync((Task)task, what);
+        return task.Result;
+    }
+
+    private static async Task WithinGuardAsync(Task task, string what)
+    {
+        try
+        {
+            await task.WaitAsync(HangGuard);
+        }
+        catch (TimeoutException) when (!task.IsCompleted)
+        {
+            throw new TimeoutException($"{what} did not end within {HangGuard}.");
+        }
+    }
+
+    private static void EndDescendant(string pidFile)
+    {
+        if (!File.Exists(pidFile) || !int.TryParse(File.ReadAllText(pidFile).Trim(), out var pid))
+        {
+            return;
+        }
+
+        try
+        {
+            using var descendant = System.Diagnostics.Process.GetProcessById(pid);
+            descendant.Kill();
+            descendant.WaitForExit();
+        }
+        catch (ArgumentException)
+        {
+        }
+        catch (InvalidOperationException)
+        {
+        }
     }
 
     private static async Task ReadToEndAsync(Stream stream)

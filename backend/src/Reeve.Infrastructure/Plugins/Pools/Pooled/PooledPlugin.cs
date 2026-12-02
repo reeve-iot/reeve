@@ -55,6 +55,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
         var running = await replicas.WaitForLocalAsync(PoolIds.Default, cancellationToken).ConfigureAwait(false);
         var bound = new PooledBinding(InstanceId, running.ReplicaId, host);
         binding = bound;
+        bound.BeginStart(cancellationToken);
         instances.Bind(bound);
         try
         {
@@ -65,7 +66,8 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
                 PoolPluginJson.Default.CreateInstanceRequest,
                 PoolPluginJson.Default.CreateInstanceResponse,
                 PluginLifecycleCall.Budget,
-                cancellationToken).ConfigureAwait(false);
+                cancellationToken,
+                urgent: true).ConfigureAwait(false);
             replica = running;
             var report = await InvokeAsync(
                 running,
@@ -74,15 +76,33 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
                 PoolPluginJson.Default.InstanceRef,
                 PoolPluginJson.Default.PluginHealthReport,
                 PluginLifecycleCall.Budget,
-                cancellationToken).ConfigureAwait(false);
+                cancellationToken,
+                urgent: true).ConfigureAwait(false);
+            bound.EndStart();
             health.Prime(report);
             exposed = Expose(created.Capabilities);
         }
         catch
         {
-            instances.Unbind(bound);
             replica = null;
-            await TryDisposeRemoteAsync(running).ConfigureAwait(false);
+            exposed = null;
+            if (cancellationToken.IsCancellationRequested)
+            {
+                instances.Unbind(bound);
+                await TryDisposeRemoteAsync(running).ConfigureAwait(false);
+            }
+            else
+            {
+                try
+                {
+                    await TryDisposeRemoteAsync(running).ConfigureAwait(false);
+                }
+                finally
+                {
+                    instances.Unbind(bound);
+                }
+            }
+
             throw;
         }
     }
@@ -103,7 +123,8 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
                 PoolPluginJson.Default.InstanceRef,
                 PoolProtocolJson.Default.PoolEmpty,
                 PluginLifecycleCall.Budget,
-                cancellationToken).ConfigureAwait(false);
+                cancellationToken,
+                urgent: true).ConfigureAwait(false);
         }
         catch (PooledPluginCallException exception) when (exception.Code == PoolCallCodes.SessionEnded)
         {
@@ -197,7 +218,8 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
         JsonTypeInfo<TResponse> responseInfo,
         TimeSpan deadline,
         CancellationToken cancellationToken,
-        string? owner = null)
+        string? owner = null,
+        bool urgent = false)
     {
         if (running.Lost.IsCancellationRequested)
         {
@@ -206,7 +228,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
 
         try
         {
-            return await running.Caller.CallAsync(target, request, requestInfo, responseInfo, new PoolCallOptions(deadline, Owner: owner), cancellationToken).ConfigureAwait(false);
+            return await running.Caller.CallAsync(target, request, requestInfo, responseInfo, new PoolCallOptions(deadline, Owner: owner, Urgent: urgent), cancellationToken).ConfigureAwait(false);
         }
         catch (PoolCallException exception)
         {
@@ -239,7 +261,8 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
                 PoolPluginJson.Default.InstanceRef,
                 PoolProtocolJson.Default.PoolEmpty,
                 PluginLifecycleCall.Budget,
-                CancellationToken.None).ConfigureAwait(false);
+                CancellationToken.None,
+                urgent: true).ConfigureAwait(false);
         }
         catch (PooledPluginCallException exception) when (exception.Code == PoolCallCodes.SessionEnded)
         {
@@ -252,7 +275,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
             new InstanceRef(InstanceId),
             PoolPluginJson.Default.InstanceRef,
             PoolPluginJson.Default.PluginHealthReport,
-            new PoolCallOptions(HealthDeadline),
+            new PoolCallOptions(HealthDeadline, Urgent: true),
             CancellationToken.None).ConfigureAwait(false);
 
     private CreateInstanceRequest CreateRequest() =>

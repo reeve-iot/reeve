@@ -13,6 +13,8 @@ internal sealed class LateReplicas(IPoolReplicas inner) : IPoolReplicas
 
     public PoolReplica? TryGetLocal(string poolId) => appears.Task.IsCompleted ? inner.TryGetLocal(poolId) : null;
 
+    public PoolReplica? Find(PoolReplicaId replicaId) => appears.Task.IsCompleted ? inner.Find(replicaId) : null;
+
     public async Task<PoolReplica> WaitForLocalAsync(string poolId, CancellationToken cancellationToken)
     {
         asked.TrySetResult();

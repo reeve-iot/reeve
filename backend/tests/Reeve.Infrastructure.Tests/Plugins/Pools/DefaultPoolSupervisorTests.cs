@@ -147,6 +147,26 @@ public sealed class DefaultPoolSupervisorTests
     }
 
     [Fact]
+    public async Task Find_answers_the_published_replica_and_null_after_it_is_lost()
+    {
+        await using var rig = new SupervisorRig();
+        await rig.StartAsync();
+        var (process, _, replica) = await rig.PublishAsync(1);
+        var lost = new TaskCompletionSource();
+        await using var registration = replica.Lost.Register(() => lost.TrySetResult());
+
+        var published = rig.Supervisor.Find(replica.ReplicaId);
+        var stranger = rig.Supervisor.Find(PoolReplicaId.New());
+        process.ClosePoolSide();
+        await lost.Task.WaitAsync(HangGuard);
+        await process.Killed.WaitAsync(HangGuard);
+
+        published.Should().BeSameAs(replica);
+        stranger.Should().BeNull();
+        rig.Supervisor.Find(replica.ReplicaId).Should().BeNull();
+    }
+
+    [Fact]
     public async Task Consecutive_failures_double_the_delay_up_to_the_maximum()
     {
         await using var rig = new SupervisorRig(options => options.StartTimeout = TimeSpan.FromSeconds(45));
@@ -390,6 +410,55 @@ public sealed class DefaultPoolSupervisorTests
             entry.Level == Microsoft.Extensions.Logging.LogLevel.Information
             && entry.Message.Contains("the pool says something")
             && entry.Message.Contains("default"));
+    }
+
+    [Fact]
+    public async Task A_line_break_inside_an_output_line_reaches_the_log_escaped()
+    {
+        await using var rig = new SupervisorRig();
+        await rig.StartAsync();
+        var process = await rig.Launcher.LaunchNumberAsync(1);
+
+        process.EmitOutput("first\r\nforged\nsecond");
+
+        var entry = rig.Logs.Entries.Single(candidate => candidate.Message.Contains("first"));
+        entry.Level.Should().Be(Microsoft.Extensions.Logging.LogLevel.Information);
+        entry.Message.Should().Contain("first\\r\\nforged\\nsecond").And.NotContain("\r").And.NotContain("\n");
+    }
+
+    [Fact]
+    public async Task The_shutdown_call_waits_for_an_urgent_slot_and_is_never_the_ninth_urgent_call()
+    {
+        await using var rig = new SupervisorRig();
+        await rig.StartAsync();
+        var process = await rig.Launcher.LaunchNumberAsync(1);
+        var parkedAtShutdown = -1;
+        FakePool? pool = null;
+        pool = await rig.ConnectAsync(process, onShutdown: () => parkedAtShutdown = pool!.Parked);
+        var replica = await rig.Supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None);
+        var holding = Enumerable.Range(0, PoolCallLimits.MaxUrgentOutstanding)
+            .Select(_ => replica.Caller.CallAsync(
+                FakePool.ParkTarget,
+                new PoolEmpty(),
+                PoolProtocolJson.Default.PoolEmpty,
+                PoolProtocolJson.Default.PoolEmpty,
+                new PoolCallOptions(Urgent: true),
+                CancellationToken.None))
+            .ToList();
+        await pool.WaitForParkedAsync(PoolCallLimits.MaxUrgentOutstanding).WaitAsync(HangGuard);
+        pool.HoldShutdownAnswer();
+
+        var stopping = rig.StopAsync();
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(10), 1);
+        pool.ReleaseParked();
+        await pool.ShutdownRequested.WaitAsync(HangGuard);
+        parkedAtShutdown.Should().Be(PoolCallLimits.MaxUrgentOutstanding - 1);
+        pool.ReleaseParked(PoolCallLimits.MaxUrgentOutstanding - 1);
+        await Task.WhenAll(holding).WaitAsync(HangGuard);
+        pool.AnswerShutdown();
+        await stopping.WaitAsync(HangGuard);
+
+        process.Killed.IsCompleted.Should().BeFalse();
     }
 
     [Fact]
