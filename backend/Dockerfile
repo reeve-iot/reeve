@@ -80,6 +80,7 @@ COPY --from=build /app/publish .
 COPY --from=build --chown=app:app /app/plugins ./plugins
 RUN printf '\n## Operating system packages\n\nThe operating system packages of this image, with their licences and the written offer for their source code, are listed in `/usr/share/doc/reeve/OS-PACKAGES.md`.\n' >> /app/THIRD-PARTY-NOTICES.md
 USER app
+RUN dotnet /app/Reeve.PluginHost.dll; rc=$?; [ "$rc" -eq 2 ] || { echo "Reeve.PluginHost.dll exited with $rc instead of 2, the code for bad arguments: the published output cannot start the pool process." >&2; exit 1; }
 ENTRYPOINT ["dotnet", "Reeve.Api.dll"]
 
 FROM final AS e2e

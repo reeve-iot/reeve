@@ -586,7 +586,9 @@ error are logged by the backend at Information with the pool id. The child recei
 on an allowlist and every variable whose name starts with `DOTNET_`, so a secret of the backend reaches it only when
 it is supplied under such a name; the list is in
 [configuration](../operations/configuration.md#the-default-pool-process). The pool process runs in the backend's
-container and shares its memory limit. The protocol on the pipes is private to the two sides: length prefixed
+container and shares its memory limit: the pool cannot be bounded separately, and a pooled plugin that leaks memory
+can end the container and with it the backend replica. The image build starts the published pool executable once without
+arguments and fails unless it exits with 2, the code for bad arguments. The protocol on the pipes is private to the two sides: length prefixed
 frames, a hello and its acknowledgement, then requests, responses, cancellations and heartbeats. The protocol is not
 a plugin contract and carries no version negotiation.
 
