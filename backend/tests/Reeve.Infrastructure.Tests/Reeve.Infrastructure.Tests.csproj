@@ -83,7 +83,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Include="..\Reeve.PluginHost.Protocol.Tests\DuplexStreams.cs" Link="Shared\DuplexStreams.cs" />
+    <Compile Include="..\Shared\Pools\DuplexStreams.cs" Link="Shared\Pools\DuplexStreams.cs" />
+    <Compile Include="..\Shared\Pools\GatedStream.cs" Link="Shared\Pools\GatedStream.cs" />
+    <Compile Include="..\Shared\Pools\SessionPair.cs" Link="Shared\Pools\SessionPair.cs" />
     <Compile Include="..\Shared\ClusterCaptureComposition.cs" Link="Shared\ClusterCaptureComposition.cs" />
     <Compile Include="..\Shared\AppliedSnapshotTestFeature.cs" Link="Shared\AppliedSnapshotTestFeature.cs" />
     <Compile Include="..\Shared\IndexesConfigFromRows.cs" Link="Shared\IndexesConfigFromRows.cs" />

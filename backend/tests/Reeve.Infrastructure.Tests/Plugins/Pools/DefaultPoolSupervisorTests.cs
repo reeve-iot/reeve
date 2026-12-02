@@ -1,8 +1,10 @@
+using System.Text.Json;
 using AwesomeAssertions;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Frames;
 using Reeve.PluginHost.Protocol.Messages;
+using Reeve.PluginHost.Protocol.Session;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools;
@@ -18,7 +20,7 @@ public sealed class DefaultPoolSupervisorTests
         await rig.StartAsync();
 
         var (process, pool, replica) = await rig.PublishAsync(1);
-        var ping = await replica.Session.CallAsync(PoolTargets.Ping, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolPingResponse);
+        var ping = await replica.Caller.CallAsync(PoolTargets.Ping, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolPingResponse, new PoolCallOptions(), CancellationToken.None);
 
         pool.Ack.Accepted.Should().BeTrue();
         replica.PoolId.Should().Be("default");
@@ -429,5 +431,66 @@ public sealed class DefaultPoolSupervisorTests
 
         tryGet.Should().Throw<ArgumentException>();
         wait.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public async Task Registered_endpoints_answer_a_call_from_the_pool()
+    {
+        var endpoints = new EchoEndpoints();
+        await using var rig = new SupervisorRig(null, endpoints);
+        await rig.StartAsync();
+
+        var (_, pool, _) = await rig.PublishAsync(1);
+        var answer = await pool.CallHostAsync("test.echo", JsonDocument.Parse("{\"a\":7}").RootElement).WaitAsync(HangGuard);
+
+        answer.GetProperty("a").GetInt32().Should().Be(7);
+        endpoints.Registered.Should().ContainSingle().Which.Should().Be(rig.Launcher.Requests[0].ReplicaId);
+    }
+
+    [Fact]
+    public async Task The_published_replica_calls_through_the_gate()
+    {
+        await using var rig = new SupervisorRig();
+        await rig.StartAsync();
+
+        var (_, _, replica) = await rig.PublishAsync(1);
+        var ping = await replica.Caller.CallAsync(
+            PoolTargets.Ping,
+            new PoolEmpty(),
+            PoolProtocolJson.Default.PoolEmpty,
+            PoolProtocolJson.Default.PoolPingResponse,
+            new PoolCallOptions(Lane: "x"),
+            CancellationToken.None).WaitAsync(HangGuard);
+
+        ping.ProcessId.Should().Be(4242);
+    }
+
+    [Fact]
+    public async Task The_pool_is_not_relaunched_once_the_host_is_stopping()
+    {
+        await using var rig = new SupervisorRig();
+        await rig.StartAsync();
+        var (process, _, _) = await rig.PublishAsync(1);
+
+        await rig.Lifetime.SignalStoppingAsync();
+        process.ClosePoolSide();
+        await process.Killed.WaitAsync(HangGuard);
+        await rig.Supervisor.ExecuteTask!.WaitAsync(HangGuard);
+        rig.Time.Advance(TimeSpan.FromMinutes(10));
+
+        rig.Launcher.Requests.Should().HaveCount(1);
+    }
+
+    private sealed class EchoEndpoints : IPoolHostEndpoints
+    {
+        private readonly List<PoolReplicaId> registered = [];
+
+        public IReadOnlyList<PoolReplicaId> Registered => registered;
+
+        public void Register(PoolSession session, PoolReplicaId replicaId)
+        {
+            registered.Add(replicaId);
+            session.Handle("test.echo", (_, payload, _) => Task.FromResult(payload));
+        }
     }
 }

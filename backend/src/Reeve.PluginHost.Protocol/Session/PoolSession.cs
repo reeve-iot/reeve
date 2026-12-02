@@ -27,6 +27,7 @@ public sealed partial class PoolSession : IAsyncDisposable
     private readonly Dictionary<string, PoolRequestHandler> handlers = [];
     private readonly ConcurrentDictionary<long, TaskCompletionSource<JsonElement>> pending = new();
     private readonly ConcurrentDictionary<long, InboundCall> inbound = new();
+    private readonly Dictionary<string, Queue<QueuedRequest>> lanes = [];
     private readonly SemaphoreSlim writeLock = new(1, 1);
     private readonly CancellationTokenSource sessionCancellation = new();
     private int state = NotStarted;
@@ -50,6 +51,11 @@ public sealed partial class PoolSession : IAsyncDisposable
         if (options.MaxConcurrentInbound < 1)
         {
             throw new ArgumentOutOfRangeException(nameof(options), "At least one concurrent inbound request must be allowed.");
+        }
+
+        if (options.DisposeDrainTimeout <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(options), "The dispose drain timeout must be positive.");
         }
 
         this.input = input;
@@ -82,8 +88,7 @@ public sealed partial class PoolSession : IAsyncDisposable
         Func<TRequest, PoolRequestContext, CancellationToken, Task<TResponse>> handler) =>
         Handle(target, async (context, payload, cancellationToken) =>
         {
-            var request = payload.Deserialize(requestInfo)
-                ?? throw new PoolCallException(PoolCallCodes.HandlerFailed, "The request payload is empty.");
+            var request = DeserializeRequest(payload, requestInfo);
             var response = await handler(request, context, cancellationToken).ConfigureAwait(false);
             return JsonSerializer.SerializeToElement(response, responseInfo);
         });
@@ -233,14 +238,43 @@ public sealed partial class PoolSession : IAsyncDisposable
     {
         var payload = JsonSerializer.SerializeToElement(request, requestInfo);
         var response = await CallAsync(target, payload, deadline, meta, cancellationToken).ConfigureAwait(false);
-        return response.Deserialize(responseInfo)
-            ?? throw new PoolCallException(PoolCallCodes.HandlerFailed, "The response payload is empty.");
+        try
+        {
+            return response.Deserialize(responseInfo)
+                ?? throw new PoolCallException(PoolCallCodes.MalformedResponse, "The response payload is empty.");
+        }
+        catch (JsonException)
+        {
+            throw new PoolCallException(PoolCallCodes.MalformedResponse, "The response payload does not fit the expected type.");
+        }
     }
 
     public async ValueTask DisposeAsync()
     {
         End(PoolSessionEnd.Closed);
-        await Task.WhenAll(inbound.Values.Select(call => call.Done.Task)).ConfigureAwait(false);
+        try
+        {
+            await Task.WhenAll(inbound.Values.Select(call => call.Done.Task))
+                .WaitAsync(options.DisposeDrainTimeout, timeProvider)
+                .ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            LogDrainTimedOut(logger);
+        }
+    }
+
+    private static TRequest DeserializeRequest<TRequest>(JsonElement payload, JsonTypeInfo<TRequest> requestInfo)
+    {
+        try
+        {
+            return payload.Deserialize(requestInfo)
+                ?? throw new PoolCallException(PoolCallCodes.MalformedRequest, "The request payload is empty.");
+        }
+        catch (JsonException)
+        {
+            throw new PoolCallException(PoolCallCodes.MalformedRequest, "The request payload does not fit the expected type.");
+        }
     }
 
     private static int DeadlineMilliseconds(TimeSpan deadline) =>
@@ -385,31 +419,83 @@ public sealed partial class PoolSession : IAsyncDisposable
         }
 
         var context = new PoolRequestContext(request.Target, request.Meta ?? NoMeta);
-        _ = Task.Run(() => HandleAsync(request, call, handler, context));
+        var queued = new QueuedRequest(request, call, handler, context);
+        if (request.Meta is not null && request.Meta.TryGetValue(PoolRequestMeta.Lane, out var lane))
+        {
+            Enqueue(lane, queued);
+            return;
+        }
+
+        _ = Task.Run(() => HandleAsync(queued));
     }
 
-    private async Task HandleAsync(PoolRequest request, InboundCall call, PoolRequestHandler handler, PoolRequestContext context)
+    private void Enqueue(string lane, QueuedRequest queued)
     {
+        var startWorker = false;
+        lock (lanes)
+        {
+            if (lanes.TryGetValue(lane, out var queue))
+            {
+                queue.Enqueue(queued);
+            }
+            else
+            {
+                lanes[lane] = new Queue<QueuedRequest>([queued]);
+                startWorker = true;
+            }
+        }
+
+        if (startWorker)
+        {
+            _ = Task.Run(() => RunLaneAsync(lane));
+        }
+    }
+
+    private async Task RunLaneAsync(string lane)
+    {
+        while (true)
+        {
+            QueuedRequest next;
+            lock (lanes)
+            {
+                var queue = lanes[lane];
+                if (!queue.TryDequeue(out next!))
+                {
+                    lanes.Remove(lane);
+                    return;
+                }
+            }
+
+            await HandleAsync(next).ConfigureAwait(false);
+        }
+    }
+
+    private async Task HandleAsync(QueuedRequest queued)
+    {
+        var (request, call, handler, context) = queued;
         try
         {
-            PoolResponse? response;
-            try
+            PoolResponse? response = null;
+            if (!call.Cancellation.IsCancellationRequested)
             {
-                var result = await handler(context, request.Payload, call.Cancellation.Token).ConfigureAwait(false);
-                response = new PoolResponse(request.Id, true, result.ValueKind == JsonValueKind.Undefined ? NullElement : result, null);
-            }
-            catch (PoolCallException exception)
-            {
-                response = PoolResponses.Failed(request.Id, exception.Code, exception.Message);
-            }
-            catch (Exception exception) when (!call.Cancellation.IsCancellationRequested)
-            {
-                LogHandlerFailed(logger, exception, request.Target);
-                response = PoolResponses.Failed(request.Id, PoolCallCodes.HandlerFailed, HandlerFailedMessage);
-            }
-            catch (Exception)
-            {
-                response = null;
+                try
+                {
+                    var result = await handler(context, request.Payload, call.Cancellation.Token).ConfigureAwait(false);
+                    response = new PoolResponse(request.Id, true, result.ValueKind == JsonValueKind.Undefined ? NullElement : result, null);
+                }
+                catch (PoolCallException exception)
+                {
+                    response = PoolResponses.Failed(request.Id, exception.Code, exception.Message);
+                }
+                catch (Exception exception) when (!call.Cancellation.IsCancellationRequested)
+                {
+                    LogHandlerFailed(logger, exception, request.Target);
+                    response = PoolResponses.Failed(request.Id, PoolCallCodes.HandlerFailed, HandlerFailedMessage);
+                }
+                catch (Exception)
+                {
+                    response = null;
+                }
             }
 
             if (call.Cancellation.IsCancellationRequested)
@@ -516,6 +602,9 @@ public sealed partial class PoolSession : IAsyncDisposable
     [LoggerMessage(Level = LogLevel.Error, Message = "The handler for pool target {Target} failed.")]
     private static partial void LogHandlerFailed(ILogger logger, Exception exception, string target);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Disposing the session stopped waiting for handlers that did not end.")]
+    private static partial void LogDrainTimedOut(ILogger logger);
+
     [LoggerMessage(Level = LogLevel.Error, Message = "A cancellation callback registered by a pool handler threw.")]
     private static partial void LogHandlerCancellationFailed(ILogger logger, Exception exception);
 
@@ -533,6 +622,8 @@ public sealed partial class PoolSession : IAsyncDisposable
         public volatile bool Written;
     }
 
+    private sealed record QueuedRequest(PoolRequest Request, InboundCall Call, PoolRequestHandler Handler, PoolRequestContext Context);
+
     private sealed class InboundCall
     {
         public CancellationTokenSource Cancellation { get; } = new();
@@ -544,6 +635,6 @@ public sealed partial class PoolSession : IAsyncDisposable
     private static class PoolResponses
     {
         public static PoolResponse Failed(long id, string code, string message) =>
-            new(id, false, null, new PoolError(code, message));
+            new(id, false, null, new PoolError(code, message.Length > PoolCallLimits.MaxErrorMessageLength ? message[..PoolCallLimits.MaxErrorMessageLength] : message));
     }
 }

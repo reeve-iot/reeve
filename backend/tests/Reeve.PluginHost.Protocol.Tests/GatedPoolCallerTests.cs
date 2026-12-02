@@ -1,0 +1,178 @@
+using AwesomeAssertions;
+using Reeve.PluginHost.Protocol.Session;
+using Xunit;
+
+namespace Reeve.PluginHost.Protocol.Tests;
+
+public sealed class GatedPoolCallerTests
+{
+    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
+
+    [Fact]
+    public async Task No_more_than_the_limit_of_calls_are_outstanding()
+    {
+        await using var pair = new SessionPair();
+        var peer = new GatedPeer(3);
+        peer.Register(pair.B);
+        await pair.StartAsync();
+        using var caller = new GatedPoolCaller(pair.A, 2);
+
+        var calls = Enumerable.Range(1, 3).Select(number => Call(caller, number)).ToList();
+        await peer.Entered(1).WaitAsync(HangGuard);
+        await peer.Entered(2).WaitAsync(HangGuard);
+
+        peer.Seen.Should().BeEquivalentTo([1, 2]);
+        calls[2].IsCompleted.Should().BeFalse();
+        peer.Release(1);
+        await peer.Entered(3).WaitAsync(HangGuard);
+        peer.Release(2);
+        peer.Release(3);
+        await Task.WhenAll(calls).WaitAsync(HangGuard);
+        peer.MaxConcurrent.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task A_waiting_call_is_cancelled_by_its_token_without_being_sent()
+    {
+        await using var pair = new SessionPair();
+        var peer = new GatedPeer(3);
+        peer.Register(pair.B);
+        await pair.StartAsync();
+        using var caller = new GatedPoolCaller(pair.A, 1);
+        using var cancellation = new CancellationTokenSource();
+
+        var first = Call(caller, 1);
+        await peer.Entered(1).WaitAsync(HangGuard);
+        var waiting = Call(caller, 2, cancellation.Token);
+        await cancellation.CancelAsync();
+        await waiting.Invoking(task => task).Should().ThrowAsync<OperationCanceledException>();
+        peer.Release(1);
+        await first.WaitAsync(HangGuard);
+        var third = Call(caller, 3);
+        await peer.Entered(3).WaitAsync(HangGuard);
+        peer.Release(3);
+        await third.WaitAsync(HangGuard);
+
+        peer.Seen.Should().Equal(1, 3);
+    }
+
+    [Fact]
+    public async Task The_lane_option_travels_as_request_meta()
+    {
+        await using var pair = new SessionPair();
+        var lanes = new List<string?>();
+        pair.B.Handle(
+            "greet",
+            SessionTestJson.Default.Greeting,
+            SessionTestJson.Default.Greeting,
+            (request, context, _) =>
+            {
+                lock (lanes)
+                {
+                    lanes.Add(context.Meta.GetValueOrDefault(PoolRequestMeta.Lane));
+                }
+
+                return Task.FromResult(request);
+            });
+        await pair.StartAsync();
+        using var caller = new GatedPoolCaller(pair.A);
+
+        await caller.CallAsync("greet", new Greeting("a"), SessionTestJson.Default.Greeting, SessionTestJson.Default.Greeting, new PoolCallOptions(Lane: "instance-1"), CancellationToken.None);
+        await caller.CallAsync("greet", new Greeting("b"), SessionTestJson.Default.Greeting, SessionTestJson.Default.Greeting, new PoolCallOptions(), CancellationToken.None);
+
+        lanes.Should().Equal("instance-1", null);
+    }
+
+    [Fact]
+    public async Task The_limit_must_be_below_the_default_inbound_limit()
+    {
+        await using var pair = new SessionPair();
+
+        var construct = () => new GatedPoolCaller(pair.A, 64);
+
+        construct.Should().Throw<ArgumentOutOfRangeException>();
+    }
+
+    private static Task<Greeting> Call(GatedPoolCaller caller, int number, CancellationToken cancellationToken = default) =>
+        caller.CallAsync(
+            "gated",
+            new Greeting(number.ToString()),
+            SessionTestJson.Default.Greeting,
+            SessionTestJson.Default.Greeting,
+            new PoolCallOptions(),
+            cancellationToken);
+
+    private sealed class GatedPeer
+    {
+        private readonly Lock gate = new();
+        private readonly List<int> seen = [];
+        private readonly TaskCompletionSource[] entered;
+        private readonly TaskCompletionSource[] released;
+        private int running;
+        private int maxConcurrent;
+
+        public GatedPeer(int count)
+        {
+            entered = Enumerable.Range(0, count + 1).Select(_ => NewSignal()).ToArray();
+            released = Enumerable.Range(0, count + 1).Select(_ => NewSignal()).ToArray();
+        }
+
+        public IReadOnlyList<int> Seen
+        {
+            get
+            {
+                lock (gate)
+                {
+                    return [.. seen];
+                }
+            }
+        }
+
+        public int MaxConcurrent
+        {
+            get
+            {
+                lock (gate)
+                {
+                    return maxConcurrent;
+                }
+            }
+        }
+
+        public Task Entered(int number) => entered[number].Task;
+
+        public void Release(int number) => released[number].TrySetResult();
+
+        public void Register(PoolSession session) =>
+            session.Handle(
+                "gated",
+                SessionTestJson.Default.Greeting,
+                SessionTestJson.Default.Greeting,
+                async (request, _, cancellationToken) =>
+                {
+                    var number = int.Parse(request.Name);
+                    lock (gate)
+                    {
+                        seen.Add(number);
+                        running++;
+                        maxConcurrent = Math.Max(maxConcurrent, running);
+                    }
+
+                    entered[number].TrySetResult();
+                    try
+                    {
+                        await released[number].Task.WaitAsync(cancellationToken);
+                        return request;
+                    }
+                    finally
+                    {
+                        lock (gate)
+                        {
+                            running--;
+                        }
+                    }
+                });
+
+        private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+}

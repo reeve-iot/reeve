@@ -12,7 +12,9 @@ internal sealed partial class DefaultPoolSupervisor(
     IPoolProcessLauncher launcher,
     IOptions<PluginPoolsOptions> options,
     TimeProvider timeProvider,
-    ILoggerFactory loggerFactory) : BackgroundService, IPoolReplicas
+    ILoggerFactory loggerFactory,
+    IEnumerable<IPoolHostEndpoints> endpoints,
+    IHostApplicationLifetime lifetime) : BackgroundService, IPoolReplicas
 {
     private const int LivenessMultiple = 3;
 
@@ -71,11 +73,12 @@ internal sealed partial class DefaultPoolSupervisor(
 
     private async Task SuperviseAsync(CancellationToken stoppingToken)
     {
+        using var leaving = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, lifetime.ApplicationStopping);
         var consecutiveEnds = 0;
-        while (!stoppingToken.IsCancellationRequested)
+        while (!leaving.IsCancellationRequested)
         {
             var publishedFor = await RunReplicaAsync(stoppingToken).ConfigureAwait(false);
-            if (stoppingToken.IsCancellationRequested)
+            if (leaving.IsCancellationRequested)
             {
                 return;
             }
@@ -85,7 +88,7 @@ internal sealed partial class DefaultPoolSupervisor(
             LogRestarting(logger, PoolIds.Default, delay);
             try
             {
-                await Task.Delay(delay, timeProvider, stoppingToken).ConfigureAwait(false);
+                await Task.Delay(delay, timeProvider, leaving.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -179,8 +182,14 @@ internal sealed partial class DefaultPoolSupervisor(
         await using var session = new PoolSession(process.FromPool, process.ToPool, sessionOptions, timeProvider, loggerFactory.CreateLogger<PoolSession>());
         using var sessionStop = new CancellationTokenSource();
         using var lost = new CancellationTokenSource();
+        using var caller = new GatedPoolCaller(session);
+        foreach (var endpoint in endpoints)
+        {
+            endpoint.Register(session, replicaId);
+        }
+
         var run = session.RunAsync(sessionStop.Token);
-        var replica = new PoolReplica(PoolIds.Default, replicaId, process.ProcessId, session, lost.Token);
+        var replica = new PoolReplica(PoolIds.Default, replicaId, process.ProcessId, caller, lost.Token);
         var publishedAt = timeProvider.GetTimestamp();
         var stopping = false;
         var end = PoolSessionEnd.Closed;

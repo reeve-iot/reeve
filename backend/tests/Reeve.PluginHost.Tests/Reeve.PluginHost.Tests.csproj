@@ -27,7 +27,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Include="..\Reeve.PluginHost.Protocol.Tests\DuplexStreams.cs" Link="DuplexStreams.cs" />
+    <Compile Include="..\Shared\Pools\DuplexStreams.cs" Link="Shared\Pools\DuplexStreams.cs" />
+    <Compile Include="..\Shared\Pools\GatedStream.cs" Link="Shared\Pools\GatedStream.cs" />
+    <Compile Include="..\Shared\Pools\SessionPair.cs" Link="Shared\Pools\SessionPair.cs" />
     <Compile Include="..\Reeve.PluginHost.Protocol.Tests\FailingReadStream.cs" Link="FailingReadStream.cs" />
   </ItemGroup>
 

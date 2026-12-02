@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Messages;
+using Reeve.PluginHost.Protocol.Session;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools;
@@ -25,7 +26,9 @@ public sealed class DefaultPoolEndToEndTests
             new DotnetPoolProcessLauncher(),
             Options.Create(new PluginPoolsOptions { Default = pool }),
             TimeProvider.System,
-            NullLoggerFactory.Instance);
+            NullLoggerFactory.Instance,
+            [],
+            new TestHostApplicationLifetime());
         await supervisor.StartAsync(CancellationToken.None);
         try
         {
@@ -72,7 +75,9 @@ public sealed class DefaultPoolEndToEndTests
             new DotnetPoolProcessLauncher(),
             Options.Create(new PluginPoolsOptions { Default = pool }),
             TimeProvider.System,
-            NullLoggerFactory.Instance);
+            NullLoggerFactory.Instance,
+            [],
+            new TestHostApplicationLifetime());
         await supervisor.StartAsync(CancellationToken.None);
         try
         {
@@ -90,10 +95,11 @@ public sealed class DefaultPoolEndToEndTests
     }
 
     private static Task<PoolPingResponse> Ping(PoolReplica replica) =>
-        replica.Session.CallAsync(
+        replica.Caller.CallAsync(
             PoolTargets.Ping,
             new PoolEmpty(),
             PoolProtocolJson.Default.PoolEmpty,
             PoolProtocolJson.Default.PoolPingResponse,
-            cancellationToken: CancellationToken.None).WaitAsync(HangGuard);
+            new PoolCallOptions(),
+            CancellationToken.None).WaitAsync(HangGuard);
 }

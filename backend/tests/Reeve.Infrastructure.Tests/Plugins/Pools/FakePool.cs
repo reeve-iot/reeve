@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Reeve.Infrastructure.Plugins.Pools;
@@ -49,6 +50,8 @@ internal sealed class FakePool
     }
 
     public PoolHelloAck Ack { get; }
+
+    public Task<JsonElement> CallHostAsync(string target, JsonElement payload) => session.CallAsync(target, payload);
 
     public Task ShutdownRequested => shutdownRequested.Task;
 
