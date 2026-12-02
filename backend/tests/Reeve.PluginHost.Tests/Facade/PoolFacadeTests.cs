@@ -243,8 +243,21 @@ public sealed class PoolFacadeTests
         };
 
         call.Should().NotThrow();
-        var failure = await Assert.ThrowsAsync<PoolCallException>(() => send!);
+        var failure = await Assert.ThrowsAsync<HostCallFailedException>(() => send!);
         failure.Code.Should().Be(PluginCallCodes.ValueNotCarried);
+    }
+
+    [Fact]
+    public async Task A_state_with_a_null_in_a_required_member_is_refused_as_a_value_that_is_not_carried_without_the_value()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var sink = new PoolDeviceEventSink(Guid.NewGuid(), new HostCalls(Guid.NewGuid(), rig.Caller));
+        var state = new SwitchDevice(Guid.NewGuid(), "recognisable-source", null!, true, null, []);
+
+        var failure = await Assert.ThrowsAsync<HostCallFailedException>(() => sink.DeviceStateChangedAsync("source-1", state, null, CancellationToken.None));
+
+        failure.Code.Should().Be(PluginCallCodes.ValueNotCarried);
+        failure.Message.Should().Contain("SwitchDevice").And.Contain("friendlyName").And.NotContain("recognisable-source");
     }
 
     [Fact]

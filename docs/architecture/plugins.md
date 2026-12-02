@@ -673,8 +673,8 @@ service as an object (`PluginValues.ToElement`, with `Web` and the runtime type 
 record or an anonymous object of its own, such as the metadata of an audit entry or an issue, keeps its load context
 loaded even when its own code uses source generation everywhere. A source-generated context never holds a load context,
 and neither does a value of a framework type: a `JsonElement`, a `JsonNode`, a dictionary of framework types, a string
-or a number. Each copy of an instance that ends therefore leaves the plugin's assemblies in the pool process until the
-pool process restarts.
+or a number. Each copy of an instance of a plugin whose type is held in this way that ends therefore leaves the plugin's
+assemblies in the pool process until the pool process restarts.
 
 The pool keeps one slot per instance id, and every change of a slot happens under that slot's own short lock, never
 across loading, a plugin call or a pool call. A slot is creating, live, ending or gone, and a slot that is gone is
@@ -728,12 +728,13 @@ A host call that waits on its instance's lane holds one of the backend's inbound
 calls at a time (`MaxConcurrentInbound`) and answers the 65th `busy`. A call that was cancelled, or whose deadline
 passed while it waited, keeps its slot until it reaches the head of its lane. Each side therefore keeps at most 48 of
 its own requests outstanding (`MaxOutstanding`) and, beside them, at most 8 urgent ones (`MaxUrgentOutstanding`). The
-sum, 56, stays below the other side's 64 slots, and the 8 that are spare cover the moments in which the caller has freed
-a slot that the other side has not yet released: the other side writes the response before it frees the slot, and it
-keeps the slot of a cancelled call until the handler returns. A call that the gate admits is therefore never answered
-`busy`, which matters for an urgent call because it has no retry. A gate refuses a limit whose sum with the urgent limit
-would reach the other side's 64. At most 16 of the 48 are for one owner, so that an instance with many slow calls cannot
-take every slot from the others. The owner is the instance: every host service call of an instance, and the backend's
+sum, 56, stays below the other side's 64 slots, and the 8 that are spare cover a response that is in flight and a
+bounded number of cancelled calls whose slots the other side still holds: the other side writes the response before it
+frees the slot, and it keeps the slot of a cancelled call until the handler returns, while the caller frees its own slot
+at once. When the other side holds more cancelled calls than the spare slots cover, a call that the gate admitted can
+still be answered `busy`, and an urgent call has no retry. A gate refuses a limit whose sum with the urgent limit would
+reach the other side's 64. At most 16 of the 48 are for one owner, so that an instance with many slow calls cannot take
+every slot from the others. The owner is the instance: every host service call of an instance, and the backend's
 command, resync, redescribe and notification calls to it, carry the instance id as owner, while lifecycle, dispose,
 health and describe calls carry none and count only toward the 48. A call beyond a limit waits in a queue of its owner,
 calls without an owner sharing one, and a queue holds at most 1024 calls (`MaxQueuedPerOwner`): the call after that is
