@@ -357,8 +357,14 @@ Write a native plugin so that it does not depend on sharing a process with the h
   and applies the same grant and address rules. A host outside the grant is still a `PluginEgressNotAllowedException`,
   thrown before any connection is made. A closed address, a name that does not resolve and a refused connection are an
   `HttpRequestException` whose inner exception is the HTTP client's SOCKS failure, where in the host process the inner
-  exception comes from the guard or from the socket; do not depend on the type or text of the inner exception. Your own
-  sockets and clients bypass the proxy, as in the host process
+  exception comes from the guard or from the socket; do not depend on the type or text of the inner exception. A target
+  that does not answer within the connect timeout is also an `HttpRequestException`, never a `TaskCanceledException`:
+  the proxy's dial times out and answers host unreachable, or the client's own connect timeout ends the handshake with
+  the proxy. `PluginHttpClientOptions.Timeout` ends a request as it does for any `HttpClient`. A request the backend
+  cannot be asked about is an `HttpRequestException` too, with the failure as its inner exception, and the request is
+  not remembered. The backend's yes for a host and port is remembered while the instance runs. A `Host` header you set
+  changes the TLS host name, and with it which certificate pin applies; the connection and the grant check always follow
+  the request URI. Your own sockets and clients bypass the proxy, as in the host process
   ([egress of a pooled plugin](../architecture/security/network-egress.md#egress-of-a-pooled-plugin)).
 - Values in `object?` bags are JSON-shaped: a string, a boolean, a number, null or a `JsonElement`. That covers flow answers and `ConfigFlowResult.Finish`, trigger fire payloads, audit and issue metadata, diagnostics, discovery metadata and adapter message properties. The host already hands flow answers over as a string or a `JsonElement`, never as the CLR type a step's field suggests.
 - Only the SDK's own subtypes cross. Report `CanonicalDevice` and `TypedDiscoveredDevice` through the records `Reeve.Contracts` and the SDK define, never a subclass of your own. The host drops a state whose `CanonicalDevice` is not a `Reeve.Contracts` type and logs why. A discovered device of an unknown subtype is stored as `Unknown`.

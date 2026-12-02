@@ -243,8 +243,10 @@ TLS runs end to end in the pool process: the proxy relays the encrypted bytes an
 validates the server certificate with the system roots and then, when the failure is a chain error, with the roots the
 operator listed in `Tls__TrustedCaCertificates`. It fetches the listed roots from the backend on first need with
 `host.tls.roots` (5 s deadline, on the thread that validates the handshake) and keeps them for the life of the
-instance; a fetch that fails counts as untrusted and is tried again at the next validation. Certificate pins work as
-in process. The pool process resumes no TLS session.
+instance, so a change to the operator's list applies to a pooled instance at its next start. A fetch that fails
+counts as untrusted: what the list would vouch for is refused until a later validation fetches again. Certificate pins
+work as in process. A client with pins belongs to the plugin and outlives the instance's host services; its
+connections fail once the instance's credentials are refused. The pool process resumes no TLS session.
 
 The pool reports verdicts so that the operator sees the same alerts as for an in-process plugin. A rejection goes to
 the backend with `host.tls.rejected` and raises `tls.certificate_rejected`; a later acceptance goes with

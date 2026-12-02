@@ -181,6 +181,8 @@ The egress guard covers the vended HTTP facade alone. A raw socket or a self-con
 - Every refusal of the vended HTTP client is written to the blocked-egress log.
 - A plugin in the default pool reaches the network through the same checks: its vended client sends every request to the
   backend's proxy, which applies the grant and the address rule at connect.
+  The client keeps an explicit proxy with no bypass list and `BypassProxyOnLocal` off, so a loopback or local target
+  goes through the proxy and the guard as well.
 
 ### A plugin cannot steer its own allowlist
 
