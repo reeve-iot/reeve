@@ -304,20 +304,34 @@ public sealed class PooledPluginTests
     }
 
     [Fact]
-    public async Task Calls_of_an_instance_carry_its_owner_and_lifecycle_calls_carry_none()
+    public async Task Calls_of_an_instance_carry_its_owner_and_lifecycle_and_health_calls_carry_none()
     {
         await using var rig = await PooledRig.StartAsync();
-        var probe = rig.NewProbe();
-        var instance = rig.NewInstance(("probe", probe.Path));
+        var instance = rig.NewInstance(("redescribe", "described"));
+        var owner = instance.InstanceId.ToString("N");
         await instance.Plugin.StartAsync(CancellationToken.None);
+        var input = instance.Plugin.TryGetCapability<IInputPlugin>()!;
+        var sink = instance.Plugin.TryGetCapability<INotificationSink>()!;
 
-        await instance.Plugin.TryGetCapability<IInputPlugin>()!.TriggerResyncAsync(CancellationToken.None);
+        await input.TriggerResyncAsync(CancellationToken.None);
+        await input.SendDeviceCommandAsync(Source, "set-health", "\"Degraded\"", CancellationToken.None);
+        await input.SendDeviceCommandAsync(Source, DeviceCommand.Single(DeviceType.Switch, DeviceCommandValue.Toggle("power", true)), CancellationToken.None);
+        await input.RedescribeDeviceAsync(Source, new RedescribeOptions(), CancellationToken.None);
+        await sink.SendNotificationAsync("hello", "world", "info", null, CancellationToken.None);
+        await sink.TestNotificationAsync("hello", "world", null, null, CancellationToken.None);
+        instance.Plugin.GetHealth();
+        await instance.Plugin.HealthSettled;
         await instance.Plugin.DisposeAsync();
 
-        rig.Calls.OwnersOf(PluginTargets.Resync).Should().Equal(instance.InstanceId.ToString("N"));
-        rig.Calls.OwnersOf(PluginTargets.Create).Should().Equal((string?)null);
-        rig.Calls.OwnersOf(PluginTargets.Start).Should().Equal((string?)null);
-        rig.Calls.OwnersOf(PluginTargets.Dispose).Should().Equal((string?)null);
+        foreach (var target in new[] { PluginTargets.Resync, PluginTargets.Command, PluginTargets.TypedCommand, PluginTargets.Redescribe, PluginTargets.Notify, PluginTargets.TestNotify })
+        {
+            rig.Calls.OwnersOf(target).Should().Equal([owner], target);
+        }
+
+        foreach (var target in new[] { PluginTargets.Create, PluginTargets.Start, PluginTargets.Dispose, PluginTargets.Health })
+        {
+            rig.Calls.OwnersOf(target).Should().NotBeEmpty(target).And.OnlyContain(candidate => candidate == null, target);
+        }
     }
 
     [Fact]

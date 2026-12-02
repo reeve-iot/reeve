@@ -670,17 +670,21 @@ owner is the instance: every host service call of an instance, and the backend's
 notification calls to it, carry the instance id as owner, while lifecycle, dispose, health and describe calls carry none
 and count only toward the 48. A call beyond a limit waits in a queue; among the calls that may start, the one made first
 starts first, so one owner's calls start in the order they were made while another owner's call passes them. Its
-deadline starts when the call is made and covers the time in the queue: a call that is still queued when its deadline passes leaves the queue at once and
-fails as a call that missed its deadline does, a call that starts after waiting is given the rest of its deadline, and a
-call that is cancelled or abandoned leaves the queue at once. Starting waiting calls looks at each queued call once, so
-its cost grows with the queue, while leaving the queue stays constant. The backend gives every call a deadline: 30 s for
-lifecycle calls, dispose, commands, resync, redescribe and notifications, and 2 s for a health refresh.
+deadline starts when the call is made and covers the time in the queue: a call that is still queued when its deadline
+passes leaves the queue at once and fails as a call that missed its deadline does, a call that starts after waiting is
+given the rest of its deadline, and a call that is cancelled or abandoned leaves the queue at once. A call that has to
+wait and every call that completes run one pass over the queue, which stops when the 48 are outstanding. A pass costs
+up to the number of waiting calls, for instance when the waiting calls all belong to owners at their limit, whereas
+leaving the queue costs the same however many calls wait. The backend gives every call a deadline: 30 s for lifecycle
+calls, dispose, commands, resync, redescribe and notifications, and 2 s for a health refresh.
 
-A failed answer carries a code, a message of at most 2048 characters and optionally error data: at most 8 entries,
-each value at most 512 characters; what exceeds this is dropped or cut, and a cut never splits a surrogate pair. The
-caller's `PoolCallException` exposes the same entries, empty when there are none. A request that does not fit into a
-frame of 1048576 bytes fails that call with `request_too_large` before anything is written, and the session carries on;
-an answer that does not fit fails with `response_too_large`.
+A failed answer carries a code, a message and optionally error data. The sender cuts the code to 128 characters, the
+message to 2048 and the data to at most 8 entries, with keys and values of at most 512 characters each; an entry beyond
+the eighth is dropped, and of two keys that are equal after the cut the first is kept. A cut never splits a surrogate
+pair. The receiver applies the same limits to what a peer sends and drops an entry whose value is null, so the
+caller's `PoolCallException` never exceeds them whatever the peer wrote; its data is empty when there are none. A
+request that does not fit into a frame of 1048576 bytes fails that call with `request_too_large` before anything is
+written, and the session carries on; an answer that does not fit fails with `response_too_large`.
 
 A plugin's host services call the backend through `host.log`, `host.audit`, `host.device-event`, `host.issue.raise`,
 `host.issue.clear`, `host.protect` and `host.unprotect`. Every call carries a 30 s deadline and the instance's lane, so

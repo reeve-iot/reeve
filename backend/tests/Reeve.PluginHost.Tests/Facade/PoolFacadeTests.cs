@@ -14,14 +14,15 @@ namespace Reeve.PluginHost.Tests.Facade;
 public sealed class PoolFacadeTests
 {
     [Fact]
-    public void A_facade_call_of_an_instance_is_ordered_in_its_lane_and_counted_against_its_owner()
+    public async Task A_host_call_of_an_instance_arrives_with_its_lane_and_owner()
     {
         var id = Guid.NewGuid();
+        var caller = new CapturingCaller();
+        await using var services = new PoolHostServices(new CreateInstanceRequest(id, "type", "path", new Dictionary<string, string>(), "replica", [], true, [], 0), caller, TimeProvider.System);
 
-        var options = PoolHostServices.OptionsFor(id);
+        services.DataProtector.Protect([1, 2]);
 
-        options.Lane.Should().Be(id.ToString("N"));
-        options.Owner.Should().Be(id.ToString("N"));
+        caller.Options.Should().ContainSingle().Which.Should().Be(new PoolCallOptions(PoolHostServices.CallDeadline, id.ToString("N"), id.ToString("N")));
     }
 
     [Fact]
@@ -229,5 +230,22 @@ public sealed class PoolFacadeTests
     private sealed class Cycle
     {
         public Cycle? Next { get; set; }
+    }
+
+    private sealed class CapturingCaller : IPoolCaller
+    {
+        public List<PoolCallOptions> Options { get; } = [];
+
+        public Task<TResponse> CallAsync<TRequest, TResponse>(
+            string target,
+            TRequest request,
+            System.Text.Json.Serialization.Metadata.JsonTypeInfo<TRequest> requestInfo,
+            System.Text.Json.Serialization.Metadata.JsonTypeInfo<TResponse> responseInfo,
+            PoolCallOptions options,
+            CancellationToken cancellationToken)
+        {
+            Options.Add(options);
+            return Task.FromResult((TResponse)(object)new ProtectResponse([]));
+        }
     }
 }

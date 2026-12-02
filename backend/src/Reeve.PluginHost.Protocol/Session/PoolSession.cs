@@ -332,7 +332,11 @@ public sealed partial class PoolSession : IAsyncDisposable
             return;
         }
 
-        completion.TrySetException(new PoolCallException(response.Error!.Code, response.Error.Message, response.Error.Data));
+        var error = response.Error!;
+        completion.TrySetException(new PoolCallException(
+            PoolErrorLimits.Cut(error.Code, PoolCallLimits.MaxErrorCodeLength),
+            PoolErrorLimits.Cut(error.Message, PoolCallLimits.MaxErrorMessageLength),
+            PoolErrorLimits.CutData(error.Data)));
     }
 
     private void SendHeartbeat()
@@ -654,22 +658,9 @@ public sealed partial class PoolSession : IAsyncDisposable
     private static class PoolResponses
     {
         public static PoolResponse Failed(long id, string code, string message, IReadOnlyDictionary<string, string>? data = null) =>
-            new(id, false, null, new PoolError(code, Cut(message, PoolCallLimits.MaxErrorMessageLength), CutData(data)));
-
-        private static Dictionary<string, string>? CutData(IReadOnlyDictionary<string, string>? data) =>
-            data is { Count: > 0 }
-                ? data.Take(PoolCallLimits.MaxErrorDataEntries).ToDictionary(entry => entry.Key, entry => Cut(entry.Value, PoolCallLimits.MaxErrorDataValueLength))
-                : null;
-
-        private static string Cut(string text, int maxLength)
-        {
-            if (text.Length <= maxLength)
-            {
-                return text;
-            }
-
-            var length = char.IsHighSurrogate(text[maxLength - 1]) ? maxLength - 1 : maxLength;
-            return text[..length];
-        }
+            new(id, false, null, new PoolError(
+                PoolErrorLimits.Cut(code, PoolCallLimits.MaxErrorCodeLength),
+                PoolErrorLimits.Cut(message, PoolCallLimits.MaxErrorMessageLength),
+                PoolErrorLimits.CutData(data)));
     }
 }

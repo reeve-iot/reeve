@@ -38,7 +38,9 @@ public static class PoolCallLimits
 {
     public const int MaxOutstanding = 48;
     public const int MaxOutstandingPerOwner = 16;
+    public const int MaxErrorCodeLength = 128;
     public const int MaxErrorMessageLength = 2048;
     public const int MaxErrorDataEntries = 8;
+    public const int MaxErrorDataKeyLength = 512;
     public const int MaxErrorDataValueLength = 512;
 }
