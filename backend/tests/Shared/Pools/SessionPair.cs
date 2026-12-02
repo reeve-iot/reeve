@@ -12,11 +12,11 @@ public sealed class SessionPair : IAsyncDisposable
     private Task<PoolSessionEnd>? runA;
     private Task<PoolSessionEnd>? runB;
 
-    public SessionPair(PoolSessionOptions? options = null)
+    public SessionPair(PoolSessionOptions? options = null, FakeTimeProvider? timeA = null)
     {
         options ??= new PoolSessionOptions();
         GateA = new GatedStream(streams.AOutput);
-        TimeA = new FakeTimeProvider();
+        TimeA = timeA ?? new FakeTimeProvider();
         TimeB = new FakeTimeProvider();
         A = new PoolSession(streams.AInput, GateA, options, TimeA, NullLogger.Instance);
         B = new PoolSession(streams.BInput, streams.BOutput, options, TimeB, NullLogger.Instance);

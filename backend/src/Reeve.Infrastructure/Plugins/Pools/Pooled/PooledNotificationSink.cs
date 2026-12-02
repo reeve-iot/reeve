@@ -1,0 +1,29 @@
+using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Protocol.Messages;
+using Reeve.PluginHost.Protocol.Plugins;
+
+namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
+
+internal sealed class PooledNotificationSink(PooledPlugin owner) : PooledPluginProxy(owner), INotificationSink
+{
+    public Task SendNotificationAsync(string title, string message, string? level = null, Guid? userId = null, CancellationToken cancellationToken = default) =>
+        Owner.CallAsync(
+            PluginTargets.Notify,
+            new NotifyRequest(Owner.InstanceId, title, message, level, userId),
+            PoolPluginJson.Default.NotifyRequest,
+            PoolProtocolJson.Default.PoolEmpty,
+            null,
+            cancellationToken);
+
+    public async Task<IReadOnlyCollection<NotificationChannelResult>> TestNotificationAsync(string title, string message, string? level = null, Guid? userId = null, CancellationToken cancellationToken = default)
+    {
+        var response = await Owner.CallAsync(
+            PluginTargets.TestNotify,
+            new NotifyRequest(Owner.InstanceId, title, message, level, userId),
+            PoolPluginJson.Default.NotifyRequest,
+            PoolPluginJson.Default.TestNotifyResponse,
+            null,
+            cancellationToken).ConfigureAwait(false);
+        return response.Results;
+    }
+}

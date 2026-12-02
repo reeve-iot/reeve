@@ -626,6 +626,31 @@ most, the oldest dropped and counted) and sent in batches of at most 100. Data p
 because the plugin contract is synchronous. When the session ends the pool stops and disposes its instances within 5 s
 before it exits.
 
+### The backend answers the pool's host calls and stands in for the plugin
+
+The backend answers the seven `host.*` targets by calling the instance's own host services: `host.log` writes to the
+instance's logger at the entry's level with its exception text appended (a non-zero dropped count becomes one warning),
+`host.audit` passes the metadata on as JSON, `host.device-event` calls the sink member its kind names, `host.issue.raise`
+and `host.issue.clear` call the issue registry, and `host.protect` and `host.unprotect` call the instance's data
+protector. A call resolves its instance among the instances bound to the replica it arrived from; any other id is
+refused `instance_unknown`. A facade that throws fails only that call, with `plugin_failed` and the exception's type and
+message, so the session carries on. A canonical state whose JSON does not fit its device type is refused
+`value_not_carried` with the device type in the message, and the sink is not called.
+
+A pooled plugin appears to the backend as an ordinary `IPluginFactory` and `IReevePlugin`. The factory answers from the
+type descriptor the pool produced and makes no pool call to create a plugin. Starting the plugin waits for the local
+replica of the default pool, binds the instance, then calls `plugin.create` and `plugin.start` with the 30 s lifecycle
+budget; a failure unbinds the instance and attempts `plugin.dispose` once. The input, notification sink and output
+capabilities the pool reports are exposed as proxies that call the matching `plugin.*` targets. A pool call that fails
+maps to `NotSupportedException` for `plugin_not_supported`, `TimeoutException` for `deadline_exceeded`, and otherwise to
+`PooledPluginCallException` carrying the code; a call after the pool process was lost fails at once with the text "The
+pool process that ran this plugin is not running."
+
+`GetHealth()` never blocks and never throws. It returns the last report and, when no refresh is running, starts one
+with a 2 s deadline, so a read sees the answer of the refresh before it. A refresh that misses its deadline stores
+`Unhealthy` ("The plugin's health getter did not answer within 2 s."), and one that fails in the plugin stores
+`Unhealthy` with the plugin's message. After the replica is lost the report is `Faulted`.
+
 ### The pool process reports why it ended in its exit code
 
 The backend logs the exit code with the pool id when the process ends.

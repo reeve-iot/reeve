@@ -61,7 +61,21 @@ public sealed class DefaultPoolEndToEndTests
     public async Task A_relative_host_path_launches_the_pool()
     {
         var hostDirectory = Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, $"pool-host-{Guid.NewGuid():N}"));
-        foreach (var file in new[] { "Reeve.PluginHost.dll", "Reeve.PluginHost.deps.json", "Reeve.PluginHost.runtimeconfig.json", "Reeve.PluginHost.Protocol.dll" })
+        string[] hostFiles =
+        [
+            "Reeve.PluginHost.dll",
+            "Reeve.PluginHost.deps.json",
+            "Reeve.PluginHost.runtimeconfig.json",
+            "Reeve.PluginHost.Protocol.dll",
+            "Reeve.PluginAbstractions.dll",
+            "Reeve.Contracts.dll",
+            "Reeve.Adapters.Protocol.dll",
+            "Reeve.Pipeline.dll",
+            "Reeve.Workloads.Abstractions.dll",
+            "ReeveWorkflow.Abstractions.dll",
+            "Geralt.dll",
+        ];
+        foreach (var file in hostFiles)
         {
             File.Copy(Path.Combine(AppContext.BaseDirectory, file), Path.Combine(hostDirectory.FullName, file));
         }

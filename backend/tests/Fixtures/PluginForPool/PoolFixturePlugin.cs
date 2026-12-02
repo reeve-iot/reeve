@@ -21,12 +21,14 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
     private readonly IPluginHostServices _host;
     private readonly int _instanceNumber;
     private PluginHealthStatus _status = PluginHealthStatus.Healthy;
+    private string _healthMode;
 
     public PoolFixturePlugin(IReadOnlyDictionary<string, string> config, IPluginHostServices host)
     {
         _config = config;
         _host = host;
         _instanceNumber = Interlocked.Increment(ref _loadedInstances);
+        _healthMode = Setting("health", "");
         if (config.TryGetValue("health", out var health) && Enum.TryParse<PluginHealthStatus>(health, true, out var parsed))
         {
             _status = parsed;
@@ -73,7 +75,7 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
     public PluginHealthReport GetHealth()
     {
         Probe("health");
-        switch (Setting("health", ""))
+        switch (_healthMode)
         {
             case "throw":
                 throw new InvalidOperationException("health refused");
@@ -93,6 +95,9 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
         {
             case "set-health":
                 _status = Enum.Parse<PluginHealthStatus>(payloadJson.Trim('"'), true);
+                break;
+            case "set-health-mode":
+                _healthMode = payloadJson.Trim('"');
                 break;
             case "echo":
                 await _host.DeviceEvents.DeviceStateChangedAsync(deviceSourceId, payloadJson, cancellationToken);

@@ -8,7 +8,7 @@ using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Tests;
 using Reeve.PluginHost.Protocol.Session;
-using Reeve.PluginHost.Tests.Loading;
+using Reeve.Tests.Shared;
 using Xunit;
 
 namespace Reeve.PluginHost.Tests;

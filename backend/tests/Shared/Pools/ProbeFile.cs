@@ -1,4 +1,4 @@
-namespace Reeve.PluginHost.Tests;
+namespace Reeve.Tests.Shared;
 
 internal sealed class ProbeFile : IDisposable
 {

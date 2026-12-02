@@ -3,6 +3,7 @@ using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Loading;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.Tests.Shared;
 using Xunit;
 
 namespace Reeve.PluginHost.Tests.Loading;
