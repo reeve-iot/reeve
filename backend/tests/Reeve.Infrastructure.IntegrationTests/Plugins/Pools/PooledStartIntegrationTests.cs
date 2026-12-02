@@ -1,0 +1,176 @@
+using AwesomeAssertions;
+using Microsoft.AspNetCore.DataProtection;
+using NSubstitute;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using CmdScale.EntityFrameworkCore.TimescaleDB;
+using Reeve.Domain.Entities;
+using Reeve.Infrastructure.IntegrationTests.Plugins.Runtime;
+using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.Infrastructure.Tests.Plugins.Pools;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
+using Reeve.Infrastructure.Plugins.Runtime;
+using Reeve.PluginHost.Protocol;
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.Tests.Shared;
+using Xunit;
+
+namespace Reeve.Infrastructure.IntegrationTests.Plugins.Pools;
+
+[Collection("InfrastructureIntegration")]
+public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestBase, IAsyncLifetime
+{
+    private const string FixtureTypeId = "pool-fixture";
+    private const string FixtureName = "PluginForPool/PluginForPool";
+    private const string InstalledVersion = "1.0.0";
+    private const string StoredSecret = "stored-secret-value";
+    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
+
+    private readonly CapturingPoolLauncher launcher = new();
+    private readonly PooledInstances instances = new();
+    private readonly PoolHostFakes fakes = PoolHostFakes.Create();
+    private readonly List<ProbeFile> probes = [];
+    private DefaultPoolSupervisor? supervisor;
+    private PluginInstanceManager? first;
+    private PluginInstanceManager? second;
+
+    public ValueTask InitializeAsync() => ValueTask.CompletedTask;
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            foreach (var manager in new[] { first, second }.OfType<PluginInstanceManager>())
+            {
+                await Guarded(manager.StopAllAsync(CancellationToken.None), "the manager to stop every instance");
+            }
+
+            if (supervisor is not null)
+            {
+                await Guarded(supervisor.StopAsync(CancellationToken.None), "the supervisor to stop the pool process");
+            }
+        }
+        finally
+        {
+            await launcher.KillAllAndWaitAsync();
+            supervisor?.Dispose();
+            foreach (var probe in probes)
+            {
+                probe.Dispose();
+            }
+        }
+    }
+
+    [Fact]
+    public async Task A_listed_type_is_described_by_the_pool_stored_and_started_with_its_sensitive_field()
+    {
+        var probe = NewProbe();
+        var firstInstance = AddPoolInstance(probe);
+        var secondProbe = NewProbe();
+        var secondInstance = AddPoolInstance(secondProbe);
+        _hostServices.CreateAsync(Arg.Any<PluginHostServicesContext>(), Arg.Any<CancellationToken>()).Returns(fakes.Host);
+        supervisor = NewSupervisor();
+        await supervisor.StartAsync(CancellationToken.None);
+        first = NewManager(pooledTypes: NewTypes());
+
+        var started = await first.StartInstanceWithResultAsync(firstInstance, CancellationToken.None).WaitAsync(HangGuard);
+        await probe.WaitForLineAsync(StoredSecret);
+        var rows = await DescriptorRowsAsync();
+
+        started.Should().BeOfType<CallResult.Ok>();
+        rows.Should().ContainSingle();
+        rows[0].PluginTypeId.Should().Be(FixtureTypeId);
+        rows[0].AssemblySha256.Should().Be(await PluginAssemblyShaHasher.ComputeAsync(FixtureDll(FixtureName), CancellationToken.None));
+        rows[0].Build.Should().Be(PoolBuild.Current);
+        System.Text.Json.JsonSerializer.Deserialize(rows[0].DescriptorJson, PoolPluginJson.Default.PluginTypeDescriptor)!
+            .ConfigurationSchema.Single(field => field.Name == "token").Sensitive.Should().BeTrue();
+        first.IsInstanceRunning(firstInstance).Should().BeTrue();
+
+        second = NewManager(pooledTypes: NewTypes());
+        var secondStarted = await second.StartInstanceWithResultAsync(secondInstance, CancellationToken.None).WaitAsync(HangGuard);
+        await secondProbe.WaitForLineAsync(StoredSecret);
+
+        secondStarted.Should().BeOfType<CallResult.Ok>();
+        (await DescriptorRowsAsync()).Should().ContainSingle();
+    }
+
+    private static async Task Guarded(Task waited, string waitedFor)
+    {
+        try
+        {
+            await waited.WaitAsync(HangGuard);
+        }
+        catch (TimeoutException)
+        {
+            throw new TimeoutException($"The integration rig waited {HangGuard.TotalSeconds:0} s for {waitedFor}.");
+        }
+    }
+
+    private ProbeFile NewProbe()
+    {
+        var probe = new ProbeFile();
+        probes.Add(probe);
+        return probe;
+    }
+
+    private Guid AddPoolInstance(ProbeFile probe)
+    {
+        if (!_db.PluginInstallations.Any(installation => installation.PluginTypeId == FixtureTypeId))
+        {
+            Install(InstalledVersion, FixtureName, FixtureTypeId);
+            _db.PluginInstallations.Add(new PluginInstallation(
+                Guid.NewGuid(), FixtureTypeId, InstalledVersion, Guid.NewGuid(), DateTimeOffset.UtcNow));
+        }
+
+        var id = Guid.NewGuid();
+        _db.PluginInstances.Add(new PluginInstance(id, FixtureTypeId, "Instance", true, DateTimeOffset.UtcNow));
+        var protector = TestDbContextFactory.DataProtectionProvider.CreateProtector("Reeve.Integrations.Settings");
+        var config = new Dictionary<string, string>
+        {
+            ["probe"] = probe.Path,
+            ["echo"] = "token",
+            ["token"] = "enc:" + protector.Protect(StoredSecret),
+        };
+        _db.IntegrationSettings.Add(new IntegrationSetting(
+            Guid.NewGuid(), id.ToString("N"), "settings", System.Text.Json.JsonSerializer.Serialize(config), DateTimeOffset.UtcNow));
+        _db.SaveChanges();
+        return id;
+    }
+
+    private DefaultPoolSupervisor NewSupervisor() => new(
+        launcher,
+        Options.Create(new PluginPoolsOptions
+        {
+            Default = { HostPath = Path.Combine(AppContext.BaseDirectory, "Reeve.PluginHost.dll"), RestartDelay = TimeSpan.FromMilliseconds(100) },
+        }),
+        TimeProvider.System,
+        NullLoggerFactory.Instance,
+        [new BaselineHostEndpoints(new HostEndpoints(instances, NullLogger<HostEndpoints>.Instance))],
+        new TestHostApplicationLifetime());
+
+    private PooledPluginTypes NewTypes()
+    {
+        var services = new ServiceCollection();
+        services.AddDbContext<ReeveDbContext>(options => options
+            .UseNpgsql(TestDbContextFactory.ConnectionStringForTestDatabase(_databaseName))
+            .UseTimescaleDb());
+        var scopes = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
+        return new PooledPluginTypes(
+            new PluginTypeDescriptorStore(scopes, TimeProvider.System),
+            supervisor!,
+            instances,
+            TimeProvider.System,
+            Options.Create(new PluginPoolsOptions { Default = { Types = [FixtureTypeId] } }));
+    }
+
+    private async Task<List<PluginTypeDescriptorRecord>> DescriptorRowsAsync()
+    {
+        await using var db = TestDbContextFactory.Create(_databaseName, ensureFresh: false);
+        return await db.PluginTypeDescriptorRecords.AsNoTracking().ToListAsync();
+    }
+}

@@ -38,7 +38,15 @@ public sealed class PooledShutdownOrderTests : PooledManagerTestBase, IAsyncLife
         {
             if (host is not null)
             {
-                await host.StopAsync(CancellationToken.None);
+                try
+                {
+                    await host.StopAsync(CancellationToken.None).WaitAsync(HangGuard);
+                }
+                catch (TimeoutException)
+                {
+                    throw new TimeoutException($"The shutdown order rig waited {HangGuard.TotalSeconds:0} s for the host to stop.");
+                }
+
                 host.Dispose();
             }
         }
@@ -69,7 +77,7 @@ public sealed class PooledShutdownOrderTests : PooledManagerTestBase, IAsyncLife
             }),
             TimeProvider.System,
             NullLoggerFactory.Instance,
-            [new BaselineHostEndpoints(instances)],
+            [new BaselineHostEndpoints(new HostEndpoints(instances, NullLogger<HostEndpoints>.Instance))],
             new TestHostApplicationLifetime());
         var types = new PooledPluginTypes(
             StoredFixtureDescriptor(), supervisor, instances, TimeProvider.System,

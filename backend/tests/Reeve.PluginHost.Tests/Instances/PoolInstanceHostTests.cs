@@ -21,7 +21,7 @@ public sealed class PoolInstanceHostTests
 
         var answer = await rig.CreateAsync(rig.CreateRequest(Guid.NewGuid()));
 
-        answer.Capabilities.Should().Be(new InstanceCapabilities(true, true, true, true, true));
+        answer.Capabilities.Should().Be(new InstanceCapabilities(true, true, true, true, true, PeerCalls: false));
     }
 
     [Fact]
@@ -64,6 +64,43 @@ public sealed class PoolInstanceHostTests
 
         failure.Code.Should().Be(PluginCallCodes.PluginFailed);
         failure.Message.Should().Be("InvalidOperationException: start refused");
+    }
+
+    [Fact]
+    public async Task The_host_services_of_an_instance_are_found_while_it_exists_and_not_after_its_dispose()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        rig.Host.HostServicesOf(id).Should().BeNull();
+
+        await rig.CreateAsync(rig.CreateRequest(id));
+        var services = rig.Host.HostServicesOf(id);
+        await rig.StartInstanceAsync(id);
+
+        services.Should().NotBeNull();
+        rig.Host.HostServicesOf(id).Should().BeSameAs(services);
+        rig.Host.HostServicesOf(Guid.NewGuid()).Should().BeNull();
+
+        await rig.DisposeInstanceAsync(id);
+
+        rig.Host.HostServicesOf(id).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task The_host_services_of_an_instance_are_gone_once_its_dispose_has_begun()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        var probe = rig.NewProbe();
+        var releaseDispose = Path.Combine(Path.GetDirectoryName(probe.Path)!, "release-dispose-services");
+        await rig.CreateAsync(rig.CreateRequest(id, probe, ("dispose", "wait:" + releaseDispose)));
+
+        var dispose = rig.DisposeInstanceAsync(id);
+        await probe.WaitForLineAsync("disposing");
+
+        rig.Host.HostServicesOf(id).Should().BeNull();
+        await File.WriteAllTextAsync(releaseDispose, "go");
+        await dispose.WaitAsync(HangGuard);
     }
 
     [Fact]
@@ -480,6 +517,204 @@ public sealed class PoolInstanceHostTests
 
         rig.LogMessages().Where(message => message.StartsWith("fixture instance", StringComparison.Ordinal))
             .Should().Equal("fixture instance 1", "fixture instance 1");
+    }
+
+    [Fact]
+    public async Task A_create_issued_while_a_dispose_runs_is_refused_previous_copy_running_and_succeeds_once_it_ended()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        var probe = rig.NewProbe();
+        var releaseDispose = Path.Combine(Path.GetDirectoryName(probe.Path)!, "release-dispose");
+        var request = rig.CreateRequest(id, probe, ("dispose", "wait:" + releaseDispose));
+        await rig.CreateAsync(request);
+        var disposing = rig.DisposeInstanceAsync(id);
+        await probe.WaitForLineAsync("disposing");
+
+        var refused = await Assert.ThrowsAsync<PoolCallException>(() => rig.CreateAsync(request));
+        await File.WriteAllTextAsync(releaseDispose, "go");
+        await disposing.WaitAsync(HangGuard);
+        await rig.Host.WhenCopyEnded(id).WaitAsync(HangGuard);
+        var recreated = await rig.CreateAsync(request);
+
+        refused.Code.Should().Be(PluginCallCodes.PreviousCopyRunning);
+        recreated.Capabilities.Input.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_create_racing_a_dispose_is_never_answered_instance_exists()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var codes = new List<string?>();
+
+        for (var round = 0; round < 200; round++)
+        {
+            var id = Guid.NewGuid();
+            var probe = rig.NewProbe();
+            var request = rig.CreateRequest(id, probe);
+            await rig.CreateAsync(request);
+            var disposing = rig.DisposeInstanceAsync(id);
+            await probe.WaitForLineAsync("disposed");
+            var racing = rig.CreateAsync(request);
+
+            await disposing.WaitAsync(HangGuard);
+            try
+            {
+                await racing.WaitAsync(HangGuard);
+                codes.Add(null);
+                await rig.DisposeInstanceAsync(id);
+            }
+            catch (PoolCallException failure)
+            {
+                codes.Add(failure.Code);
+            }
+        }
+
+        codes.Should().OnlyContain(code => code == null || code == PluginCallCodes.PreviousCopyRunning);
+    }
+
+    [Fact]
+    public async Task A_start_that_succeeds_after_its_caller_gave_up_is_stopped_before_it_is_disposed()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        var probe = rig.NewProbe();
+        var releaseStart = Path.Combine(Path.GetDirectoryName(probe.Path)!, "release-start");
+        await rig.CreateAsync(rig.CreateRequest(id, probe, ("start", "block:" + releaseStart)));
+        using var cancellation = new CancellationTokenSource();
+        var start = rig.StartInstanceAsync(id, cancellation.Token);
+        await probe.WaitForLineAsync("starting");
+        await cancellation.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => start);
+
+        await rig.DisposeInstanceAsync(id);
+        await File.WriteAllTextAsync(releaseStart, "go");
+        await rig.Host.WhenCopyEnded(id).WaitAsync(HangGuard);
+
+        probe.Lines().Select(line => line.Split(' ')[0]).Where(line => line is "started" or "stopped" or "disposed")
+            .Should().Equal("started", "stopped", "disposed");
+    }
+
+    [Fact]
+    public async Task A_dispose_of_a_started_instance_that_was_not_stopped_stops_it_first()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        var probe = rig.NewProbe();
+        await rig.CreateAsync(rig.CreateRequest(id, probe));
+        await rig.StartInstanceAsync(id);
+
+        await rig.DisposeInstanceAsync(id);
+
+        probe.Lines().Select(line => line.Split(' ')[0]).Where(line => line is "started" or "stopped" or "disposed")
+            .Should().Equal("started", "stopped", "disposed");
+    }
+
+    [Fact]
+    public async Task A_stop_that_began_before_a_late_start_returned_does_not_keep_the_dispose_from_stopping_it()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        var probe = rig.NewProbe();
+        var releaseStart = Path.Combine(Path.GetDirectoryName(probe.Path)!, "release-start");
+        await rig.CreateAsync(rig.CreateRequest(id, probe, ("start", "block:" + releaseStart)));
+        var start = rig.StartInstanceAsync(id);
+        await probe.WaitForLineAsync("starting");
+
+        await rig.StopInstanceAsync(id);
+        await File.WriteAllTextAsync(releaseStart, "go");
+        await start.WaitAsync(HangGuard);
+        await rig.DisposeInstanceAsync(id);
+
+        probe.Lines().Select(line => line.Split(' ')[0]).Where(line => line is "started" or "stopped" or "disposed")
+            .TakeLast(3).Should().Equal("started", "stopped", "disposed");
+    }
+
+    [Fact]
+    public async Task Shutdown_while_an_abandoned_start_runs_stops_the_instance_after_the_start_returned()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        var probe = rig.NewProbe();
+        var releaseStart = Path.Combine(Path.GetDirectoryName(probe.Path)!, "release-start");
+        await rig.CreateAsync(rig.CreateRequest(id, probe, ("start", "block:" + releaseStart)));
+        using var cancellation = new CancellationTokenSource();
+        var start = rig.StartInstanceAsync(id, cancellation.Token);
+        await probe.WaitForLineAsync("starting");
+        await cancellation.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => start);
+
+        var stopping = rig.Host.StopAllAsync(CancellationToken.None);
+        await probe.WaitForLineAsync("stopped");
+        await File.WriteAllTextAsync(releaseStart, "go");
+        await stopping.WaitAsync(HangGuard);
+        await rig.Host.WhenCopyEnded(id).WaitAsync(HangGuard);
+
+        probe.Lines().Select(line => line.Split(' ')[0]).Where(line => line is "started" or "stopped" or "disposed")
+            .TakeLast(3).Should().Equal("started", "stopped", "disposed");
+    }
+
+    [Fact]
+    public async Task Shutdown_stops_a_started_instance_once()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        var probe = rig.NewProbe();
+        await rig.CreateAsync(rig.CreateRequest(id, probe));
+        await rig.StartInstanceAsync(id);
+        await rig.Pair.StopAAsync();
+
+        await rig.Host.StopAllAsync(CancellationToken.None).WaitAsync(HangGuard);
+
+        probe.Lines().Count(line => line == "stopped").Should().Be(1);
+        probe.Lines().Should().Contain("disposed");
+    }
+
+    [Fact]
+    public async Task A_health_getter_that_throws_right_after_start_reports_unhealthy_and_the_start_succeeds()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        await rig.CreateAsync(rig.CreateRequest(id, null, ("health", "throw")));
+
+        var report = await rig.StartInstanceAsync(id);
+
+        report.Status.Should().Be(PluginHealthStatus.Unhealthy);
+        report.Message.Should().Contain(nameof(InvalidOperationException));
+    }
+
+    [Fact]
+    public async Task A_health_getter_that_throws_a_timeout_itself_is_reported_with_its_own_exception_not_as_a_missed_deadline()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        await rig.CreateAsync(rig.CreateRequest(id, null, ("health", "timeout")));
+
+        var report = await rig.StartInstanceAsync(id);
+
+        report.Status.Should().Be(PluginHealthStatus.Unhealthy);
+        report.Message.Should().Contain(nameof(TimeoutException)).And.NotContain("did not answer");
+    }
+
+    [Fact]
+    public async Task A_health_getter_that_hangs_right_after_start_reports_unhealthy_at_the_health_deadline()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        var probe = rig.NewProbe();
+        await rig.CreateAsync(rig.CreateRequest(id, probe, ("health", "hang")));
+
+        var starting = rig.StartInstanceAsync(id);
+        await probe.WaitForLineAsync("health");
+        await rig.HostTime.WhenTimerCreated(PoolInstanceHost.HealthDeadline).WaitAsync(HangGuard);
+        rig.HostTime.Advance(PoolInstanceHost.HealthDeadline);
+        var report = await starting.WaitAsync(HangGuard);
+        await rig.StopInstanceAsync(id);
+        await probe.WaitForLineAsync("stopped");
+
+        report.Status.Should().Be(PluginHealthStatus.Unhealthy);
+        report.Message.Should().Contain("did not answer");
+        probe.Lines().Should().Contain("stopped");
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

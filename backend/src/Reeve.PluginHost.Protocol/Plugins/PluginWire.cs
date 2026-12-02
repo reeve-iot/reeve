@@ -29,9 +29,16 @@ public sealed record CreateInstanceRequest(
     IReadOnlyList<string> GrantedPermissions,
     bool AllDeviceTypesGranted,
     IReadOnlyList<string> GrantedDeviceTypes,
-    int MinimumLogLevel);
+    int MinimumLogLevel,
+    IReadOnlyList<string> Facades);
 
-public sealed record InstanceCapabilities(bool Input, bool Output, bool NotificationSink, bool TypedCommands, bool Redescribe);
+public sealed record InstanceCapabilities(
+    bool Input,
+    bool Output,
+    bool NotificationSink,
+    bool TypedCommands,
+    bool Redescribe,
+    bool PeerCalls);
 
 public sealed record CreateInstanceResponse(InstanceCapabilities Capabilities);
 
@@ -59,3 +66,7 @@ public sealed record RedescribeAnswer(
 public sealed record NotifyRequest(Guid InstanceId, string Title, string Message, string? Level, Guid? UserId);
 
 public sealed record TestNotifyResponse(IReadOnlyList<NotificationChannelResult> Results);
+
+public sealed record PeerCallRequest(Guid InstanceId, string CallerPluginTypeId, Guid CallerInstanceId, string Payload, int Depth);
+
+public sealed record PeerCallResponse(string Result);

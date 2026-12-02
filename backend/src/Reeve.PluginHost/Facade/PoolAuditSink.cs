@@ -5,7 +5,7 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.PluginHost.Facade;
 
-internal sealed class PoolAuditSink(Guid instanceId, IPoolCaller host) : IPluginAuditSink
+internal sealed class PoolAuditSink(Guid instanceId, HostCalls calls) : IPluginAuditSink
 {
     public async Task WriteAsync(
         string action,
@@ -16,12 +16,11 @@ internal sealed class PoolAuditSink(Guid instanceId, IPoolCaller host) : IPlugin
         CancellationToken cancellationToken = default)
     {
         var request = new AuditRequest(instanceId, action, entityType, entityId, actorUserId, PluginValues.ToOptionalElement(metadata));
-        await host.CallAsync(
+        await calls.OrderedAsync(
             HostTargets.Audit,
             request,
             PoolPluginJson.Default.AuditRequest,
             PoolProtocolJson.Default.PoolEmpty,
-            PoolHostServices.OptionsFor(instanceId),
             cancellationToken).ConfigureAwait(false);
     }
 }

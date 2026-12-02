@@ -39,7 +39,7 @@ public sealed class PooledPluginEndToEndTests : PooledManagerTestBase, IAsyncLif
             Options.Create(new PluginPoolsOptions { Default = pool }),
             TimeProvider.System,
             NullLoggerFactory.Instance,
-            [new BaselineHostEndpoints(instances)],
+            [new BaselineHostEndpoints(new HostEndpoints(instances, NullLogger<HostEndpoints>.Instance))],
             new TestHostApplicationLifetime());
         var types = new PooledPluginTypes(
             StoredFixtureDescriptor(),
@@ -62,8 +62,8 @@ public sealed class PooledPluginEndToEndTests : PooledManagerTestBase, IAsyncLif
                 await service.DisposeAsync();
             }
 
-            await manager.StopAllAsync(CancellationToken.None);
-            await supervisor.StopAsync(CancellationToken.None);
+            await Guarded(manager.StopAllAsync(CancellationToken.None), "the manager to stop every instance");
+            await Guarded(supervisor.StopAsync(CancellationToken.None), "the supervisor to stop the pool process");
         }
         finally
         {
@@ -73,6 +73,18 @@ public sealed class PooledPluginEndToEndTests : PooledManagerTestBase, IAsyncLif
             {
                 probe.Dispose();
             }
+        }
+    }
+
+    private static async Task Guarded(Task waited, string waitedFor)
+    {
+        try
+        {
+            await waited.WaitAsync(HangGuard);
+        }
+        catch (TimeoutException)
+        {
+            throw new TimeoutException($"The end-to-end rig waited {HangGuard.TotalSeconds:0} s for {waitedFor}.");
         }
     }
 

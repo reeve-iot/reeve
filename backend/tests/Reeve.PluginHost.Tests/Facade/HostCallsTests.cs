@@ -1,0 +1,283 @@
+using System.Text.Json.Serialization.Metadata;
+using AwesomeAssertions;
+using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Facade;
+using Reeve.PluginHost.Protocol.Messages;
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
+using Xunit;
+
+namespace Reeve.PluginHost.Tests.Facade;
+
+public sealed class HostCallsTests
+{
+    private const string Target = "host.test-facade";
+
+    private static readonly Guid InstanceId = Guid.Parse("0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0");
+
+    [Fact]
+    public async Task A_permission_denial_becomes_the_permission_denied_exception_of_the_sdk()
+    {
+        var original = new PluginPermissionDeniedException("devices.read");
+        var calls = Failing(HostFaultCodes.PermissionDenied, original.Message, (HostFaultData.Permission, "devices.read"));
+
+        var failure = await Assert.ThrowsAsync<PluginPermissionDeniedException>(() => calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None));
+
+        failure.Code.Should().Be("devices.read");
+        failure.Message.Should().Be(original.Message);
+    }
+
+    [Fact]
+    public async Task A_peer_that_is_not_available_keeps_its_message_and_type_id()
+    {
+        var original = new PeerPluginNotAvailableException("acme.peer");
+        var calls = Failing(HostFaultCodes.PeerNotAvailable, original.Message, (HostFaultData.PluginTypeId, "acme.peer"));
+
+        var failure = await Assert.ThrowsAsync<PeerPluginNotAvailableException>(() => calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None));
+
+        failure.PluginTypeId.Should().Be(original.PluginTypeId);
+        failure.Message.Should().Be(original.Message);
+    }
+
+    [Fact]
+    public async Task A_peer_that_is_not_available_keeps_its_detail()
+    {
+        var original = new PeerPluginNotAvailableException("acme.peer", "No instance is running.");
+        var calls = Failing(
+            HostFaultCodes.PeerNotAvailable,
+            original.Message,
+            (HostFaultData.PluginTypeId, "acme.peer"),
+            (HostFaultData.Detail, "No instance is running."));
+
+        var failure = await Assert.ThrowsAsync<PeerPluginNotAvailableException>(() => calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None));
+
+        failure.PluginTypeId.Should().Be(original.PluginTypeId);
+        failure.Message.Should().Be(original.Message);
+    }
+
+    [Fact]
+    public async Task An_ambiguous_peer_keeps_its_message_type_id_and_match_count()
+    {
+        var original = new PeerPluginAmbiguousException("acme.peer", 3);
+        var calls = Failing(
+            HostFaultCodes.PeerAmbiguous,
+            original.Message,
+            (HostFaultData.PluginTypeId, "acme.peer"),
+            (HostFaultData.MatchCount, "3"));
+
+        var failure = await Assert.ThrowsAsync<PeerPluginAmbiguousException>(() => calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None));
+
+        failure.PluginTypeId.Should().Be(original.PluginTypeId);
+        failure.MatchCount.Should().Be(original.MatchCount);
+        failure.Message.Should().Be(original.Message);
+    }
+
+    [Fact]
+    public async Task A_failed_peer_call_becomes_a_peer_invoke_exception_with_its_message()
+    {
+        var calls = Failing(HostFaultCodes.PeerFailed, "The call depth limit was exceeded.");
+
+        var failure = await Assert.ThrowsAsync<PeerInvokeException>(() => calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None));
+
+        failure.Message.Should().Be("The call depth limit was exceeded.");
+    }
+
+    [Fact]
+    public async Task An_invalid_argument_becomes_an_argument_exception_with_its_message()
+    {
+        var calls = Failing(HostFaultCodes.ArgumentInvalid, "The value is wrong.");
+
+        var failure = await Assert.ThrowsAsync<ArgumentException>(() => calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None));
+
+        failure.Message.Should().Be("The value is wrong.");
+    }
+
+    [Fact]
+    public async Task An_invalid_operation_becomes_an_invalid_operation_exception_with_its_message()
+    {
+        var calls = Failing(HostFaultCodes.InvalidOperation, "Not now.");
+
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None));
+
+        failure.Message.Should().Be("Not now.");
+    }
+
+    [Fact]
+    public async Task A_refused_operation_becomes_a_not_supported_exception_with_its_message()
+    {
+        var calls = Failing(HostFaultCodes.NotSupported, "Not here.");
+
+        var failure = await Assert.ThrowsAsync<NotSupportedException>(() => calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None));
+
+        failure.Message.Should().Be("Not here.");
+    }
+
+    [Fact]
+    public async Task A_cancellation_by_the_host_becomes_an_operation_canceled_exception_with_its_message()
+    {
+        var calls = Failing(HostFaultCodes.HostCancelled, "The facade gave up.");
+
+        var failure = await Assert.ThrowsAsync<OperationCanceledException>(() => calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None));
+
+        failure.Message.Should().Be("The facade gave up.");
+    }
+
+    [Fact]
+    public async Task An_exceeded_deadline_becomes_a_timeout_exception_with_its_message()
+    {
+        var calls = Failing(PoolCallCodes.DeadlineExceeded, "The call did not finish in time.");
+
+        var failure = await Assert.ThrowsAsync<TimeoutException>(() => calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None));
+
+        failure.Message.Should().Be("The call did not finish in time.");
+    }
+
+    [Fact]
+    public async Task A_request_that_is_too_large_becomes_an_argument_exception_that_names_the_target()
+    {
+        var calls = Failing(PoolCallCodes.RequestTooLarge, "The request does not fit into a frame of 1048576 bytes.");
+
+        var failure = await Assert.ThrowsAsync<ArgumentException>(() => calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None));
+
+        failure.Message.Should().Be("The value passed to host.test-facade does not fit into one call of 1048576 bytes.");
+    }
+
+    [Fact]
+    public async Task An_unknown_code_becomes_a_host_call_failure_that_names_the_target_and_the_code()
+    {
+        var calls = Failing(HostFaultCodes.HostFailed, "IOException: boom");
+
+        var failure = await Assert.ThrowsAsync<HostCallFailedException>(() => calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None));
+
+        failure.Code.Should().Be(HostFaultCodes.HostFailed);
+        failure.Message.Should().Contain(Target).And.Contain(HostFaultCodes.HostFailed).And.Contain("IOException: boom");
+    }
+
+    [Fact]
+    public async Task An_unknown_code_keeps_the_data_of_the_failure()
+    {
+        var calls = Failing("acme_fault", "It failed.", ("reason", "quota"), ("limit", "5"));
+
+        var failure = await Assert.ThrowsAsync<HostCallFailedException>(() => calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None));
+
+        failure.Code.Should().Be("acme_fault");
+        failure.Data.Should().Equal(new Dictionary<string, string> { ["reason"] = "quota", ["limit"] = "5" });
+    }
+
+    [Fact]
+    public async Task A_failure_without_data_has_empty_data_and_never_null()
+    {
+        var calls = Failing("acme_fault", "It failed.");
+
+        var failure = await Assert.ThrowsAsync<HostCallFailedException>(() => calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None));
+
+        failure.Data.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_fault_whose_data_is_missing_a_required_member_is_a_host_call_failure()
+    {
+        var calls = Failing(HostFaultCodes.PermissionDenied, "Denied.");
+
+        var failure = await Assert.ThrowsAsync<HostCallFailedException>(() => calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None));
+
+        failure.Code.Should().Be(HostFaultCodes.PermissionDenied);
+    }
+
+    [Fact]
+    public async Task An_ordered_call_maps_a_fault_the_same_way()
+    {
+        var calls = Failing(HostFaultCodes.InvalidOperation, "Not now.");
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => calls.OrderedAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None));
+    }
+
+    [Fact]
+    public void A_blocking_call_maps_a_fault_the_same_way()
+    {
+        var calls = Failing(HostFaultCodes.NotSupported, "Not here.");
+
+        var blocking = () => calls.Blocking(Target, new PoolEmpty(), Empty, Empty);
+
+        blocking.Should().Throw<NotSupportedException>().WithMessage("Not here.");
+    }
+
+    [Fact]
+    public void A_blocking_call_answers_the_response_and_carries_the_owner()
+    {
+        var caller = new ScriptedCaller(null);
+        var calls = new HostCalls(InstanceId, caller);
+
+        calls.Blocking(Target, new PoolEmpty(), Empty, Empty);
+
+        caller.Options.Should().ContainSingle().Which.Owner.Should().Be(InstanceId.ToString("N"));
+    }
+
+    [Fact]
+    public async Task A_cancelled_token_stays_a_cancellation()
+    {
+        var calls = new HostCalls(InstanceId, new ScriptedCaller(null));
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+
+        var call = () => calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, cancelled.Token);
+
+        await call.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
+    public async Task A_gated_call_carries_the_owner_and_no_lane()
+    {
+        var caller = new ScriptedCaller(null);
+        var calls = new HostCalls(InstanceId, caller);
+
+        await calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None);
+
+        caller.Options.Should().ContainSingle().Which.Should().Be(new PoolCallOptions(PoolHostServices.CallDeadline, null, InstanceId.ToString("N")));
+    }
+
+    [Fact]
+    public async Task A_baseline_call_carries_the_lane_and_the_owner()
+    {
+        var caller = new ScriptedCaller(null);
+        var calls = new HostCalls(InstanceId, caller);
+
+        await calls.OrderedAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None);
+
+        caller.Options.Should().ContainSingle().Which.Should().Be(new PoolCallOptions(TimeSpan.FromSeconds(30), InstanceId.ToString("N"), InstanceId.ToString("N")));
+    }
+
+    [Fact]
+    public async Task A_call_with_its_own_deadline_carries_it()
+    {
+        var caller = new ScriptedCaller(null);
+        var calls = new HostCalls(InstanceId, caller);
+
+        await calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None, TimeSpan.FromMinutes(5));
+
+        caller.Options.Should().ContainSingle().Which.Deadline.Should().Be(TimeSpan.FromMinutes(5));
+    }
+
+    private static JsonTypeInfo<PoolEmpty> Empty => PoolProtocolJson.Default.PoolEmpty;
+
+    private static HostCalls Failing(string code, string message, params (string Key, string Value)[] data) =>
+        new(InstanceId, new ScriptedCaller(new PoolCallException(code, message, data.ToDictionary(pair => pair.Key, pair => pair.Value))));
+
+    private sealed class ScriptedCaller(PoolCallException? failure) : IPoolCaller
+    {
+        public List<PoolCallOptions> Options { get; } = [];
+
+        public Task<TResponse> CallAsync<TRequest, TResponse>(
+            string target,
+            TRequest request,
+            JsonTypeInfo<TRequest> requestInfo,
+            JsonTypeInfo<TResponse> responseInfo,
+            PoolCallOptions options,
+            CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Options.Add(options);
+            return failure is null ? Task.FromResult((TResponse)(object)new PoolEmpty()) : Task.FromException<TResponse>(failure);
+        }
+    }
+}

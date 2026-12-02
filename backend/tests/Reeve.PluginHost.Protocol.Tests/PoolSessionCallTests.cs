@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using AwesomeAssertions;
 using Reeve.PluginHost.Protocol.Frames;
+using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Session;
 using Xunit;
 
@@ -394,6 +395,113 @@ public sealed class PoolSessionCallTests
 
         var thrown = (await call.Should().ThrowAsync<PoolCallException>()).Which;
         thrown.Message.Should().Be(new string('m', PoolCallLimits.MaxErrorMessageLength - 1));
+    }
+
+    [Fact]
+    public async Task Error_data_reaches_the_caller()
+    {
+        await using var pair = new SessionPair();
+        pair.B.Handle("fail", (_, _, _) => throw new PoolCallException("x", "m", new Dictionary<string, string> { ["k"] = "v" }));
+        await pair.StartAsync();
+
+        var call = () => pair.A.CallAsync("fail", Json("null"));
+
+        var thrown = (await call.Should().ThrowAsync<PoolCallException>()).Which;
+        thrown.Code.Should().Be("x");
+        thrown.Data["k"].Should().Be("v");
+    }
+
+    [Fact]
+    public async Task Error_data_beyond_the_limits_is_dropped_or_cut()
+    {
+        await using var pair = new SessionPair();
+        var data = Enumerable.Range(0, 10).ToDictionary(index => $"k{index}", index => index == 0 ? new string('v', 600) : "v");
+        pair.B.Handle("fail", (_, _, _) => throw new PoolCallException("x", "m", data));
+        await pair.StartAsync();
+
+        var call = () => pair.A.CallAsync("fail", Json("null"));
+
+        var thrown = (await call.Should().ThrowAsync<PoolCallException>()).Which;
+        thrown.Data.Should().HaveCount(PoolCallLimits.MaxErrorDataEntries);
+        thrown.Data.Values.Should().OnlyContain(value => value.Length <= PoolCallLimits.MaxErrorDataValueLength);
+    }
+
+    [Fact]
+    public async Task An_error_data_value_cut_inside_a_surrogate_pair_keeps_valid_text()
+    {
+        await using var pair = new SessionPair();
+        var value = new string('v', PoolCallLimits.MaxErrorDataValueLength - 1) + "\U0001F600" + "tail";
+        pair.B.Handle("fail", (_, _, _) => throw new PoolCallException("x", "m", new Dictionary<string, string> { ["k"] = value }));
+        await pair.StartAsync();
+
+        var call = () => pair.A.CallAsync("fail", Json("null"));
+
+        (await call.Should().ThrowAsync<PoolCallException>()).Which.Data["k"].Should().Be(new string('v', PoolCallLimits.MaxErrorDataValueLength - 1));
+    }
+
+    [Fact]
+    public async Task A_failure_without_data_has_empty_data()
+    {
+        await using var pair = new SessionPair();
+        pair.B.Handle("fail", (_, _, _) => throw new PoolCallException("x", "m"));
+        await pair.StartAsync();
+
+        var call = () => pair.A.CallAsync("fail", Json("null"));
+
+        (await call.Should().ThrowAsync<PoolCallException>()).Which.Data.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_request_larger_than_a_frame_fails_that_call_with_request_too_large_and_keeps_the_session()
+    {
+        await using var pair = new SessionPair();
+        pair.B.Handle("echo", (_, payload, _) => Task.FromResult(payload));
+        await pair.StartAsync();
+
+        var large = () => pair.A.CallAsync("echo", Json("\"" + new string('x', PoolFrameCodec.MaxFrameBytes) + "\"")).WaitAsync(TimeSpan.FromSeconds(60));
+
+        var thrown = (await large.Should().ThrowAsync<PoolCallException>()).Which;
+        thrown.Code.Should().Be(PoolCallCodes.RequestTooLarge);
+        thrown.Message.Should().Be($"The request does not fit into a frame of {PoolFrameCodec.MaxFrameBytes} bytes.");
+        (await pair.A.CallAsync("echo", Json("1"))).GetInt32().Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    public async Task The_largest_request_that_fits_a_frame_is_sent_and_one_byte_more_is_refused(int excess, bool fits)
+    {
+        await using var pair = new SessionPair();
+        pair.B.Handle("echo", (_, payload, _) => Task.FromResult(payload));
+        await pair.StartAsync();
+        var empty = PoolProtocolJson.ToFrame(PoolFrameKind.Request, new PoolRequest(1, "echo", Json("\"\""), null, null), PoolProtocolJson.Default.PoolRequest);
+        var fill = PoolFrameCodec.MaxFrameBytes - (empty.Payload.Length + 1) + excess;
+
+        var call = () => pair.A.CallAsync("echo", Json("\"" + new string('x', fill) + "\"")).WaitAsync(TimeSpan.FromSeconds(60));
+
+        if (fits)
+        {
+            (await call()).GetString()!.Length.Should().Be(fill);
+        }
+        else
+        {
+            (await call.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.RequestTooLarge);
+        }
+    }
+
+    [Fact]
+    public async Task An_error_data_key_and_code_from_a_handler_are_cut()
+    {
+        await using var pair = new SessionPair();
+        var key = new string('k', PoolCallLimits.MaxErrorDataKeyLength + 50);
+        pair.B.Handle("fail", (_, _, _) => throw new PoolCallException(new string('c', PoolCallLimits.MaxErrorCodeLength + 50), "m", new Dictionary<string, string> { [key] = "v" }));
+        await pair.StartAsync();
+
+        var call = () => pair.A.CallAsync("fail", Json("null"));
+
+        var thrown = (await call.Should().ThrowAsync<PoolCallException>()).Which;
+        thrown.Code.Should().HaveLength(PoolCallLimits.MaxErrorCodeLength);
+        thrown.Data.Keys.Should().ContainSingle().Which.Should().HaveLength(PoolCallLimits.MaxErrorDataKeyLength);
     }
 
     private static JsonElement Json(string json)

@@ -192,7 +192,7 @@ public sealed class BaselineHostEndpointsTests
         var instance = rig.NewInstance();
         await instance.Plugin.StartAsync(CancellationToken.None);
         var input = instance.Plugin.TryGetCapability<IInputPlugin>()!;
-        instance.Events.DeviceStateChangedAsync(Source, "{}", Arg.Any<CancellationToken>()).Throws(new InvalidOperationException("boom"));
+        instance.Events.DeviceStateChangedAsync(Source, "{}", Arg.Any<CancellationToken>()).Throws(new IOException("boom"));
 
         var direct = () => rig.FromPoolAsync(
             HostTargets.DeviceEvent,
@@ -201,8 +201,8 @@ public sealed class BaselineHostEndpointsTests
         var viaPlugin = () => input.SendDeviceCommandAsync(Source, "echo", "{}", CancellationToken.None);
 
         var refused = await direct.Should().ThrowAsync<PoolCallException>();
-        refused.Which.Code.Should().Be(PluginCallCodes.PluginFailed);
-        refused.Which.Message.Should().Be("InvalidOperationException: boom");
+        refused.Which.Code.Should().Be(HostFaultCodes.HostFailed);
+        refused.Which.Message.Should().Be("IOException: boom");
         var failed = await viaPlugin.Should().ThrowAsync<PooledPluginCallException>();
         failed.Which.Code.Should().Be(PluginCallCodes.PluginFailed);
         failed.Which.Message.Should().Contain("boom");

@@ -332,7 +332,11 @@ public sealed partial class PoolSession : IAsyncDisposable
             return;
         }
 
-        completion.TrySetException(new PoolCallException(response.Error!.Code, response.Error.Message));
+        var error = response.Error!;
+        completion.TrySetException(new PoolCallException(
+            PoolErrorLimits.Cut(error.Code, PoolCallLimits.MaxErrorCodeLength),
+            PoolErrorLimits.Cut(error.Message, PoolCallLimits.MaxErrorMessageLength),
+            PoolErrorLimits.CutData(error.Data)));
     }
 
     private void SendHeartbeat()
@@ -485,7 +489,7 @@ public sealed partial class PoolSession : IAsyncDisposable
                 }
                 catch (PoolCallException exception)
                 {
-                    response = PoolResponses.Failed(request.Id, exception.Code, exception.Message);
+                    response = PoolResponses.Failed(request.Id, exception.Code, exception.Message, exception.Data);
                 }
                 catch (Exception exception) when (!call.Cancellation.IsCancellationRequested)
                 {
@@ -558,6 +562,15 @@ public sealed partial class PoolSession : IAsyncDisposable
         try
         {
             var frame = PoolProtocolJson.ToFrame(PoolFrameKind.Request, request, PoolProtocolJson.Default.PoolRequest);
+            if (frame.Payload.Length + 1 > PoolFrameCodec.MaxFrameBytes)
+            {
+                pending.TryRemove(call.Id, out _);
+                call.Completion.TrySetException(new PoolCallException(
+                    PoolCallCodes.RequestTooLarge,
+                    $"The request does not fit into a frame of {PoolFrameCodec.MaxFrameBytes} bytes."));
+                return;
+            }
+
             using var wait = CancellationTokenSource.CreateLinkedTokenSource(sessionCancellation.Token, call.Abandoned.Token);
             await WriteFrameAsync(frame, () => !call.Completion.Task.IsCompleted, () => call.Written = true, wait.Token).ConfigureAwait(false);
         }
@@ -644,20 +657,10 @@ public sealed partial class PoolSession : IAsyncDisposable
 
     private static class PoolResponses
     {
-        public static PoolResponse Failed(long id, string code, string message) =>
-            new(id, false, null, new PoolError(code, CutMessage(message)));
-
-        private static string CutMessage(string message)
-        {
-            if (message.Length <= PoolCallLimits.MaxErrorMessageLength)
-            {
-                return message;
-            }
-
-            var length = char.IsHighSurrogate(message[PoolCallLimits.MaxErrorMessageLength - 1])
-                ? PoolCallLimits.MaxErrorMessageLength - 1
-                : PoolCallLimits.MaxErrorMessageLength;
-            return message[..length];
-        }
+        public static PoolResponse Failed(long id, string code, string message, IReadOnlyDictionary<string, string>? data = null) =>
+            new(id, false, null, new PoolError(
+                PoolErrorLimits.Cut(code, PoolCallLimits.MaxErrorCodeLength),
+                PoolErrorLimits.Cut(message, PoolCallLimits.MaxErrorMessageLength),
+                PoolErrorLimits.CutData(data)));
     }
 }

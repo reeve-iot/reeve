@@ -17,6 +17,8 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
 
     public static readonly TimeSpan LateStopBudget = TimeSpan.FromSeconds(30);
 
+    public static readonly TimeSpan HealthDeadline = TimeSpan.FromSeconds(2);
+
     private readonly ConcurrentDictionary<Guid, PoolInstanceSlot> slots = new();
     private readonly PluginTypeDescriber describer = new();
     private readonly ILogger logger = loggerFactory.CreateLogger<PoolInstanceHost>();
@@ -37,7 +39,7 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
             PoolPluginJson.Default.PluginTypeDescriptor,
             (request, _, _) => Task.FromResult(describer.Describe(request)));
         session.Handle(PluginTargets.Create, PoolPluginJson.Default.CreateInstanceRequest, PoolPluginJson.Default.CreateInstanceResponse, (request, _, _) => CreateAsync(request));
-        session.Handle(PluginTargets.Start, instance, health, (request, _, token) => Find(request.InstanceId).StartAsync(token));
+        session.Handle(PluginTargets.Start, instance, health, (request, _, token) => Find(request.InstanceId).StartAsync(timeProvider, token));
         session.Handle(PluginTargets.Stop, instance, empty, async (request, _, token) =>
         {
             await Find(request.InstanceId).StopAsync(token).ConfigureAwait(false);
@@ -106,6 +108,9 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
 
     public async ValueTask DisposeAsync() => await StopAllAsync(CancellationToken.None).ConfigureAwait(false);
 
+    internal PoolHostServices? HostServicesOf(Guid instanceId) =>
+        slots.TryGetValue(instanceId, out var slot) ? slot.TryHostServices() : null;
+
     internal Task WhenCopyEnded(Guid instanceId) =>
         slots.TryGetValue(instanceId, out var slot) ? slot.Ended : Task.CompletedTask;
 
@@ -149,14 +154,14 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
             return;
         }
 
-        await DisposeTicketAsync(slot, ticket.Instance, ticket.Call!, cancellationToken).ConfigureAwait(false);
+        await DisposeTicketAsync(slot, ticket.Instance, ticket.Call!, Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false);
     }
 
-    private static async Task DisposeTicketAsync(PoolInstanceSlot slot, PoolInstance instance, LifecycleCall call, CancellationToken cancellationToken)
+    private async Task DisposeTicketAsync(PoolInstanceSlot slot, PoolInstance instance, LifecycleCall call, TimeSpan stopBudget, CancellationToken cancellationToken)
     {
         try
         {
-            await instance.DisposeAsync(call, cancellationToken).ConfigureAwait(false);
+            await instance.DisposeAsync(call, timeProvider, stopBudget, logger, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -169,12 +174,7 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
         try
         {
             await Task.WhenAll(ticket.InFlight.Select(call => call.Ended)).ConfigureAwait(false);
-            if (ticket.InFlight.Any(call => call.Kind == LifecycleKind.Start && call.Succeeded))
-            {
-                await ticket.Instance.StopAfterLateStartAsync(timeProvider, LateStopBudget, logger).ConfigureAwait(false);
-            }
-
-            await DisposeTicketAsync(slot, ticket.Instance, slot.ContinueDispose(), CancellationToken.None).ConfigureAwait(false);
+            await DisposeTicketAsync(slot, ticket.Instance, slot.ContinueDispose(), LateStopBudget, CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception exception)
         {
@@ -194,15 +194,16 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
         {
             if (slots.TryGetValue(instanceId, out var existing))
             {
-                if (existing.IsGone)
+                switch (existing.Presence)
                 {
-                    Remove(existing);
-                    continue;
+                    case PoolInstanceSlot.SlotPresence.Gone:
+                        Remove(existing);
+                        continue;
+                    case PoolInstanceSlot.SlotPresence.Ending:
+                        throw new PoolCallException(PluginCallCodes.PreviousCopyRunning, $"A lifecycle call of an earlier copy of the instance {instanceId:N} is still running.");
+                    default:
+                        throw InstanceExists(instanceId);
                 }
-
-                throw existing.IsEnding
-                    ? new PoolCallException(PluginCallCodes.PreviousCopyRunning, $"A lifecycle call of an earlier copy of the instance {instanceId:N} is still running.")
-                    : InstanceExists(instanceId);
             }
         }
 
@@ -222,7 +223,7 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
                 throw new PoolCallException(PluginCallCodes.PluginFailed, "The pool is shutting down and creates no instances.");
             }
 
-            var services = new PoolHostServices(request, host, timeProvider);
+            var services = new PoolHostServices(request, host, timeProvider, loggerFactory);
             PoolInstance instance;
             try
             {
@@ -234,7 +235,7 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
                 throw;
             }
 
-            slot.Publish(instance);
+            slot.Publish(instance, services);
             return new CreateInstanceResponse(instance.Capabilities);
         }
         catch

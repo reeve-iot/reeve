@@ -206,7 +206,8 @@ public sealed class DotnetPoolProcessLauncherTests
             [],
             true,
             [],
-            0);
+            0,
+            Facades: []);
         await session.CallAsync(PluginTargets.Create, create, PoolPluginJson.Default.CreateInstanceRequest, PoolPluginJson.Default.CreateInstanceResponse);
         await session.CallAsync(PluginTargets.Start, new InstanceRef(instanceId), PoolPluginJson.Default.InstanceRef, PoolPluginJson.Default.PluginHealthReport);
     }

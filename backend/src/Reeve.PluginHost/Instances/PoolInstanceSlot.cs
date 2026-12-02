@@ -1,3 +1,4 @@
+using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 
@@ -14,6 +15,14 @@ internal sealed class PoolInstanceSlot(Guid instanceId, Action<PoolInstanceSlot>
     private int shutdownClaimed;
     private SlotState state = SlotState.Creating;
     private PoolInstance? instance;
+    private PoolHostServices? hostServices;
+
+    internal enum SlotPresence
+    {
+        Present,
+        Ending,
+        Gone,
+    }
 
     private enum SlotState
     {
@@ -31,35 +40,30 @@ internal sealed class PoolInstanceSlot(Guid instanceId, Action<PoolInstanceSlot>
 
     public Task Ended => ended.Task;
 
-    public bool IsEnding
+    public SlotPresence Presence
     {
         get
         {
             lock (gate)
             {
-                return state is SlotState.Deferred or SlotState.Disposing or SlotState.Draining;
-            }
-        }
-    }
-
-    public bool IsGone
-    {
-        get
-        {
-            lock (gate)
-            {
-                return state == SlotState.Gone;
+                return state switch
+                {
+                    SlotState.Gone => SlotPresence.Gone,
+                    SlotState.Deferred or SlotState.Disposing or SlotState.Draining => SlotPresence.Ending,
+                    _ => SlotPresence.Present,
+                };
             }
         }
     }
 
     public bool TryClaimShutdown() => Interlocked.Exchange(ref shutdownClaimed, 1) == 0;
 
-    public void Publish(PoolInstance created)
+    public void Publish(PoolInstance created, PoolHostServices? services = null)
     {
         lock (gate)
         {
             instance = created;
+            hostServices = services;
             state = SlotState.Live;
         }
 
@@ -90,6 +94,14 @@ internal sealed class PoolInstanceSlot(Guid instanceId, Action<PoolInstanceSlot>
         lock (gate)
         {
             return state == SlotState.Live ? instance : null;
+        }
+    }
+
+    public PoolHostServices? TryHostServices()
+    {
+        lock (gate)
+        {
+            return state == SlotState.Live ? hostServices : null;
         }
     }
 

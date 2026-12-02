@@ -46,6 +46,45 @@ public sealed class PoolLossRecoveryTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task The_bindings_of_a_lost_replica_are_unbound_when_the_loss_is_observed_not_when_the_restart_runs()
+    {
+        var cleanup = new RecordingCleanup();
+        var bindings = new PooledInstances([cleanup], NullLogger<PooledInstances>.Instance);
+        var replica = replicas.Publish();
+        var host = Substitute.For<IPluginHostServices>();
+        var lost = Enumerable.Range(0, 3).Select(_ => new PooledBinding(Guid.NewGuid(), replica.ReplicaId, host)).ToList();
+        var elsewhere = new PooledBinding(Guid.NewGuid(), PoolReplicaId.New(), host);
+        foreach (var binding in lost.Append(elsewhere))
+        {
+            bindings.Bind(binding);
+        }
+
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        manager.RestartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(async call =>
+            {
+                await release.Task;
+                return await Record(call.Arg<Guid>());
+            });
+        Expect(3);
+        var recovery = new PoolLossRecovery(replicas, bindings, manager, NullLogger<PoolLossRecovery>.Instance);
+        services.Add(recovery);
+        await recovery.StartAsync(CancellationToken.None);
+        await replicas.ServedAsync(replica).WaitAsync(HangGuard);
+
+        await replicas.LoseAsync(replica);
+        await cleanup.WhenCalledAsync(3, HangGuard);
+
+        RestartedIds().Should().BeEmpty();
+        cleanup.Calls.Should().BeEquivalentTo(lost);
+        bindings.Find(elsewhere.InstanceId, elsewhere.ReplicaId).Should().BeSameAs(elsewhere);
+        release.SetResult();
+        await restartCount.Task.WaitAsync(HangGuard);
+        RestartedIds().Should().BeEquivalentTo(lost.Select(binding => binding.InstanceId));
+        cleanup.Calls.Should().HaveCount(3);
+    }
+
+    [Fact]
     public async Task Instances_bound_to_no_replica_are_left_alone()
     {
         var replica = replicas.Publish();

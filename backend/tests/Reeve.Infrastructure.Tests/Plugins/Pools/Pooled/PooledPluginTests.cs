@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using NSubstitute;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Discovery;
 using Reeve.PluginAbstractions.Reload;
@@ -29,6 +30,7 @@ namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 public sealed class PooledPluginTests
 {
     private const string Source = "dev-1";
+    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
     [Fact]
     public async Task The_factory_answers_its_metadata_from_the_descriptor()
@@ -118,6 +120,20 @@ public sealed class PooledPluginTests
     }
 
     [Fact]
+    public async Task A_plugin_whose_health_getter_throws_at_start_is_running_and_unhealthy()
+    {
+        await using var rig = await PooledRig.StartAsync();
+        var instance = rig.NewInstance(("health", "throw"));
+
+        await instance.Plugin.StartAsync(CancellationToken.None).WaitAsync(HangGuard);
+        var health = instance.Plugin.GetHealth();
+
+        health.Status.Should().Be(PluginHealthStatus.Unhealthy);
+        health.Message.Should().Contain(nameof(InvalidOperationException));
+        instance.Plugin.TryGetCapability<IInputPlugin>().Should().NotBeNull();
+    }
+
+    [Fact]
     public async Task A_start_cancelled_by_its_caller_ends_promptly()
     {
         await using var rig = await PooledRig.StartAsync();
@@ -201,7 +217,7 @@ public sealed class PooledPluginTests
         var instance = rig.NewInstance();
         var request = new CreateInstanceRequest(
             instance.InstanceId, PooledRig.FixtureTypeId, PoolFixtureAssemblies.PathOf("PluginForPool"),
-            new Dictionary<string, string>(), rig.ReplicaId.Value.ToString("D"), [], true, [], 0);
+            new Dictionary<string, string>(), rig.ReplicaId.Value.ToString("D"), [], true, [], 0, Facades: []);
         await rig.Calls.CallAsync(
             PluginTargets.Create, request, PoolPluginJson.Default.CreateInstanceRequest,
             PoolPluginJson.Default.CreateInstanceResponse, new PoolCallOptions(), CancellationToken.None);
@@ -225,7 +241,7 @@ public sealed class PooledPluginTests
         await rig.Time.WaitForTimerAsync(PooledPlugin.CallDeadline);
         rig.Time.Advance(PooledPlugin.CallDeadline);
 
-        await Assert.ThrowsAsync<TimeoutException>(() => command);
+        await Assert.ThrowsAsync<TimeoutException>(() => command).WaitAsync(HangGuard);
     }
 
     [Fact]
@@ -289,6 +305,37 @@ public sealed class PooledPluginTests
     }
 
     [Fact]
+    public async Task Calls_of_an_instance_carry_its_owner_and_lifecycle_and_health_calls_carry_none()
+    {
+        await using var rig = await PooledRig.StartAsync();
+        var instance = rig.NewInstance(("redescribe", "described"));
+        var owner = instance.InstanceId.ToString("N");
+        await instance.Plugin.StartAsync(CancellationToken.None);
+        var input = instance.Plugin.TryGetCapability<IInputPlugin>()!;
+        var sink = instance.Plugin.TryGetCapability<INotificationSink>()!;
+
+        await input.TriggerResyncAsync(CancellationToken.None);
+        await input.SendDeviceCommandAsync(Source, "set-health", "\"Degraded\"", CancellationToken.None);
+        await input.SendDeviceCommandAsync(Source, DeviceCommand.Single(DeviceType.Switch, DeviceCommandValue.Toggle("power", true)), CancellationToken.None);
+        await input.RedescribeDeviceAsync(Source, new RedescribeOptions(), CancellationToken.None);
+        await sink.SendNotificationAsync("hello", "world", "info", null, CancellationToken.None);
+        await sink.TestNotificationAsync("hello", "world", null, null, CancellationToken.None);
+        instance.Plugin.GetHealth();
+        await instance.Plugin.HealthSettled;
+        await instance.Plugin.DisposeAsync();
+
+        foreach (var target in new[] { PluginTargets.Resync, PluginTargets.Command, PluginTargets.TypedCommand, PluginTargets.Redescribe, PluginTargets.Notify, PluginTargets.TestNotify })
+        {
+            rig.Calls.OwnersOf(target).Should().Equal([owner], target);
+        }
+
+        foreach (var target in new[] { PluginTargets.Create, PluginTargets.Start, PluginTargets.Dispose, PluginTargets.Health })
+        {
+            rig.Calls.OwnersOf(target).Should().NotBeEmpty(target).And.OnlyContain(candidate => candidate == null, target);
+        }
+    }
+
+    [Fact]
     public async Task Disposing_an_older_object_does_not_unbind_a_newer_object_of_the_same_instance()
     {
         await using var rig = await PooledRig.StartAsync();
@@ -338,6 +385,82 @@ public sealed class PooledPluginTests
         await instance.Plugin.DisposeAsync();
         rig.Calls.Targets.Should().HaveCount(callsBefore);
         instance.Binding.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(PooledEnd.FailedStart)]
+    [InlineData(PooledEnd.Dispose)]
+    [InlineData(PooledEnd.LostPool)]
+    public async Task A_failed_start_a_dispose_and_a_lost_pool_each_run_the_cleanups(PooledEnd end)
+    {
+        var cleanup = new RecordingCleanup();
+        await using var rig = await PooledRig.StartAsync(cleanup: cleanup);
+        var manager = Substitute.For<IPluginInstanceManager>();
+        manager.RestartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<CallResult>(new CallResult.Ok("1.0.0")));
+        var recovery = new PoolLossRecovery(new ServesOnce(rig.Replicas), rig.Instances, manager, NullLogger<PoolLossRecovery>.Instance);
+        await recovery.StartAsync(CancellationToken.None);
+        try
+        {
+            var instance = end == PooledEnd.FailedStart ? rig.NewInstance(("start", "throw")) : rig.NewInstance();
+            if (end == PooledEnd.FailedStart)
+            {
+                var start = () => instance.Plugin.StartAsync(CancellationToken.None);
+                await start.Should().ThrowAsync<PooledPluginCallException>();
+            }
+            else
+            {
+                await instance.Plugin.StartAsync(CancellationToken.None);
+                cleanup.Calls.Should().BeEmpty();
+            }
+
+            if (end == PooledEnd.Dispose)
+            {
+                await instance.Plugin.DisposeAsync();
+            }
+
+            if (end == PooledEnd.LostPool)
+            {
+                await rig.LoseReplica();
+                await cleanup.WhenCalledAsync(1, HangGuard);
+                await instance.Plugin.DisposeAsync();
+            }
+
+            var unbound = cleanup.Calls.Should().ContainSingle().Subject;
+            unbound.InstanceId.Should().Be(instance.InstanceId);
+            unbound.ReplicaId.Should().Be(rig.ReplicaId);
+            unbound.HostServices.Should().BeSameAs(instance.Host);
+        }
+        finally
+        {
+            await recovery.StopAsync(CancellationToken.None);
+            recovery.Dispose();
+        }
+    }
+
+    private sealed class ServesOnce(IPoolReplicas inner) : IPoolReplicas
+    {
+        private int served;
+
+        public PoolReplica? TryGetLocal(string poolId) => inner.TryGetLocal(poolId);
+
+        public async Task<PoolReplica> WaitForLocalAsync(string poolId, CancellationToken cancellationToken)
+        {
+            if (Interlocked.Exchange(ref served, 1) == 0)
+            {
+                return await inner.WaitForLocalAsync(poolId, cancellationToken);
+            }
+
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            throw new InvalidOperationException();
+        }
+    }
+
+    public enum PooledEnd
+    {
+        FailedStart,
+        Dispose,
+        LostPool,
     }
 
     [Fact]

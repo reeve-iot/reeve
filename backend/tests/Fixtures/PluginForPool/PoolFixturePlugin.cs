@@ -87,6 +87,10 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
         }
 
         Probe($"started {Environment.ProcessId}");
+        if (Setting("echo", "") is { Length: > 0 } field && _config.TryGetValue(field, out var echoed))
+        {
+            Probe(echoed);
+        }
     }
 
     public async Task StopAsync(CancellationToken cancellationToken)
@@ -112,6 +116,8 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
         {
             case "throw":
                 throw new InvalidOperationException("health refused");
+            case "timeout":
+                throw new TimeoutException("health getter timed out itself");
             case "hang":
                 NeverSet.Wait();
                 break;

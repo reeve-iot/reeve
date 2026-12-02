@@ -19,19 +19,23 @@ internal sealed class PooledRig : IAsyncDisposable
 {
     public const string FixtureTypeId = "pool-fixture";
 
+    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
+
     private readonly CancellationTokenSource lost = new();
     private readonly GatedPoolCaller backendCaller;
     private readonly GatedPoolCaller poolCaller;
     private readonly List<ProbeFile> probes = [];
+    private readonly List<string> gates = [];
     private bool plugsHang;
 
-    private PooledRig(PoolSessionOptions? sessionOptions)
+    private PooledRig(PoolSessionOptions? sessionOptions, IPooledInstanceCleanup? cleanup)
     {
+        Instances = cleanup is null ? new PooledInstances() : new PooledInstances([cleanup], NullLogger<PooledInstances>.Instance);
         Pair = new SessionPair(sessionOptions, Time);
         poolCaller = new GatedPoolCaller(Pair.B, Pair.TimeB);
         Host = new PoolInstanceHost(poolCaller, HostTime, NullLoggerFactory.Instance);
         Host.Register(Pair.B);
-        new BaselineHostEndpoints(Instances).Register(Pair.A, ReplicaId);
+        new BaselineHostEndpoints(new HostEndpoints(Instances, NullLogger<HostEndpoints>.Instance)).Register(Pair.A, ReplicaId);
         backendCaller = new GatedPoolCaller(Pair.A, Time);
         Calls = new RecordingPoolCaller(backendCaller);
         Replicas = new FixedReplicas(new PoolReplica(PoolIds.Default, ReplicaId, Environment.ProcessId, Calls, lost.Token));
@@ -44,7 +48,7 @@ internal sealed class PooledRig : IAsyncDisposable
 
     public ObservedTimeProvider HostTime { get; } = new();
 
-    public PooledInstances Instances { get; } = new();
+    public PooledInstances Instances { get; }
 
     public PoolReplicaId ReplicaId { get; } = PoolReplicaId.New();
 
@@ -60,9 +64,9 @@ internal sealed class PooledRig : IAsyncDisposable
 
     public PooledPluginFactory Factory { get; }
 
-    public static async Task<PooledRig> StartAsync(PoolSessionOptions? sessionOptions = null)
+    public static async Task<PooledRig> StartAsync(PoolSessionOptions? sessionOptions = null, IPooledInstanceCleanup? cleanup = null)
     {
-        var rig = new PooledRig(sessionOptions);
+        var rig = new PooledRig(sessionOptions, cleanup);
         await rig.Pair.StartAsync();
         return rig;
     }
@@ -79,7 +83,8 @@ internal sealed class PooledRig : IAsyncDisposable
     public RigInstance NewInstance(Guid instanceId, params (string Key, string Value)[] config)
     {
         var fakes = PoolHostFakes.Create();
-        plugsHang |= config.Any(pair => pair.Key is "start" or "stop" && pair.Value == "hang");
+        plugsHang |= config.Any(PoolFixtureGates.Hangs);
+        gates.AddRange(PoolFixtureGates.PathsIn(config));
         var plugin = (PooledPlugin)Factory.Create(instanceId, config.ToDictionary(pair => pair.Key, pair => pair.Value), fakes.Host);
         return new RigInstance(instanceId, fakes.Host, fakes.Logger, fakes.Events, fakes.Audit, fakes.Issues, fakes.Protector, plugin, Instances, ReplicaId);
     }
@@ -102,18 +107,28 @@ internal sealed class PooledRig : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        PoolFixtureGates.ReleaseAll(gates);
         var timers = HostTime.CreatedCount(PoolInstanceHost.ShutdownBudget);
         var stopping = Host.StopAllAsync(CancellationToken.None);
-        while (plugsHang && !stopping.IsCompleted)
+        using var guard = new CancellationTokenSource();
+        var expired = Task.Delay(HangGuard, guard.Token);
+        while (!stopping.IsCompleted)
         {
-            timers++;
-            await Task.WhenAny(stopping, HostTime.WaitForTimerAsync(PoolInstanceHost.ShutdownBudget, timers));
-            if (!stopping.IsCompleted)
+            var timerCreated = plugsHang ? HostTime.WaitForTimerAsync(PoolInstanceHost.ShutdownBudget, timers + 1) : new TaskCompletionSource().Task;
+            var finished = await Task.WhenAny(stopping, timerCreated, expired);
+            if (finished == expired)
             {
+                throw new TimeoutException($"The pooled rig waited {HangGuard.TotalSeconds:0} s for the pool instance host to stop every instance and it had not.");
+            }
+
+            if (finished == timerCreated)
+            {
+                timers++;
                 HostTime.Advance(TimeSpan.FromMinutes(1));
             }
         }
 
+        await guard.CancelAsync();
         await stopping;
         poolCaller.Dispose();
         backendCaller.Dispose();

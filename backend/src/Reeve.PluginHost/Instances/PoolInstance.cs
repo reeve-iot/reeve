@@ -14,38 +14,92 @@ internal sealed partial class PoolInstance(
     IAsyncDisposable services,
     PoolInstanceSlot slot)
 {
+    private const int NotStarted = 0;
+    private const int Started = 1;
+    private const int StopBegun = 2;
+
     private readonly object healthGate = new();
     private Task<PluginHealthReport>? healthRead;
+    private int lifecycle;
 
     public InstanceCapabilities Capabilities { get; } = new(
         plugin is IInputPlugin,
         plugin is IOutputPlugin,
         plugin is INotificationSink,
         plugin is IInputPlugin { SupportsTypedCommands: true },
-        plugin is IInputPlugin { SupportsRedescribe: true });
+        plugin is IInputPlugin { SupportsRedescribe: true },
+        PeerCalls: false);
 
-    public async Task<PluginHealthReport> StartAsync(CancellationToken cancellationToken)
+    public async Task<PluginHealthReport> StartAsync(TimeProvider time, CancellationToken cancellationToken)
     {
-        await RunAsync(plugin.StartAsync, cancellationToken, slot.BeginCall(LifecycleKind.Start)).ConfigureAwait(false);
-        slot.Live();
-        return await HealthAsync(cancellationToken).ConfigureAwait(false);
+        await RunAsync(
+                async token =>
+                {
+                    await plugin.StartAsync(token).ConfigureAwait(false);
+                    Interlocked.CompareExchange(ref lifecycle, Started, NotStarted);
+                },
+                cancellationToken,
+                slot.BeginCall(LifecycleKind.Start))
+            .ConfigureAwait(false);
+        var health = slot.BeginCall(LifecycleKind.Health);
+        var read = CurrentHealthRead();
+        health.Attach(read);
+        try
+        {
+            return await read.WaitAsync(PoolInstanceHost.HealthDeadline, time, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (TimeoutException) when (!read.IsCompleted)
+        {
+            return new PluginHealthReport(
+                PluginHealthStatus.Unhealthy,
+                $"The plugin's health getter did not answer within {PoolInstanceHost.HealthDeadline.TotalSeconds:0} s.",
+                time.GetUtcNow());
+        }
+        catch (Exception exception)
+        {
+            return new PluginHealthReport(PluginHealthStatus.Unhealthy, $"{exception.GetType().Name}: {exception.Message}", time.GetUtcNow());
+        }
     }
 
     public Task StopAsync(CancellationToken cancellationToken) =>
-        RunAsync(plugin.StopAsync, cancellationToken, slot.BeginCall(LifecycleKind.Stop));
+        RunAsync(
+            token =>
+            {
+                Interlocked.CompareExchange(ref lifecycle, StopBegun, Started);
+                return plugin.StopAsync(token);
+            },
+            cancellationToken,
+            slot.BeginCall(LifecycleKind.Stop));
 
-    public async Task StopAfterLateStartAsync(TimeProvider time, TimeSpan budget, ILogger logger)
+    private async Task StopIfStartedAsync(TimeProvider time, TimeSpan budget, ILogger logger, CancellationToken cancellationToken)
     {
+        if (Interlocked.CompareExchange(ref lifecycle, StopBegun, Started) != Started)
+        {
+            return;
+        }
+
         var cancellation = new CancellationTokenSource();
         var running = Task.Run(() => plugin.StopAsync(cancellation.Token), CancellationToken.None);
         try
         {
-            await running.WaitAsync(budget, time).ConfigureAwait(false);
+            await running.WaitAsync(budget, time, cancellationToken).ConfigureAwait(false);
         }
-        catch (TimeoutException) when (!running.IsCompleted)
+        catch (Exception exception) when ((exception is TimeoutException or OperationCanceledException) && !running.IsCompleted)
         {
             await cancellation.CancelAsync().ConfigureAwait(false);
-            LogLateStopOverran(logger, instanceId, budget);
+            if (exception is TimeoutException)
+            {
+                LogLateStopOverran(logger, instanceId, budget);
+            }
+            else
+            {
+                LogLateStopCutOff(logger, instanceId);
+            }
+
             await running.ContinueWith(static _ => { }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default)
                 .ConfigureAwait(false);
         }
@@ -59,11 +113,17 @@ internal sealed partial class PoolInstance(
         }
     }
 
-    public async Task DisposeAsync(LifecycleCall call, CancellationToken cancellationToken)
+    public async Task DisposeAsync(LifecycleCall call, TimeProvider time, TimeSpan stopBudget, ILogger logger, CancellationToken cancellationToken)
     {
-        var teardown = DisposeAndUnloadAsync();
+        var teardown = StopAndDisposeAsync(time, stopBudget, logger, cancellationToken);
         call.Attach(teardown);
         await teardown.WaitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task StopAndDisposeAsync(TimeProvider time, TimeSpan stopBudget, ILogger logger, CancellationToken cancellationToken)
+    {
+        await StopIfStartedAsync(time, stopBudget, logger, cancellationToken).ConfigureAwait(false);
+        await DisposeAndUnloadAsync().ConfigureAwait(false);
     }
 
     private async Task DisposeAndUnloadAsync()
@@ -195,9 +255,12 @@ internal sealed partial class PoolInstance(
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The StopAsync of the instance {InstanceId} after its late start ended did not return within {Budget}; the dispose waits for it.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The StopAsync of the instance {InstanceId} before its dispose did not return within {Budget}; the dispose waits for it.")]
     private static partial void LogLateStopOverran(ILogger logger, Guid instanceId, TimeSpan budget);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The StopAsync of the instance {InstanceId} after its late start ended failed.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The StopAsync of the instance {InstanceId} before its dispose was cut off by the cancellation of the dispose call; the dispose waits for it.")]
+    private static partial void LogLateStopCutOff(ILogger logger, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The StopAsync of the instance {InstanceId} before its dispose failed.")]
     private static partial void LogLateStopFailed(ILogger logger, Exception exception, Guid instanceId);
 }

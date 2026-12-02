@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { RUN_ID } from '../support/env'
 import { API_BASE_URL } from '../support/env'
 import { createRole, createUser, json, login, newApiContext, newVirtualDevicesContext } from '../support/api'
-import { createVirtualLight, ensureVirtualDevicesPlugin, resetVirtualDevices, resyncVirtualDevices, waitForDeviceBySourceId, patchVirtualState } from '../support/virtual-devices'
+import { createVirtualLight, ensureVirtualDevicesPlugin, resetVirtualDevices, resyncVirtualDevices, waitForDeviceBySourceId, waitForSimulatorWorkloadHealthy, patchVirtualState } from '../support/virtual-devices'
 import { loginThroughUi, waitForSignalR, waitForSignalRStable } from '../support/ui'
 import { resetDatabase } from '../support/seed'
 import { expectVirtualDeviceState } from '../support/functional-fixtures'
@@ -178,6 +178,7 @@ test.describe('Suite 1: Device Control Roundtrip', () => {
     const suffix = `${RUN_ID}-r${testInfo.retry}-dc-ext`
 
     const pluginId = await ensureVirtualDevicesPlugin(api)
+    await waitForSimulatorWorkloadHealthy(api, pluginId)
     await resetVirtualDevices(virtual)
     const sourceId = `e2e-dc-ext-light-${suffix}`
     const friendlyName = `External Light ${suffix}`

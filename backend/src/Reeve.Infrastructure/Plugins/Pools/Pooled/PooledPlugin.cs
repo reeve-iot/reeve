@@ -186,7 +186,8 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
             requestInfo,
             responseInfo,
             deadline,
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken,
+            InstanceId.ToString("N")).ConfigureAwait(false);
 
     private static async Task<TResponse> InvokeAsync<TRequest, TResponse>(
         PoolReplica running,
@@ -195,7 +196,8 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
         JsonTypeInfo<TRequest> requestInfo,
         JsonTypeInfo<TResponse> responseInfo,
         TimeSpan deadline,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? owner = null)
     {
         if (running.Lost.IsCancellationRequested)
         {
@@ -204,7 +206,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
 
         try
         {
-            return await running.Caller.CallAsync(target, request, requestInfo, responseInfo, new PoolCallOptions(deadline), cancellationToken).ConfigureAwait(false);
+            return await running.Caller.CallAsync(target, request, requestInfo, responseInfo, new PoolCallOptions(deadline, Owner: owner), cancellationToken).ConfigureAwait(false);
         }
         catch (PoolCallException exception)
         {
@@ -263,7 +265,8 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
             host.GrantedPermissions.ToList(),
             host.GrantedDeviceTypes.IsAllTypes,
             host.GrantedDeviceTypes.ToNames().ToList(),
-            (int)LowestEnabledLevel());
+            (int)LowestEnabledLevel(),
+            Facades: PooledFacades.NamesHeldBy(host));
 
     private LogLevel LowestEnabledLevel()
     {

@@ -14,6 +14,7 @@ public static class PluginTargets
     public const string Redescribe = "plugin.input.redescribe";
     public const string Notify = "plugin.sink.notify";
     public const string TestNotify = "plugin.sink.test";
+    public const string PeerCall = "plugin.peer.call";
 }
 
 public static class HostTargets
@@ -25,6 +26,42 @@ public static class HostTargets
     public const string ClearIssue = "host.issue.clear";
     public const string Protect = "host.protect";
     public const string Unprotect = "host.unprotect";
+    public const string DevicesVisible = "host.devices.visible";
+    public const string DevicesDetails = "host.devices.details";
+    public const string DevicesGet = "host.devices.get";
+    public const string DevicesMetadataGet = "host.devices.metadata.get";
+    public const string DevicesMetadataSet = "host.devices.metadata.set";
+    public const string DevicesMetadataDelete = "host.devices.metadata.delete";
+    public const string DevicesMetadataAll = "host.devices.metadata.all";
+    public const string DevicesCommand = "host.devices.command";
+    public const string DevicesRawProperties = "host.devices.raw-properties";
+    public const string DevicesContributeEvent = "host.devices.contribute-event";
+    public const string ScenesList = "host.scenes.list";
+    public const string ScenesActivate = "host.scenes.activate";
+    public const string SettingsConfigGet = "host.settings.config.get";
+    public const string SettingsConfigSave = "host.settings.config.save";
+    public const string SettingsConfigDelete = "host.settings.config.delete";
+    public const string SettingsValueGet = "host.settings.value.get";
+    public const string SettingsValueSave = "host.settings.value.save";
+    public const string OAuthTokensGet = "host.oauth.tokens.get";
+    public const string OAuthRefreshContextSet = "host.oauth.refresh-context.set";
+    public const string OAuthRefreshContextClear = "host.oauth.refresh-context.clear";
+    public const string CacheGet = "host.cache.get";
+    public const string CacheGetDelete = "host.cache.get-delete";
+    public const string CacheSet = "host.cache.set";
+    public const string CacheTrySet = "host.cache.try-set";
+    public const string CacheRemove = "host.cache.remove";
+    public const string PushList = "host.push.list";
+    public const string PushDelete = "host.push.delete";
+    public const string WorkloadsSend = "host.workloads.send";
+    public const string WorkloadsSendAwait = "host.workloads.send-await";
+    public const string WorkloadsOwnership = "host.workloads.ownership";
+    public const string WorkloadsEndpoint = "host.workloads.endpoint";
+    public const string ObservationFreshness = "host.observation.freshness";
+    public const string ObservationCatchUp = "host.observation.catch-up";
+    public const string ObservationCheckpoint = "host.observation.checkpoint";
+    public const string PeersList = "host.peers.list";
+    public const string PeersInvoke = "host.peers.invoke";
 }
 
 public static class PluginCallCodes

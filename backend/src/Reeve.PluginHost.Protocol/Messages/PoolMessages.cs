@@ -11,7 +11,7 @@ public sealed record PoolRequest([property: JsonRequired] long Id, [property: Js
 
 public sealed record PoolResponse([property: JsonRequired] long Id, [property: JsonRequired] bool Ok, JsonElement? Payload, PoolError? Error);
 
-public sealed record PoolError([property: JsonRequired] string Code, [property: JsonRequired] string Message);
+public sealed record PoolError([property: JsonRequired] string Code, [property: JsonRequired] string Message, IReadOnlyDictionary<string, string>? Data = null);
 
 public sealed record PoolCancel([property: JsonRequired] long Id);
 

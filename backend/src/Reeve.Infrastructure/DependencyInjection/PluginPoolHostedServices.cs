@@ -7,6 +7,13 @@ namespace Reeve.Infrastructure.DependencyInjection;
 
 internal static class PluginPoolHostedServices
 {
+    internal static IServiceCollection AddPooledInstances(this IServiceCollection services)
+    {
+        services.AddSingleton<PooledInstances>();
+        services.AddSingleton<HostEndpoints>();
+        return services;
+    }
+
     internal static IServiceCollection AddPluginPoolHostedServices(this IServiceCollection services)
     {
         services.AddHostedService(sp => sp.GetRequiredService<DefaultPoolSupervisor>());
