@@ -175,25 +175,25 @@ jobs:
             filter: "FullyQualifiedName~Reeve.Api.IntegrationTests.ClusterAcceptance.&FullyQualifiedName!~Reeve.Api.IntegrationTests.ClusterAcceptance.D&FullyQualifiedName!~Reeve.Api.IntegrationTests.ClusterAcceptance.F&FullyQualifiedName!~Reeve.Api.IntegrationTests.ClusterAcceptance.S"
             report: backend-api-integration-cluster-rest.xml
             timeout: 45
-          - name: backend API, A, P
+          - name: backend API, A, M, P
             suite: api
-            shard: a-p
+            shard: a-m-p
             project: backend/tests/Reeve.Api.IntegrationTests/Reeve.Api.IntegrationTests.csproj
-            filter: "FullyQualifiedName~Reeve.Api.IntegrationTests.A|FullyQualifiedName~Reeve.Api.IntegrationTests.P"
-            report: backend-api-integration-a-p.xml
+            filter: "FullyQualifiedName~Reeve.Api.IntegrationTests.A|FullyQualifiedName~Reeve.Api.IntegrationTests.M|FullyQualifiedName~Reeve.Api.IntegrationTests.P"
+            report: backend-api-integration-a-m-p.xml
             timeout: 45
-          - name: backend API, B, M, W
+          - name: backend API, B, H, W
             suite: api
-            shard: b-m-w
+            shard: b-h-w
             project: backend/tests/Reeve.Api.IntegrationTests/Reeve.Api.IntegrationTests.csproj
-            filter: "FullyQualifiedName~Reeve.Api.IntegrationTests.B|FullyQualifiedName~Reeve.Api.IntegrationTests.M|FullyQualifiedName~Reeve.Api.IntegrationTests.W"
-            report: backend-api-integration-b-m-w.xml
+            filter: "FullyQualifiedName~Reeve.Api.IntegrationTests.B|FullyQualifiedName~Reeve.Api.IntegrationTests.H|FullyQualifiedName~Reeve.Api.IntegrationTests.W"
+            report: backend-api-integration-b-h-w.xml
             timeout: 45
           - name: backend API, the rest
             suite: api
             shard: rest
             project: backend/tests/Reeve.Api.IntegrationTests/Reeve.Api.IntegrationTests.csproj
-            filter: "FullyQualifiedName!~Reeve.Api.IntegrationTests.ClusterAcceptance.&FullyQualifiedName!~Reeve.Api.IntegrationTests.A&FullyQualifiedName!~Reeve.Api.IntegrationTests.P&FullyQualifiedName!~Reeve.Api.IntegrationTests.B&FullyQualifiedName!~Reeve.Api.IntegrationTests.M&FullyQualifiedName!~Reeve.Api.IntegrationTests.W"
+            filter: "FullyQualifiedName!~Reeve.Api.IntegrationTests.ClusterAcceptance.&FullyQualifiedName!~Reeve.Api.IntegrationTests.A&FullyQualifiedName!~Reeve.Api.IntegrationTests.M&FullyQualifiedName!~Reeve.Api.IntegrationTests.P&FullyQualifiedName!~Reeve.Api.IntegrationTests.B&FullyQualifiedName!~Reeve.Api.IntegrationTests.H&FullyQualifiedName!~Reeve.Api.IntegrationTests.W"
             report: backend-api-integration-rest.xml
             timeout: 45
           - name: backend infrastructure
