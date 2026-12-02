@@ -282,7 +282,7 @@ public sealed class PoolObjectStorageTests
                 break;
             case "unavailable":
                 failure.Should().BeOfType<ObjectStorageUnavailableException>().Which.Message.Should().Be("The store is down.");
-                failure.InnerException.Should().NotBeNull();
+                failure.InnerException.Should().BeOfType<HostCallFailedException>();
                 break;
             default:
                 failure.Should().BeOfType<ArgumentException>();

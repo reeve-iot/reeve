@@ -11,7 +11,9 @@ internal sealed class PoolRemoteReadStream : Stream
     private int offset;
     private long position;
     private bool disposed;
-    private bool failed;
+    private long received;
+    private bool complete;
+    private Exception? failure;
 
     public PoolRemoteReadStream(PoolObjectStorage storage, Guid? handleId, long? length, byte[] firstChunk)
     {
@@ -19,15 +21,17 @@ internal sealed class PoolRemoteReadStream : Stream
         this.handleId = handleId;
         this.length = length;
         chunk = firstChunk;
+        received = firstChunk.Length;
+        complete = handleId is null;
     }
 
-    public override bool CanRead => true;
+    public override bool CanRead => !disposed;
 
     public override bool CanSeek => false;
 
     public override bool CanWrite => false;
 
-    public override long Length => length ?? throw new NotSupportedException("The storage did not tell the length of this object.");
+    public override long Length => length ?? (complete ? received : throw new NotSupportedException("The storage did not tell the length of this object."));
 
     public override long Position
     {
@@ -87,7 +91,7 @@ internal sealed class PoolRemoteReadStream : Stream
         }
 
         disposed = true;
-        if (disposing && handleId is { } open && !failed)
+        if (disposing && handleId is { } open && failure is null)
         {
             handleId = null;
             storage.CloseInBackground(open);
@@ -100,9 +104,11 @@ internal sealed class PoolRemoteReadStream : Stream
     {
         while (offset >= chunk.Length)
         {
-            if (failed)
+            if (failure is not null)
             {
-                throw new IOException(PoolStorageFaults.ClosedStreamMessage);
+                throw failure is StorageStreamClosedException
+                    ? new StorageStreamClosedException()
+                    : new IOException("An earlier read of this storage stream failed.", failure is OperationCanceledException ? null : failure);
             }
 
             if (handleId is not { } open)
@@ -115,18 +121,20 @@ internal sealed class PoolRemoteReadStream : Stream
             {
                 next = await storage.ReadNextAsync(open, cancellationToken).ConfigureAwait(false);
             }
-            catch
+            catch (Exception exception) when (exception is not StorageHandleBusyException)
             {
-                failed = true;
+                failure = exception;
                 handleId = null;
                 throw;
             }
 
             chunk = next.Data;
             offset = 0;
+            received += next.Data.Length;
             if (next.End)
             {
                 handleId = null;
+                complete = true;
             }
         }
 

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json.Serialization.Metadata;
 using Reeve.PluginHost.Protocol.Session;
 
@@ -8,6 +9,7 @@ internal sealed class ScriptedStorageCaller : IPoolCaller
     private readonly object gate = new();
     private readonly List<string> targets = [];
     private readonly Dictionary<string, Queue<object>> scripts = [];
+    private readonly ConcurrentDictionary<string, TaskCompletionSource> entered = new();
     private readonly TaskCompletionSource closeSeen = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public IReadOnlyList<string> Targets
@@ -22,6 +24,9 @@ internal sealed class ScriptedStorageCaller : IPoolCaller
     }
 
     public Task CloseSeen => closeSeen.Task;
+
+    public Task WaitForCallAsync(string target) =>
+        entered.GetOrAdd(target, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).Task.WaitAsync(TimeSpan.FromSeconds(30));
 
     public int CountOf(string target) => Targets.Count(candidate => candidate == target);
 
@@ -50,6 +55,11 @@ internal sealed class ScriptedStorageCaller : IPoolCaller
         PoolCallOptions options,
         CancellationToken cancellationToken)
     {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return Task.FromCanceled<TResponse>(cancellationToken);
+        }
+
         object? answer = null;
         lock (gate)
         {
@@ -60,6 +70,7 @@ internal sealed class ScriptedStorageCaller : IPoolCaller
             }
         }
 
+        entered.GetOrAdd(target, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
         if (target.EndsWith(".close", StringComparison.Ordinal))
         {
             closeSeen.TrySetResult();
@@ -68,6 +79,7 @@ internal sealed class ScriptedStorageCaller : IPoolCaller
         return answer switch
         {
             Exception exception => Task.FromException<TResponse>(exception),
+            TaskCompletionSource<TResponse> held => held.Task.WaitAsync(cancellationToken),
             TResponse response => Task.FromResult(response),
             null => throw new InvalidOperationException($"The test scripted no answer for {target}."),
             _ => throw new InvalidOperationException($"The test scripted a {answer.GetType().Name} for {target}."),

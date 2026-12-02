@@ -13,9 +13,13 @@ internal static class PoolStorageFaults
         {
             HostCallFailedException { Code: StorageFaultCodes.MigrationInProgress } failure => new ObjectStorageMigrationInProgressException(failure.Detail),
             HostCallFailedException { Code: StorageFaultCodes.Unavailable } failure => new ObjectStorageUnavailableException(failure.Detail, failure),
-            HostCallFailedException { Code: HandleCodes.Unknown } => new IOException(ClosedStreamMessage),
+            HostCallFailedException { Code: HandleCodes.Unknown } => new StorageStreamClosedException(),
             HostCallFailedException { Code: HandleCodes.Limit } failure => new IOException(failure.Detail),
-            HostCallFailedException { Code: HandleCodes.Busy } failure => new InvalidOperationException(failure.Detail),
+            HostCallFailedException { Code: HandleCodes.Busy } failure => new StorageHandleBusyException(failure.Detail),
             _ => exception,
         };
 }
+
+internal sealed class StorageStreamClosedException() : IOException(PoolStorageFaults.ClosedStreamMessage);
+
+internal sealed class StorageHandleBusyException(string message) : InvalidOperationException(message);

@@ -50,10 +50,87 @@ public sealed class PoolRemoteReadStreamTests
     [Fact]
     public async Task A_length_the_backend_did_not_tell_is_not_supported()
     {
-        var (stream, _) = await OpenAsync(new StorageReadOpenResponse(true, null, null, Pattern(4), true));
+        var (stream, _) = await OpenAsync(new StorageReadOpenResponse(true, Handle, null, Pattern(4), false));
         await using var owned = stream;
 
         ((Action)(() => _ = stream.Length)).Should().Throw<NotSupportedException>();
+    }
+
+    [Fact]
+    public async Task An_object_the_first_answer_ended_reports_the_bytes_received_as_its_length()
+    {
+        var (stream, _) = await OpenAsync(new StorageReadOpenResponse(true, null, null, Pattern(4), true));
+        await using var owned = stream;
+
+        stream.Length.Should().Be(4);
+    }
+
+    [Fact]
+    public async Task A_disposed_stream_cannot_read()
+    {
+        var (stream, _) = await OpenAsync(new StorageReadOpenResponse(true, null, 4, Pattern(4), true));
+        stream.CanRead.Should().BeTrue();
+
+        await stream.DisposeAsync();
+
+        stream.CanRead.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_read_cancelled_before_it_reaches_the_host_closes_the_handle()
+    {
+        var (stream, caller) = await OpenAsync(new StorageReadOpenResponse(true, Handle, 10, Pattern(4), false));
+        var buffer = new byte[4];
+        (await stream.ReadAsync(buffer)).Should().Be(4);
+        using var cancel = new CancellationTokenSource();
+        await cancel.CancelAsync();
+
+        var read = async () => await stream.ReadAsync(buffer, cancel.Token);
+
+        await read.Should().ThrowAsync<OperationCanceledException>();
+        await caller.CloseSeen.WaitAsync(Guard);
+        caller.CountOf(StorageTargets.Close).Should().Be(1);
+        var later = async () => await stream.ReadAsync(buffer);
+        (await later.Should().ThrowAsync<IOException>()).Which.Message.Should().Be("An earlier read of this storage stream failed.");
+        await stream.DisposeAsync();
+        caller.CountOf(StorageTargets.Close).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_failed_read_is_kept_as_the_inner_exception_of_later_reads()
+    {
+        var (stream, _) = await OpenAsync(
+            new StorageReadOpenResponse(true, Handle, 10, Pattern(4), false),
+            new PoolCallException("boom", "The host failed."));
+        var buffer = new byte[4];
+        (await stream.ReadAsync(buffer)).Should().Be(4);
+
+        var first = async () => await stream.ReadAsync(buffer);
+        var second = async () => await stream.ReadAsync(buffer);
+
+        var original = (await first.Should().ThrowAsync<HostCallFailedException>()).Which;
+        var later = (await second.Should().ThrowAsync<IOException>()).Which;
+        later.Message.Should().Be("An earlier read of this storage stream failed.");
+        later.InnerException.Should().BeSameAs(original);
+    }
+
+    [Fact]
+    public async Task A_busy_answer_leaves_the_stream_usable_and_does_not_close_it()
+    {
+        var (stream, caller) = await OpenAsync(
+            new StorageReadOpenResponse(true, Handle, 8, Pattern(4), false),
+            new PoolCallException(HandleCodes.Busy, "The handle is in use by another call."),
+            new StorageChunkResponse(Pattern(4, 4), true));
+        var buffer = new byte[4];
+        (await stream.ReadAsync(buffer)).Should().Be(4);
+
+        var busy = async () => await stream.ReadAsync(buffer);
+        await busy.Should().ThrowAsync<InvalidOperationException>();
+
+        (await stream.ReadAsync(buffer)).Should().Be(4);
+        buffer.Should().Equal(Pattern(4, 4));
+        await stream.DisposeAsync();
+        caller.CountOf(StorageTargets.Close).Should().Be(0);
     }
 
     [Fact]

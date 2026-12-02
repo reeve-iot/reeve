@@ -30,20 +30,28 @@ internal sealed class PoolObjectStorage(Guid instanceId, HostCalls calls) : IObj
         }
     }
 
-    public async Task<bool> ExistsAsync(string key, CancellationToken ct = default) =>
-        (await SendAsync(StorageTargets.Exists, new StorageKeyRequest(instanceId, key), Json.StorageKeyRequest, Json.StorageFlagResponse, ct).ConfigureAwait(false)).Value;
+    public async Task<bool> ExistsAsync(string key, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        return (await SendAsync(StorageTargets.Exists, new StorageKeyRequest(instanceId, key), Json.StorageKeyRequest, Json.StorageFlagResponse, ct).ConfigureAwait(false)).Value;
+    }
 
     public async Task<ObjectMetadata?> GetMetadataAsync(string key, CancellationToken ct = default)
     {
+        ArgumentNullException.ThrowIfNull(key);
         var response = await SendAsync(StorageTargets.Metadata, new StorageKeyRequest(instanceId, key), Json.StorageKeyRequest, Json.StorageMetadataResponse, ct).ConfigureAwait(false);
         return response.Metadata is { } wire ? new ObjectMetadata(wire.Key, wire.SizeBytes, wire.CreatedUtc, wire.UpdatedUtc) : null;
     }
 
-    public async Task<bool> DeleteAsync(string key, CancellationToken ct = default) =>
-        (await SendAsync(StorageTargets.Delete, new StorageKeyRequest(instanceId, key), Json.StorageKeyRequest, Json.StorageFlagResponse, ct).ConfigureAwait(false)).Value;
+    public async Task<bool> DeleteAsync(string key, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        return (await SendAsync(StorageTargets.Delete, new StorageKeyRequest(instanceId, key), Json.StorageKeyRequest, Json.StorageFlagResponse, ct).ConfigureAwait(false)).Value;
+    }
 
     public async Task<byte[]?> GetBytesAsync(string key, CancellationToken ct = default)
     {
+        ArgumentNullException.ThrowIfNull(key);
         var open = await ReadOpenAsync(key, ct).ConfigureAwait(false);
         if (!open.Found)
         {
@@ -56,6 +64,12 @@ internal sealed class PoolObjectStorage(Guid instanceId, HostCalls calls) : IObj
         }
 
         var handleId = open.HandleId!.Value;
+        if (open.Length > Array.MaxLength)
+        {
+            CloseInBackground(handleId);
+            throw TooLong();
+        }
+
         var capacity = (int)Math.Min(Math.Max(open.Length ?? 0, open.Data.Length), Array.MaxLength);
         var buffer = new byte[capacity];
         open.Data.CopyTo(buffer, 0);
@@ -63,6 +77,12 @@ internal sealed class PoolObjectStorage(Guid instanceId, HostCalls calls) : IObj
         while (true)
         {
             var chunk = await ReadNextAsync(handleId, ct).ConfigureAwait(false);
+            if ((long)count + chunk.Data.Length > Array.MaxLength)
+            {
+                CloseInBackground(handleId);
+                throw TooLong();
+            }
+
             if (count + chunk.Data.Length > buffer.Length)
             {
                 Array.Resize(ref buffer, (int)Math.Min(Math.Max((long)buffer.Length * 2, count + chunk.Data.Length), Array.MaxLength));
@@ -86,12 +106,14 @@ internal sealed class PoolObjectStorage(Guid instanceId, HostCalls calls) : IObj
 
     public async Task<Stream?> OpenReadAsync(string key, CancellationToken ct = default)
     {
+        ArgumentNullException.ThrowIfNull(key);
         var open = await ReadOpenAsync(key, ct).ConfigureAwait(false);
         return open.Found ? new PoolRemoteReadStream(this, open.End ? null : open.HandleId, open.Length, open.Data) : null;
     }
 
     public async Task PutBytesAsync(string key, ReadOnlyMemory<byte> data, PutOptions? options = null, CancellationToken ct = default)
     {
+        ArgumentNullException.ThrowIfNull(key);
         var sensitive = options?.Sensitive ?? false;
         if (data.Length <= StorageWireLimits.ChunkBytes)
         {
@@ -114,8 +136,11 @@ internal sealed class PoolObjectStorage(Guid instanceId, HostCalls calls) : IObj
             ct).ConfigureAwait(false);
     }
 
-    public Task PutStreamAsync(string key, Stream source, long? sizeHint = null, PutOptions? options = null, CancellationToken ct = default) =>
-        UploadAsync(
+    public Task PutStreamAsync(string key, Stream source, long? sizeHint = null, PutOptions? options = null, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        ArgumentNullException.ThrowIfNull(source);
+        return UploadAsync(
             key,
             sizeHint,
             options?.Sensitive ?? false,
@@ -152,6 +177,7 @@ internal sealed class PoolObjectStorage(Guid instanceId, HostCalls calls) : IObj
                 }
             },
             ct);
+    }
 
     public async IAsyncEnumerable<string> ListKeysAsync(string? keyPrefix = null, [EnumeratorCancellation] CancellationToken ct = default)
     {
@@ -172,7 +198,7 @@ internal sealed class PoolObjectStorage(Guid instanceId, HostCalls calls) : IObj
                 }
 
                 handleId = null;
-                page = await SendAsync(StorageTargets.ListNext, new StorageHandleRequest(instanceId, open), Json.StorageHandleRequest, Json.StorageListResponse, ct).ConfigureAwait(false);
+                page = await StepAsync(open, StorageTargets.ListNext, new StorageHandleRequest(instanceId, open), Json.StorageHandleRequest, Json.StorageListResponse, ct).ConfigureAwait(false);
                 handleId = page.End ? null : open;
             }
         }
@@ -186,7 +212,7 @@ internal sealed class PoolObjectStorage(Guid instanceId, HostCalls calls) : IObj
     }
 
     internal Task<StorageChunkResponse> ReadNextAsync(Guid handleId, CancellationToken cancellationToken) =>
-        SendAsync(StorageTargets.ReadNext, new StorageHandleRequest(instanceId, handleId), Json.StorageHandleRequest, Json.StorageChunkResponse, cancellationToken);
+        StepAsync(handleId, StorageTargets.ReadNext, new StorageHandleRequest(instanceId, handleId), Json.StorageHandleRequest, Json.StorageChunkResponse, cancellationToken);
 
     internal void CloseInBackground(Guid handleId) => _ = CloseAsync(handleId);
 
@@ -207,6 +233,36 @@ internal sealed class PoolObjectStorage(Guid instanceId, HostCalls calls) : IObj
         catch
         {
             CloseInBackground(open.HandleId);
+            throw;
+        }
+    }
+
+    private static IOException TooLong() => new("The object is too long to be read into one array.");
+
+    private async Task<TResponse> StepAsync<TRequest, TResponse>(
+        Guid handleId,
+        string target,
+        TRequest request,
+        JsonTypeInfo<TRequest> requestInfo,
+        JsonTypeInfo<TResponse> responseInfo,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await calls.CallAsync(target, request, requestInfo, responseInfo, cancellationToken).ConfigureAwait(false);
+        }
+        catch (HostCallFailedException exception) when (exception.Code is HandleCodes.Unknown or HandleCodes.Busy)
+        {
+            throw PoolStorageFaults.ToPluginException(exception);
+        }
+        catch (Exception exception)
+        {
+            CloseInBackground(handleId);
+            if (exception is HostCallFailedException failure)
+            {
+                throw PoolStorageFaults.ToPluginException(failure);
+            }
+
             throw;
         }
     }

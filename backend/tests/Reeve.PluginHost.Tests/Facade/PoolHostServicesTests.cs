@@ -55,6 +55,17 @@ public sealed class PoolHostServicesTests
     }
 
     [Fact]
+    public async Task A_granted_storage_facade_serves_the_object_storage_access_and_an_ungranted_one_does_not()
+    {
+        await using var granted = NewServices([HostFacades.Storage]);
+        await using var ungranted = NewServices([]);
+
+        ((IPluginHostServices)granted).TryGet<IObjectStorageAccess>().Should().NotBeNull();
+        ((IPluginHostServices)granted).Has<IObjectStorageAccess>().Should().BeTrue();
+        ((IPluginHostServices)ungranted).TryGet<IObjectStorageAccess>().Should().BeNull();
+    }
+
+    [Fact]
     public async Task TryGet_answers_the_registered_stub_when_the_request_names_its_facade()
     {
         await using var services = NewServices(["some.facade"]);
