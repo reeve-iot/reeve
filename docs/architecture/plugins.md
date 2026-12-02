@@ -648,20 +648,27 @@ session meets.
 and the backend's start fails at the 30 s lifecycle budget. `plugin.start` answers the plugin's health, so a health
 getter that hangs or throws at start makes the start fail.
 
-A request that waits on a lane holds one of the receiver's inbound slots (64 per session). A request that was
+A host call that waits on its instance's lane holds one of the backend's inbound slots (64 per session). A call that was
 cancelled, or whose deadline passed while it waited, keeps its slot until it reaches the head of its lane. Each side
-therefore keeps at most 48 of its own requests outstanding, which stays below the other side's inbound limit.
+therefore keeps at most 48 of its own requests outstanding, which stays below the other side's inbound limit. A call
+beyond the 48 waits in a queue that starts calls in the order they were made. Its deadline starts when the call is made
+and covers the time in the queue: a call that is still queued when its deadline passes leaves the queue at once and
+fails as a call that missed its deadline does, a call that starts after waiting is given the rest of its deadline, and a
+call that is cancelled or abandoned leaves the queue at once. The backend gives every call a deadline: 30 s for
+lifecycle calls, dispose, commands, resync, redescribe and notifications, and 2 s for a health refresh.
 
 A plugin's host services call the backend through `host.log`, `host.audit`, `host.device-event`, `host.issue.raise`,
 `host.issue.clear`, `host.protect` and `host.unprotect`. Every call carries a 30 s deadline and the instance's lane, so
-the backend handles one instance's calls in the order they were sent. Log entries are queued per instance (1024 at
-most, the oldest dropped and counted) and sent in batches of at most 100; a message or exception text is cut at 4096
-characters per entry and a batch is closed early so that it fits in a frame. The backend writes the rendered message
-at the level the entry carries. The pool gives the plugin's logger the lowest level the backend's logger for the
-instance had enabled when the instance was created, and does not follow a later change. A batch that cannot be sent is
-counted as dropped, and the next batch reports the count. When an instance is disposed its pending entries are flushed
-for at most the 30 s facade call deadline. Data protection blocks the calling thread, because the plugin contract is
-synchronous. When the session ends the pool stops and disposes its instances within 5 s before it exits.
+the backend handles one instance's calls in the order they were sent. Calls from the backend to the pool carry no lane:
+the manager's instance lane orders an instance's lifecycle calls, and the other calls to the pool are not ordered with
+respect to each other. Log entries are queued per instance (1024 at most, the oldest dropped and counted) and sent in
+batches of at most 100; a message or exception text is cut at 4096 characters per entry and a batch is closed early so
+that it fits in a frame. The backend writes the rendered message at the level the entry carries. The pool gives the
+plugin's logger the lowest level the backend's logger for the instance had enabled when the instance was created, and
+does not follow a later change. A batch that cannot be sent is counted as dropped, and the next batch reports the count.
+When an instance is disposed its pending entries are flushed for at most the 30 s facade call deadline. Data protection
+blocks the calling thread, because the plugin contract is synchronous. When the session ends the pool stops and disposes
+its instances within 5 s before it exits.
 
 ### The backend answers the pool's host calls and stands in for the plugin
 
@@ -687,11 +694,12 @@ maps to `NotSupportedException` for `plugin_not_supported`, `TimeoutException` f
 `PooledPluginCallException` carrying the code; a call after the pool process was lost fails at once with the text "The
 pool process that ran this plugin is not running."
 
-`GetHealth()` never blocks and never throws. It returns the last report and, when no refresh is running, starts one
-with a 2 s deadline, so a read sees the answer of the refresh before it: the health the backend shows lags the plugin by
-one read. The first report is the one `plugin.start` answered. A refresh that misses its deadline stores `Unhealthy`
-("The plugin's health getter did not answer within 2 s."), and one that fails in the plugin stores `Unhealthy` with the
-plugin's message. After the replica is lost the report is `Faulted`.
+`GetHealth()` never blocks and never throws. It returns the last report and, when no refresh is running, starts one with
+a 2 s deadline that includes the time the refresh waits for a free place at the gate, so a read sees the answer of the
+refresh before it: the health the backend shows lags the plugin by one read. The first report is the one `plugin.start`
+answered. A refresh that misses its deadline stores `Unhealthy` ("The plugin's health getter did not answer within
+2 s."), and one that fails in the plugin stores `Unhealthy` with the plugin's message. After the replica is lost the
+report is `Faulted`.
 
 ### A listed type starts through the pool
 

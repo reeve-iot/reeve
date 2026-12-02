@@ -264,10 +264,11 @@ keeps a pool process alive to wait for the other.
 
 ### The backend never blocks on a pool call
 
-Every call into a pool is awaited with a deadline and a cancellation token. No `.Result`, `.Wait()` or
-`GetAwaiter().GetResult()` in the backend waits for one, and no lock is held across a pool call or across a plugin's
-`StartAsync` and `StopAsync`. The pool blocks in exactly one place, the data protector, because the plugin contract is
-synchronous.
+Every call into a pool is awaited with a deadline and a cancellation token, and the deadline covers the time the call
+waits for a free place at the gate: lifecycle, dispose, driver and notification calls carry 30 s and a health refresh
+2 s. No `.Result`, `.Wait()` or `GetAwaiter().GetResult()` in the backend waits for one, and no lock is held across a
+pool call or across a plugin's `StartAsync` and `StopAsync`. The pool blocks in exactly one place, the data protector,
+because the plugin contract is synchronous.
 
 ### A host endpoint resolves its instance within the calling replica
 
@@ -275,10 +276,12 @@ A pool performs no authorization. A `host.*` call names an instance id, and the 
 instances bound to the replica the call arrived from; any other id is refused `instance_unknown`, so a pool cannot act
 for an instance another replica or another pool runs.
 
-### One instance's calls are ordered by its lane
+### One instance's calls from the pool are ordered by its lane
 
-Calls that belong to one instance carry its lane, and the receiving side handles them in the order they were sent,
-whichever side sends them. Calls of different instances run concurrently.
+Calls from a pool to the backend that belong to one instance carry its lane, and the backend handles them in the order
+they were sent. Calls of different instances run concurrently. Calls from the backend to a pool carry no lane: the
+manager's instance lane orders an instance's lifecycle calls, and every other call to the pool is not ordered with
+respect to the others.
 
 ### Capability interfaces are read through `PluginCapabilities`
 
