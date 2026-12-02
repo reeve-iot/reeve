@@ -10,6 +10,7 @@ using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Pools.Pooled.Feeds;
 using Reeve.Infrastructure.Plugins.Pools.Pooled.Storage;
 using Reeve.Infrastructure.Plugins.Runtime;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.Feeds;
 using Reeve.PluginAbstractions;
@@ -59,7 +60,8 @@ public sealed class PooledStreamsEndToEndTests : PooledManagerTestBase, IAsyncLi
             supervisor,
             instances,
             TimeProvider.System,
-            Options.Create(new PluginPoolsOptions { Default = { Types = [FixtureTypeId] } }));
+            Options.Create(new PluginPoolsOptions { Default = { Types = [FixtureTypeId] } }),
+            PooledEgressParts.WithoutGates);
         manager = NewManager(pooledTypes: types);
         HostServicesAre(host.Host);
         InstallPoolFixture();
@@ -263,9 +265,11 @@ public sealed class PooledStreamsEndToEndTests : PooledManagerTestBase, IAsyncLi
                 restarted.TrySetResult(result);
                 return result;
             });
-        var recovery = new PoolLossRecovery(supervisor, instances, observingManager, NullLogger<PoolLossRecovery>.Instance);
+        var observed = new ObservedReplicas(supervisor);
+        var recovery = new PoolLossRecovery(observed, instances, observingManager, NullLogger<PoolLossRecovery>.Instance);
         recoveries.Add(recovery);
         await recovery.StartAsync(CancellationToken.None);
+        await Guarded(observed.FirstServedAsync(HangGuard), "the recovery to see the first pool replica");
 
         launcher.KillAll();
 
