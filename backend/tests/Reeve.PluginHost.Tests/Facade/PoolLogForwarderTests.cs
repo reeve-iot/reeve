@@ -1,0 +1,90 @@
+using AwesomeAssertions;
+using Microsoft.Extensions.Logging;
+using Reeve.PluginHost.Facade;
+using Reeve.PluginHost.Protocol.Plugins;
+using Xunit;
+
+namespace Reeve.PluginHost.Tests.Facade;
+
+public sealed class PoolLogForwarderTests
+{
+    [Fact]
+    public async Task Entries_arrive_with_level_event_id_message_and_exception_text()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        await using var services = new PoolHostServices(rig.CreateRequest(Guid.NewGuid()), rig.Caller, rig.HostTime);
+
+        services.Logger.LogWarning(new EventId(42, "Named"), new InvalidOperationException("broken"), "Value {Value} failed", 7);
+        await rig.WaitForAsync<LogBatch>(1);
+
+        var entry = rig.Recorded<LogBatch>().Single().Entries.Single();
+        entry.Level.Should().Be((int)LogLevel.Warning);
+        entry.EventId.Should().Be(42);
+        entry.EventName.Should().Be("Named");
+        entry.Message.Should().Be("Value 7 failed");
+        entry.Exception.Should().Contain("InvalidOperationException").And.Contain("broken");
+    }
+
+    [Fact]
+    public async Task Entries_below_the_minimum_level_are_not_sent()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var request = rig.CreateRequest(Guid.NewGuid()) with { MinimumLogLevel = (int)LogLevel.Warning };
+        await using var services = new PoolHostServices(request, rig.Caller, rig.HostTime);
+
+        services.Logger.IsEnabled(LogLevel.Information).Should().BeFalse();
+        services.Logger.IsEnabled(LogLevel.Warning).Should().BeTrue();
+        services.Logger.LogInformation("quiet");
+        services.Logger.LogError("loud");
+        await rig.WaitForLogAsync("loud");
+
+        rig.LogMessages().Should().Equal("loud");
+    }
+
+    [Fact]
+    public async Task A_flood_drops_the_oldest_entries_and_reports_the_count()
+    {
+        const int Entries = 2000;
+        await using var rig = await PoolRig.StartAsync();
+        var hold = rig.HoldLogs();
+        await using var services = new PoolHostServices(rig.CreateRequest(Guid.NewGuid()), rig.Caller, rig.HostTime);
+
+        for (var number = 1; number <= Entries; number++)
+        {
+            services.Logger.LogInformation("entry {Number}", number);
+        }
+
+        await hold.Entered;
+        hold.Release();
+        await rig.WaitUntilAsync(() => Accounted(rig) == Entries);
+
+        var batches = rig.Recorded<LogBatch>();
+        batches.Skip(1).Sum(batch => batch.Entries.Count).Should().BeLessThanOrEqualTo(1024);
+        batches.Should().OnlyContain(batch => batch.Entries.Count <= 100);
+        batches.Sum(batch => batch.Dropped).Should().BeGreaterThan(0);
+        batches.SelectMany(batch => batch.Entries).Select(entry => entry.Message).Last().Should().Be("entry 2000");
+    }
+
+    [Fact]
+    public async Task Pending_entries_are_flushed_when_the_instance_is_disposed()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var hold = rig.HoldLogs();
+        var services = new PoolHostServices(rig.CreateRequest(Guid.NewGuid()), rig.Caller, rig.HostTime);
+
+        for (var number = 1; number <= 5; number++)
+        {
+            services.Logger.LogInformation("entry {Number}", number);
+        }
+
+        await hold.Entered;
+        var disposing = services.DisposeAsync().AsTask();
+        hold.Release();
+        await disposing;
+
+        rig.LogMessages().Should().Equal("entry 1", "entry 2", "entry 3", "entry 4", "entry 5");
+    }
+
+    private static int Accounted(PoolRig rig) =>
+        rig.Recorded<LogBatch>().Sum(batch => batch.Entries.Count + batch.Dropped);
+}

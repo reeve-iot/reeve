@@ -15,15 +15,18 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
     private const int HugeStateLength = 2 * 1024 * 1024;
 
     private static readonly ManualResetEventSlim NeverSet = new(false);
+    private static int _loadedInstances;
 
     private readonly IReadOnlyDictionary<string, string> _config;
     private readonly IPluginHostServices _host;
+    private readonly int _instanceNumber;
     private PluginHealthStatus _status = PluginHealthStatus.Healthy;
 
     public PoolFixturePlugin(IReadOnlyDictionary<string, string> config, IPluginHostServices host)
     {
         _config = config;
         _host = host;
+        _instanceNumber = Interlocked.Increment(ref _loadedInstances);
         if (config.TryGetValue("health", out var health) && Enum.TryParse<PluginHealthStatus>(health, true, out var parsed))
         {
             _status = parsed;
@@ -36,6 +39,7 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
+        Probe("starting");
         switch (Setting("start", "ok"))
         {
             case "throw":
@@ -68,6 +72,7 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
 
     public PluginHealthReport GetHealth()
     {
+        Probe("health");
         switch (Setting("health", ""))
         {
             case "throw":
@@ -109,7 +114,9 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
     }
 
     public ValueTask<RedescribeResult> RedescribeDeviceAsync(string sourceId, RedescribeOptions options, CancellationToken ct) =>
-        ValueTask.FromResult<RedescribeResult>(new RedescribeResult.NotSupported("the fixture describes nothing"));
+        Setting("redescribe", "") == "described"
+            ? ValueTask.FromResult<RedescribeResult>(new RedescribeResult.Described([new DiscoveredUnknownDevice(sourceId, "Redescribed device", null)]))
+            : ValueTask.FromResult<RedescribeResult>(new RedescribeResult.NotSupported("the fixture describes nothing"));
 
     public async Task SendNotificationAsync(string title, string message, string? level = null, Guid? userId = null, CancellationToken cancellationToken = default)
     {
@@ -138,9 +145,10 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
         {
             var count = int.Parse(step["burst:".Length..]);
             var sends = Enumerable.Range(0, count)
-                .Select(index => events.DeviceStateChangedAsync(SourceId, $"{{\"n\":{index}}}", cancellationToken))
+                .Select(index => events.DeviceStateChangedAsync(SourceId, $"{{\"n\":{index + 1}}}", cancellationToken))
                 .ToList();
             await Task.WhenAll(sends);
+            _host.Logger.LogInformation("burst ok");
             return;
         }
 
@@ -171,6 +179,7 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
                 break;
             case "log":
                 _host.Logger.LogInformation("fixture log line");
+                _host.Logger.LogInformation("fixture instance {Number}", _instanceNumber);
                 break;
             case "audit":
                 await _host.AuditSink.WriteAsync("fixture.audit", "fixture", null, null, null, cancellationToken);
@@ -181,11 +190,38 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
             case "clear-issue":
                 await _host.IssueRegistry.ClearIssueAsync("fixture-issue", cancellationToken);
                 break;
+            case "audit-object":
+                await _host.AuditSink.WriteAsync("fixture.audit", "fixture", null, null, new { reason = "x", count = 2 }, cancellationToken);
+                break;
+            case "issue-report":
+                await _host.IssueRegistry.RaiseIssueAsync(
+                    new IssueReport { Code = "fixture-issue", Severity = IssueSeverity.Error, Message = "fixture issue", Subject = "device-1", DocsUrl = "https://example.org/docs" },
+                    cancellationToken);
+                break;
+            case "clear-issue-subject":
+                await _host.IssueRegistry.ClearIssueAsync("fixture-issue", "device-1", cancellationToken);
+                break;
+            case "scopes":
+                _host.Logger.LogInformation(
+                    "scopes Switch={Switch} Light={Light}",
+                    _host.GrantedDeviceTypes.Admits("Switch"),
+                    _host.GrantedDeviceTypes.Admits("Light"));
+                break;
             case "protect":
-                _host.DataProtector.Unprotect(_host.DataProtector.Protect([1, 2, 3]));
+                var plain = new byte[] { 1, 2, 3 };
+                var restored = _host.DataProtector.Unprotect(_host.DataProtector.Protect(plain));
+                _host.Logger.LogInformation(restored.AsSpan().SequenceEqual(plain) ? "protect round trip ok" : "protect round trip mismatch");
                 break;
             case "huge-state":
-                await events.DeviceStateChangedAsync(SourceId, "{\"v\":\"" + new string('x', HugeStateLength) + "\"}", cancellationToken);
+                try
+                {
+                    await events.DeviceStateChangedAsync(SourceId, "{\"v\":\"" + new string('x', HugeStateLength) + "\"}", cancellationToken);
+                }
+                catch (Exception exception)
+                {
+                    _host.Logger.LogInformation("huge-state failed with {ExceptionType}", exception.GetType().Name);
+                }
+
                 break;
             default:
                 throw new InvalidOperationException($"The fixture has no emit step {step}.");

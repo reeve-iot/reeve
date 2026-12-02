@@ -32,6 +32,27 @@ public sealed class GatedPoolCallerTests
     }
 
     [Fact]
+    public async Task Calls_started_in_order_reach_a_lane_in_order_while_others_wait()
+    {
+        const int Calls = 200;
+        await using var pair = new SessionPair();
+        var peer = new GatedPeer(Calls);
+        peer.Register(pair.B);
+        await pair.StartAsync();
+        using var caller = new GatedPoolCaller(pair.A, 3);
+
+        var calls = Enumerable.Range(1, Calls).Select(number => Call(caller, number, new PoolCallOptions(Lane: "ordered"))).ToList();
+        for (var number = 1; number <= Calls; number++)
+        {
+            await peer.Entered(number).WaitAsync(HangGuard);
+            peer.Release(number);
+        }
+
+        await Task.WhenAll(calls).WaitAsync(HangGuard);
+        peer.Seen.Should().Equal(Enumerable.Range(1, Calls));
+    }
+
+    [Fact]
     public async Task A_waiting_call_is_cancelled_by_its_token_without_being_sent()
     {
         await using var pair = new SessionPair();
@@ -128,12 +149,15 @@ public sealed class GatedPoolCallerTests
     }
 
     private static Task<Greeting> Call(GatedPoolCaller caller, int number, CancellationToken cancellationToken = default) =>
+        Call(caller, number, new PoolCallOptions(), cancellationToken);
+
+    private static Task<Greeting> Call(GatedPoolCaller caller, int number, PoolCallOptions options, CancellationToken cancellationToken = default) =>
         caller.CallAsync(
             "gated",
             new Greeting(number.ToString()),
             SessionTestJson.Default.Greeting,
             SessionTestJson.Default.Greeting,
-            new PoolCallOptions(),
+            options,
             cancellationToken);
 
     private sealed class GatedPeer

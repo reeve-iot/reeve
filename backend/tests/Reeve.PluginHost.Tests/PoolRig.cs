@@ -1,0 +1,293 @@
+using System.Text.Json.Serialization.Metadata;
+using Microsoft.Extensions.Logging.Abstractions;
+using Reeve.Contracts.Devices.Canonical;
+using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Instances;
+using Reeve.PluginHost.Loading;
+using Reeve.PluginHost.Protocol.Messages;
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Tests;
+using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginHost.Tests.Loading;
+using Xunit;
+
+namespace Reeve.PluginHost.Tests;
+
+internal sealed class PoolRig : IAsyncDisposable
+{
+    public const string ReplicaId = "replica-1";
+
+    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
+
+    private readonly object gate = new();
+    private readonly List<object> recorded = [];
+    private readonly List<(Func<bool> Condition, TaskCompletionSource Signal)> waiting = [];
+    private readonly List<ProbeFile> probes = [];
+    private readonly List<string?> lanes = [];
+    private Hold? heldDeviceEvents;
+    private Hold? heldLogs;
+
+    private PoolRig(Action<PoolPluginLoadContext>? contextCreated)
+    {
+        Pair = new SessionPair();
+        HostTime = new ObservedTimeProvider();
+        Caller = new GatedPoolCaller(Pair.B);
+        Host = new PoolInstanceHost(Caller, HostTime, NullLoggerFactory.Instance) { ContextCreated = contextCreated };
+        Host.Register(Pair.B);
+        RegisterBackend();
+    }
+
+    public SessionPair Pair { get; }
+    public ObservedTimeProvider HostTime { get; }
+    public GatedPoolCaller Caller { get; }
+    public PoolInstanceHost Host { get; }
+
+    public static async Task<PoolRig> StartAsync(Action<PoolPluginLoadContext>? contextCreated = null)
+    {
+        var rig = new PoolRig(contextCreated);
+        await rig.Pair.StartAsync();
+        return rig;
+    }
+
+    public ProbeFile NewProbe()
+    {
+        var probe = new ProbeFile();
+        probes.Add(probe);
+        return probe;
+    }
+
+    public CreateInstanceRequest CreateRequest(Guid instanceId, ProbeFile? probe = null, params (string Key, string Value)[] config)
+    {
+        var values = config.ToDictionary(pair => pair.Key, pair => pair.Value);
+        if (probe is not null)
+        {
+            values["probe"] = probe.Path;
+        }
+
+        return new CreateInstanceRequest(
+            instanceId,
+            "pool-fixture",
+            PoolFixtureAssemblies.PathOf("PluginForPool"),
+            values,
+            ReplicaId,
+            [],
+            true,
+            [],
+            0);
+    }
+
+    public Task<CreateInstanceResponse> CreateAsync(CreateInstanceRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync(PluginTargets.Create, request, PoolPluginJson.Default.CreateInstanceRequest, PoolPluginJson.Default.CreateInstanceResponse, null, cancellationToken);
+
+    public Task<PluginHealthReport> StartInstanceAsync(Guid instanceId, CancellationToken cancellationToken = default) =>
+        CallAsync(PluginTargets.Start, new InstanceRef(instanceId), PoolPluginJson.Default.InstanceRef, PoolPluginJson.Default.PluginHealthReport, null, cancellationToken);
+
+    public Task<PluginHealthReport> HealthAsync(Guid instanceId, TimeSpan? deadline = null, CancellationToken cancellationToken = default) =>
+        CallAsync(PluginTargets.Health, new InstanceRef(instanceId), PoolPluginJson.Default.InstanceRef, PoolPluginJson.Default.PluginHealthReport, deadline, cancellationToken);
+
+    public Task<PoolEmpty> StopInstanceAsync(Guid instanceId, CancellationToken cancellationToken = default) =>
+        CallEmptyAsync(PluginTargets.Stop, instanceId, cancellationToken);
+
+    public Task<PoolEmpty> DisposeInstanceAsync(Guid instanceId, CancellationToken cancellationToken = default) =>
+        CallEmptyAsync(PluginTargets.Dispose, instanceId, cancellationToken);
+
+    public Task<PoolEmpty> ResyncAsync(Guid instanceId, CancellationToken cancellationToken = default) =>
+        CallEmptyAsync(PluginTargets.Resync, instanceId, cancellationToken);
+
+    public Task<PoolEmpty> CommandAsync(Guid instanceId, string source, string name, string payloadJson, CancellationToken cancellationToken = default) =>
+        CallAsync(
+            PluginTargets.Command,
+            new RawCommandRequest(instanceId, source, name, payloadJson),
+            PoolPluginJson.Default.RawCommandRequest,
+            PoolProtocolJson.Default.PoolEmpty,
+            null,
+            cancellationToken);
+
+    public Task<PoolEmpty> TypedCommandAsync(Guid instanceId, string source, DeviceCommand command, CancellationToken cancellationToken = default) =>
+        CallAsync(
+            PluginTargets.TypedCommand,
+            new TypedCommandRequest(instanceId, source, command),
+            PoolPluginJson.Default.TypedCommandRequest,
+            PoolProtocolJson.Default.PoolEmpty,
+            null,
+            cancellationToken);
+
+    public Task<RedescribeAnswer> RedescribeAsync(Guid instanceId, string source, CancellationToken cancellationToken = default) =>
+        CallAsync(
+            PluginTargets.Redescribe,
+            new RedescribeRequest(instanceId, source, new RedescribeOptions()),
+            PoolPluginJson.Default.RedescribeRequest,
+            PoolPluginJson.Default.RedescribeAnswer,
+            null,
+            cancellationToken);
+
+    public Task<PoolEmpty> NotifyAsync(Guid instanceId, string title, string message, CancellationToken cancellationToken = default) =>
+        CallAsync(
+            PluginTargets.Notify,
+            new NotifyRequest(instanceId, title, message, null, null),
+            PoolPluginJson.Default.NotifyRequest,
+            PoolProtocolJson.Default.PoolEmpty,
+            null,
+            cancellationToken);
+
+    public Task<TestNotifyResponse> TestNotifyAsync(Guid instanceId, string title, string message, CancellationToken cancellationToken = default) =>
+        CallAsync(
+            PluginTargets.TestNotify,
+            new NotifyRequest(instanceId, title, message, null, null),
+            PoolPluginJson.Default.NotifyRequest,
+            PoolPluginJson.Default.TestNotifyResponse,
+            null,
+            cancellationToken);
+
+    public Task<TResponse> CallAsync<TRequest, TResponse>(
+        string target,
+        TRequest request,
+        JsonTypeInfo<TRequest> requestInfo,
+        JsonTypeInfo<TResponse> responseInfo,
+        TimeSpan? deadline,
+        CancellationToken cancellationToken) =>
+        Pair.A.CallAsync(target, request, requestInfo, responseInfo, deadline, null, cancellationToken);
+
+    public IReadOnlyList<T> Recorded<T>()
+    {
+        lock (gate)
+        {
+            return recorded.OfType<T>().ToList();
+        }
+    }
+
+    public Task WaitForAsync<T>(int count) => WaitUntilAsync(() => recorded.OfType<T>().Count() >= count);
+
+    public Task WaitForLogAsync(string message, int count = 1) =>
+        WaitUntilAsync(() => recorded.OfType<LogBatch>().SelectMany(batch => batch.Entries).Count(entry => entry.Message == message) >= count);
+
+    public IReadOnlyList<string> LogMessages() =>
+        Recorded<LogBatch>().SelectMany(batch => batch.Entries).Select(entry => entry.Message).ToList();
+
+    public IReadOnlyList<string?> Lanes
+    {
+        get
+        {
+            lock (gate)
+            {
+                return lanes.ToList();
+            }
+        }
+    }
+
+    public Hold HoldDeviceEvents() => heldDeviceEvents = new Hold();
+
+    public Hold HoldLogs() => heldLogs = new Hold();
+
+    public async ValueTask DisposeAsync()
+    {
+        await Host.DisposeAsync();
+        Caller.Dispose();
+        await Pair.DisposeAsync();
+        foreach (var probe in probes)
+        {
+            probe.Dispose();
+        }
+    }
+
+    private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private Task<PoolEmpty> CallEmptyAsync(string target, Guid instanceId, CancellationToken cancellationToken) =>
+        CallAsync(target, new InstanceRef(instanceId), PoolPluginJson.Default.InstanceRef, PoolProtocolJson.Default.PoolEmpty, null, cancellationToken);
+
+    public async Task WaitUntilAsync(Func<bool> condition)
+    {
+        TaskCompletionSource signal;
+        lock (gate)
+        {
+            if (condition())
+            {
+                return;
+            }
+
+            signal = NewSignal();
+            waiting.Add((condition, signal));
+        }
+
+        await signal.Task.WaitAsync(HangGuard);
+    }
+
+    private void Record(object value)
+    {
+        lock (gate)
+        {
+            recorded.Add(value);
+            foreach (var entry in waiting.Where(entry => entry.Condition()).ToList())
+            {
+                waiting.Remove(entry);
+                entry.Signal.TrySetResult();
+            }
+        }
+    }
+
+    private void RegisterBackend()
+    {
+        Pair.A.Handle(HostTargets.Log, PoolPluginJson.Default.LogBatch, PoolProtocolJson.Default.PoolEmpty, async (request, _, _) =>
+        {
+            Record(request);
+            if (Volatile.Read(ref heldLogs) is { } held)
+            {
+                await held.PassAsync();
+            }
+
+            return new PoolEmpty();
+        });
+        Pair.A.Handle(HostTargets.DeviceEvent, PoolPluginJson.Default.DeviceEventRequest, PoolProtocolJson.Default.PoolEmpty, async (request, context, _) =>
+        {
+            if (Volatile.Read(ref heldDeviceEvents) is { } held)
+            {
+                await held.PassAsync();
+            }
+
+            lock (gate)
+            {
+                lanes.Add(context.Meta.GetValueOrDefault(PoolRequestMeta.Lane));
+            }
+
+            Record(request);
+            return new PoolEmpty();
+        });
+        RegisterRecording(HostTargets.Audit, PoolPluginJson.Default.AuditRequest);
+        RegisterRecording(HostTargets.RaiseIssue, PoolPluginJson.Default.RaiseIssueRequest);
+        RegisterRecording(HostTargets.ClearIssue, PoolPluginJson.Default.ClearIssueRequest);
+        Pair.A.Handle(HostTargets.Protect, PoolPluginJson.Default.ProtectRequest, PoolPluginJson.Default.ProtectResponse, (request, _, _) =>
+        {
+            Record(request);
+            return Task.FromResult(new ProtectResponse(request.Data.AsEnumerable().Reverse().ToArray()));
+        });
+        Pair.A.Handle(HostTargets.Unprotect, PoolPluginJson.Default.ProtectRequest, PoolPluginJson.Default.ProtectResponse, (request, _, _) =>
+        {
+            Record(request);
+            return Task.FromResult(new ProtectResponse(request.Data.AsEnumerable().Reverse().ToArray()));
+        });
+    }
+
+    private void RegisterRecording<TRequest>(string target, JsonTypeInfo<TRequest> requestInfo)
+        where TRequest : notnull =>
+        Pair.A.Handle(target, requestInfo, PoolProtocolJson.Default.PoolEmpty, (request, _, _) =>
+        {
+            Record(request);
+            return Task.FromResult(new PoolEmpty());
+        });
+
+    internal sealed class Hold
+    {
+        private readonly TaskCompletionSource entered = NewSignal();
+        private readonly TaskCompletionSource release = NewSignal();
+
+        public Task Entered => entered.Task;
+
+        public void Release() => release.TrySetResult();
+
+        public Task PassAsync()
+        {
+            entered.TrySetResult();
+            return release.Task;
+        }
+    }
+}

@@ -611,6 +611,21 @@ early end doubles the delay up to `RestartDelayMax`; a session that was publishe
 it ended resets the delay. A launcher or process failure is logged and counts as a failed start; it never stops the
 backend. The settings are in [configuration](../operations/configuration.md#the-default-pool-process).
 
+### The pool runs plugin instances
+
+The pool answers `plugin.create`, `plugin.start`, `plugin.stop`, `plugin.dispose`, `plugin.health`, the driver targets
+and the notification sink targets. Each instance loads into its own collectible load context named
+`Plugin.<type>.<instance>`, so two instances of one type share no statics. A create for an id that is running is
+refused `instance_exists`, and one whose cancelled lifecycle call still runs is refused `previous_copy_running`. One
+health getter runs per instance at a time; a refresh that arrives while it runs awaits the same read.
+
+A plugin's host services call the backend through `host.log`, `host.audit`, `host.device-event`, `host.issue.raise`,
+`host.issue.clear`, `host.protect` and `host.unprotect`. Every call carries a 30 s deadline and the instance's lane, so
+the backend handles one instance's calls in the order they were sent. Log entries are queued per instance (1024 at
+most, the oldest dropped and counted) and sent in batches of at most 100. Data protection blocks the calling thread,
+because the plugin contract is synchronous. When the session ends the pool stops and disposes its instances within 5 s
+before it exits.
+
 ### The pool process reports why it ended in its exit code
 
 The backend logs the exit code with the pool id when the process ends.

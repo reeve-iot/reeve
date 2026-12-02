@@ -1,0 +1,174 @@
+using System.Text.Json;
+using AwesomeAssertions;
+using Reeve.Contracts.Devices.Canonical;
+using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.Repairs;
+using Reeve.PluginHost.Facade;
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
+using Xunit;
+
+namespace Reeve.PluginHost.Tests.Facade;
+
+public sealed class PoolFacadeTests
+{
+    [Fact]
+    public async Task Each_device_event_kind_reaches_the_backend_with_its_values()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        await rig.CreateAsync(rig.CreateRequest(id, null, ("emit", "discover,state,raw-state,capabilities,availability,event,remove")));
+
+        await rig.StartInstanceAsync(id);
+        await rig.WaitForAsync<DeviceEventRequest>(7);
+
+        var events = rig.Recorded<DeviceEventRequest>();
+        events.Select(@event => @event.Kind).Should().Equal(
+            DeviceEventRequest.Discovered,
+            DeviceEventRequest.State,
+            DeviceEventRequest.RawState,
+            DeviceEventRequest.Capabilities,
+            DeviceEventRequest.Availability,
+            DeviceEventRequest.Occurred,
+            DeviceEventRequest.Removed);
+        events.Should().OnlyContain(@event => @event.InstanceId == id && @event.DeviceSourceId == "fixture-1");
+        events[0].Device.Should().BeOfType<DiscoveredUnknownDevice>().Which.SourceId.Should().Be("fixture-1");
+        var state = PoolCanonicalStates.FromWire(events[1].CanonicalState!).Should().BeOfType<SwitchDevice>().Subject;
+        state.Channels.Single().IsOn.Should().BeTrue();
+        events[2].StateJson.Should().Be("{\"on\":true}");
+        events[3].Descriptor!.Capabilities.Single().Key.Should().Be("power");
+        events[4].Online.Should().BeTrue();
+        events[5].Event!.EventType.Should().Be("button");
+    }
+
+    [Fact]
+    public async Task A_burst_of_unawaited_device_events_arrives_complete_and_in_order()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var hold = rig.HoldDeviceEvents();
+        var id = Guid.NewGuid();
+        await rig.CreateAsync(rig.CreateRequest(id, null, ("emit", "burst:500")));
+        var start = rig.StartInstanceAsync(id);
+
+        await hold.Entered;
+        hold.Release();
+        await start;
+        await rig.WaitForLogAsync("burst ok");
+
+        var numbers = rig.Recorded<DeviceEventRequest>().Select(@event => JsonDocument.Parse(@event.StateJson!).RootElement.GetProperty("n").GetInt32()).ToList();
+        numbers.Should().Equal(Enumerable.Range(1, 500));
+    }
+
+    [Fact]
+    public async Task A_device_event_larger_than_a_frame_fails_that_call_and_keeps_the_session()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        await rig.CreateAsync(rig.CreateRequest(id, null, ("emit", "huge-state,raw-state")));
+
+        await rig.StartInstanceAsync(id);
+        await rig.WaitForLogAsync("huge-state failed with PoolProtocolException");
+        var health = await rig.HealthAsync(id);
+
+        rig.Recorded<DeviceEventRequest>().Should().ContainSingle().Which.StateJson.Should().Be("{\"on\":true}");
+        health.Status.Should().Be(PluginHealthStatus.Healthy);
+    }
+
+    [Fact]
+    public async Task Audit_metadata_of_an_anonymous_object_arrives_as_its_json()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        await rig.CreateAsync(rig.CreateRequest(id, null, ("emit", "audit-object")));
+
+        await rig.StartInstanceAsync(id);
+        await rig.WaitForAsync<AuditRequest>(1);
+
+        var audit = rig.Recorded<AuditRequest>().Single();
+        audit.Action.Should().Be("fixture.audit");
+        audit.EntityType.Should().Be("fixture");
+        audit.Metadata!.Value.GetRawText().Should().Be("{\"reason\":\"x\",\"count\":2}");
+    }
+
+    [Fact]
+    public async Task An_issue_report_arrives_with_subject_and_docs_url()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        await rig.CreateAsync(rig.CreateRequest(id, null, ("emit", "issue-report")));
+
+        await rig.StartInstanceAsync(id);
+        await rig.WaitForAsync<RaiseIssueRequest>(1);
+
+        var raised = rig.Recorded<RaiseIssueRequest>().Single();
+        raised.Code.Should().Be("fixture-issue");
+        raised.Severity.Should().Be(IssueSeverity.Error);
+        raised.Subject.Should().Be("device-1");
+        raised.DocsUrl.Should().Be("https://example.org/docs");
+    }
+
+    [Fact]
+    public async Task Clearing_an_issue_carries_the_subject()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        await rig.CreateAsync(rig.CreateRequest(id, null, ("emit", "clear-issue-subject")));
+
+        await rig.StartInstanceAsync(id);
+        await rig.WaitForAsync<ClearIssueRequest>(1);
+
+        rig.Recorded<ClearIssueRequest>().Single().Should().Be(new ClearIssueRequest(id, "fixture-issue", "device-1"));
+    }
+
+    [Fact]
+    public async Task Protect_and_unprotect_round_trip_through_the_backend()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        await rig.CreateAsync(rig.CreateRequest(id, null, ("emit", "protect")));
+
+        await rig.StartInstanceAsync(id);
+        await rig.WaitForLogAsync("protect round trip ok");
+
+        rig.Recorded<ProtectRequest>().Select(request => request.Data).Should().SatisfyRespectively(
+            first => first.Should().Equal(1, 2, 3),
+            second => second.Should().Equal(3, 2, 1));
+    }
+
+    [Fact]
+    public async Task Granted_scopes_are_those_of_the_create_request()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        var request = rig.CreateRequest(id, null, ("emit", "scopes")) with { AllDeviceTypesGranted = false, GrantedDeviceTypes = ["Switch"] };
+        await rig.CreateAsync(request);
+
+        await rig.StartInstanceAsync(id);
+
+        await rig.WaitForLogAsync("scopes Switch=True Light=False");
+    }
+
+    [Fact]
+    public async Task TryGet_answers_null_for_a_gated_facade()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        await using var services = new PoolHostServices(rig.CreateRequest(Guid.NewGuid()), rig.Caller, rig.HostTime);
+        IPluginHostServices facade = services;
+
+        facade.TryGet<IDeviceEventSink>().Should().BeNull();
+        facade.Has<IDeviceEventSink>().Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Calls_to_the_backend_carry_the_instances_lane()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        await rig.CreateAsync(rig.CreateRequest(id, null, ("emit", "raw-state")));
+
+        await rig.StartInstanceAsync(id);
+        await rig.WaitForAsync<DeviceEventRequest>(1);
+
+        rig.Lanes.Should().OnlyContain(lane => lane == id.ToString("N"));
+    }
+}

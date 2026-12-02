@@ -4,9 +4,17 @@ namespace Reeve.PluginHost.Protocol.Session;
 
 public sealed class GatedPoolCaller : IPoolCaller, IDisposable
 {
+    private const int Waiting = 0;
+    private const int Started = 1;
+    private const int Abandoned = 2;
+
     private readonly PoolSession session;
-    private readonly SemaphoreSlim gate;
-    private readonly CancellationTokenSource closed = new();
+    private readonly int maxOutstanding;
+    private readonly object sync = new();
+    private readonly LinkedList<Pending> queue = new();
+    private int outstanding;
+    private bool closed;
+    private bool draining;
 
     public GatedPoolCaller(PoolSession session, int maxOutstanding = PoolCallLimits.MaxOutstanding)
     {
@@ -16,10 +24,10 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
         }
 
         this.session = session;
-        gate = new SemaphoreSlim(maxOutstanding, maxOutstanding);
+        this.maxOutstanding = maxOutstanding;
     }
 
-    public async Task<TResponse> CallAsync<TRequest, TResponse>(
+    public Task<TResponse> CallAsync<TRequest, TResponse>(
         string target,
         TRequest request,
         JsonTypeInfo<TRequest> requestInfo,
@@ -27,45 +35,156 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
         PoolCallOptions options,
         CancellationToken cancellationToken)
     {
-        await EnterAsync(cancellationToken).ConfigureAwait(false);
-        try
+        if (cancellationToken.IsCancellationRequested)
         {
-            IReadOnlyDictionary<string, string>? meta = options.Lane is { } lane
-                ? new Dictionary<string, string> { [PoolRequestMeta.Lane] = lane }
-                : null;
-            return await session.CallAsync(target, request, requestInfo, responseInfo, options.Deadline, meta, cancellationToken).ConfigureAwait(false);
+            return Task.FromCanceled<TResponse>(cancellationToken);
         }
-        finally
+
+        IReadOnlyDictionary<string, string>? meta = options.Lane is { } lane
+            ? new Dictionary<string, string> { [PoolRequestMeta.Lane] = lane }
+            : null;
+        var completion = new TaskCompletionSource<TResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Pending? pending = null;
+        pending = new Pending(() => Begin(
+            pending!,
+            completion,
+            session.CallAsync(target, request, requestInfo, responseInfo, options.Deadline, meta, cancellationToken)));
+        pending.Registration = cancellationToken.Register(() => Abandon(pending, () => completion.TrySetCanceled(cancellationToken)));
+        pending.Fail = exception => completion.TrySetException(exception);
+
+        var startNow = false;
+        lock (sync)
         {
-            gate.Release();
+            if (closed)
+            {
+                pending.Registration.Dispose();
+                return Task.FromException<TResponse>(Ended());
+            }
+
+            DropAbandonedHead();
+            if (outstanding < maxOutstanding && queue.Count == 0)
+            {
+                outstanding++;
+                startNow = true;
+            }
+            else
+            {
+                queue.AddLast(pending);
+            }
+        }
+
+        if (startNow && !pending.TryBegin())
+        {
+            Release();
+        }
+
+        return completion.Task;
+    }
+
+    public void Dispose()
+    {
+        List<Pending> abandoned;
+        lock (sync)
+        {
+            closed = true;
+            abandoned = [.. queue];
+            queue.Clear();
+        }
+
+        foreach (var pending in abandoned)
+        {
+            Abandon(pending, () => pending.Fail!(Ended()));
+            pending.Registration.Dispose();
         }
     }
 
-    public void Dispose() => closed.Cancel();
-
-    private async Task EnterAsync(CancellationToken cancellationToken)
+    private static void Abandon(Pending pending, Action complete)
     {
-        if (closed.IsCancellationRequested)
+        if (Interlocked.CompareExchange(ref pending.State, Abandoned, Waiting) == Waiting)
         {
-            throw Ended();
-        }
-
-        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, closed.Token);
-        try
-        {
-            await gate.WaitAsync(waiting.Token).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (closed.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
-        {
-            throw Ended();
-        }
-
-        if (closed.IsCancellationRequested)
-        {
-            gate.Release();
-            throw Ended();
+            complete();
         }
     }
 
     private static PoolCallException Ended() => new(PoolCallCodes.SessionEnded, "The session has ended.");
+
+    private void Begin<TResponse>(Pending pending, TaskCompletionSource<TResponse> completion, Task<TResponse> call) =>
+        _ = FinishAsync(pending, completion, call);
+
+    private async Task FinishAsync<TResponse>(Pending pending, TaskCompletionSource<TResponse> completion, Task<TResponse> call)
+    {
+        try
+        {
+            completion.TrySetResult(await call.ConfigureAwait(false));
+        }
+        catch (OperationCanceledException exception)
+        {
+            completion.TrySetCanceled(exception.CancellationToken);
+        }
+        catch (Exception exception)
+        {
+            completion.TrySetException(exception);
+        }
+        finally
+        {
+            pending.Registration.Dispose();
+            Release();
+        }
+    }
+
+    private void Release()
+    {
+        lock (sync)
+        {
+            outstanding--;
+            if (draining)
+            {
+                return;
+            }
+
+            draining = true;
+            try
+            {
+                while (outstanding < maxOutstanding && queue.First is { } head)
+                {
+                    queue.RemoveFirst();
+                    outstanding++;
+                    if (!head.Value.TryBegin())
+                    {
+                        outstanding--;
+                    }
+                }
+            }
+            finally
+            {
+                draining = false;
+            }
+        }
+    }
+
+    private void DropAbandonedHead()
+    {
+        while (queue.First is { } head && Volatile.Read(ref head.Value.State) == Abandoned)
+        {
+            queue.RemoveFirst();
+        }
+    }
+
+    private sealed class Pending(Action begin)
+    {
+        public int State;
+        public CancellationTokenRegistration Registration;
+        public Action<Exception>? Fail;
+
+        public bool TryBegin()
+        {
+            if (Interlocked.CompareExchange(ref State, Started, Waiting) != Waiting)
+            {
+                return false;
+            }
+
+            begin();
+            return true;
+        }
+    }
 }
