@@ -16,14 +16,14 @@ internal sealed class PoolWorkloadObservationView(Guid ownerId, HostCalls calls)
 
     public async ValueTask<ObservationFreshness> CatchUpAsync(Guid instanceId, TimeSpan timeout, CancellationToken ct = default)
     {
-        var timeoutMs = PoolTimeouts.ToMilliseconds(timeout);
+        var timeoutMs = PoolTimeouts.ToCatchUpMilliseconds(timeout);
         return await calls.CallAsync(
             HostTargets.ObservationCatchUp,
             new ObservationCatchUpRequest(ownerId, instanceId, timeoutMs),
             PoolPluginJson.Default.ObservationCatchUpRequest,
             PoolPluginJson.Default.ObservationFreshness,
             ct,
-            timeout + PoolHostServices.TimedCallMargin).ConfigureAwait(false);
+            TimeSpan.FromMilliseconds(timeoutMs) + PoolHostServices.TimedCallMargin).ConfigureAwait(false);
     }
 
     public async ValueTask RequestCheckpointAsync(Guid instanceId, CancellationToken ct = default) =>

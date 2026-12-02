@@ -362,10 +362,10 @@ public sealed class DeviceFacadeTests
         try
         {
             var starting = instance.Plugin.StartAsync(CancellationToken.None);
-            await entered.Task.WaitAsync(Guard);
+            await WaitAsync(entered.Task, "the backend device read to be entered");
             File.WriteAllText(gate, "cancel");
-            await cancelled.Task.WaitAsync(Guard);
-            await starting.WaitAsync(Guard);
+            await WaitAsync(cancelled.Task, "the backend device read to see its cancellation");
+            await WaitAsync(starting, "the plugin start to finish after the cancelled read");
         }
         finally
         {
@@ -375,6 +375,18 @@ public sealed class DeviceFacadeTests
         var outcome = Outcomes(probe).Should().ContainSingle().Which;
         outcome.Failed.Should().BeTrue();
         outcome.Field("type").Should().BeOneOf(nameof(OperationCanceledException), nameof(TaskCanceledException));
+    }
+
+    private static async Task WaitAsync(Task task, string waitedFor)
+    {
+        try
+        {
+            await task.WaitAsync(Guard);
+        }
+        catch (TimeoutException)
+        {
+            throw new TimeoutException($"The test waited {Guard.TotalSeconds:0} s for {waitedFor}.");
+        }
     }
 
     private static T Grant<T>(PooledRig.RigInstance instance)

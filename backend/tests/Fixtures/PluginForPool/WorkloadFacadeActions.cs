@@ -44,11 +44,11 @@ public sealed class WorkloadFacadeActions : IFixtureFacadeActions
         }
 
         var probe = context.Config["probe"];
-        _ = Task.Run(async () =>
+        context.Background.Start(async token =>
         {
             try
             {
-                var result = await call(request, context.Token);
+                var result = await call(request, token);
                 File.AppendAllText(probe, "facade-result:" + JsonSerializer.Serialize(result, JsonSerializerOptions.Web) + Environment.NewLine);
             }
             catch (Exception exception)
@@ -71,9 +71,10 @@ public sealed class WorkloadFacadeActions : IFixtureFacadeActions
         bool Oversize,
         long TimeoutMs,
         Guid Instance,
-        bool Background)
+        bool Background,
+        DateTimeOffset? ExpiresAt = null)
     {
-        public AdapterCommand ToCommand() => new(Kind, Correlation, Oversize ? new string('x', 2 * 1024 * 1024) : Payload);
+        public AdapterCommand ToCommand() => new(Kind, Correlation, Oversize ? new string('x', 2 * 1024 * 1024) : Payload, ExpiresAt);
     }
 
     private sealed record EndpointResult(string? Host);

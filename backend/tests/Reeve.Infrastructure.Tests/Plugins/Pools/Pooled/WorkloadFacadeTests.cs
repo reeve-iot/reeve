@@ -1,5 +1,6 @@
 using System.Text.Json;
 using AwesomeAssertions;
+using Microsoft.Extensions.Logging;
 using NSubstitute;
 using Reeve.Adapters.Protocol;
 using Reeve.PluginAbstractions;
@@ -14,6 +15,8 @@ public sealed class WorkloadFacadeTests
 {
     private const string Secret = "secret-payload";
 
+    private const string BackgroundDone = "background-done";
+
     private static readonly TimeSpan Guard = TimeSpan.FromSeconds(60);
     private static readonly PoolSessionOptions QuietSession = new() { HeartbeatInterval = TimeSpan.FromDays(1), LivenessTimeout = TimeSpan.FromDays(3) };
     private static readonly Guid Correlation = Guid.Parse("77777777-7777-7777-7777-777777777777");
@@ -24,7 +27,8 @@ public sealed class WorkloadFacadeTests
     {
         await using var rig = await PooledRig.StartAsync();
         var probe = rig.NewProbe();
-        var instance = rig.NewInstance(("probe", probe.Path), ("facade", "workloads.send"), ("facade-arg", Args(payload: Secret)));
+        var expires = new DateTimeOffset(2026, 7, 8, 9, 10, 11, TimeSpan.FromMinutes(330));
+        var instance = rig.NewInstance(("probe", probe.Path), ("facade", "workloads.send"), ("facade-arg", Args(payload: Secret, expires: expires)));
         var sender = Grant<IWorkloadCommandSender>(instance);
         AdapterCommand? received = null;
         var dispatch = new WorkloadCommandDispatch(WorkloadCommandDispatchOutcome.Delivered, 3, 2, 1);
@@ -33,11 +37,31 @@ public sealed class WorkloadFacadeTests
 
         await instance.Plugin.StartAsync(CancellationToken.None);
 
-        received.Should().Be(new AdapterCommand("scan", Correlation, Secret));
+        received.Should().Be(new AdapterCommand("scan", Correlation, Secret, expires));
         var outcome = FacadeOutcome.Of(probe).Should().ContainSingle().Which;
         outcome.Failed.Should().BeFalse();
         outcome.Json.Should().Be(JsonSerializer.Serialize(dispatch, JsonSerializerOptions.Web));
-        rig.BackendLog.Logged.Select(entry => entry.Message + entry.Exception).Should().NotContain(text => text.Contains(Secret) || text.Contains("bridge"));
+    }
+
+    [Fact]
+    public async Task A_failing_command_never_carries_its_payload_or_workload_id_into_the_log_or_the_plugin_exception()
+    {
+        const string workloadId = "wl-7f3a9c";
+        await using var rig = await PooledRig.StartAsync();
+        var probe = rig.NewProbe();
+        var instance = rig.NewInstance(("probe", probe.Path), ("facade", "workloads.send"), ("facade-arg", Args(payload: Secret, workloadId: workloadId)));
+        Grant<IWorkloadCommandSender>(instance)
+            .SendAdapterCommandAsync(workloadId, Arg.Any<AdapterCommand>(), Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromException<WorkloadCommandDispatch>(new IOException("down")));
+
+        await instance.Plugin.StartAsync(CancellationToken.None);
+
+        var outcome = FacadeOutcome.Of(probe).Should().ContainSingle().Which;
+        outcome.Failed.Should().BeTrue();
+        outcome.Json.Should().NotContain(Secret).And.NotContain(workloadId);
+        var logged = rig.BackendLog.Logged.ToList();
+        logged.Should().ContainSingle(entry => entry.Level == LogLevel.Error);
+        logged.Select(entry => entry.Message + entry.Exception).Should().NotContain(text => text.Contains(Secret, StringComparison.Ordinal) || text.Contains(workloadId, StringComparison.Ordinal));
     }
 
     [Fact]
@@ -78,7 +102,7 @@ public sealed class WorkloadFacadeTests
     }
 
     [Fact]
-    public async Task An_awaited_command_outlives_the_ordinary_call_deadline()
+    public async Task An_awaited_command_outlives_the_ordinary_call_deadline_up_to_timeout_plus_margin()
     {
         await using var rig = await PooledRig.StartAsync(QuietSession);
         var probe = rig.NewProbe();
@@ -86,14 +110,15 @@ public sealed class WorkloadFacadeTests
         var sender = Grant<IWorkloadCommandSender>(instance);
         var pending = HoldAwaitedCommand(sender, out var entered);
         var result = WorkloadCommandAwaitResult.Completed(new AdapterCommandResponse(Correlation, true));
+        var done = probe.WaitForLineAsync(BackgroundDone);
 
         try
         {
             await instance.Plugin.StartAsync(CancellationToken.None);
-            await entered.Task.WaitAsync(Guard);
-            AdvanceBoth(rig, TimeSpan.FromSeconds(40));
+            await EnteredAsync(entered, done, probe, "the backend sender to receive the awaited command");
+            AdvanceBoth(rig, AwaitDeadline - TimeSpan.FromMilliseconds(1));
             pending.TrySetResult(result);
-            await AwaitDoneAsync(probe);
+            await DoneAsync(done, probe, "the plugin to receive the result of the awaited command");
         }
         finally
         {
@@ -101,7 +126,7 @@ public sealed class WorkloadFacadeTests
         }
 
         var outcome = FacadeOutcome.Of(probe).Last();
-        outcome.Failed.Should().BeFalse();
+        outcome.Failed.Should().BeFalse("the probe holds: {0}", string.Join(" | ", probe.Lines()));
         outcome.Json.Should().Be(JsonSerializer.Serialize(result, JsonSerializerOptions.Web));
     }
 
@@ -113,13 +138,70 @@ public sealed class WorkloadFacadeTests
         var instance = rig.NewInstance(("probe", probe.Path), ("facade", "workloads.send-await"), ("facade-arg", Args(timeoutMs: 45_000, background: true)));
         var sender = Grant<IWorkloadCommandSender>(instance);
         var pending = HoldAwaitedCommand(sender, out var entered);
+        var done = probe.WaitForLineAsync(BackgroundDone);
 
         try
         {
             await instance.Plugin.StartAsync(CancellationToken.None);
-            await entered.Task.WaitAsync(Guard);
-            AdvanceBoth(rig, TimeSpan.FromSeconds(45) + PoolHostServices.TimedCallMargin);
-            await AwaitDoneAsync(probe);
+            await EnteredAsync(entered, done, probe, "the backend sender to receive the awaited command");
+            AdvanceBoth(rig, AwaitDeadline);
+            await DoneAsync(done, probe, "the plugin call to fail at the deadline");
+        }
+        finally
+        {
+            pending.TrySetCanceled();
+        }
+
+        var outcome = FacadeOutcome.Of(probe).Last();
+        outcome.Failed.Should().BeTrue();
+        outcome.Field("type").Should().Be(nameof(TimeoutException));
+    }
+
+    [Fact]
+    public async Task A_catch_up_outlives_the_ordinary_call_deadline_up_to_timeout_plus_margin()
+    {
+        await using var rig = await PooledRig.StartAsync(QuietSession);
+        var probe = rig.NewProbe();
+        var instance = rig.NewInstance(("probe", probe.Path), ("facade", "observation.catch-up"), ("facade-arg", Args(timeoutMs: 45_000, instance: TargetId, background: true)));
+        var view = Grant<IWorkloadObservationView>(instance);
+        var pending = HoldCatchUp(view, out var entered);
+        var caught = new ObservationFreshness(ObservationAvailability.Replicated, true, TimeSpan.FromSeconds(2), false);
+        var done = probe.WaitForLineAsync(BackgroundDone);
+
+        try
+        {
+            await instance.Plugin.StartAsync(CancellationToken.None);
+            await EnteredAsync(entered, done, probe, "the backend view to receive the catch-up");
+            AdvanceBoth(rig, AwaitDeadline - TimeSpan.FromMilliseconds(1));
+            pending.TrySetResult(caught);
+            await DoneAsync(done, probe, "the plugin to receive the catch-up freshness");
+        }
+        finally
+        {
+            pending.TrySetCanceled();
+        }
+
+        var outcome = FacadeOutcome.Of(probe).Last();
+        outcome.Failed.Should().BeFalse("the probe holds: {0}", string.Join(" | ", probe.Lines()));
+        outcome.Json.Should().Be(JsonSerializer.Serialize(caught, JsonSerializerOptions.Web));
+    }
+
+    [Fact]
+    public async Task A_catch_up_whose_backend_never_answers_fails_at_timeout_plus_margin()
+    {
+        await using var rig = await PooledRig.StartAsync(QuietSession);
+        var probe = rig.NewProbe();
+        var instance = rig.NewInstance(("probe", probe.Path), ("facade", "observation.catch-up"), ("facade-arg", Args(timeoutMs: 45_000, instance: TargetId, background: true)));
+        var view = Grant<IWorkloadObservationView>(instance);
+        var pending = HoldCatchUp(view, out var entered);
+        var done = probe.WaitForLineAsync(BackgroundDone);
+
+        try
+        {
+            await instance.Plugin.StartAsync(CancellationToken.None);
+            await EnteredAsync(entered, done, probe, "the backend view to receive the catch-up");
+            AdvanceBoth(rig, AwaitDeadline);
+            await DoneAsync(done, probe, "the plugin catch-up to fail at the deadline");
         }
         finally
         {
@@ -135,27 +217,43 @@ public sealed class WorkloadFacadeTests
     [InlineData(0L)]
     [InlineData(-5L)]
     [InlineData(int.MaxValue + 1L)]
-    public async Task A_timeout_that_is_not_positive_or_too_long_is_refused_before_any_call(long timeoutMs)
+    public async Task A_send_await_timeout_that_is_not_positive_or_too_long_is_refused_before_any_call(long timeoutMs)
     {
         await using var rig = await PooledRig.StartAsync();
         var probe = rig.NewProbe();
-        var instance = rig.NewInstance(
-            ("probe", probe.Path),
-            ("facade", "workloads.send-await,observation.catch-up"),
-            ("facade-arg", Args(timeoutMs: timeoutMs, instance: TargetId)));
+        var instance = rig.NewInstance(("probe", probe.Path), ("facade", "workloads.send-await"), ("facade-arg", Args(timeoutMs: timeoutMs)));
         var sender = Grant<IWorkloadCommandSender>(instance);
-        var view = Grant<IWorkloadObservationView>(instance);
 
         await instance.Plugin.StartAsync(CancellationToken.None);
 
-        var outcomes = FacadeOutcome.Of(probe);
-        outcomes.Should().HaveCount(2);
-        outcomes.Should().OnlyContain(outcome => outcome.Failed);
-        outcomes.Select(outcome => outcome.Field("type")).Should().OnlyContain(type => type == nameof(ArgumentOutOfRangeException));
+        var outcome = FacadeOutcome.Of(probe).Should().ContainSingle().Which;
+        outcome.Failed.Should().BeTrue();
+        outcome.Field("type").Should().Be(nameof(ArgumentOutOfRangeException));
         rig.PoolCalls.CountOf(HostTargets.WorkloadsSendAwait).Should().Be(0);
-        rig.PoolCalls.CountOf(HostTargets.ObservationCatchUp).Should().Be(0);
         await sender.DidNotReceiveWithAnyArgs().SendAdapterCommandAndAwaitAsync(default!, default!, default, default);
-        await view.DidNotReceiveWithAnyArgs().CatchUpAsync(default, default, default);
+    }
+
+    [Theory]
+    [InlineData(0L, 0L)]
+    [InlineData(-1L, 0L)]
+    [InlineData(-5L, 0L)]
+    [InlineData(int.MaxValue, int.MaxValue)]
+    [InlineData(int.MaxValue + 1L, int.MaxValue)]
+    public async Task A_catch_up_timeout_outside_the_wire_range_is_clamped_like_the_in_process_view_takes_it(long timeoutMs, long expectedMs)
+    {
+        await using var rig = await PooledRig.StartAsync();
+        var probe = rig.NewProbe();
+        var instance = rig.NewInstance(("probe", probe.Path), ("facade", "observation.catch-up"), ("facade-arg", Args(timeoutMs: timeoutMs, instance: TargetId)));
+        var view = Grant<IWorkloadObservationView>(instance);
+        var behind = new ObservationFreshness(ObservationAvailability.Replicated, false, TimeSpan.FromSeconds(3), true);
+        view.CatchUpAsync(TargetId, TimeSpan.FromMilliseconds(expectedMs), Arg.Any<CancellationToken>()).Returns(ValueTask.FromResult(behind));
+
+        await instance.Plugin.StartAsync(CancellationToken.None);
+
+        var outcome = FacadeOutcome.Of(probe).Should().ContainSingle().Which;
+        outcome.Failed.Should().BeFalse(outcome.Json);
+        outcome.Json.Should().Be(JsonSerializer.Serialize(behind, JsonSerializerOptions.Web));
+        await view.Received(1).CatchUpAsync(TargetId, TimeSpan.FromMilliseconds(expectedMs), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -198,6 +296,7 @@ public sealed class WorkloadFacadeTests
         await absent.Plugin.StartAsync(CancellationToken.None);
 
         var outcomes = FacadeOutcome.Of(probe);
+        outcomes.Should().HaveCount(2);
         outcomes.Should().OnlyContain(outcome => !outcome.Failed);
         outcomes[0].Json.Should().Be(JsonSerializer.Serialize(WorkloadSessionOwnership.Remote, JsonSerializerOptions.Web));
         outcomes[1].Json.Should().Be("{\"host\":\"bridge.workloads.svc\"}");
@@ -251,6 +350,8 @@ public sealed class WorkloadFacadeTests
         outcomes[1].Json.Should().Be("{\"host\":\"bridge.workloads.svc\"}");
     }
 
+    private static TimeSpan AwaitDeadline => TimeSpan.FromSeconds(45) + PoolHostServices.TimedCallMargin;
+
     private static void AdvanceBoth(PooledRig rig, TimeSpan by)
     {
         rig.Time.Advance(by);
@@ -271,21 +372,55 @@ public sealed class WorkloadFacadeTests
         return pending;
     }
 
-    private static async Task AwaitDoneAsync(Reeve.Tests.Shared.ProbeFile probe)
+    private static TaskCompletionSource<ObservationFreshness> HoldCatchUp(IWorkloadObservationView view, out TaskCompletionSource entered)
     {
+        var pending = new TaskCompletionSource<ObservationFreshness>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        entered = signal;
+        view.CatchUpAsync(Arg.Any<Guid>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                signal.TrySetResult();
+                return new ValueTask<ObservationFreshness>(pending.Task);
+            });
+        return pending;
+    }
+
+    private static async Task EnteredAsync(TaskCompletionSource entered, Task done, Reeve.Tests.Shared.ProbeFile probe, string waitedFor)
+    {
+        Task first;
         try
         {
-            await probe.WaitForLineAsync("background-done");
+            first = await Task.WhenAny(entered.Task, done).WaitAsync(Guard);
         }
         catch (TimeoutException)
         {
-            throw new TimeoutException($"The fixture plugin never finished its awaited command within {Guard.TotalSeconds:0} s; its probe holds: {string.Join(" | ", probe.Lines())}");
+            throw new TimeoutException($"The test waited {Guard.TotalSeconds:0} s for {waitedFor}; the probe holds: {ProbeText(probe)}");
+        }
+
+        if (first != entered.Task)
+        {
+            throw new InvalidOperationException($"The fixture plugin finished before {waitedFor}; the probe holds: {ProbeText(probe)}");
         }
     }
 
-    private static string Args(string? payload = "{}", bool oversize = false, long timeoutMs = 0, Guid? instance = null, bool background = false) =>
+    private static async Task DoneAsync(Task done, Reeve.Tests.Shared.ProbeFile probe, string waitedFor)
+    {
+        try
+        {
+            await done.WaitAsync(Guard);
+        }
+        catch (TimeoutException)
+        {
+            throw new TimeoutException($"The test waited {Guard.TotalSeconds:0} s for {waitedFor}; the probe holds: {ProbeText(probe)}");
+        }
+    }
+
+    private static string ProbeText(Reeve.Tests.Shared.ProbeFile probe) => string.Join(" | ", probe.Lines());
+
+    private static string Args(string? payload = "{}", bool oversize = false, long timeoutMs = 0, Guid? instance = null, bool background = false, string workloadId = "bridge", DateTimeOffset? expires = null) =>
         JsonSerializer.Serialize(
-            new { workloadId = "bridge", kind = "scan", correlation = Correlation, payload, oversize, timeoutMs, instance = instance ?? Guid.Empty, background },
+            new { workloadId, kind = "scan", correlation = Correlation, payload, oversize, timeoutMs, instance = instance ?? Guid.Empty, background, expiresAt = expires },
             JsonSerializerOptions.Web);
 
     private static T Grant<T>(PooledRig.RigInstance instance)

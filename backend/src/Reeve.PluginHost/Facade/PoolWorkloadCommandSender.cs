@@ -47,17 +47,8 @@ internal sealed class PoolWorkloadCommandSender(Guid instanceId, HostCalls calls
         return answer.Ownership;
     }
 
-    private static JsonElement WriteCommand(AdapterCommand command)
-    {
-        try
-        {
-            return JsonSerializer.SerializeToElement(command, AdapterProtocolJsonContext.Default.AdapterCommand);
-        }
-        catch (Exception exception) when (exception is JsonException or InvalidOperationException or ArgumentException or NotSupportedException)
-        {
-            throw new PoolCallException(HostFaultCodes.ArgumentInvalid, $"The adapter command {command.CommandKind} cannot be written as JSON.");
-        }
-    }
+    private static JsonElement WriteCommand(AdapterCommand command) =>
+        JsonSerializer.SerializeToElement(command, AdapterProtocolJsonContext.Default.AdapterCommand);
 
     private static AdapterCommandResponse? ReadResponse(JsonElement? element)
     {
@@ -68,13 +59,12 @@ internal sealed class PoolWorkloadCommandSender(Guid instanceId, HostCalls calls
 
         try
         {
-            return value.Deserialize(AdapterProtocolJsonContext.Default.AdapterCommandResponse)
-                ?? throw new PoolCallException(PluginCallCodes.ValueNotCarried, "The adapter response is empty.");
+            return value.Deserialize(AdapterProtocolJsonContext.Default.AdapterCommandResponse);
         }
-        catch (Exception exception) when (exception is JsonException or PoolCallException)
+        catch (JsonException)
         {
             throw HostCalls.ToPluginException(
-                exception as PoolCallException ?? new PoolCallException(PluginCallCodes.ValueNotCarried, "The adapter response does not bind to AdapterCommandResponse."),
+                new PoolCallException(PluginCallCodes.ValueNotCarried, "The adapter response does not bind to AdapterCommandResponse."),
                 HostTargets.WorkloadsSendAwait);
         }
     }

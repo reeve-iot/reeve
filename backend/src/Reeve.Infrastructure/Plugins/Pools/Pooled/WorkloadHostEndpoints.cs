@@ -58,7 +58,7 @@ internal sealed class WorkloadHostEndpoints(HostEndpoints endpoints) : IPoolHost
 
     private static async Task<ObservationFreshness> CatchUpAsync(PooledBinding binding, ObservationCatchUpRequest request, CancellationToken cancellationToken) =>
         await HostEndpoints.Facade<IWorkloadObservationView>(binding)
-            .CatchUpAsync(request.TargetInstanceId, ReadTimeout(request.TimeoutMs), cancellationToken)
+            .CatchUpAsync(request.TargetInstanceId, ReadCatchUpTimeout(request.TimeoutMs), cancellationToken)
             .ConfigureAwait(false);
 
     private static async Task<PoolEmpty> CheckpointAsync(PooledBinding binding, ObservationCheckpointRequest request, CancellationToken cancellationToken)
@@ -83,6 +83,13 @@ internal sealed class WorkloadHostEndpoints(HostEndpoints endpoints) : IPoolHost
     private static TimeSpan ReadTimeout(long milliseconds)
     {
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(milliseconds, 0L);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(milliseconds, int.MaxValue);
+        return TimeSpan.FromMilliseconds(milliseconds);
+    }
+
+    private static TimeSpan ReadCatchUpTimeout(long milliseconds)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(milliseconds);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(milliseconds, int.MaxValue);
         return TimeSpan.FromMilliseconds(milliseconds);
     }

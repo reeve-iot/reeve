@@ -11,8 +11,51 @@ public interface IFixtureFacadeActions
     IReadOnlyDictionary<string, FixtureFacadeAction> Actions { get; }
 }
 
-public sealed class FacadeContext(IReadOnlyDictionary<string, string> config, IPluginHostServices host, CancellationToken cancellationToken)
+public sealed class FixtureBackground
 {
+    private readonly CancellationTokenSource _cancellation = new();
+    private readonly List<Task> _tasks = [];
+    private readonly Lock _lock = new();
+
+    public CancellationToken Token => _cancellation.Token;
+
+    public void Start(Func<CancellationToken, Task> work)
+    {
+        var token = _cancellation.Token;
+        var task = Task.Run(() => work(token));
+        lock (_lock)
+        {
+            _tasks.Add(task);
+        }
+    }
+
+    public async Task StopAsync()
+    {
+        await _cancellation.CancelAsync();
+        Task[] tasks;
+        lock (_lock)
+        {
+            tasks = [.. _tasks];
+            _tasks.Clear();
+        }
+
+        foreach (var task in tasks)
+        {
+            try
+            {
+                await task;
+            }
+            catch (Exception)
+            {
+            }
+        }
+    }
+}
+
+public sealed class FacadeContext(IReadOnlyDictionary<string, string> config, IPluginHostServices host, CancellationToken cancellationToken, FixtureBackground? background = null)
+{
+    public FixtureBackground Background => background ?? throw new InvalidOperationException("The fixture context has no owner for background work.");
+
     public IPluginHostServices Host { get; } = host;
 
     public IReadOnlyDictionary<string, string> Config => config;
@@ -36,7 +79,7 @@ public static class FixtureFacadeActions
 {
     private static readonly Lazy<IReadOnlyDictionary<string, FixtureFacadeAction>> Known = new(Discover);
 
-    public static async Task RunAsync(IReadOnlyDictionary<string, string> config, IPluginHostServices host, Action<string> probe, CancellationToken cancellationToken)
+    public static async Task RunAsync(IReadOnlyDictionary<string, string> config, IPluginHostServices host, Action<string> probe, CancellationToken cancellationToken, FixtureBackground? background = null)
     {
         if (!config.TryGetValue("facade", out var names))
         {
@@ -63,7 +106,7 @@ public static class FixtureFacadeActions
 
         try
         {
-            await RunActionsAsync(names, new FacadeContext(config, host, cancellation.Token), probe);
+            await RunActionsAsync(names, new FacadeContext(config, host, cancellation.Token, background), probe);
         }
         finally
         {

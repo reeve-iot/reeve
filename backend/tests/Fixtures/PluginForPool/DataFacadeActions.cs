@@ -110,11 +110,11 @@ public sealed class DataFacadeActions : IFixtureFacadeActions
             var request = context.ArgJson<RefreshRegistration>();
             var gate = context.Config["facade-gate"];
             var probe = context.Config["probe"];
-            _ = Task.Run(() =>
+            context.Background.Start(token =>
             {
                 try
                 {
-                    FixtureGates.WaitForFile(gate);
+                    FixtureGates.WaitForFile(gate, token);
                     OAuthRefreshContextRegistry.Register(request.InstanceId, request.Context);
                     File.AppendAllText(probe, "late-registered" + Environment.NewLine);
                 }
@@ -126,6 +126,8 @@ public sealed class DataFacadeActions : IFixtureFacadeActions
                 {
                     File.AppendAllText(probe, "late-done" + Environment.NewLine);
                 }
+
+                return Task.CompletedTask;
             });
             return Task.FromResult<object?>("scheduled");
         },

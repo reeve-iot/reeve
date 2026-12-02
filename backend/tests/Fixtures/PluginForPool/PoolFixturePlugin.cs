@@ -20,6 +20,7 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
     private readonly IReadOnlyDictionary<string, string> _config;
     private readonly IPluginHostServices _host;
     private readonly int _instanceNumber;
+    private readonly FixtureBackground _background = new();
     private PluginHealthStatus _status = PluginHealthStatus.Healthy;
     private string _healthMode;
 
@@ -89,7 +90,7 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
             await Emit(step, cancellationToken);
         }
 
-        await FixtureFacadeActions.RunAsync(_config, _host, Probe, cancellationToken);
+        await FixtureFacadeActions.RunAsync(_config, _host, Probe, cancellationToken, _background);
 
         Probe($"started {Environment.ProcessId}");
         if (Setting("echo", "") is { Length: > 0 } field && _config.TryGetValue(field, out var echoed))
@@ -100,6 +101,7 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
 
     public async Task StopAsync(CancellationToken cancellationToken)
     {
+        await _background.StopAsync();
         Probe("stopping");
         if (Setting("stop", "ok") == "hang")
         {
@@ -194,6 +196,7 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
 
     public async ValueTask DisposeAsync()
     {
+        await _background.StopAsync();
         if (Setting("dispose", "").StartsWith("wait:", StringComparison.Ordinal))
         {
             var path = Setting("dispose", "")["wait:".Length..];

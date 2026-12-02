@@ -9,4 +9,14 @@ internal static class PoolTimeouts
         ArgumentOutOfRangeException.ThrowIfGreaterThan(milliseconds, int.MaxValue, nameof(timeout));
         return (long)milliseconds;
     }
+
+    public static long ToCatchUpMilliseconds(TimeSpan timeout)
+    {
+        if (timeout <= TimeSpan.Zero)
+        {
+            return 0;
+        }
+
+        return (long)Math.Min(Math.Ceiling(timeout.TotalMilliseconds), int.MaxValue);
+    }
 }
