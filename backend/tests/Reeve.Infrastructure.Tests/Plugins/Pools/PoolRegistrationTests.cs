@@ -17,7 +17,7 @@ namespace Reeve.Infrastructure.Tests.Plugins.Pools;
 public sealed class PoolRegistrationTests
 {
     [Fact]
-    public void The_pool_process_launcher_and_the_supervisor_are_built_from_the_real_registration()
+    public async Task The_pool_process_launcher_and_the_supervisor_are_built_from_the_real_registration()
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
@@ -36,7 +36,7 @@ public sealed class PoolRegistrationTests
         services.RemoveAll<IConnectionMultiplexer>();
         services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
         services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
-        using var provider = services.BuildServiceProvider();
+        await using var provider = services.BuildServiceProvider();
 
         provider.GetRequiredService<IPoolProcessLauncher>().Should().BeOfType<DotnetPoolProcessLauncher>();
         provider.GetRequiredService<DefaultPoolSupervisor>().Should().NotBeNull();
