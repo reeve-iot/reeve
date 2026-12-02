@@ -138,6 +138,17 @@ record naming a plugin type) without keeping the context itself passes that obje
 every later assembly load through it throws "AssemblyLoadContext is unloading". Key the host's own object, never
 a plugin `Type`, which would pin the context for the life of the process.
 
+### Native plugin code that ended is followed by a serializer cache release
+
+Every path that ends a native instance's code calls `FrameworkTypeCaches.Release` once the plugin and its host
+services are disposed: a stop, the stop inside a reload, and every exit of a start attempt that does not
+publish a running instance. `System.Text.Json` caches a plugin type in process-wide state whenever the host or
+the plugin serializes it by reflection, and only the release removes it
+([the plugin host](plugins.md#the-host-releases-the-json-serializers-type-caches-when-native-plugin-code-ends)).
+Do not replace the release with serializer options or a resolver that keep the host's own calls out of the
+cache: the plugin's calls fill the same caches. Tests that load a fixture plugin, let the host serialize one of
+its types and prove the context is collected guard the stop, the reload and the failed start.
+
 ### Plugin-derived state keeps the plugin id, never the plugin
 
 A long-lived host component that holds state derived from a plugin (an observation holder, session, checkpointer,

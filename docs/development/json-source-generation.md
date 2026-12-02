@@ -11,6 +11,9 @@ What you get from it:
 - **NativeAOT and trimming.** An out-of-process adapter or workload written in .NET can publish with
   `PublishAot`. Reflection-bound serialization does not work there at all.
 - **Cheaper first call and serialization.** Generated metadata skips the reflection warm-up for each type.
+- **Nothing to release when a native plugin unloads.** Generated metadata lives in your assembly. Reflection
+  metadata is cached in the host process and keeps your load context loaded until the host clears it
+  ([serializing your own types](plugin-authoring.md#serializing-your-own-types)).
 
 ## Declaring a context
 
