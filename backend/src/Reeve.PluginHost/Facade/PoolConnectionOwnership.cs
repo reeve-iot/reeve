@@ -57,7 +57,8 @@ internal sealed partial class PoolConnectionOwnership(Guid instanceId, HostCalls
                 PoolLeaseJson.Default.HolderTypedCommandRequest,
                 PoolProtocolJson.Default.PoolEmpty,
                 cancellationToken,
-                PoolLeaseLimits.HolderCallDeadline));
+                PoolLeaseLimits.HolderCallDeadline,
+                holder: true));
     }
 
     public Task SendDeviceCommandToHolderAsync(string resourceId, string deviceSourceId, string commandName, string payloadJson,
@@ -76,7 +77,8 @@ internal sealed partial class PoolConnectionOwnership(Guid instanceId, HostCalls
                 PoolLeaseJson.Default.HolderRawCommandRequest,
                 PoolProtocolJson.Default.PoolEmpty,
                 cancellationToken,
-                PoolLeaseLimits.HolderCallDeadline));
+                PoolLeaseLimits.HolderCallDeadline,
+                holder: true));
     }
 
     public Task TriggerResyncOnHolderAsync(string resourceId, CancellationToken cancellationToken)
@@ -91,7 +93,8 @@ internal sealed partial class PoolConnectionOwnership(Guid instanceId, HostCalls
                 PoolLeaseJson.Default.HolderResyncRequest,
                 PoolProtocolJson.Default.PoolEmpty,
                 cancellationToken,
-                PoolLeaseLimits.HolderCallDeadline));
+                PoolLeaseLimits.HolderCallDeadline,
+                holder: true));
     }
 
     internal void Attach(IReevePlugin plugin)

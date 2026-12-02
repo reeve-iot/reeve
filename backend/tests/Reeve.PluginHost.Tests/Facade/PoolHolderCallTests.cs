@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using AwesomeAssertions;
 using Microsoft.Extensions.Time.Testing;
 using Reeve.Contracts.Devices.Canonical;
@@ -7,6 +8,7 @@ using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginHost.Protocol.Tests;
 using Xunit;
 
 namespace Reeve.PluginHost.Tests.Facade;
@@ -15,6 +17,8 @@ public sealed class PoolHolderCallTests
 {
     private const string Resource = "bridge-1";
     private const string Source = "dev-1";
+
+    private static readonly TimeSpan Guard = TimeSpan.FromSeconds(60);
 
     private static readonly DeviceCommand Command = DeviceCommand.Single(DeviceType.Light, DeviceCommandValue.Toggle("light.on", true));
 
@@ -114,9 +118,81 @@ public sealed class PoolHolderCallTests
                 break;
         }
 
-        call.Options.Should().Be(new PoolCallOptions(PoolLeaseLimits.HolderCallDeadline, null, rig.InstanceId.ToString("N")));
+        call.Options.Should().Be(new PoolCallOptions(PoolLeaseLimits.HolderCallDeadline, null, HostCalls.HolderOwnerOf(rig.InstanceId)));
         call.Options.Urgent.Should().BeFalse();
         rig.Plugin.Runs.Should().BeEmpty();
+    }
+
+    [Theory]
+    [MemberData(nameof(Members))]
+    public async Task A_holder_call_travels_under_its_own_owner_and_a_lease_call_under_the_instances(Member member)
+    {
+        await using var rig = await Rig.OwningAsync();
+
+        await rig.Call(member, "peer-resource");
+
+        var lease = rig.Caller.CallsTo(LeaseTargets.Acquire).Should().ContainSingle().Subject.Options;
+        var holder = rig.HolderCalls.Should().ContainSingle().Subject.Options;
+        lease.Owner.Should().Be(rig.InstanceId.ToString("N"));
+        holder.Owner.Should().NotBeNullOrEmpty().And.NotBe(lease.Owner);
+        holder.Owner.Should().StartWith(lease.Owner);
+        holder.Owner.Should().Be(HostCalls.HolderOwnerOf(rig.InstanceId));
+    }
+
+    [Fact]
+    public async Task Sixteen_holder_calls_in_flight_do_not_delay_the_lease_check()
+    {
+        await using var pair = new SessionPair();
+        var entered = 0;
+        var sixteen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        pair.B.Handle(
+            LeaseTargets.HolderResync,
+            PoolLeaseJson.Default.HolderResyncRequest,
+            PoolProtocolJson.Default.PoolEmpty,
+            async (_, _, _) =>
+            {
+                if (Interlocked.Increment(ref entered) == PoolCallLimits.MaxOutstandingPerOwner)
+                {
+                    sixteen.TrySetResult();
+                }
+
+                await release.Task;
+                return new PoolEmpty();
+            });
+        pair.B.Handle(
+            LeaseTargets.Check,
+            PoolLeaseJson.Default.LeaseCheckRequest,
+            PoolLeaseJson.Default.LeaseCheckResponse,
+            (_, _, _) => Task.FromResult(new LeaseCheckResponse([])));
+        await pair.StartAsync();
+        using var caller = new GatedPoolCaller(pair.A, pair.TimeA);
+        var instanceId = Guid.NewGuid();
+        var calls = new HostCalls(instanceId, caller);
+        await using var ownership = new PoolConnectionOwnership(instanceId, calls, new FakeTimeProvider(), new RecordingLoggerFactory().CreateLogger("ownership"));
+        var holderCalls = Enumerable.Range(0, PoolCallLimits.MaxOutstandingPerOwner)
+            .Select(_ => ownership.TriggerResyncOnHolderAsync("peer-resource", CancellationToken.None))
+            .ToList();
+
+        try
+        {
+            await sixteen.Task.WaitAsync(Guard);
+
+            var check = await calls.CallAsync(
+                LeaseTargets.Check,
+                new LeaseCheckRequest(instanceId, ["lease-1"]),
+                PoolLeaseJson.Default.LeaseCheckRequest,
+                PoolLeaseJson.Default.LeaseCheckResponse,
+                CancellationToken.None,
+                PoolLeaseLimits.CheckDeadline).WaitAsync(Guard);
+
+            check.Held.Should().BeEmpty();
+        }
+        finally
+        {
+            release.TrySetResult();
+            await Task.WhenAll(holderCalls).WaitAsync(Guard);
+        }
     }
 
     [Theory]
@@ -214,7 +290,7 @@ public sealed class PoolHolderCallTests
 
         await cancellation.CancelAsync();
 
-        await call.Invoking(task => task).Should().ThrowAsync<OperationCanceledException>();
+        await call.WaitAsync(Guard).Invoking(task => task).Should().ThrowAsync<OperationCanceledException>();
     }
 
     [Theory]
@@ -300,6 +376,7 @@ public sealed class PoolHolderCallTests
         var late = attachedFirst.TryGet<IPluginConnectionOwnership>();
         caller.Script(LeaseTargets.Acquire, _ => new LeaseAcquireResponse("lease-a", 27_000));
         caller.Script(LeaseTargets.Release, _ => new PoolEmpty());
+        caller.Script(LeaseTargets.HolderResync, _ => new PoolEmpty());
 
         foreach (var ownership in new[] { early!, late! })
         {
@@ -323,7 +400,7 @@ public sealed class PoolHolderCallTests
     }
 
     [Fact]
-    public async Task A_disposed_stub_no_longer_runs_calls_in_the_plugin_and_keeps_no_reference_to_it()
+    public async Task A_disposed_stub_no_longer_runs_calls_in_the_plugin()
     {
         var rig = await Rig.OwningAsync();
         await rig.Ownership.DisposeAsync();
@@ -332,6 +409,37 @@ public sealed class PoolHolderCallTests
 
         rig.Plugin.Runs.Should().BeEmpty();
         rig.HolderCalls.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_disposed_stub_keeps_no_reference_to_the_plugin()
+    {
+        var instanceId = Guid.NewGuid();
+        var ownership = new PoolConnectionOwnership(
+            instanceId,
+            new HostCalls(instanceId, new ScriptedPoolCaller()),
+            new FakeTimeProvider(),
+            new RecordingLoggerFactory().CreateLogger("ownership"));
+        var plugin = AttachNewPlugin(ownership);
+        plugin.IsAlive.Should().BeTrue();
+
+        await ownership.DisposeAsync();
+        for (var attempt = 0; attempt < 20 && plugin.IsAlive; attempt++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+
+        plugin.IsAlive.Should().BeFalse();
+        GC.KeepAlive(ownership);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference AttachNewPlugin(PoolConnectionOwnership ownership)
+    {
+        var plugin = new OwnedPlugin();
+        ownership.Attach(plugin);
+        return new WeakReference(plugin);
     }
 
     private static string ExpectedArguments(Member member) =>

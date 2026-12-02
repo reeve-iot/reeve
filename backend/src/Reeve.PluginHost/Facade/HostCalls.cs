@@ -43,14 +43,17 @@ internal sealed class HostCalls(Guid instanceId, IPoolCaller host)
         JsonTypeInfo<TRequest> requestInfo,
         JsonTypeInfo<TResponse> responseInfo,
         CancellationToken cancellationToken,
-        TimeSpan? deadline = null) =>
+        TimeSpan? deadline = null,
+        bool holder = false) =>
         SendAsync(
             target,
             request,
             requestInfo,
             responseInfo,
-            new PoolCallOptions(deadline ?? PoolHostServices.CallDeadline, null, instanceId.ToString("N")),
+            new PoolCallOptions(deadline ?? PoolHostServices.CallDeadline, null, holder ? HolderOwnerOf(instanceId) : instanceId.ToString("N")),
             cancellationToken);
+
+    public static string HolderOwnerOf(Guid instanceId) => instanceId.ToString("N") + "/holder";
 
     private Task<TResponse> UrgentAsync<TRequest, TResponse>(
         string target,

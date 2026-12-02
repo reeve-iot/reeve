@@ -781,7 +781,9 @@ call has no retry. A gate refuses a limit whose sum with the urgent limit would 
 the 48 are for one owner, so that an instance with many slow calls cannot take every slot from the others. The owner is
 the instance: every host service call of an instance, and the backend's command, resync, redescribe and notification
 calls to it, carry the instance id as owner, while the backend's create, start, stop and dispose calls, its health read
-and its describe call carry none and are urgent. A call beyond a limit waits in a queue of its owner, calls without an
+and its describe call carry none and are urgent. The holder calls of a pooled plugin are the exception: they carry the
+instance id with the suffix `/holder` as owner, so they have 16 slots of their own and a burst of slow holder calls
+never queues the instance's lease checks or its other host calls. A call beyond a limit waits in a queue of its owner, calls without an
 owner sharing one, and a queue holds at most 1024 calls (`MaxQueuedPerOwner`): the call after that is refused at once
 with `busy`, so one instance's backlog costs neither unbounded memory nor the calls of other instances. A freed slot
 goes to the owners that have a call waiting and room to run in turn, one call each, the owner after the one served last
@@ -999,7 +1001,8 @@ arguments are checked as an in-process plugin checks them. Inside a forwarded ca
 `PluginHolderUnavailableException` with `AlreadyForwarded` and makes no host call. When the instance itself owns the
 resource, the member runs the plugin's own method inside the pool without a round trip, and the plugin's exception comes
 back unchanged. Otherwise the pool sends `host.holder.command`, `host.holder.raw-command` or `host.holder.resync` with a
-45 s deadline (`PoolLeaseLimits.HolderCallDeadline`) and no lane, and the backend calls the same member of the
+45 s deadline (`PoolLeaseLimits.HolderCallDeadline`), no lane and the owner of the instance's holder calls (the instance
+id with the suffix `/holder`, apart from the owner of its other calls), and the backend calls the same member of the
 instance's own facade, so that the call goes on as for an in-process plugin ([plugin calls go to the connection-lease
 holder](cluster.md#plugin-calls-go-to-the-connection-lease-holder)). A deadline that passes in the pool is an
 unconfirmed call. The holder's failures cross the session as codes: `holder_unavailable` with the reason in the data key

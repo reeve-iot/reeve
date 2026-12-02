@@ -26,7 +26,7 @@ public sealed class LeaseInstanceEndpointsTests
             PoolLeaseJson.Default.LeaseLostNotice,
             PoolProtocolJson.Default.PoolEmpty,
             null,
-            CancellationToken.None);
+            CancellationToken.None).WaitAsync(Guard);
 
         answer.Should().NotBeNull();
         await WhenCancelled(lease.Lost);
@@ -38,10 +38,10 @@ public sealed class LeaseInstanceEndpointsTests
     {
         await using var rig = await StartAsync();
         var withoutFacade = Guid.NewGuid();
-        await rig.CreateAsync(rig.CreateRequest(withoutFacade));
+        await rig.CreateAsync(rig.CreateRequest(withoutFacade)).WaitAsync(Guard);
 
-        var unknown = await rig.CallAsync(LeaseTargets.Lost, new LeaseLostNotice(Guid.NewGuid(), ["lease-1"]), PoolLeaseJson.Default.LeaseLostNotice, PoolProtocolJson.Default.PoolEmpty, null, CancellationToken.None);
-        var unasked = await rig.CallAsync(LeaseTargets.Lost, new LeaseLostNotice(withoutFacade, ["lease-1"]), PoolLeaseJson.Default.LeaseLostNotice, PoolProtocolJson.Default.PoolEmpty, null, CancellationToken.None);
+        var unknown = await rig.CallAsync(LeaseTargets.Lost, new LeaseLostNotice(Guid.NewGuid(), ["lease-1"]), PoolLeaseJson.Default.LeaseLostNotice, PoolProtocolJson.Default.PoolEmpty, null, CancellationToken.None).WaitAsync(Guard);
+        var unasked = await rig.CallAsync(LeaseTargets.Lost, new LeaseLostNotice(withoutFacade, ["lease-1"]), PoolLeaseJson.Default.LeaseLostNotice, PoolProtocolJson.Default.PoolEmpty, null, CancellationToken.None).WaitAsync(Guard);
 
         unknown.Should().NotBeNull();
         unasked.Should().NotBeNull();
@@ -55,7 +55,7 @@ public sealed class LeaseInstanceEndpointsTests
         var first = await AcquireAsync(rig, Guid.NewGuid(), "resource-1");
         var second = await AcquireAsync(rig, Guid.NewGuid(), "resource-2");
 
-        await rig.Pair.B.DisposeAsync();
+        await rig.Pair.B.DisposeAsync().AsTask().WaitAsync(Guard);
 
         await Task.WhenAll(WhenCancelled(first.Lost), WhenCancelled(second.Lost));
         (await first.IsStillOwnedAsync()).Should().BeFalse();
@@ -74,7 +74,7 @@ public sealed class LeaseInstanceEndpointsTests
         try
         {
             await probe.WaitForLineAsync("starting");
-            await rig.DisposeInstanceAsync(id);
+            await rig.DisposeInstanceAsync(id).WaitAsync(Guard);
             rig.Host.HostServicesOf(id).Should().BeNull();
             lease.Lost.IsCancellationRequested.Should().BeFalse();
 
@@ -84,7 +84,7 @@ public sealed class LeaseInstanceEndpointsTests
                 PoolLeaseJson.Default.LeaseLostNotice,
                 PoolProtocolJson.Default.PoolEmpty,
                 null,
-                CancellationToken.None);
+                CancellationToken.None).WaitAsync(Guard);
 
             answer.Should().NotBeNull();
             await WhenCancelled(lease.Lost);
@@ -94,7 +94,7 @@ public sealed class LeaseInstanceEndpointsTests
         {
             await File.WriteAllTextAsync(releaseStart, "go");
             await rig.Host.WhenCopyEnded(id).WaitAsync(Guard);
-            await Assert.ThrowsAsync<PoolCallException>(() => start);
+            await Assert.ThrowsAsync<PoolCallException>(() => start.WaitAsync(Guard));
         }
     }
 
@@ -111,7 +111,7 @@ public sealed class LeaseInstanceEndpointsTests
         try
         {
             await probe.WaitForLineAsync("starting");
-            await rig.DisposeInstanceAsync(id);
+            await rig.DisposeInstanceAsync(id).WaitAsync(Guard);
             rig.Host.HostServicesOf(id).Should().BeNull();
             lease.Lost.IsCancellationRequested.Should().BeFalse();
 
@@ -149,9 +149,9 @@ public sealed class LeaseInstanceEndpointsTests
 
     private static async Task<IPluginConnectionLease> AcquireAsync(PoolRig rig, CreateInstanceRequest request, string resourceId)
     {
-        await rig.CreateAsync(request with { Facades = [HostFacades.ConnectionOwnership] });
+        await rig.CreateAsync(request with { Facades = [HostFacades.ConnectionOwnership] }).WaitAsync(Guard);
         var ownership = ((IPluginHostServices)rig.Host.HostServicesOf(request.InstanceId)!).TryGet<IPluginConnectionOwnership>()!;
-        return (await ownership.TryAcquireAsync(resourceId))!;
+        return (await ownership.TryAcquireAsync(resourceId).WaitAsync(Guard))!;
     }
 
     private static async Task WhenCancelled(CancellationToken token)

@@ -97,7 +97,7 @@ public sealed class PoolConnectionOwnershipTests
         var call = await rig.Caller.WaitForCallAsync(LeaseTargets.Acquire);
         rig.Time.Advance(TimeSpan.FromSeconds(4));
         call.Answer(new LeaseAcquireResponse("lease-1", 27_000));
-        var lease = (await acquiring)!;
+        var lease = (await acquiring.WaitAsync(Guard))!;
         var lost = WhenCancelled(lease.Lost);
 
         rig.Time.Advance(TimeSpan.FromMilliseconds(22_900));
@@ -120,7 +120,7 @@ public sealed class PoolConnectionOwnershipTests
 
         call.Answer(new LeaseAcquireResponse("lease-1", 27_000));
 
-        (await acquiring).Should().BeNull();
+        (await acquiring.WaitAsync(Guard)).Should().BeNull();
         var release = await rig.Caller.WaitForCallAsync(LeaseTargets.Release);
         release.Request.Should().Be(new LeaseReleaseRequest(rig.InstanceId, "lease-1"));
         rig.Ownership.Owns("resource-1").Should().BeFalse();
@@ -136,7 +136,7 @@ public sealed class PoolConnectionOwnershipTests
         rig.Ownership.Lose(["lease-1"]);
         call.Answer(new LeaseAcquireResponse("lease-1", 27_000));
 
-        (await acquiring).Should().BeNull();
+        (await acquiring.WaitAsync(Guard)).Should().BeNull();
         var release = await rig.Caller.WaitForCallAsync(LeaseTargets.Release);
         release.Request.Should().Be(new LeaseReleaseRequest(rig.InstanceId, "lease-1"));
         rig.Ownership.Owns("resource-1").Should().BeFalse();
@@ -163,7 +163,7 @@ public sealed class PoolConnectionOwnershipTests
         var call = await rig.Caller.WaitForCallAsync(LeaseTargets.Acquire);
         rig.Ownership.Lose(["lease-1"]);
         call.Answer(new LeaseAcquireResponse(null, 0));
-        (await first).Should().BeNull();
+        (await first.WaitAsync(Guard)).Should().BeNull();
         rig.AnswerAcquire("lease-1", 27_000);
 
         var lease = await rig.Ownership.TryAcquireAsync("resource-2");
@@ -346,7 +346,7 @@ public sealed class PoolConnectionOwnershipTests
 
         call.Answer(new LeaseAcquireResponse("lease-1", 27_000));
 
-        (await acquiring).Should().BeNull();
+        (await acquiring.WaitAsync(Guard)).Should().BeNull();
         rig.Ownership.Owns("resource-1").Should().BeFalse();
         rig.Caller.CallsTo(LeaseTargets.Release).Should().BeEmpty();
     }
@@ -362,7 +362,7 @@ public sealed class PoolConnectionOwnershipTests
 
         await cancellation.CancelAsync();
 
-        var outcome = async () => await acquiring;
+        var outcome = async () => await acquiring.WaitAsync(Guard);
         await outcome.Should().ThrowAsync<OperationCanceledException>();
     }
 

@@ -816,7 +816,7 @@ public sealed class PoolInstanceHostTests
         await using var rig = await PoolRig.StartAsync();
         var id = Guid.NewGuid();
         var probe = rig.NewProbe();
-        await rig.CreateAsync(rig.CreateRequest(id, probe, ("holder", "record")) with { Facades = [HostFacades.ConnectionOwnership] });
+        await rig.CreateAsync(rig.CreateRequest(id, probe, ("holder", "record")) with { Facades = [HostFacades.ConnectionOwnership] }).WaitAsync(HangGuard);
 
         await SendAsync(rig, id, call, forwarded: true);
 
@@ -833,7 +833,7 @@ public sealed class PoolInstanceHostTests
         await using var rig = await PoolRig.StartAsync();
         var id = Guid.NewGuid();
         var probe = rig.NewProbe();
-        await rig.CreateAsync(rig.CreateRequest(id, probe, ("holder", "record")) with { Facades = [HostFacades.ConnectionOwnership] });
+        await rig.CreateAsync(rig.CreateRequest(id, probe, ("holder", "record")) with { Facades = [HostFacades.ConnectionOwnership] }).WaitAsync(HangGuard);
 
         await SendAsync(rig, id, call, forwarded: false);
         await SendAsync(rig, id, call, forwarded: true);
@@ -852,23 +852,23 @@ public sealed class PoolInstanceHostTests
         await using var rig = await PoolRig.StartAsync();
         var invalid = Guid.NewGuid();
         var again = Guid.NewGuid();
-        await rig.CreateAsync(rig.CreateRequest(invalid, null, ("holder", "rethrow"), ("holder-resource", "")) with { Facades = [HostFacades.ConnectionOwnership] });
-        await rig.CreateAsync(rig.CreateRequest(again, null, ("holder", "rethrow")) with { Facades = [HostFacades.ConnectionOwnership] });
+        await rig.CreateAsync(rig.CreateRequest(invalid, null, ("holder", "rethrow"), ("holder-resource", "")) with { Facades = [HostFacades.ConnectionOwnership] }).WaitAsync(HangGuard);
+        await rig.CreateAsync(rig.CreateRequest(again, null, ("holder", "rethrow")) with { Facades = [HostFacades.ConnectionOwnership] }).WaitAsync(HangGuard);
 
-        var argument = await Assert.ThrowsAsync<PoolCallException>(() => rig.ResyncAsync(invalid));
-        var secondHop = await Assert.ThrowsAsync<PoolCallException>(() => rig.ResyncAsync(again, forwarded: true));
+        var argument = await Assert.ThrowsAsync<PoolCallException>(() => rig.ResyncAsync(invalid).WaitAsync(HangGuard));
+        var secondHop = await Assert.ThrowsAsync<PoolCallException>(() => rig.ResyncAsync(again, forwarded: true).WaitAsync(HangGuard));
 
         argument.Code.Should().Be(PluginCallCodes.PluginArgumentInvalid);
         secondHop.Code.Should().Be(PluginCallCodes.PluginForwardedAgain);
     }
 
     private static Task SendAsync(PoolRig rig, Guid id, InputCall call, bool forwarded) =>
-        call switch
+        (call switch
         {
             InputCall.Resync => rig.ResyncAsync(id, forwarded: forwarded),
             InputCall.Raw => rig.CommandAsync(id, "dev-1", "echo", "{}", forwarded: forwarded),
             _ => rig.TypedCommandAsync(id, "dev-1", DeviceCommand.Single(DeviceType.Switch, DeviceCommandValue.Toggle("power", true)), forwarded: forwarded),
-        };
+        }).WaitAsync(HangGuard);
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static async Task<string> FailedCreateCodeAsync(PoolRig rig)
