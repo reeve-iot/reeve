@@ -11,6 +11,8 @@ internal static class PooledHandleLimits
 {
     public const int MaxPerInstance = 64;
 
+    public const int MaxUploadsPerInstance = 4;
+
     public static readonly TimeSpan IdleTimeout = TimeSpan.FromMinutes(2);
 }
 
@@ -47,14 +49,14 @@ internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<P
 
     private bool disposed;
 
-    public Guid Open(PooledBinding binding, IAsyncDisposable resource, bool closeWhenIdle)
+    public Guid Open(PooledBinding binding, IAsyncDisposable resource, bool closeWhenIdle, int? maxOfType = null, string? maxOfTypeMessage = null)
     {
         var handleId = Guid.NewGuid();
-        Open(binding, handleId, resource, closeWhenIdle);
+        Open(binding, handleId, resource, closeWhenIdle, maxOfType, maxOfTypeMessage);
         return handleId;
     }
 
-    public void Open(PooledBinding binding, Guid handleId, IAsyncDisposable resource, bool closeWhenIdle)
+    public void Open(PooledBinding binding, Guid handleId, IAsyncDisposable resource, bool closeWhenIdle, int? maxOfType = null, string? maxOfTypeMessage = null)
     {
         var entry = new Entry(binding, handleId, resource);
         Exception? refusal = null;
@@ -75,6 +77,10 @@ internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<P
                 if (handles.Count >= PooledHandleLimits.MaxPerInstance)
                 {
                     refusal = new PoolCallException(HandleCodes.Limit, $"The instance holds {PooledHandleLimits.MaxPerInstance} open handles, the most it may.");
+                }
+                else if (maxOfType is { } most && handles.Values.Count(held => held.Resource.GetType() == resource.GetType()) >= most)
+                {
+                    refusal = new PoolCallException(HandleCodes.Limit, maxOfTypeMessage ?? $"The instance holds {most} open handles of this kind, the most it may.");
                 }
                 else if (handles.ContainsKey(handleId))
                 {

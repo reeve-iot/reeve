@@ -13,6 +13,8 @@ internal sealed partial class InMemoryObjectStorage(long maxObjectSizeBytes = 50
     private readonly TimeProvider time = timeProvider ?? TimeProvider.System;
     private Exception? nextFailure;
     private TaskCompletionSource? putReadGate;
+    private TaskCompletionSource? putStoreGate;
+    private Exception? putReadFailure;
     private int openListings;
     private int listingDisposals;
 
@@ -39,6 +41,10 @@ internal sealed partial class InMemoryObjectStorage(long maxObjectSizeBytes = 50
             }
         }
     }
+
+    public void HoldPutStores(TaskCompletionSource storeGate) => Volatile.Write(ref putStoreGate, storeGate);
+
+    public void FailNextPutRead(Exception exception) => Volatile.Write(ref putReadFailure, exception);
 
     public void HoldPutReads(TaskCompletionSource readGate) => Volatile.Write(ref putReadGate, readGate);
 
@@ -176,8 +182,21 @@ internal sealed partial class InMemoryObjectStorage(long maxObjectSizeBytes = 50
             int read;
             while ((read = await source.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
             {
+                var readFailure = Interlocked.Exchange(ref putReadFailure, null);
+                if (readFailure is not null)
+                {
+                    throw readFailure;
+                }
+
                 EnsureWithinCap(collected.Length + read);
                 collected.Write(buffer, 0, read);
+            }
+
+            record.SourceEndedSource.TrySetResult();
+            var storeGate = Volatile.Read(ref putStoreGate);
+            if (storeGate is not null)
+            {
+                await storeGate.Task.WaitAsync(ct).ConfigureAwait(false);
             }
 
             ct.ThrowIfCancellationRequested();
@@ -189,6 +208,7 @@ internal sealed partial class InMemoryObjectStorage(long maxObjectSizeBytes = 50
         }
         finally
         {
+            await source.DisposeAsync().ConfigureAwait(false);
             record.EndedSource.TrySetResult();
         }
     }
@@ -305,6 +325,8 @@ internal sealed partial class InMemoryObjectStorage(long maxObjectSizeBytes = 50
     {
         internal TaskCompletionSource ReadHeldSource { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+        internal TaskCompletionSource SourceEndedSource { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         internal TaskCompletionSource EndedSource { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public string Key { get; } = key;
@@ -312,6 +334,8 @@ internal sealed partial class InMemoryObjectStorage(long maxObjectSizeBytes = 50
         public CancellationToken Token { get; } = token;
 
         public Task ReadHeld => ReadHeldSource.Task;
+
+        public Task SourceEnded => SourceEndedSource.Task;
 
         public Task Ended => EndedSource.Task;
     }

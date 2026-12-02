@@ -16,7 +16,7 @@ internal sealed class PooledUpload : IAsyncDisposable, IPooledHandleAbort
 
     private readonly CancellationTokenSource abort = new();
     private readonly Task put;
-    private int aborted;
+    private int state;
     private int disposed;
 
     private PooledUpload(IObjectStorage storage, string key, long? sizeHint, PutOptions options)
@@ -24,12 +24,20 @@ internal sealed class PooledUpload : IAsyncDisposable, IPooledHandleAbort
         put = RunPutAsync(storage, key, sizeHint, options);
     }
 
+    private enum UploadState
+    {
+        Open,
+        Committing,
+        Committed,
+        Aborted,
+    }
+
     public static PooledUpload Start(IObjectStorage storage, string key, long? sizeHint, PutOptions options) =>
         new(storage, key, sizeHint, options);
 
     public async Task WriteAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken)
     {
-        ThrowIfAborted();
+        ThrowUnlessOpen();
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, abort.Token);
         FlushResult flushed;
         try
@@ -50,16 +58,21 @@ internal sealed class PooledUpload : IAsyncDisposable, IPooledHandleAbort
 
     public async Task CommitAsync(CancellationToken cancellationToken)
     {
-        ThrowIfAborted();
+        if (Interlocked.CompareExchange(ref state, (int)UploadState.Committing, (int)UploadState.Open) != (int)UploadState.Open)
+        {
+            throw Closed();
+        }
+
         await pipe.Writer.CompleteAsync().ConfigureAwait(false);
         await ObservePutAsync(cancellationToken).ConfigureAwait(false);
+        Interlocked.CompareExchange(ref state, (int)UploadState.Committed, (int)UploadState.Committing);
     }
 
     public void Abort()
     {
-        if (Interlocked.Exchange(ref aborted, 1) == 0)
+        if (Interlocked.CompareExchange(ref state, (int)UploadState.Aborted, (int)UploadState.Open) == (int)UploadState.Open)
         {
-            _ = abort.CancelAsync();
+            ObserveCancel();
         }
     }
 
@@ -70,34 +83,46 @@ internal sealed class PooledUpload : IAsyncDisposable, IPooledHandleAbort
             return;
         }
 
-        if (!put.IsCompleted)
-        {
-            Interlocked.Exchange(ref aborted, 1);
-            await abort.CancelAsync().ConfigureAwait(false);
-            await pipe.Writer.CompleteAsync(new OperationCanceledException("The upload was closed before it was committed.")).ConfigureAwait(false);
-        }
-
         try
         {
-            await put.ConfigureAwait(false);
+            if (!put.IsCompleted)
+            {
+                Interlocked.Exchange(ref state, (int)UploadState.Aborted);
+                await abort.CancelAsync().ConfigureAwait(false);
+            }
         }
-        catch
+        finally
         {
+            await pipe.Writer.CompleteAsync(new OperationCanceledException("The upload was closed before it was committed.")).ConfigureAwait(false);
+            try
+            {
+                await put.ConfigureAwait(false);
+            }
+            catch
+            {
+            }
         }
     }
 
-    private bool IsAborted => Volatile.Read(ref aborted) != 0;
+    private bool IsAborted => Volatile.Read(ref state) == (int)UploadState.Aborted;
 
-    private static PoolCallException Closed() =>
-        new(HandleCodes.Unknown, "The upload was closed before it was committed.");
+    private void ObserveCancel() =>
+        _ = abort.CancelAsync().ContinueWith(
+            static task => _ = task.Exception,
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
 
-    private void ThrowIfAborted()
+    private void ThrowUnlessOpen()
     {
-        if (IsAborted)
+        if (Volatile.Read(ref state) != (int)UploadState.Open)
         {
             throw Closed();
         }
     }
+
+    private static PoolCallException Closed() =>
+        new(HandleCodes.Unknown, "The upload was closed before it was committed.");
 
     private async Task ObservePutAsync(CancellationToken cancellationToken)
     {

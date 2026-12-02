@@ -76,8 +76,19 @@ internal sealed class StorageHostEndpoints(HostEndpoints endpoints, PooledHandle
     private Task<StorageWriteOpenResponse> WriteOpenAsync(PooledBinding binding, StorageWriteOpenRequest request, CancellationToken cancellationToken) =>
         GuardedAsync(() =>
         {
-            var upload = PooledUpload.Start(StorageOf(binding), request.Key, request.SizeHint, new PutOptions(request.Sensitive));
-            var handleId = handles.Open(binding, upload, closeWhenIdle: true);
+            var storage = StorageOf(binding);
+            if (request.SizeHint > storage.Limits.MaxObjectSizeBytes)
+            {
+                throw new PoolCallException(HostFaultCodes.ArgumentInvalid, $"The object of {request.SizeHint} bytes exceeds the maximum of {storage.Limits.MaxObjectSizeBytes} bytes.");
+            }
+
+            var upload = PooledUpload.Start(storage, request.Key, request.SizeHint, new PutOptions(request.Sensitive));
+            var handleId = handles.Open(
+                binding,
+                upload,
+                closeWhenIdle: true,
+                PooledHandleLimits.MaxUploadsPerInstance,
+                "The instance has too many uploads open.");
             return Task.FromResult(new StorageWriteOpenResponse(handleId));
         });
 

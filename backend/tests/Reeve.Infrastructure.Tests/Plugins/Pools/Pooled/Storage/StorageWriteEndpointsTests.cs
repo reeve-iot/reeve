@@ -225,26 +225,93 @@ public sealed class StorageWriteEndpointsTests
     }
 
     [Fact]
-    public async Task Cancelling_a_commit_closes_the_upload_and_stores_nothing()
+    public async Task Cancelling_a_commit_closes_the_upload_and_cancels_the_put()
     {
         await using var rig = await StorageEndpointRig.StartAsync();
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        rig.Storage.HoldPutReads(gate);
+        rig.Storage.HoldPutStores(gate);
         using var cancel = new CancellationTokenSource();
         try
         {
             var handleId = (await rig.WriteOpenAsync("commit-cancelled")).HandleId;
             var put = rig.Storage.Puts.Single();
-            await put.ReadHeld.WaitAsync(Guard);
             await rig.WriteChunkAsync(handleId, Pattern(1000)).WaitAsync(Guard);
 
             var commit = rig.WriteCommitAsync(handleId, cancellationToken: cancel.Token);
-            await WaitUntilInUseAsync(rig, handleId);
+            await put.SourceEnded.WaitAsync(Guard);
             await cancel.CancelAsync();
 
             await commit.Invoking(task => task.WaitAsync(Guard)).Should().ThrowAsync<OperationCanceledException>();
             await put.Ended.WaitAsync(Guard);
             put.Token.IsCancellationRequested.Should().BeTrue();
+            rig.Handles.Count<PooledUpload>(rig.Binding).Should().Be(0);
+        }
+        finally
+        {
+            gate.TrySetResult();
+        }
+    }
+
+    [Fact]
+    public async Task The_fifth_concurrent_upload_is_refused_and_its_put_ended_cancelled()
+    {
+        await using var rig = await StorageEndpointRig.StartAsync();
+        var handles = new List<Guid>();
+        for (var index = 0; index < PooledHandleLimits.MaxUploadsPerInstance; index++)
+        {
+            handles.Add((await rig.WriteOpenAsync($"u{index}")).HandleId);
+        }
+
+        var fifth = () => rig.WriteOpenAsync("u-fifth");
+
+        (await fifth.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HandleCodes.Limit);
+        var refused = rig.Storage.Puts.Single(put => put.Key == "u-fifth");
+        await refused.Ended.WaitAsync(Guard);
+        refused.Token.IsCancellationRequested.Should().BeTrue();
+        rig.Storage.Keys.Should().BeEmpty();
+        rig.Handles.Count<PooledUpload>(rig.Binding).Should().Be(PooledHandleLimits.MaxUploadsPerInstance);
+
+        await rig.WriteChunkAsync(handles[0], Pattern(10));
+        await rig.WriteCommitAsync(handles[0]);
+        var later = await rig.WriteOpenAsync("u-later");
+        await rig.WriteCommitAsync(later.HandleId);
+
+        rig.Storage.Keys.Should().BeEquivalentTo(["u0", "u-later"]);
+    }
+
+    [Fact]
+    public async Task A_size_hint_over_the_cap_is_refused_before_a_put_is_started()
+    {
+        await using var rig = await StorageEndpointRig.StartAsync(maxObjectSizeBytes: 100);
+
+        var open = () => rig.WriteOpenAsync("over", sizeHint: 101);
+
+        (await open.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HostFaultCodes.ArgumentInvalid);
+        rig.Storage.Puts.Should().BeEmpty();
+        rig.Handles.Count<PooledUpload>(rig.Binding).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_put_that_fails_late_fails_the_next_chunk_with_its_own_code()
+    {
+        await using var rig = await StorageEndpointRig.StartAsync();
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Storage.HoldPutReads(gate);
+        try
+        {
+            var handleId = (await rig.WriteOpenAsync("late")).HandleId;
+            var put = rig.Storage.Puts.Single();
+            await put.ReadHeld.WaitAsync(Guard);
+            await rig.WriteChunkAsync(handleId, Pattern(1000)).WaitAsync(Guard);
+            rig.Storage.FailNextPutRead(new ObjectStorageUnavailableException("backend is down", new IOException("inner detail")));
+            gate.TrySetResult();
+            await put.Ended.WaitAsync(Guard);
+
+            var chunk = () => rig.WriteChunkAsync(handleId, Pattern(10));
+
+            var failure = (await chunk.Should().ThrowAsync<PoolCallException>()).Which;
+            failure.Code.Should().Be(StorageFaultCodes.Unavailable);
+            failure.Message.Should().Be("backend is down");
             rig.Handles.Count<PooledUpload>(rig.Binding).Should().Be(0);
             rig.Storage.Keys.Should().BeEmpty();
         }
@@ -276,19 +343,6 @@ public sealed class StorageWriteEndpointsTests
         rig.Storage.Keys.Should().BeEmpty();
         rig.Handles.Count<PooledUpload>(rig.Binding).Should().Be(0);
         await rig.Storage.Puts.Single().Ended.WaitAsync(Guard);
-    }
-
-    [Fact]
-    public async Task A_size_hint_over_the_cap_fails_the_first_chunk()
-    {
-        await using var rig = await StorageEndpointRig.StartAsync(maxObjectSizeBytes: 100);
-        var handleId = (await rig.WriteOpenAsync("over", sizeHint: 101)).HandleId;
-
-        var chunk = () => rig.WriteChunkAsync(handleId, Pattern(10));
-
-        (await chunk.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HostFaultCodes.ArgumentInvalid);
-        rig.Handles.Count<PooledUpload>(rig.Binding).Should().Be(0);
-        rig.Storage.Keys.Should().BeEmpty();
     }
 
     [Fact]
