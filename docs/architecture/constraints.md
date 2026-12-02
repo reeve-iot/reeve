@@ -283,6 +283,16 @@ A pool performs no authorization. A `host.*` call names an instance id, and the 
 instances bound to the replica the call arrived from; any other id is refused `instance_unknown`, so a pool cannot act
 for an instance another replica or another pool runs.
 
+### What a pooled instance has open in the backend is a handle keyed by its binding
+
+A read stream, an upload, a key listing or anything else a pooled instance opens in the backend and uses over several
+calls lives in `PooledHandles`, keyed by the `PooledBinding` object, never by the instance id, and a call that names a
+handle looks it up under the binding it arrived with. A resource passed to `PooledHandles.Open` belongs to the registry
+from that call on, even when `Open` refuses it, and the registry disposes it; the caller disposes it no second time. The
+registry closes everything of a binding when the instance is unbound, so a handle outlives neither its instance nor
+its pool ([a pooled instance's handles and object
+storage](plugins.md#a-pooled-instances-handles-and-object-storage)).
+
 ### One instance's calls from the pool are ordered by its lane
 
 Calls from a pool to the backend that belong to one instance carry its lane, and the backend handles them in the order

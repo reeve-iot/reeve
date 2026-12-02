@@ -892,6 +892,51 @@ answered. A refresh that misses its deadline stores `Unhealthy` ("The plugin's h
 2 s."), and one that fails in the plugin stores `Unhealthy` with the plugin's message. After the replica is lost the
 report is `Faulted`.
 
+### A pooled instance's handles and object storage
+
+A pooled instance that holds `storage` gets an `IObjectStorageAccess` whose `IObjectStorage` has every member of the
+in-process one. The pool performs no authorization here either: each `host.storage.*` call resolves the instance's own
+storage facade on the backend, so the namespace stays the one of the plugin type.
+
+Something a pooled instance has open in the backend and uses over several calls is a handle: an entry in `PooledHandles`,
+keyed by the instance's binding, not by the instance id, so a replaced binding is a different key and a call that names
+a handle of another binding is refused `handle_unknown`. Three kinds of handle exist: a read of an object, an upload and
+a key listing. An instance holds at most 64 handles, of which at most 4 are uploads, and the one that would exceed
+either limit is refused `handle_limit`; an upload is capped on its own because it holds the storage gate's lease, which
+for the database backend is a connection in a transaction, from its open until its end. A second call on a handle that
+another call is using is refused `handle_busy`. A read, an upload or a listing that has not been in use for 2 minutes is
+closed, and the next call on it is `handle_unknown`. Every handle of a binding is closed at once when the instance is
+disposed, when a newer binding replaces it and when the pool process is lost; the backend starts the disposal of each and
+does not wait for it. Closing a handle that a call is using aborts an upload at once and disposes any other resource when the call ends. A resource handed to the
+registry belongs to it from that call on, including when the registry refuses it. A handle whose open call timed out
+before its answer reached the pool is not known to the plugin and stays until the idle close.
+
+A stream crosses the boundary as calls, not as a new kind of frame. An object is read in chunks of at most 256 KiB, one
+`host.storage.read.next` call per chunk, so the reader sets the pace: the backend reads the next chunk from the storage
+only when the pool asks for it. A write is answered when the storage has taken the bytes: a chunk of an upload goes into a
+pipe that pauses its writer at 1 MiB, and the answer comes when the pipe has accepted it, so a storage that reads slowly
+delays the plugin. The bytes of a chunk travel as base64url text, which keeps a full chunk inside the frame limit after
+the escaping of the message. An object of up to one chunk is read by the one `read.open` call and written by the one
+`put` call, with no handle. A key listing comes in pages of 500 keys. A call that is cancelled or fails closes its
+handle. A read loads the whole object into the backend's memory before it hands out its first byte
+([known limitations](security/known-limitations.md#operational-limitations)).
+
+An upload stores nothing until it is committed. `write.open` starts the storage's put over the reading end of the pipe;
+`write.commit` ends the pipe and waits for the put, with a budget of 2 minutes, and answers its result or its failure. An
+upload that is closed, idle for 2 minutes, left open when its instance ends, or failed in a chunk is aborted: the put's
+token is cancelled and the put is awaited, so the storage sees an aborted stream and keeps no part of the object. This is
+guaranteed until the commit hands the end of the stream to the storage. A commit that is cancelled or runs out of its
+budget is ambiguous, because a rename or a transaction commit that has begun cannot be cancelled: the object may or may
+not be stored. An object over the storage's cap fails at a chunk or at the commit as `argument_invalid`.
+
+A storage failure keeps the exception type the plugin sees in process where that type is public: a migration in progress
+and an unavailable backend travel as their own codes, `storage_migration_in_progress` and `storage_unavailable`, and come
+back as `ObjectStorageMigrationInProgressException` and `ObjectStorageUnavailableException`. An `ArgumentException`
+of the storage, such as an invalid key or an object over the cap, comes back as `ArgumentException`. Any other failure of
+the storage backend comes back as a host call failure, an exception of a type the plugin cannot name. A read stream of a
+pooled instance is forward-only: it reports its length and cannot seek. Its storage calls carry the instance as owner and
+no lane, so a transfer does not hold back the instance's ordered calls.
+
 ### A listed type starts through the pool
 
 An instance starts in the pool when its plugin type id is listed in `Plugins:Pools:Default:Types` (compared ignoring
@@ -924,8 +969,9 @@ A pooled plugin has the baseline host services: logger, audit sink, device event
 cache local to the pool process, the replica id and the granted permissions and device types. The backend names the
 gated facades the instance's host services hold in `CreateInstanceRequest.Facades`, and `TryGet<T>()` answers the stub
 registered for `T` only when its facade name is among them; it creates the stub at the first call, answers the same
-object afterwards and disposes it with the host services. No gated facade has a stub yet, so `TryGet<T>()` answers
-null for every gated facade and a type that needs one is not listed. Of the capabilities of a plugin only the driver,
+object afterwards and disposes it with the host services. `IObjectStorageAccess` is the one gated facade with a stub
+([a pooled instance's handles and object storage](#a-pooled-instances-handles-and-object-storage)), so `TryGet<T>()`
+answers null for every other gated facade and a type that needs one is not listed. Of the capabilities of a plugin only the driver,
 the output and the notification capabilities are carried for a listed type: its discovery, onboarding, peer calls,
 HTTP endpoints, views, flows, drain and camera sources are not available.
 

@@ -373,3 +373,8 @@ These are not security boundaries, but an operator reading the figures they affe
   without calling the plugin's end hook, and nobody is told.
 - **Matter exposure defaults to native device types.** Controllers that do not know the newer device types see
   those devices only when the optional fallback exposure is enabled.
+- **A pooled plugin's object reads hold whole objects in the backend's memory.** A read is served to the pool in
+  chunks of 256 KiB, but the backend loads the whole object first, as it does for a plugin in the backend. A pooled
+  instance can hold up to 64 reads open and each stays until its plugin finishes it or 2 minutes pass without a use,
+  so the memory a pooled plugin can pin is 64 times the storage's object size cap, which is 5 GiB by default for the
+  filesystem and S3 backends. The pin is in the backend replica, not in the pool process.

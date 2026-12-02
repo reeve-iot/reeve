@@ -6,6 +6,15 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 
 ## [Unreleased]
 
+### Added
+
+- A plugin an operator lists in `Plugins:Pools:Default:Types` can hold `storage`: its `IObjectStorageAccess` reads and
+  writes objects of any size the storage accepts and lists keys of any length, through chunked calls with no new frame.
+  The read stream of a pooled plugin is forward-only, a stream, upload or listing left unused for 2 minutes is closed,
+  and an instance has at most 64 open handles, 4 of them uploads. See
+  [the default pool process](docs/architecture/plugins.md#a-pooled-instances-handles-and-object-storage) and the
+  [plugin authoring guide](docs/development/plugin-authoring.md#write-as-if-the-plugin-ran-in-its-own-process).
+
 ### Fixed
 
 - An observation that completes just as an idle session writer starts waiting is appended to the stream at once. Before,
