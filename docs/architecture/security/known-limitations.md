@@ -382,6 +382,8 @@ These are not security boundaries, but an operator reading the figures they affe
   concurrent host calls. The pin is in the backend replica, not in the pool process.
 - **A state handler of a pooled plugin has 30 seconds.** A handler of the device state feeds runs under that deadline
   in a pool and its token is cancelled when it passes, after which that update is dropped; in the backend a handler has
-  no limit. A handler that ignores its token leaves one invocation running in the pool process for each update that passes its deadline. A handler that never returns holds one of the 16 call places the instance has from the backend, so the 8
-  subscriptions an instance may have cannot take them all, but hung handlers of several instances can fill the 48 places
-  of the pool replica's direction and delay the other instances' commands until the deadlines pass.
+  no limit. A handler that ignores its token leaves one invocation running in the pool process for each update that
+  passes its deadline. A handler that does not return holds one of the 16 call places the instance has from the backend
+  until the deadline, and the next update of that subscription takes the place again. The 8 subscriptions an instance
+  may have cannot take all 16, but hung handlers of several instances can fill the 48 places of the pool replica's
+  direction and delay the other instances' commands until the deadlines pass.
