@@ -23,6 +23,7 @@ internal sealed class PoolRig : IAsyncDisposable
     private readonly List<(Func<bool> Condition, TaskCompletionSource Signal)> waiting = [];
     private readonly List<ProbeFile> probes = [];
     private readonly List<string?> lanes = [];
+    private bool plugsHang;
     private Hold? heldDeviceEvents;
     private Hold? heldLogs;
 
@@ -59,6 +60,7 @@ internal sealed class PoolRig : IAsyncDisposable
     public CreateInstanceRequest CreateRequest(Guid instanceId, ProbeFile? probe = null, params (string Key, string Value)[] config)
     {
         var values = config.ToDictionary(pair => pair.Key, pair => pair.Value);
+        plugsHang |= config.Any(pair => pair.Key is "start" or "stop" && pair.Value == "hang");
         if (probe is not null)
         {
             values["probe"] = probe.Path;
@@ -183,7 +185,7 @@ internal sealed class PoolRig : IAsyncDisposable
     {
         var timers = HostTime.TimersCreated;
         var stopping = Host.StopAllAsync(CancellationToken.None);
-        while (!stopping.IsCompleted)
+        while (plugsHang && !stopping.IsCompleted)
         {
             timers++;
             await Task.WhenAny(stopping, HostTime.WhenTimersCreated(timers));

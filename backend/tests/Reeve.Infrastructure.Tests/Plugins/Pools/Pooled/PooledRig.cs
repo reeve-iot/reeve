@@ -23,6 +23,7 @@ internal sealed class PooledRig : IAsyncDisposable
     private readonly GatedPoolCaller backendCaller;
     private readonly GatedPoolCaller poolCaller;
     private readonly List<ProbeFile> probes = [];
+    private bool plugsHang;
 
     private PooledRig(PoolSessionOptions? sessionOptions)
     {
@@ -78,6 +79,7 @@ internal sealed class PooledRig : IAsyncDisposable
     public RigInstance NewInstance(Guid instanceId, params (string Key, string Value)[] config)
     {
         var fakes = PoolHostFakes.Create();
+        plugsHang |= config.Any(pair => pair.Key is "start" or "stop" && pair.Value == "hang");
         var plugin = (PooledPlugin)Factory.Create(instanceId, config.ToDictionary(pair => pair.Key, pair => pair.Value), fakes.Host);
         return new RigInstance(instanceId, fakes.Host, fakes.Logger, fakes.Events, fakes.Audit, fakes.Issues, fakes.Protector, plugin, Instances, ReplicaId);
     }
@@ -102,7 +104,7 @@ internal sealed class PooledRig : IAsyncDisposable
     {
         var timers = HostTime.CreatedCount(PoolInstanceHost.ShutdownBudget);
         var stopping = Host.StopAllAsync(CancellationToken.None);
-        while (!stopping.IsCompleted)
+        while (plugsHang && !stopping.IsCompleted)
         {
             timers++;
             await Task.WhenAny(stopping, HostTime.WaitForTimerAsync(PoolInstanceHost.ShutdownBudget, timers));
