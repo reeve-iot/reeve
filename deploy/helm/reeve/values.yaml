@@ -221,7 +221,7 @@ cameras:
     extraVolumeMounts: []
     image:
       repository: bluenviron/mediamtx
-      tag: "1.21.4"
+      tag: "1.22.0"
       pullPolicy: IfNotPresent
     publicHost: ""
     lanHost: ""

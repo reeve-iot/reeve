@@ -564,7 +564,7 @@ jobs:
       - name: Test and build the examples with TinyGo
         run: |
           set -euo pipefail
-          docker run --rm --user root -v "$PWD:/work" -w /work -e GOFLAGS=-buildvcs=false tinygo/tinygo:0.44.0 bash -euc '
+          docker run --rm --user root -v "$PWD:/work" -w /work -e GOFLAGS=-buildvcs=false tinygo/tinygo:0.45.0 bash -euc '
             cd sdk/go
             go mod tidy
             go test ./reeve/...
