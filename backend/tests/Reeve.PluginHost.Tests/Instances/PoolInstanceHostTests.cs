@@ -479,6 +479,42 @@ public sealed class PoolInstanceHostTests
     }
 
     [Fact]
+    public async Task Dispose_unloads_the_load_context_of_an_instance_whose_own_type_the_host_serialized()
+    {
+        WeakReference? tracked = null;
+        await using var rig = await PoolRig.StartAsync(context => tracked = new WeakReference(context));
+
+        await CreateStartAndDisposeAsync(rig, ("emit", "audit-object"));
+
+        rig.Recorded<AuditRequest>().Should().ContainSingle().Which.Metadata!.Value.GetProperty("reason").GetString().Should().Be("x");
+        for (var attempt = 0; attempt < 20 && tracked!.IsAlive; attempt++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+
+        tracked!.IsAlive.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_create_that_fails_after_the_factory_serialized_its_own_type_leaves_no_load_context_alive()
+    {
+        WeakReference? tracked = null;
+        await using var rig = await PoolRig.StartAsync(context => tracked = new WeakReference(context));
+
+        var code = await FailedCreateCodeAsync(rig);
+
+        code.Should().Be(PluginCallCodes.FactoryFailed);
+        for (var attempt = 0; attempt < 20 && tracked!.IsAlive; attempt++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+
+        tracked!.IsAlive.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Instances_are_stopped_within_the_shutdown_budget_when_the_session_ends()
     {
         await using var rig = await PoolRig.StartAsync();
@@ -764,10 +800,25 @@ public sealed class PoolInstanceHostTests
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static async Task CreateStartAndDisposeAsync(PoolRig rig)
+    private static async Task<string> FailedCreateCodeAsync(PoolRig rig)
+    {
+        var request = rig.CreateRequest(Guid.NewGuid()) with { PluginTypeId = "pool-fixture-json" };
+        try
+        {
+            await rig.CreateAsync(request);
+            return "created";
+        }
+        catch (PoolCallException refusal)
+        {
+            return refusal.Code;
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static async Task CreateStartAndDisposeAsync(PoolRig rig, params (string Key, string Value)[] config)
     {
         var id = Guid.NewGuid();
-        await rig.CreateAsync(rig.CreateRequest(id));
+        await rig.CreateAsync(rig.CreateRequest(id, null, config));
         await rig.StartInstanceAsync(id);
         await rig.StopInstanceAsync(id);
         await rig.DisposeInstanceAsync(id);

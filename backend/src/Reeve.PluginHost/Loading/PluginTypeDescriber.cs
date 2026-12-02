@@ -21,7 +21,7 @@ public sealed class PluginTypeDescriber
         }
         finally
         {
-            context.Unload();
+            context.Retire();
         }
     }
 
