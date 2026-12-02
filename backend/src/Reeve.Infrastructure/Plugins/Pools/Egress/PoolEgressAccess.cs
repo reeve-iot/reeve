@@ -25,7 +25,7 @@ internal sealed class PoolEgressAccess(PoolEgressGrants grants, PoolEgressProxy 
                 endPoint.Port,
                 credentials.Username,
                 credentials.Password,
-                (int)guardOptions.Value.ConnectTimeout.TotalMilliseconds,
+                ConnectTimeoutMs(guardOptions.Value.ConnectTimeout),
                 gate.MaxResponseContentBufferBytes);
         }
         catch
@@ -34,4 +34,7 @@ internal sealed class PoolEgressAccess(PoolEgressGrants grants, PoolEgressProxy 
             throw;
         }
     }
+
+    private static int ConnectTimeoutMs(TimeSpan timeout) =>
+        (int)Math.Max(1, Math.Min(timeout.TotalMilliseconds, int.MaxValue));
 }

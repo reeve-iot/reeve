@@ -40,6 +40,7 @@ public sealed record TlsRootsResponse(string CertificatesPem);
 public sealed record TlsRejectedRequest(
     Guid InstanceId,
     string Host,
+    int Port,
     string Issuer,
     int PolicyErrors,
     IReadOnlyList<string> ChainStatus,
@@ -48,4 +49,4 @@ public sealed record TlsRejectedRequest(
     DateTimeOffset? NotAfter,
     string? ThumbprintSha256);
 
-public sealed record TlsAcceptedRequest(Guid InstanceId, string Host);
+public sealed record TlsAcceptedRequest(Guid InstanceId, string Host, int Port);

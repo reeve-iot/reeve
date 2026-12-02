@@ -1,9 +1,11 @@
+using System.Text;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Hosting;
 using NSubstitute;
 using Reeve.Infrastructure.DependencyInjection;
@@ -11,6 +13,8 @@ using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.Infrastructure.Security;
+using Reeve.PluginAbstractions;
 using Reeve.Tests.Shared;
 using StackExchange.Redis;
 using Xunit;
@@ -44,9 +48,34 @@ public sealed class PoolEgressRegistrationTests
         var (_, provider) = Build();
         await using var _ = provider;
 
-        provider.GetServices<IPooledInstanceCleanup>().Should().ContainSingle().Which.Should().BeSameAs(provider.GetRequiredService<PoolEgressGrants>());
+        var grants = provider.GetRequiredService<PoolEgressGrants>();
+        provider.GetServices<IPooledInstanceCleanup>().Count(cleanup => ReferenceEquals(cleanup, grants)).Should().Be(1);
         provider.GetServices<IPoolHostEndpoints>().Should().Contain(provider.GetRequiredService<EgressHostEndpoints>());
         provider.GetRequiredService<PoolEgressAccess>().Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task Unbinding_an_instance_through_the_registered_services_refuses_its_credentials()
+    {
+        var (_, provider) = Build();
+        await using var _ = provider;
+        var grants = provider.GetRequiredService<PoolEgressGrants>();
+        var instances = provider.GetRequiredService<PooledInstances>();
+        var id = Guid.NewGuid();
+        var host = Substitute.For<IPluginHostServices>();
+        host.TryGet<PluginEgressGate>().Returns(new PluginEgressGate(
+            new PluginConnectPolicy(PluginEgressScope.FromGrant(PluginHostScope.FromTokens(["*.example.test"])), LanOnlyThroughOwnerAddresses: false),
+            "p.type", id, NullLogger.Instance, new OpenEgressAlerts(), null, 1024));
+        var binding = new PooledBinding(id, PoolReplicaId.New(), host);
+        var credentials = grants.Open(binding)!;
+        instances.Bind(binding);
+        var username = Encoding.UTF8.GetBytes(credentials.Username);
+        var password = Encoding.UTF8.GetBytes(credentials.Password);
+        grants.Authenticate(username, password).Should().NotBeNull();
+
+        instances.Unbind(binding);
+
+        grants.Authenticate(username, password).Should().BeNull();
     }
 
     private static bool Produces<T>(ServiceDescriptor descriptor, IServiceProvider provider)

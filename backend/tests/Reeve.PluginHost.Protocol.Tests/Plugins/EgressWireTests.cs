@@ -29,9 +29,9 @@ public sealed class EgressWireTests
         Add("populated", new EgressAdmitRequest(InstanceId, "api.example.test", 443), json.EgressAdmitRequest);
         Add("admitted", new EgressAdmitResponse(true), json.EgressAdmitResponse);
         Add("populated", new TlsRootsResponse("-----BEGIN CERTIFICATE-----\nAA==\n-----END CERTIFICATE-----\n"), json.TlsRootsResponse);
-        Add("populated", new TlsRejectedRequest(InstanceId, "api.example.test", "CN=Issuer", 6, ["PartialChain", "UntrustedRoot"], "CN=Leaf", At, At.AddDays(90), "AB12"), json.TlsRejectedRequest);
-        Add("minimal", new TlsRejectedRequest(InstanceId, "api.example.test", "unknown", 2, [], null, null, null, null), json.TlsRejectedRequest);
-        Add("populated", new TlsAcceptedRequest(InstanceId, "api.example.test"), json.TlsAcceptedRequest);
+        Add("populated", new TlsRejectedRequest(InstanceId, "api.example.test", 443, "CN=Issuer", 6, ["PartialChain", "UntrustedRoot"], "CN=Leaf", At, At.AddDays(90), "AB12"), json.TlsRejectedRequest);
+        Add("minimal", new TlsRejectedRequest(InstanceId, "api.example.test", 443, "unknown", 2, [], null, null, null, null), json.TlsRejectedRequest);
+        Add("populated", new TlsAcceptedRequest(InstanceId, "api.example.test", 443), json.TlsAcceptedRequest);
         Add("with egress", new CreateInstanceRequest(InstanceId, "reeve.demo", "/plugins/demo.dll", new Dictionary<string, string>(), "replica", ["network"], false, ["Light"], 2, ["http.egress"], Settings()), PoolPluginJson.Default.CreateInstanceRequest);
         return entries;
     }

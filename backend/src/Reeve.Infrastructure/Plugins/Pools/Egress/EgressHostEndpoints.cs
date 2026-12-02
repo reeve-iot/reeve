@@ -15,12 +15,11 @@ internal sealed class EgressHostEndpoints(
     ITlsRejectionSink tlsRejections,
     IOptions<TlsOptions> tlsOptions) : IPoolHostEndpoints
 {
-    public const int MaxHostLength = 255;
+    public const int MaxHostLength = EgressReportText.MaxHostLength;
     public const int MaxCertificateTextLength = 1024;
     public const int MaxThumbprintLength = 128;
     public const int MaxChainStatusLength = 64;
     public const int MaxChainStatusCount = 16;
-    public const string UnknownHost = "unknown";
 
     private const int PolicyErrorMask = (int)SslPolicyErrors.RemoteCertificateNotAvailable
         | (int)SslPolicyErrors.RemoteCertificateNameMismatch
@@ -41,12 +40,7 @@ internal sealed class EgressHostEndpoints(
     private static Task<EgressAdmitResponse> AdmitAsync(PooledBinding binding, EgressAdmitRequest request, CancellationToken cancellationToken)
     {
         var gate = HostEndpoints.Facade<PluginEgressGate>(binding);
-        RequireHost(request.Host);
-        if (request.Port is < 1 or > 65535)
-        {
-            throw new ArgumentException($"The port {request.Port} is outside 1 to 65535.");
-        }
-
+        RequireHost(request.Host, request.Port);
         var admitted = gate.Admits(request.Host, request.Port);
         if (!admitted)
         {
@@ -62,21 +56,26 @@ internal sealed class EgressHostEndpoints(
     private Task<PoolEmpty> RejectedAsync(PooledBinding binding, TlsRejectedRequest request, CancellationToken cancellationToken)
     {
         var gate = HostEndpoints.Facade<PluginEgressGate>(binding);
-        RequireLength(request.Host, MaxHostLength, "host");
-        RequireLength(request.Issuer, MaxCertificateTextLength, "issuer");
-        RequireLength(request.Subject, MaxCertificateTextLength, "subject");
-        RequireLength(request.ThumbprintSha256, MaxThumbprintLength, "thumbprint");
-        if (request.ChainStatus.Count > MaxChainStatusCount)
+        RequireReportedHost(gate, request.Host, request.Port);
+        RequireText(request.Issuer, MaxCertificateTextLength, "issuer");
+        RequireText(request.Subject, MaxCertificateTextLength, "subject");
+        RequireText(request.ThumbprintSha256, MaxThumbprintLength, "thumbprint");
+        if (request.ChainStatus is null || request.ChainStatus.Count > MaxChainStatusCount)
         {
             throw new ArgumentException($"The chain status lists more than {MaxChainStatusCount} entries.");
         }
 
         foreach (var status in request.ChainStatus)
         {
-            RequireLength(status, MaxChainStatusLength, "chain status");
+            if (status is null)
+            {
+                throw new ArgumentException("The chain status lists an empty entry.");
+            }
+
+            RequireText(status, MaxChainStatusLength, "chain status");
         }
 
-        if (request.PolicyErrors <= 0 || (request.PolicyErrors & ~PolicyErrorMask) != 0)
+        if (request.PolicyErrors < 0 || (request.PolicyErrors & ~PolicyErrorMask) != 0)
         {
             throw new ArgumentException("The policy errors are not a combination of the SSL policy errors.");
         }
@@ -89,18 +88,17 @@ internal sealed class EgressHostEndpoints(
             request.NotBefore,
             request.NotAfter,
             request.ThumbprintSha256);
-        var host = string.IsNullOrWhiteSpace(request.Host) ? UnknownHost : EgressHostName.Normalize(request.Host);
-        tlsRejections.Report(gate.TlsSubsystem, host, rejection);
+        tlsRejections.Report(gate.PoolTlsSubsystem, EgressHostName.Normalize(request.Host), rejection);
         return Task.FromResult(new PoolEmpty());
     }
 
     private Task<PoolEmpty> AcceptedAsync(PooledBinding binding, TlsAcceptedRequest request, CancellationToken cancellationToken)
     {
         var gate = HostEndpoints.Facade<PluginEgressGate>(binding);
-        RequireHost(request.Host);
+        RequireReportedHost(gate, request.Host, request.Port);
         if (tlsRejections.HasOpenRejections)
         {
-            tlsRejections.Accepted(gate.TlsSubsystem, EgressHostName.Normalize(request.Host));
+            tlsRejections.Accepted(gate.PoolTlsSubsystem, EgressHostName.Normalize(request.Host));
         }
 
         return Task.FromResult(new PoolEmpty());
@@ -122,21 +120,38 @@ internal sealed class EgressHostEndpoints(
         }
     }
 
-    private static void RequireHost(string host)
+    private static void RequireHost(string host, int port)
     {
-        if (string.IsNullOrWhiteSpace(host))
+        if (!EgressReportText.IsHost(host))
         {
-            throw new ArgumentException("The host is empty.");
+            throw new ArgumentException("The host is not a host name or an IP literal.");
         }
 
-        RequireLength(host, MaxHostLength, "host");
+        if (port is < 1 or > 65535)
+        {
+            throw new ArgumentException($"The port {port} is outside 1 to 65535.");
+        }
     }
 
-    private static void RequireLength(string? value, int maximum, string name)
+    private static void RequireReportedHost(PluginEgressGate gate, string host, int port)
+    {
+        RequireHost(host, port);
+        if (!gate.Admits(host, port))
+        {
+            throw new ArgumentException("The report names a host the instance may not reach.");
+        }
+    }
+
+    private static void RequireText(string? value, int maximum, string name)
     {
         if (value is not null && value.Length > maximum)
         {
             throw new ArgumentException($"The {name} is longer than {maximum} characters.");
+        }
+
+        if (EgressReportText.HasControlCharacter(value))
+        {
+            throw new ArgumentException($"The {name} holds a control character.");
         }
     }
 }

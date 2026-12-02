@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json.Serialization.Metadata;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
@@ -190,6 +191,37 @@ public sealed class PooledEgressStartTests
         parts.Grants.Invoking(grants => grants.Open(binding)).Should().NotThrow();
     }
 
+    [Theory]
+    [InlineData(100, int.MaxValue)]
+    [InlineData(-1, 1)]
+    [InlineData(0, 1)]
+    public async Task The_connect_timeout_is_clamped_to_a_positive_int(int days, int expectedMs)
+    {
+        await using var parts = await PooledEgressParts.StartAsync();
+        var timeout = days < 0 ? TimeSpan.FromMilliseconds(-5) : TimeSpan.FromDays(days);
+        var access = new PoolEgressAccess(parts.Grants, parts.Proxy, Options.Create(new SsrfGuardOptions { ConnectTimeout = timeout }));
+        var instanceId = Guid.NewGuid();
+        var host = Substitute.For<IPluginHostServices>();
+        host.TryGet<PluginEgressGate>().Returns(NewGate(instanceId));
+
+        var settings = access.Open(new PooledBinding(instanceId, PoolReplicaId.New(), host));
+
+        settings!.ConnectTimeoutMs.Should().Be(expectedMs);
+    }
+
+    [Fact]
+    public async Task A_replica_lost_while_the_credentials_are_made_leaves_none_that_authenticate()
+    {
+        await using var rig = await Rig.StartAsync();
+        rig.Caller.FailOn(PluginTargets.Create);
+        var instance = rig.NewInstance(withGate: true, loseReplicaAtGateLookup: true);
+
+        var start = () => instance.Plugin.StartAsync(CancellationToken.None);
+
+        await start.Should().ThrowAsync<PooledPluginCallException>();
+        rig.Authenticate(rig.Caller.Created.Single().Egress!).Should().BeNull();
+    }
+
     private static PluginEgressGate NewGate(Guid instanceId) =>
         new(
             new PluginConnectPolicy(PluginEgressScope.FromGrant(PluginHostScope.FromTokens(["*.example.test"])), LanOnlyThroughOwnerAddresses: false),
@@ -210,13 +242,16 @@ public sealed class PooledEgressStartTests
             Cleanup = new RecordingCleanup();
             Instances = new PooledInstances([parts.Grants, Cleanup], NullLogger<PooledInstances>.Instance);
             Caller = new ScriptedCaller();
-            var poolReplica = new PoolReplica(PoolIds.Default, PoolReplicaId.New(), Environment.ProcessId, Caller, lost.Token);
+            ReplicaId = PoolReplicaId.New();
+            var poolReplica = new PoolReplica(PoolIds.Default, ReplicaId, Environment.ProcessId, Caller, lost.Token);
             replica = new Replica(poolReplica);
             Replicas = replica;
             Factory = new PooledPluginFactory(Descriptor(), "/plugins/fixture.dll", Replicas, Instances, TimeProvider.System, parts.Access);
         }
 
         public PooledEgressParts Parts { get; }
+
+        public PoolReplicaId ReplicaId { get; }
 
         public RecordingCleanup Cleanup { get; }
 
@@ -230,13 +265,23 @@ public sealed class PooledEgressStartTests
 
         public static async Task<Rig> StartAsync() => new(await PooledEgressParts.StartAsync());
 
-        public StartedInstance NewInstance(bool withGate, Guid? instanceId = null, bool namesFacades = false)
+        public StartedInstance NewInstance(bool withGate, Guid? instanceId = null, bool namesFacades = false, bool loseReplicaAtGateLookup = false)
         {
             var id = instanceId ?? Guid.NewGuid();
             var fakes = PoolHostFakes.Create();
             if (withGate)
             {
-                fakes.Host.TryGet<PluginEgressGate>().Returns(NewGate(id));
+                var gate = NewGate(id);
+                var lookups = 0;
+                fakes.Host.TryGet<PluginEgressGate>().Returns(_ =>
+                {
+                    if (loseReplicaAtGateLookup && Interlocked.Increment(ref lookups) == 1)
+                    {
+                        Instances.UnbindReplica(ReplicaId);
+                    }
+
+                    return gate;
+                });
             }
 
             if (namesFacades)

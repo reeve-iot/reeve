@@ -18,6 +18,8 @@ internal sealed class PluginEgressGate(
 
     public string TlsSubsystem { get; } = $"plugin:{pluginTypeId}:{instanceId:N}";
 
+    public string PoolTlsSubsystem { get; } = $"plugin:{pluginTypeId}:{instanceId:N}:pool";
+
     public long MaxResponseContentBufferBytes { get; } = maxResponseContentBufferBytes;
 
     public bool Admits(string host, int port) => ConnectPolicy.Scope.Admits(host, port);
