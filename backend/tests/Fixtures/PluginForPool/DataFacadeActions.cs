@@ -109,22 +109,21 @@ public sealed class DataFacadeActions : IFixtureFacadeActions
         {
             var request = context.ArgJson<RefreshRegistration>();
             var gate = context.Config["facade-gate"];
-            var probe = context.Config["probe"];
             context.Background.Start(token =>
             {
                 try
                 {
                     FixtureGates.WaitForFile(gate, token);
                     OAuthRefreshContextRegistry.Register(request.InstanceId, request.Context);
-                    File.AppendAllText(probe, "late-registered" + Environment.NewLine);
+                    context.Probe("late-registered");
                 }
                 catch (Exception exception)
                 {
-                    File.AppendAllText(probe, "late-failed:" + exception.GetType().Name + Environment.NewLine);
+                    context.Probe("late-failed:" + exception.GetType().Name);
                 }
                 finally
                 {
-                    File.AppendAllText(probe, "late-done" + Environment.NewLine);
+                    context.Probe("late-done");
                 }
 
                 return Task.CompletedTask;

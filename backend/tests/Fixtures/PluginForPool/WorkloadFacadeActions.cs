@@ -43,21 +43,20 @@ public sealed class WorkloadFacadeActions : IFixtureFacadeActions
             return await call(request, context.Token);
         }
 
-        var probe = context.Config["probe"];
         context.Background.Start(async token =>
         {
             try
             {
                 var result = await call(request, token);
-                File.AppendAllText(probe, "facade-result:" + JsonSerializer.Serialize(result, JsonSerializerOptions.Web) + Environment.NewLine);
+                context.Probe("facade-result:" + JsonSerializer.Serialize(result, JsonSerializerOptions.Web));
             }
             catch (Exception exception)
             {
-                File.AppendAllText(probe, "facade-error:" + JsonSerializer.Serialize(new { type = exception.GetType().Name, message = exception.Message }, JsonSerializerOptions.Web) + Environment.NewLine);
+                context.Probe("facade-error:" + JsonSerializer.Serialize(new { type = exception.GetType().Name, message = exception.Message }, JsonSerializerOptions.Web));
             }
             finally
             {
-                File.AppendAllText(probe, "background-done" + Environment.NewLine);
+                context.Probe("background-done");
             }
         });
         return "scheduled";

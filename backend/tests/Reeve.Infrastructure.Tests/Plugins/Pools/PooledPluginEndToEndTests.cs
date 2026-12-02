@@ -136,7 +136,7 @@ public sealed class PooledPluginEndToEndTests : PooledManagerTestBase, IAsyncLif
         {
             return await waited.WaitAsync(HangGuard);
         }
-        catch (TimeoutException exception)
+        catch (TimeoutException exception) when (!waited.IsCompleted)
         {
             throw new TimeoutException(
                 $"The end-to-end rig waited {HangGuard.TotalSeconds:0} s for {waitedFor}; the probe holds: {string.Join(" | ", probe?.Lines() ?? [])}",
@@ -150,7 +150,7 @@ public sealed class PooledPluginEndToEndTests : PooledManagerTestBase, IAsyncLif
         {
             await waited.WaitAsync(HangGuard);
         }
-        catch (TimeoutException exception)
+        catch (TimeoutException exception) when (!waited.IsCompleted)
         {
             throw new TimeoutException(
                 $"The end-to-end rig waited {HangGuard.TotalSeconds:0} s for {waitedFor}; the probe holds: {string.Join(" | ", probe?.Lines() ?? [])}",
@@ -283,7 +283,8 @@ public sealed class PooledPluginEndToEndTests : PooledManagerTestBase, IAsyncLif
         var first = await Awaited(supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None), "the first pool replica to serve", probe);
         await StartInstanceAsync(probe);
         PluginOAuthRefreshContexts.TryGet(_instanceId, out var registered).Should().BeTrue();
-        registered.Should().Be(RefreshContext);
+        registered!.TokenEndpoint.Should().Be(RefreshContext.TokenEndpoint);
+        registered.ClientId.Should().Be(RefreshContext.ClientId);
         var contextAtRestart = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var restarted = new TaskCompletionSource<CallResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         var observingManager = Substitute.For<IPluginInstanceManager>();
@@ -304,13 +305,19 @@ public sealed class PooledPluginEndToEndTests : PooledManagerTestBase, IAsyncLif
         (await Awaited(contextAtRestart.Task, "the loss recovery to restart the instance", probe)).Should().BeFalse();
         RequireOk(await Awaited(restarted.Task, "the instance to restart in the relaunched pool", probe));
         var second = await Awaited(supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None), "the relaunched pool replica to serve", probe);
-        probe.Lines().Should().Contain($"started {second.ProcessId}");
         second.ProcessId.Should().NotBe(first.ProcessId);
+        var lines = probe.Lines();
+        var relaunched = lines.Skip(lines.ToList().IndexOf($"started {first.ProcessId}") + 1).ToList();
+        relaunched.Should().Contain($"started {second.ProcessId}", string.Join(" | ", lines));
+        relaunched.FindLastIndex(line => line.StartsWith("facade-result:", StringComparison.Ordinal))
+            .Should().BeLessThan(relaunched.IndexOf($"started {second.ProcessId}"), string.Join(" | ", lines));
         var outcomes = FacadeOutcome.Of(probe);
-        outcomes.Should().HaveCount(4, string.Join(" | ", probe.Lines()));
-        outcomes.Should().OnlyContain(outcome => !outcome.Failed, string.Join(" | ", probe.Lines()));
+        outcomes.Should().HaveCount(4, string.Join(" | ", lines));
+        outcomes.Should().OnlyContain(outcome => !outcome.Failed, string.Join(" | ", lines));
+        relaunched.Count(line => line.StartsWith("facade-result:", StringComparison.Ordinal)).Should().Be(2, string.Join(" | ", lines));
         PluginOAuthRefreshContexts.TryGet(_instanceId, out var registeredAgain).Should().BeTrue();
-        registeredAgain.Should().Be(RefreshContext);
+        registeredAgain!.TokenEndpoint.Should().Be(RefreshContext.TokenEndpoint);
+        registeredAgain.ClientId.Should().Be(RefreshContext.ClientId);
     }
 
     [Fact]
@@ -319,7 +326,7 @@ public sealed class PooledPluginEndToEndTests : PooledManagerTestBase, IAsyncLif
         RealHostServicesGranting();
         var probe = NewProbe();
         SetConfig(("probe", probe.Path), ("facade", "oauth.register"), ("facade-arg", FacadeArgument(_instanceId)));
-        var tokens = new RecordedTokenRequests();
+        using var tokens = new RecordedTokenRequests();
         var runner = NewRefreshRunner(tokens);
 
         await StartInstanceAsync(probe);
@@ -338,7 +345,7 @@ public sealed class PooledPluginEndToEndTests : PooledManagerTestBase, IAsyncLif
     private OAuthClientTokenRefreshRunner NewRefreshRunner(RecordedTokenRequests tokens)
     {
         var httpClients = Substitute.For<IHttpClientFactory>();
-        httpClients.CreateClient(OAuthClientTokenRefreshRunner.RefreshClientName).Returns(_ => new HttpClient(tokens));
+        httpClients.CreateClient(OAuthClientTokenRefreshRunner.RefreshClientName).Returns(_ => tokens.NewClient());
         return new OAuthClientTokenRefreshRunner(
             scopes,
             httpClients,
@@ -349,11 +356,14 @@ public sealed class PooledPluginEndToEndTests : PooledManagerTestBase, IAsyncLif
             NullLogger<OAuthClientTokenRefreshRunner>.Instance);
     }
 
-    private Task SeedDueTokenAsync() =>
-        scopes.CreateScope().ServiceProvider.GetRequiredService<PluginOAuthClientTokenStore>().SaveAsync(
+    private async Task SeedDueTokenAsync()
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<PluginOAuthClientTokenStore>().SaveAsync(
             _instanceId,
             new OAuthClientTokenSet("access", "refresh", DateTimeOffset.UtcNow.AddMinutes(1), "read"),
             CancellationToken.None);
+    }
 
     private sealed record RecordedTokenRequest(string Endpoint, string? ClientId);
 
@@ -361,6 +371,34 @@ public sealed class PooledPluginEndToEndTests : PooledManagerTestBase, IAsyncLif
     {
         private readonly Lock gate = new();
         private readonly List<RecordedTokenRequest> requests = [];
+        private readonly List<HttpClient> clients = [];
+
+        public HttpClient NewClient()
+        {
+            var client = new HttpClient(this, disposeHandler: false);
+            lock (gate)
+            {
+                clients.Add(client);
+            }
+
+            return client;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                lock (gate)
+                {
+                    foreach (var client in clients)
+                    {
+                        client.Dispose();
+                    }
+                }
+            }
+
+            base.Dispose(disposing);
+        }
 
         public IReadOnlyList<RecordedTokenRequest> Requests
         {

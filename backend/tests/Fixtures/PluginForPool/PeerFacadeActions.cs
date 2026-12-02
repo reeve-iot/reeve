@@ -31,7 +31,6 @@ public sealed class PeerFacadeActions : IFixtureFacadeActions
             return call(context.Token);
         }
 
-        var probe = context.Config["probe"];
         var gate = context.Config["facade-gate"];
         context.Background.Start(async token =>
         {
@@ -39,15 +38,15 @@ public sealed class PeerFacadeActions : IFixtureFacadeActions
             {
                 FixtureGates.WaitForFile(gate, token);
                 var result = await call(token);
-                File.AppendAllText(probe, "facade-result:" + JsonSerializer.Serialize(result, JsonSerializerOptions.Web) + Environment.NewLine);
+                context.Probe("facade-result:" + JsonSerializer.Serialize(result, JsonSerializerOptions.Web));
             }
             catch (Exception exception)
             {
-                File.AppendAllText(probe, "facade-error:" + JsonSerializer.Serialize(new { type = exception.GetType().Name, message = exception.Message }, JsonSerializerOptions.Web) + Environment.NewLine);
+                context.Probe("facade-error:" + JsonSerializer.Serialize(new { type = exception.GetType().Name, message = exception.Message }, JsonSerializerOptions.Web));
             }
             finally
             {
-                File.AppendAllText(probe, "background-done" + Environment.NewLine);
+                context.Probe("background-done");
             }
         });
         return Task.FromResult<object?>("scheduled");
