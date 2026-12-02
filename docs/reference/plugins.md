@@ -238,8 +238,9 @@ grant wires nothing extra.
   actionable unhealthy state rather than throw.
 - A `hosts` entry `config:{key}:{mode}` is a config host token: granted per type like any host, resolved per
   running instance against that instance's config field `{key}` ([config host tokens](#config-host-tokens)).
-- `mqtt.outbound` is accepted with its host list and grants nothing. An MQTT plugin opens its own connection to the
-  broker the owner types.
+- There is no MQTT code: a manifest that requests `mqtt.outbound` is refused at install as unknown. A release
+  installed before the code was removed still loads, and the code in its manifest and stored grant wires nothing.
+  An MQTT plugin opens its own connection to the broker the owner types.
 - Empty `hosts` means deny-all outbound HTTP over the vended client. Empty `deviceTypes` means **all**
   device types.
 

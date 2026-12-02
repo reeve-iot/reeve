@@ -6,6 +6,14 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 
 ## [Unreleased]
 
+### Removed
+
+- The `mqtt.outbound` plugin permission code. `PluginPermissions.MqttOutbound` is gone from the plugin SDK, and an
+  install or update whose manifest requests `mqtt.outbound` is refused with `invalid_manifest` as an unknown code. A
+  release installed earlier still loads, and the code in its manifest and stored grant wires nothing, as it already
+  did since 1.2.0. The official Zigbee2MQTT, Home Assistant MQTT discovery and Frigate detections releases from 1.2.0
+  request no MQTT code.
+
 ### Fixed
 
 - An observation that completes just as an idle session writer starts waiting is appended to the stream at once. Before,

@@ -150,8 +150,8 @@ Every client that `IHttpEgress.CreateHttpClient` vends runs the same guarded, al
 
 The host has no MQTT client and Reeve ships no broker. A plugin that talks to an MQTT broker ships its own client
 library, such as MQTTnet, and connects to the broker the owner types into its config. It needs no permission for
-that connection: like any raw socket it passes neither the host list nor the address check. `mqtt.outbound` is still
-accepted in a manifest and grants nothing. The WASM lane has no MQTT, so such a plugin is a native plugin.
+that connection: like any raw socket it passes neither the host list nor the address check. A manifest that requests
+`mqtt.outbound` is refused as an unknown code. The WASM lane has no MQTT, so such a plugin is a native plugin.
 
 The client carries what the host does not: a client id unique per replica (build it from `IPluginHostServices.ReplicaId`,
 the instance id and the connection's role), reconnects and resubscription, and TLS checked with `IHostTlsTrust`. A
@@ -257,7 +257,7 @@ Fetch a gated capability from the bag and degrade when it is absent. Never catch
 
 `IOutputPluginLocator` is present in every facade and returns only the running output instances of your own plugin type: the instance's type, or the type your manifest declares for a type-level part such as an alert subscriber. A second plugin type exported from the same assembly is another type and is not returned, and the parts of an assembly installed without a manifest belong to its file name, so their locator returns nothing. To reach another plugin type, use `IPeerPluginInvoke`, which the `plugins.invoke` grant gates.
 
-`IHostTlsTrust` is also baseline. A plugin that opens its own TLS connection passes its `ValidationCallback` (or `IsTrusted`, for a client that takes a predicate), so the connection trusts the system roots and then the operator's `Tls__TrustedCaCertificates` list. A wrong host name is never rescued by the list. The `http.outbound` and `mqtt.outbound` clients already apply it.
+`IHostTlsTrust` is also baseline. A plugin that opens its own TLS connection passes its `ValidationCallback` (or `IsTrusted`, for a client that takes a predicate), so the connection trusts the system roots and then the operator's `Tls__TrustedCaCertificates` list. A wrong host name is never rescued by the list. The `http.outbound` client already applies it.
 
 ### Connection ownership
 

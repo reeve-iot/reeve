@@ -12,7 +12,6 @@ public sealed class PluginPermissionsTests
     [InlineData("settings")]
     [InlineData("oauth.client")]
     [InlineData("http.outbound")]
-    [InlineData("mqtt.outbound")]
     [InlineData("cache")]
     [InlineData("storage")]
     [InlineData("plugins.invoke")]
@@ -28,7 +27,7 @@ public sealed class PluginPermissionsTests
     [InlineData("DEVICES.READ")]
     [InlineData("filesystem.write")]
     [InlineData("mqtt")]
-    [InlineData(" mqtt.outbound")]
+    [InlineData("mqtt.outbound")]
     [InlineData("")]
     public void IsKnown_rejects_unknown_or_miscased_codes(string code) =>
         PluginPermissions.IsKnown(code).Should().BeFalse();

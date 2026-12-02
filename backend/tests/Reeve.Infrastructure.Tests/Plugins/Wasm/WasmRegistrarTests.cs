@@ -273,12 +273,12 @@ public sealed class WasmRegistrarTests
     [InlineData(WasmPluginKind.DeviceDriver)]
     public async Task RegisterOrReplace_refuses_a_removed_mqtt_kind(WasmPluginKind kind)
     {
-        var dir = CreateWasmInstall("wasm-driver", "driver.wasm", "[\"mqtt.outbound\"]");
+        var dir = CreateWasmInstall("wasm-driver", "driver.wasm");
         var runtime = Substitute.For<IWasmRuntime>();
         var module = Substitute.For<IWasmModule>();
         runtime.LoadModule(Arg.Any<string>(), Arg.Any<WasmModuleOptions>()).Returns(module);
         runtime.DescribeAsync(module, Arg.Any<CancellationToken>()).Returns(Task.FromResult(
-            new WasmPluginDescriptor("1.0.0", [], kind, RequestedPermissions: ["mqtt.outbound"])));
+            new WasmPluginDescriptor("1.0.0", [], kind)));
 
         var pluginRegistry = EmptyPluginRegistry();
         var registrar = BuildRegistrar(runtime, pluginRegistry, EmptyBlockRegistry(), EmptyTriggerRegistry());
