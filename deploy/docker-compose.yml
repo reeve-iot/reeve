@@ -198,7 +198,7 @@ services:
         condition: service_started
 
   media-plane:
-    image: bluenviron/mediamtx:1.21.4
+    image: bluenviron/mediamtx:1.22.0
     profiles: ["media-plane"]
     restart: unless-stopped
     volumes:

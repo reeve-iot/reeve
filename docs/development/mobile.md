@@ -25,7 +25,7 @@ dotnet test mobile/Reeve.Mobile.Tests
 
 Tests use xUnit v3, AwesomeAssertions and hand-written fakes (the shared ones are in `mobile/Reeve.Mobile.Tests/TestDoubles.cs`, plus `FakeTimeProvider` for time). There is no mocking library.
 
-CI does not build the Android head. The release workflow builds the signed Release APK on a version tag (`vX.Y.Z` or `vX.Y.Z-rc.N`) and attaches it to the GitHub Release. The tag sets the app version and the workflow run number is the Android `versionCode`. A local build has no release signature, because the release keystore is a repository secret. A green CI run says nothing about the head. Build it locally in Release configuration and run it on a device or emulator, uninstalling the previous build first.
+CI does not build the Android head. The release workflow builds the signed Release APK on a version tag (`vX.Y.Z` or `vX.Y.Z-rc.N`) and attaches it to the GitHub Release. The tag sets the app version and the workflow run number is the Android `versionCode`. A local build has no release signature, because the release keystore is a secret of the `release` GitHub environment, which only a version tag can use. A green CI run says nothing about the head. Build it locally in Release configuration and run it on a device or emulator, uninstalling the previous build first.
 
 ### On-device UI tests
 

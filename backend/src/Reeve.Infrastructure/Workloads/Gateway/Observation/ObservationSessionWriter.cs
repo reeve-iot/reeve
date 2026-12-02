@@ -366,10 +366,12 @@ internal sealed class ObservationSessionWriter : IAsyncDisposable
 
     private async Task WaitAsync(Task signal, TimeSpan timeout, CancellationToken ct)
     {
-        if (timeout < Tick || (signal.IsCompleted && Queue.Count > 0)) return;
+        if (timeout < Tick) return;
+        var signalledBeforeWaiting = signal.IsCompleted;
+        if (signalledBeforeWaiting && Queue.Count > 0) return;
         using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var delay = Task.Delay(WholeMilliseconds(timeout), _time, wait.Token);
-        await Task.WhenAny(signal.IsCompleted ? delay : signal, delay).ConfigureAwait(false);
+        await Task.WhenAny(signalledBeforeWaiting ? delay : signal, delay).ConfigureAwait(false);
         await wait.CancelAsync().ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
     }
