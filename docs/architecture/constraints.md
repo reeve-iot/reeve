@@ -256,6 +256,13 @@ ordinally, and a different build is refused. The pool executable therefore ships
 and nothing outside the repository may launch it or talk to it. A change to a frame or message needs no
 compatibility shim, because the two sides are never different builds.
 
+### A pool retires a load context, it never only unloads it
+
+Pool code ends a `PoolPluginLoadContext` through `Retire`, which unloads the context and releases `System.Text.Json`'s
+type caches, never through `Unload` alone. A plugin type the serializer cached, for the pool or for the plugin, keeps
+its context loaded until the pool process exits, and a pool restarts instances far more often than it exits
+([the pool runs plugin instances](plugins.md#the-pool-runs-plugin-instances)).
+
 ### A pool process ends with its session
 
 A pool process that loses its session exits; it never runs detached from a backend. The backend, for its part, kills
