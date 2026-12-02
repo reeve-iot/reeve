@@ -342,9 +342,15 @@ internal sealed partial class PooledLeases(
 
     private async Task TellLostAsync(Entry entry)
     {
-        if (await TellPoolAsync(entry.ReplicaId, entry.Binding.InstanceId, [entry.Id]).ConfigureAwait(false) == Told.Acknowledged)
+        var told = await TellPoolAsync(entry.ReplicaId, entry.Binding.InstanceId, [entry.Id]).ConfigureAwait(false);
+        if (told == Told.Acknowledged)
         {
             LogLostAcknowledged(logger, entry.Binding.InstanceId);
+            return;
+        }
+
+        if (told == Told.HostStopping)
+        {
             return;
         }
 
@@ -384,6 +390,11 @@ internal sealed partial class PooledLeases(
         }
 
         var told = await TellPoolAsync(running[0].ReplicaId, instanceId, [.. running.Select(entry => entry.Id)]).ConfigureAwait(false);
+        if (told == Told.HostStopping)
+        {
+            return;
+        }
+
         foreach (var entry in running)
         {
             if (told != Told.Acknowledged)
@@ -424,6 +435,11 @@ internal sealed partial class PooledLeases(
         }
         catch (Exception exception)
         {
+            if (HostStopping(instanceId))
+            {
+                return Told.HostStopping;
+            }
+
             LogNotAcknowledged(logger, exception, instanceId);
             replicas.Abandon(replicaId, NotAcknowledged);
             return Told.NotAcknowledged;
@@ -489,6 +505,7 @@ internal sealed partial class PooledLeases(
         Acknowledged,
         NoPool,
         NotAcknowledged,
+        HostStopping,
     }
 
     private sealed class Entry(string id, PooledBinding binding, ITimedConnectionLease lease, PoolReplicaId replicaId, CancellationToken replicaLost, long listedAt)

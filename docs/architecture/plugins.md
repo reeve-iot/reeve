@@ -631,15 +631,15 @@ backend, and it ends through `Environment.Exit`, so a thread of a plugin that ne
 the backend sees the session end it removes the replica from the published set and kills the process. It waits up to 5 s
 for the process to exit and signals the replica's `Lost` token when it has exited or the wait has passed, so a lease is
 released for a lost replica only once its process has exited, with one exception: a process that has not exited within
-the 5 s is logged at Error and its leases are released anyway, the one case in which a release can come while the process
-could still run. It starts another process after `RestartDelay`.
-`IPoolReplicas.Abandon` ends a published replica the same way when the backend decides the pool cannot be trusted: the
-replica's session is ended at once, so calls through the replica fail with `session_ended` and the pool's requests are
-no longer served, and the kill, the exit wait and the `Lost` signal follow. It returns without waiting and does nothing
-for a replica that is not published or once the host is stopping. Each further consecutive failed start or early end
-doubles the delay up to `RestartDelayMax`; a session that was published for at least `StableAfter` before it ended
-resets the delay. A launcher or process failure is logged and counts as a failed start; it never stops the backend. The
-settings are in [configuration](../operations/configuration.md#the-default-pool-process).
+the 5 s is logged at Error and its leases are released anyway, the one case in which a release can come while the
+process could still run. It starts another process after `RestartDelay`. `IPoolReplicas.Abandon` ends a published
+replica the same way when the backend decides the pool cannot be trusted: the replica's session is ended at once, so
+calls through the replica fail with `session_ended` and the pool's requests are no longer served, and the kill, the exit
+wait and the `Lost` signal follow. It returns without waiting and does nothing for a replica that is not published,
+which includes one whose supervisor is stopping: the supervisor unpublishes it before the stop. Each further consecutive
+failed start or early end doubles the delay up to `RestartDelayMax`; a session that was published for at least
+`StableAfter` before it ended resets the delay. A launcher or process failure is logged and counts as a failed start; it
+never stops the backend. The settings are in [configuration](../operations/configuration.md#the-default-pool-process).
 
 The session never runs plugin code on the thread that reads frames. A handler's cancellation token is cancelled
 through `CancellationTokenSource.CancelAsync`, so the callbacks a plugin registered on it run on the thread pool,
@@ -971,18 +971,21 @@ callback that blocks or throws holds nothing; `IsStillOwnedAsync` answers false 
 Disposing a lease cancels `Lost`, sends `host.lease.release` and waits for the answer. A failed release is swallowed,
 because the backend releases a lease no check lists.
 
-Whenever the backend's mutex for a lease fires `Lost`, the backend tells the pool at once with
-`plugin.lease.lost`, an urgent call with a 2 s deadline (`PooledLeaseLimits.LossDeliveryDeadline`) that carries the
-instance as owner. The backend does not dispose the lease: the pool releases it once the plugin has closed the
-connection, as an in-process plugin does. An answer, or the failure `instance_unknown`, is an acknowledgement. Anything
-else, no answer within 2 s included, abandons the replica: the backend logs at Warning "The pool did not acknowledge
-that a connection lease of the plugin instance <id> is lost; its replica is abandoned." and `Abandon` logs at
-Error `Pool default replica <id> is abandoned: it did not acknowledge a lost connection lease`. The process is killed
-and every instance in the pool restarts. A notice that reaches the pool before the acquire answer carrying that lease id
-makes the pool release the lease and answer no lease. A notice and the end of the session reach the leases of an
-instance that is still ending, because its plugin code may still run. Once every lease of an instance was lost for good,
-by the end of the session, the disposal of its host services or a check refused `instance_unknown`, a later acquire
-answer yields no lease, and a check answer never revives a lease whose deadline passed.
+Whenever the backend's mutex for a lease fires `Lost`, the backend tells the pool at once with `plugin.lease.lost`, an
+urgent call with a 2 s deadline (`PooledLeaseLimits.LossDeliveryDeadline`) that carries the instance as owner. The
+backend does not dispose the lease: the pool releases it once the plugin has closed the connection, as an in-process
+plugin does. An answer, or the failure `instance_unknown`, is an acknowledgement. Anything else, no answer within 2 s
+included, abandons the replica: the backend logs at Warning "The pool did not acknowledge that a connection lease of the
+plugin instance <id> is lost; its replica is abandoned." and `Abandon` logs at Error `Pool default replica <id> is
+abandoned: it did not acknowledge a lost connection lease`. The process is killed and every instance in the pool
+restarts. While the host is stopping, a notice that is not acknowledged abandons nothing: the instances of the pool are
+being stopped together, so a notice can wait past its deadline behind their lifecycle calls, and the lease is left to
+lapse at its time to live. An unbound instance's leases are named in one notice. A notice that reaches the pool before
+the acquire answer carrying that lease id makes the pool release the lease and answer no lease. A notice and the end of
+the session reach the leases of an instance that is still ending, because its plugin code may still run. Once every
+lease of an instance was lost for good, by the end of the session, the disposal of its host services or a check refused
+`instance_unknown`, a later acquire answer yields no lease, and a check answer never revives a lease whose deadline
+passed.
 
 The backend releases a pooled lease only when the pool cannot be acting on it:
 

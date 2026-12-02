@@ -338,6 +338,45 @@ public sealed class PooledLeasesTests
     }
 
     [Fact]
+    public async Task A_loss_the_pool_does_not_acknowledge_while_the_host_is_stopping_abandons_nothing()
+    {
+        await using var rig = await LeaseRig.StartAsync();
+        rig.OnNotice((_, cancellationToken) => Task.Delay(Timeout.Infinite, cancellationToken));
+        var lease = Lease();
+        var binding = rig.NewBinding(ScriptedOwnership.Handing(lease));
+        await rig.AcquireAsync(binding);
+        lease.Lose();
+        await rig.WhenNoticedAsync();
+        rig.Lifetime.Stop();
+
+        rig.Time.Advance(PooledLeaseLimits.LossDeliveryDeadline);
+
+        (await rig.Logger.WaitForAsync(LeftAtHostStop, LeaseRig.Guard)).Should().NotBeNull();
+        rig.Replicas.Abandoned.Should().BeEmpty();
+        lease.Disposals.Should().Be(0);
+        rig.Leases.HeldBy(binding).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task An_unbind_the_pool_does_not_acknowledge_while_the_host_is_stopping_abandons_nothing()
+    {
+        await using var rig = await LeaseRig.StartAsync();
+        rig.OnNotice((_, cancellationToken) => Task.Delay(Timeout.Infinite, cancellationToken));
+        var lease = Lease();
+        var binding = rig.NewBinding(ScriptedOwnership.Handing(lease));
+        await rig.AcquireAsync(binding);
+        rig.Leases.Unbound(binding);
+        await rig.WhenNoticedAsync();
+        rig.Lifetime.Stop();
+
+        rig.Time.Advance(PooledLeaseLimits.LossDeliveryDeadline);
+
+        (await rig.Logger.WaitForAsync(LeftAtHostStop, LeaseRig.Guard)).Should().NotBeNull();
+        rig.Replicas.Abandoned.Should().BeEmpty();
+        lease.Disposals.Should().Be(0);
+    }
+
+    [Fact]
     public async Task A_pool_that_no_longer_has_the_instance_counts_as_acknowledging()
     {
         await using var rig = await LeaseRig.StartAsync();
@@ -422,6 +461,29 @@ public sealed class PooledLeasesTests
         bystander.Disposals.Should().Be(0);
         rig.Leases.HeldBy(other).Should().Be(1);
         rig.Calls.UrgencyOf(LeaseTargets.Lost).Should().Equal(true);
+    }
+
+    [Fact]
+    public async Task Unbinding_an_instance_with_several_leases_sends_one_notice_that_names_them_all()
+    {
+        await using var rig = await LeaseRig.StartAsync();
+        var binding = rig.NewBinding(ScriptedOwnership.Handing(Lease("first"), Lease("second"), Lease("third")));
+        var ids = new[]
+        {
+            (await rig.AcquireAsync(binding, "first")).LeaseId!,
+            (await rig.AcquireAsync(binding, "second")).LeaseId!,
+            (await rig.AcquireAsync(binding, "third")).LeaseId!,
+        };
+
+        var answered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Calls.OnAnswered(LeaseTargets.Lost, () => answered.TrySetResult());
+
+        rig.Leases.Unbound(binding);
+
+        await rig.WhenNoticedAsync();
+        await answered.Task.WaitAsync(LeaseRig.Guard);
+        rig.Calls.CountOf(LeaseTargets.Lost).Should().Be(1);
+        rig.Notices.Should().ContainSingle().Which.LeaseIds.Should().BeEquivalentTo(ids);
     }
 
     [Fact]

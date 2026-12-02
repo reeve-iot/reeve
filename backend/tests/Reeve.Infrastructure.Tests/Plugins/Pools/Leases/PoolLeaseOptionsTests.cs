@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Cluster.Mutex;
+using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Leases;
 using Xunit;
 
@@ -13,9 +14,10 @@ public sealed class PoolLeaseOptionsTests
     private static ClusterMutexOptions Mutex(double timeToLive, double renewInterval) =>
         new() { TimeToLive = TimeSpan.FromSeconds(timeToLive), RenewInterval = TimeSpan.FromSeconds(renewInterval) };
 
-    private static IOptions<ClusterMutexOptions> Resolve(ClusterMutexOptions mutex, double safetyMargin)
+    private static IOptions<ClusterMutexOptions> Resolve(ClusterMutexOptions mutex, double safetyMargin, params string[] pooledTypes)
     {
         var services = new ServiceCollection();
+        services.AddSingleton(Options.Create(new PluginPoolsOptions { Default = new DefaultPoolOptions { Types = pooledTypes } }));
         services.AddSingleton(Options.Create(new ClusterOptions { SafetyMargin = TimeSpan.FromSeconds(safetyMargin) }));
         services.AddOptions<ClusterMutexOptions>().Configure(options =>
         {
@@ -45,7 +47,7 @@ public sealed class PoolLeaseOptionsTests
     [Fact]
     public void A_timing_that_leaves_under_10_seconds_after_a_renewal_is_refused_with_a_message_that_names_both_numbers()
     {
-        var options = Resolve(Mutex(15, 4), 3);
+        var options = Resolve(Mutex(15, 4), 3, "example.type");
 
         var read = () => options.Value;
 
@@ -54,9 +56,17 @@ public sealed class PoolLeaseOptionsTests
     }
 
     [Fact]
+    public void A_timing_under_10_seconds_is_accepted_when_no_type_runs_in_a_pool()
+    {
+        var options = Resolve(Mutex(15, 4), 3);
+
+        options.Value.TimeToLive.Should().Be(TimeSpan.FromSeconds(15));
+    }
+
+    [Fact]
     public void The_safety_margin_counts_against_the_validity()
     {
-        var options = Resolve(Mutex(30, 10), 11);
+        var options = Resolve(Mutex(30, 10), 11, "example.type");
 
         var read = () => options.Value;
 
