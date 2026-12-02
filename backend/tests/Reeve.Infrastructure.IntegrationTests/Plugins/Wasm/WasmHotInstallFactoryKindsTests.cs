@@ -39,16 +39,12 @@ public sealed class WasmHotInstallFactoryKindsTests
             $"{nameof(Installing_a_removed_mqtt_kind_starts_nothing)}_{kind}",
             bytes, runtimeOverride: RuntimeReporting(kind));
         var (repoId, version) = await harness.SeedWasmReleaseAsync(
-            typeId, "plugin.wasm", sha, requestedCodes: new[] { PluginPermissions.MqttOutbound },
-            requestedHosts: new[] { "broker.local" });
-        var instanceId = await harness.SeedInstanceAsync(
-            typeId, "X", config: new Dictionary<string, string> { ["Host"] = "broker.local" });
+            typeId, "plugin.wasm", sha);
+        var instanceId = await harness.SeedInstanceAsync(typeId, "X");
 
         var response = await harness.RepositoryService.InstallAsync(
             harness.AdminUserId, repoId,
             new InstallPluginFromRepositoryRequest(version, "X", IsEnabled: true,
-                GrantedPermissions: new[] { PluginPermissions.MqttOutbound },
-                GrantedHosts: new[] { "broker.local" },
                 AcknowledgedAnomalies: new[] { "unsigned_install" }, InstanceId: instanceId),
             CancellationToken.None);
 

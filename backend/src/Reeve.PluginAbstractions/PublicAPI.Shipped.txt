@@ -2113,7 +2113,6 @@ const Reeve.PluginAbstractions.PluginPermissions.DevicesEventsWrite = "devices.e
 const Reeve.PluginAbstractions.PluginPermissions.DevicesRead = "devices.read" -> string!
 const Reeve.PluginAbstractions.PluginPermissions.HttpEndpoints = "http.endpoints" -> string!
 const Reeve.PluginAbstractions.PluginPermissions.HttpOutbound = "http.outbound" -> string!
-const Reeve.PluginAbstractions.PluginPermissions.MqttOutbound = "mqtt.outbound" -> string!
 const Reeve.PluginAbstractions.PluginPermissions.OAuthClient = "oauth.client" -> string!
 const Reeve.PluginAbstractions.PluginPermissions.PluginsInvoke = "plugins.invoke" -> string!
 const Reeve.PluginAbstractions.PluginPermissions.ScenesControl = "scenes.control" -> string!

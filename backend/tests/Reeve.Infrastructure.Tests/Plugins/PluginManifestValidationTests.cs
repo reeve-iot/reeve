@@ -228,13 +228,13 @@ public sealed class PluginManifestValidationTests
     }
 
     [Fact]
-    public void Validate_accepts_a_factory_that_requests_mqtt_outbound_with_its_broker_host()
+    public void Validate_rejects_a_factory_that_requests_mqtt_outbound_as_an_unknown_code()
     {
         var factory = new StubPluginFactory("my-plugin", "My Plugin", [],
-            requestedPermissions: [PluginPermissions.Settings, PluginPermissions.MqttOutbound],
-            requestedHosts: ["broker.local"]);
+            requestedPermissions: [PluginPermissions.Settings, "mqtt.outbound"]);
 
-        PluginManifestValidator.Validate(factory).Should().BeEmpty();
+        PluginManifestValidator.Validate(factory)
+            .Should().ContainSingle(e => e.Contains("mqtt.outbound") && e.Contains("unknown permission code"));
     }
 
     [Fact]
