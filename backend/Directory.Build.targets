@@ -20,6 +20,7 @@
 
   <ItemGroup Condition="'$(MSBuildProjectName)' == 'Reeve.PluginHost'">
     <ReeveAllowedProjectReference Include="Reeve.PluginHost.Protocol" />
+    <ReeveAllowedProjectReference Include="Reeve.PluginAbstractions" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(MSBuildProjectName)' == 'Reeve.Application'">
