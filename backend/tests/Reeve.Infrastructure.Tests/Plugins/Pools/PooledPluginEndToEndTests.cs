@@ -133,9 +133,11 @@ public sealed class PooledPluginEndToEndTests : PooledManagerTestBase, IAsyncLif
                 restarted.TrySetResult(result);
                 return result;
             });
-        var recovery = new PoolLossRecovery(supervisor, instances, gatedManager, NullLogger<PoolLossRecovery>.Instance);
+        var observed = new ObservedReplicas(supervisor);
+        var recovery = new PoolLossRecovery(observed, instances, gatedManager, NullLogger<PoolLossRecovery>.Instance);
         started.Add(new StoppedRecovery(recovery));
         await recovery.StartAsync(CancellationToken.None);
+        await observed.FirstServedAsync(HangGuard);
         var lost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var registration = first.Lost.Register(() => lost.TrySetResult());
 

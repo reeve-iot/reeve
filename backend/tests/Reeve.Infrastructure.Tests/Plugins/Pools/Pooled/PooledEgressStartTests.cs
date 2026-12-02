@@ -122,11 +122,12 @@ public sealed class PooledEgressStartTests
         var manager = Substitute.For<IPluginInstanceManager>();
         manager.RestartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<CallResult>(new CallResult.Failed("restart is not part of this test", null)));
-        using var recovery = new PoolLossRecovery(rig.Replicas, rig.Instances, manager, NullLogger<PoolLossRecovery>.Instance);
+        var observed = new ObservedReplicas(rig.Replicas);
+        using var recovery = new PoolLossRecovery(observed, rig.Instances, manager, NullLogger<PoolLossRecovery>.Instance);
         await recovery.StartAsync(CancellationToken.None);
         try
         {
-            await rig.ServedAsync();
+            await observed.FirstServedAsync(HangGuard);
             await rig.LoseAsync();
             await rig.Cleanup.WhenCalledAsync(1, HangGuard);
 
@@ -296,8 +297,6 @@ public sealed class PooledEgressStartTests
         public PoolEgressGrant? Authenticate(PoolEgressSettings settings) =>
             Parts.Grants.Authenticate(Encoding.UTF8.GetBytes(settings.Username), Encoding.UTF8.GetBytes(settings.Password));
 
-        public Task ServedAsync() => replica.Served.WaitAsync(HangGuard);
-
         public async Task LoseAsync()
         {
             replica.Withdraw();
@@ -317,10 +316,7 @@ public sealed class PooledEgressStartTests
 
     private sealed class Replica(PoolReplica current) : IPoolReplicas
     {
-        private readonly TaskCompletionSource served = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private volatile bool withdrawn;
-
-        public Task Served => served.Task;
 
         public void Withdraw() => withdrawn = true;
 
@@ -336,7 +332,6 @@ public sealed class PooledEgressStartTests
                 await Task.Delay(Timeout.Infinite, cancellationToken);
             }
 
-            served.TrySetResult();
             return current;
         }
     }

@@ -223,9 +223,11 @@ public sealed class PooledEgressEndToEndTests : PooledManagerTestBase, IAsyncLif
                 restarted.TrySetResult(result);
                 return result;
             });
-        var recovery = new PoolLossRecovery(supervisor, instances, forwarding, NullLogger<PoolLossRecovery>.Instance);
+        var observed = new ObservedReplicas(supervisor);
+        var recovery = new PoolLossRecovery(observed, instances, forwarding, NullLogger<PoolLossRecovery>.Instance);
         started.Add(new StoppedRecovery(recovery));
         await recovery.StartAsync(CancellationToken.None);
+        await Guarded(observed.FirstServedAsync(HangGuard), "the loss recovery to take the replica");
 
         using (var child = Process.GetProcessById(first.ProcessId))
         {
