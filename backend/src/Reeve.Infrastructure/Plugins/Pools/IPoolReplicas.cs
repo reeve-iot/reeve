@@ -4,5 +4,7 @@ public interface IPoolReplicas
 {
     PoolReplica? TryGetLocal(string poolId);
 
+    PoolReplica? Find(PoolReplicaId replicaId);
+
     Task<PoolReplica> WaitForLocalAsync(string poolId, CancellationToken cancellationToken);
 }

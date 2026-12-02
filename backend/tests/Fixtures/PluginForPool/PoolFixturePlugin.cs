@@ -73,6 +73,9 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
         {
             case "throw":
                 throw new InvalidOperationException("start refused");
+            case "logthrow":
+                _host.Logger.LogInformation("fixture start failing");
+                throw new InvalidOperationException("start refused");
             case "wait":
                 await Task.Delay(Timeout.Infinite, cancellationToken);
                 break;
@@ -190,6 +193,16 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
             var path = Setting("dispose", "")["wait:".Length..];
             Probe("disposing");
             await Task.Run(() => WaitForFile(path));
+        }
+
+        switch (Setting("dispose-emit", ""))
+        {
+            case "log":
+                _host.Logger.LogInformation("fixture dispose line");
+                break;
+            case "event":
+                await _host.DeviceEvents.DeviceStateChangedAsync("dispose-1", "{\"n\":1}", CancellationToken.None);
+                break;
         }
 
         Probe("disposed");

@@ -55,6 +55,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
         var running = await replicas.WaitForLocalAsync(PoolIds.Default, cancellationToken).ConfigureAwait(false);
         var bound = new PooledBinding(InstanceId, running.ReplicaId, host);
         binding = bound;
+        bound.BeginStart(cancellationToken);
         instances.Bind(bound);
         try
         {
@@ -77,12 +78,28 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
                 cancellationToken).ConfigureAwait(false);
             health.Prime(report);
             exposed = Expose(created.Capabilities);
+            bound.EndStart();
         }
         catch
         {
-            instances.Unbind(bound);
             replica = null;
-            await TryDisposeRemoteAsync(running).ConfigureAwait(false);
+            if (cancellationToken.IsCancellationRequested)
+            {
+                instances.Unbind(bound);
+                await TryDisposeRemoteAsync(running).ConfigureAwait(false);
+            }
+            else
+            {
+                try
+                {
+                    await TryDisposeRemoteAsync(running).ConfigureAwait(false);
+                }
+                finally
+                {
+                    instances.Unbind(bound);
+                }
+            }
+
             throw;
         }
     }

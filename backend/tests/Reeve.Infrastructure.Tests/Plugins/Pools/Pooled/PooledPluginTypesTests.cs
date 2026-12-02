@@ -35,13 +35,27 @@ public sealed class PooledPluginTypesTests
         return caller;
     }
 
-    private static PooledPluginTypes TypesOverCaller(IPoolCaller caller)
+    private static IPoolCaller Answering(PluginTypeDescriptor answer)
+    {
+        var caller = Substitute.For<IPoolCaller>();
+        caller.CallAsync(
+                PluginTargets.Describe,
+                Arg.Any<DescribeTypeRequest>(),
+                Arg.Any<JsonTypeInfo<DescribeTypeRequest>>(),
+                Arg.Any<JsonTypeInfo<PluginTypeDescriptor>>(),
+                Arg.Any<PoolCallOptions>(),
+                Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(answer));
+        return caller;
+    }
+
+    private static PooledPluginTypes TypesOverCaller(IPoolCaller caller, IPluginTypeDescriptorStore? store = null)
     {
         var replicas = Substitute.For<IPoolReplicas>();
         replicas.WaitForLocalAsync(PoolIds.Default, Arg.Any<CancellationToken>())
             .Returns(new PoolReplica(PoolIds.Default, PoolReplicaId.New(), Environment.ProcessId, caller, CancellationToken.None));
         return new PooledPluginTypes(
-            Substitute.For<IPluginTypeDescriptorStore>(), replicas, new PooledInstances(), TimeProvider.System,
+            store ?? Substitute.For<IPluginTypeDescriptorStore>(), replicas, new PooledInstances(), TimeProvider.System,
             Options.Create(new PluginPoolsOptions()));
     }
 
@@ -51,14 +65,14 @@ public sealed class PooledPluginTypesTests
         await using var rig = await PooledRig.StartAsync();
         var hash = await PluginAssemblyShaHasher.ComputeAsync(FixturePath, CancellationToken.None);
         var store = Substitute.For<IPluginTypeDescriptorStore>();
-        store.FindAsync(PooledRig.FixtureTypeId, hash, Arg.Any<CancellationToken>()).Returns(rig.Descriptor);
+        store.FindAsync(PoolIds.Default, PooledRig.FixtureTypeId, hash, Arg.Any<CancellationToken>()).Returns(rig.Descriptor);
 
         var factory = await TypesOver(rig, store).ResolveAsync(PooledRig.FixtureTypeId, FixturePath, CancellationToken.None);
 
         factory.PluginTypeId.Should().Be(PooledRig.FixtureTypeId);
         factory.DisplayName.Should().Be(rig.Descriptor.DisplayName);
         rig.Calls.CountOf(PluginTargets.Describe).Should().Be(0);
-        await store.DidNotReceiveWithAnyArgs().SaveAsync(default!, default!, default);
+        await store.DidNotReceiveWithAnyArgs().SaveAsync(default!, default!, default!, default);
     }
 
     [Fact]
@@ -74,9 +88,25 @@ public sealed class PooledPluginTypesTests
         rig.Calls.CountOf(PluginTargets.Describe).Should().Be(1);
         factory.ConfigurationSchema.Select(field => field.Name).Should().Equal("mode", "token");
         await store.Received(1).SaveAsync(
+            PoolIds.Default,
             Arg.Is<PluginTypeDescriptor>(saved => saved.PluginTypeId == PooledRig.FixtureTypeId && saved.DisplayName == rig.Descriptor.DisplayName),
             hash,
             Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_describe_answer_for_another_type_is_refused_and_nothing_is_stored()
+    {
+        await using var rig = await PooledRig.StartAsync();
+        var store = Substitute.For<IPluginTypeDescriptorStore>();
+        var caller = Answering(rig.Descriptor with { PluginTypeId = "another.type" });
+        var types = TypesOverCaller(caller, store);
+
+        var act = () => types.ResolveAsync(PooledRig.FixtureTypeId, FixturePath, CancellationToken.None);
+
+        var refused = await act.Should().ThrowAsync<PooledPluginCallException>();
+        refused.Which.Message.Should().Contain(PooledRig.FixtureTypeId).And.Contain("another.type");
+        await store.DidNotReceiveWithAnyArgs().SaveAsync(default!, default!, default!, default);
     }
 
     [Fact]
@@ -89,7 +119,7 @@ public sealed class PooledPluginTypesTests
         var act = () => TypesOver(rig, store).ResolveAsync(PooledRig.FixtureTypeId, missing, CancellationToken.None);
 
         (await act.Should().ThrowAsync<PooledPluginCallException>()).Which.Code.Should().Be(PluginCallCodes.AssemblyNotLoadable);
-        await store.DidNotReceiveWithAnyArgs().SaveAsync(default!, default!, default);
+        await store.DidNotReceiveWithAnyArgs().SaveAsync(default!, default!, default!, default);
     }
 
     [Fact]
@@ -105,7 +135,7 @@ public sealed class PooledPluginTypesTests
 
             (await act.Should().ThrowAsync<PooledPluginCallException>()).Which.Code.Should().Be(PluginCallCodes.AssemblyNotLoadable);
             rig.Calls.CountOf(PluginTargets.Describe).Should().Be(1);
-            await store.DidNotReceiveWithAnyArgs().SaveAsync(default!, default!, default);
+            await store.DidNotReceiveWithAnyArgs().SaveAsync(default!, default!, default!, default);
         }
         finally
         {

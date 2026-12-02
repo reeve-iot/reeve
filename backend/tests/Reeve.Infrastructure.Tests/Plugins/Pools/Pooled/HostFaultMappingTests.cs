@@ -22,6 +22,16 @@ public sealed class HostFaultMappingTests
     }
 
     [Fact]
+    public void A_cryptographic_failure_maps_to_cryptography_failed_with_its_message_and_no_data()
+    {
+        var mapped = HostFaultMapping.ToCallException(new System.Security.Cryptography.CryptographicException("The key ring was lost."));
+
+        mapped.Code.Should().Be(HostFaultCodes.CryptographyFailed);
+        mapped.Message.Should().Be("The key ring was lost.");
+        mapped.Data.Should().BeEmpty();
+    }
+
+    [Fact]
     public void A_permission_denial_carries_no_detail_text()
     {
         var mapped = HostFaultMapping.ToCallException(new PluginPermissionDeniedException("devices.read", "device 4711 is out of scope"));

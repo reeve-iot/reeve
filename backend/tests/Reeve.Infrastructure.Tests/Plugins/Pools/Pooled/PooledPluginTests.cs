@@ -120,6 +120,38 @@ public sealed class PooledPluginTests
     }
 
     [Fact]
+    public async Task The_log_of_a_start_that_fails_reaches_the_instance()
+    {
+        await using var rig = await PooledRig.StartAsync();
+        var instance = rig.NewInstance(("start", "logthrow"), ("dispose-emit", "log"));
+
+        var start = () => instance.Plugin.StartAsync(CancellationToken.None);
+
+        await start.Should().ThrowAsync<PooledPluginCallException>();
+        await Spin.UntilAsync(
+            () => instance.Logger.Entries.Any(entry => entry.Message == "fixture start failing")
+                && instance.Logger.Entries.Any(entry => entry.Message == "fixture dispose line"),
+            HangGuard,
+            "the entries the plugin wrote while it failed to start and while it was disposed never reached the instance's logger");
+    }
+
+    [Fact]
+    public async Task A_failed_start_disposes_the_instance_in_the_pool_before_it_unbinds()
+    {
+        using var probe = new ProbeFile();
+        var cleanup = new ObservingCleanup(() => probe.Lines().Contains("disposed"));
+        await using var rig = await PooledRig.StartAsync(cleanup: cleanup);
+        var instance = rig.NewInstance(("start", "throw"), ("probe", probe.Path), ("dispose-emit", "event"));
+
+        var start = () => instance.Plugin.StartAsync(CancellationToken.None);
+
+        await start.Should().ThrowAsync<PooledPluginCallException>();
+        cleanup.Observed.Should().Equal(true);
+        await instance.Events.Received(1).DeviceStateChangedAsync("dispose-1", "{\"n\":1}", Arg.Any<CancellationToken>());
+        instance.Binding.Should().BeNull();
+    }
+
+    [Fact]
     public async Task A_plugin_whose_health_getter_throws_at_start_is_running_and_unhealthy()
     {
         await using var rig = await PooledRig.StartAsync();
@@ -444,6 +476,8 @@ public sealed class PooledPluginTests
 
         public PoolReplica? TryGetLocal(string poolId) => inner.TryGetLocal(poolId);
 
+        public PoolReplica? Find(PoolReplicaId replicaId) => inner.Find(replicaId);
+
         public async Task<PoolReplica> WaitForLocalAsync(string poolId, CancellationToken cancellationToken)
         {
             if (Interlocked.Exchange(ref served, 1) == 0)
@@ -453,6 +487,31 @@ public sealed class PooledPluginTests
 
             await Task.Delay(Timeout.Infinite, cancellationToken);
             throw new InvalidOperationException();
+        }
+    }
+
+    private sealed class ObservingCleanup(Func<bool> observe) : IPooledInstanceCleanup
+    {
+        private readonly List<bool> observed = [];
+
+        public IReadOnlyList<bool> Observed
+        {
+            get
+            {
+                lock (observed)
+                {
+                    return observed.ToList();
+                }
+            }
+        }
+
+        public void Unbound(PooledBinding binding)
+        {
+            var seen = observe();
+            lock (observed)
+            {
+                observed.Add(seen);
+            }
         }
     }
 

@@ -639,7 +639,8 @@ log are counted, and the count is logged at Warning when the process is released
 
 The pool answers `plugin.create`, `plugin.start`, `plugin.stop`, `plugin.dispose`, `plugin.health`, the driver targets
 and the notification sink targets, then registers every endpoint set the pool process lists on the same session. The
-host services of an instance are available from the moment its create succeeded until its dispose begins. Each
+host services of an instance are available from the moment its create succeeded until its dispose begins, and the
+dispose of a copy whose start failed is still served by them. Each
 instance loads into its own collectible load context named `Plugin.<type>.<instance>`, so two instances of one type
 share no statics.
 
@@ -739,8 +740,9 @@ other id is refused `instance_unknown`. A facade that throws fails only that cal
 failure travels as a code with string data. `HostFaultMapping` maps `PluginPermissionDeniedException` to
 `permission_denied` (data `permission`), `PeerPluginNotAvailableException` to `peer_not_available` (data
 `pluginTypeId` and, when its message has one, `detail`), `PeerPluginAmbiguousException` to `peer_ambiguous` (data
-`pluginTypeId` and `matchCount`), `PeerInvokeException` to `peer_failed`, an `ArgumentException` or a type derived
-from it to `argument_invalid`, and `NotSupportedException` and `InvalidOperationException` themselves, never a derived
+`pluginTypeId` and `matchCount`), `PeerInvokeException` to `peer_failed`, a `CryptographicException` or a type derived
+from it, such as an unprotect of data protected under a lost key ring, to `cryptography_failed` with its message and no
+data, an `ArgumentException` or a type derived from it to `argument_invalid`, and `NotSupportedException` and `InvalidOperationException` themselves, never a derived
 type, to `not_supported` and `invalid_operation`. A `PoolCallException` keeps its code and data. An
 `OperationCanceledException` that a facade throws while the call itself is not cancelled means the host cancelled the
 work, for example on its own timeout: it is answered `host_cancelled` with the exception's message and no data. Once
@@ -748,8 +750,10 @@ the call itself is cancelled, by the caller or by the deadline, nothing a facade
 nobody waits for the answer. With the call live, anything else is `host_failed` with the exception's type name and
 message and no stack trace, inner exception or other text. Only `host_failed` is logged on the backend, at Error with
 the exception, the target and the instance id and never the request; the mapped faults are expected outcomes and are
-not logged. In the pool, `HostCalls` turns the code back into the SDK exception of the same type, with the message,
+not logged. A call refused `instance_unknown` writes one Debug entry with the target and the instance id. In the pool,
+`HostCalls` turns the code back into the SDK exception of the same type, with the message,
 and the type id and match count for the peer exceptions: `host_cancelled` becomes an `OperationCanceledException`,
+`cryptography_failed` a `CryptographicException`,
 `deadline_exceeded` a `TimeoutException`, `request_too_large` an `ArgumentException` that names the target and the
 frame limit, and any other code, or a code whose data lacks a member it needs, a `HostCallFailedException` that names
 the target and carries the code and the data. The detail of a `PeerPluginNotAvailableException` travels in the error
@@ -766,8 +770,12 @@ The backend cuts the following texts a pool answers to 2048 characters, the limi
 the reason of a redescribe result, the message of the health report from a start and from a health read, and the channel
 name and error message of a test notification result.
 
-The descriptor is stored as data in `integration.plugin_type_descriptors`, keyed by the lower-cased type id, the SHA-256
-of the plugin assembly and the build of the backend that stored it. A row belongs to one build: a replica reads only the
+The descriptor is stored as data in `integration.plugin_type_descriptors`, keyed by the id of the pool that produced it
+(`default`), the lower-cased type id, the SHA-256 of the plugin assembly and the build of the backend that stored it.
+A lookup names the pool and never reads a row another pool produced. A `plugin.describe` answer for a type id other than
+the requested one is refused before anything is stored, and the start fails with a message that names both ids. A row
+that does not deserialize counts as a miss and is logged once at Warning with its key; the describe that follows
+replaces it. A row belongs to one build: a replica reads only the
 rows of its own build and ignores the rows of other builds, so replicas of adjacent releases that run side by side each
 describe a listed type once and keep their own row, and neither reads a descriptor written by a build whose records have
 members it does not know. A replica that finds a row for the installed assembly and its own build never asks the pool.
@@ -777,7 +785,11 @@ installed, or for another build, stays in place.
 
 Starting the plugin waits for the local replica of the default pool, binds the instance to the replica before it calls
 `plugin.create` with the 30 s lifecycle budget, so host calls made while the plugin is created are accepted, then calls
-`plugin.start` with the same budget; a failure unbinds the instance and attempts `plugin.dispose` once. The input,
+`plugin.start` with the same budget; a failure attempts `plugin.dispose` once while the instance is still bound, so the plugin's log of the failure and the
+host calls of its dispose are served, and unbinds the instance afterwards. A start that is cancelled, which includes one
+that hit its 30 s bound, unbinds first: the plugin manager disposes the host services as soon as it stops waiting, so the
+binding refuses every host call from the moment the start's token is cancelled, and the dispose of that copy gets no
+host services. The input,
 notification sink and output capabilities the pool reports are exposed as proxies that call the matching `plugin.*`
 targets. A pool call that fails maps to `NotSupportedException` for `plugin_not_supported`, `TimeoutException` for
 `deadline_exceeded`, and otherwise to `PooledPluginCallException` carrying the code; a call after the pool process was

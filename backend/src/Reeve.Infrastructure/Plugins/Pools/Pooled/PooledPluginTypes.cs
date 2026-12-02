@@ -21,11 +21,18 @@ internal sealed class PooledPluginTypes(
     public async Task<IPluginFactory> ResolveAsync(string pluginTypeId, string assemblyPath, CancellationToken cancellationToken)
     {
         var hash = await HashAsync(assemblyPath, cancellationToken).ConfigureAwait(false);
-        var descriptor = await store.FindAsync(pluginTypeId, hash, cancellationToken).ConfigureAwait(false);
+        var descriptor = await store.FindAsync(PoolIds.Default, pluginTypeId, hash, cancellationToken).ConfigureAwait(false);
         if (descriptor is null)
         {
             descriptor = await DescribeAsync(pluginTypeId, assemblyPath, cancellationToken).ConfigureAwait(false);
-            await store.SaveAsync(descriptor, hash, cancellationToken).ConfigureAwait(false);
+            if (!string.Equals(descriptor.PluginTypeId, pluginTypeId, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new PooledPluginCallException(
+                    PluginCallCodes.TypeNotFound,
+                    PoolCallLimits.CutMessage($"The pool described the plugin type '{PoolCallLimits.CutMessage(descriptor.PluginTypeId)}' when it was asked for '{pluginTypeId}'.")!);
+            }
+
+            await store.SaveAsync(PoolIds.Default, descriptor, hash, cancellationToken).ConfigureAwait(false);
         }
 
         return new PooledPluginFactory(descriptor, assemblyPath, replicas, instances, timeProvider);

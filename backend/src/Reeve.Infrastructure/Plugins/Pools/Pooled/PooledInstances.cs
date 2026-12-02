@@ -6,7 +6,16 @@ using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
-internal sealed record PooledBinding(Guid InstanceId, PoolReplicaId ReplicaId, IPluginHostServices HostServices);
+internal sealed record PooledBinding(Guid InstanceId, PoolReplicaId ReplicaId, IPluginHostServices HostServices)
+{
+    private CancellationToken starting;
+
+    public bool StartAbandoned => starting.IsCancellationRequested;
+
+    public void BeginStart(CancellationToken cancellationToken) => starting = cancellationToken;
+
+    public void EndStart() => starting = default;
+}
 
 internal sealed partial class PooledInstances
 {
@@ -68,7 +77,7 @@ internal sealed partial class PooledInstances
     }
 
     public PooledBinding? Find(Guid instanceId, PoolReplicaId replicaId) =>
-        bindings.TryGetValue(instanceId, out var binding) && binding.ReplicaId == replicaId ? binding : null;
+        bindings.TryGetValue(instanceId, out var binding) && binding.ReplicaId == replicaId && !binding.StartAbandoned ? binding : null;
 
     public IReadOnlyList<Guid> BoundTo(PoolReplicaId replicaId) =>
         bindings.Values.Where(binding => binding.ReplicaId == replicaId).Select(binding => binding.InstanceId).ToList();

@@ -50,6 +50,14 @@ internal sealed partial class DefaultPoolSupervisor(
         }
     }
 
+    public PoolReplica? Find(PoolReplicaId replicaId)
+    {
+        lock (gate)
+        {
+            return current is { } replica && replica.ReplicaId == replicaId ? replica : null;
+        }
+    }
+
     public Task<PoolReplica> WaitForLocalAsync(string poolId, CancellationToken cancellationToken)
     {
         RequireDefault(poolId);

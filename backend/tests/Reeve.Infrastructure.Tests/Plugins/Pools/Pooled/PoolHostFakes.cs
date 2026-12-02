@@ -12,14 +12,14 @@ internal sealed record PoolHostFakes(
     IPluginIssueRegistry Issues,
     IPluginDataProtector Protector)
 {
-    public static PoolHostFakes Create()
+    public static PoolHostFakes Create(bool disposable = false)
     {
         var logger = new RecordingLogger();
         var events = Substitute.For<IDeviceEventSink>();
         var audit = Substitute.For<IPluginAuditSink>();
         var issues = Substitute.For<IPluginIssueRegistry>();
         var protector = Substitute.For<IPluginDataProtector>();
-        var host = Substitute.For<IPluginHostServices>();
+        var host = disposable ? Substitute.For<IPluginHostServices, IAsyncDisposable>() : Substitute.For<IPluginHostServices>();
         host.Logger.Returns(logger);
         host.DeviceEvents.Returns(events);
         host.AuditSink.Returns(audit);

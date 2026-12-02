@@ -73,7 +73,7 @@ public abstract class PooledManagerTestBase : PluginInstanceManagerExitTestCore
             ConfigurationSchema = described.ConfigurationSchema.Select(field => field with { Sensitive = false }).ToList(),
         };
         var store = Substitute.For<IPluginTypeDescriptorStore>();
-        store.FindAsync(FixtureTypeId, Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(withoutSecrets);
+        store.FindAsync(Arg.Any<string>(), FixtureTypeId, Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(withoutSecrets);
         return store;
     }
 

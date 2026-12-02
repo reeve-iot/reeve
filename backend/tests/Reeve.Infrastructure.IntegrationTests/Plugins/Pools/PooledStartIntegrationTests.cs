@@ -161,7 +161,7 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
             .UseTimescaleDb());
         var scopes = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
         return new PooledPluginTypes(
-            new PluginTypeDescriptorStore(scopes, TimeProvider.System),
+            new PluginTypeDescriptorStore(scopes, TimeProvider.System, NullLogger<PluginTypeDescriptorStore>.Instance),
             supervisor!,
             instances,
             TimeProvider.System,

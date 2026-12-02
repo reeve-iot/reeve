@@ -28,6 +28,7 @@ public static class HostFaultCodes
     public const string FacadeNotGranted = "facade_not_granted";
     public const string HostFailed = "host_failed";
     public const string HostCancelled = "host_cancelled";
+    public const string CryptographyFailed = "cryptography_failed";
 }
 
 public static class HostFaultData

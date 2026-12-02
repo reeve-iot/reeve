@@ -147,6 +147,26 @@ public sealed class DefaultPoolSupervisorTests
     }
 
     [Fact]
+    public async Task Find_answers_the_published_replica_and_null_after_it_is_lost()
+    {
+        await using var rig = new SupervisorRig();
+        await rig.StartAsync();
+        var (process, _, replica) = await rig.PublishAsync(1);
+        var lost = new TaskCompletionSource();
+        await using var registration = replica.Lost.Register(() => lost.TrySetResult());
+
+        var published = rig.Supervisor.Find(replica.ReplicaId);
+        var stranger = rig.Supervisor.Find(PoolReplicaId.New());
+        process.ClosePoolSide();
+        await lost.Task.WaitAsync(HangGuard);
+        await process.Killed.WaitAsync(HangGuard);
+
+        published.Should().BeSameAs(replica);
+        stranger.Should().BeNull();
+        rig.Supervisor.Find(replica.ReplicaId).Should().BeNull();
+    }
+
+    [Fact]
     public async Task Consecutive_failures_double_the_delay_up_to_the_maximum()
     {
         await using var rig = new SupervisorRig(options => options.StartTimeout = TimeSpan.FromSeconds(45));
