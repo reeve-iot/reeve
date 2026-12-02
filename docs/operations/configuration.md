@@ -694,6 +694,12 @@ Each replica starts one `Reeve.PluginHost` child process and restarts it when it
 missing host file, stops the backend at start with a message that names the key. On Helm, set these through
 `backend.extraEnv` as `Plugins__Pools__Default__<Setting>`.
 
+The pool process receives only these environment variables of the backend: `PATH`, `HOME`, `USER`, `TMPDIR`, `TMP`,
+`TEMP`, `LANG`, `LC_ALL`, `TZ`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `XDG_CACHE_HOME` and `SystemRoot`, plus every
+variable whose name starts with `DOTNET_`. A setting supplied to the backend under a `DOTNET_`-prefixed name therefore
+reaches the pool process. A relative `HostPath` is resolved against the backend's working directory. The pool process
+shares the memory limit of the backend's container.
+
 | Setting | Default | Effect |
 |---|---|---|
 | `Plugins:Pools:Default:HostPath` | unset; `Reeve.PluginHost.dll` beside the backend | The pool executable. The file must exist. The image ships it, so leave it unset unless the backend runs from a custom layout |

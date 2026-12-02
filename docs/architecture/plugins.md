@@ -574,17 +574,20 @@ HTTP client factory's own request logging still writes workflow URLs to the back
 ## The default pool process
 
 The backend starts one child process, `Reeve.PluginHost`, and keeps it running. The process is the default pool. No
-plugin runs in it and it loads no plugin code, so plugins run exactly as the rest of this page describes. Each replica starts its own pool process and none is
-shared between replicas.
+plugin runs in it and it loads no plugin code, so plugins run exactly as the rest of this page describes. Each
+replica starts its own pool process and none is shared between replicas.
 
 ### The backend talks to the pool over two anonymous pipes
 
 The backend launches `dotnet Reeve.PluginHost.dll` with the pool id, a fresh replica id and the two inherited pipe
 handles. It writes to the pool on one pipe and reads from it on the other. The child's standard output and standard
-error are logged by the backend at Information with the pool id, and the child receives only the environment
-variables on an allowlist, never the backend's secrets. The protocol on the pipes is private to the two sides: length
-prefixed frames, a hello and its acknowledgement, then requests, responses, cancellations and heartbeats. The
-protocol is not a plugin contract and carries no version negotiation.
+error are logged by the backend at Information with the pool id. The child receives only the environment variables
+on an allowlist and every variable whose name starts with `DOTNET_`, so a secret of the backend reaches it only when
+it is supplied under such a name; the list is in
+[configuration](../operations/configuration.md#the-default-pool-process). The pool process runs in the backend's
+container and shares its memory limit. The protocol on the pipes is private to the two sides: length prefixed
+frames, a hello and its acknowledgement, then requests, responses, cancellations and heartbeats. The protocol is not
+a plugin contract and carries no version negotiation.
 
 The launcher serializes pool launches, so that no pool process inherits another pool's pipe handles. Any other child
 process the backend starts while a pool is being launched can inherit them; that is accepted, because those are the
@@ -618,15 +621,17 @@ The backend logs the exit code with the pool id when the process ends.
 | 1 | The pool failed with an unexpected error |
 | 2 | The command line was invalid |
 | 3 | The backend refused the handshake |
-| 4 | The session was lost: a pipe broke, the heartbeat stopped or the protocol was violated |
+| 4 | The session was lost (a pipe broke, the heartbeat stopped or the protocol was violated), the handshake failed or timed out, or the backend asked for a heartbeat interval out of range |
 
 ### Stopping the backend stops the pool
 
 On shutdown the backend first removes the replica from the published set and signals its `Lost` token, as it does
 when a session ends, so nothing keeps using a replica that is going away. It then calls `pool.shutdown` with
-`ShutdownTimeout` as the deadline, ends its session and closes its pipe ends, which lets the pool exit. It waits up to `ShutdownTimeout` for the process to exit and kills it when it
-has not. The pool service is registered before the plugin host, so it stops after it. Nothing is launched after the
-stop begins.
+`ShutdownTimeout` as the deadline, ends its session and closes its pipe ends, which lets the pool exit. It waits up
+to `ShutdownTimeout` for the process to exit and kills it when it has not. The pool service is registered before the
+plugin host, so it stops after it, last, inside the host's shared shutdown budget
+(`Hosting:ShutdownTimeoutSeconds`). When the host gives up first, the backend exits, the pipes close and the pool
+exits by itself. Nothing is launched after the stop begins.
 
 ## Flows
 
