@@ -86,6 +86,14 @@ is the shared test harness.
 Run the cluster acceptance tests alone with `--filter FullyQualifiedName~Reeve.Api.IntegrationTests.ClusterAcceptance.`.
 Each acceptance scenario carries a `History` trait, for example `--filter History=Failover`.
 
+CI runs `Reeve.Api.IntegrationTests` as five parallel jobs, each with its own database and Redis, split by
+`--filter` on the start of the test's full name: two jobs share the `ClusterAcceptance` classes, two take the
+other classes whose names after `Reeve.Api.IntegrationTests.` start with A or P, and with B, M or W, and the last
+runs every test the others do not name. A new class therefore always runs somewhere. Each job takes about 15 to 18
+minutes of test time; to rebalance, move a prefix from one job's filter to another's and keep the last job's
+exclusions in step. The `integration` job in `.github/workflows/ci.yml` holds the filters, and each job uploads its
+JUnit report as `test-results-api-<shard>-amd64`.
+
 A model-shape change compiles and passes the unit tier while breaking the real database; only the integration
 tiers verify it. See the [testing rules](e2e-testing.md#testing-rules).
 
