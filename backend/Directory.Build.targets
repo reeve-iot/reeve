@@ -10,7 +10,12 @@
   </ItemGroup>
 
   <ItemGroup Condition="'$(MSBuildProjectName)' == 'Reeve.PluginHost.Protocol'">
-    <ReeveAllowedProjectReference Include="__none__" />
+    <ReeveAllowedProjectReference Include="Reeve.PluginAbstractions" />
+    <ReeveAllowedCompileReference Include="Reeve.PluginAbstractions" />
+    <ReeveAllowedCompileReference Include="Reeve.Contracts" />
+    <ReeveAllowedCompileReference Include="Reeve.Adapters.Protocol" />
+    <ReeveAllowedCompileReference Include="Reeve.Workloads.Abstractions" />
+    <ReeveAllowedCompileReference Include="Reeve.Pipeline" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(MSBuildProjectName)' == 'Reeve.PluginHost'">
