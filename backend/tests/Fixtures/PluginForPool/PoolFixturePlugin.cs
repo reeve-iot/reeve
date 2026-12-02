@@ -116,6 +116,8 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
         {
             case "throw":
                 throw new InvalidOperationException("health refused");
+            case "timeout":
+                throw new TimeoutException("health getter timed out itself");
             case "hang":
                 NeverSet.Wait();
                 break;

@@ -634,10 +634,13 @@ The plugin's `DisposeAsync`, the dispose of its host services and the unload of 
 start or stop call of that instance is still running, even one the backend gave up waiting for. `plugin.dispose`
 marks the slot ending. When no start or stop call is running, the pool disposes inline and answers afterwards. When
 one is running, the pool hands the rest to a background task and answers at once. The task waits for every call that
-was running when the dispose was requested, then disposes. An instance remembers that its `StartAsync` returned and
-that its `StopAsync` was begun. Whichever way a dispose runs, inline or after the running calls, it calls `StopAsync`
-first for an instance that started and was never stopped, bounded by `LateStopBudget` (30 s), so a start that succeeds
-after the backend gave up on it is stopped before it is disposed, and a stop that already ran is not repeated. A start
+was running when the dispose was requested, then disposes. An instance is not started, started or stopped, and
+the state only moves in that order: a start that returns moves it to started, and a `StopAsync` begun while it is
+started moves it to stopped. A stop that began before a start returned does not count, so a start that succeeds after
+the backend gave up on it, even after a stop ran, is stopped before it is disposed. Whichever way a dispose runs, it
+calls `StopAsync` first for a started instance and never repeats a stop that began after the start returned. An inline
+dispose shares the dispose call's own deadline and cancellation between the stop and the dispose; a dispose that ran
+after other calls, and a shutdown, bound the stop by `LateStopBudget` (30 s) and, for a shutdown, by its 5 s budget. A start
 that failed or was cancelled is not stopped, and a stop that fails or overruns is logged, though an overrunning stop is
 still waited for before the dispose runs. The slot is removed when the last
 call and the dispose have ended. When the session ends, the pool stops every live slot, waits for the slots that are
@@ -655,7 +658,9 @@ and the backend's start fails at the 30 s lifecycle budget. `plugin.start` answe
 returned and bounded by `PoolInstanceHost.HealthDeadline` (2 s, read through the pool's `TimeProvider`). A health getter
 that throws, or does not return within that time, makes the start answer an `Unhealthy` report whose description names
 the exception type and message or the missed deadline, and the start succeeds. The read is registered as a lifecycle
-call of the slot, so a dispose waits for a getter that is still running.
+call of the slot, so a dispose waits for a getter that is still running. A getter that never returns keeps the slot
+ending, and a create of that id answers `previous_copy_running` until the getter returns. An exception the getter
+throws itself, a `TimeoutException` included, is reported as the getter's exception, not as a missed deadline.
 
 A host call that waits on its instance's lane holds one of the backend's inbound slots (64 per session). A call that was
 cancelled, or whose deadline passed while it waited, keeps its slot until it reaches the head of its lane. Each side

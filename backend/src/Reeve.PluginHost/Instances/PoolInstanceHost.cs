@@ -151,15 +151,14 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
             return;
         }
 
-        await DisposeTicketAsync(slot, ticket.Instance, ticket.Call!, cancellationToken).ConfigureAwait(false);
+        await DisposeTicketAsync(slot, ticket.Instance, ticket.Call!, Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task DisposeTicketAsync(PoolInstanceSlot slot, PoolInstance instance, LifecycleCall call, CancellationToken cancellationToken)
+    private async Task DisposeTicketAsync(PoolInstanceSlot slot, PoolInstance instance, LifecycleCall call, TimeSpan stopBudget, CancellationToken cancellationToken)
     {
         try
         {
-            await instance.StopIfStartedAsync(timeProvider, LateStopBudget, logger).ConfigureAwait(false);
-            await instance.DisposeAsync(call, cancellationToken).ConfigureAwait(false);
+            await instance.DisposeAsync(call, timeProvider, stopBudget, logger, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -172,7 +171,7 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
         try
         {
             await Task.WhenAll(ticket.InFlight.Select(call => call.Ended)).ConfigureAwait(false);
-            await DisposeTicketAsync(slot, ticket.Instance, slot.ContinueDispose(), CancellationToken.None).ConfigureAwait(false);
+            await DisposeTicketAsync(slot, ticket.Instance, slot.ContinueDispose(), LateStopBudget, CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception exception)
         {

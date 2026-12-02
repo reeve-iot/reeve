@@ -14,10 +14,13 @@ internal sealed partial class PoolInstance(
     IAsyncDisposable services,
     PoolInstanceSlot slot)
 {
+    private const int NotStarted = 0;
+    private const int Started = 1;
+    private const int StopBegun = 2;
+
     private readonly object healthGate = new();
     private Task<PluginHealthReport>? healthRead;
-    private int started;
-    private int stopBegun;
+    private int lifecycle;
 
     public InstanceCapabilities Capabilities { get; } = new(
         plugin is IInputPlugin,
@@ -32,7 +35,7 @@ internal sealed partial class PoolInstance(
                 async token =>
                 {
                     await plugin.StartAsync(token).ConfigureAwait(false);
-                    Volatile.Write(ref started, 1);
+                    Interlocked.CompareExchange(ref lifecycle, Started, NotStarted);
                 },
                 cancellationToken,
                 slot.BeginCall(LifecycleKind.Start))
@@ -48,7 +51,7 @@ internal sealed partial class PoolInstance(
         {
             throw;
         }
-        catch (TimeoutException)
+        catch (TimeoutException) when (!read.IsCompleted)
         {
             return new PluginHealthReport(
                 PluginHealthStatus.Unhealthy,
@@ -65,15 +68,15 @@ internal sealed partial class PoolInstance(
         RunAsync(
             token =>
             {
-                Volatile.Write(ref stopBegun, 1);
+                Interlocked.CompareExchange(ref lifecycle, StopBegun, Started);
                 return plugin.StopAsync(token);
             },
             cancellationToken,
             slot.BeginCall(LifecycleKind.Stop));
 
-    public async Task StopIfStartedAsync(TimeProvider time, TimeSpan budget, ILogger logger)
+    private async Task StopIfStartedAsync(TimeProvider time, TimeSpan budget, ILogger logger, CancellationToken cancellationToken)
     {
-        if (Volatile.Read(ref started) == 0 || Interlocked.Exchange(ref stopBegun, 1) == 1)
+        if (Interlocked.CompareExchange(ref lifecycle, StopBegun, Started) != Started)
         {
             return;
         }
@@ -82,9 +85,9 @@ internal sealed partial class PoolInstance(
         var running = Task.Run(() => plugin.StopAsync(cancellation.Token), CancellationToken.None);
         try
         {
-            await running.WaitAsync(budget, time).ConfigureAwait(false);
+            await running.WaitAsync(budget, time, cancellationToken).ConfigureAwait(false);
         }
-        catch (TimeoutException) when (!running.IsCompleted)
+        catch (Exception exception) when ((exception is TimeoutException or OperationCanceledException) && !running.IsCompleted)
         {
             await cancellation.CancelAsync().ConfigureAwait(false);
             LogLateStopOverran(logger, instanceId, budget);
@@ -101,11 +104,17 @@ internal sealed partial class PoolInstance(
         }
     }
 
-    public async Task DisposeAsync(LifecycleCall call, CancellationToken cancellationToken)
+    public async Task DisposeAsync(LifecycleCall call, TimeProvider time, TimeSpan stopBudget, ILogger logger, CancellationToken cancellationToken)
     {
-        var teardown = DisposeAndUnloadAsync();
+        var teardown = StopAndDisposeAsync(time, stopBudget, logger, cancellationToken);
         call.Attach(teardown);
         await teardown.WaitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task StopAndDisposeAsync(TimeProvider time, TimeSpan stopBudget, ILogger logger, CancellationToken cancellationToken)
+    {
+        await StopIfStartedAsync(time, stopBudget, logger, cancellationToken).ConfigureAwait(false);
+        await DisposeAndUnloadAsync().ConfigureAwait(false);
     }
 
     private async Task DisposeAndUnloadAsync()

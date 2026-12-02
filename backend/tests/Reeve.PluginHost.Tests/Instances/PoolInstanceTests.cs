@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Instances;
 using Reeve.PluginHost.Loading;
@@ -20,10 +21,40 @@ public sealed class PoolInstanceTests
         slot.Publish(instance);
         var ticket = slot.BeginDispose()!;
 
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => instance.DisposeAsync(ticket.Call, CancellationToken.None));
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => instance.DisposeAsync(ticket.Call, TimeProvider.System, Timeout.InfiniteTimeSpan, NullLogger.Instance, CancellationToken.None));
 
         failure.Message.Should().Be("services refused");
         unloaded.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_slot_whose_last_call_ends_after_the_dispose_began_is_ending_until_that_call_ends_and_gone_after()
+    {
+        var context = new PoolPluginLoadContext(PoolFixtureAssemblies.PathOf("PluginForPool"), "pool-slot-test");
+        var slot = new PoolInstanceSlot(Guid.NewGuid(), _ => { });
+        var instance = new PoolInstance(slot.InstanceId, new StubPlugin(), context, new QuietServices(), slot);
+        slot.Publish(instance);
+        var running = slot.BeginCall(LifecycleKind.Start);
+        var presenceBefore = slot.Presence;
+
+        var ticket = slot.BeginDispose()!;
+        var presenceWhileDeferred = slot.Presence;
+        await instance.DisposeAsync(slot.ContinueDispose(), TimeProvider.System, Timeout.InfiniteTimeSpan, NullLogger.Instance, CancellationToken.None);
+        slot.Retire();
+        var presenceWhileDraining = slot.Presence;
+        running.Attach(Task.CompletedTask);
+        await running.Ended;
+
+        ticket.IsDeferred.Should().BeTrue();
+        presenceBefore.Should().Be(PoolInstanceSlot.SlotPresence.Present);
+        presenceWhileDeferred.Should().Be(PoolInstanceSlot.SlotPresence.Ending);
+        presenceWhileDraining.Should().Be(PoolInstanceSlot.SlotPresence.Ending);
+        slot.Presence.Should().Be(PoolInstanceSlot.SlotPresence.Gone);
+    }
+
+    private sealed class QuietServices : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     private sealed class FailingServices : IAsyncDisposable
