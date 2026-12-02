@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using AwesomeAssertions;
+using Reeve.PluginHost.Protocol.Frames;
 using Reeve.PluginHost.Protocol.Plugins;
 using Xunit;
 
@@ -28,15 +29,40 @@ public sealed class StorageWireTests
     }
 
     [Fact]
-    public void Bytes_travel_as_base64()
+    public void Bytes_travel_as_base64url_text()
     {
-        var request = new StoragePutRequest(InstanceId, "key", [1, 2, 3, 250], true);
+        byte[] bytes = [1, 2, 3, 250, 0xFB, 0xEF, 0xBE, 0xFF];
+        var request = new StoragePutRequest(InstanceId, "key", bytes, true);
 
         var json = JsonSerializer.Serialize(request, PoolStorageJson.Default.StoragePutRequest);
 
         using var document = JsonDocument.Parse(json);
-        document.RootElement.GetProperty("data").GetString().Should().Be(Convert.ToBase64String([1, 2, 3, 250]));
-        JsonSerializer.Deserialize(json, PoolStorageJson.Default.StoragePutRequest)!.Data.Should().Equal(1, 2, 3, 250);
+        var text = document.RootElement.GetProperty("data").GetString()!;
+        text.Should().Be(Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_'));
+        text.Should().MatchRegex("^[A-Za-z0-9_-]*$");
+        json.Should().NotContain("\\");
+        JsonSerializer.Deserialize(json, PoolStorageJson.Default.StoragePutRequest)!.Data.Should().Equal(bytes);
+    }
+
+    [Fact]
+    public void The_worst_case_chunk_is_written_without_escapes_and_fits_a_frame_with_margin()
+    {
+        var worst = Enumerable.Range(0, StorageWireLimits.ChunkBytes).Select(index => new byte[] { 0xFB, 0xEF, 0xBE }[index % 3]).ToArray();
+
+        var json = JsonSerializer.SerializeToUtf8Bytes(new StorageChunkResponse(worst, false), PoolStorageJson.Default.StorageChunkResponse);
+
+        json.Length.Should().BeLessThan(PoolFrameCodec.MaxFrameBytes / 2);
+        JsonSerializer.Deserialize(json, PoolStorageJson.Default.StorageChunkResponse)!.Data.Should().Equal(worst);
+    }
+
+    [Fact]
+    public void Text_that_is_not_base64url_is_refused()
+    {
+        var json = $$"""{"instanceId":"{{InstanceId}}","key":"k","data":"AQ+/!!","sensitive":false}""";
+
+        var read = () => JsonSerializer.Deserialize(json, PoolStorageJson.Default.StoragePutRequest);
+
+        read.Should().Throw<JsonException>();
     }
 
     [Fact]

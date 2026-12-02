@@ -70,91 +70,116 @@ internal sealed class StorageHostEndpoints(HostEndpoints endpoints, PooledHandle
                 return new StorageReadOpenResponse(false, null, null, [], true);
             }
 
+            long? length;
+            byte[] data;
+            bool ended;
             try
             {
-                var length = stream.CanSeek ? stream.Length : (long?)null;
-                var (data, ended) = await ReadChunkAsync(stream, cancellationToken).ConfigureAwait(false);
+                length = stream.CanSeek ? stream.Length : null;
+                (data, ended) = await ReadChunkAsync(stream, cancellationToken).ConfigureAwait(false);
                 if (ended)
                 {
                     await stream.DisposeAsync().ConfigureAwait(false);
                     return new StorageReadOpenResponse(true, null, length, data, true);
                 }
-
-                var handleId = handles.Open(binding, new ReadHandle(stream), closeWhenIdle: true);
-                return new StorageReadOpenResponse(true, handleId, length, data, false);
             }
             catch
             {
                 await stream.DisposeAsync().ConfigureAwait(false);
                 throw;
             }
+
+            var handleId = handles.Open(binding, new ReadHandle(stream), closeWhenIdle: true);
+            return new StorageReadOpenResponse(true, handleId, length, data, false);
         });
 
     private Task<StorageChunkResponse> ReadNextAsync(PooledBinding binding, StorageHandleRequest request, CancellationToken cancellationToken) =>
         GuardedAsync(async () =>
         {
-            using var use = handles.Use<ReadHandle>(binding, request.HandleId);
-            try
-            {
-                var (data, ended) = await ReadChunkAsync(use.Resource.Stream, cancellationToken).ConfigureAwait(false);
-                if (ended)
+            var (data, ended) = await StepAsync<ReadHandle, (byte[] Data, bool Ended)>(
+                binding,
+                request.HandleId,
+                async read =>
                 {
-                    await handles.CloseAsync(binding, request.HandleId).ConfigureAwait(false);
-                }
-
-                return new StorageChunkResponse(data, ended);
-            }
-            catch
-            {
-                await handles.CloseAsync(binding, request.HandleId).ConfigureAwait(false);
-                throw;
-            }
+                    var chunk = await ReadChunkAsync(read.Stream, cancellationToken).ConfigureAwait(false);
+                    return (chunk, chunk.Ended);
+                }).ConfigureAwait(false);
+            return new StorageChunkResponse(data, ended);
         });
 
     private Task<StorageListResponse> ListOpenAsync(PooledBinding binding, StorageListOpenRequest request, CancellationToken cancellationToken) =>
         GuardedAsync(async () =>
         {
             var storage = StorageOf(binding);
-            var list = new ListHandle(token => storage.ListKeysAsync(request.KeyPrefix, token));
+            ListHandle? list = null;
+            IReadOnlyList<string> keys;
             try
             {
-                var (keys, ended) = await list.NextPageAsync(cancellationToken).ConfigureAwait(false);
+                list = new ListHandle(token => storage.ListKeysAsync(request.KeyPrefix, token));
+                bool ended;
+                (keys, ended) = await list.NextPageAsync(cancellationToken).ConfigureAwait(false);
                 if (ended)
                 {
                     await list.DisposeAsync().ConfigureAwait(false);
                     return new StorageListResponse(null, keys, true);
                 }
-
-                var handleId = handles.Open(binding, list, closeWhenIdle: true);
-                return new StorageListResponse(handleId, keys, false);
             }
             catch
             {
-                await list.DisposeAsync().ConfigureAwait(false);
+                if (list is not null)
+                {
+                    await list.DisposeAsync().ConfigureAwait(false);
+                }
+
                 throw;
             }
+
+            var handleId = handles.Open(binding, list, closeWhenIdle: true);
+            return new StorageListResponse(handleId, keys, false);
         });
 
     private Task<StorageListResponse> ListNextAsync(PooledBinding binding, StorageHandleRequest request, CancellationToken cancellationToken) =>
         GuardedAsync(async () =>
         {
-            using var use = handles.Use<ListHandle>(binding, request.HandleId);
-            try
-            {
-                var (keys, ended) = await use.Resource.NextPageAsync(cancellationToken).ConfigureAwait(false);
-                if (ended)
+            var (keys, ended) = await StepAsync<ListHandle, (IReadOnlyList<string> Keys, bool Ended)>(
+                binding,
+                request.HandleId,
+                async list =>
                 {
-                    await handles.CloseAsync(binding, request.HandleId).ConfigureAwait(false);
-                }
-
-                return new StorageListResponse(ended ? null : request.HandleId, keys, ended);
-            }
-            catch
-            {
-                await handles.CloseAsync(binding, request.HandleId).ConfigureAwait(false);
-                throw;
-            }
+                    var page = await list.NextPageAsync(cancellationToken).ConfigureAwait(false);
+                    return (page, page.Ended);
+                }).ConfigureAwait(false);
+            return new StorageListResponse(ended ? null : request.HandleId, keys, ended);
         });
+
+    private async Task<TResult> StepAsync<TResource, TResult>(
+        PooledBinding binding,
+        Guid handleId,
+        Func<TResource, Task<(TResult Result, bool Ended)>> step)
+        where TResource : class
+    {
+        var use = handles.Use<TResource>(binding, handleId);
+        TResult result;
+        bool ended;
+        try
+        {
+            (result, ended) = await step(use.Resource).ConfigureAwait(false);
+        }
+        catch
+        {
+            use.Dispose();
+            await handles.CloseAsync(binding, handleId).ConfigureAwait(false);
+            throw;
+        }
+
+        use.Dispose();
+        if (ended)
+        {
+            await handles.CloseAsync(binding, handleId).ConfigureAwait(false);
+        }
+
+        return result;
+    }
 
     private async Task<PoolEmpty> CloseAsync(PooledBinding binding, StorageHandleRequest request, CancellationToken cancellationToken)
     {
@@ -201,25 +226,38 @@ internal sealed class StorageHostEndpoints(HostEndpoints endpoints, PooledHandle
         private readonly CancellationTokenSource source = new();
         private readonly IAsyncEnumerator<string> enumerator;
 
-        public ListHandle(Func<CancellationToken, IAsyncEnumerable<string>> keys) =>
-            enumerator = keys(source.Token).GetAsyncEnumerator(source.Token);
+        public ListHandle(Func<CancellationToken, IAsyncEnumerable<string>> keys)
+        {
+            try
+            {
+                enumerator = keys(source.Token).GetAsyncEnumerator(source.Token);
+            }
+            catch
+            {
+                source.Dispose();
+                throw;
+            }
+        }
 
         public async Task<(IReadOnlyList<string> Keys, bool Ended)> NextPageAsync(CancellationToken cancellationToken)
         {
             using var registration = cancellationToken.Register(static state => ((CancellationTokenSource)state!).Cancel(), source);
             cancellationToken.ThrowIfCancellationRequested();
             var keys = new List<string>();
+            var ended = false;
             while (keys.Count < StorageWireLimits.ListPageKeys)
             {
                 if (!await enumerator.MoveNextAsync().ConfigureAwait(false))
                 {
-                    return (keys, true);
+                    ended = true;
+                    break;
                 }
 
                 keys.Add(enumerator.Current);
             }
 
-            return (keys, false);
+            source.Token.ThrowIfCancellationRequested();
+            return (keys, ended);
         }
 
         public async ValueTask DisposeAsync()

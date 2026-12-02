@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.ObjectStorage;
+using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Xunit;
@@ -268,5 +269,172 @@ public sealed class StorageReadEndpointsTests
 
         (await exists.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HostFaultCodes.ArgumentInvalid);
         (await read.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HostFaultCodes.ArgumentInvalid);
+    }
+
+    [Fact]
+    public async Task A_read_refused_at_the_handle_limit_disposes_its_stream_exactly_once()
+    {
+        await using var rig = await StorageEndpointRig.StartAsync();
+        FillHandles(rig);
+        rig.Storage.Seed("large", Pattern(StorageWireLimits.ChunkBytes + 1));
+
+        var open = () => rig.ReadOpenAsync("large");
+
+        (await open.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HandleCodes.Limit);
+        var stream = rig.Storage.OpenedStreams.Single();
+        await stream.DisposedSignal.WaitAsync(Guard);
+        await SettleAsync();
+        stream.DisposeCalls.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_listing_refused_at_the_handle_limit_disposes_its_enumerator_exactly_once()
+    {
+        await using var rig = await StorageEndpointRig.StartAsync();
+        FillHandles(rig);
+        for (var index = 0; index < StorageWireLimits.ListPageKeys + 1; index++)
+        {
+            rig.Storage.Seed($"k{index:D4}", [1]);
+        }
+
+        var open = () => rig.ListOpenAsync();
+
+        (await open.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HandleCodes.Limit);
+        await WaitUntilAsync(() => rig.Storage.ListingDisposals >= 1);
+        await SettleAsync();
+        rig.Storage.ListingDisposals.Should().Be(1);
+        rig.Storage.OpenListings.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_full_chunk_of_the_worst_case_base64_text_fits_a_frame_in_both_directions()
+    {
+        var received = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var rig = await StorageEndpointRig.StartAsync(beforeStart: pair => pair.A.Handle("test.chunk", PoolStorageJson.Default.StorageWriteChunkRequest, PoolProtocolJson.Default.PoolEmpty, (request, _, _) =>
+        {
+            received.TrySetResult(request.Data);
+            return Task.FromResult(new PoolEmpty());
+        }));
+        var worst = Enumerable.Range(0, StorageWireLimits.ChunkBytes).Select(index => new byte[] { 0xFB, 0xEF, 0xBE }[index % 3]).ToArray();
+        rig.Storage.Seed("worst", worst);
+        var read = await rig.ReadOpenAsync("worst");
+        await rig.CallAsync("test.chunk", new StorageWriteChunkRequest(rig.InstanceId, Guid.NewGuid(), worst), PoolStorageJson.Default.StorageWriteChunkRequest, PoolProtocolJson.Default.PoolEmpty);
+
+        read.Data.Should().Equal(worst);
+        (await received.Task.WaitAsync(Guard)).Should().Equal(worst);
+    }
+
+    [Fact]
+    public async Task A_second_read_at_the_same_time_is_refused_busy()
+    {
+        await using var rig = await StorageEndpointRig.StartAsync();
+        rig.Storage.Seed("large", Pattern((2 * StorageWireLimits.ChunkBytes) + 1));
+        var handleId = (await rig.ReadOpenAsync("large")).HandleId!.Value;
+        var stream = rig.Storage.OpenedStreams.Single();
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        stream.HoldReads(gate);
+        Task<StorageChunkResponse>? first = null;
+        try
+        {
+            first = rig.ReadNextAsync(handleId);
+            await stream.ReadStarted.WaitAsync(Guard);
+
+            var second = () => rig.ReadNextAsync(handleId);
+
+            (await second.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HandleCodes.Busy);
+        }
+        finally
+        {
+            gate.TrySetResult();
+            if (first is not null)
+            {
+                await first.WaitAsync(Guard);
+            }
+        }
+
+        (await first).Data.Should().HaveCount(StorageWireLimits.ChunkBytes);
+    }
+
+    [Fact]
+    public async Task A_read_that_fails_closes_the_handle_and_disposes_the_stream_before_the_answer()
+    {
+        await using var rig = await StorageEndpointRig.StartAsync();
+        rig.Storage.Seed("large", Pattern((2 * StorageWireLimits.ChunkBytes) + 1));
+        var handleId = (await rig.ReadOpenAsync("large")).HandleId!.Value;
+        var stream = rig.Storage.OpenedStreams.Single();
+        stream.FailNextRead(new IOException("disk"));
+
+        var next = () => rig.ReadNextAsync(handleId);
+
+        (await next.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HostFaultCodes.HostFailed);
+        stream.DisposeCalls.Should().Be(1);
+        rig.Handles.Count<IAsyncDisposable>(rig.Binding).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Cancelling_a_read_closes_the_handle()
+    {
+        await using var rig = await StorageEndpointRig.StartAsync();
+        rig.Storage.Seed("large", Pattern((2 * StorageWireLimits.ChunkBytes) + 1));
+        var handleId = (await rig.ReadOpenAsync("large")).HandleId!.Value;
+        var stream = rig.Storage.OpenedStreams.Single();
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        stream.HoldReads(gate);
+        using var cancel = new CancellationTokenSource();
+        try
+        {
+            var next = rig.Pair.B.CallAsync(
+                StorageTargets.ReadNext,
+                new StorageHandleRequest(rig.InstanceId, handleId),
+                PoolStorageJson.Default.StorageHandleRequest,
+                PoolStorageJson.Default.StorageChunkResponse,
+                null,
+                null,
+                cancel.Token);
+            await stream.ReadStarted.WaitAsync(Guard);
+
+            await cancel.CancelAsync();
+
+            await next.Invoking(task => task).Should().ThrowAsync<OperationCanceledException>();
+            await stream.DisposedSignal.WaitAsync(Guard);
+            await WaitUntilAsync(() => rig.Handles.Count<IAsyncDisposable>(rig.Binding) == 0);
+        }
+        finally
+        {
+            gate.TrySetResult();
+        }
+    }
+
+    private static readonly TimeSpan Guard = TimeSpan.FromSeconds(30);
+
+    private static void FillHandles(StorageEndpointRig rig)
+    {
+        for (var index = 0; index < PooledHandleLimits.MaxPerInstance; index++)
+        {
+            rig.Handles.Open(rig.Binding, new Filler(), closeWhenIdle: false);
+        }
+    }
+
+    private static async Task SettleAsync()
+    {
+        for (var turn = 0; turn < 50; turn++)
+        {
+            await Task.Yield();
+        }
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> condition)
+    {
+        using var expiry = new CancellationTokenSource(Guard);
+        while (!condition())
+        {
+            await Task.Yield();
+            expiry.Token.ThrowIfCancellationRequested();
+        }
+    }
+
+    private sealed class Filler : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 }

@@ -43,9 +43,10 @@ internal sealed class StorageEndpointRig : IAsyncDisposable
 
     public Guid InstanceId => Binding.InstanceId;
 
-    public static async Task<StorageEndpointRig> StartAsync(long maxObjectSizeBytes = 50L * 1024 * 1024, int maxBytesPerRead = int.MaxValue)
+    public static async Task<StorageEndpointRig> StartAsync(long maxObjectSizeBytes = 50L * 1024 * 1024, int maxBytesPerRead = int.MaxValue, Action<SessionPair>? beforeStart = null)
     {
         var rig = new StorageEndpointRig(maxObjectSizeBytes, maxBytesPerRead);
+        beforeStart?.Invoke(rig.Pair);
         await rig.Pair.StartAsync();
         return rig;
     }

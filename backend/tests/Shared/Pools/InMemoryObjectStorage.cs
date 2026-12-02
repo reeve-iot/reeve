@@ -12,6 +12,7 @@ internal sealed partial class InMemoryObjectStorage(long maxObjectSizeBytes = 50
     private readonly TimeProvider time = timeProvider ?? TimeProvider.System;
     private Exception? nextFailure;
     private int openListings;
+    private int listingDisposals;
 
     public ObjectStorageLimits Limits { get; } = new(maxObjectSizeBytes);
 
@@ -27,6 +28,8 @@ internal sealed partial class InMemoryObjectStorage(long maxObjectSizeBytes = 50
     }
 
     public int OpenListings => Volatile.Read(ref openListings);
+
+    public int ListingDisposals => Volatile.Read(ref listingDisposals);
 
     public IReadOnlyList<string> Keys
     {
@@ -163,7 +166,10 @@ internal sealed partial class InMemoryObjectStorage(long maxObjectSizeBytes = 50
         }
     }
 
-    public async IAsyncEnumerable<string> ListKeysAsync(string? keyPrefix = null, [EnumeratorCancellation] CancellationToken ct = default)
+    public IAsyncEnumerable<string> ListKeysAsync(string? keyPrefix = null, CancellationToken ct = default) =>
+        new CountingEnumerable(Enumerate(keyPrefix, ct), () => Interlocked.Increment(ref listingDisposals));
+
+    private async IAsyncEnumerable<string> Enumerate(string? keyPrefix, [EnumeratorCancellation] CancellationToken ct)
     {
         Interlocked.Increment(ref openListings);
         try
@@ -190,6 +196,25 @@ internal sealed partial class InMemoryObjectStorage(long maxObjectSizeBytes = 50
         finally
         {
             Interlocked.Decrement(ref openListings);
+        }
+    }
+
+    private sealed class CountingEnumerable(IAsyncEnumerable<string> inner, Action disposed) : IAsyncEnumerable<string>
+    {
+        public IAsyncEnumerator<string> GetAsyncEnumerator(CancellationToken cancellationToken = default) =>
+            new Counting(inner.GetAsyncEnumerator(cancellationToken), disposed);
+
+        private sealed class Counting(IAsyncEnumerator<string> inner, Action disposed) : IAsyncEnumerator<string>
+        {
+            public string Current => inner.Current;
+
+            public ValueTask<bool> MoveNextAsync() => inner.MoveNextAsync();
+
+            public ValueTask DisposeAsync()
+            {
+                disposed();
+                return inner.DisposeAsync();
+            }
         }
     }
 
@@ -242,8 +267,23 @@ internal sealed partial class InMemoryObjectStorage(long maxObjectSizeBytes = 50
     internal sealed class ThrottledStream(byte[] data, int maxBytesPerRead) : Stream
     {
         private readonly MemoryStream inner = new(data, writable: false);
+        private readonly TaskCompletionSource disposedSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource readStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int disposeCalls;
+        private Exception? nextReadFailure;
+        private TaskCompletionSource? readGate;
 
-        public bool Disposed { get; private set; }
+        public bool Disposed => DisposeCalls > 0;
+
+        public int DisposeCalls => Volatile.Read(ref disposeCalls);
+
+        public Task DisposedSignal => disposedSignal.Task;
+
+        public Task ReadStarted => readStarted.Task;
+
+        public void FailNextRead(Exception exception) => Volatile.Write(ref nextReadFailure, exception);
+
+        public void HoldReads(TaskCompletionSource gate) => Volatile.Write(ref readGate, gate);
 
         public override bool CanRead => true;
 
@@ -260,15 +300,33 @@ internal sealed partial class InMemoryObjectStorage(long maxObjectSizeBytes = 50
         }
 
         public override int Read(byte[] buffer, int offset, int count) =>
-            inner.Read(buffer, offset, Math.Min(count, maxBytesPerRead));
+            ReadAsync(buffer.AsMemory(offset, count)).AsTask().GetAwaiter().GetResult();
 
-        public override int Read(Span<byte> buffer) =>
-            inner.Read(buffer[..Math.Min(buffer.Length, maxBytesPerRead)]);
-
-        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        public override int Read(Span<byte> buffer)
         {
+            ThrowIfDisposed();
+            return inner.Read(buffer[..Math.Min(buffer.Length, maxBytesPerRead)]);
+        }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            ThrowIfDisposed();
             cancellationToken.ThrowIfCancellationRequested();
-            return ValueTask.FromResult(inner.Read(buffer.Span[..Math.Min(buffer.Length, maxBytesPerRead)]));
+            var failure = Interlocked.Exchange(ref nextReadFailure, null);
+            if (failure is not null)
+            {
+                throw failure;
+            }
+
+            var gate = Volatile.Read(ref readGate);
+            if (gate is not null)
+            {
+                readStarted.TrySetResult();
+                await gate.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            ThrowIfDisposed();
+            return inner.Read(buffer.Span[..Math.Min(buffer.Length, maxBytesPerRead)]);
         }
 
         public override void Flush()
@@ -283,8 +341,11 @@ internal sealed partial class InMemoryObjectStorage(long maxObjectSizeBytes = 50
 
         protected override void Dispose(bool disposing)
         {
-            Disposed = true;
+            Interlocked.Increment(ref disposeCalls);
+            disposedSignal.TrySetResult();
             base.Dispose(disposing);
         }
+
+        private void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(Disposed, this);
     }
 }
