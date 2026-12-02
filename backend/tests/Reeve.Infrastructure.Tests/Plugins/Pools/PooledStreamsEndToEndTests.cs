@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -6,9 +7,11 @@ using NSubstitute;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.Infrastructure.Plugins.Pools.Pooled.Feeds;
 using Reeve.Infrastructure.Plugins.Pools.Pooled.Storage;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.Feeds;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.Tests.Shared;
@@ -29,6 +32,8 @@ public sealed class PooledStreamsEndToEndTests : PooledManagerTestBase, IAsyncLi
     private readonly PoolHostFakes host = PoolHostFakes.Create();
     private readonly InMemoryObjectStorage storage = new();
     private readonly List<ProbeFile> probes = [];
+    private readonly List<PoolLossRecovery> recoveries = [];
+    private DeviceFeeds? deviceFeeds;
     private PooledInstances instances = null!;
     private DefaultPoolSupervisor supervisor = null!;
     private PluginInstanceManager manager = null!;
@@ -47,7 +52,7 @@ public sealed class PooledStreamsEndToEndTests : PooledManagerTestBase, IAsyncLi
             Options.Create(new PluginPoolsOptions { Default = pool }),
             TimeProvider.System,
             NullLoggerFactory.Instance,
-            [new BaselineHostEndpoints(endpoints), new StorageHostEndpoints(endpoints, handles)],
+            [new BaselineHostEndpoints(endpoints), new StorageHostEndpoints(endpoints, handles), FeedEndpoints(endpoints)],
             new TestHostApplicationLifetime());
         var types = new PooledPluginTypes(
             StoredFixtureDescriptor(),
@@ -65,6 +70,11 @@ public sealed class PooledStreamsEndToEndTests : PooledManagerTestBase, IAsyncLi
     {
         try
         {
+            foreach (var recovery in recoveries)
+            {
+                await Guarded(recovery.StopAsync(CancellationToken.None), "the loss recovery to stop");
+            }
+
             await Guarded(manager.StopAllAsync(CancellationToken.None), "the manager to stop every instance");
             await Guarded(supervisor.StopAsync(CancellationToken.None), "the supervisor to stop the pool process");
         }
@@ -73,12 +83,21 @@ public sealed class PooledStreamsEndToEndTests : PooledManagerTestBase, IAsyncLi
             await launcher.KillAllAndWaitAsync();
             supervisor.Dispose();
             await handles.DisposeAsync();
+            foreach (var recovery in recoveries)
+            {
+                recovery.Dispose();
+            }
+
+            deviceFeeds?.Dispose();
             foreach (var probe in probes)
             {
                 probe.Dispose();
             }
         }
     }
+
+    private FeedHostEndpoints FeedEndpoints(HostEndpoints endpoints) =>
+        new(endpoints, handles, new LazyPoolReplicas(() => supervisor), TimeProvider.System, NullLogger<FeedHostEndpoints>.Instance);
 
     private static async Task Guarded(Task waited, string waitedFor)
     {
@@ -101,6 +120,18 @@ public sealed class PooledStreamsEndToEndTests : PooledManagerTestBase, IAsyncLi
         access.Storage.Returns(storage);
         host.Host.TryGet<IObjectStorageAccess>().Returns(access);
         host.Host.Has<IObjectStorageAccess>().Returns(true);
+    }
+
+    private DeviceFeeds DeviceReadIsGranted()
+    {
+        var feeds = new DeviceFeeds(_instanceId);
+        var access = Substitute.For<IDeviceReadAccess>();
+        access.StateFeed.Returns(feeds.ScopedState);
+        access.TypedStateFeed.Returns(feeds.ScopedTyped);
+        host.Host.TryGet<IDeviceReadAccess>().Returns(access);
+        host.Host.Has<IDeviceReadAccess>().Returns(true);
+        deviceFeeds = feeds;
+        return feeds;
     }
 
     private ProbeFile NewProbe()
@@ -150,23 +181,143 @@ public sealed class PooledStreamsEndToEndTests : PooledManagerTestBase, IAsyncLi
     }
 
     [Fact]
-    public async Task Open_streams_end_when_the_instance_is_disposed()
+    public async Task Subscriptions_and_open_streams_end_when_the_instance_is_disposed()
     {
         StorageIsGranted();
+        var feeds = DeviceReadIsGranted();
         storage.Seed(ObjectKey, Pattern(3 * StorageWireLimits.ChunkBytes));
         var probe = NewProbe();
-        SetConfig(("storage", ObjectKey), ("probe", probe.Path), ("facade", "storage.open"));
+        SetConfig(("storage", ObjectKey), ("probe", probe.Path), ("facade", "storage.open"), ("feed", "state"));
         var (_, binding) = await StartAsync(probe);
         var stream = storage.OpenedStreams.Single();
-        var heldOpen = (handles.Count<IAsyncDisposable>(binding), stream.Disposed);
+        var heldOpen = (handles.Count<IAsyncDisposable>(binding), stream.Disposed, feeds.State.Held);
 
         var stopped = await manager.StopInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
         await stream.DisposedSignal.WaitAsync(HangGuard);
+        await feeds.State.Unsubscribed.WaitAsync(HangGuard);
 
         stopped.Should().BeOfType<CallResult.Stopped>();
-        heldOpen.Should().Be((1, false));
+        heldOpen.Should().Be((2, false, 1));
         FacadeOutcome.Of(probe).Should().ContainSingle().Which.Should().Be(new FacadeOutcome(false, "\"opened\""));
         handles.Count<IAsyncDisposable>(binding).Should().Be(0);
+        feeds.State.Held.Should().Be(0);
         stream.Disposed.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_pooled_plugin_receives_the_device_states_it_subscribed_to()
+    {
+        var feeds = DeviceReadIsGranted();
+        var probe = NewProbe();
+        SetConfig(("probe", probe.Path), ("feed", "state"));
+        _ = await StartAsync(probe);
+
+        await feeds.PublishStateAsync("fixture-1", "{\"on\":true}");
+        await probe.WaitForLineAsync("feed:fixture-1:{\"on\":true}");
+
+        probe.Lines().Count(line => line.StartsWith("feed:", StringComparison.Ordinal)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_pooled_plugin_receives_the_typed_device_states_it_subscribed_to()
+    {
+        var feeds = DeviceReadIsGranted();
+        var probe = NewProbe();
+        SetConfig(("probe", probe.Path), ("feed", "typed"));
+        _ = await StartAsync(probe);
+
+        await feeds.PublishTypedAsync("fixture-1", "light", true, new Dictionary<string, JsonElement> { ["on"] = JsonSerializer.SerializeToElement(true) });
+        await probe.WaitForLineAsync("typed-feed:fixture-1:light:{\"on\":true}");
+
+        probe.Lines().Count(line => line.StartsWith("typed-feed:", StringComparison.Ordinal)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task The_feed_works_again_after_the_pool_is_killed_and_relaunched()
+    {
+        var feeds = DeviceReadIsGranted();
+        var probe = NewProbe();
+        SetConfig(("probe", probe.Path), ("feed", "state"));
+        var first = await supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
+        _ = await StartAsync(probe);
+        await feeds.PublishStateAsync("fixture-1", "{\"n\":1}");
+        await probe.WaitForLineAsync("feed:fixture-1:{\"n\":1}");
+        var restarted = new TaskCompletionSource<CallResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var observingManager = Substitute.For<IPluginInstanceManager>();
+        observingManager.RestartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(async call =>
+            {
+                var result = await manager.RestartInstanceWithResultAsync(call.Arg<Guid>(), call.Arg<CancellationToken>());
+                restarted.TrySetResult(result);
+                return result;
+            });
+        var recovery = new PoolLossRecovery(supervisor, instances, observingManager, NullLogger<PoolLossRecovery>.Instance);
+        recoveries.Add(recovery);
+        await recovery.StartAsync(CancellationToken.None);
+
+        launcher.KillAll();
+
+        RequireOk(await restarted.Task.WaitAsync(HangGuard));
+        var second = await supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
+        await probe.WaitForLineAsync($"started {second.ProcessId}");
+        await feeds.PublishStateAsync("fixture-1", "{\"n\":2}");
+        await probe.WaitForLineAsync("feed:fixture-1:{\"n\":2}");
+        await feeds.PublishStateAsync("fixture-1", "{\"n\":3}");
+        await probe.WaitForLineAsync("feed:fixture-1:{\"n\":3}");
+
+        second.ProcessId.Should().NotBe(first.ProcessId);
+        var lines = probe.Lines();
+        var relaunched = lines.Skip(lines.ToList().IndexOf($"started {second.ProcessId}") + 1).Where(line => line.StartsWith("feed:", StringComparison.Ordinal)).ToList();
+        relaunched.Should().Equal(["feed:fixture-1:{\"n\":2}", "feed:fixture-1:{\"n\":3}"], string.Join(" | ", lines));
+        feeds.State.Held.Should().Be(1);
+    }
+
+    private sealed class DeviceFeeds : IDisposable
+    {
+        private static readonly Guid DeviceId = Guid.Parse("2d4f6a81-3b5c-4e7d-9f01-a2b3c4d5e6f7");
+
+        private readonly Guid instanceId;
+        private readonly PluginDeviceOwnershipIndex ownership = new();
+        private readonly InfrastructureDeviceStateFeed stateSource = new(NullLogger<InfrastructureDeviceStateFeed>.Instance);
+        private readonly InfrastructureTypedDeviceStateFeed typedSource = new(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance);
+        private readonly PluginScopedDeviceStateFeed stateFeed;
+        private readonly PluginScopedTypedDeviceStateFeed typedFeed;
+
+        public DeviceFeeds(Guid instanceId)
+        {
+            this.instanceId = instanceId;
+            State = new FeedEndpointRig.ObservedStateFeed(stateSource);
+            Typed = new FeedEndpointRig.ObservedTypedFeed(typedSource);
+            stateFeed = new PluginScopedDeviceStateFeed(instanceId, PluginDeviceTypeScope.AllTypes, ownership, State, NullLogger.Instance, TimeProvider.System);
+            typedFeed = new PluginScopedTypedDeviceStateFeed(instanceId, PluginDeviceTypeScope.AllTypes, ownership, Typed, NullLogger.Instance, TimeProvider.System);
+        }
+
+        public IDeviceStateFeed ScopedState => stateFeed;
+
+        public ITypedDeviceStateFeed ScopedTyped => typedFeed;
+
+        public FeedEndpointRig.ObservedStateFeed State { get; }
+
+        public FeedEndpointRig.ObservedTypedFeed Typed { get; }
+
+        public Task PublishStateAsync(string sourceId, string stateJson)
+        {
+            Own(sourceId);
+            return stateSource.PublishAsync(new DeviceStateSnapshot(DeviceId, sourceId, stateJson, DateTimeOffset.UtcNow, null), CancellationToken.None);
+        }
+
+        public Task PublishTypedAsync(string sourceId, string deviceType, bool online, IReadOnlyDictionary<string, JsonElement> properties)
+        {
+            Own(sourceId);
+            return typedSource.PublishAsync(new TypedDeviceSnapshot(DeviceId, sourceId, deviceType, online, properties, DateTimeOffset.UtcNow), CancellationToken.None);
+        }
+
+        public void Dispose()
+        {
+            stateFeed.Dispose();
+            typedFeed.Dispose();
+        }
+
+        private void Own(string sourceId) => ownership.Upsert(sourceId, new OwnedDevice(instanceId, DeviceId, "lock"));
     }
 }
