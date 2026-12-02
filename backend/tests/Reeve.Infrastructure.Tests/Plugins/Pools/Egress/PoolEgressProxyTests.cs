@@ -290,6 +290,71 @@ public sealed class PoolEgressProxyTests
     }
 
     [Fact]
+    public async Task A_resolver_that_ignores_cancellation_cannot_hold_the_dial_past_the_connect_timeout()
+    {
+        await using var rig = await EgressProxyRig.StartAsync();
+        var resolving = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resolved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Resolve = async (_, _) =>
+        {
+            resolving.TrySetResult();
+            await release.Task;
+            resolved.TrySetResult();
+            return [IPAddress.Loopback];
+        };
+        var instance = rig.Open(TargetHost);
+
+        try
+        {
+            await using var client = await rig.RawClientAsync();
+            (await client.AuthenticateAsync(instance.Credentials.Username, instance.Credentials.Password)).Should().Be(0);
+            var request = client.RequestAsync(TargetHost, rig.Target.Port);
+            await Awaited.For(resolving.Task, "the proxy to start resolving the name");
+            await rig.Time.WaitForTimerAsync(EgressProxyRig.ConnectTimeout, 2);
+
+            rig.Time.Advance(EgressProxyRig.ConnectTimeout);
+
+            (await Awaited.For(request, "the reply to the request")).Should().Be(Socks5Reply.HostUnreachable);
+            await rig.AssertIdleAsync();
+            release.SetResult();
+            await Awaited.For(resolved.Task, "the resolver to finish");
+            await rig.Target.ProbeAsync();
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+    }
+
+    [Fact]
+    public async Task A_socket_that_arrives_after_the_dial_was_abandoned_is_disposed_and_a_failed_connect_is_observed()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var arriving = new TaskCompletionSource<Socket>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var failing = new TaskCompletionSource<Socket>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var disposing = PoolEgressSession.DisposeWhenLate(arriving.Task);
+        var observing = PoolEgressSession.DisposeWhenLate(failing.Task);
+        var late = new Socket(SocketType.Stream, ProtocolType.Tcp);
+
+        try
+        {
+            failing.SetException(new SocketException((int)SocketError.ConnectionRefused));
+            arriving.SetResult(late);
+
+            await Awaited.For(disposing, "the late socket to be disposed");
+            await Awaited.For(observing, "the failed connect to be observed");
+            late.SafeHandle.IsClosed.Should().BeTrue();
+            failing.Task.Exception.Should().NotBeNull();
+        }
+        finally
+        {
+            late.Dispose();
+        }
+    }
+
+    [Fact]
     public async Task The_handshake_deadline_does_not_end_a_dial_that_is_still_running()
     {
         var connectTimeout = TimeSpan.FromMinutes(5);

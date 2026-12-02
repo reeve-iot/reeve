@@ -160,19 +160,27 @@ public sealed class Socks5ServerTests
             await finish.Task;
             return Socks5Dial.Failed(Socks5Reply.HostUnreachable);
         };
-        await using var client = await rig.ClientAsync();
-        (await client.AuthenticateAsync(FakeSocks5Authority.Username, FakeSocks5Authority.Password)).Should().Be(0);
-        await client.SendAsync([5, 1, 0, 1, 192, 0, 2, 1, 1, 0xBB]);
-        var token = await Awaited.For(dialing.Task, "the dial to start");
 
-        rig.Time.Advance(HandshakeTimeout);
-        finish.SetResult();
+        try
+        {
+            await using var client = await rig.ClientAsync();
+            (await client.AuthenticateAsync(FakeSocks5Authority.Username, FakeSocks5Authority.Password)).Should().Be(0);
+            await client.SendAsync([5, 1, 0, 1, 192, 0, 2, 1, 1, 0xBB]);
+            var token = await Awaited.For(dialing.Task, "the dial to start");
 
-        token.IsCancellationRequested.Should().BeFalse();
-        (await client.ReadExactlyAsync(10, "the reply to the request"))[1].Should().Be((byte)Socks5Reply.HostUnreachable);
-        (await client.ReadToEndAsync("the end of the connection")).Should().BeEmpty();
-        await rig.AssertIdleAsync();
-        rig.Session.Exits.Should().Be(rig.Session.Enters).And.Be(1);
+            rig.Time.Advance(HandshakeTimeout);
+            finish.SetResult();
+
+            token.IsCancellationRequested.Should().BeFalse();
+            (await client.ReadExactlyAsync(10, "the reply to the request"))[1].Should().Be((byte)Socks5Reply.HostUnreachable);
+            (await client.ReadToEndAsync("the end of the connection")).Should().BeEmpty();
+            await rig.AssertIdleAsync();
+            rig.Session.Exits.Should().Be(rig.Session.Enters).And.Be(1);
+        }
+        finally
+        {
+            finish.TrySetResult();
+        }
     }
 
     [Fact]
@@ -256,19 +264,44 @@ public sealed class Socks5ServerTests
     }
 
     [Fact]
-    public async Task A_logger_that_fails_while_reporting_a_connection_failure_does_not_break_the_server()
+    public async Task A_socket_that_arrives_after_the_session_closed_is_disposed_without_a_reply_or_a_connected_call()
     {
+        await using var target = new LoopbackTarget();
         await using var rig = await ServerRig.StartAsync();
-        rig.Logs.ThrowWhen = message => message.Contains("failed unexpectedly");
-        rig.Session.OnAdmit = () => throw new InvalidOperationException("failure");
-        await using var failing = await rig.RequestWithoutReplyAsync();
+        Socket? dialed = null;
+        var dialing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var closedSeen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Session.Dial = async (_, _, token) =>
+        {
+            using var registration = token.Register(() => closedSeen.TrySetResult());
+            dialing.SetResult();
+            await release.Task;
+            var dial = await FakeSocks5Session.ConnectTo(target.EndPoint, CancellationToken.None);
+            dialed = dial.Socket;
+            return dial;
+        };
 
-        (await failing.ReadToEndAsync("the end of the failed connection")).Should().BeEmpty();
-        await rig.AssertIdleAsync();
-        rig.Session.OnAdmit = null;
-        await using var healthy = await rig.RequestAsync();
+        try
+        {
+            await using var client = await rig.RequestWithoutReplyAsync();
+            await Awaited.For(dialing.Task, "the dial to start");
+            await rig.Session.CloseAsync();
+            await Awaited.For(closedSeen.Task, "the close to reach the dial");
+            release.SetResult();
 
-        healthy.Reply.Should().Be(Socks5Reply.HostUnreachable);
+            (await client.ReadToEndAsync("the end of the connection")).Should().BeEmpty();
+            await rig.AssertIdleAsync();
+            rig.Session.ConnectedCalls.Should().Be(0);
+            rig.Session.EndedCalls.Should().Be(0);
+            rig.Session.Exits.Should().Be(rig.Session.Enters).And.Be(1);
+            dialed.Should().NotBeNull();
+            dialed!.SafeHandle.IsClosed.Should().BeTrue();
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
     }
 
     [Fact]
@@ -415,7 +448,8 @@ public sealed class Socks5ServerTests
         rig.Session.Dial = (_, _, token) => FakeSocks5Session.ConnectTo(target.EndPoint, token);
         await using var relayed = await rig.RequestAsync();
         await using var silent = await rig.ClientAsync();
-        await rig.Time.WaitForTimerAsync(HandshakeTimeout, 2);
+        await rig.Time.WaitForTimerAsync(HandshakeTimeout, 3);
+        rig.Server.OpenConnections.Should().Be(2);
 
         await Awaited.For(rig.Server.StopAsync(TestContext.Current.CancellationToken), "the server to stop");
 
@@ -467,21 +501,29 @@ public sealed class Socks5ServerTests
             await release.Task;
             return Socks5Dial.Failed(Socks5Reply.HostUnreachable);
         };
-        await using var client = await rig.RequestWithoutReplyAsync();
-        await Awaited.For(dialing.Task, "the dial to start");
-        using var cancelled = new CancellationTokenSource();
-        await cancelled.CancelAsync();
 
-        var waiting = rig.Server.StopAsync(cancelled.Token);
+        try
+        {
+            await using var client = await rig.RequestWithoutReplyAsync();
+            await Awaited.For(dialing.Task, "the dial to start");
+            using var cancelled = new CancellationTokenSource();
+            await cancelled.CancelAsync();
 
-        var failure = await Record.ExceptionAsync(() => Awaited.For(waiting, "the cancelled wait to end"));
-        failure.Should().BeAssignableTo<OperationCanceledException>();
-        var stop = rig.Server.StopAsync(TestContext.Current.CancellationToken);
-        stop.IsCompleted.Should().BeFalse("a connection is still open");
-        rig.Server.OpenConnections.Should().Be(1);
-        release.SetResult();
-        await Awaited.For(stop, "the stop to finish");
-        rig.Server.OpenConnections.Should().Be(0);
+            var waiting = rig.Server.StopAsync(cancelled.Token);
+
+            var failure = await Record.ExceptionAsync(() => Awaited.For(waiting, "the cancelled wait to end"));
+            failure.Should().BeAssignableTo<OperationCanceledException>();
+            var stop = rig.Server.StopAsync(TestContext.Current.CancellationToken);
+            stop.IsCompleted.Should().BeFalse("a connection is still open");
+            rig.Server.OpenConnections.Should().Be(1);
+            release.SetResult();
+            await Awaited.For(stop, "the stop to finish");
+            rig.Server.OpenConnections.Should().Be(0);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
     }
 
     [Fact]

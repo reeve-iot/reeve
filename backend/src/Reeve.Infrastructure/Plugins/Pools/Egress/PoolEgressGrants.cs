@@ -76,12 +76,13 @@ internal sealed partial class PoolEgressGrant
 
     public void Exit()
     {
-        Volatile.Write(ref limitReported, 0);
         if (Interlocked.Decrement(ref inside) < 0)
         {
             Interlocked.Increment(ref inside);
             throw new InvalidOperationException("Exit without a matching enter.");
         }
+
+        Volatile.Write(ref limitReported, 0);
     }
 
     internal void Close()

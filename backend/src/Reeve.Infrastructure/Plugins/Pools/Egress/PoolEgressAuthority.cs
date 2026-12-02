@@ -59,6 +59,23 @@ internal sealed partial class PoolEgressSession(
         return false;
     }
 
+    internal static Task DisposeWhenLate(Task<Socket> connect) =>
+        connect.ContinueWith(
+            static task =>
+            {
+                if (task.IsCompletedSuccessfully)
+                {
+                    task.Result.Dispose();
+                }
+                else
+                {
+                    _ = task.Exception;
+                }
+            },
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+
     public async Task<Socks5Dial> DialAsync(string host, int port, CancellationToken cancellationToken)
     {
         if (!grant.Gate.Admits(host, port))
@@ -68,14 +85,20 @@ internal sealed partial class PoolEgressSession(
 
         using var timeout = new CancellationTokenSource(connectTimeout, timeProvider);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
+        var connect = guard.ConnectCheckedAsync(host, port, grant.Gate.ConnectPolicy, linked.Token);
         try
         {
-            return Socks5Dial.Connected(
-                await guard.ConnectCheckedAsync(host, port, grant.Gate.ConnectPolicy, linked.Token));
+            return Socks5Dial.Connected(await connect.WaitAsync(linked.Token));
         }
-        catch (OperationCanceledException) when (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException)
         {
-            return Socks5Dial.Failed(Socks5Reply.HostUnreachable);
+            _ = DisposeWhenLate(connect);
+            if (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+            {
+                return Socks5Dial.Failed(Socks5Reply.HostUnreachable);
+            }
+
+            throw;
         }
         catch (SsrfBlockedException blocked)
         {

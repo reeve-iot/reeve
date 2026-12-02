@@ -159,6 +159,11 @@ internal sealed partial class Socks5Connection(
             }
 
             target = dial.Socket;
+            if (dialing.IsCancellationRequested)
+            {
+                return null;
+            }
+
             target.NoDelay = true;
             Socks5Keepalive.Apply(target);
             await WriteReplyAsync(stream, Socks5Reply.Succeeded);

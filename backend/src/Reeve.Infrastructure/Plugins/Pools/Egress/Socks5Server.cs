@@ -149,7 +149,31 @@ internal sealed partial class Socks5Server(
         }
         catch (Exception exception)
         {
+            TryLogAcceptStopped(exception);
+        }
+    }
+
+    private void TryLogAcceptStopped(Exception exception)
+    {
+        try
+        {
             LogAcceptStopped(logger, exception);
+        }
+        catch (Exception)
+        {
+            return;
+        }
+    }
+
+    private void TryLogRefusing()
+    {
+        try
+        {
+            LogRefusing(logger, maxPendingHandshakes);
+        }
+        catch (Exception)
+        {
+            return;
         }
     }
 
@@ -205,7 +229,11 @@ internal sealed partial class Socks5Server(
             ReleaseRefused();
             if (Interlocked.Exchange(ref saturated, 1) == 0)
             {
-                LogRefusing(logger, maxPendingHandshakes);
+                TryLogRefusing();
+                if (Volatile.Read(ref pending) < maxPendingHandshakes)
+                {
+                    Volatile.Write(ref saturated, 0);
+                }
             }
 
             accepted.Dispose();
