@@ -905,9 +905,7 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<IOptions<Reeve.Infrastructure.Plugins.Pools.PluginPoolsOptions>>()));
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.BaselineHostEndpoints>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolHostEndpoints>(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.BaselineHostEndpoints>());
-        services.AddHostedService(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.DefaultPoolSupervisor>());
-        services.AddHostedService<PluginHostedService>();
-        services.AddHostedService<Reeve.Infrastructure.Plugins.Pools.Pooled.PoolLossRecovery>();
+        services.AddPluginPoolHostedServices();
         services.AddHostedService<Reeve.Infrastructure.Plugins.PluginInstanceRecoveryHostedService>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.PluginInstanceOutageRecorder>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.IPluginInstanceOutageDrain>(

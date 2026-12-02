@@ -47,12 +47,27 @@ internal sealed class PooledPluginTypes(
 
     private async Task<PluginTypeDescriptor> DescribeAsync(string pluginTypeId, string assemblyPath, CancellationToken cancellationToken)
     {
-        var running = await replicas.WaitForLocalAsync(PoolIds.Default, cancellationToken).ConfigureAwait(false);
+        var started = timeProvider.GetTimestamp();
+        using var budget = new CancellationTokenSource(DescribeBudget, timeProvider);
+        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budget.Token);
+        PoolReplica running;
+        try
+        {
+            running = await replicas.WaitForLocalAsync(PoolIds.Default, waiting.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (budget.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            throw new PooledPluginCallException(
+                PooledCallFailures.PoolNotRunningCode,
+                $"The default pool did not come up within {DescribeBudget.TotalSeconds:0} s.");
+        }
+
         if (running.Lost.IsCancellationRequested)
         {
             throw PooledCallFailures.PoolNotRunning();
         }
 
+        var remaining = DescribeBudget - timeProvider.GetElapsedTime(started);
         try
         {
             return await running.Caller.CallAsync(
@@ -60,7 +75,7 @@ internal sealed class PooledPluginTypes(
                 new DescribeTypeRequest(assemblyPath, pluginTypeId),
                 PoolPluginJson.Default.DescribeTypeRequest,
                 PoolPluginJson.Default.PluginTypeDescriptor,
-                new PoolCallOptions(DescribeBudget),
+                new PoolCallOptions(remaining > TimeSpan.Zero ? remaining : TimeSpan.FromMilliseconds(1)),
                 cancellationToken).ConfigureAwait(false);
         }
         catch (PoolCallException exception)

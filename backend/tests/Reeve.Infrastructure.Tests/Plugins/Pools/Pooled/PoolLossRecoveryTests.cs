@@ -90,6 +90,7 @@ public sealed class PoolLossRecoveryTests : IAsyncDisposable
         var replica = replicas.Publish();
         Bind(replica, 2);
         var recovery = await StartedAsync();
+        await replicas.ServedAsync(replica).WaitAsync(HangGuard);
 
         await recovery.StopAsync(CancellationToken.None);
         await replicas.LoseAsync(replica);

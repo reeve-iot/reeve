@@ -692,11 +692,14 @@ every type that is not named.
 
 The backend resolves the installed assembly and checks its compatibility as for any instance, then hashes the assembly
 and looks the type descriptor up by that hash. On a miss it asks its local pool to describe the type and stores the
-answer. A failure of that step fails the start with the pool's code and message, for instance `assembly_not_loadable`,
-and does not fall back to loading the plugin in the backend. The rest of the start is the same as for a plugin in the
-backend: the identity check against the descriptor, the sensitive fields and configuration, the host services, the
-creation of the pooled plugin, and the lifecycle-bounded start, in which `plugin.create` and `plugin.start` run in the
-pool. The instance has no load context in the backend, so a reload allocates none and waits for none.
+answer. Waiting for the local replica and the describe call share one 30 s budget: a pool that has not come up within
+it fails the start with `pool_not_running` and a message that the default pool did not come up, and the caller's
+cancellation still ends the wait. A failure of that step fails the start with the pool's code and message, for instance
+`assembly_not_loadable`, and does not fall back to loading the plugin in the backend. The rest of the start is the
+same as for a plugin in the backend: the identity check against the descriptor, the sensitive fields and configuration,
+the host services, the creation of the pooled plugin, and the lifecycle-bounded start, in which `plugin.create` and
+`plugin.start` run in the pool. The instance has no load context in the backend, so a reload allocates none and waits
+for none.
 
 A stop, restart, configuration change or reload stops and disposes the pooled plugin, which sends `plugin.dispose`,
 before the replacement starts, so the pool never meets a second create for an id that still has a slot. A pooled

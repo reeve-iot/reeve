@@ -1,5 +1,6 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
@@ -117,5 +118,48 @@ public sealed class PooledPluginTypesTests
 
         types.RunsInPool(PooledRig.FixtureTypeId).Should().BeTrue();
         types.RunsInPool("Pool-Fixture").Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_resolve_fails_with_pool_not_running_when_no_replica_appears_within_the_describe_budget()
+    {
+        await using var rig = await PooledRig.StartAsync();
+        var clock = new FakeTimeProvider();
+        var replicas = new LateReplicas(rig.Replicas);
+        var types = new PooledPluginTypes(
+            Substitute.For<IPluginTypeDescriptorStore>(), replicas, rig.Instances, clock,
+            Options.Create(new PluginPoolsOptions()));
+
+        var resolve = types.ResolveAsync(PooledRig.FixtureTypeId, FixturePath, CancellationToken.None);
+        await replicas.Asked.WaitAsync(TimeSpan.FromSeconds(60));
+        resolve.IsCompleted.Should().BeFalse();
+        clock.Advance(PooledPluginTypes.DescribeBudget);
+
+        var act = async () => await resolve.WaitAsync(TimeSpan.FromSeconds(60));
+        var failure = (await act.Should().ThrowAsync<PooledPluginCallException>()).Which;
+        failure.Code.Should().Be(PooledCallFailures.PoolNotRunningCode);
+        failure.Message.Should().Contain("default pool").And.Contain("30");
+        rig.Calls.CountOf(PluginTargets.Describe).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_replica_that_appears_within_the_budget_is_described()
+    {
+        await using var rig = await PooledRig.StartAsync();
+        var clock = new FakeTimeProvider();
+        var replicas = new LateReplicas(rig.Replicas);
+        var types = new PooledPluginTypes(
+            Substitute.For<IPluginTypeDescriptorStore>(), replicas, rig.Instances, clock,
+            Options.Create(new PluginPoolsOptions()));
+
+        var resolve = types.ResolveAsync(PooledRig.FixtureTypeId, FixturePath, CancellationToken.None);
+        await replicas.Asked.WaitAsync(TimeSpan.FromSeconds(60));
+        clock.Advance(PooledPluginTypes.DescribeBudget - TimeSpan.FromSeconds(1));
+        replicas.Appear();
+
+        var factory = await resolve;
+
+        factory.PluginTypeId.Should().Be(PooledRig.FixtureTypeId);
+        rig.Calls.CountOf(PluginTargets.Describe).Should().Be(1);
     }
 }

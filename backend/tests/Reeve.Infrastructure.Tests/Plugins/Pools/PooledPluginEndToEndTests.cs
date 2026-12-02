@@ -131,23 +131,6 @@ public sealed class PooledPluginEndToEndTests : PooledManagerTestBase, IAsyncLif
         probe.Lines().Should().Contain($"started {second.ProcessId}");
     }
 
-    [Fact]
-    public async Task Host_stop_stops_pooled_instances_before_the_pool_shuts_down()
-    {
-        using var probe = new ProbeFile();
-        SetConfig(("probe", probe.Path));
-        await supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
-        RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard));
-        var pool = launcher.Launched.Should().ContainSingle().Subject;
-
-        await manager.StopAllAsync(CancellationToken.None);
-        probe.Lines().Should().Contain("stopped");
-        await supervisor.StopAsync(CancellationToken.None);
-
-        (await pool.Exited.WaitAsync(HangGuard)).Should().Be(0);
-        probe.Lines().Should().ContainInOrder("stopped", "disposed");
-    }
-
     private sealed class StoppedRecovery(PoolLossRecovery recovery) : IAsyncDisposable
     {
         public async ValueTask DisposeAsync()

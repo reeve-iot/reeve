@@ -439,37 +439,12 @@ public sealed partial class PluginInstanceManager(
             }
             compatibilityWarning = judged.Warning;
 
-            var loadContext = existingLoadContext;
-            IPluginFactory? factory = null;
-            if (RunsInPool(pluginTypeId, assemblyPath))
-            {
-                factory = await ResolvePooledFactoryAsync(pluginTypeId, assemblyPath, cancellationToken).ConfigureAwait(false);
+            var (factory, loadContext, allocated) = await ObtainFactoryAsync(
+                instanceId, pluginTypeId, assemblyPath, pin, existingLoadContext, cancellationToken).ConfigureAwait(false);
+            if (allocated)
+                allocatedLoadContext = loadContext;
+            if (factory != null)
                 loadedVersion = pin;
-            }
-            else if (loadContext == null && !string.IsNullOrEmpty(assemblyPath))
-            {
-                allocatedLoadContext = loadContext = new PluginLoadContext(assemblyPath, $"Plugin.{pluginTypeId}.{instanceId:N}");
-            }
-
-            if (factory == null && loadContext != null && !string.IsNullOrEmpty(assemblyPath))
-            {
-                var loaded = LoadFactoryAndFailure(assemblyPath, loadContext, pluginTypeId);
-                factory = loaded.Factory;
-                if (factory != null)
-                {
-                    loadedVersion = pin;
-                }
-                else
-                {
-                    logger.LogError("Failed to load plugin factory for '{PluginTypeId}' from assembly {AssemblyPath} in isolated context; isolation will be degraded. Falling back to registry factory.",
-                        pluginTypeId, assemblyPath);
-                    if (loaded.Failure is { } failure)
-                    {
-                        runtimeRecords.RecordOccurrence(pluginTypeId, new FaultSubject.Instance(instanceId),
-                            failure.JudgesArtifact ? pin : null, failure.Reason);
-                    }
-                }
-            }
 
             if (factory == null)
             {
@@ -1166,6 +1141,46 @@ public sealed partial class PluginInstanceManager(
             throw new ArgumentException($"Invalid plugin type slug: '{slug}'");
         }
         return string.Concat(segments.Select(s => char.ToUpper(s[0]) + s.Substring(1)));
+    }
+
+    private async Task<(IPluginFactory? Factory, PluginLoadContext? LoadContext, bool Allocated)> ObtainFactoryAsync(
+        Guid instanceId, string pluginTypeId, string assemblyPath, string? pin, PluginLoadContext? existingLoadContext,
+        CancellationToken cancellationToken)
+    {
+        if (RunsInPool(pluginTypeId, assemblyPath))
+        {
+            var pooled = await ResolvePooledFactoryAsync(pluginTypeId, assemblyPath, cancellationToken).ConfigureAwait(false);
+            return (pooled, null, false);
+        }
+
+        if (string.IsNullOrEmpty(assemblyPath))
+            return (null, existingLoadContext, false);
+
+        var allocated = existingLoadContext is null
+            ? new PluginLoadContext(assemblyPath, $"Plugin.{pluginTypeId}.{instanceId:N}")
+            : null;
+        var loadContext = existingLoadContext ?? allocated!;
+        try
+        {
+            var loaded = LoadFactoryAndFailure(assemblyPath, loadContext, pluginTypeId);
+            if (loaded.Factory is null)
+            {
+                logger.LogError("Failed to load plugin factory for '{PluginTypeId}' from assembly {AssemblyPath} in isolated context; isolation will be degraded. Falling back to registry factory.",
+                    pluginTypeId, assemblyPath);
+                if (loaded.Failure is { } failure)
+                {
+                    runtimeRecords.RecordOccurrence(pluginTypeId, new FaultSubject.Instance(instanceId),
+                        failure.JudgesArtifact ? pin : null, failure.Reason);
+                }
+            }
+
+            return (loaded.Factory, loadContext, allocated is not null);
+        }
+        catch
+        {
+            allocated?.Unload();
+            throw;
+        }
     }
 
     private bool RunsInPool(string pluginTypeId, string assemblyPath) =>
