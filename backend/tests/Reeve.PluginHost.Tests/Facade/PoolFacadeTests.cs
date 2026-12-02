@@ -28,7 +28,7 @@ public sealed class PoolFacadeTests
     }
 
     [Fact]
-    public async Task A_blocking_protect_call_carries_the_owner_and_no_lane()
+    public async Task A_blocking_protect_call_carries_the_owner_and_no_lane_and_is_urgent()
     {
         var id = Guid.NewGuid();
         var caller = new CapturingCaller();
@@ -36,7 +36,7 @@ public sealed class PoolFacadeTests
 
         services.DataProtector.Protect([1, 2]);
 
-        caller.Options.Should().ContainSingle().Which.Should().Be(new PoolCallOptions(PoolHostServices.CallDeadline, null, id.ToString("N")));
+        caller.Options.Should().ContainSingle().Which.Should().Be(new PoolCallOptions(PoolHostServices.CallDeadline, null, id.ToString("N"), Urgent: true));
     }
 
     [Fact]

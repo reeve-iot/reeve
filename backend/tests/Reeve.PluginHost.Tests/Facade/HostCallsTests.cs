@@ -214,6 +214,18 @@ public sealed class HostCallsTests
     }
 
     [Fact]
+    public async Task A_blocking_call_reaches_the_gate_as_urgent_and_an_awaited_call_does_not()
+    {
+        var caller = new ScriptedCaller(null);
+        var calls = new HostCalls(InstanceId, caller);
+
+        calls.Blocking(Target, new PoolEmpty(), Empty, Empty);
+        await calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None);
+
+        caller.Options.Select(options => options.Urgent).Should().Equal(true, false);
+    }
+
+    [Fact]
     public async Task A_cancelled_token_stays_a_cancellation()
     {
         var calls = new HostCalls(InstanceId, new ScriptedCaller(null));

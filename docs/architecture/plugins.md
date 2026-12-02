@@ -683,14 +683,20 @@ side therefore keeps at most 48 of its own requests outstanding, which stays bel
 at most 16 of them for one owner, so that an instance with many slow calls cannot take every slot from the others. The
 owner is the instance: every host service call of an instance, and the backend's command, resync, redescribe and
 notification calls to it, carry the instance id as owner, while lifecycle, dispose, health and describe calls carry
-none and count only toward the 48. A call beyond a limit waits in a queue; among the calls that may start, the one
-made first starts first, so one owner's calls start in the order they were made while another owner's call passes
-them. Its deadline starts when the call is made and covers the time in the queue: a call that is still queued when its
-deadline passes leaves the queue at once and fails as a call that missed its deadline does, a call that starts after
-waiting is given the rest of its deadline, and a call that is cancelled or abandoned leaves the queue at once. A call
-that has to wait and every call that completes run one pass over the queue, which stops when the 48 are outstanding. A
-pass costs up to the number of waiting calls, for instance when the waiting calls all belong to owners at their limit,
-whereas leaving the queue costs the same however many calls wait. The backend gives every call a deadline: 30 s for
+none and count only toward the 48. A call beyond a limit waits in a queue of its owner, calls without an owner sharing one, and a queue holds at most 1024
+calls (`MaxQueuedPerOwner`): the call after that is refused at once with `busy`, so one instance's backlog costs
+neither unbounded memory nor the calls of other instances. A freed slot goes to the owners that have a call waiting and
+room to run in turn, one call each, the owner after the one served last first, so one owner's calls start in the
+order they were made and a deep backlog of one owner never delays another owner's call. A call marked urgent skips its
+owner's queue and counts neither toward the 48 nor toward the 16 of its owner: up to 16 urgent calls
+(`MaxUrgentOutstanding`) are outstanding beside the 48, which together are the 64 inbound slots of the other side, and
+an urgent call beyond them waits in one queue in arrival order that is served before any other. The host calls a plugin
+blocks a thread on are urgent. Admitting a call and releasing a slot cost the same however many calls other owners have waiting, because
+they touch only the queue of one owner and the list of owners that are ready. Its deadline starts when the call is made
+and covers the time in the queue: a call that is still queued when its deadline passes leaves the queue at once and
+fails as a call that missed its deadline does, a call that starts after waiting is given the rest of its deadline, and
+a call that is cancelled or abandoned leaves the queue at once; an owner with no call queued or outstanding is not
+tracked. The backend gives every call a deadline: 30 s for
 lifecycle calls, dispose, commands, resync, redescribe and notifications, and 2 s for a health refresh.
 
 A failed answer carries a code, a message and optionally error data. The sender cuts the code to 128 characters, the
