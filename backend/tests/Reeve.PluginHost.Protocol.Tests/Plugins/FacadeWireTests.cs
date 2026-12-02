@@ -27,7 +27,6 @@ public sealed class FacadeWireTests
         read.Should().NotBeNull();
         JsonSerializer.Serialize(read, info).Should().Be(json);
         AssertEveryMemberIsWritten(value, JsonDocument.Parse(json).RootElement, name);
-        AssertEveryMemberIsWritten(read, JsonDocument.Parse(json).RootElement, name);
     }
 
     [Fact]

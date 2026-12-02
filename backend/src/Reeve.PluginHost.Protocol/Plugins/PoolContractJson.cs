@@ -1,59 +1,49 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
+using Reeve.Contracts;
+using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.PluginHost.Protocol.Plugins;
 
+[JsonSourceGenerationOptions(JsonSerializerDefaults.Web)]
+[JsonSerializable(typeof(TypedDeviceSummaryResponse))]
+[JsonSerializable(typeof(TypedDeviceDetailResponse))]
+[JsonSerializable(typeof(DeviceCommandResponse))]
+[JsonSerializable(typeof(CanonicalDeviceCommandRequest))]
+[JsonSerializable(typeof(SceneSummaryResponse))]
+[JsonSerializable(typeof(IReadOnlyCollection<TypedDeviceSummaryResponse>))]
+[JsonSerializable(typeof(IReadOnlyCollection<TypedDeviceDetailResponse>))]
+[JsonSerializable(typeof(IReadOnlyCollection<SceneSummaryResponse>))]
+internal sealed partial class PoolContractJsonContext : JsonSerializerContext;
+
 public static class PoolContractJson
 {
-    private const string Reflection = "The HTTP API contract DTOs are serialized with reflection-based System.Text.Json.";
+    public static JsonElement ToElement<T>(T value) => JsonSerializer.SerializeToElement(value, InfoOf<T>());
 
-    public static JsonSerializerOptions Options { get; } = CreateOptions();
-
-    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = Reflection)]
-    [UnconditionalSuppressMessage("AOT", "IL3050", Justification = Reflection)]
-    private static JsonSerializerOptions CreateOptions()
-    {
-        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
-        options.MakeReadOnly(populateMissingResolver: true);
-        return options;
-    }
-
-    [RequiresUnreferencedCode(Reflection)]
-    [RequiresDynamicCode(Reflection)]
-    public static JsonElement ToElement<T>(T value) => JsonSerializer.SerializeToElement(value, Options);
-
-    [RequiresUnreferencedCode(Reflection)]
-    [RequiresDynamicCode(Reflection)]
     public static T FromElement<T>(JsonElement element)
     {
+        var info = InfoOf<T>();
         if (element.ValueKind != JsonValueKind.Undefined)
         {
-            return Bind<T>(element);
-        }
-
-        throw NotCarried<T>();
-    }
-
-    [RequiresUnreferencedCode(Reflection)]
-    [RequiresDynamicCode(Reflection)]
-    private static T Bind<T>(JsonElement element)
-    {
-        try
-        {
-            var value = element.Deserialize<T>(Options);
-            if (value is not null)
+            try
             {
-                return value;
+                var value = element.Deserialize(info);
+                if (value is not null)
+                {
+                    return value;
+                }
+            }
+            catch (JsonException)
+            {
             }
         }
-        catch (JsonException)
-        {
-        }
 
-        throw NotCarried<T>();
+        throw new PoolCallException(PluginCallCodes.ValueNotCarried, $"The value does not bind to {typeof(T).Name}.");
     }
 
-    private static PoolCallException NotCarried<T>() =>
-        new(PluginCallCodes.ValueNotCarried, $"The value does not bind to {typeof(T).Name}.");
+    private static JsonTypeInfo<T> InfoOf<T>() =>
+        PoolContractJsonContext.Default.GetTypeInfo(typeof(T)) as JsonTypeInfo<T>
+        ?? throw new InvalidOperationException($"The pool contract does not carry {typeof(T).Name}.");
 }

@@ -127,11 +127,33 @@ public sealed class PoolContractJsonTests
     }
 
     [Fact]
-    public void The_options_of_the_contract_refuse_a_change()
+    public void A_type_the_contract_does_not_carry_is_refused_with_its_name()
     {
-        var change = () => PoolContractJson.Options.PropertyNamingPolicy = null;
+        var write = () => PoolContractJson.ToElement(new Version(1, 2));
+        var read = () => PoolContractJson.FromElement<SceneResponse>(JsonDocument.Parse("{}").RootElement);
 
-        change.Should().Throw<InvalidOperationException>();
+        write.Should().Throw<InvalidOperationException>().Where(error => error.Message.Contains(nameof(Version)));
+        read.Should().Throw<InvalidOperationException>().Where(error => error.Message.Contains(nameof(SceneResponse)));
+    }
+
+    [Fact]
+    public void The_collections_the_facades_carry_survive_the_wire_with_the_json_the_http_api_gives()
+    {
+        var summary = new TypedDeviceSummaryResponse(
+            Id, "src-1", "Lamp", "Light", "Online", null, null, null, null, null, null, null, "Fresh", false,
+            new EffectiveDeviceAccessResponse(Id, true, true, "role", null), [])
+        {
+            LastEvent = new DeviceLastEventResponse(At, null),
+        };
+        var detail = new TypedDeviceDetailResponse(
+            Id, "src-1", "Lamp", "Light", "Online", null, null, null, null, null, null, null, "Fresh", null, false, [],
+            new EffectiveDeviceAccessResponse(Id, true, true, "role", null), [], []);
+        var scene = new SceneSummaryResponse(Id, "Evening", null, null, null, false, 0, null, At, At);
+
+        AssertSurvives<IReadOnlyCollection<TypedDeviceSummaryResponse>>([summary, summary]);
+        AssertSurvives<IReadOnlyCollection<TypedDeviceDetailResponse>>([detail]);
+        AssertSurvives<IReadOnlyCollection<SceneSummaryResponse>>([scene]);
+        AssertSurvives<IReadOnlyCollection<SceneSummaryResponse>>([]);
     }
 
     private static void AssertSurvives<T>(T value)
