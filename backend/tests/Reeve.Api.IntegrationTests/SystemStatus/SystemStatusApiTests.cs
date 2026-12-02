@@ -10,9 +10,8 @@ using NSubstitute.ExceptionExtensions;
 using Reeve.Application.Configuration;
 using Reeve.Application.ReplicaStatus;
 using AwesomeAssertions;
-using Reeve.Application.Alerts;
+using Reeve.Application.Devices.ModelFindings;
 using Reeve.Contracts;
-using Reeve.Domain.Alerts;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
 using Reeve.Application.Bootstrap;
@@ -203,8 +202,8 @@ public sealed class SystemStatusApiTests : IDisposable
         TestAuthHandler.UserId = userId;
         var visibleDevice = await factory.CreateDeviceAsync("status/scope-visible", "Visible", null, controllable: false);
         var hiddenDevice = await factory.CreateDeviceAsync("status/scope-hidden", "Hidden", null, controllable: false);
-        await RaiseDeviceAlertAsync(visibleDevice);
-        await RaiseDeviceAlertAsync(hiddenDevice);
+        await factory.RaiseDeviceDependenciesBrokenAsync(visibleDevice);
+        await factory.RaiseDeviceDependenciesBrokenAsync(hiddenDevice);
         await RecordOfflineByHostAsync(visibleDevice, hiddenDevice);
 
         var unscopedBox = (await GetStatusAsync(client)).Boxes.Single(box => box.Id == "devices");
@@ -223,6 +222,22 @@ public sealed class SystemStatusApiTests : IDisposable
         deviceBox.Fact.Should().StartWith("1 of 1 device unreachable", "the count goes through the same device scope as the alerts");
         deviceBox.Alerts.Should().ContainSingle();
     }
+
+    [Fact]
+    public async Task A_reconciliation_pass_keeps_a_device_alert_that_an_open_finding_backs()
+    {
+        TestAuthHandler.UserId = await factory.CreateUserAsync("system-status-reconciled-alerts", SeedIds.AdministratorRoleId);
+        var device = await factory.CreateDeviceAsync("status/reconcile-backed", "Backed", null, controllable: false);
+        await factory.RaiseDeviceDependenciesBrokenAsync(device);
+
+        await ReconcileDeviceAlertsAsync();
+
+        (await AlertedDevicesAsync()).Should().Equal(device);
+    }
+
+    private async Task<Guid[]> AlertedDevicesAsync() =>
+        (await GetStatusAsync(client)).Boxes.Single(box => box.Id == "devices").Alerts!
+            .Select(alert => Guid.Parse(alert.Parameters["deviceId"])).ToArray();
 
     private async Task RecordOfflineByHostAsync(params Guid[] deviceIds)
     {
@@ -282,7 +297,7 @@ public sealed class SystemStatusApiTests : IDisposable
     public async Task Automations_box_does_not_count_device_dependency_alerts()
     {
         var device = await factory.CreateDeviceAsync("status/automation-filter", "Dependency", null, controllable: false);
-        await RaiseDeviceAlertAsync(device);
+        await factory.RaiseDeviceDependenciesBrokenAsync(device);
 
         var response = await client.GetAsync("/api/system/status");
 
@@ -485,13 +500,10 @@ public sealed class SystemStatusApiTests : IDisposable
         return (await response.Content.ReadFromJsonAsync<SystemStatusResponse>())!;
     }
 
-    private async Task RaiseDeviceAlertAsync(Guid deviceId)
+    private async Task ReconcileDeviceAlertsAsync()
     {
-        var fingerprint = AlertFingerprint.Create(AlertKindCatalog.All["device.dependencies_broken"],
-            new Dictionary<string, string?> { ["deviceId"] = deviceId.ToString() });
-        await factory.Services.GetRequiredService<IAlertRegistry>().RaiseAsync(new AlertRaiseRequest(fingerprint,
-            IssueSeverity.Error, new AlertPayload("dependency broken", null, null, null, null), factory.Clock.UtcNow));
+        using var scope = factory.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<IDeviceModelAlerts>().ReconcileAsync(CancellationToken.None);
         await factory.Services.GetRequiredService<CoalescingAlertRegistry>().FlushAsync(CancellationToken.None);
     }
-
 }
