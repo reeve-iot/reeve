@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
+using Reeve.PluginHost.Egress;
 using Reeve.PluginHost.Protocol.Plugins;
 
 namespace Reeve.PluginHost.Facade;
@@ -13,11 +14,13 @@ internal sealed partial class PoolFacades : IAsyncDisposable
     private readonly List<object> created = [];
     private readonly ILogger logger;
     private IReevePlugin? plugin;
+    private readonly List<IAsyncDisposable> owned = [];
     private bool disposed;
     private bool published;
 
-    public PoolFacades(CreateInstanceRequest request, HostCalls calls, TimeProvider timeProvider, ILogger logger)
+    public PoolFacades(CreateInstanceRequest request, HostCalls calls, TimeProvider timeProvider, ILogger logger, ILogger? pluginLogger = null)
     {
+        RequireProxySettings(request);
         granted = request.Facades.ToHashSet(StringComparer.Ordinal);
         this.logger = logger;
         Add<IDeviceReadAccess>(HostFacades.DevicesRead, () => new PoolDeviceReadAccess(request.InstanceId, calls));
@@ -33,6 +36,15 @@ internal sealed partial class PoolFacades : IAsyncDisposable
         Add<IWorkloadEndpointResolver>(HostFacades.WorkloadEndpoints, () => new PoolWorkloadEndpointResolver(request.InstanceId, calls));
         Add<IPeerPluginInvoke>(HostFacades.Peers, () => new PoolPeerInvoke(request.InstanceId, calls));
         Add<IPluginConnectionOwnership>(HostFacades.ConnectionOwnership, () => new PoolConnectionOwnership(request.InstanceId, calls, timeProvider, logger, published));
+        PoolEgressFacades.Register(this, request, calls, timeProvider, pluginLogger ?? logger);
+    }
+
+    internal static void RequireProxySettings(CreateInstanceRequest request)
+    {
+        if (request.Egress is null && request.Facades.Contains(HostFacades.HttpEgress))
+        {
+            throw new InvalidOperationException("The backend granted http.egress without proxy settings.");
+        }
     }
 
     public T? TryGet<T>()
@@ -115,6 +127,7 @@ internal sealed partial class PoolFacades : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         List<object> stubs;
+        List<IAsyncDisposable> pieces;
         lock (gate)
         {
             if (disposed)
@@ -125,6 +138,7 @@ internal sealed partial class PoolFacades : IAsyncDisposable
             disposed = true;
             plugin = null;
             stubs = created.ToList();
+            pieces = owned.ToList();
         }
 
         stubs.Reverse();
@@ -147,7 +161,22 @@ internal sealed partial class PoolFacades : IAsyncDisposable
                 LogStubDisposeFailed(logger, exception, stub.GetType().Name);
             }
         }
+
+        pieces.Reverse();
+        foreach (var piece in pieces)
+        {
+            try
+            {
+                await piece.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                LogStubDisposeFailed(logger, exception, piece.GetType().Name);
+            }
+        }
     }
+
+    internal void Own(IAsyncDisposable piece) => owned.Add(piece);
 
     internal void Add<T>(string facadeName, Func<T> stub)
         where T : class =>

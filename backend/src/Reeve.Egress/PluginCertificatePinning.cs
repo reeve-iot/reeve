@@ -3,7 +3,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Reeve.PluginAbstractions;
 
-namespace Reeve.Infrastructure.Security;
+namespace Reeve.Egress;
 
 internal static class PluginCertificatePinning
 {

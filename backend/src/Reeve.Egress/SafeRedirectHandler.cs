@@ -1,8 +1,6 @@
 using System.Net;
-using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Repositories;
 
-namespace Reeve.Infrastructure.Security;
+namespace Reeve.Egress;
 
 public sealed class SafeRedirectHandler : DelegatingHandler
 {
@@ -42,7 +40,7 @@ public sealed class SafeRedirectHandler : DelegatingHandler
             var hostChanged = !string.Equals(target.Host, current.Host, StringComparison.OrdinalIgnoreCase);
             var portChanged = target.Port != current.Port;
             var crossedBoundary = hostChanged || portChanged;
-            var gitLabTokenStays = RepositoryAuthorization.StaysInGitLabProject(current, target);
+            var gitLabTokenStays = GitLabRedirects.StaysInProject(current, target);
             foreach (var header in request.Headers)
             {
                 if (crossedBoundary && !CrossHostSafeHeaders.Contains(header.Key))

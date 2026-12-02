@@ -1,6 +1,7 @@
 using System.Net;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
+using Reeve.Egress;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Security;
 using Reeve.PluginAbstractions;

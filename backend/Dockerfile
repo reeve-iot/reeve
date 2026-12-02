@@ -26,6 +26,7 @@ COPY ["backend/src/Reeve.Application/Reeve.Application.csproj", "backend/src/Ree
 COPY ["backend/src/Reeve.Contracts/Reeve.Contracts.csproj", "backend/src/Reeve.Contracts/"]
 COPY ["backend/src/Reeve.Discovery.Contracts/Reeve.Discovery.Contracts.csproj", "backend/src/Reeve.Discovery.Contracts/"]
 COPY ["backend/src/Reeve.Domain/Reeve.Domain.csproj", "backend/src/Reeve.Domain/"]
+COPY ["backend/src/Reeve.Egress/Reeve.Egress.csproj", "backend/src/Reeve.Egress/"]
 COPY ["backend/src/Reeve.Infrastructure/Reeve.Infrastructure.csproj", "backend/src/Reeve.Infrastructure/"]
 COPY ["backend/src/Reeve.Infrastructure/ExtismRuntime.targets", "backend/src/Reeve.Infrastructure/"]
 COPY ["backend/src/Reeve.PluginAbstractions/Reeve.PluginAbstractions.csproj", "backend/src/Reeve.PluginAbstractions/"]

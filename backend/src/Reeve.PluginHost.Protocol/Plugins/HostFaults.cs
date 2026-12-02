@@ -14,6 +14,8 @@ public static class HostFacades
     public const string WorkloadObservation = "workloads.observation";
     public const string WorkloadEndpoints = "workloads.endpoints";
     public const string Peers = "peers";
+    public const string HttpEgress = "http.egress";
+    public const string TlsTrust = "tls.trust";
     public const string ConnectionOwnership = "connection.ownership";
 }
 

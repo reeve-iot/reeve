@@ -31,6 +31,45 @@ Only the HTTP client the host vends to a plugin is guarded. A native plugin that
 reaches any address, and the call appears in neither the block log nor the call log. The host does not
 try to intercept such calls in the application. Mitigation: a Kubernetes network policy or an egress firewall around the backend.
 
+### A plugin in the default pool reaches the network through the proxy only by its vended client
+
+A plugin that runs in the [default pool process](../plugins.md#the-default-pool-process) sends its vended HTTP
+client's requests through the backend's SOCKS5 proxy, where the grant and the address rule apply. Its own sockets do
+not pass the proxy: the pool process is a child of the backend with the backend's network, so a raw socket or a client
+the plugin builds itself reaches any address the container reaches, as in process, and the backend sees nothing of it.
+Mitigation: a network policy or an egress firewall around the backend container.
+
+The boundary of a pool is the pool process, not the instance. Instances in one pool process can read each other's proxy
+credentials from memory, and a plugin can name another instance in a `host.egress` or `host.tls` call, so one instance
+can borrow another's egress and file certificate reports for it. Mitigation: list in `Plugins:Pools:Default:Types` only
+plugins that may share a process.
+
+The proxy credentials are valid on the replica that supervises the instance only. They are drawn at each start and kept in
+memory, and no other replica can check them, so the proxy listens on loopback and a pool process has to share the
+backend's loopback.
+
+Further consequences an operator should know:
+
+- The 128 handshakes that may be pending are one pool for every instance and are counted before authentication. Any
+  local process that holds 128 silent connections to the proxy delays the new connections of every instance until
+  its connections time out (10 s each); established relays are unaffected. The backend warns once per saturation.
+- Nothing bounds the total number of relays across instances: each instance has at most 256, and every relay holds two
+  sockets on the backend. An idle relay holds no buffer; a buffer is rented only while a chunk is being copied.
+- The host in a refused admission is whatever the pool names, checked for syntax only, so a pool process can create
+  blocked-egress rows and `egress.denied` alerts for hosts outside its grant. It cannot clear them: an alert is cleared
+  only by a connect through the proxy.
+- A denied admission and a refused connect are recorded for every attempt, so a plugin that loops on a host outside
+  its grant fills the bounded blocked-egress recorder, as it does in process.
+- A pool can report certificate rejections only for hosts its instance's grant admits, but under a wildcard grant it
+  can raise alerts for any number of distinct hosts; no cap on distinct alerts is applied.
+- A pooled instance reports the acceptance of at most 1024 distinct host and port pairs: a certificate alert the pool
+  raised for any further pair is not cleared by an acceptance. It also remembers the backend's yes for 1024 pairs, and a
+  request to any further pair asks the backend every time.
+- A host a pooled plugin uses over TLS on two or more ports produces no certificate reports, so a rejection for
+  that host raises no `tls.certificate_rejected` alert. The request is refused.
+
+See [egress of a pooled plugin](network-egress.md#egress-of-a-pooled-plugin).
+
 ### Workflow scripts run with full trust
 
 The C# scripting block compiles and runs user code in the backend process with the host's privileges. A

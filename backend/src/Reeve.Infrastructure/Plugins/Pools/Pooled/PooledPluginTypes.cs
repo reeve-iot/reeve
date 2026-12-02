@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Options;
+using Reeve.Infrastructure.Plugins.Pools.Egress;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
@@ -10,7 +11,8 @@ internal sealed class PooledPluginTypes(
     IPoolReplicas replicas,
     PooledInstances instances,
     TimeProvider timeProvider,
-    IOptions<PluginPoolsOptions> options) : IPooledPluginTypes
+    IOptions<PluginPoolsOptions> options,
+    PoolEgressAccess egress) : IPooledPluginTypes
 {
     public static readonly TimeSpan DescribeBudget = TimeSpan.FromSeconds(30);
 
@@ -35,7 +37,7 @@ internal sealed class PooledPluginTypes(
             await store.SaveAsync(PoolIds.Default, descriptor, hash, cancellationToken).ConfigureAwait(false);
         }
 
-        return new PooledPluginFactory(descriptor, assemblyPath, replicas, instances, timeProvider);
+        return new PooledPluginFactory(descriptor, assemblyPath, replicas, instances, timeProvider, egress);
     }
 
     private static async Task<string> HashAsync(string assemblyPath, CancellationToken cancellationToken)

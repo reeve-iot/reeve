@@ -3,7 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Reeve.PluginAbstractions;
 
-namespace Reeve.Infrastructure.Plugins;
+namespace Reeve.Egress;
 
 public enum HttpCallPathPolicy
 {

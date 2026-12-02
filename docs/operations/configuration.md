@@ -589,7 +589,7 @@ entry the repository's host must be on it too.
 
 | Setting | Default | Effect |
 |---|---|---|
-| `SsrfGuard:ConnectTimeout` | `00:00:10` | Connect timeout |
+| `SsrfGuard:ConnectTimeout` | `00:00:10` | Connect timeout. It also bounds the egress proxy's dial for a pooled plugin and that plugin's connect to the proxy |
 | `SsrfGuard:RequestTimeout` | `00:00:15` | Request timeout |
 | `EgressLog:RetentionDays` | `90` | How long blocked-egress rows are kept |
 | `EgressLog:ChannelCapacity` | `10000` | Refusals buffered for the writer; beyond it a refusal is dropped and counted |
@@ -662,7 +662,7 @@ it; on the Manual provider, render the artifacts again and deploy them.
 | `Plugins:AssemblyWatch:IntervalSeconds` | `300` | Check interval of the assembly watcher, clamped to at least 10. A file is re-hashed only when its length or timestamp moved, with a full re-hash hourly. The watcher records a difference from the digest taken at load as pending, in memory only; it never reloads on its own, and reload is always operator-approved |
 | `Plugins:Diagnostics:CollectTimeoutSeconds` | `3` | Bound on a plugin's own diagnostics contribution; a plugin that runs past it contributes `{ "_error": "timeout" }` |
 | `Plugins:Egress:LanOnlyThroughOwnerAddresses` | `false` | Off, a plugin reaches a private LAN address (RFC 1918, `fc00::/7`) through any host it is granted. On, a LAN address is reached only through a grant of `"*"`, an address the owner typed into an instance's configuration, or a `PrivateHost` or `IpAddress` entry of the egress allowlist. A fixed manifest name that resolves to the LAN is refused. Loopback, link-local, cloud metadata, carrier-grade NAT, multicast and unspecified addresses are closed to plugins either way. Not a chart value: set `Plugins__Egress__LanOnlyThroughOwnerAddresses` through `backend.extraEnv`. See [network egress](../architecture/security/network-egress.md#plugin-egress-to-the-lan) |
-| `Plugins:Egress:MaxResponseContentBufferBytes` | `4194304` (4 MiB) | The most of a response body the HTTP client given to an in-process plugin buffers. A read the client buffers itself (`GetStringAsync`, `GetByteArrayAsync`, `GetAsync` or `SendAsync` with the default `ResponseContentRead`) fails past it. Content read after `ResponseHeadersRead` or through `GetStreamAsync` is not limited. 1 to 2147483647, or the backend refuses to start. Not a chart value: set `Plugins__Egress__MaxResponseContentBufferBytes` through `backend.extraEnv` |
+| `Plugins:Egress:MaxResponseContentBufferBytes` | `4194304` (4 MiB) | The most of a response body the HTTP client given to a plugin, in process or in the default pool, buffers. A read the client buffers itself (`GetStringAsync`, `GetByteArrayAsync`, `GetAsync` or `SendAsync` with the default `ResponseContentRead`) fails past it. Content read after `ResponseHeadersRead` or through `GetStreamAsync` is not limited. 1 to 2147483647, or the backend refuses to start. Not a chart value: set `Plugins__Egress__MaxResponseContentBufferBytes` through `backend.extraEnv` |
 | `PluginDiagnostics:IframeAllowlist__<n>` | empty | Plugin instance ids whose views are rendered in an iframe. Per instance, never per type, and never a grant of elevated sandbox flags |
 
 Manual repository sync is limited to ten calls per hour per user; manual discovery scans to five.
@@ -701,6 +701,10 @@ the pool process. A relative `HostPath` is resolved against the backend's workin
 memory limit of the backend's container and cannot be bounded separately: every `DOTNET_GC*` setting reaches both
 processes, and a pooled plugin that leaks memory can end the container and with it the replica.
 
+Each replica runs the egress proxy of the pool whether or not a type is pooled. It listens on `127.0.0.1` on a free port,
+and the pool process shares the backend's network namespace, so it reaches the proxy there. A failure to bind the
+proxy fails the start of the host. See [egress of a pooled plugin](../architecture/security/network-egress.md#egress-of-a-pooled-plugin).
+
 | Setting | Default | Effect |
 |---|---|---|
 | `Plugins:Pools:Default:HostPath` | unset; `Reeve.PluginHost.dll` beside the backend | The pool executable. The file must exist. The image ships it, so leave it unset unless the backend runs from a custom layout |
@@ -710,7 +714,7 @@ processes, and a pooled plugin that leaks memory can end the container and with 
 | `Plugins:Pools:Default:StableAfter` | `00:01:00` | How long a pool must have been running before its end resets the restart wait to `RestartDelay`. At least `RestartDelayMax` |
 | `Plugins:Pools:Default:ShutdownTimeout` | `00:00:10` | At shutdown, both the deadline of the shutdown request and how long the backend then waits for the process to exit before it kills it. 1 s to 60 s |
 | `Plugins:Pools:Default:HeartbeatSeconds` | `5` | The heartbeat interval of the session. The session ends after three silent intervals. 1 to 30 |
-| `Plugins:Pools:Default:Types` | empty | The plugin type ids whose instances run in the pool process instead of the backend, matched ignoring case. Applies to native types; a WASM type named here starts as it does without the setting. A blank entry stops the backend at start. A pooled plugin has the baseline host services and the gated facades its grant holds, except `IHttpEgress`, `IHostTlsTrust`, `IObjectStorageAccess`, `IOutputPluginLocator` and the device state feeds, so list a type only when it needs none of them. For a listed type only the driver, output, notification and peer call capabilities are carried: its discovery, onboarding, HTTP endpoints, views, flows, drain and camera sources are not available. Changing the list takes effect when the backend restarts. On Helm, supply a list as `Plugins__Pools__Default__Types__0`, `Plugins__Pools__Default__Types__1` and so on |
+| `Plugins:Pools:Default:Types` | empty | The plugin type ids whose instances run in the pool process instead of the backend, matched ignoring case. Applies to native types; a WASM type named here starts as it does without the setting. A blank entry stops the backend at start. A pooled plugin has the baseline host services and the gated facades its grant holds, including, when the grant holds `http.outbound`, the vended HTTP client and `IHostTlsTrust`, whose requests go through the backend's proxy ([egress of a pooled plugin](../architecture/security/network-egress.md#egress-of-a-pooled-plugin)), and `IPluginConnectionOwnership`, whose lease the backend holds, except `IObjectStorageAccess`, `IOutputPluginLocator`, `IPluginConnectionOwnership` and the device state feeds, so list a type only when it needs none of them. For a listed type only the driver, output, notification and peer call capabilities are carried: its discovery, onboarding, HTTP endpoints, views, flows, drain and camera sources are not available. Changing the list takes effect when the backend restarts. On Helm, supply a list as `Plugins__Pools__Default__Types__0`, `Plugins__Pools__Default__Types__1` and so on |
 
 **Connection leases of pooled plugins.** A pooled plugin's connection lease is held by the backend and checked by the
 pool every 5 s, so the mutex must still be valid for at least 10 s after a renewal interval. The host refuses to start,

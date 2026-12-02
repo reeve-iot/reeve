@@ -1,0 +1,288 @@
+using System.Net;
+using System.Net.Sockets;
+using Microsoft.Extensions.Logging;
+
+namespace Reeve.Infrastructure.Plugins.Pools.Egress;
+
+internal sealed partial class Socks5Server(
+    ISocks5Authority authority,
+    TimeSpan handshakeTimeout,
+    int maxPendingHandshakes,
+    TimeProvider timeProvider,
+    ILogger logger) : IAsyncDisposable
+{
+    private static readonly TimeSpan AcceptRetryDelay = TimeSpan.FromMilliseconds(100);
+
+    private readonly Socks5WrongCredentialsLog wrongCredentials = new(timeProvider, logger);
+    private readonly Lock gate = new();
+    private readonly Lock lifecycle = new();
+    private readonly HashSet<Socks5Connection> open = [];
+    private readonly CancellationTokenSource stopSource = new();
+    private TaskCompletionSource idle = NewIdle(completed: true);
+    private TcpListener? listener;
+    private IPEndPoint? endPoint;
+    private Task acceptLoop = Task.CompletedTask;
+    private Task? stopping;
+    private bool startRequested;
+    private bool stopRequested;
+    private int pending;
+    private int saturated;
+    private int disposed;
+
+    public IPEndPoint EndPoint =>
+        endPoint ?? throw new InvalidOperationException("The SOCKS5 server has not been started.");
+
+    public int OpenConnections
+    {
+        get
+        {
+            lock (gate)
+            {
+                return open.Count;
+            }
+        }
+    }
+
+    public Task WhenIdleAsync()
+    {
+        lock (gate)
+        {
+            return idle.Task;
+        }
+    }
+
+    public Task StartAsync()
+    {
+        lock (lifecycle)
+        {
+            if (stopRequested || startRequested)
+            {
+                throw new InvalidOperationException("The SOCKS5 server was already started or stopped.");
+            }
+
+            startRequested = true;
+            var tcp = new TcpListener(IPAddress.Loopback, 0);
+            tcp.Start();
+            listener = tcp;
+            endPoint = (IPEndPoint)tcp.LocalEndpoint;
+            var stopToken = stopSource.Token;
+            acceptLoop = Task.Run(() => AcceptLoopAsync(tcp, stopToken));
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public Task StopAsync(CancellationToken cancellationToken)
+    {
+        var current = Volatile.Read(ref stopping);
+        if (current is null)
+        {
+            var source = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            current = Interlocked.CompareExchange(ref stopping, source.Task, null);
+            if (current is null)
+            {
+                current = source.Task;
+                _ = StopCoreAsync(source);
+            }
+        }
+
+        return current.WaitAsync(cancellationToken);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (Interlocked.Exchange(ref disposed, 1) == 1)
+        {
+            return;
+        }
+
+        await StopAsync(CancellationToken.None);
+        stopSource.Dispose();
+    }
+
+    private static TaskCompletionSource NewIdle(bool completed)
+    {
+        var source = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (completed)
+        {
+            source.SetResult();
+        }
+
+        return source;
+    }
+
+    private async Task StopCoreAsync(TaskCompletionSource done)
+    {
+        try
+        {
+            TcpListener? bound;
+            Task loop;
+            lock (lifecycle)
+            {
+                stopRequested = true;
+                bound = listener;
+                loop = acceptLoop;
+            }
+
+            await stopSource.CancelAsync();
+            bound?.Stop();
+            await loop;
+            Socks5Connection[] snapshot;
+            lock (gate)
+            {
+                snapshot = [.. open];
+            }
+
+            await Task.WhenAll(snapshot.Select(connection => connection.Completed));
+            done.SetResult();
+        }
+        catch (Exception exception)
+        {
+            done.SetException(exception);
+        }
+    }
+
+    private async Task AcceptLoopAsync(TcpListener tcp, CancellationToken stopToken)
+    {
+        try
+        {
+            await AcceptConnectionsAsync(tcp, stopToken);
+        }
+        catch (Exception exception)
+        {
+            TryLogAcceptStopped(exception);
+        }
+    }
+
+    private void TryLogAcceptStopped(Exception exception)
+    {
+        try
+        {
+            LogAcceptStopped(logger, exception);
+        }
+        catch (Exception)
+        {
+            return;
+        }
+    }
+
+    private void TryLogRefusing()
+    {
+        try
+        {
+            LogRefusing(logger, maxPendingHandshakes);
+        }
+        catch (Exception)
+        {
+            return;
+        }
+    }
+
+    private async Task AcceptConnectionsAsync(TcpListener tcp, CancellationToken stopToken)
+    {
+        while (!stopToken.IsCancellationRequested)
+        {
+            Socket accepted;
+            try
+            {
+                accepted = await tcp.AcceptSocketAsync(stopToken);
+            }
+            catch (Exception exception) when (stopToken.IsCancellationRequested
+                && exception is OperationCanceledException or ObjectDisposedException or InvalidOperationException or SocketException)
+            {
+                return;
+            }
+            catch (SocketException exception) when (exception.SocketErrorCode is SocketError.ConnectionReset or SocketError.ConnectionAborted)
+            {
+                continue;
+            }
+            catch (SocketException exception)
+            {
+                LogAcceptFailed(logger, exception);
+                try
+                {
+                    await Task.Delay(AcceptRetryDelay, timeProvider, stopToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+
+                continue;
+            }
+
+            Admit(accepted, stopToken);
+        }
+    }
+
+    private void ReleasePending()
+    {
+        if (Interlocked.Decrement(ref pending) < maxPendingHandshakes)
+        {
+            Volatile.Write(ref saturated, 0);
+        }
+    }
+
+    private void Admit(Socket accepted, CancellationToken stopToken)
+    {
+        if (Interlocked.Increment(ref pending) > maxPendingHandshakes)
+        {
+            ReleaseRefused();
+            if (Interlocked.Exchange(ref saturated, 1) == 0)
+            {
+                TryLogRefusing();
+                if (Volatile.Read(ref pending) < maxPendingHandshakes)
+                {
+                    Volatile.Write(ref saturated, 0);
+                }
+            }
+
+            accepted.Dispose();
+            return;
+        }
+
+        var connection = new Socks5Connection(accepted, authority, handshakeTimeout, ReleasePending, timeProvider, logger, stopToken, wrongCredentials);
+        lock (gate)
+        {
+            if (open.Add(connection) && open.Count == 1)
+            {
+                idle = NewIdle(completed: false);
+            }
+        }
+
+        _ = Task.Run(() => RunAsync(connection));
+    }
+
+    private void ReleaseRefused() => Interlocked.Decrement(ref pending);
+
+    private async Task RunAsync(Socks5Connection connection)
+    {
+        try
+        {
+            await connection.RunAsync();
+        }
+        finally
+        {
+            TaskCompletionSource? released = null;
+            lock (gate)
+            {
+                if (open.Remove(connection) && open.Count == 0)
+                {
+                    released = idle;
+                }
+            }
+
+            released?.TrySetResult();
+            connection.MarkCompleted();
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The egress proxy is refusing connections: {Limit} handshakes are pending")]
+    private static partial void LogRefusing(ILogger logger, int limit);
+
+    [LoggerMessage(Level = LogLevel.Critical, Message = "The egress proxy stopped accepting connections")]
+    private static partial void LogAcceptStopped(ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The SOCKS5 server failed to accept a connection and tries again.")]
+    private static partial void LogAcceptFailed(ILogger logger, Exception exception);
+}

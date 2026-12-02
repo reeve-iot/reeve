@@ -30,7 +30,8 @@ public sealed record CreateInstanceRequest(
     bool AllDeviceTypesGranted,
     IReadOnlyList<string> GrantedDeviceTypes,
     int MinimumLogLevel,
-    IReadOnlyList<string> Facades);
+    IReadOnlyList<string> Facades,
+    PoolEgressSettings? Egress = null);
 
 public sealed record InstanceCapabilities(
     bool Input,

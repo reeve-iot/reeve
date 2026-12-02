@@ -832,11 +832,13 @@ and dispose before it exits.
 
 ### The backend answers the pool's host calls and stands in for the plugin
 
-The backend answers the seven baseline targets by calling the instance's own host services: `host.log` writes to the
+The backend answers the 47 `host.*` targets: the seven baseline targets by calling the instance's own host services: `host.log` writes to the
 instance's logger at the entry's level with its exception text appended (a non-zero dropped count becomes one warning),
 `host.audit` passes the metadata on as JSON, `host.device-event` calls the sink member its kind names,
 `host.issue.raise` and `host.issue.clear` call the issue registry, and `host.protect` and `host.unprotect` call the
-instance's data protector. A call resolves its instance among the instances bound to the replica it arrived from; any
+instance's data protector. The gated targets are listed in
+[a pooled plugin's host services](#a-pooled-plugins-host-services), and the four egress targets are described in
+[a pooled plugin's HTTP egress](#a-pooled-plugins-http-egress); `host.tls.roots` answers from the backend's TLS options. A call resolves its instance among the instances bound to the replica it arrived from; any
 other id is refused `instance_unknown`. A facade that throws fails only that call, so the session carries on, and the
 failure travels as a code with string data. `HostFaultMapping` maps `PluginPermissionDeniedException` to
 `permission_denied` (data `permission`), `PeerPluginNotAvailableException` to `peer_not_available` (data `pluginTypeId`
@@ -887,8 +889,9 @@ assembly and its own build never asks the pool. On a miss the replica calls `plu
 with a 30 s deadline and stores the answer; two replicas of one build that store the same key both succeed and keep one
 row. A row for an assembly that is not installed, or for another build, stays in place.
 
-Starting the plugin waits for the local replica of the default pool, binds the instance to the replica before it calls
-`plugin.create` with the 30 s lifecycle budget, so host calls made while the plugin is created are accepted, then calls
+Starting the plugin waits for the local replica of the default pool, opens the instance's egress credentials, binds the
+instance to the replica before it calls `plugin.create` with the 30 s lifecycle budget, so host calls made while the
+plugin is created are accepted, then calls
 `plugin.start` with the same budget; a failure attempts `plugin.dispose` once while the instance is still bound, so the plugin's log of the failure and the
 host calls of its dispose are served, and unbinds the instance afterwards. A start that is cancelled, which includes one
 that hit its 30 s bound, unbinds first: the plugin manager disposes the host services as soon as it stops waiting, so the
@@ -947,10 +950,13 @@ The backend names the gated facades the instance's host services hold in `Create
 creates the instance. `TryGet<T>()` in the pool answers the stub registered for `T` when its facade name is among them
 and `null` when it is not, so a facade the grant does not hold reads the same in the pool as in the backend. The pool
 creates a stub at the first call, answers the same object afterwards and disposes it with the host services. The
-interfaces `IHttpEgress`, `IHostTlsTrust`, `IObjectStorageAccess` and `IOutputPluginLocator` are not carried:
-`TryGet<T>()` answers `null` for them whatever the grant, and a type that needs one is not listed. The device state
-feeds of `IDeviceReadAccess` exist, but `Subscribe` throws `NotSupportedException` and `Unsubscribe` does nothing, so a
-type that needs a feed is not listed either.
+interfaces `IObjectStorageAccess` and `IOutputPluginLocator` are not carried: `TryGet<T>()` answers `null` for them
+whatever the grant, and a type that needs one is not listed. `IHttpEgress` and `IHostTlsTrust` are carried when the
+grant holds `http.outbound`, as [a pooled plugin's HTTP egress](#a-pooled-plugins-http-egress) describes; their four
+`host.*` targets are not in the table below. `IPluginConnectionOwnership` is carried without a grant, as
+[a pooled plugin holds its connection lease through the backend](#a-pooled-plugin-holds-its-connection-lease-through-the-backend)
+describes. The device state feeds of `IDeviceReadAccess` exist, but `Subscribe` throws `NotSupportedException` and
+`Unsubscribe` does nothing, so a type that needs a feed is not listed either.
 
 | Facade | Interface | `host.*` targets |
 |---|---|---|
@@ -1070,6 +1076,35 @@ when the instance is stopped or disposed, when its start fails and when its pool
 when an instance is unbound. A registration that arrives after the instance was unbound is cleared at once, so a
 stopped instance leaves no context behind. Registering for another instance is refused in the pool and never reaches the
 backend.
+
+### A pooled plugin's HTTP egress
+
+An instance whose host services hold `IHttpEgress`, which is to say whose grant holds `http.outbound`, has the vended
+client in the pool. `plugin.create` names `http.egress` (and `tls.trust` when the host services hold `IHostTlsTrust`)
+among the facades and carries the instance's proxy settings: the proxy's host and port, the user name (the instance id),
+the password, the connect timeout and the cap of the client's response buffer. The backend opens the credentials before it
+binds the instance, so no host call and no plugin code runs before they exist, and every way a start ends without
+a running instance (a failed create or start, a cancelled start, a lost replica) refuses them. Disposing the
+instance, replacing its binding and losing the pool do the same through the cleanup of the binding. A restart
+draws a new password.
+
+The client in the pool is a handler chain over the SOCKS5 proxy: a redirect is followed only by the safe redirect
+handler and every hop is a new request that passes the same admission, and a host and port not yet admitted is asked, HTTP/3 is never negotiated, and the pool
+logs each call. The proxy, the checks it makes and what the
+backend and the pool each vouch for are described in
+[egress of a pooled plugin](security/network-egress.md#egress-of-a-pooled-plugin).
+
+The backend answers four targets for it, each resolved among the instances bound to the calling replica:
+
+| Target | Answers | Faults |
+|---|---|---|
+| `host.egress.admit` | whether the instance's grant admits a host and port; a no is recorded as blocked egress | `facade_not_granted` for an instance without `http.outbound`, `argument_invalid` for a host that is not a name or an address literal and for a port outside 1 to 65535, `instance_unknown` |
+| `host.tls.roots` | the operator's listed CA roots as PEM | `instance_unknown` |
+| `host.tls.rejected` | files a certificate rejection for the instance | `facade_not_granted`, `argument_invalid` for text beyond its bounds or holding a control character, a host that is not a name or an address literal, a port outside 1 to 65535, a host and port the grant does not admit, and policy errors outside the SSL policy error flags, `instance_unknown` |
+| `host.tls.accepted` | files an acceptance, which can clear a rejection | `facade_not_granted`, `argument_invalid` for a host that is not a name or an address literal, a port outside 1 to 65535, and a host and port the grant does not admit, `instance_unknown` |
+
+The pool asks `host.egress.admit` only to choose the exception: a refused host throws
+`PluginEgressNotAllowedException` before any connection exists. The proxy enforces the grant itself.
 
 ### A pooled plugin holds its connection lease through the backend
 

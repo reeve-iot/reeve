@@ -15,6 +15,7 @@ using Reeve.Infrastructure.Plugins.Pools.Leases;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Tests.Cluster.Mutex;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.PluginAbstractions;
@@ -91,7 +92,7 @@ internal sealed class LeaseReplica : IAsyncDisposable
         recovery = new PoolLossRecovery(Supervisor, Instances, Manager, NullLogger<PoolLossRecovery>.Instance);
         var assemblyPath = PoolFixtureAssemblies.PathOf("PoolLeasePlugin");
         var descriptor = new PluginTypeDescriber().Describe(new DescribeTypeRequest(assemblyPath, LeaseCluster.PluginTypeId));
-        factory = new PooledPluginFactory(descriptor, assemblyPath, late, Instances, cluster.Time);
+        factory = new PooledPluginFactory(descriptor, assemblyPath, late, Instances, cluster.Time, PooledEgressParts.WithoutGates);
     }
 
     public static TimeSpan RestartDelay { get; } = TimeSpan.FromMilliseconds(100);

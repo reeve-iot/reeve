@@ -1,6 +1,7 @@
 using System.Net.Http.Headers;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Domain.Entities;
+using Reeve.Egress;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 
@@ -44,8 +45,6 @@ public static class RepositoryAuthorization
 
     public const string UnscopedCredentialDetail = Reeve.Application.Repositories.RepositoryCredentialScope.UnscopedDetail;
 
-    private const string GitLabProjectsApiPrefix = "/api/v4/projects/";
-
     private static readonly string[] GitHubCredentialHosts =
         ["github.com", "api.github.com", "raw.githubusercontent.com", "codeload.github.com"];
 
@@ -84,7 +83,7 @@ public static class RepositoryAuthorization
             return false;
 
         var projectPath = GitLabProjectPath(repo);
-        if (projectPath.Length == 0 || HasDotSegment(req.AbsolutePath))
+        if (projectPath.Length == 0 || GitLabRedirects.HasDotSegment(req.AbsolutePath))
             return false;
 
         var requestPath = req.AbsolutePath.Trim('/');
@@ -92,42 +91,8 @@ public static class RepositoryAuthorization
             || requestPath.StartsWith(projectPath + "/", StringComparison.OrdinalIgnoreCase))
             return true;
 
-        return ApiProjectOf(req) is { } apiProject
+        return GitLabRedirects.ApiProjectOf(req) is { } apiProject
             && apiProject.Equals(Uri.UnescapeDataString(projectPath), StringComparison.OrdinalIgnoreCase);
-    }
-
-    public static bool StaysInGitLabProject(Uri from, Uri to) =>
-        from.Scheme == Uri.UriSchemeHttps
-        && to.Scheme == Uri.UriSchemeHttps
-        && from.Host.Equals(to.Host, StringComparison.OrdinalIgnoreCase)
-        && from.Port == to.Port
-        && GitLabProjectOfRequest(from) is { } source
-        && GitLabProjectOfRequest(to) is { } target
-        && source.Equals(target, StringComparison.OrdinalIgnoreCase);
-
-    private static string? ApiProjectOf(Uri request)
-    {
-        if (!request.AbsolutePath.StartsWith(GitLabProjectsApiPrefix, StringComparison.OrdinalIgnoreCase))
-            return null;
-
-        var afterPrefix = request.AbsolutePath[GitLabProjectsApiPrefix.Length..];
-        var slash = afterPrefix.IndexOf('/');
-        return Uri.UnescapeDataString(slash >= 0 ? afterPrefix[..slash] : afterPrefix);
-    }
-
-    private static string? GitLabProjectOfRequest(Uri request)
-    {
-        if (HasDotSegment(request.AbsolutePath))
-            return null;
-
-        if (ApiProjectOf(request) is { } apiProject)
-            return apiProject.Contains('/') ? apiProject : null;
-
-        var segments = request.AbsolutePath.Trim('/').Split('/');
-        var marker = Array.IndexOf(segments, "-");
-        if (marker < 2 || segments[..marker].Any(segment => segment.Contains("%2F", StringComparison.OrdinalIgnoreCase)))
-            return null;
-        return Uri.UnescapeDataString(string.Join('/', segments[..marker]));
     }
 
     private static string GitLabProjectPath(Uri repo)
@@ -139,7 +104,4 @@ public static class RepositoryAuthorization
             projectPath = projectPath[..^4].TrimEnd('/');
         return projectPath;
     }
-
-    private static bool HasDotSegment(string escapedPath) =>
-        escapedPath.Split('/').Select(Uri.UnescapeDataString).Any(segment => segment is "." or "..");
 }

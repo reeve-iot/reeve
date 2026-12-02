@@ -7,6 +7,7 @@ using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Xunit;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 
@@ -104,7 +105,8 @@ public sealed class PooledPeerTextTests
                 PoolHostFakes.Create().Host,
                 replicas,
                 new PooledInstances(),
-                TimeProvider.System);
+                TimeProvider.System,
+                PooledEgressParts.WithoutGates);
             await plugin.StartAsync(CancellationToken.None);
             return new Rig(
                 plugin,
