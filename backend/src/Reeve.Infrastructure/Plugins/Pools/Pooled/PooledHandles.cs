@@ -16,6 +16,8 @@ internal static class PooledHandleLimits
     public static readonly TimeSpan IdleTimeout = TimeSpan.FromMinutes(2);
 }
 
+internal sealed record PooledHandleCap(int Max, string Code, string Message);
+
 internal interface IPooledHandleAbort
 {
     void Abort();
@@ -49,14 +51,14 @@ internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<P
 
     private bool disposed;
 
-    public Guid Open(PooledBinding binding, IAsyncDisposable resource, bool closeWhenIdle, int? maxOfType = null, string? maxOfTypeMessage = null, string? maxOfTypeCode = null)
+    public Guid Open(PooledBinding binding, IAsyncDisposable resource, bool closeWhenIdle, PooledHandleCap? cap = null)
     {
         var handleId = Guid.NewGuid();
-        Open(binding, handleId, resource, closeWhenIdle, maxOfType, maxOfTypeMessage, maxOfTypeCode);
+        Open(binding, handleId, resource, closeWhenIdle, cap);
         return handleId;
     }
 
-    public void Open(PooledBinding binding, Guid handleId, IAsyncDisposable resource, bool closeWhenIdle, int? maxOfType = null, string? maxOfTypeMessage = null, string? maxOfTypeCode = null)
+    public void Open(PooledBinding binding, Guid handleId, IAsyncDisposable resource, bool closeWhenIdle, PooledHandleCap? cap = null)
     {
         var entry = new Entry(binding, handleId, resource);
         Exception? refusal = null;
@@ -78,9 +80,9 @@ internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<P
                 {
                     refusal = new PoolCallException(HandleCodes.Limit, $"The instance holds {PooledHandleLimits.MaxPerInstance} open handles, the most it may.");
                 }
-                else if (maxOfType is { } most && handles.Values.Count(held => held.Resource.GetType() == resource.GetType()) >= most)
+                else if (cap is not null && handles.Values.Count(held => held.Resource.GetType() == resource.GetType()) >= cap.Max)
                 {
-                    refusal = new PoolCallException(maxOfTypeCode ?? HandleCodes.Limit, maxOfTypeMessage ?? $"The instance holds {most} open handles of this kind, the most it may.");
+                    refusal = new PoolCallException(cap.Code, cap.Message);
                 }
                 else if (handles.ContainsKey(handleId))
                 {

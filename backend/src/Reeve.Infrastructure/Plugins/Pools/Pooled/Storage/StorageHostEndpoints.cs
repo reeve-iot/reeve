@@ -82,13 +82,13 @@ internal sealed class StorageHostEndpoints(HostEndpoints endpoints, PooledHandle
                 throw new PoolCallException(HostFaultCodes.ArgumentInvalid, $"The object of {request.SizeHint} bytes exceeds the maximum of {storage.Limits.MaxObjectSizeBytes} bytes.");
             }
 
-            var upload = PooledUpload.Start(storage, request.Key, request.SizeHint, new PutOptions(request.Sensitive));
+            var upload = PooledUpload.Create(storage, request.Key, request.SizeHint, new PutOptions(request.Sensitive));
             var handleId = handles.Open(
                 binding,
                 upload,
                 closeWhenIdle: true,
-                PooledHandleLimits.MaxUploadsPerInstance,
-                "The instance has too many uploads open.");
+                new PooledHandleCap(PooledHandleLimits.MaxUploadsPerInstance, HandleCodes.Limit, "The instance has too many uploads open."));
+            upload.Start();
             return Task.FromResult(new StorageWriteOpenResponse(handleId));
         });
 

@@ -8,9 +8,13 @@ using Reeve.PluginHost.Protocol.Plugins;
 
 namespace Reeve.PluginHost.Storage;
 
-internal sealed class PoolObjectStorage(Guid instanceId, HostCalls calls) : IObjectStorage
+internal sealed class PoolObjectStorage(Guid instanceId, HostCalls calls, TimeProvider timeProvider) : IObjectStorage
 {
     public static readonly TimeSpan CommitDeadline = TimeSpan.FromMinutes(2);
+
+    public static readonly TimeSpan ReadOpenDeadline = TimeSpan.FromMinutes(2);
+
+    public static readonly TimeSpan FlushInterval = TimeSpan.FromSeconds(30);
 
     private static readonly PoolStorageJson Json = PoolStorageJson.Default;
 
@@ -149,27 +153,29 @@ internal sealed class PoolObjectStorage(Guid instanceId, HostCalls calls) : IObj
                 var buffer = ArrayPool<byte>.Shared.Rent(StorageWireLimits.ChunkBytes);
                 try
                 {
-                    int filled;
-                    do
+                    var filled = 0;
+                    var lastSent = timeProvider.GetTimestamp();
+                    while (true)
                     {
-                        filled = 0;
-                        while (filled < StorageWireLimits.ChunkBytes)
+                        var read = await source.ReadAsync(buffer.AsMemory(filled, StorageWireLimits.ChunkBytes - filled), token).ConfigureAwait(false);
+                        if (read == 0)
                         {
-                            var read = await source.ReadAsync(buffer.AsMemory(filled, StorageWireLimits.ChunkBytes - filled), token).ConfigureAwait(false);
-                            if (read == 0)
-                            {
-                                break;
-                            }
-
-                            filled += read;
+                            break;
                         }
 
-                        if (filled > 0)
+                        filled += read;
+                        if (filled == StorageWireLimits.ChunkBytes || timeProvider.GetElapsedTime(lastSent) >= FlushInterval)
                         {
                             await WriteChunkAsync(handleId, buffer.AsSpan(0, filled).ToArray(), token).ConfigureAwait(false);
+                            filled = 0;
+                            lastSent = timeProvider.GetTimestamp();
                         }
                     }
-                    while (filled == StorageWireLimits.ChunkBytes);
+
+                    if (filled > 0)
+                    {
+                        await WriteChunkAsync(handleId, buffer.AsSpan(0, filled).ToArray(), token).ConfigureAwait(false);
+                    }
                 }
                 finally
                 {
@@ -217,7 +223,7 @@ internal sealed class PoolObjectStorage(Guid instanceId, HostCalls calls) : IObj
     internal void CloseInBackground(Guid handleId) => _ = CloseAsync(handleId);
 
     private Task<StorageReadOpenResponse> ReadOpenAsync(string key, CancellationToken cancellationToken) =>
-        SendAsync(StorageTargets.ReadOpen, new StorageKeyRequest(instanceId, key), Json.StorageKeyRequest, Json.StorageReadOpenResponse, cancellationToken);
+        SendAsync(StorageTargets.ReadOpen, new StorageKeyRequest(instanceId, key), Json.StorageKeyRequest, Json.StorageReadOpenResponse, cancellationToken, ReadOpenDeadline);
 
     private Task WriteChunkAsync(Guid handleId, byte[] data, CancellationToken cancellationToken) =>
         SendAsync(StorageTargets.WriteChunk, new StorageWriteChunkRequest(instanceId, handleId, data), Json.StorageWriteChunkRequest, PoolProtocolJson.Default.PoolEmpty, cancellationToken);

@@ -19,7 +19,7 @@ internal sealed partial class PoolFacades : IAsyncDisposable
     {
         granted = request.Facades.ToHashSet(StringComparer.Ordinal);
         this.logger = logger;
-        Add<IObjectStorageAccess>(HostFacades.Storage, () => new PoolObjectStorageAccess(new PoolObjectStorage(request.InstanceId, calls)));
+        Add<IObjectStorageAccess>(HostFacades.Storage, () => new PoolObjectStorageAccess(new PoolObjectStorage(request.InstanceId, calls, timeProvider)));
         Add<PoolStateFeeds>(HostFacades.DevicesRead, () => new PoolStateFeeds(request.InstanceId, calls, instanceLogger ?? logger));
     }
 

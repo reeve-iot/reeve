@@ -1,4 +1,3 @@
-using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Configuration.Snapshots;
 using Reeve.Infrastructure.Workloads.ManagedState;
 using Reeve.Infrastructure.ObjectStorage.Providers;
@@ -907,7 +906,7 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<IOptions<Reeve.Infrastructure.Plugins.Pools.PluginPoolsOptions>>()));
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.BaselineHostEndpoints>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolHostEndpoints>(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.BaselineHostEndpoints>());
-        services.AddPoolStreams();
+        Reeve.Infrastructure.Plugins.Pools.Pooled.PoolStreamsRegistration.AddPoolStreams(services);
         services.AddPluginPoolHostedServices();
         services.AddHostedService<Reeve.Infrastructure.Plugins.PluginInstanceRecoveryHostedService>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.PluginInstanceOutageRecorder>();

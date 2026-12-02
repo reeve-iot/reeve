@@ -283,7 +283,6 @@ public sealed class StorageReadEndpointsTests
         (await open.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HandleCodes.Limit);
         var stream = rig.Storage.OpenedStreams.Single();
         await stream.DisposedSignal.WaitAsync(Guard);
-        await SettleAsync();
         stream.DisposeCalls.Should().Be(1);
     }
 
@@ -301,7 +300,6 @@ public sealed class StorageReadEndpointsTests
 
         (await open.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HandleCodes.Limit);
         await WaitUntilAsync(() => rig.Storage.ListingDisposals >= 1);
-        await SettleAsync();
         rig.Storage.ListingDisposals.Should().Be(1);
         rig.Storage.OpenListings.Should().Be(0);
     }
@@ -412,14 +410,6 @@ public sealed class StorageReadEndpointsTests
         for (var index = 0; index < PooledHandleLimits.MaxPerInstance; index++)
         {
             rig.Handles.Open(rig.Binding, new Filler(), closeWhenIdle: false);
-        }
-    }
-
-    private static async Task SettleAsync()
-    {
-        for (var turn = 0; turn < 50; turn++)
-        {
-            await Task.Yield();
         }
     }
 

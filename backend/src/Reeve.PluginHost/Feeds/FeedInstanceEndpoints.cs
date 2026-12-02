@@ -37,13 +37,13 @@ internal sealed class FeedInstanceEndpoints : IPoolInstanceEndpoints
         Func<PoolStateFeeds, CancellationToken, Task<bool>> deliver,
         CancellationToken cancellationToken)
     {
+        if (instances.IsCreating(instanceId))
+        {
+            throw new PoolCallException(PluginCallCodes.InstanceUnknown, $"The instance {instanceId:N} is still being created and cannot take a delivery yet.");
+        }
+
         if (instances.HostServicesOf(instanceId)?.TryGet<PoolStateFeeds>() is not { } feeds)
         {
-            if (instances.IsCreating(instanceId))
-            {
-                throw new PoolCallException(PluginCallCodes.InstanceUnknown, $"The instance {instanceId:N} is still being created and cannot take a delivery yet.");
-            }
-
             return new FeedDeliveryResponse(false);
         }
 

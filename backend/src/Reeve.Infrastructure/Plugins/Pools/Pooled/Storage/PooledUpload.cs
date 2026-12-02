@@ -15,13 +15,21 @@ internal sealed class PooledUpload : IAsyncDisposable, IPooledHandleAbort
         useSynchronizationContext: false));
 
     private readonly CancellationTokenSource abort = new();
-    private readonly Task put;
+    private readonly TaskCompletionSource putCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly IObjectStorage storage;
+    private readonly string key;
+    private readonly long? sizeHint;
+    private readonly PutOptions options;
     private int state;
     private int disposed;
+    private int startState;
 
     private PooledUpload(IObjectStorage storage, string key, long? sizeHint, PutOptions options)
     {
-        put = RunPutAsync(storage, key, sizeHint, options);
+        this.storage = storage;
+        this.key = key;
+        this.sizeHint = sizeHint;
+        this.options = options;
     }
 
     private enum UploadState
@@ -32,8 +40,28 @@ internal sealed class PooledUpload : IAsyncDisposable, IPooledHandleAbort
         Aborted,
     }
 
-    public static PooledUpload Start(IObjectStorage storage, string key, long? sizeHint, PutOptions options) =>
+    private enum StartState
+    {
+        NotStarted,
+        Started,
+        Refused,
+    }
+
+    private Task Put => putCompletion.Task;
+
+    public static PooledUpload Create(IObjectStorage storage, string key, long? sizeHint, PutOptions options) =>
         new(storage, key, sizeHint, options);
+
+    public void Start()
+    {
+        if (Volatile.Read(ref state) != (int)UploadState.Open
+            || Interlocked.CompareExchange(ref startState, (int)StartState.Started, (int)StartState.NotStarted) != (int)StartState.NotStarted)
+        {
+            return;
+        }
+
+        _ = RunPutAsync();
+    }
 
     public async Task WriteAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken)
     {
@@ -83,9 +111,18 @@ internal sealed class PooledUpload : IAsyncDisposable, IPooledHandleAbort
             return;
         }
 
+        if (Interlocked.CompareExchange(ref startState, (int)StartState.Refused, (int)StartState.NotStarted) == (int)StartState.NotStarted)
+        {
+            Interlocked.Exchange(ref state, (int)UploadState.Aborted);
+            await pipe.Reader.CompleteAsync().ConfigureAwait(false);
+            await pipe.Writer.CompleteAsync(new OperationCanceledException("The upload was closed before it was committed.")).ConfigureAwait(false);
+            putCompletion.TrySetCanceled();
+            return;
+        }
+
         try
         {
-            if (!put.IsCompleted)
+            if (!Put.IsCompleted)
             {
                 Interlocked.Exchange(ref state, (int)UploadState.Aborted);
                 await abort.CancelAsync().ConfigureAwait(false);
@@ -96,7 +133,7 @@ internal sealed class PooledUpload : IAsyncDisposable, IPooledHandleAbort
             await pipe.Writer.CompleteAsync(new OperationCanceledException("The upload was closed before it was committed.")).ConfigureAwait(false);
             try
             {
-                await put.ConfigureAwait(false);
+                await Put.ConfigureAwait(false);
             }
             catch
             {
@@ -128,7 +165,7 @@ internal sealed class PooledUpload : IAsyncDisposable, IPooledHandleAbort
     {
         try
         {
-            await put.WaitAsync(cancellationToken).ConfigureAwait(false);
+            await Put.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && IsAborted)
         {
@@ -136,15 +173,30 @@ internal sealed class PooledUpload : IAsyncDisposable, IPooledHandleAbort
         }
     }
 
-    private async Task RunPutAsync(IObjectStorage storage, string key, long? sizeHint, PutOptions options)
+    private async Task RunPutAsync()
     {
+        Exception? failure = null;
         try
         {
             await storage.PutStreamAsync(key, pipe.Reader.AsStream(), sizeHint, options, abort.Token).ConfigureAwait(false);
         }
-        finally
+        catch (Exception exception)
         {
-            await pipe.Reader.CompleteAsync().ConfigureAwait(false);
+            failure = exception;
+        }
+
+        await pipe.Reader.CompleteAsync().ConfigureAwait(false);
+        switch (failure)
+        {
+            case null:
+                putCompletion.TrySetResult();
+                break;
+            case OperationCanceledException canceled:
+                putCompletion.TrySetCanceled(canceled.CancellationToken);
+                break;
+            default:
+                putCompletion.TrySetException(failure);
+                break;
         }
     }
 }

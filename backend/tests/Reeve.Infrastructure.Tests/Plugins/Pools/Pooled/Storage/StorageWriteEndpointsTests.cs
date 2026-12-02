@@ -253,7 +253,7 @@ public sealed class StorageWriteEndpointsTests
     }
 
     [Fact]
-    public async Task The_fifth_concurrent_upload_is_refused_and_its_put_ended_cancelled()
+    public async Task The_fifth_concurrent_upload_is_refused_before_any_put_is_started()
     {
         await using var rig = await StorageEndpointRig.StartAsync();
         var handles = new List<Guid>();
@@ -265,9 +265,8 @@ public sealed class StorageWriteEndpointsTests
         var fifth = () => rig.WriteOpenAsync("u-fifth");
 
         (await fifth.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HandleCodes.Limit);
-        var refused = rig.Storage.Puts.Single(put => put.Key == "u-fifth");
-        await refused.Ended.WaitAsync(Guard);
-        refused.Token.IsCancellationRequested.Should().BeTrue();
+        rig.Storage.Puts.Should().NotContain(put => put.Key == "u-fifth");
+        rig.Storage.Puts.Should().HaveCount(PooledHandleLimits.MaxUploadsPerInstance);
         rig.Storage.Keys.Should().BeEmpty();
         rig.Handles.Count<PooledUpload>(rig.Binding).Should().Be(PooledHandleLimits.MaxUploadsPerInstance);
 
@@ -407,7 +406,7 @@ public sealed class StorageWriteEndpointsTests
     }
 
     [Fact]
-    public async Task An_open_refused_at_the_handle_limit_aborts_the_put_it_started()
+    public async Task An_open_refused_at_the_handle_limit_starts_no_put()
     {
         await using var rig = await StorageEndpointRig.StartAsync();
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -422,9 +421,7 @@ public sealed class StorageWriteEndpointsTests
             var open = () => rig.WriteOpenAsync("refused");
 
             (await open.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HandleCodes.Limit);
-            var put = rig.Storage.Puts.Single();
-            await put.Ended.WaitAsync(Guard);
-            put.Token.IsCancellationRequested.Should().BeTrue();
+            rig.Storage.Puts.Should().BeEmpty();
             rig.Storage.Keys.Should().BeEmpty();
         }
         finally

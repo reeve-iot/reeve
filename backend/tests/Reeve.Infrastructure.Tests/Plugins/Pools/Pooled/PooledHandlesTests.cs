@@ -51,6 +51,27 @@ public sealed class PooledHandlesTests
     }
 
     [Fact]
+    public async Task A_cap_counts_the_handles_of_the_same_type_and_refuses_with_its_own_code_and_message()
+    {
+        var handles = Handles();
+        var binding = Bind();
+        var cap = new PooledHandleCap(2, "kind_limit", "Too many of this kind.");
+        handles.Open(binding, new Tracked(), closeWhenIdle: false, cap);
+        handles.Open(binding, new OtherTracked(), closeWhenIdle: false, cap);
+        handles.Open(binding, new OtherTracked(), closeWhenIdle: false, cap);
+        handles.Open(binding, new Tracked(), closeWhenIdle: false, cap);
+        var surplus = new Tracked();
+
+        var refusal = Record.Exception(() => handles.Open(binding, surplus, closeWhenIdle: false, cap));
+
+        refusal.Should().BeOfType<PoolCallException>().Which.Code.Should().Be("kind_limit");
+        refusal!.Message.Should().Be("Too many of this kind.");
+        await surplus.Disposed.WaitAsync(Guard);
+        handles.Count<Tracked>(binding).Should().Be(2);
+        handles.Count<OtherTracked>(binding).Should().Be(2);
+    }
+
+    [Fact]
     public async Task The_handle_after_the_limit_is_refused_and_its_resource_disposed()
     {
         var handles = Handles();

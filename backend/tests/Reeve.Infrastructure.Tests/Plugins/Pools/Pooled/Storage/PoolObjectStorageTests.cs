@@ -354,7 +354,7 @@ public sealed class PoolObjectStorageTests
             Calls = new RecordingPoolCaller(gated);
             Calls.OnAnswered(StorageTargets.Close, () => closeAnswered.TrySetResult());
             HostCalls = new HostCalls(inner.InstanceId, Calls);
-            Storage = new PoolObjectStorage(inner.InstanceId, HostCalls);
+            Storage = new PoolObjectStorage(inner.InstanceId, HostCalls, TimeProvider.System);
         }
 
         public InMemoryObjectStorage Backend => inner.Storage;
