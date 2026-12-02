@@ -979,7 +979,7 @@ an instance are its commands, typed commands, resync, redescribe, notifications 
 create, start, stop, dispose and health calls are urgent, carry no owner and count toward neither limit. From the pool,
 every call of an instance counts toward its 16 except the calls a plugin blocks a thread on (the data protector,
 `GetPeers()` and the registration and removal of an OAuth refresh context). Those are urgent and count toward neither
-limit.
+limit; they share the 8 urgent places of the pool's direction with every instance of the pool process.
 
 A failure of a facade call crosses as a code, a message and at most 8 named string values; a serialized exception never
 crosses. The pool re-creates the exception the SDK documents for the code and gives the plugin nothing else, and
