@@ -28,14 +28,20 @@ internal sealed class PoolRig : IAsyncDisposable
     private Hold? heldDeviceEvents;
     private Hold? heldLogs;
 
-    private PoolRig(Action<PoolPluginLoadContext>? contextCreated, PoolSessionOptions? sessionOptions)
+    private PoolRig(Action<PoolPluginLoadContext>? contextCreated, PoolSessionOptions? sessionOptions, IReadOnlyList<IPoolInstanceEndpoints>? instanceEndpoints, Action<PoolSession>? backendHandlers)
     {
         Pair = new SessionPair(sessionOptions);
         HostTime = new ObservedTimeProvider();
         Caller = new GatedPoolCaller(Pair.B, Pair.TimeB);
         Host = new PoolInstanceHost(Caller, HostTime, Logs) { ContextCreated = contextCreated };
         Host.Register(Pair.B);
+        foreach (var endpoints in instanceEndpoints ?? [])
+        {
+            endpoints.Register(Pair.B, Host);
+        }
+
         RegisterBackend();
+        backendHandlers?.Invoke(Pair.A);
     }
 
     public SessionPair Pair { get; }
@@ -44,9 +50,13 @@ internal sealed class PoolRig : IAsyncDisposable
     public GatedPoolCaller Caller { get; }
     public PoolInstanceHost Host { get; }
 
-    public static async Task<PoolRig> StartAsync(Action<PoolPluginLoadContext>? contextCreated = null, PoolSessionOptions? sessionOptions = null)
+    public static async Task<PoolRig> StartAsync(
+        Action<PoolPluginLoadContext>? contextCreated = null,
+        PoolSessionOptions? sessionOptions = null,
+        IReadOnlyList<IPoolInstanceEndpoints>? instanceEndpoints = null,
+        Action<PoolSession>? backendHandlers = null)
     {
-        var rig = new PoolRig(contextCreated, sessionOptions);
+        var rig = new PoolRig(contextCreated, sessionOptions, instanceEndpoints, backendHandlers);
         await rig.Pair.StartAsync();
         return rig;
     }

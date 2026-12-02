@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Feeds;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Storage;
 
@@ -14,11 +15,12 @@ internal sealed partial class PoolFacades : IAsyncDisposable
     private readonly ILogger logger;
     private bool disposed;
 
-    public PoolFacades(CreateInstanceRequest request, HostCalls calls, TimeProvider timeProvider, ILogger logger)
+    public PoolFacades(CreateInstanceRequest request, HostCalls calls, TimeProvider timeProvider, ILogger logger, ILogger? instanceLogger = null)
     {
         granted = request.Facades.ToHashSet(StringComparer.Ordinal);
         this.logger = logger;
         Add<IObjectStorageAccess>(HostFacades.Storage, () => new PoolObjectStorageAccess(new PoolObjectStorage(request.InstanceId, calls)));
+        Add<PoolStateFeeds>(HostFacades.DevicesRead, () => new PoolStateFeeds(request.InstanceId, calls, instanceLogger ?? logger));
     }
 
     public T? TryGet<T>()
