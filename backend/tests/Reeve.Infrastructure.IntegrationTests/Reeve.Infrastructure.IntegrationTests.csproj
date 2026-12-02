@@ -44,6 +44,7 @@
     <ProjectReference Include="..\..\src\Reeve.PluginHost\Reeve.PluginHost.csproj" />
     <PackageReference Include="ReeveWorkflow.EntityFrameworkCore" />
     <ProjectReference Include="..\Fixtures\PluginWithConfigSchema\PluginWithConfigSchema.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\Fixtures\PluginForPool\PluginForPool.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginWithDuplicateId\PluginWithDuplicateId.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginWithThrowingFactory\PluginWithThrowingFactory.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginWithInvalidManifest\PluginWithInvalidManifest.csproj" ReferenceOutputAssembly="false" />
@@ -89,6 +90,12 @@
     <Compile Include="..\Shared\TestPluginRuntimeRecords.cs" Link="Shared\TestPluginRuntimeRecords.cs" />
     <Compile Include="..\Shared\TestBlockRetirements.cs" Link="Shared\TestBlockRetirements.cs" />
     <Compile Include="..\Shared\ObservationTestPlugin.cs" Link="Shared\ObservationTestPlugin.cs" />
+    <Compile Include="..\Shared\Pools\ProbeFile.cs" Link="Shared\Pools\ProbeFile.cs" />
+    <Compile Include="..\Shared\Pools\PoolFixtureAssemblies.cs" Link="Shared\Pools\PoolFixtureAssemblies.cs" />
+    <Compile Include="..\Reeve.Infrastructure.Tests\Plugins\Pools\Pooled\PoolHostFakes.cs" Link="Shared\Pools\PoolHostFakes.cs" />
+    <Compile Include="..\Reeve.Infrastructure.Tests\Plugins\Pools\Pooled\RecordingLogger.cs" Link="Shared\Pools\RecordingLogger.cs" />
+    <Compile Include="..\Reeve.Infrastructure.Tests\Plugins\Pools\Pooled\CapturingPoolLauncher.cs" Link="Shared\Pools\CapturingPoolLauncher.cs" />
+    <Compile Include="..\Reeve.Infrastructure.Tests\Plugins\Pools\TestHostApplicationLifetime.cs" Link="Shared\Pools\TestHostApplicationLifetime.cs" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\Shared\Fakes\InMemoryOidcHandoffStore.cs" Link="Shared\Fakes\InMemoryOidcHandoffStore.cs" />

@@ -4,6 +4,8 @@ namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 
 internal sealed class CapturingPoolLauncher : IPoolProcessLauncher
 {
+    private static readonly TimeSpan ExitGuard = TimeSpan.FromSeconds(60);
+
     private readonly DotnetPoolProcessLauncher inner = new();
     private readonly Lock gate = new();
     private readonly List<IPoolProcess> launched = [];
@@ -33,7 +35,15 @@ internal sealed class CapturingPoolLauncher : IPoolProcessLauncher
     public async Task KillAllAndWaitAsync()
     {
         KillAll();
-        await Task.WhenAll(Launched.Select(process => process.Exited)).WaitAsync(TimeSpan.FromSeconds(60));
+        var exited = Task.WhenAll(Launched.Select(process => process.Exited));
+        try
+        {
+            await exited.WaitAsync(ExitGuard);
+        }
+        catch (TimeoutException)
+        {
+            throw new TimeoutException($"{Launched.Count(process => !process.Exited.IsCompleted)} pool process(es) had not exited {ExitGuard.TotalSeconds:0} s after they were killed.");
+        }
     }
 
     public void KillAll()

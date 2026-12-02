@@ -16,6 +16,8 @@ internal sealed partial class PoolInstance(
 {
     private readonly object healthGate = new();
     private Task<PluginHealthReport>? healthRead;
+    private int started;
+    private int stopBegun;
 
     public InstanceCapabilities Capabilities { get; } = new(
         plugin is IInputPlugin,
@@ -24,18 +26,58 @@ internal sealed partial class PoolInstance(
         plugin is IInputPlugin { SupportsTypedCommands: true },
         plugin is IInputPlugin { SupportsRedescribe: true });
 
-    public async Task<PluginHealthReport> StartAsync(CancellationToken cancellationToken)
+    public async Task<PluginHealthReport> StartAsync(TimeProvider time, CancellationToken cancellationToken)
     {
-        await RunAsync(plugin.StartAsync, cancellationToken, slot.BeginCall(LifecycleKind.Start)).ConfigureAwait(false);
-        slot.Live();
-        return await HealthAsync(cancellationToken).ConfigureAwait(false);
+        await RunAsync(
+                async token =>
+                {
+                    await plugin.StartAsync(token).ConfigureAwait(false);
+                    Volatile.Write(ref started, 1);
+                },
+                cancellationToken,
+                slot.BeginCall(LifecycleKind.Start))
+            .ConfigureAwait(false);
+        var health = slot.BeginCall(LifecycleKind.Health);
+        var read = CurrentHealthRead();
+        health.Attach(read);
+        try
+        {
+            return await read.WaitAsync(PoolInstanceHost.HealthDeadline, time, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (TimeoutException)
+        {
+            return new PluginHealthReport(
+                PluginHealthStatus.Unhealthy,
+                $"The plugin's health getter did not answer within {PoolInstanceHost.HealthDeadline.TotalSeconds:0} s.",
+                time.GetUtcNow());
+        }
+        catch (Exception exception)
+        {
+            return new PluginHealthReport(PluginHealthStatus.Unhealthy, $"{exception.GetType().Name}: {exception.Message}", time.GetUtcNow());
+        }
     }
 
     public Task StopAsync(CancellationToken cancellationToken) =>
-        RunAsync(plugin.StopAsync, cancellationToken, slot.BeginCall(LifecycleKind.Stop));
+        RunAsync(
+            token =>
+            {
+                Volatile.Write(ref stopBegun, 1);
+                return plugin.StopAsync(token);
+            },
+            cancellationToken,
+            slot.BeginCall(LifecycleKind.Stop));
 
-    public async Task StopAfterLateStartAsync(TimeProvider time, TimeSpan budget, ILogger logger)
+    public async Task StopIfStartedAsync(TimeProvider time, TimeSpan budget, ILogger logger)
     {
+        if (Volatile.Read(ref started) == 0 || Interlocked.Exchange(ref stopBegun, 1) == 1)
+        {
+            return;
+        }
+
         var cancellation = new CancellationTokenSource();
         var running = Task.Run(() => plugin.StopAsync(cancellation.Token), CancellationToken.None);
         try
@@ -195,9 +237,9 @@ internal sealed partial class PoolInstance(
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The StopAsync of the instance {InstanceId} after its late start ended did not return within {Budget}; the dispose waits for it.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The StopAsync of the instance {InstanceId} before its dispose did not return within {Budget}; the dispose waits for it.")]
     private static partial void LogLateStopOverran(ILogger logger, Guid instanceId, TimeSpan budget);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The StopAsync of the instance {InstanceId} after its late start ended failed.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The StopAsync of the instance {InstanceId} before its dispose failed.")]
     private static partial void LogLateStopFailed(ILogger logger, Exception exception, Guid instanceId);
 }

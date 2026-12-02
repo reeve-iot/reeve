@@ -38,7 +38,15 @@ public sealed class PooledShutdownOrderTests : PooledManagerTestBase, IAsyncLife
         {
             if (host is not null)
             {
-                await host.StopAsync(CancellationToken.None);
+                try
+                {
+                    await host.StopAsync(CancellationToken.None).WaitAsync(HangGuard);
+                }
+                catch (TimeoutException)
+                {
+                    throw new TimeoutException($"The shutdown order rig waited {HangGuard.TotalSeconds:0} s for the host to stop.");
+                }
+
                 host.Dispose();
             }
         }

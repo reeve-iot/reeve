@@ -29,6 +29,7 @@ namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 public sealed class PooledPluginTests
 {
     private const string Source = "dev-1";
+    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
     [Fact]
     public async Task The_factory_answers_its_metadata_from_the_descriptor()
@@ -115,6 +116,20 @@ public sealed class PooledPluginTests
         rig.Calls.CountOf(PluginTargets.Dispose).Should().Be(1);
         probe.Lines().Should().Contain("disposed");
         instance.Plugin.TryGetCapability<IInputPlugin>().Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_plugin_whose_health_getter_throws_at_start_is_running_and_unhealthy()
+    {
+        await using var rig = await PooledRig.StartAsync();
+        var instance = rig.NewInstance(("health", "throw"));
+
+        await instance.Plugin.StartAsync(CancellationToken.None).WaitAsync(HangGuard);
+        var health = instance.Plugin.GetHealth();
+
+        health.Status.Should().Be(PluginHealthStatus.Unhealthy);
+        health.Message.Should().Contain(nameof(InvalidOperationException));
+        instance.Plugin.TryGetCapability<IInputPlugin>().Should().NotBeNull();
     }
 
     [Fact]
@@ -225,7 +240,7 @@ public sealed class PooledPluginTests
         await rig.Time.WaitForTimerAsync(PooledPlugin.CallDeadline);
         rig.Time.Advance(PooledPlugin.CallDeadline);
 
-        await Assert.ThrowsAsync<TimeoutException>(() => command);
+        await Assert.ThrowsAsync<TimeoutException>(() => command).WaitAsync(HangGuard);
     }
 
     [Fact]

@@ -622,7 +622,9 @@ and the notification sink targets. Each instance loads into its own collectible 
 The pool keeps one slot per instance id, and every change of a slot happens under that slot's own short lock, never
 across loading, a plugin call or a pool call. A slot is creating, live, ending or gone, and a slot that is gone is
 removed. A create adds the slot atomically: an id whose slot is creating or live is refused `instance_exists`, and an
-id whose slot is ending is refused `previous_copy_running`; a slot that is already gone counts as absent. Each start,
+id whose slot is ending is refused `previous_copy_running`; a slot that is already gone counts as absent. The create
+decides which of these a slot is from one read under the slot's lock, so a slot that ends between two looks is never
+answered `instance_exists`. Each start,
 stop or dispose call of an instance registers with its slot before the first line of plugin code runs, and only a live
 slot accepts one; any other call for a slot that is not live is refused `instance_unknown`. A start whose slot left
 the live state while it ran answers `instance_unknown` and reads no health. A dispose for an id that is still being
@@ -632,9 +634,12 @@ The plugin's `DisposeAsync`, the dispose of its host services and the unload of 
 start or stop call of that instance is still running, even one the backend gave up waiting for. `plugin.dispose`
 marks the slot ending. When no start or stop call is running, the pool disposes inline and answers afterwards. When
 one is running, the pool hands the rest to a background task and answers at once. The task waits for every call that
-was running when the dispose was requested, calls `StopAsync` if one of them was a start that returned successfully,
-bounded by 30 s, then disposes. A start that failed or was cancelled is not stopped, and a stop that fails or overruns
-is logged, though an overrunning stop is still waited for before the dispose runs. The slot is removed when the last
+was running when the dispose was requested, then disposes. An instance remembers that its `StartAsync` returned and
+that its `StopAsync` was begun. Whichever way a dispose runs, inline or after the running calls, it calls `StopAsync`
+first for an instance that started and was never stopped, bounded by `LateStopBudget` (30 s), so a start that succeeds
+after the backend gave up on it is stopped before it is disposed, and a stop that already ran is not repeated. A start
+that failed or was cancelled is not stopped, and a stop that fails or overruns is logged, though an overrunning stop is
+still waited for before the dispose runs. The slot is removed when the last
 call and the dispose have ended. When the session ends, the pool stops every live slot, waits for the slots that are
 ending, and disposes all of them within 5 s, including those still being created, and creates no further instance. One
 health getter runs per instance at a time; a refresh that arrives while it runs awaits the same read.
@@ -646,8 +651,11 @@ was stopped and disposed; the second one also means that a call of the old copy 
 session meets.
 
 `plugin.create` runs the plugin factory synchronously in its handler. A constructor that hangs holds one pool thread,
-and the backend's start fails at the 30 s lifecycle budget. `plugin.start` answers the plugin's health, so a health
-getter that hangs or throws at start makes the start fail.
+and the backend's start fails at the 30 s lifecycle budget. `plugin.start` answers the plugin's health, read once the start
+returned and bounded by `PoolInstanceHost.HealthDeadline` (2 s, read through the pool's `TimeProvider`). A health getter
+that throws, or does not return within that time, makes the start answer an `Unhealthy` report whose description names
+the exception type and message or the missed deadline, and the start succeeds. The read is registered as a lifecycle
+call of the slot, so a dispose waits for a getter that is still running.
 
 A host call that waits on its instance's lane holds one of the backend's inbound slots (64 per session). A call that was
 cancelled, or whose deadline passed while it waited, keeps its slot until it reaches the head of its lane. Each side

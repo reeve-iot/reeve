@@ -15,6 +15,13 @@ internal sealed class PoolInstanceSlot(Guid instanceId, Action<PoolInstanceSlot>
     private SlotState state = SlotState.Creating;
     private PoolInstance? instance;
 
+    internal enum SlotPresence
+    {
+        Present,
+        Ending,
+        Gone,
+    }
+
     private enum SlotState
     {
         Creating,
@@ -31,24 +38,18 @@ internal sealed class PoolInstanceSlot(Guid instanceId, Action<PoolInstanceSlot>
 
     public Task Ended => ended.Task;
 
-    public bool IsEnding
+    public SlotPresence Presence
     {
         get
         {
             lock (gate)
             {
-                return state is SlotState.Deferred or SlotState.Disposing or SlotState.Draining;
-            }
-        }
-    }
-
-    public bool IsGone
-    {
-        get
-        {
-            lock (gate)
-            {
-                return state == SlotState.Gone;
+                return state switch
+                {
+                    SlotState.Gone => SlotPresence.Gone,
+                    SlotState.Deferred or SlotState.Disposing or SlotState.Draining => SlotPresence.Ending,
+                    _ => SlotPresence.Present,
+                };
             }
         }
     }

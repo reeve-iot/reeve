@@ -23,6 +23,7 @@ internal sealed class PoolRig : IAsyncDisposable
     private readonly List<(Func<bool> Condition, TaskCompletionSource Signal)> waiting = [];
     private readonly List<ProbeFile> probes = [];
     private readonly List<string?> lanes = [];
+    private readonly List<string> gates = [];
     private bool plugsHang;
     private Hold? heldDeviceEvents;
     private Hold? heldLogs;
@@ -60,7 +61,8 @@ internal sealed class PoolRig : IAsyncDisposable
     public CreateInstanceRequest CreateRequest(Guid instanceId, ProbeFile? probe = null, params (string Key, string Value)[] config)
     {
         var values = config.ToDictionary(pair => pair.Key, pair => pair.Value);
-        plugsHang |= config.Any(pair => pair.Key is "start" or "stop" && pair.Value == "hang");
+        plugsHang |= config.Any(PoolFixtureGates.Hangs);
+        gates.AddRange(PoolFixtureGates.PathsIn(config));
         if (probe is not null)
         {
             values["probe"] = probe.Path;
@@ -183,18 +185,28 @@ internal sealed class PoolRig : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        PoolFixtureGates.ReleaseAll(gates);
         var timers = HostTime.TimersCreated;
         var stopping = Host.StopAllAsync(CancellationToken.None);
-        while (plugsHang && !stopping.IsCompleted)
+        using var guard = new CancellationTokenSource();
+        var expired = Task.Delay(HangGuard, guard.Token);
+        while (!stopping.IsCompleted)
         {
-            timers++;
-            await Task.WhenAny(stopping, HostTime.WhenTimersCreated(timers));
-            if (!stopping.IsCompleted)
+            var timerCreated = plugsHang ? HostTime.WhenTimersCreated(timers + 1) : NewSignal().Task;
+            var finished = await Task.WhenAny(stopping, timerCreated, expired);
+            if (finished == expired)
             {
+                throw new TimeoutException($"The pool rig waited {HangGuard.TotalSeconds:0} s for the pool instance host to stop every instance and it had not.");
+            }
+
+            if (finished == timerCreated)
+            {
+                timers++;
                 HostTime.Advance(TimeSpan.FromMinutes(1));
             }
         }
 
+        await guard.CancelAsync();
         await stopping;
         Caller.Dispose();
         await Pair.DisposeAsync();
