@@ -909,6 +909,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolHostEndpoints, Reeve.Infrastructure.Plugins.Pools.Pooled.DeviceHostEndpoints>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolHostEndpoints, Reeve.Infrastructure.Plugins.Pools.Pooled.DataHostEndpoints>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolHostEndpoints, Reeve.Infrastructure.Plugins.Pools.Pooled.WorkloadHostEndpoints>();
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolHostEndpoints, Reeve.Infrastructure.Plugins.Pools.Pooled.PeerHostEndpoints>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledInstanceCleanup, Reeve.Infrastructure.Plugins.Pools.Pooled.OAuthRefreshContextCleanup>();
         services.AddPluginPoolHostedServices();
         services.AddHostedService<Reeve.Infrastructure.Plugins.PluginInstanceRecoveryHostedService>();

@@ -189,6 +189,10 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
         {
             capability = current.Sink ?? (object?)current.Output;
         }
+        else if (typeof(T) == typeof(IPeerCallHandler))
+        {
+            capability = current.Peer;
+        }
 
         return capability as T;
     }
@@ -309,8 +313,9 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
         PooledNotificationSink? sink = capabilities.NotificationSink ? new PooledNotificationSink(this) : null;
         PooledOutputPlugin? output = capabilities.Output && sink is null ? new PooledOutputPlugin(this) : null;
         PooledInputPlugin? input = capabilities.Input ? new PooledInputPlugin(this, capabilities) : null;
-        return new Exposed(input, sink, output);
+        PooledPeerCallHandler? peer = capabilities.PeerCalls ? new PooledPeerCallHandler(this) : null;
+        return new Exposed(input, sink, output, peer);
     }
 
-    private sealed record Exposed(PooledInputPlugin? Input, PooledNotificationSink? Sink, PooledOutputPlugin? Output);
+    private sealed record Exposed(PooledInputPlugin? Input, PooledNotificationSink? Sink, PooledOutputPlugin? Output, PooledPeerCallHandler? Peer);
 }

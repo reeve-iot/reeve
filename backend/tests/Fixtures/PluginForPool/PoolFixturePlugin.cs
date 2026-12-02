@@ -8,7 +8,7 @@ using Reeve.PluginAbstractions.Repairs;
 
 namespace PluginForPool;
 
-public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
+public sealed partial class PoolFixturePlugin : IInputPlugin, INotificationSink
 {
     private const string SourceId = "fixture-1";
     private const string NotificationsSourceId = "notifications";

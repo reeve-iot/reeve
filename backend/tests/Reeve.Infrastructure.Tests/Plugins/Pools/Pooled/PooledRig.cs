@@ -4,6 +4,7 @@ using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Repairs;
+using Reeve.PluginHost;
 using Reeve.PluginHost.Instances;
 using Reeve.PluginHost.Loading;
 using Reeve.PluginHost.Protocol.Messages;
@@ -36,10 +37,16 @@ internal sealed class PooledRig : IAsyncDisposable
         PoolCalls = new RecordingPoolCaller(poolCaller);
         Host = new PoolInstanceHost(PoolCalls, HostTime, NullLoggerFactory.Instance);
         Host.Register(Pair.B);
+        foreach (var endpoints in PoolEndpointSets.All)
+        {
+            endpoints.Register(Pair.B, Host);
+        }
+
         new BaselineHostEndpoints(new HostEndpoints(Instances, BackendLog)).Register(Pair.A, ReplicaId);
         new DeviceHostEndpoints(new HostEndpoints(Instances, BackendLog)).Register(Pair.A, ReplicaId);
         new DataHostEndpoints(new HostEndpoints(Instances, BackendLog), Instances).Register(Pair.A, ReplicaId);
         new WorkloadHostEndpoints(new HostEndpoints(Instances, BackendLog)).Register(Pair.A, ReplicaId);
+        new PeerHostEndpoints(new HostEndpoints(Instances, BackendLog)).Register(Pair.A, ReplicaId);
         backendCaller = new GatedPoolCaller(Pair.A, Time);
         Calls = new RecordingPoolCaller(backendCaller);
         Replicas = new FixedReplicas(new PoolReplica(PoolIds.Default, ReplicaId, Environment.ProcessId, Calls, lost.Token));

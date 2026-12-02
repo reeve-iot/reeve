@@ -29,7 +29,10 @@ internal sealed partial class PoolInstance(
         plugin is INotificationSink,
         plugin is IInputPlugin { SupportsTypedCommands: true },
         plugin is IInputPlugin { SupportsRedescribe: true },
-        PeerCalls: false);
+        PeerCalls: plugin is IPeerCallHandler { ExposesPeerCalls: true });
+
+    public IPeerCallHandler PeerHandler =>
+        Capabilities.PeerCalls && plugin is IPeerCallHandler handler ? handler : throw CapabilityMissing();
 
     public async Task<PluginHealthReport> StartAsync(TimeProvider time, CancellationToken cancellationToken)
     {

@@ -153,6 +153,28 @@ public sealed class PeerInvokeDispatcherTests
     }
 
     [Fact]
+    public async Task The_depth_entered_by_a_pool_endpoint_counts_toward_the_limit()
+    {
+        var invoked = false;
+        var (sut, _, audit, _) = Build(Peer("spotify", payload =>
+        {
+            invoked = true;
+            return payload;
+        }));
+
+        using (PeerCallDepth.Enter(PeerCallDepth.Max))
+        {
+            var ex = await Assert.ThrowsAsync<PeerInvokeException>(() => sut.InvokeAsync("spotify", "x"));
+            ex.Message.Should().Contain($"({PeerCallDepth.Max})");
+        }
+
+        invoked.Should().BeFalse();
+        await audit.Received(1).WriteAsync(
+            "peer-invoke", "plugin", Arg.Any<Guid?>(), Arg.Any<Guid?>(),
+            Arg.Is<object?>(metadata => Outcome(metadata) == "depth-exceeded"), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task successful_call_is_not_audited()
     {
         var targetId = Guid.NewGuid();
