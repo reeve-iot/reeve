@@ -160,6 +160,9 @@ public sealed partial class PoolFixturePlugin : IInputPlugin, INotificationSink
             case "echo":
                 await _host.DeviceEvents.DeviceStateChangedAsync(deviceSourceId, payloadJson, cancellationToken);
                 break;
+            case "fetch":
+                await Fetch(cancellationToken);
+                break;
             default:
                 throw new NotSupportedException($"The fixture has no command {commandName}.");
         }

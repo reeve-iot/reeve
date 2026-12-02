@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
+using Reeve.Egress;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.Security;

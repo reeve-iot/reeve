@@ -11,6 +11,7 @@ using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.Tests.Shared;
 using Xunit;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 
@@ -19,7 +20,7 @@ public sealed class PooledPluginTypesTests
     private static readonly string FixturePath = PoolFixtureAssemblies.PathOf("PluginForPool");
 
     private static PooledPluginTypes TypesOver(PooledRig rig, IPluginTypeDescriptorStore store, params string[] listed) =>
-        new(store, rig.Replicas, rig.Instances, rig.Time, Options.Create(new PluginPoolsOptions { Default = { Types = listed } }));
+        new(store, rig.Replicas, rig.Instances, rig.Time, Options.Create(new PluginPoolsOptions { Default = { Types = listed } }), PooledEgressParts.WithoutGates);
 
     private static IPoolCaller Throwing(PoolCallException exception)
     {
@@ -56,7 +57,8 @@ public sealed class PooledPluginTypesTests
             .Returns(new PoolReplica(PoolIds.Default, PoolReplicaId.New(), Environment.ProcessId, caller, CancellationToken.None));
         return new PooledPluginTypes(
             store ?? Substitute.For<IPluginTypeDescriptorStore>(), replicas, new PooledInstances(), TimeProvider.System,
-            Options.Create(new PluginPoolsOptions()));
+            Options.Create(new PluginPoolsOptions()),
+            PooledEgressParts.WithoutGates);
     }
 
     [Fact]
@@ -186,7 +188,8 @@ public sealed class PooledPluginTypesTests
         var replicas = new LateReplicas(rig.Replicas);
         var types = new PooledPluginTypes(
             Substitute.For<IPluginTypeDescriptorStore>(), replicas, rig.Instances, clock,
-            Options.Create(new PluginPoolsOptions()));
+            Options.Create(new PluginPoolsOptions()),
+            PooledEgressParts.WithoutGates);
 
         var resolve = types.ResolveAsync(PooledRig.FixtureTypeId, FixturePath, CancellationToken.None);
         await replicas.Asked.WaitAsync(TimeSpan.FromSeconds(60));
@@ -239,7 +242,8 @@ public sealed class PooledPluginTypesTests
         var replicas = new LateReplicas(rig.Replicas);
         var types = new PooledPluginTypes(
             Substitute.For<IPluginTypeDescriptorStore>(), replicas, rig.Instances, clock,
-            Options.Create(new PluginPoolsOptions()));
+            Options.Create(new PluginPoolsOptions()),
+            PooledEgressParts.WithoutGates);
 
         var resolve = types.ResolveAsync(PooledRig.FixtureTypeId, FixturePath, CancellationToken.None);
         await replicas.Asked.WaitAsync(TimeSpan.FromSeconds(60));

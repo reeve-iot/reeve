@@ -18,6 +18,7 @@ internal sealed class PoolHostServices : IPluginHostServices, IAsyncDisposable
 
     public PoolHostServices(CreateInstanceRequest request, IPoolCaller host, TimeProvider timeProvider, ILoggerFactory loggerFactory)
     {
+        PoolFacades.RequireProxySettings(request);
         var calls = new HostCalls(request.InstanceId, host);
         logForwarder = new PoolLogForwarder(request.InstanceId, host, timeProvider);
         Logger = new PoolLogger(logForwarder, (LogLevel)request.MinimumLogLevel);

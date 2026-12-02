@@ -353,6 +353,18 @@ Motion on a camera is an event, not a state, and the host decides when a stretch
 Write a native plugin so that it does not depend on sharing a process with the host. The unit is one package. Every instance of the package and its type-level parts (trigger and workflow-block registrations, alert subscribers, config, repair and action flows) share it, and nothing else is guaranteed to share it, neither the host nor another package. Do not rely on static state either way: an instance loaded from its assembly runs in a load context of its own, while a built-in instance, or one the host falls back to the boot factory for, shares the boot context with the type-level parts. Keep shared state behind the host facade or in your storage. 
 
 - A plugin an operator lists in `Plugins:Pools:Default:Types` runs in the pool process, not in the host process. That process sees only the environment variables of [the allowlist](../operations/configuration.md#the-default-pool-process) (`PATH`, `HOME`, `USER`, `TMPDIR`, `TMP`, `TEMP`, `LANG`, `LC_ALL`, `TZ`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `XDG_CACHE_HOME`, `SystemRoot`) and every `DOTNET_` variable, so any other variable set for the container, `LD_LIBRARY_PATH` included, does not reach it. Take configuration from the plugin's own settings, not from the environment. The pool shares the container's memory limit with the host, so a leak in a pooled plugin can end the replica.
+- The client `IHttpEgress.CreateHttpClient` vends in the pool process reaches the network through the backend's SOCKS5 proxy
+  and applies the same grant and address rules. A host outside the grant is a `PluginEgressNotAllowedException`,
+  thrown before any connection is made. A closed address, a name that does not resolve and a refused connection are an
+  `HttpRequestException` whose inner exception is the HTTP client's SOCKS failure, where in the host process the inner
+  exception comes from the guard or from the socket; do not depend on the type or text of the inner exception. A target
+  that does not answer within the connect timeout is also an `HttpRequestException`: the proxy's dial times out and
+  answers host unreachable, or the client's own connect timeout ends the wait for the proxy's reply. `PluginHttpClientOptions.Timeout` ends a request as it does for any `HttpClient`. A request the backend
+  cannot be asked about is an `HttpRequestException` too, with the failure as its inner exception, and the request is
+  not remembered. The backend's yes for a host and port is remembered while the instance runs. A `Host` header you set
+  changes the TLS host name, and with it which certificate pin applies; the connection and the grant check always follow
+  the request URI. Your own sockets and clients bypass the proxy, as in the host process
+  ([egress of a pooled plugin](../architecture/security/network-egress.md#egress-of-a-pooled-plugin)).
 - In a pool, `IObjectStorageAccess` carries objects larger than one call, with these differences from the in-process storage:
   - The stream `OpenReadAsync` returns is forward-only: it reports its `Length` and its `Position`, and `Seek` throws `NotSupportedException`.
   - The host loads the whole object into memory before the first byte arrives, so opening a read can take a while and throws `TimeoutException` after 2 minutes. An object of more than about 2 GiB cannot be read, in a pool or in process.

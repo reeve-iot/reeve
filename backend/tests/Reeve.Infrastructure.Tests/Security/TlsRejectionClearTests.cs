@@ -5,6 +5,7 @@ using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Alerts;
 using Reeve.Domain.Alerts;
+using Reeve.Egress;
 using Reeve.Infrastructure.Security;
 using Spin = Reeve.Infrastructure.Tests.Plugins.Spin;
 using System.Net.Security;

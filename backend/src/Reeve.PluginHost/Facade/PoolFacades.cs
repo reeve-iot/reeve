@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Egress;
 using Reeve.PluginHost.Feeds;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Storage;
@@ -13,10 +14,12 @@ internal sealed partial class PoolFacades : IAsyncDisposable
     private readonly Dictionary<Type, Registration> registrations = [];
     private readonly List<object> created = [];
     private readonly ILogger logger;
+    private readonly List<IAsyncDisposable> owned = [];
     private bool disposed;
 
-    public PoolFacades(CreateInstanceRequest request, HostCalls calls, TimeProvider timeProvider, ILogger logger, ILogger? instanceLogger = null)
+    public PoolFacades(CreateInstanceRequest request, HostCalls calls, TimeProvider timeProvider, ILogger logger, ILogger? pluginLogger = null)
     {
+        RequireProxySettings(request);
         granted = request.Facades.ToHashSet(StringComparer.Ordinal);
         this.logger = logger;
         Add<IDeviceReadAccess>(HostFacades.DevicesRead, () => new PoolDeviceReadAccess(request.InstanceId, calls, TryGet<PoolStateFeeds>));
@@ -31,8 +34,17 @@ internal sealed partial class PoolFacades : IAsyncDisposable
         Add<IWorkloadObservationView>(HostFacades.WorkloadObservation, () => new PoolWorkloadObservationView(request.InstanceId, calls));
         Add<IWorkloadEndpointResolver>(HostFacades.WorkloadEndpoints, () => new PoolWorkloadEndpointResolver(request.InstanceId, calls));
         Add<IPeerPluginInvoke>(HostFacades.Peers, () => new PoolPeerInvoke(request.InstanceId, calls));
+        PoolEgressFacades.Register(this, request, calls, timeProvider, pluginLogger ?? logger);
         Add<IObjectStorageAccess>(HostFacades.Storage, () => new PoolObjectStorageAccess(new PoolObjectStorage(request.InstanceId, calls, timeProvider)));
-        Add<PoolStateFeeds>(HostFacades.DevicesRead, () => new PoolStateFeeds(request.InstanceId, calls, instanceLogger ?? logger));
+        Add<PoolStateFeeds>(HostFacades.DevicesRead, () => new PoolStateFeeds(request.InstanceId, calls, pluginLogger ?? logger));
+    }
+
+    internal static void RequireProxySettings(CreateInstanceRequest request)
+    {
+        if (request.Egress is null && request.Facades.Contains(HostFacades.HttpEgress))
+        {
+            throw new InvalidOperationException("The backend granted http.egress without proxy settings.");
+        }
     }
 
     public T? TryGet<T>()
@@ -63,6 +75,7 @@ internal sealed partial class PoolFacades : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         List<object> stubs;
+        List<IAsyncDisposable> pieces;
         lock (gate)
         {
             if (disposed)
@@ -72,6 +85,7 @@ internal sealed partial class PoolFacades : IAsyncDisposable
 
             disposed = true;
             stubs = created.ToList();
+            pieces = owned.ToList();
         }
 
         stubs.Reverse();
@@ -94,7 +108,22 @@ internal sealed partial class PoolFacades : IAsyncDisposable
                 LogStubDisposeFailed(logger, exception, stub.GetType().Name);
             }
         }
+
+        pieces.Reverse();
+        foreach (var piece in pieces)
+        {
+            try
+            {
+                await piece.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                LogStubDisposeFailed(logger, exception, piece.GetType().Name);
+            }
+        }
     }
+
+    internal void Own(IAsyncDisposable piece) => owned.Add(piece);
 
     internal void Add<T>(string facadeName, Func<T> stub)
         where T : class =>

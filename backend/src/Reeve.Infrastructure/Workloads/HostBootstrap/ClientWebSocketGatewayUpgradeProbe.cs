@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Security;
 using System.Net.WebSockets;
 using Microsoft.Extensions.Logging;
+using Reeve.Egress;
 using Reeve.Infrastructure.Security;
 using Reeve.PluginAbstractions;
 

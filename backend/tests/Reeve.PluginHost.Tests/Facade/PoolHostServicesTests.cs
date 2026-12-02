@@ -44,14 +44,50 @@ public sealed class PoolHostServicesTests
         await using var services = NewServices(AllFacadeNames);
         IPluginHostServices host = services;
 
-        host.TryGet<IHttpEgress>().Should().BeNull();
         host.TryGet<IOutputPluginLocator>().Should().BeNull();
-        host.TryGet<IHostTlsTrust>().Should().BeNull();
         host.TryGet<IPluginConnectionOwnership>().Should().BeNull();
-        host.Has<IHttpEgress>().Should().BeFalse();
         host.Has<IOutputPluginLocator>().Should().BeFalse();
-        host.Has<IHostTlsTrust>().Should().BeFalse();
         host.Has<IPluginConnectionOwnership>().Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task TryGet_answers_the_tls_trust_when_the_request_names_it_and_calls_nothing()
+    {
+        await using var services = NewServices([HostFacades.TlsTrust]);
+        IPluginHostServices host = services;
+
+        host.TryGet<IHostTlsTrust>().Should().NotBeNull();
+        host.Has<IHostTlsTrust>().Should().BeTrue();
+        host.TryGet<IHttpEgress>().Should().BeNull();
+    }
+
+    [Fact]
+    public async Task TryGet_answers_the_http_egress_when_the_request_names_it_and_carries_proxy_settings_and_calls_nothing()
+    {
+        await using var services = NewServices([HostFacades.HttpEgress, HostFacades.TlsTrust], egress: Settings);
+        IPluginHostServices host = services;
+
+        host.TryGet<IHttpEgress>().Should().NotBeNull();
+        host.Has<IHttpEgress>().Should().BeTrue();
+        host.TryGet<IHttpEgress>().Should().BeSameAs(host.TryGet<IHttpEgress>());
+    }
+
+    [Fact]
+    public async Task TryGet_answers_null_for_the_http_egress_when_the_request_does_not_name_it_even_with_proxy_settings()
+    {
+        await using var services = NewServices([HostFacades.TlsTrust], egress: Settings);
+        IPluginHostServices host = services;
+
+        host.TryGet<IHttpEgress>().Should().BeNull();
+        host.Has<IHttpEgress>().Should().BeFalse();
+    }
+
+    [Fact]
+    public void A_request_that_names_the_http_egress_without_proxy_settings_is_refused()
+    {
+        var create = () => NewServices([HostFacades.HttpEgress, HostFacades.TlsTrust]);
+
+        create.Should().Throw<InvalidOperationException>().WithMessage("The backend granted http.egress without proxy settings.");
     }
 
     [Fact]
@@ -162,9 +198,11 @@ public sealed class PoolHostServicesTests
         created.Should().Be(0);
     }
 
-    private static PoolHostServices NewServices(IReadOnlyList<string> facades, ILoggerFactory? logs = null)
+    private static readonly PoolEgressSettings Settings = new("127.0.0.1", 1080, "user", "password", 5000, 1_048_576);
+
+    private static PoolHostServices NewServices(IReadOnlyList<string> facades, ILoggerFactory? logs = null, PoolEgressSettings? egress = null)
     {
-        var request = new CreateInstanceRequest(Guid.NewGuid(), "type", "path", new Dictionary<string, string>(), "replica", [], true, [], 0, facades);
+        var request = new CreateInstanceRequest(Guid.NewGuid(), "type", "path", new Dictionary<string, string>(), "replica", [], true, [], 0, facades, egress);
         return new PoolHostServices(request, new UnusedCaller(), TimeProvider.System, logs ?? new RecordingLoggerFactory());
     }
 

@@ -10,6 +10,7 @@ using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.Tests.Shared;
 using Xunit;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 
@@ -63,7 +64,8 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         SetConfig();
         var types = new PooledPluginTypes(
             Substitute.For<IPluginTypeDescriptorStore>(), rig.Replicas, rig.Instances, rig.Time,
-            Options.Create(new PluginPoolsOptions { Default = { Types = [FixtureTypeId] } }));
+            Options.Create(new PluginPoolsOptions { Default = { Types = [FixtureTypeId] } }),
+            PooledEgressParts.WithoutGates);
         manager = NewManager(pooledTypes: types);
         await rig.LoseReplica();
 
@@ -167,6 +169,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         rig.Calls.CountOf(PluginTargets.Dispose).Should().Be(1);
         manager.IsInstanceRunning(_instanceId).Should().BeFalse();
         await Spin.UntilAsync(() => logger.Entries.Any(entry => entry.Message.Contains("The abandoned StartAsync", StringComparison.Ordinal)), HangGuard);
+        await manager.AbandonedCallsSettled(_instanceId).WaitAsync(HangGuard);
 
         SetConfig(("start", "ok"), ("probe", probe.Path));
         var again = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
@@ -342,7 +345,8 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     {
         var types = new PooledPluginTypes(
             StoredFixtureDescriptor(), rig.Replicas, rig.Instances, rig.Time,
-            Options.Create(new PluginPoolsOptions { Default = { Types = [listed] } }));
+            Options.Create(new PluginPoolsOptions { Default = { Types = [listed] } }),
+            PooledEgressParts.WithoutGates);
         return NewManager(logger: logger, pooledTypes: types);
     }
 

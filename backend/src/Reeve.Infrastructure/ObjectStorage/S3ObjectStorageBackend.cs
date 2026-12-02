@@ -10,6 +10,7 @@ using Amazon.S3;
 using Amazon.S3.Model;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Common;
+using Reeve.Egress;
 using Reeve.Infrastructure.ObjectStorage.Providers;
 using Reeve.Infrastructure.Security;
 using Reeve.PluginAbstractions;

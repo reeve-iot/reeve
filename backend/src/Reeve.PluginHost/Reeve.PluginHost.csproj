@@ -14,7 +14,12 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Reeve.PluginHost.Protocol\Reeve.PluginHost.Protocol.csproj" />
+    <ProjectReference Include="..\Reeve.Egress\Reeve.Egress.csproj" />
     <ProjectReference Include="..\Reeve.PluginAbstractions\Reeve.PluginAbstractions.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.Net.Security.DisableTlsResume" Value="true" />
   </ItemGroup>
 
   <ItemGroup>

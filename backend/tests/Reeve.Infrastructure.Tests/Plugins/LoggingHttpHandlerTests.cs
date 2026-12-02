@@ -1,5 +1,6 @@
 using System.Net;
 using AwesomeAssertions;
+using Reeve.Egress;
 using Reeve.Infrastructure.Plugins;
 using Xunit;
 
