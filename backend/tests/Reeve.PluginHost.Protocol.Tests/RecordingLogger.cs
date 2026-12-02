@@ -6,6 +6,7 @@ internal sealed class RecordingLogger : ILogger
 {
     private readonly Lock gate = new();
     private readonly List<Entry> entries = [];
+    private readonly List<(Func<Entry, bool> Match, TaskCompletionSource Signal)> waiting = [];
 
     public IReadOnlyList<Entry> Entries
     {
@@ -18,6 +19,23 @@ internal sealed class RecordingLogger : ILogger
         }
     }
 
+    public Task WaitForAsync(Func<Entry, bool> match, TimeSpan guard)
+    {
+        TaskCompletionSource signal;
+        lock (gate)
+        {
+            if (entries.Any(match))
+            {
+                return Task.CompletedTask;
+            }
+
+            signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            waiting.Add((match, signal));
+        }
+
+        return signal.Task.WaitAsync(guard);
+    }
+
     public IDisposable? BeginScope<TState>(TState state)
         where TState : notnull => null;
 
@@ -27,7 +45,13 @@ internal sealed class RecordingLogger : ILogger
     {
         lock (gate)
         {
-            entries.Add(new Entry(logLevel, formatter(state, exception), exception));
+            var entry = new Entry(logLevel, formatter(state, exception), exception);
+            entries.Add(entry);
+            foreach (var wait in waiting.Where(wait => wait.Match(entry)).ToList())
+            {
+                waiting.Remove(wait);
+                wait.Signal.TrySetResult();
+            }
         }
     }
 

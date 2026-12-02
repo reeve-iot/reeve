@@ -167,6 +167,7 @@ public sealed class PoolSessionHandlerCancellationTests
 
         var response = await peer.ReadResponseAsync();
         response.Error!.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
+        await peer.Logger.WaitForAsync(entry => entry.Level == LogLevel.Error && entry.Exception != null, HangGuard);
         peer.Logger.Entries.Should().ContainSingle(entry => entry.Level == LogLevel.Error && entry.Exception != null)
             .Which.Exception.Should().BeOfType<AggregateException>().Which.InnerExceptions.Should().ContainSingle().Which.Message.Should().Be("callback failure");
     }
