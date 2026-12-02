@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Buffers.Binary;
 using System.Net;
 using System.Text;
@@ -32,8 +33,9 @@ internal static class Socks5Wire
     private const byte IPv4Address = 1;
     private const byte DomainAddress = 3;
     private const byte IPv6Address = 4;
-    private const byte FirstPrintable = 0x20;
-    private const byte FirstNonPrintable = 0x7F;
+
+    private static readonly SearchValues<byte> HostNameBytes =
+        SearchValues.Create("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-"u8);
 
     public static async Task<bool> ReadGreetingAsync(Stream stream, CancellationToken cancellationToken)
     {
@@ -92,6 +94,11 @@ internal static class Socks5Wire
         };
 
         var port = BinaryPrimitives.ReadUInt16BigEndian(await ReadAsync(stream, 2, cancellationToken));
+        if (port == 0)
+        {
+            throw new Socks5ProtocolException("The client asked for port 0.");
+        }
+
         return new Socks5Request(header[1] == ConnectCommand, host, port);
     }
 
@@ -107,12 +114,19 @@ internal static class Socks5Wire
         }
 
         var name = await ReadAsync(stream, length, cancellationToken);
-        if (name.Any(value => value < FirstPrintable || value >= FirstNonPrintable))
+        if (name.AsSpan().ContainsAnyExcept(HostNameBytes))
         {
-            throw new Socks5ProtocolException("The client sent a host name with a byte outside printable ASCII.");
+            throw new Socks5ProtocolException(
+                "The client sent a domain name with a byte that is not allowed in a host name.");
         }
 
-        return Encoding.ASCII.GetString(name);
+        var text = Encoding.ASCII.GetString(name);
+        if (IPAddress.TryParse(text, out _))
+        {
+            throw new Socks5ProtocolException("The client sent an address as a domain name.");
+        }
+
+        return text;
     }
 
     private static void RequireVersion(byte version)
