@@ -727,29 +727,31 @@ missed deadline.
 A host call that waits on its instance's lane holds one of the backend's inbound slots; a session accepts 64 inbound
 calls at a time (`MaxConcurrentInbound`) and answers the 65th `busy`. A call that was cancelled, or whose deadline
 passed while it waited, keeps its slot until it reaches the head of its lane. Each side therefore keeps at most 48 of
-its own requests outstanding (`MaxOutstanding`) and, beside them, at most 8 urgent ones (`MaxUrgentOutstanding`). The
-sum, 56, stays below the other side's 64 slots, and the 8 that are spare cover a response that is in flight and a
-bounded number of cancelled calls whose slots the other side still holds: the other side writes the response before it
-frees the slot, and it keeps the slot of a cancelled call until the handler returns, while the caller frees its own slot
-at once. When the other side holds more cancelled calls than the spare slots cover, a call that the gate admitted can
-still be answered `busy`, and an urgent call has no retry. A gate refuses a limit whose sum with the urgent limit would
-reach the other side's 64. At most 16 of the 48 are for one owner, so that an instance with many slow calls cannot take
-every slot from the others. The owner is the instance: every host service call of an instance, and the backend's
-command, resync, redescribe and notification calls to it, carry the instance id as owner, while lifecycle, dispose,
-health and describe calls carry none and count only toward the 48. A call beyond a limit waits in a queue of its owner,
-calls without an owner sharing one, and a queue holds at most 1024 calls (`MaxQueuedPerOwner`): the call after that is
-refused at once with `busy`, so one instance's backlog costs neither unbounded memory nor the calls of other instances.
-A freed slot goes to the owners that have a call waiting and room to run in turn, one call each, the owner after the one
-served last first, so one owner's calls start in the order they were made and a deep backlog of one owner never delays
-another owner's call. A call marked urgent skips its owner's queue and counts neither toward the 48 nor toward the 16 of
-its owner; an urgent call beyond the 8 waits in one queue in arrival order that is served before any other. The host
-calls a plugin blocks a thread on are urgent. Admitting a call and releasing a slot cost the same however many calls
-other owners have waiting, because they touch only the queue of one owner and the list of owners that are ready. A
-call's deadline starts when the call is made and covers the time in the queue: a call that is still queued when its
-deadline passes leaves the queue at once and fails as a call that missed its deadline does, a call that starts after
-waiting is given the rest of its deadline, and a call that is cancelled or abandoned leaves the queue at once; an owner
-with no call queued or outstanding is not tracked. The backend gives every call a deadline: 30 s for lifecycle calls,
-dispose, commands, resync, redescribe and notifications, and 2 s for a health refresh.
+its own requests outstanding (`MaxOutstanding`) and, beside them, at most 8 urgent ones (`MaxUrgentOutstanding`). A
+session frees the inbound slot of a call when its handler has ended, before it writes the response, so a caller that
+sends its next request as soon as it reads a response is never refused for a slot the finished call still held. The sum,
+56, stays below the other side's 64 slots, and the 8 that are spare are for the calls whose slots the other side still
+holds when the caller has already freed its own: the caller frees the slot of a cancelled call or of a call whose
+deadline passed at once, while the other side keeps the slot until that call's handler has ended. When the other side
+holds more such calls than the spare slots cover, a call that the gate admitted can be answered `busy`, and an urgent
+call has no retry. A gate refuses a limit whose sum with the urgent limit would reach the other side's 64. At most 16 of
+the 48 are for one owner, so that an instance with many slow calls cannot take every slot from the others. The owner is
+the instance: every host service call of an instance, and the backend's command, resync, redescribe and notification
+calls to it, carry the instance id as owner, while lifecycle, dispose, health and describe calls carry none and count
+only toward the 48. A call beyond a limit waits in a queue of its owner, calls without an owner sharing one, and a queue
+holds at most 1024 calls (`MaxQueuedPerOwner`): the call after that is refused at once with `busy`, so one instance's
+backlog costs neither unbounded memory nor the calls of other instances. A freed slot goes to the owners that have a
+call waiting and room to run in turn, one call each, the owner after the one served last first, so one owner's calls
+start in the order they were made and a deep backlog of one owner never delays another owner's call. A call marked
+urgent skips its owner's queue and counts neither toward the 48 nor toward the 16 of its owner; an urgent call beyond
+the 8 waits in one queue in arrival order that is served before any other. The host calls a plugin blocks a thread on
+are urgent. Admitting a call and releasing a slot cost the same however many calls other owners have waiting, because
+they touch only the queue of one owner and the list of owners that are ready. A call's deadline starts when the call is
+made and covers the time in the queue: a call that is still queued when its deadline passes leaves the queue at once and
+fails as a call that missed its deadline does, a call that starts after waiting is given the rest of its deadline, and a
+call that is cancelled or abandoned leaves the queue at once; an owner with no call queued or outstanding is not
+tracked. The backend gives every call a deadline: 30 s for lifecycle calls, dispose, commands, resync, redescribe and
+notifications, and 2 s for a health refresh.
 
 A failed answer carries a code, a message and optionally error data. The sender cuts the code to 128 characters, the
 message to 2048 and the data to at most 8 entries, with keys and values of at most 512 characters each; an entry

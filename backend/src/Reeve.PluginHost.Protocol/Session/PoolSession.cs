@@ -544,6 +544,7 @@ public sealed partial class PoolSession : IAsyncDisposable
                     : null;
             }
 
+            FreeSlot(call);
             if (response is not null)
             {
                 try
@@ -565,13 +566,21 @@ public sealed partial class PoolSession : IAsyncDisposable
     private async Task FinishAsync(long id, InboundCall call)
     {
         inbound.TryRemove(id, out _);
-        Interlocked.Decrement(ref inboundCount);
+        FreeSlot(call);
         if (call.Timer is not null)
         {
             await call.Timer.DisposeAsync().ConfigureAwait(false);
         }
 
         call.Done.SetResult();
+    }
+
+    private void FreeSlot(InboundCall call)
+    {
+        if (Interlocked.Exchange(ref call.SlotFreed, 1) == 0)
+        {
+            Interlocked.Decrement(ref inboundCount);
+        }
     }
 
     private async Task RespondAsync(PoolResponse response)
@@ -699,6 +708,7 @@ public sealed partial class PoolSession : IAsyncDisposable
         public TaskCompletionSource Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public ITimer? Timer { get; set; }
         public volatile bool DeadlineExpired;
+        public int SlotFreed;
     }
 
     private static class PoolResponses

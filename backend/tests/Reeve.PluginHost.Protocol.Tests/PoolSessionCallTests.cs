@@ -448,6 +448,75 @@ public sealed class PoolSessionCallTests
     }
 
     [Fact]
+    public async Task A_finished_handlers_inbound_slot_is_free_before_its_response_is_written()
+    {
+        var guard = TimeSpan.FromSeconds(60);
+        await using var streams = new DuplexStreams();
+        var gate = new GatedStream(streams.BOutput);
+        var options = new PoolSessionOptions { MaxConcurrentInbound = 1 };
+        var a = new PoolSession(streams.AInput, streams.AOutput, options, new Microsoft.Extensions.Time.Testing.FakeTimeProvider(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+        var b = new PoolSession(streams.BInput, gate, options, new Microsoft.Extensions.Time.Testing.FakeTimeProvider(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+        var firstEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstMayReturn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entries = 0;
+        var released = false;
+        b.Handle("work", async (_, payload, _) =>
+        {
+            if (Interlocked.Increment(ref entries) == 1)
+            {
+                firstEntered.SetResult();
+                await firstMayReturn.Task;
+            }
+            else
+            {
+                secondEntered.SetResult();
+            }
+
+            return payload;
+        });
+        using var shutdown = new CancellationTokenSource();
+        var runA = a.RunAsync(shutdown.Token);
+        var runB = b.RunAsync(shutdown.Token);
+        try
+        {
+            var first = a.CallAsync("work", Json("1"));
+            await firstEntered.Task.WaitAsync(guard);
+            var responseHeld = gate.HoldNextWrite();
+            firstMayReturn.SetResult();
+            await responseHeld.WaitAsync(guard);
+
+            var second = a.CallAsync("work", Json("2"));
+            try
+            {
+                await secondEntered.Task.WaitAsync(guard);
+            }
+            catch (TimeoutException)
+            {
+                throw new Xunit.Sdk.XunitException("The second request did not reach its handler within 60 seconds while the first response was still being written.");
+            }
+
+            released = true;
+            gate.ReleaseHeldWrite();
+            (await first.WaitAsync(guard)).GetInt32().Should().Be(1);
+            (await second.WaitAsync(guard)).GetInt32().Should().Be(2);
+        }
+        finally
+        {
+            if (!released && gate.IsHolding)
+            {
+                gate.ReleaseHeldWrite();
+            }
+
+            await shutdown.CancelAsync();
+            await runA.WaitAsync(guard);
+            await runB.WaitAsync(guard);
+            await a.DisposeAsync();
+            await b.DisposeAsync();
+        }
+    }
+
+    [Fact]
     public async Task An_error_message_longer_than_the_cap_is_cut_and_still_delivered()
     {
         await using var pair = new SessionPair();
