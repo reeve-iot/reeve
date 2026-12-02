@@ -49,9 +49,10 @@ internal sealed class Socks5Relay(Socket client, Socket target)
             {
                 await source.ReceiveAsync(Memory<byte>.Empty, SocketFlags.None, cancellationToken);
                 var buffer = ArrayPool<byte>.Shared.Rent(BufferSize);
+                var read = 0;
                 try
                 {
-                    var read = await source.ReceiveAsync(buffer.AsMemory(), SocketFlags.None, cancellationToken);
+                    read = await source.ReceiveAsync(buffer.AsMemory(), SocketFlags.None, cancellationToken);
                     if (read == 0)
                     {
                         ShutdownSend(destination);
@@ -76,7 +77,8 @@ internal sealed class Socks5Relay(Socket client, Socket target)
                 }
                 finally
                 {
-                    ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+                    buffer.AsSpan(0, read).Clear();
+                    ArrayPool<byte>.Shared.Return(buffer);
                 }
             }
         }

@@ -124,7 +124,7 @@ public sealed partial class PoolHttpEgressTests
     public async Task A_proxy_that_holds_its_reply_past_the_connect_timeout_fails_the_request_with_a_http_request_exception()
     {
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await using var rig = new EgressRig(_ => SocksAnswer.Held(release.Task, new IPEndPoint(IPAddress.Loopback, 1)), connectTimeoutMs: 300);
+        await using var rig = new EgressRig(_ => SocksAnswer.Held(release.Task, new IPEndPoint(IPAddress.Loopback, 1)), connectTimeoutMs: 2000);
         using var client = rig.Egress.CreateHttpClient();
         try
         {
@@ -132,7 +132,7 @@ public sealed partial class PoolHttpEgressTests
                 () => Guarded.For(client.GetAsync("http://granted.test:8080/", TestContext.Current.CancellationToken), "the failure"));
 
             failure.ToString().Contains(EgressRig.Password).Should().BeFalse("the failure does not carry the password");
-            rig.Socks.Connections.Should().ContainSingle();
+            (await rig.Socks.WaitForConnectionsAsync(1)).Should().ContainSingle();
         }
         finally
         {

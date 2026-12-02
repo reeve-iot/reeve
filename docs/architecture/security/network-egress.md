@@ -232,7 +232,7 @@ category, not by the message. The lines are these:
 | Information | `Plugin connection {Host}:{Port} closed after {DurationMs}ms, {BytesSent} bytes sent, {BytesReceived} bytes received` | A relayed connection ends. Under the instance's category. |
 | Warning | `Plugin '{PluginTypeId}' egress to host {Host} denied: not on the granted network allowlist.` | A host outside the grant is refused, at the admission question and at the proxy. Under the instance's category. |
 | Warning | `[SSRF guard] Blocked egress to {Host} ({Address}).` | The guard closes an address. Under the guard's category. |
-| Warning | `A SOCKS5 client presented credentials that match no running instance ({Count} attempts since the previous line).` | The credentials are wrong. At most one line per 60 s, and the first attempt writes at once; `{Count}` is the number of such attempts since the previous line. It names no instance and no secret. |
+| Warning | `A SOCKS5 client presented credentials that match no running instance; {Count} since the previous line.` | The credentials are wrong. At most one line per 60 s, and the first attempt writes at once; `{Count}` is the number of such attempts since the previous line. It names no instance and no secret. |
 | Warning | `The egress proxy is refusing connections: {Limit} handshakes are pending` | The pending-handshake limit refuses connections, once per saturation. |
 | Warning | `Plugin instance {InstanceId:N} reached its limit of {Limit} open egress connections; a connection was refused.` | An instance reaches its connection limit, once per saturation. |
 | Warning | `The SOCKS5 server failed to accept a connection and tries again.` | An accept fails and the proxy accepts again. |

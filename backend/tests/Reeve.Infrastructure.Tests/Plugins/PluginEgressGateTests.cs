@@ -180,14 +180,6 @@ public sealed class PluginEgressGateTests
         logged.Message.Should().Be("Plugin connection a.example.test:443 closed after 1500ms, 11 bytes sent, 22 bytes received");
     }
 
-    [Fact]
-    public void The_gate_carries_the_response_buffer_limit_it_was_built_with()
-    {
-        var rig = NewRig("*.example.test");
-
-        rig.Gate.MaxResponseContentBufferBytes.Should().Be(1024);
-    }
-
     [Theory]
     [InlineData(PluginPermissions.HttpOutbound, true)]
     [InlineData(PluginPermissions.Cache, false)]

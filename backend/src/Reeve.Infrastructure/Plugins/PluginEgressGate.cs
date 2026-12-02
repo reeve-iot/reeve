@@ -18,8 +18,6 @@ internal sealed class PluginEgressGate(
 
     public PluginConnectPolicy ConnectPolicy { get; } = connectPolicy;
 
-    public string TlsSubsystem { get; } = TlsSubsystemOf(pluginTypeId, instanceId);
-
     public string PoolTlsSubsystem { get; } = $"{TlsSubsystemOf(pluginTypeId, instanceId)}:pool";
 
     public long MaxResponseContentBufferBytes { get; } = maxResponseContentBufferBytes;

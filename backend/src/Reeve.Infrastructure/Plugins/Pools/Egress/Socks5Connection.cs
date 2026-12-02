@@ -44,6 +44,18 @@ internal sealed partial class Socks5Connection(
 
     public void MarkCompleted() => completed.TrySetResult();
 
+    private void TryRecordWrongCredentials()
+    {
+        try
+        {
+            wrongCredentials.Record();
+        }
+        catch (Exception)
+        {
+            return;
+        }
+    }
+
     private void TryLogConnectionFailed(Exception exception)
     {
         try
@@ -121,7 +133,7 @@ internal sealed partial class Socks5Connection(
 
                 if (session is null)
                 {
-                    wrongCredentials.Record();
+                    TryRecordWrongCredentials();
                     await Socks5Wire.WriteAuthenticationAsync(stream, accepted: false, token);
                     return null;
                 }

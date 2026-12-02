@@ -304,7 +304,7 @@ public sealed class EgressHostEndpointsTests
         await using var rig = await EndpointRig.StartAsync(sink: AlertSink(open));
         var instance = rig.BindWithGate("*.example.test");
         var gate = instance.HostServices.TryGet<PluginEgressGate>()!;
-        rig.RealSink!.Report(gate.TlsSubsystem, "api.example.test", Backend);
+        rig.RealSink!.Report(PluginEgressGate.TlsSubsystemOf(EndpointRig.PluginType, instance.InstanceId), "api.example.test", Backend);
 
         await rig.AcceptedAsync(instance.InstanceId, "api.example.test");
 
