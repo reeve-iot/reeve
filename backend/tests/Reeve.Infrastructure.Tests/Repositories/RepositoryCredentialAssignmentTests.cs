@@ -12,7 +12,6 @@ using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Blueprints;
 using Reeve.Infrastructure.Persistence;
-using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Repositories;
 using Reeve.Infrastructure.Security;
 using Reeve.Infrastructure.Widgets;
@@ -63,13 +62,12 @@ public sealed class RepositoryCredentialAssignmentTests : IDisposable
     public static TheoryData<Guid> Unassignable => new()
     {
         ManagedIndexIdentity.CredentialId("acme"),
-        SeedIds.OfficialIndexCredentialId,
         Guid.NewGuid(),
     };
 
     [Theory]
     [MemberData(nameof(Unassignable))]
-    public async Task A_widget_repository_cannot_carry_a_managed_derived_the_official_or_an_unknown_credential(Guid credentialId)
+    public async Task A_widget_repository_cannot_carry_a_managed_derived_or_an_unknown_credential(Guid credentialId)
     {
         var add = () => Widgets().AddRepositoryAsync(Actor,
             new AddWidgetRepositoryRequest("w", "registry.example.org/acme/widgets", "main", "Community", credentialId, Provider: "Oci"));
@@ -81,7 +79,7 @@ public sealed class RepositoryCredentialAssignmentTests : IDisposable
 
     [Theory]
     [MemberData(nameof(Unassignable))]
-    public async Task A_blueprint_repository_cannot_carry_a_managed_derived_the_official_or_an_unknown_credential(Guid credentialId)
+    public async Task A_blueprint_repository_cannot_carry_a_managed_derived_or_an_unknown_credential(Guid credentialId)
     {
         var add = () => Blueprints().AddRepositoryAsync(Actor,
             new AddBlueprintRepositoryRequest("bp", "https://github.com/acme/blueprints", "main", "Community", CredentialId: credentialId));

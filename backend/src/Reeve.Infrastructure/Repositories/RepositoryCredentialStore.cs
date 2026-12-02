@@ -1,14 +1,11 @@
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
 using Reeve.Application.Configuration;
 using Reeve.Application.Repositories;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
-using Reeve.Infrastructure.Persistence.SeedData;
-using Reeve.Infrastructure.Plugins;
 using AuditEntry = Reeve.Application.Auditing.AuditEntry;
 
 namespace Reeve.Infrastructure.Repositories;
@@ -21,7 +18,6 @@ internal sealed class RepositoryCredentialStore : IRepositoryCredentialStore
     private readonly ISystemClock clock;
     private readonly IAuditWriter auditWriter;
     private readonly IDataProtector protector;
-    private readonly IOptionsMonitor<PluginsOptions> pluginsOptions;
     private readonly IKnownSecretRegistry knownSecrets;
     private readonly IFeatureConfig<IndexesConfig> indexes;
     private readonly IDeploymentCapabilities capabilities;
@@ -31,7 +27,6 @@ internal sealed class RepositoryCredentialStore : IRepositoryCredentialStore
         ISystemClock clock,
         IAuditWriter auditWriter,
         IDataProtectionProvider dataProtectionProvider,
-        IOptionsMonitor<PluginsOptions> pluginsOptions,
         IKnownSecretRegistry knownSecrets,
         IFeatureConfig<IndexesConfig> indexes,
         IDeploymentCapabilities capabilities)
@@ -41,7 +36,6 @@ internal sealed class RepositoryCredentialStore : IRepositoryCredentialStore
         this.db = db;
         this.clock = clock;
         this.auditWriter = auditWriter;
-        this.pluginsOptions = pluginsOptions;
         this.knownSecrets = knownSecrets;
         protector = dataProtectionProvider.CreateProtector(KeyDerivationPurpose);
     }
@@ -111,14 +105,6 @@ internal sealed class RepositoryCredentialStore : IRepositoryCredentialStore
         {
             knownSecrets.Register($"managed-index:{managed.Key}", managedToken.Value);
             return managedToken.Value;
-        }
-
-        if (credentialId == SeedIds.OfficialIndexCredentialId)
-        {
-            var officialToken = pluginsOptions.CurrentValue.OfficialIndexToken;
-            if (!string.IsNullOrWhiteSpace(officialToken))
-                knownSecrets.Register("repository-credential:official-index", officialToken);
-            return string.IsNullOrWhiteSpace(officialToken) ? null : officialToken;
         }
 
         var encrypted = await db.RepositoryCredentials

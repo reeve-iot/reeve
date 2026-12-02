@@ -563,11 +563,6 @@ database:
     ref: vault:reeve/db#password
 ```
 
-`Plugins:OfficialIndexToken` is an optional GitHub token for the official plugin index. It lifts GitHub's anonymous
-rate limit, also goes with requests to the plugin repositories and image registries the index lists, and has no chart value. Supply it through `backend.extraEnv` as
-`Plugins__OfficialIndexToken_REF` or `Plugins__OfficialIndexToken_FILE`, for example
-`Plugins__OfficialIndexToken_REF=vault:plugins/index#token`.
-
 Mount provider authentication files with `backend.extraVolumes` and `backend.extraVolumeMounts`. The backend resolves
 references before it starts listening. It retries transient outages for at most
 `backend.secretReferenceTimeoutSeconds` (240 s by default) and logs the retries to the console logger before the host

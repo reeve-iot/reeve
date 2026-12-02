@@ -9,7 +9,6 @@ public static class SecretSettingNames
         "Database:Password", "Redis:Password", "Authentication:Jwt:SigningKey",
         "Authentication:Oidc:StateSigningKey",
         "BootstrapAdmin:InitialPassword", "Metrics:BearerToken", "Plugins:GitHubToken",
-        "Plugins:OfficialIndexToken",
         "MatterBridge:WorkloadToken",
         "Cameras:MediaPlane:Password", "Cameras:MediaPlane:IngestSecret",
         "DataProtection:Kek", "DataProtection:KekPrevious",

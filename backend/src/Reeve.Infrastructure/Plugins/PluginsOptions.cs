@@ -14,8 +14,6 @@ public sealed class PluginsOptions
 
     public string? GitHubToken { get; set; }
 
-    public string? OfficialIndexToken { get; set; }
-
     public int MaxReleasesPerRepo { get; set; } = 50;
 
     public long MaxAssetSizeBytes { get; set; } = 50L * 1024L * 1024L;
