@@ -1,0 +1,95 @@
+using System.Net.Sockets;
+using Microsoft.Extensions.Logging;
+using Reeve.Infrastructure.Security;
+
+namespace Reeve.Infrastructure.Plugins.Pools.Egress;
+
+internal sealed class PoolEgressAuthority(
+    PoolEgressGrants grants,
+    SsrfGuard guard,
+    TimeSpan connectTimeout,
+    TimeProvider timeProvider,
+    ILogger logger) : ISocks5Authority
+{
+    public ISocks5Session? Authenticate(ReadOnlySpan<byte> username, ReadOnlySpan<byte> password) =>
+        grants.Authenticate(username, password) is { } grant
+            ? new PoolEgressSession(grant, guard, connectTimeout, timeProvider, logger)
+            : null;
+}
+
+internal sealed partial class PoolEgressSession(
+    PoolEgressGrant grant,
+    SsrfGuard guard,
+    TimeSpan connectTimeout,
+    TimeProvider timeProvider,
+    ILogger logger) : ISocks5Session
+{
+    public CancellationToken Closed => grant.Closed;
+
+    public Socks5Entry TryEnter()
+    {
+        if (grant.TryEnter())
+        {
+            return Socks5Entry.Entered;
+        }
+
+        if (grant.Closed.IsCancellationRequested)
+        {
+            return Socks5Entry.Closed;
+        }
+
+        LogLimitReached(logger, grant.InstanceId, PoolEgressLimits.MaxConnectionsPerInstance);
+        return Socks5Entry.Full;
+    }
+
+    public void Exit() => grant.Exit();
+
+    public bool Admit(string host, int port)
+    {
+        if (grant.Gate.Admits(host, port))
+        {
+            return true;
+        }
+
+        grant.Gate.HostRefused(host, port);
+        return false;
+    }
+
+    public async Task<Socks5Dial> DialAsync(string host, int port, CancellationToken cancellationToken)
+    {
+        using var timeout = new CancellationTokenSource(connectTimeout, timeProvider);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
+        try
+        {
+            return Socks5Dial.Connected(
+                await guard.ConnectCheckedAsync(host, port, grant.Gate.ConnectPolicy, linked.Token));
+        }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            return Socks5Dial.Failed(Socks5Reply.HostUnreachable);
+        }
+        catch (SsrfBlockedException blocked)
+        {
+            grant.Gate.AddressRefused(blocked);
+            return Socks5Dial.Failed(
+                blocked.Reason == SsrfBlockReason.DnsUnresolvable ? Socks5Reply.HostUnreachable : Socks5Reply.NotAllowed);
+        }
+        catch (SocketException exception)
+        {
+            return Socks5Dial.Failed(exception.SocketErrorCode switch
+            {
+                SocketError.ConnectionRefused => Socks5Reply.ConnectionRefused,
+                SocketError.NetworkUnreachable => Socks5Reply.NetworkUnreachable,
+                _ => Socks5Reply.HostUnreachable,
+            });
+        }
+    }
+
+    public void Connected(string host, int port) => grant.Gate.Connected(host, port);
+
+    public void Ended(string host, int port, TimeSpan duration, long bytesSent, long bytesReceived) =>
+        grant.Gate.ConnectionClosed(host, port, duration, bytesSent, bytesReceived);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Plugin instance {InstanceId:N} reached its limit of {Limit} open egress connections; a connection was refused.")]
+    private static partial void LogLimitReached(ILogger logger, Guid instanceId, int limit);
+}
