@@ -717,6 +717,27 @@ public sealed class PoolInstanceHostTests
         probe.Lines().Should().Contain("stopped");
     }
 
+    [Fact]
+    public async Task A_health_getter_that_hangs_at_start_does_not_keep_the_id_refused()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        var probe = rig.NewProbe();
+        var request = rig.CreateRequest(id, probe, ("health", "hang"));
+        await rig.CreateAsync(request);
+        var starting = rig.StartInstanceAsync(id);
+        await probe.WaitForLineAsync("health");
+        await rig.HostTime.WhenTimerCreated(PoolInstanceHost.HealthDeadline).WaitAsync(HangGuard);
+        rig.HostTime.Advance(PoolInstanceHost.HealthDeadline);
+        var report = await starting.WaitAsync(HangGuard);
+
+        await rig.DisposeInstanceAsync(id).WaitAsync(HangGuard);
+        var recreated = await rig.CreateAsync(request).WaitAsync(HangGuard);
+
+        report.Status.Should().Be(PluginHealthStatus.Unhealthy);
+        recreated.Capabilities.Input.Should().BeTrue();
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static async Task CreateStartAndDisposeAsync(PoolRig rig)
     {

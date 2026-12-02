@@ -1,0 +1,197 @@
+using AwesomeAssertions;
+using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
+using Xunit;
+
+namespace Reeve.PluginHost.Tests.Instances;
+
+public sealed class PoolInstanceBlockingTests
+{
+    private const string Source = "device-1";
+
+    private static readonly TimeSpan AnswerGuard = TimeSpan.FromSeconds(20);
+
+    [Fact]
+    public async Task A_command_that_blocks_before_its_first_await_is_abandoned_at_cancellation()
+    {
+        await using var rig = await PoolRig.StartAsync(sessionOptions: new PoolSessionOptions { MaxConcurrentInbound = 1 });
+        var probe = rig.NewProbe();
+        var id = await CreatedAndStartedAsync(rig, probe);
+        var release = ReleaseFileOf(probe);
+        try
+        {
+            using var cancellation = new CancellationTokenSource();
+            var command = rig.CommandAsync(id, Source, "block:" + release, "{}", cancellation.Token);
+            await probe.WaitForLineAsync("blocking");
+
+            await cancellation.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => command);
+            var health = await AnsweredAsync(() => rig.HealthAsync(id));
+
+            health.Status.Should().Be(PluginHealthStatus.Healthy);
+        }
+        finally
+        {
+            await File.WriteAllTextAsync(release, "go");
+        }
+    }
+
+    [Fact]
+    public async Task Sixty_five_blocked_commands_do_not_make_the_pool_answer_busy()
+    {
+        ThreadPool.GetMinThreads(out var workers, out var completions);
+        ThreadPool.SetMinThreads(Math.Max(workers, 160), completions);
+        try
+        {
+            await using var rig = await PoolRig.StartAsync();
+            var probe = rig.NewProbe();
+            var id = await CreatedAndStartedAsync(rig, probe);
+            var release = ReleaseFileOf(probe);
+            try
+            {
+                for (var index = 0; index < 65; index++)
+                {
+                    using var cancellation = new CancellationTokenSource();
+                    var command = rig.CommandAsync(id, Source, "block:" + release, "{}", cancellation.Token);
+                    var entered = probe.WaitForLineAsync("blocking", index + 1);
+                    if (await Task.WhenAny(entered, command) == command)
+                    {
+                        await command;
+                        Assert.Fail($"Command {index + 1} ended before it reached the plugin.");
+                    }
+
+                    await cancellation.CancelAsync();
+                    await Assert.ThrowsAnyAsync<OperationCanceledException>(() => command);
+                }
+
+                var health = await AnsweredAsync(() => rig.HealthAsync(id));
+                await AnsweredAsync(() => rig.StopInstanceAsync(id));
+
+                health.Status.Should().Be(PluginHealthStatus.Healthy);
+            }
+            finally
+            {
+                await File.WriteAllTextAsync(release, "go");
+            }
+        }
+        finally
+        {
+            ThreadPool.SetMinThreads(workers, completions);
+        }
+    }
+
+    [Fact]
+    public async Task Plugin_code_invoked_through_the_host_is_abandoned_at_cancellation_and_its_later_failure_is_observed()
+    {
+        const string Failure = "abandoned plugin call failed late";
+        var unobserved = new List<string>();
+        void Collect(object? sender, UnobservedTaskExceptionEventArgs args) => unobserved.AddRange(args.Exception.InnerExceptions.Select(inner => inner.Message));
+        TaskScheduler.UnobservedTaskException += Collect;
+        try
+        {
+            await using var rig = await PoolRig.StartAsync();
+            var id = Guid.NewGuid();
+            await rig.CreateAsync(rig.CreateRequest(id));
+            using var entered = new ManualResetEventSlim();
+            using var release = new ManualResetEventSlim();
+            using var finished = new ManualResetEventSlim();
+            using var cancellation = new CancellationTokenSource();
+
+            var invocation = rig.Host.InvokePluginAsync(
+                id,
+                _ =>
+                {
+                    try
+                    {
+                        entered.Set();
+                        release.Wait();
+                        throw new InvalidOperationException(Failure);
+                    }
+                    finally
+                    {
+                        finished.Set();
+                    }
+                },
+                cancellation.Token);
+            await Task.Run(() => entered.Wait(AnswerGuard)).WaitAsync(AnswerGuard);
+            await cancellation.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => invocation);
+            release.Set();
+            await Task.Run(() => finished.Wait(AnswerGuard)).WaitAsync(AnswerGuard);
+            await ForgetAsync();
+
+            unobserved.Should().NotContain(Failure);
+        }
+        finally
+        {
+            TaskScheduler.UnobservedTaskException -= Collect;
+        }
+    }
+
+    [Fact]
+    public async Task Plugin_code_invoked_through_the_host_for_an_unknown_instance_is_refused()
+    {
+        await using var rig = await PoolRig.StartAsync();
+
+        Action invoke = () => rig.Host.InvokePluginAsync(Guid.NewGuid(), _ => Task.CompletedTask, CancellationToken.None).Wait();
+
+        invoke.Should().Throw<PoolCallException>().Which.Code.Should().Be(PluginCallCodes.InstanceUnknown);
+    }
+
+    [Fact]
+    public async Task Plugin_code_invoked_through_the_host_fails_as_plugin_failed()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        await rig.CreateAsync(rig.CreateRequest(id));
+
+        var failure = await Assert.ThrowsAsync<PoolCallException>(
+            () => rig.Host.InvokePluginAsync<int>(id, _ => throw new InvalidOperationException("refused"), CancellationToken.None));
+
+        failure.Code.Should().Be(PluginCallCodes.PluginFailed);
+        failure.Message.Should().Be("InvalidOperationException: refused");
+    }
+
+    private static async Task ForgetAsync()
+    {
+        for (var attempt = 0; attempt < 20; attempt++)
+        {
+            await Task.Yield();
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+    }
+
+    private static async Task<T> AnsweredAsync<T>(Func<Task<T>> call)
+    {
+        using var guard = new CancellationTokenSource(AnswerGuard);
+        while (true)
+        {
+            try
+            {
+                return await call();
+            }
+            catch (PoolCallException exception) when (exception.Code == PoolCallCodes.Busy)
+            {
+                if (guard.IsCancellationRequested)
+                {
+                    Assert.Fail($"The pool still answered busy {AnswerGuard.TotalSeconds:0} s after the blocked calls were cancelled.");
+                }
+
+                await Task.Yield();
+            }
+        }
+    }
+
+    private static string ReleaseFileOf(Reeve.Tests.Shared.ProbeFile probe) =>
+        Path.Combine(Path.GetDirectoryName(probe.Path)!, "release-command");
+
+    private static async Task<Guid> CreatedAndStartedAsync(PoolRig rig, Reeve.Tests.Shared.ProbeFile probe)
+    {
+        var id = Guid.NewGuid();
+        await rig.CreateAsync(rig.CreateRequest(id, probe));
+        await rig.StartInstanceAsync(id);
+        return id;
+    }
+}

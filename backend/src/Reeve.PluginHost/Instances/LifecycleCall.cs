@@ -3,7 +3,6 @@ namespace Reeve.PluginHost.Instances;
 internal enum LifecycleKind
 {
     Start,
-    Health,
     Stop,
     Dispose,
 }

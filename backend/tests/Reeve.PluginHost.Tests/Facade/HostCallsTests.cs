@@ -214,6 +214,20 @@ public sealed class HostCallsTests
     }
 
     [Fact]
+    public void A_blocking_host_call_carries_the_deadline_it_was_given()
+    {
+        var caller = new ScriptedCaller(null);
+        var calls = new HostCalls(InstanceId, caller);
+        var deadline = TimeSpan.FromSeconds(5);
+
+        calls.Blocking(Target, new PoolEmpty(), Empty, Empty, deadline);
+        calls.Blocking(Target, new PoolEmpty(), Empty, Empty);
+
+        caller.Options.Select(options => options.Deadline).Should().Equal(deadline, PoolHostServices.CallDeadline);
+        caller.Options.Should().OnlyContain(options => options.Urgent && options.Lane == null && options.Owner == InstanceId.ToString("N"));
+    }
+
+    [Fact]
     public async Task A_blocking_call_reaches_the_gate_as_urgent_and_an_awaited_call_does_not()
     {
         var caller = new ScriptedCaller(null);

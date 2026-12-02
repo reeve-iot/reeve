@@ -625,6 +625,16 @@ longer pending, because the caller cancelled it or its deadline passed, is dropp
 
 ### The pool runs plugin instances
 
+A handler never runs plugin code itself. Every call into a plugin, a start, stop, dispose, resync, command, typed
+command, redescribe, notification, test notification and the health getter, starts on the thread pool and the handler
+awaits it with its own cancellation token. A handler therefore returns when its call is cancelled, whatever the plugin
+does: the plugin's task goes on and its later failure is observed, never left unobserved. A plugin that blocks a thread
+in a call holds that thread and nothing else, so it cannot take one of the session's 64 inbound slots for good. The
+same entry point is available to the endpoint sets, which call it through `PoolInstanceHost.InvokePluginAsync` with an
+instance id; it refuses an unknown id as `instance_unknown` and answers a failure of the plugin as `plugin_failed`
+(`plugin_not_supported` for a `NotSupportedException`). What the slot tracks for start, stop and dispose is the
+plugin's task, not the handler's, so an abandoned call keeps its slot ending until the plugin returns.
+
 The pool answers `plugin.create`, `plugin.start`, `plugin.stop`, `plugin.dispose`, `plugin.health`, the driver targets
 and the notification sink targets, then registers every endpoint set the pool process lists on the same session. The
 host services of an instance are available from the moment its create succeeded until its dispose begins. Each
@@ -672,8 +682,8 @@ and the backend's start fails at the 30 s lifecycle budget. `plugin.start` answe
 start returned and bounded by `PoolInstanceHost.HealthDeadline` (2 s, read through the pool's `TimeProvider`). A
 health getter that throws, or does not return within that time, makes the start answer an `Unhealthy` report whose
 description names the exception type and message or the missed deadline, and the start succeeds. The read is
-registered as a lifecycle call of the slot, so a dispose waits for a getter that is still running. A getter that never
-returns keeps the slot ending, and a create of that id answers `previous_copy_running` until the getter returns. An
+not a lifecycle call of the slot: a getter that never returns does not delay a dispose and does not keep a create of
+that id refused `previous_copy_running`; the pool runs the one hung getter per instance until the process ends. An
 exception the getter throws itself, a `TimeoutException` included, is reported as the getter's exception, not as a
 missed deadline.
 

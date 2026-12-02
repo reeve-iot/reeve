@@ -36,21 +36,23 @@ internal sealed class HostCalls(Guid instanceId, IPoolCaller host)
         string target,
         TRequest request,
         JsonTypeInfo<TRequest> requestInfo,
-        JsonTypeInfo<TResponse> responseInfo) =>
+        JsonTypeInfo<TResponse> responseInfo,
+        TimeSpan? deadline) =>
         SendAsync(
             target,
             request,
             requestInfo,
             responseInfo,
-            new PoolCallOptions(PoolHostServices.CallDeadline, null, instanceId.ToString("N"), Urgent: true),
+            new PoolCallOptions(deadline ?? PoolHostServices.CallDeadline, null, instanceId.ToString("N"), Urgent: true),
             CancellationToken.None);
 
     public TResponse Blocking<TRequest, TResponse>(
         string target,
         TRequest request,
         JsonTypeInfo<TRequest> requestInfo,
-        JsonTypeInfo<TResponse> responseInfo) =>
-        UrgentAsync(target, request, requestInfo, responseInfo).GetAwaiter().GetResult();
+        JsonTypeInfo<TResponse> responseInfo,
+        TimeSpan? deadline = null) =>
+        UrgentAsync(target, request, requestInfo, responseInfo, deadline).GetAwaiter().GetResult();
 
     public static Exception ToPluginException(PoolCallException exception, string target)
     {

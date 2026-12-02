@@ -145,6 +145,10 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
             case "hang":
                 await Task.Delay(Timeout.Infinite, cancellationToken);
                 break;
+            case var blocking when blocking.StartsWith("block:", StringComparison.Ordinal):
+                Probe("blocking");
+                WaitForFile(blocking["block:".Length..]);
+                break;
             case "echo":
                 await _host.DeviceEvents.DeviceStateChangedAsync(deviceSourceId, payloadJson, cancellationToken);
                 break;

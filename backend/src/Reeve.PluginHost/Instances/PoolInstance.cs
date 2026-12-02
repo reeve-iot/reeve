@@ -32,7 +32,7 @@ internal sealed partial class PoolInstance(
 
     public async Task<PluginHealthReport> StartAsync(TimeProvider time, CancellationToken cancellationToken)
     {
-        await RunAsync(
+        await PluginCalls.RunAsync(
                 async token =>
                 {
                     await plugin.StartAsync(token).ConfigureAwait(false);
@@ -41,9 +41,8 @@ internal sealed partial class PoolInstance(
                 cancellationToken,
                 slot.BeginCall(LifecycleKind.Start))
             .ConfigureAwait(false);
-        var health = slot.BeginCall(LifecycleKind.Health);
+        _ = slot.Live();
         var read = CurrentHealthRead();
-        health.Attach(read);
         try
         {
             return await read.WaitAsync(PoolInstanceHost.HealthDeadline, time, cancellationToken).ConfigureAwait(false);
@@ -66,7 +65,7 @@ internal sealed partial class PoolInstance(
     }
 
     public Task StopAsync(CancellationToken cancellationToken) =>
-        RunAsync(
+        PluginCalls.RunAsync(
             token =>
             {
                 Interlocked.CompareExchange(ref lifecycle, StopBegun, Started);
@@ -83,7 +82,7 @@ internal sealed partial class PoolInstance(
         }
 
         var cancellation = new CancellationTokenSource();
-        var running = Task.Run(() => plugin.StopAsync(cancellation.Token), CancellationToken.None);
+        var running = PluginCalls.Start(plugin.StopAsync, cancellation.Token);
         try
         {
             await running.WaitAsync(budget, time, cancellationToken).ConfigureAwait(false);
@@ -130,7 +129,7 @@ internal sealed partial class PoolInstance(
     {
         try
         {
-            await Task.Run(() => plugin.DisposeAsync().AsTask()).ConfigureAwait(false);
+            await PluginCalls.RunAsync(_ => plugin.DisposeAsync().AsTask(), CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception exception)
         {
@@ -162,18 +161,18 @@ internal sealed partial class PoolInstance(
     }
 
     public Task ResyncAsync(CancellationToken cancellationToken) =>
-        RunAsync(Input(Capabilities.Input).TriggerResyncAsync, cancellationToken);
+        PluginCalls.RunAsync(Input(Capabilities.Input).TriggerResyncAsync, cancellationToken);
 
     public Task CommandAsync(RawCommandRequest request, CancellationToken cancellationToken) =>
-        RunAsync(token => Input(Capabilities.Input).SendDeviceCommandAsync(request.DeviceSourceId, request.CommandName, request.PayloadJson, token), cancellationToken);
+        PluginCalls.RunAsync(token => Input(Capabilities.Input).SendDeviceCommandAsync(request.DeviceSourceId, request.CommandName, request.PayloadJson, token), cancellationToken);
 
     public Task TypedCommandAsync(TypedCommandRequest request, CancellationToken cancellationToken) =>
-        RunAsync(token => Input(Capabilities.TypedCommands).SendDeviceCommandAsync(request.DeviceSourceId, request.Command, token), cancellationToken);
+        PluginCalls.RunAsync(token => Input(Capabilities.TypedCommands).SendDeviceCommandAsync(request.DeviceSourceId, request.Command, token), cancellationToken);
 
     public async Task<RedescribeAnswer> RedescribeAsync(RedescribeRequest request, CancellationToken cancellationToken)
     {
         var input = Input(Capabilities.Redescribe);
-        var result = await RunAsync(token => input.RedescribeDeviceAsync(request.SourceId, request.Options, token).AsTask(), cancellationToken).ConfigureAwait(false);
+        var result = await PluginCalls.RunAsync(token => input.RedescribeDeviceAsync(request.SourceId, request.Options, token).AsTask(), cancellationToken).ConfigureAwait(false);
         return result switch
         {
             RedescribeResult.Described described => new RedescribeAnswer(RedescribeAnswer.Described, described.Devices, described.ReplacesSourceIds, described.Replacements, null),
@@ -185,12 +184,12 @@ internal sealed partial class PoolInstance(
     }
 
     public Task NotifyAsync(NotifyRequest request, CancellationToken cancellationToken) =>
-        RunAsync(token => Sink().SendNotificationAsync(request.Title, request.Message, request.Level, request.UserId, token), cancellationToken);
+        PluginCalls.RunAsync(token => Sink().SendNotificationAsync(request.Title, request.Message, request.Level, request.UserId, token), cancellationToken);
 
     public async Task<TestNotifyResponse> TestNotifyAsync(NotifyRequest request, CancellationToken cancellationToken)
     {
         var sink = Sink();
-        var results = await RunAsync(token => sink.TestNotificationAsync(request.Title, request.Message, request.Level, request.UserId, token), cancellationToken).ConfigureAwait(false);
+        var results = await PluginCalls.RunAsync(token => sink.TestNotificationAsync(request.Title, request.Message, request.Level, request.UserId, token), cancellationToken).ConfigureAwait(false);
         return new TestNotifyResponse(results.ToList());
     }
 
@@ -209,49 +208,10 @@ internal sealed partial class PoolInstance(
         {
             if (healthRead is null || healthRead.IsCompleted)
             {
-                healthRead = Task.Run(plugin.GetHealth);
+                healthRead = PluginCalls.Start(_ => Task.FromResult(plugin.GetHealth()), CancellationToken.None);
             }
 
             return healthRead;
-        }
-    }
-
-    private async Task RunAsync(Func<CancellationToken, Task> call, CancellationToken cancellationToken, LifecycleCall? tracked = null) =>
-        await RunAsync<object?>(
-                async token =>
-                {
-                    await call(token).ConfigureAwait(false);
-                    return null;
-                },
-                cancellationToken,
-                tracked)
-            .ConfigureAwait(false);
-
-    private async Task<T> RunAsync<T>(Func<CancellationToken, Task<T>> call, CancellationToken cancellationToken, LifecycleCall? tracked = null)
-    {
-        Task<T> task;
-        try
-        {
-            task = call(cancellationToken);
-        }
-        catch (Exception exception)
-        {
-            task = Task.FromException<T>(exception);
-        }
-
-        tracked?.Attach(task);
-
-        try
-        {
-            return await task.WaitAsync(cancellationToken).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception exception)
-        {
-            throw PluginFailures.ToCallException(exception);
         }
     }
 
