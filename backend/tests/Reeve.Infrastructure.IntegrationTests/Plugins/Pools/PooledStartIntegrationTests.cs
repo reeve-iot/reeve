@@ -11,6 +11,8 @@ using Reeve.Infrastructure.IntegrationTests.Plugins.Runtime;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Plugins.Pools.Egress;
+using Reeve.Infrastructure.Security;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Tests.Plugins.Pools;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
@@ -153,6 +155,17 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
         [new BaselineHostEndpoints(new HostEndpoints(instances, NullLogger<HostEndpoints>.Instance))],
         new TestHostApplicationLifetime());
 
+    private static readonly PoolEgressAccess NoGates = NewEgressAccess();
+
+    private static PoolEgressAccess NewEgressAccess()
+    {
+        var options = Options.Create(new SsrfGuardOptions());
+        var grants = new PoolEgressGrants(NullLogger<PoolEgressGrants>.Instance);
+        var guard = new SsrfGuard(options, NullLogger<SsrfGuard>.Instance, HostTlsTrust.None, CertificateRejectionAlertReporter.None);
+        var proxy = new PoolEgressProxy(grants, guard, options, TimeProvider.System, NullLogger<PoolEgressProxy>.Instance);
+        return new PoolEgressAccess(grants, proxy, options);
+    }
+
     private PooledPluginTypes NewTypes()
     {
         var services = new ServiceCollection();
@@ -165,7 +178,8 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
             supervisor!,
             instances,
             TimeProvider.System,
-            Options.Create(new PluginPoolsOptions { Default = { Types = [FixtureTypeId] } }));
+            Options.Create(new PluginPoolsOptions { Default = { Types = [FixtureTypeId] } }),
+            NoGates);
     }
 
     private async Task<List<PluginTypeDescriptorRecord>> DescriptorRowsAsync()

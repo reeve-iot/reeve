@@ -16,6 +16,7 @@ using Reeve.Infrastructure.Tests.Cluster.Mutex;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Reeve.Tests.Shared;
 using Xunit;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools;
 
@@ -81,7 +82,8 @@ public sealed class PooledShutdownOrderTests : PooledManagerTestBase, IAsyncLife
             new TestHostApplicationLifetime());
         var types = new PooledPluginTypes(
             StoredFixtureDescriptor(), supervisor, instances, TimeProvider.System,
-            Options.Create(new PluginPoolsOptions { Default = { Types = [PooledRig.FixtureTypeId] } }));
+            Options.Create(new PluginPoolsOptions { Default = { Types = [PooledRig.FixtureTypeId] } }),
+            PooledEgressParts.WithoutGates);
         var manager = NewManager(pooledTypes: types);
         var spy = Substitute.For<IPluginInstanceManager>();
         spy.StopAllAsync(Arg.Any<CancellationToken>()).Returns(call => manager.StopAllAsync(call.Arg<CancellationToken>()));

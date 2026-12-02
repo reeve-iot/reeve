@@ -20,6 +20,8 @@ internal static class PooledFacades
         (HostFacades.WorkloadObservation, host => host.Has<IWorkloadObservationView>()),
         (HostFacades.WorkloadEndpoints, host => host.Has<IWorkloadEndpointResolver>()),
         (HostFacades.Peers, host => host.Has<IPeerPluginInvoke>()),
+        (HostFacades.HttpEgress, host => host.Has<IHttpEgress>()),
+        (HostFacades.TlsTrust, host => host.Has<IHostTlsTrust>()),
     ];
 
     public static IReadOnlyList<string> NamesHeldBy(IPluginHostServices host) =>

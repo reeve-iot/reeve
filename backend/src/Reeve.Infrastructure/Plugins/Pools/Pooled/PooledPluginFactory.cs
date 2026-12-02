@@ -1,3 +1,4 @@
+using Reeve.Infrastructure.Plugins.Pools.Egress;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Discovery;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -9,7 +10,8 @@ internal sealed class PooledPluginFactory(
     string assemblyPath,
     IPoolReplicas replicas,
     PooledInstances instances,
-    TimeProvider timeProvider) : IPluginFactory, IPluginCapabilitySource
+    TimeProvider timeProvider,
+    PoolEgressAccess egress) : IPluginFactory, IPluginCapabilitySource
 {
     public string PluginTypeId => descriptor.PluginTypeId;
 
@@ -34,7 +36,7 @@ internal sealed class PooledPluginFactory(
     public bool IsSystem => descriptor.IsSystem;
 
     public IReevePlugin Create(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host) =>
-        new PooledPlugin(instanceId, descriptor.PluginTypeId, assemblyPath, config, host, replicas, instances, timeProvider);
+        new PooledPlugin(instanceId, descriptor.PluginTypeId, assemblyPath, config, host, replicas, instances, timeProvider, egress);
 
     public T? TryGetCapability<T>()
         where T : class => null;

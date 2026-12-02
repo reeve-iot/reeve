@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.Logging;
+using Reeve.Infrastructure.Plugins.Pools.Egress;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -20,6 +21,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
     private readonly IPoolReplicas replicas;
     private readonly PooledInstances instances;
     private readonly TimeProvider timeProvider;
+    private readonly PoolEgressAccess egress;
     private readonly PooledHealth health;
     private volatile PoolReplica? replica;
     private volatile PooledBinding? binding;
@@ -33,7 +35,8 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
         IPluginHostServices host,
         IPoolReplicas replicas,
         PooledInstances instances,
-        TimeProvider timeProvider)
+        TimeProvider timeProvider,
+        PoolEgressAccess egress)
     {
         InstanceId = instanceId;
         this.pluginTypeId = pluginTypeId;
@@ -43,6 +46,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
         this.replicas = replicas;
         this.instances = instances;
         this.timeProvider = timeProvider;
+        this.egress = egress;
         health = new PooledHealth(ReadHealthAsync, timeProvider);
     }
 
@@ -56,13 +60,14 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
         var bound = new PooledBinding(InstanceId, running.ReplicaId, host);
         binding = bound;
         bound.BeginStart(cancellationToken);
+        var settings = egress.Open(bound);
         instances.Bind(bound);
         try
         {
             var created = await InvokeAsync(
                 running,
                 PluginTargets.Create,
-                CreateRequest(),
+                CreateRequest(settings),
                 PoolPluginJson.Default.CreateInstanceRequest,
                 PoolPluginJson.Default.CreateInstanceResponse,
                 PluginLifecycleCall.Budget,
@@ -278,7 +283,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
             new PoolCallOptions(HealthDeadline, Urgent: true),
             CancellationToken.None).ConfigureAwait(false);
 
-    private CreateInstanceRequest CreateRequest() =>
+    private CreateInstanceRequest CreateRequest(PoolEgressSettings? settings) =>
         new(
             InstanceId,
             pluginTypeId,
@@ -289,7 +294,8 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
             host.GrantedDeviceTypes.IsAllTypes,
             host.GrantedDeviceTypes.ToNames().ToList(),
             (int)LowestEnabledLevel(),
-            Facades: PooledFacades.NamesHeldBy(host));
+            Facades: PooledFacades.NamesHeldBy(host),
+            Egress: settings);
 
     private LogLevel LowestEnabledLevel()
     {
