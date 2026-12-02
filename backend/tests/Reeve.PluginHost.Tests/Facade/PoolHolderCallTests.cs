@@ -125,18 +125,29 @@ public sealed class PoolHolderCallTests
 
     [Theory]
     [MemberData(nameof(Members))]
-    public async Task A_holder_call_travels_under_its_own_owner_and_a_lease_call_under_the_instances(Member member)
+    public async Task A_holder_call_a_lease_call_and_a_facade_call_travel_under_three_different_owners(Member member)
     {
         await using var rig = await Rig.OwningAsync();
-
+        rig.Caller.Script(LeaseTargets.Check, _ => new LeaseCheckResponse([new LeaseValidity("lease-1", 27_000)]));
         await rig.Call(member, "peer-resource");
+        rig.Time.Advance(PoolLeaseLimits.CheckInterval);
+        await rig.Caller.WaitForCallAsync(LeaseTargets.Check, 1).WaitAsync(Guard);
+        var second = (await rig.Ownership.TryAcquireAsync("second-resource"))!;
+        await second.DisposeAsync();
 
-        var lease = rig.Caller.CallsTo(LeaseTargets.Acquire).Should().ContainSingle().Subject.Options;
+        var instance = PoolHostServices.OptionsFor(rig.InstanceId).Owner;
+        var acquire = rig.Caller.CallsTo(LeaseTargets.Acquire).First().Options;
+        var check = rig.Caller.CallsTo(LeaseTargets.Check).First().Options;
+        var release = rig.Caller.CallsTo(LeaseTargets.Release).Should().NotBeEmpty().And.Subject.First().Options;
         var holder = rig.HolderCalls.Should().ContainSingle().Subject.Options;
-        lease.Owner.Should().Be(rig.InstanceId.ToString("N"));
-        holder.Owner.Should().NotBeNullOrEmpty().And.NotBe(lease.Owner);
-        holder.Owner.Should().StartWith(lease.Owner);
+        instance.Should().Be(rig.InstanceId.ToString("N"));
+        acquire.Owner.Should().Be(HostCalls.LeaseOwnerOf(rig.InstanceId));
+        release.Owner.Should().Be(HostCalls.LeaseOwnerOf(rig.InstanceId));
+        check.Owner.Should().Be(HostCalls.LeaseOwnerOf(rig.InstanceId));
         holder.Owner.Should().Be(HostCalls.HolderOwnerOf(rig.InstanceId));
+        new[] { instance, acquire.Owner, holder.Owner }.Should().OnlyHaveUniqueItems().And.OnlyContain(owner => !string.IsNullOrEmpty(owner));
+        HostCalls.LeaseOwnerOf(rig.InstanceId).Should().StartWith(instance);
+        HostCalls.HolderOwnerOf(rig.InstanceId).Should().StartWith(instance);
     }
 
     [Fact]
@@ -184,7 +195,8 @@ public sealed class PoolHolderCallTests
                 PoolLeaseJson.Default.LeaseCheckRequest,
                 PoolLeaseJson.Default.LeaseCheckResponse,
                 CancellationToken.None,
-                PoolLeaseLimits.CheckDeadline).WaitAsync(Guard);
+                PoolLeaseLimits.CheckDeadline,
+                CallOwner.Lease).WaitAsync(Guard);
 
             check.Held.Should().BeEmpty();
         }
@@ -192,6 +204,67 @@ public sealed class PoolHolderCallTests
         {
             release.TrySetResult();
             await Task.WhenAll(holderCalls).WaitAsync(Guard);
+        }
+    }
+
+    [Fact]
+    public async Task Sixteen_facade_calls_in_flight_do_not_delay_the_lease_check()
+    {
+        await using var pair = new SessionPair();
+        var entered = 0;
+        var sixteen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        pair.B.Handle(
+            LeaseTargets.HolderResync,
+            PoolLeaseJson.Default.HolderResyncRequest,
+            PoolProtocolJson.Default.PoolEmpty,
+            async (_, _, _) =>
+            {
+                if (Interlocked.Increment(ref entered) == PoolCallLimits.MaxOutstandingPerOwner)
+                {
+                    sixteen.TrySetResult();
+                }
+
+                await release.Task;
+                return new PoolEmpty();
+            });
+        pair.B.Handle(
+            LeaseTargets.Check,
+            PoolLeaseJson.Default.LeaseCheckRequest,
+            PoolLeaseJson.Default.LeaseCheckResponse,
+            (_, _, _) => Task.FromResult(new LeaseCheckResponse([])));
+        await pair.StartAsync();
+        using var caller = new GatedPoolCaller(pair.A, pair.TimeA);
+        var instanceId = Guid.NewGuid();
+        var calls = new HostCalls(instanceId, caller);
+        var facadeCalls = Enumerable.Range(0, PoolCallLimits.MaxOutstandingPerOwner)
+            .Select(_ => calls.CallAsync(
+                LeaseTargets.HolderResync,
+                new HolderResyncRequest(instanceId, "peer-resource"),
+                PoolLeaseJson.Default.HolderResyncRequest,
+                PoolProtocolJson.Default.PoolEmpty,
+                CancellationToken.None))
+            .ToList();
+
+        try
+        {
+            await sixteen.Task.WaitAsync(Guard);
+
+            var check = await calls.CallAsync(
+                LeaseTargets.Check,
+                new LeaseCheckRequest(instanceId, ["lease-1"]),
+                PoolLeaseJson.Default.LeaseCheckRequest,
+                PoolLeaseJson.Default.LeaseCheckResponse,
+                CancellationToken.None,
+                PoolLeaseLimits.CheckDeadline,
+                CallOwner.Lease).WaitAsync(Guard);
+
+            check.Held.Should().BeEmpty();
+        }
+        finally
+        {
+            release.TrySetResult();
+            await Task.WhenAll(facadeCalls).WaitAsync(Guard);
         }
     }
 

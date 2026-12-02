@@ -36,7 +36,8 @@ internal sealed partial class PoolConnectionOwnership(Guid instanceId, HostCalls
                 new LeaseAcquireRequest(instanceId, resourceId),
                 PoolLeaseJson.Default.LeaseAcquireRequest,
                 PoolLeaseJson.Default.LeaseAcquireResponse,
-                cancellationToken).ConfigureAwait(false);
+                cancellationToken,
+                owner: CallOwner.Lease).ConfigureAwait(false);
             return Take(response, resourceId, sentAt);
         }
         finally
@@ -60,7 +61,7 @@ internal sealed partial class PoolConnectionOwnership(Guid instanceId, HostCalls
                 PoolProtocolJson.Default.PoolEmpty,
                 cancellationToken,
                 PoolLeaseLimits.HolderCallDeadline,
-                holder: true));
+                CallOwner.Holder));
     }
 
     public Task SendDeviceCommandToHolderAsync(string resourceId, string deviceSourceId, string commandName, string payloadJson,
@@ -80,7 +81,7 @@ internal sealed partial class PoolConnectionOwnership(Guid instanceId, HostCalls
                 PoolProtocolJson.Default.PoolEmpty,
                 cancellationToken,
                 PoolLeaseLimits.HolderCallDeadline,
-                holder: true));
+                CallOwner.Holder));
     }
 
     public Task TriggerResyncOnHolderAsync(string resourceId, CancellationToken cancellationToken)
@@ -96,7 +97,7 @@ internal sealed partial class PoolConnectionOwnership(Guid instanceId, HostCalls
                 PoolProtocolJson.Default.PoolEmpty,
                 cancellationToken,
                 PoolLeaseLimits.HolderCallDeadline,
-                holder: true));
+                CallOwner.Holder));
     }
 
     internal int LeaseCount
@@ -351,7 +352,8 @@ internal sealed partial class PoolConnectionOwnership(Guid instanceId, HostCalls
                 new LeaseReleaseRequest(instanceId, leaseId),
                 PoolLeaseJson.Default.LeaseReleaseRequest,
                 PoolProtocolJson.Default.PoolEmpty,
-                CancellationToken.None).ConfigureAwait(false);
+                CancellationToken.None,
+                owner: CallOwner.Lease).ConfigureAwait(false);
         }
         catch (Exception exception)
         {
@@ -409,7 +411,8 @@ internal sealed partial class PoolConnectionOwnership(Guid instanceId, HostCalls
                 PoolLeaseJson.Default.LeaseCheckRequest,
                 PoolLeaseJson.Default.LeaseCheckResponse,
                 stop.Token,
-                PoolLeaseLimits.CheckDeadline).ConfigureAwait(false);
+                PoolLeaseLimits.CheckDeadline,
+                CallOwner.Lease).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
         {

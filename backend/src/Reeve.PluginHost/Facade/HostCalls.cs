@@ -7,6 +7,13 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.PluginHost.Facade;
 
+internal enum CallOwner
+{
+    Instance,
+    Lease,
+    Holder,
+}
+
 internal sealed class HostCalls(Guid instanceId, IPoolCaller host)
 {
     public Task<TResponse> OrderedAsync<TRequest, TResponse>(
@@ -44,16 +51,26 @@ internal sealed class HostCalls(Guid instanceId, IPoolCaller host)
         JsonTypeInfo<TResponse> responseInfo,
         CancellationToken cancellationToken,
         TimeSpan? deadline = null,
-        bool holder = false) =>
+        CallOwner owner = CallOwner.Instance) =>
         SendAsync(
             target,
             request,
             requestInfo,
             responseInfo,
-            new PoolCallOptions(deadline ?? PoolHostServices.CallDeadline, null, holder ? HolderOwnerOf(instanceId) : instanceId.ToString("N")),
+            new PoolCallOptions(deadline ?? PoolHostServices.CallDeadline, null, OwnerOf(instanceId, owner)),
             cancellationToken);
 
     public static string HolderOwnerOf(Guid instanceId) => instanceId.ToString("N") + "/holder";
+
+    public static string LeaseOwnerOf(Guid instanceId) => instanceId.ToString("N") + "/lease";
+
+    private static string OwnerOf(Guid instanceId, CallOwner owner) =>
+        owner switch
+        {
+            CallOwner.Holder => HolderOwnerOf(instanceId),
+            CallOwner.Lease => LeaseOwnerOf(instanceId),
+            _ => instanceId.ToString("N"),
+        };
 
     public async Task<TResponse> CallAsync<TRequest, TResponse>(
         string target,
