@@ -9,6 +9,8 @@ internal sealed class LeaseReplicas(IPoolCaller caller) : IPoolReplicas, IDispos
     private readonly CancellationTokenSource lost = new();
     private readonly List<(PoolReplicaId ReplicaId, string Reason)> abandoned = [];
     private readonly List<(TaskCompletionSource Signal, int Count)> waiting = [];
+    private readonly List<(TaskCompletionSource Signal, int Count)> findWaiting = [];
+    private int findCalls;
     private bool published = true;
 
     private PoolReplica? replica;
@@ -32,10 +34,28 @@ internal sealed class LeaseReplicas(IPoolCaller caller) : IPoolReplicas, IDispos
 
     public PoolReplica? TryGetLocal(string poolId) => Find(ReplicaId);
 
+    public int FindCalls
+    {
+        get
+        {
+            lock (gate)
+            {
+                return findCalls;
+            }
+        }
+    }
+
     public PoolReplica? Find(PoolReplicaId replicaId)
     {
         lock (gate)
         {
+            findCalls++;
+            foreach (var entry in findWaiting.Where(entry => findCalls >= entry.Count).ToList())
+            {
+                findWaiting.Remove(entry);
+                entry.Signal.TrySetResult();
+            }
+
             return published && replicaId == ReplicaId && !lost.IsCancellationRequested ? Current : null;
         }
     }
@@ -60,6 +80,23 @@ internal sealed class LeaseReplicas(IPoolCaller caller) : IPoolReplicas, IDispos
                 entry.Signal.TrySetResult();
             }
         }
+    }
+
+    public Task WhenFoundAsync(int count)
+    {
+        TaskCompletionSource signal;
+        lock (gate)
+        {
+            if (findCalls >= count)
+            {
+                return Task.CompletedTask;
+            }
+
+            signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            findWaiting.Add((signal, count));
+        }
+
+        return signal.Task.WaitAsync(LeaseRig.Guard);
     }
 
     public Task WhenAbandonedAsync(int count = 1)

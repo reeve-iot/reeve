@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Cluster;
@@ -17,7 +18,8 @@ internal static class PoolLeaseRegistration
             new ResolvedPoolReplicas(sp),
             sp.GetRequiredService<IOptions<ClusterMutexOptions>>(),
             TimeProvider.System,
-            sp.GetRequiredService<ILogger<PooledLeases>>()));
+            sp.GetRequiredService<ILogger<PooledLeases>>(),
+            sp.GetRequiredService<IHostApplicationLifetime>()));
         services.AddSingleton<IPooledInstanceCleanup>(sp => sp.GetRequiredService<PooledLeases>());
         services.AddSingleton<LeaseHostEndpoints>();
         services.AddSingleton<IPoolHostEndpoints>(sp => sp.GetRequiredService<LeaseHostEndpoints>());

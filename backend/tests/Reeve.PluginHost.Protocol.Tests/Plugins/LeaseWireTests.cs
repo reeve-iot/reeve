@@ -71,6 +71,7 @@ public sealed class LeaseWireTests
         Refused($"{{\"instanceId\":\"{Instance}\",\"leaseIds\":null}}", PoolLeaseJson.Default.LeaseCheckRequest);
         Refused($"{{\"instanceId\":\"{Instance}\",\"leaseId\":null}}", PoolLeaseJson.Default.LeaseReleaseRequest);
         Refused($"{{\"held\":null}}", PoolLeaseJson.Default.LeaseCheckResponse);
+        Refused($"{{\"held\":[{{\"leaseId\":null,\"validForMs\":1000}}]}}", PoolLeaseJson.Default.LeaseCheckResponse);
     }
 
     private static void Refused<T>(string json, JsonTypeInfo<T> info)

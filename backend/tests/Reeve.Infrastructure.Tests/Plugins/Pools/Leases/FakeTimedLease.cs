@@ -2,7 +2,7 @@ using Reeve.Infrastructure.Plugins.Cluster;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Leases;
 
-internal sealed class FakeTimedLease(string resourceId, TimeSpan remaining, bool timed = true) : ITimedConnectionLease
+internal sealed class FakeTimedLease(string resourceId, TimeSpan remaining) : ITimedConnectionLease
 {
     private readonly CancellationTokenSource lost = new();
     private readonly TaskCompletionSource disposed = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -13,8 +13,6 @@ internal sealed class FakeTimedLease(string resourceId, TimeSpan remaining, bool
     public TimeSpan Remaining { get; set; } = remaining;
 
     public bool DisposalFails { get; init; }
-
-    public bool Timed { get; } = timed;
 
     public TimeSpan RemainingValidity => Remaining;
 

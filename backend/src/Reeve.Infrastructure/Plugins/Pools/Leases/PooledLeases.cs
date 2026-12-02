@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Infrastructure.Cluster.Mutex;
@@ -16,11 +18,16 @@ internal sealed partial class PooledLeases(
     IPoolReplicas replicas,
     IOptions<ClusterMutexOptions> mutexOptions,
     TimeProvider timeProvider,
-    ILogger<PooledLeases> logger) : IPooledInstanceCleanup
+    ILogger<PooledLeases> logger,
+    IHostApplicationLifetime lifetime) : IPooledInstanceCleanup
 {
     private const string NotAcknowledged = "it did not acknowledge a lost connection lease";
 
+    private static readonly object UnboundMark = new();
+
     private readonly Lock gate = new();
+
+    private readonly ConditionalWeakTable<PooledBinding, object> unbound = [];
 
     [SingleNodeState("The connection leases this process holds on behalf of the instances bound to its own pool replica. A restarted process forgets them, and they end at the time to live of their mutex.")]
     private readonly Dictionary<PooledBinding, Dictionary<string, Entry>> table = [];
@@ -52,7 +59,7 @@ internal sealed partial class PooledLeases(
             var replica = replicas.Find(binding.ReplicaId)
                 ?? throw new PoolCallException(PluginCallCodes.InstanceUnknown, $"The instance {binding.InstanceId:N} is not bound to a running pool replica.");
             var validForMs = WholeMilliseconds(timed.RemainingValidity);
-            if (validForMs <= 0)
+            if (validForMs <= 0 || timed.Lost.IsCancellationRequested)
             {
                 return new LeaseAcquireResponse(null, 0);
             }
@@ -60,8 +67,7 @@ internal sealed partial class PooledLeases(
             var entry = new Entry(Guid.NewGuid().ToString("N"), binding, timed, replica.ReplicaId, replica.Lost, timeProvider.GetTimestamp());
             Enter(entry);
             entered = true;
-            StartTimer(entry);
-            entry.Lease.Lost.Register(() => OnLost(entry));
+            Arm(entry);
             return new LeaseAcquireResponse(entry.Id, validForMs);
         }
         finally
@@ -144,6 +150,7 @@ internal sealed partial class PooledLeases(
         List<Entry> removed;
         lock (gate)
         {
+            unbound.AddOrUpdate(binding, UnboundMark);
             if (!table.TryGetValue(binding, out var entries))
             {
                 return;
@@ -192,27 +199,34 @@ internal sealed partial class PooledLeases(
 
     private void Enter(Entry entry)
     {
-        var refused = false;
+        PoolCallException? refusal = null;
         lock (gate)
         {
-            if (!table.TryGetValue(entry.Binding, out var entries))
+            if (unbound.TryGetValue(entry.Binding, out _))
             {
-                table[entry.Binding] = entries = [];
-            }
-
-            if (entries.Count >= LeaseWireLimits.MaxLeasesPerInstance)
-            {
-                refused = true;
+                refusal = new PoolCallException(PluginCallCodes.InstanceUnknown, $"The instance {entry.Binding.InstanceId:N} is no longer bound to a running pool replica.");
             }
             else
             {
-                entries[entry.Id] = entry;
+                if (!table.TryGetValue(entry.Binding, out var entries))
+                {
+                    table[entry.Binding] = entries = [];
+                }
+
+                if (entries.Count >= LeaseWireLimits.MaxLeasesPerInstance)
+                {
+                    refusal = LimitReached();
+                }
+                else
+                {
+                    entries[entry.Id] = entry;
+                }
             }
         }
 
-        if (refused)
+        if (refusal is not null)
         {
-            throw LimitReached();
+            throw refusal;
         }
     }
 
@@ -252,6 +266,24 @@ internal sealed partial class PooledLeases(
         }
 
         return removed;
+    }
+
+    private void Arm(Entry entry)
+    {
+        if (ExecutionContext.IsFlowSuppressed())
+        {
+            ArmCore(entry);
+            return;
+        }
+
+        using var flow = ExecutionContext.SuppressFlow();
+        ArmCore(entry);
+    }
+
+    private void ArmCore(Entry entry)
+    {
+        StartTimer(entry);
+        entry.Lease.Lost.Register(() => OnLost(entry));
     }
 
     private void StartTimer(Entry entry)
@@ -312,10 +344,16 @@ internal sealed partial class PooledLeases(
     {
         if (await TellPoolAsync(entry.ReplicaId, entry.Binding.InstanceId, [entry.Id]).ConfigureAwait(false) == Told.Acknowledged)
         {
+            LogLostAcknowledged(logger, entry.Binding.InstanceId);
             return;
         }
 
         await WhenCancelledAsync(entry.ReplicaLost, entry.Gone.Task).ConfigureAwait(false);
+        if (HostStopping(entry.Binding.InstanceId))
+        {
+            return;
+        }
+
         if (TakeOut(entry))
         {
             await DisposeQuietlyAsync(entry.Lease, entry.Binding.InstanceId).ConfigureAwait(false);
@@ -329,7 +367,10 @@ internal sealed partial class PooledLeases(
         {
             if (entry.ReplicaLost.IsCancellationRequested)
             {
-                await DisposeQuietlyAsync(entry.Lease, instanceId).ConfigureAwait(false);
+                if (!HostStopping(instanceId))
+                {
+                    await DisposeQuietlyAsync(entry.Lease, instanceId).ConfigureAwait(false);
+                }
             }
             else
             {
@@ -348,6 +389,10 @@ internal sealed partial class PooledLeases(
             if (told != Told.Acknowledged)
             {
                 await WhenCancelledAsync(entry.ReplicaLost).ConfigureAwait(false);
+                if (HostStopping(instanceId))
+                {
+                    continue;
+                }
             }
 
             await DisposeQuietlyAsync(entry.Lease, instanceId).ConfigureAwait(false);
@@ -385,6 +430,17 @@ internal sealed partial class PooledLeases(
         }
     }
 
+    private bool HostStopping(Guid instanceId)
+    {
+        if (!lifetime.ApplicationStopping.IsCancellationRequested)
+        {
+            return false;
+        }
+
+        LogLeftAtHostStop(logger, instanceId);
+        return true;
+    }
+
     private async Task DisposeQuietlyAsync(IAsyncDisposable lease, Guid instanceId)
     {
         try
@@ -415,6 +471,12 @@ internal sealed partial class PooledLeases(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The pool did not acknowledge that a connection lease of the plugin instance {InstanceId:N} is lost; its replica is abandoned.")]
     private static partial void LogNotAcknowledged(ILogger logger, Exception exception, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "The pool acknowledged that a connection lease of the plugin instance {InstanceId:N} is lost.")]
+    private static partial void LogLostAcknowledged(ILogger logger, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "A connection lease of the plugin instance {InstanceId:N} is left to lapse because the host is stopping.")]
+    private static partial void LogLeftAtHostStop(ILogger logger, Guid instanceId);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "A connection lease of the plugin instance {InstanceId:N} could not be released.")]
     private static partial void LogDisposeFailed(ILogger logger, Exception exception, Guid instanceId);
