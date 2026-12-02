@@ -38,6 +38,8 @@ internal sealed class FakePoolProcess(PoolLaunchRequest request, Action<string> 
 
     public Exception? KillFailure { get; set; }
 
+    public bool IgnoresKill { get; set; }
+
     public void Kill()
     {
         Interlocked.Increment(ref killCount);
@@ -47,7 +49,10 @@ internal sealed class FakePoolProcess(PoolLaunchRequest request, Action<string> 
             throw failure;
         }
 
-        exited.TrySetResult(-1);
+        if (!IgnoresKill)
+        {
+            exited.TrySetResult(-1);
+        }
     }
 
     public void Exit(int exitCode) => exited.TrySetResult(exitCode);

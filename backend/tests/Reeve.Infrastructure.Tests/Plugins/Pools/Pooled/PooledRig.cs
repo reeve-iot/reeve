@@ -160,6 +160,10 @@ internal sealed class PooledRig : IAsyncDisposable
 
     private sealed class FixedReplicas(PoolReplica replica) : IPoolReplicas
     {
+        public List<(PoolReplicaId ReplicaId, string Reason)> Abandoned { get; } = [];
+
+        public void Abandon(PoolReplicaId replicaId, string reason) => Abandoned.Add((replicaId, reason));
+
         public PoolReplica? TryGetLocal(string poolId) => replica;
 
         public PoolReplica? Find(PoolReplicaId replicaId) =>

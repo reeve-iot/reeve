@@ -167,6 +167,107 @@ public sealed class DefaultPoolSupervisorTests
     }
 
     [Fact]
+    public async Task A_lost_session_kills_the_process_before_lost_is_cancelled()
+    {
+        await using var rig = new SupervisorRig();
+        await rig.StartAsync();
+        var (process, _, replica) = await rig.PublishAsync(1);
+        var exitedAtLoss = false;
+        var lost = new TaskCompletionSource();
+        await using var registration = replica.Lost.Register(() =>
+        {
+            exitedAtLoss = process.Exited.IsCompleted;
+            lost.TrySetResult();
+        });
+
+        process.ClosePoolSide();
+        await lost.Task.WaitAsync(HangGuard);
+
+        exitedAtLoss.Should().BeTrue();
+        process.KillCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_process_that_does_not_exit_is_reported_and_lost_is_cancelled_after_the_exit_wait()
+    {
+        await using var rig = new SupervisorRig(options => options.HeartbeatSeconds = 30);
+        await rig.StartAsync();
+        var (process, _, replica) = await rig.PublishAsync(1);
+        process.IgnoresKill = true;
+        var exitWait = DefaultPoolSupervisor.ExitWait;
+
+        process.ClosePoolSide();
+        await process.Killed.WaitAsync(HangGuard);
+        await rig.Time.WaitForTimerAsync(exitWait, 1);
+        rig.Time.Advance(exitWait - TimeSpan.FromMilliseconds(1));
+        var lostBeforeTheWait = replica.Lost.IsCancellationRequested;
+        rig.Time.Advance(TimeSpan.FromMilliseconds(1));
+        await LostAsync(replica);
+
+        lostBeforeTheWait.Should().BeFalse();
+        exitWait.Should().Be(TimeSpan.FromSeconds(5));
+        rig.Logs.Entries.Where(entry => entry.Level == Microsoft.Extensions.Logging.LogLevel.Error && entry.Message.Contains("did not exit")).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task An_abandoned_replica_is_unpublished_killed_and_relaunched()
+    {
+        await using var rig = new SupervisorRig();
+        await rig.StartAsync();
+        var (process, _, replica) = await rig.PublishAsync(1);
+
+        rig.Supervisor.Abandon(replica.ReplicaId, "the lease check failed");
+        var foundAfterAbandon = rig.Supervisor.Find(replica.ReplicaId);
+        await process.Killed.WaitAsync(HangGuard);
+        await LostAsync(replica);
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(1), 1);
+        rig.Time.Advance(TimeSpan.FromSeconds(1));
+        var second = await rig.Launcher.LaunchNumberAsync(2).WaitAsync(HangGuard);
+
+        foundAfterAbandon.Should().BeNull();
+        rig.Supervisor.TryGetLocal("default").Should().BeNull();
+        second.Request.ReplicaId.Should().NotBe(process.Request.ReplicaId);
+        rig.Logs.Entries.Should().ContainSingle(entry =>
+            entry.Level == Microsoft.Extensions.Logging.LogLevel.Error
+            && entry.Message.Contains("is abandoned: the lease check failed"));
+    }
+
+    [Fact]
+    public async Task Abandoning_a_replica_that_is_not_published_does_nothing()
+    {
+        await using var rig = new SupervisorRig();
+        await rig.StartAsync();
+        var (process, _, replica) = await rig.PublishAsync(1);
+
+        rig.Supervisor.Abandon(PoolReplicaId.New(), "not this one");
+
+        rig.Supervisor.Find(replica.ReplicaId).Should().BeSameAs(replica);
+        process.KillCount.Should().Be(0);
+        replica.Lost.IsCancellationRequested.Should().BeFalse();
+        rig.Logs.Entries.Should().NotContain(entry => entry.Message.Contains("is abandoned"));
+    }
+
+    [Fact]
+    public async Task Find_answers_null_while_the_process_of_an_unpublished_replica_is_still_exiting()
+    {
+        await using var rig = new SupervisorRig(options => options.HeartbeatSeconds = 30);
+        await rig.StartAsync();
+        var (process, _, replica) = await rig.PublishAsync(1);
+        process.IgnoresKill = true;
+        var exitWait = DefaultPoolSupervisor.ExitWait;
+
+        process.ClosePoolSide();
+        await process.Killed.WaitAsync(HangGuard);
+        await rig.Time.WaitForTimerAsync(exitWait, 1);
+
+        rig.Supervisor.Find(replica.ReplicaId).Should().BeNull();
+        rig.Supervisor.TryGetLocal("default").Should().BeNull();
+        replica.Lost.IsCancellationRequested.Should().BeFalse();
+        rig.Time.Advance(exitWait);
+        await LostAsync(replica);
+    }
+
+    [Fact]
     public async Task Consecutive_failures_double_the_delay_up_to_the_maximum()
     {
         await using var rig = new SupervisorRig(options => options.StartTimeout = TimeSpan.FromSeconds(45));
@@ -278,6 +379,9 @@ public sealed class DefaultPoolSupervisorTests
 
         rig.Time.Advance(TimeSpan.FromSeconds(60));
         process.ClosePoolSide();
+        await process.Killed.WaitAsync(HangGuard);
+        await rig.Time.WaitForTimerAsync(DefaultPoolSupervisor.ExitWait, 1);
+        rig.Time.Advance(DefaultPoolSupervisor.ExitWait);
         await LostAsync(replica);
         await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(1), 2);
         rig.Time.Advance(TimeSpan.FromSeconds(1));
