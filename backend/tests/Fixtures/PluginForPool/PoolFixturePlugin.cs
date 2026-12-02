@@ -48,6 +48,11 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         Probe("starting");
+        if (Setting("thread", "") == "foreground")
+        {
+            new Thread(() => NeverSet.Wait()) { IsBackground = false }.Start();
+        }
+
         if (Setting("start", "").StartsWith("block:", StringComparison.Ordinal))
         {
             WaitForFile(Setting("start", "")["block:".Length..]);
@@ -121,6 +126,9 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
                 break;
             case "set-health-mode":
                 _healthMode = payloadJson.Trim('"');
+                break;
+            case "hang":
+                await Task.Delay(Timeout.Infinite, cancellationToken);
                 break;
             case "echo":
                 await _host.DeviceEvents.DeviceStateChangedAsync(deviceSourceId, payloadJson, cancellationToken);

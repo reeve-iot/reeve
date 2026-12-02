@@ -12,7 +12,7 @@ internal sealed class PooledNotificationSink(PooledPlugin owner) : PooledPluginP
             new NotifyRequest(Owner.InstanceId, title, message, level, userId),
             PoolPluginJson.Default.NotifyRequest,
             PoolProtocolJson.Default.PoolEmpty,
-            null,
+            PooledPlugin.CallDeadline,
             cancellationToken);
 
     public async Task<IReadOnlyCollection<NotificationChannelResult>> TestNotificationAsync(string title, string message, string? level = null, Guid? userId = null, CancellationToken cancellationToken = default)
@@ -22,7 +22,7 @@ internal sealed class PooledNotificationSink(PooledPlugin owner) : PooledPluginP
             new NotifyRequest(Owner.InstanceId, title, message, level, userId),
             PoolPluginJson.Default.NotifyRequest,
             PoolPluginJson.Default.TestNotifyResponse,
-            null,
+            PooledPlugin.CallDeadline,
             cancellationToken).ConfigureAwait(false);
         return response.Results;
     }

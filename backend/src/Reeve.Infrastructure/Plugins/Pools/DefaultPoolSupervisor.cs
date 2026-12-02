@@ -182,7 +182,7 @@ internal sealed partial class DefaultPoolSupervisor(
         await using var session = new PoolSession(process.FromPool, process.ToPool, sessionOptions, timeProvider, loggerFactory.CreateLogger<PoolSession>());
         using var sessionStop = new CancellationTokenSource();
         using var lost = new CancellationTokenSource();
-        using var caller = new GatedPoolCaller(session);
+        using var caller = new GatedPoolCaller(session, timeProvider);
         foreach (var endpoint in endpoints)
         {
             endpoint.Register(session, replicaId);

@@ -64,7 +64,7 @@ public sealed partial class PoolHostRunner(TimeProvider timeProvider, ILoggerFac
                 return Task.FromResult(new PoolEmpty());
             });
 
-        using var caller = new GatedPoolCaller(session);
+        using var caller = new GatedPoolCaller(session, timeProvider);
         await using var instances = new PoolInstanceHost(caller, timeProvider, loggerFactory);
         instances.Register(session);
 

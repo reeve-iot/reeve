@@ -10,6 +10,7 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
 {
     public static readonly TimeSpan HealthDeadline = TimeSpan.FromSeconds(2);
+    public static readonly TimeSpan CallDeadline = TimeSpan.FromSeconds(30);
     public const string PoolNotRunningMessage = "The pool process that ran this plugin is not running.";
 
     private readonly string pluginTypeId;
@@ -176,7 +177,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
         TRequest request,
         JsonTypeInfo<TRequest> requestInfo,
         JsonTypeInfo<TResponse> responseInfo,
-        TimeSpan? deadline,
+        TimeSpan deadline,
         CancellationToken cancellationToken) =>
         await InvokeAsync(
             RunningReplica() ?? throw PooledCallFailures.PoolNotRunning(),
@@ -193,7 +194,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
         TRequest request,
         JsonTypeInfo<TRequest> requestInfo,
         JsonTypeInfo<TResponse> responseInfo,
-        TimeSpan? deadline,
+        TimeSpan deadline,
         CancellationToken cancellationToken)
     {
         if (running.Lost.IsCancellationRequested)

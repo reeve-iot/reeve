@@ -24,14 +24,14 @@ internal sealed class PooledRig : IAsyncDisposable
     private readonly GatedPoolCaller poolCaller;
     private readonly List<ProbeFile> probes = [];
 
-    private PooledRig()
+    private PooledRig(PoolSessionOptions? sessionOptions)
     {
-        Pair = new SessionPair(timeA: Time);
-        poolCaller = new GatedPoolCaller(Pair.B);
-        Host = new PoolInstanceHost(poolCaller, Pair.TimeB, NullLoggerFactory.Instance);
+        Pair = new SessionPair(sessionOptions, Time);
+        poolCaller = new GatedPoolCaller(Pair.B, Pair.TimeB);
+        Host = new PoolInstanceHost(poolCaller, HostTime, NullLoggerFactory.Instance);
         Host.Register(Pair.B);
         new BaselineHostEndpoints(Instances).Register(Pair.A, ReplicaId);
-        backendCaller = new GatedPoolCaller(Pair.A);
+        backendCaller = new GatedPoolCaller(Pair.A, Time);
         Calls = new RecordingPoolCaller(backendCaller);
         Replicas = new FixedReplicas(new PoolReplica(PoolIds.Default, ReplicaId, Environment.ProcessId, Calls, lost.Token));
         var assemblyPath = PoolFixtureAssemblies.PathOf("PluginForPool");
@@ -40,6 +40,8 @@ internal sealed class PooledRig : IAsyncDisposable
     }
 
     public ObservedTimeProvider Time { get; } = new();
+
+    public ObservedTimeProvider HostTime { get; } = new();
 
     public PooledInstances Instances { get; } = new();
 
@@ -57,9 +59,9 @@ internal sealed class PooledRig : IAsyncDisposable
 
     public PooledPluginFactory Factory { get; }
 
-    public static async Task<PooledRig> StartAsync()
+    public static async Task<PooledRig> StartAsync(PoolSessionOptions? sessionOptions = null)
     {
-        var rig = new PooledRig();
+        var rig = new PooledRig(sessionOptions);
         await rig.Pair.StartAsync();
         return rig;
     }
@@ -98,7 +100,19 @@ internal sealed class PooledRig : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        await Host.DisposeAsync();
+        var timers = HostTime.CreatedCount(PoolInstanceHost.ShutdownBudget);
+        var stopping = Host.StopAllAsync(CancellationToken.None);
+        while (!stopping.IsCompleted)
+        {
+            timers++;
+            await Task.WhenAny(stopping, HostTime.WaitForTimerAsync(PoolInstanceHost.ShutdownBudget, timers));
+            if (!stopping.IsCompleted)
+            {
+                HostTime.Advance(TimeSpan.FromMinutes(1));
+            }
+        }
+
+        await stopping;
         poolCaller.Dispose();
         backendCaller.Dispose();
         await Pair.DisposeAsync();

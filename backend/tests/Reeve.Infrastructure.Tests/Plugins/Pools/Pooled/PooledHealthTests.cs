@@ -1,7 +1,9 @@
 using AwesomeAssertions;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
@@ -75,6 +77,40 @@ public sealed class PooledHealthTests
         var report = instance.Plugin.GetHealth();
         report.Status.Should().Be(PluginHealthStatus.Unhealthy);
         report.Message.Should().Be("The plugin's health getter did not answer within 2 s.");
+    }
+
+    [Fact]
+    public async Task A_health_read_turns_unhealthy_at_its_deadline_while_the_gate_is_full()
+    {
+        await using var rig = await PooledRig.StartAsync();
+        var instance = rig.NewInstance();
+        await instance.Plugin.StartAsync(CancellationToken.None);
+        await instance.Plugin.TryGetCapability<IInputPlugin>()!.SendDeviceCommandAsync(Source, "set-health-mode", "\"hang\"", CancellationToken.None);
+        using var release = new CancellationTokenSource();
+        var fillers = Enumerable.Range(0, PoolCallLimits.MaxOutstanding)
+            .Select(_ => rig.Calls.CallAsync(
+                PluginTargets.Health,
+                new InstanceRef(instance.InstanceId),
+                PoolPluginJson.Default.InstanceRef,
+                PoolPluginJson.Default.PluginHealthReport,
+                new PoolCallOptions(),
+                release.Token))
+            .ToList();
+        await rig.Calls.WaitForCallAsync(PluginTargets.Health, PoolCallLimits.MaxOutstanding);
+
+        instance.Plugin.GetHealth();
+        await rig.Time.WaitForTimerAsync(PooledPlugin.HealthDeadline);
+        rig.Time.Advance(PooledPlugin.HealthDeadline);
+        await instance.Plugin.HealthSettled.WaitAsync(HangGuard);
+
+        var report = instance.Plugin.GetHealth();
+        report.Status.Should().Be(PluginHealthStatus.Unhealthy);
+        report.Message.Should().Be("The plugin's health getter did not answer within 2 s.");
+        await release.CancelAsync();
+        foreach (var filler in fillers)
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => filler);
+        }
     }
 
     [Fact]

@@ -184,6 +184,22 @@ public sealed class PooledPluginTests
     }
 
     [Fact]
+    public async Task A_command_that_never_returns_fails_at_the_call_deadline()
+    {
+        await using var rig = await PooledRig.StartAsync(new PoolSessionOptions { HeartbeatInterval = TimeSpan.FromDays(1), LivenessTimeout = TimeSpan.FromDays(3) });
+        var instance = rig.NewInstance();
+        await instance.Plugin.StartAsync(CancellationToken.None);
+        var input = instance.Plugin.TryGetCapability<IInputPlugin>()!;
+
+        var command = input.SendDeviceCommandAsync(Source, "hang", "{}", CancellationToken.None);
+        await rig.Calls.WaitForCallAsync(PluginTargets.Command);
+        await rig.Time.WaitForTimerAsync(PooledPlugin.CallDeadline);
+        rig.Time.Advance(PooledPlugin.CallDeadline);
+
+        await Assert.ThrowsAsync<TimeoutException>(() => command);
+    }
+
+    [Fact]
     public async Task A_typed_command_reaches_the_plugin()
     {
         await using var rig = await PooledRig.StartAsync();

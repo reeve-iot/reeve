@@ -122,6 +122,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
 
         (await start).Should().BeOfType<CallResult.Failed>();
         await probe.WaitForLineAsync("disposed");
+        await rig.Host.WhenCopyEnded(_instanceId);
         rig.Calls.CountOf(PluginTargets.Dispose).Should().Be(1);
         manager.IsInstanceRunning(_instanceId).Should().BeFalse();
         await Spin.UntilAsync(() => logger.Entries.Any(entry => entry.Message.Contains("The abandoned StartAsync", StringComparison.Ordinal)), HangGuard);

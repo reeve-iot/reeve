@@ -36,7 +36,7 @@ internal sealed class PooledInputPlugin(PooledPlugin owner, InstanceCapabilities
             new RedescribeRequest(Owner.InstanceId, sourceId, options),
             PoolPluginJson.Default.RedescribeRequest,
             PoolPluginJson.Default.RedescribeAnswer,
-            null,
+            PooledPlugin.CallDeadline,
             ct).ConfigureAwait(false);
         return answer.Kind switch
         {
@@ -49,5 +49,5 @@ internal sealed class PooledInputPlugin(PooledPlugin owner, InstanceCapabilities
     }
 
     private Task CallAsync<TRequest>(string target, TRequest request, JsonTypeInfo<TRequest> requestInfo, CancellationToken cancellationToken) =>
-        Owner.CallAsync(target, request, requestInfo, PoolProtocolJson.Default.PoolEmpty, null, cancellationToken);
+        Owner.CallAsync(target, request, requestInfo, PoolProtocolJson.Default.PoolEmpty, PooledPlugin.CallDeadline, cancellationToken);
 }

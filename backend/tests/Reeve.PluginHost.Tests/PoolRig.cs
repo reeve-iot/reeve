@@ -30,7 +30,7 @@ internal sealed class PoolRig : IAsyncDisposable
     {
         Pair = new SessionPair();
         HostTime = new ObservedTimeProvider();
-        Caller = new GatedPoolCaller(Pair.B);
+        Caller = new GatedPoolCaller(Pair.B, Pair.TimeB);
         Host = new PoolInstanceHost(Caller, HostTime, Logs) { ContextCreated = contextCreated };
         Host.Register(Pair.B);
         RegisterBackend();

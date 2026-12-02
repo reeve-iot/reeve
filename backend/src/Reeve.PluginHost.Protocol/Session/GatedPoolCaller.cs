@@ -9,6 +9,7 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
     private const int Abandoned = 2;
 
     private readonly PoolSession session;
+    private readonly TimeProvider timeProvider;
     private readonly int maxOutstanding;
     private readonly object sync = new();
     private readonly LinkedList<Pending> queue = new();
@@ -16,7 +17,7 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
     private bool closed;
     private bool draining;
 
-    public GatedPoolCaller(PoolSession session, int maxOutstanding = PoolCallLimits.MaxOutstanding)
+    public GatedPoolCaller(PoolSession session, TimeProvider timeProvider, int maxOutstanding = PoolCallLimits.MaxOutstanding)
     {
         if (maxOutstanding < 1 || maxOutstanding >= new PoolSessionOptions().MaxConcurrentInbound)
         {
@@ -24,7 +25,19 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
         }
 
         this.session = session;
+        this.timeProvider = timeProvider;
         this.maxOutstanding = maxOutstanding;
+    }
+
+    public int Queued
+    {
+        get
+        {
+            lock (sync)
+            {
+                return queue.Count;
+            }
+        }
     }
 
     public Task<TResponse> CallAsync<TRequest, TResponse>(
@@ -45,10 +58,15 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
             : null;
         var completion = new TaskCompletionSource<TResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
         Pending? pending = null;
-        pending = new Pending(() => Begin(
-            pending!,
-            completion,
-            session.CallAsync(target, request, requestInfo, responseInfo, options.Deadline, meta, cancellationToken)));
+        pending = new Pending(
+            options.Deadline,
+            timeProvider.GetTimestamp(),
+            remaining => Begin(
+                pending!,
+                completion,
+                remaining is { } left && left <= TimeSpan.Zero
+                    ? Task.FromException<TResponse>(DeadlineExceeded())
+                    : session.CallAsync(target, request, requestInfo, responseInfo, remaining, meta, cancellationToken)));
         pending.Registration = cancellationToken.Register(() => Abandon(pending, () => completion.TrySetCanceled(cancellationToken)));
         pending.Fail = exception => completion.TrySetException(exception);
 
@@ -61,21 +79,28 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
                 return Task.FromException<TResponse>(Ended());
             }
 
-            DropAbandonedHead();
             if (outstanding < maxOutstanding && queue.Count == 0 && !draining)
             {
                 outstanding++;
                 startNow = true;
             }
-            else
+            else if (Volatile.Read(ref pending.State) == Waiting)
             {
-                queue.AddLast(pending);
+                pending.Node = queue.AddLast(pending);
+                if (options.Deadline is { } deadline)
+                {
+                    pending.Timer = timeProvider.CreateTimer(
+                        _ => Abandon(pending, () => completion.TrySetException(DeadlineExceeded())),
+                        null,
+                        deadline,
+                        Timeout.InfiniteTimeSpan);
+                }
             }
         }
 
         if (startNow)
         {
-            if (!pending.TryBegin())
+            if (!pending.TryBegin(timeProvider))
             {
                 Release();
             }
@@ -96,21 +121,45 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
             closed = true;
             abandoned = [.. queue];
             queue.Clear();
+            foreach (var pending in abandoned)
+            {
+                pending.Node = null;
+            }
         }
 
         foreach (var pending in abandoned)
         {
-            Abandon(pending, () => pending.Fail!(Ended()));
+            if (Interlocked.CompareExchange(ref pending.State, Abandoned, Waiting) == Waiting)
+            {
+                pending.Fail!(Ended());
+            }
+
+            pending.Timer?.Dispose();
             pending.Registration.Dispose();
         }
     }
 
-    private static void Abandon(Pending pending, Action complete)
+    private static PoolCallException DeadlineExceeded() => new(PoolCallCodes.DeadlineExceeded, "The call exceeded its deadline.");
+
+    private void Abandon(Pending pending, Action complete)
     {
-        if (Interlocked.CompareExchange(ref pending.State, Abandoned, Waiting) == Waiting)
+        if (Interlocked.CompareExchange(ref pending.State, Abandoned, Waiting) != Waiting)
         {
-            complete();
+            return;
         }
+
+        lock (sync)
+        {
+            if (pending.Node is { } node)
+            {
+                queue.Remove(node);
+                pending.Node = null;
+            }
+        }
+
+        pending.Timer?.Dispose();
+        pending.Registration.Dispose();
+        complete();
     }
 
     private static PoolCallException Ended() => new(PoolCallCodes.SessionEnded, "The session has ended.");
@@ -166,7 +215,6 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
             Pending next;
             lock (sync)
             {
-                DropAbandonedHead();
                 if (outstanding >= maxOutstanding || queue.First is not { } head)
                 {
                     draining = false;
@@ -175,10 +223,11 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
 
                 next = head.Value;
                 queue.RemoveFirst();
+                next.Node = null;
                 outstanding++;
             }
 
-            if (!next.TryBegin())
+            if (!next.TryBegin(timeProvider))
             {
                 lock (sync)
                 {
@@ -188,28 +237,23 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
         }
     }
 
-    private void DropAbandonedHead()
-    {
-        while (queue.First is { } head && Volatile.Read(ref head.Value.State) == Abandoned)
-        {
-            queue.RemoveFirst();
-        }
-    }
-
-    private sealed class Pending(Action begin)
+    private sealed class Pending(TimeSpan? deadline, long enteredAt, Action<TimeSpan?> begin)
     {
         public int State;
         public CancellationTokenRegistration Registration;
         public Action<Exception>? Fail;
+        public LinkedListNode<Pending>? Node;
+        public ITimer? Timer;
 
-        public bool TryBegin()
+        public bool TryBegin(TimeProvider timeProvider)
         {
             if (Interlocked.CompareExchange(ref State, Started, Waiting) != Waiting)
             {
                 return false;
             }
 
-            begin();
+            Timer?.Dispose();
+            begin(deadline is { } limit ? limit - timeProvider.GetElapsedTime(enteredAt) : null);
             return true;
         }
     }
