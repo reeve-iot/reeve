@@ -446,17 +446,19 @@ public sealed class DefaultPoolSupervisorTests
                 CancellationToken.None))
             .ToList();
         await pool.WaitForParkedAsync(PoolCallLimits.MaxUrgentOutstanding).WaitAsync(HangGuard);
+        pool.HoldShutdownAnswer();
 
         var stopping = rig.StopAsync();
         await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(10), 1);
         pool.ReleaseParked();
         await pool.ShutdownRequested.WaitAsync(HangGuard);
-        pool.ReleaseParked(PoolCallLimits.MaxUrgentOutstanding);
+        parkedAtShutdown.Should().Be(PoolCallLimits.MaxUrgentOutstanding - 1);
+        pool.ReleaseParked(PoolCallLimits.MaxUrgentOutstanding - 1);
+        await Task.WhenAll(holding).WaitAsync(HangGuard);
+        pool.AnswerShutdown();
         await stopping.WaitAsync(HangGuard);
 
-        parkedAtShutdown.Should().Be(PoolCallLimits.MaxUrgentOutstanding - 1);
         process.Killed.IsCompleted.Should().BeFalse();
-        await Task.WhenAll(holding).WaitAsync(HangGuard);
     }
 
     [Fact]

@@ -23,6 +23,7 @@ internal sealed class FakePool
     private readonly object parkGate = new();
     private readonly List<(int Count, TaskCompletionSource Signal)> parkWaiters = [];
     private int parked;
+    private volatile TaskCompletionSource shutdownAnswer = Completed();
     private Task<PoolSessionEnd>? run;
 
     private FakePool(FakePoolProcess process, PoolHelloAck ack, bool answersShutdown, Action? onShutdown)
@@ -62,6 +63,7 @@ internal sealed class FakePool
             {
                 onShutdown?.Invoke();
                 shutdownRequested.TrySetResult();
+                await shutdownAnswer.Task.WaitAsync(cancellationToken);
                 if (!answersShutdown)
                 {
                     await Task.Delay(Timeout.Infinite, cancellationToken);
@@ -85,6 +87,11 @@ internal sealed class FakePool
             }
         }
     }
+
+    public void HoldShutdownAnswer() =>
+        shutdownAnswer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public void AnswerShutdown() => shutdownAnswer.TrySetResult();
 
     public void ReleaseParked(int count = 1) => parkReleases.Release(count);
 
@@ -129,6 +136,13 @@ internal sealed class FakePool
         }
 
         await session.DisposeAsync();
+    }
+
+    private static TaskCompletionSource Completed()
+    {
+        var signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        signal.SetResult();
+        return signal;
     }
 
     private void EnterPark()

@@ -654,13 +654,13 @@ The backend keeps the last 20 lines of the pool's output (`PoolOutputTail.MaxLin
 did not ask to stop, or that exits with a code other than 0 after it was asked to, the backend logs one Error entry with
 the pool id, the replica id, how the session ended, whether it asked the pool to stop and whether it had to kill the
 process, the exit code and the tail of those lines. The tail holds whole lines only: the newest lines that fit
-`PoolCallLimits.MaxErrorMessageLength` are kept, shown oldest first in the order they were written and joined by
-` | `. A line longer than the limit is left out and counted in a closing note, `N line(s) too long to show`, and the
-note's length is reserved inside the limit, so the tail never exceeds it. The pool's output reader ends a line at a line
-feed and drops carriage returns, so a line holds no line break. A backend that is stopping while the pool has
-not yet said hello writes no Error entry. An unhandled exception on a plugin thread is normally in the tail, with the
-stack that names the plugin. Lines the backend could not log are counted, and the count is logged at Warning with the
-replica id when the process is released.
+`PoolCallLimits.MaxErrorMessageLength` are kept, shown oldest first in the order they were written and joined by ` | `.
+A line longer than the limit is left out and counted in a closing note, `N line(s) too long to show`, and the note's
+length is reserved inside the limit, so the tail never exceeds it. The pool's output reader ends a line at a line feed
+and drops carriage returns, so a line holds no line break. A backend that is stopping while the pool has not yet said
+hello writes no Error entry. An unhandled exception on a plugin thread is normally in the tail, with the stack that
+names the plugin. Lines the backend could not log are counted, and the count is logged at Warning with the replica id
+when the process is released.
 
 ### What a pool does not recover from
 
@@ -770,22 +770,22 @@ call has no retry. A gate refuses a limit whose sum with the urgent limit would 
 the 48 are for one owner, so that an instance with many slow calls cannot take every slot from the others. The owner is
 the instance: every host service call of an instance, and the backend's command, resync, redescribe and notification
 calls to it, carry the instance id as owner, while the backend's create, start, stop and dispose calls, its health read
-and its describe call carry none and are urgent. A call beyond a limit waits in a queue of its owner, calls without an owner sharing one, and a queue
-holds at most 1024 calls (`MaxQueuedPerOwner`): the call after that is refused at once with `busy`, so one instance's
-backlog costs neither unbounded memory nor the calls of other instances. A freed slot goes to the owners that have a
-call waiting and room to run in turn, one call each, the owner after the one served last first, so one owner's calls
-start in the order they were made and a deep backlog of one owner never delays another owner's call. A call marked
-urgent skips its owner's queue and counts neither toward the 48 nor toward the 16 of its owner; an urgent call beyond
-the 8 waits in one queue in arrival order that is served before any other. On the backend's side the urgent lane holds
-those six calls and the supervisor's shutdown call, which is sent through the gate with the shutdown timeout as its
-deadline; nothing else the backend sends is urgent. On the pool's side the host calls a plugin blocks a thread on are
-urgent. Admitting a call and releasing a slot cost the same however many calls other owners have waiting, because
-they touch only the queue of one owner and the list of owners that are ready. A call's deadline starts when the call is
-made and covers the time in the queue: a call that is still queued when its deadline passes leaves the queue at once and
-fails as a call that missed its deadline does, a call that starts after waiting is given the rest of its deadline, and a
-call that is cancelled or abandoned leaves the queue at once; an owner with no call queued or outstanding is not
-tracked. The backend gives every call a deadline: 30 s for lifecycle calls, dispose, commands, resync, redescribe and
-notifications, and 2 s for a health refresh.
+and its describe call carry none and are urgent. A call beyond a limit waits in a queue of its owner, calls without an
+owner sharing one, and a queue holds at most 1024 calls (`MaxQueuedPerOwner`): the call after that is refused at once
+with `busy`, so one instance's backlog costs neither unbounded memory nor the calls of other instances. A freed slot
+goes to the owners that have a call waiting and room to run in turn, one call each, the owner after the one served last
+first, so one owner's calls start in the order they were made and a deep backlog of one owner never delays another
+owner's call. A call marked urgent skips its owner's queue and counts neither toward the 48 nor toward the 16 of its
+owner; an urgent call beyond the 8 waits in one queue in arrival order that is served before any other. On the backend's
+side the urgent lane holds those six calls and the supervisor's shutdown call, which is sent through the gate with the
+shutdown timeout as its deadline; nothing else the backend sends is urgent. On the pool's side the host calls a plugin
+blocks a thread on are urgent. Admitting a call and releasing a slot cost the same however many calls other owners have
+waiting, because they touch only the queue of one owner and the list of owners that are ready. A call's deadline starts
+when the call is made and covers the time in the queue: a call that is still queued when its deadline passes leaves the
+queue at once and fails as a call that missed its deadline does, a call that starts after waiting is given the rest of
+its deadline, and a call that is cancelled or abandoned leaves the queue at once; an owner with no call queued or
+outstanding is not tracked. The backend gives every call a deadline: 30 s for lifecycle calls, dispose, commands,
+resync, redescribe and notifications, and 2 s for a health refresh.
 
 A failed answer carries a code, a message and optionally error data. The sender cuts the code to 128 characters, the
 message to 2048 and the data to at most 8 entries, with keys and values of at most 512 characters each; an entry
@@ -819,33 +819,33 @@ instance's logger at the entry's level with its exception text appended (a non-z
 instance's data protector. A call resolves its instance among the instances bound to the replica it arrived from; any
 other id is refused `instance_unknown`. A facade that throws fails only that call, so the session carries on, and the
 failure travels as a code with string data. `HostFaultMapping` maps `PluginPermissionDeniedException` to
-`permission_denied` (data `permission`), `PeerPluginNotAvailableException` to `peer_not_available` (data
-`pluginTypeId` and, when its message has one, `detail`), `PeerPluginAmbiguousException` to `peer_ambiguous` (data
-`pluginTypeId` and `matchCount`), `PeerInvokeException` to `peer_failed`, a `CryptographicException` or a type derived
-from it, such as an unprotect of data protected under a lost key ring, to `cryptography_failed` with its message and no
-data, an `ArgumentException` or a type derived from it to `argument_invalid`, and `NotSupportedException` and `InvalidOperationException` themselves, never a derived
-type, to `not_supported` and `invalid_operation`. A `PoolCallException` keeps its code and data. An
-`OperationCanceledException` that a facade throws while the call itself is not cancelled means the host cancelled the
-work, for example on its own timeout: it is answered `host_cancelled` with the exception's message and no data. Once
-the call itself is cancelled, by the caller or by the deadline, nothing a facade throws is mapped or logged, because
-nobody waits for the answer. With the call live, anything else is `host_failed` with the exception's type name and
-message and no stack trace, inner exception or other text. Only `host_failed` is logged on the backend, at Error with
-the exception, the target and the instance id and never the request; the mapped faults are expected outcomes and are
-not logged. A call refused `instance_unknown` writes one Debug entry with the target and the instance id. In the pool,
-`HostCalls` turns the code back into the SDK exception of the same type, with the message,
-and the type id and match count for the peer exceptions: `host_cancelled` becomes an `OperationCanceledException`,
-`cryptography_failed` a `CryptographicException`,
-`deadline_exceeded` a `TimeoutException`, `request_too_large` an `ArgumentException` that names the target and the
-frame limit, and any other code, or a code whose data lacks a member it needs, a `HostCallFailedException` that names
-the target and carries the code and the data. The detail of a `PeerPluginNotAvailableException` travels in the error
-data and is cut to the data limit (512 characters), so a longer detail does not come back whole. A call for a gated
-facade the instance's host services do not hold is refused `facade_not_granted`. The baseline calls (audit, device
-event, issue, log) wait on the instance's lane; the data protector blocks its calling thread and carries the owner but
-no lane. A canonical state whose JSON does not fit its device type is refused `value_not_carried` with the device type
-in the message, and the sink is not called. The same code refuses a value the pool converts before it sends, such as the
-metadata of an audit entry or of an issue, when it cannot be carried; the plugin gets a `HostCallFailedException` that
-carries the code, as a faulted task. A member of a request that the session itself serializes and cannot write is
-refused `malformed_request`.
+`permission_denied` (data `permission`), `PeerPluginNotAvailableException` to `peer_not_available` (data `pluginTypeId`
+and, when its message has one, `detail`), `PeerPluginAmbiguousException` to `peer_ambiguous` (data `pluginTypeId` and
+`matchCount`), `PeerInvokeException` to `peer_failed`, a `CryptographicException` or a type derived from it, such as an
+unprotect of data protected under a lost key ring, to `cryptography_failed` with its message and no data, an
+`ArgumentException` or a type derived from it to `argument_invalid`, and `NotSupportedException` and
+`InvalidOperationException` themselves, never a derived type, to `not_supported` and `invalid_operation`. A
+`PoolCallException` keeps its code and data. An `OperationCanceledException` that a facade throws while the call itself
+is not cancelled means the host cancelled the work, for example on its own timeout: it is answered `host_cancelled` with
+the exception's message and no data. Once the call itself is cancelled, by the caller or by the deadline, nothing a
+facade throws is mapped or logged, because nobody waits for the answer. With the call live, anything else is
+`host_failed` with the exception's type name and message and no stack trace, inner exception or other text. Only
+`host_failed` is logged on the backend, at Error with the exception, the target and the instance id and never the
+request; the mapped faults are expected outcomes and are not logged. A call refused `instance_unknown` writes one Debug
+entry with the target and the instance id. In the pool, `HostCalls` turns the code back into the SDK exception of the
+same type, with the message, and the type id and match count for the peer exceptions: `host_cancelled` becomes an
+`OperationCanceledException`, `cryptography_failed` a `CryptographicException`, `deadline_exceeded` a
+`TimeoutException`, `request_too_large` an `ArgumentException` that names the target and the frame limit, and any other
+code, or a code whose data lacks a member it needs, a `HostCallFailedException` that names the target and carries the
+code and the data. The detail of a `PeerPluginNotAvailableException` travels in the error data and is cut to the data
+limit (512 characters), so a longer detail does not come back whole. A call for a gated facade the instance's host
+services do not hold is refused `facade_not_granted`. The baseline calls (audit, device event, issue, log) wait on the
+instance's lane; the data protector blocks its calling thread and carries the owner but no lane. A canonical state whose
+JSON does not fit its device type is refused `value_not_carried` with the device type in the message, and the sink is
+not called. The same code refuses a value the pool converts before it sends, such as the metadata of an audit entry or
+of an issue and a canonical state, when it cannot be carried; the plugin gets a `HostCallFailedException` that carries
+the code, as a faulted task. A member of a request that the session itself serializes and cannot write is refused
+`malformed_request`.
 
 A pooled plugin appears to the backend as an ordinary `IPluginFactory` and `IReevePlugin`. The factory answers from the
 type descriptor the pool produced and makes no pool call to create a plugin.
@@ -855,17 +855,17 @@ the reason of a redescribe result, the message of the health report from a start
 name and error message of a test notification result.
 
 The descriptor is stored as data in `integration.plugin_type_descriptors`, keyed by the id of the pool that produced it
-(`default`), the lower-cased type id, the SHA-256 of the plugin assembly and the build of the backend that stored it (the version and the hash of the sources of the protocol project and the projects
-it references). A lookup names the pool and never reads a row another pool produced. A `plugin.describe` answer for a type id other than
-the requested one is refused before anything is stored, and the start fails with a message that names both ids. A row
-that does not deserialize counts as a miss and is logged once at Warning with its key; the describe that follows
-replaces it. A row belongs to one build: a replica reads only the
-rows of its own build and ignores the rows of other builds, so replicas of adjacent releases that run side by side each
-describe a listed type once and keep their own row, and neither reads a descriptor written by a build whose records have
-members it does not know. A replica that finds a row for the installed assembly and its own build never asks the pool.
-On a miss the replica calls `plugin.describe` on its local default pool with a 30 s deadline and stores the answer; two
-replicas of one build that store the same key both succeed and keep one row. A row for an assembly that is not
-installed, or for another build, stays in place.
+(`default`), the lower-cased type id, the SHA-256 of the plugin assembly and the build of the backend that stored it
+(the version and the hash of the sources of the protocol project and the projects it references). A lookup names the
+pool and never reads a row another pool produced. A `plugin.describe` answer for a type id other than the requested one
+is refused before anything is stored, and the start fails with a message that names both ids. A row that does not
+deserialize counts as a miss and is logged once at Warning with its key; the describe that follows replaces it. A row
+belongs to one build: a replica reads only the rows of its own build and ignores the rows of other builds, so replicas
+of adjacent releases that run side by side each describe a listed type once and keep their own row, and neither reads a
+descriptor written by a build whose records have members it does not know. A replica that finds a row for the installed
+assembly and its own build never asks the pool. On a miss the replica calls `plugin.describe` on its local default pool
+with a 30 s deadline and stores the answer; two replicas of one build that store the same key both succeed and keep one
+row. A row for an assembly that is not installed, or for another build, stays in place.
 
 Starting the plugin waits for the local replica of the default pool, binds the instance to the replica before it calls
 `plugin.create` with the 30 s lifecycle budget, so host calls made while the plugin is created are accepted, then calls
@@ -955,9 +955,12 @@ The backend logs the exit code with the pool id when the process ends.
 ### Stopping the backend stops the pool
 
 On shutdown the backend first removes the replica from the published set and signals its `Lost` token, as it does when a
-session ends, so nothing keeps using a replica that is going away. It then calls `pool.shutdown` with `ShutdownTimeout`
-as the deadline, ends its session and closes its pipe ends, which lets the pool exit. It waits up to `ShutdownTimeout`
-for the process to exit and kills it when it has not. The pool service is registered before the plugin host, so it stops
+session ends, so nothing keeps using a replica that is going away. It then sends `pool.shutdown` through the replica's
+gate as an urgent call with `ShutdownTimeout` as the deadline. The call waits its turn in the urgent lane when 8 urgent
+calls are outstanding, and its deadline counts the time it waits. A call that is still waiting when the deadline passes
+is never sent: the pool is not asked, the backend logs that the shutdown was not acknowledged and carries on. The
+backend then ends its session and closes its pipe ends, which lets the pool exit. It waits up to `ShutdownTimeout` for
+the process to exit and kills it when it has not. The pool service is registered before the plugin host, so it stops
 after it and the pooled instances are stopped while the pool still runs, inside the host's shared shutdown budget
 (`Hosting:ShutdownTimeoutSeconds`). When the host gives up first, the backend exits, the pipes close and the pool exits
 by itself. Nothing is launched after the stop begins.
