@@ -144,7 +144,7 @@ internal sealed partial class PoolInstance(
             }
             finally
             {
-                context.Unload();
+                context.Retire();
             }
         }
     }

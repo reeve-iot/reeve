@@ -259,7 +259,7 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
         }
         catch
         {
-            context?.Unload();
+            context?.Retire();
             throw;
         }
     }

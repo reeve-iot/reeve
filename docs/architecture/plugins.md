@@ -651,6 +651,13 @@ those stops and disposes. It does not cancel them, so a stop or dispose still ru
 the process exits. One health getter runs per instance at a time; a refresh that arrives while it runs awaits the same
 read.
 
+The pool retires a load context: it unloads it and then releases `System.Text.Json`'s type caches, by invoking the
+cache-clearing handler the serializer registers for metadata updates. It does so after an instance's dispose, after a
+create that fails and after a type is described. The serializer caches a plugin type in process-wide state whenever
+the pool serializes a plugin's value for the wire or the plugin serializes its own type by reflection, and a cached
+type keeps the unloaded context loaded for as long as the pool process runs. After a release the next serialization of
+each type in the pool rebuilds that type's metadata.
+
 The backend reads the refusals of a slot as follows. `instance_exists` and `previous_copy_running` mean the previous
 copy of the instance has not left the pool yet, so a replacement for the same id is not started before the old object
 was stopped and disposed; the second one also means that a call of the old copy or its dispose still runs.

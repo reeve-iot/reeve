@@ -21,6 +21,12 @@ public sealed class PoolPluginLoadContext : AssemblyLoadContext
         _resolver = new AssemblyDependencyResolver(assemblyPath);
     }
 
+    public void Retire()
+    {
+        Unload();
+        FrameworkTypeCaches.Release();
+    }
+
     protected override Assembly? Load(AssemblyName assemblyName)
     {
         if (SharedAssemblyNames.Any(shared => string.Equals(shared, assemblyName.Name, StringComparison.OrdinalIgnoreCase)))
