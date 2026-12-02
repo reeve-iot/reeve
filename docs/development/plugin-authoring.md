@@ -287,6 +287,25 @@ public Task SendDeviceCommandAsync(string deviceSourceId, DeviceCommand command,
 
 **One hop per async flow.** While the holder runs a forwarded call, any holder member called on the same async flow throws `PluginHolderUnavailableException` with `AlreadyForwarded`. The mark flows with the async context, so work your plugin starts during a forwarded call (a `Task.Run`, a timer, a cancellation callback) inherits it. Start such work from your own loops, not from inside the command. Work handed to a loop that was already running does not carry the mark, so a connection worker that forwards a queued command again sends a second hop. Forward only from the method the host called. When your own method calls a holder member after it already acted, an `AlreadyForwarded` refusal does not mean nothing ran.
 
+A pooled plugin, one whose type is listed in `Plugins:Pools:Default:Types`, takes the same lease and gets the same
+behaviour: `TryAcquireAsync`, `Lost` and `DisposeAsync` work as above, and the holder members run your own method on the
+replica that holds the lease. The differences are these:
+
+- A holder call that another replica's pool ran fails with a reason code, as it does between in-process replicas: your
+  exception does not cross, only its code (`not-supported`, `invalid-argument`, `timeout`, `forwarded-again`, `error`)
+  in `PluginHolderCallFailedException`. A holder call that waits longer than 45 s in your own pool is a
+  `PluginHolderCallUnconfirmedException`.
+- A holder member called inside a call that was forwarded to you throws `PluginHolderUnavailableException` with
+  `AlreadyForwarded`, as in process, and your pool refuses it without a call.
+- One instance holds at most 256 leases. The acquire after that throws an exception whose message names the host call,
+  the code `lease_limit` and the limit. It is not one of the exception types in the table above, so dispose a lease you
+  no longer need.
+- `IsStillOwnedAsync` is a check against a deadline your pool keeps, never a call. It answers false as soon as the loss
+  is known and when the deadline has passed, which is at most the mutex's remaining validity after the last time the
+  backend confirmed the lease.
+- Close the connection when `Lost` fires, as in process: the pool that does not acknowledge a lost lease within 2 s is
+  killed and restarted, and every instance in it restarts with it.
+
 ### Reporting plugin issues
 
 `RaiseIssueAsync(code, severity, message, ...)` and `ClearIssueAsync(code, ...)` report one issue per plugin instance and code. Use `IssueReport` to scope an issue to a device or node and attach a documentation link. The subject becomes part of the alert's identity, so clear the same subject with `ClearIssueAsync(code, subject, cancellationToken)`. A code the host maps to a core alert kind (such as `plugin.secret_unreadable`, `plugin.roll_incomplete` or `workload.diagnostic`) has a fixed identity: a non-blank subject on it, raised or cleared, throws `ArgumentException`. A `DocsUrl` must be an absolute HTTPS URL, and other links are rejected with `ArgumentException`.

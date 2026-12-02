@@ -6,6 +6,14 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 
 ## [Unreleased]
 
+### Added
+
+- A plugin that runs in the default pool takes a connection lease and sends holder calls as an in-process plugin does.
+  The backend holds the lease for it and releases it only when the pool cannot be acting on it; a pool that does not
+  acknowledge a lost lease within 2 s is killed and restarted. The backend refuses to start when `ClusterMutex:TimeToLive`
+  minus the cluster `SafetyMargin` minus `ClusterMutex:RenewInterval` is below 10 s; the defaults leave 17 s. See
+  [configuration](docs/operations/configuration.md#the-default-pool-process).
+
 ### Fixed
 
 - An observation that completes just as an idle session writer starts waiting is appended to the stream at once. Before,

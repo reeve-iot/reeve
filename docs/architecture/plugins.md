@@ -690,8 +690,9 @@ therefore returns when its call is cancelled, whatever the plugin does: the plug
 is observed, never left unobserved. A plugin that blocks a thread in a call holds that thread and nothing else, so it
 cannot take one of the session's 64 inbound slots for good. The same entry point is available to the endpoint sets,
 which call it through `PoolInstanceHost.InvokePluginAsync` with an instance id; it refuses an unknown id as
-`instance_unknown` and answers a failure of the plugin as `plugin_failed` (`plugin_not_supported` for a
-`NotSupportedException`). What the slot tracks for start, stop and dispose is the plugin's task, not the handler's, so
+`instance_unknown` and answers a failure of the plugin as `plugin_failed`, with `plugin_not_supported` for a
+`NotSupportedException`, `plugin_forwarded_again` for a `PluginHolderUnavailableException` and `plugin_argument_invalid`
+for an `ArgumentException`. What the slot tracks for start, stop and dispose is the plugin's task, not the handler's, so
 an abandoned call keeps its slot ending until the plugin returns. A dispose whose call was cancelled logs a later
 failure of the plugin's dispose at Warning with the instance id.
 
@@ -822,9 +823,9 @@ and dispose before it exits.
 
 ### The backend answers the pool's host calls and stands in for the plugin
 
-The backend answers the seven `host.*` targets by calling the instance's own host services: `host.log` writes to the
-instance's logger at the entry's level with its exception text appended (a non-zero dropped count becomes one warning),
-`host.audit` passes the metadata on as JSON, `host.device-event` calls the sink member its kind names,
+The backend answers the seven baseline `host.*` targets by calling the instance's own host services: `host.log` writes
+to the instance's logger at the entry's level with its exception text appended (a non-zero dropped count becomes one
+warning), `host.audit` passes the metadata on as JSON, `host.device-event` calls the sink member its kind names,
 `host.issue.raise` and `host.issue.clear` call the issue registry, and `host.protect` and `host.unprotect` call the
 instance's data protector. A call resolves its instance among the instances bound to the replica it arrived from; any
 other id is refused `instance_unknown`. A facade that throws fails only that call, so the session carries on, and the
@@ -929,11 +930,90 @@ A pooled plugin has the baseline host services: logger, audit sink, device event
 cache local to the pool process, the replica id and the granted permissions and device types. The backend names the
 gated facades the instance's host services hold in `CreateInstanceRequest.Facades`, and `TryGet<T>()` answers the stub
 registered for `T` only when its facade name is among them; it creates the stub at the first call, answers the same
-object afterwards and disposes it with the host services. The connection ownership facade
-(`IPluginConnectionOwnership`) is the gated facade a pooled instance carries; `TryGet<T>()` answers null for every other
-gated facade and a type that needs one is not listed. Of the capabilities of a plugin only the driver,
-the output and the notification capabilities are carried for a listed type: its discovery, onboarding, peer calls,
-HTTP endpoints, views, flows, drain and camera sources are not available.
+object afterwards and disposes it with the host services. A gated facade has a stub only where this document describes
+one, such as [the connection lease](#a-pooled-plugin-holds-its-connection-lease-through-the-backend); `TryGet<T>()`
+answers null for every other gated facade, and a type that needs one is not listed. Of the capabilities of a plugin only
+the driver, the output and the notification capabilities are carried for a listed type: its discovery, onboarding, peer
+calls, HTTP endpoints, views, flows, drain and camera sources are not available.
+
+### A pooled plugin holds its connection lease through the backend
+
+A pooled instance gets `IPluginConnectionOwnership` as an in-process plugin does, without a permission. The backend
+replica that runs the pool, its guardian, holds the real lease for the instance: a mutex on the key
+`plugin-conn:<type>:<instance>:<resource>` whose holder is the replica's slot, so nothing in the cluster tells a pooled
+lease from an in-process one. The pool's copy of a lease and the backend's mutex are tied together by deadlines, never
+by the heartbeat of the session.
+
+`host.lease.acquire` makes the backend acquire through the instance's own ownership facade. It answers a lease id and
+the mutex's remaining validity in whole milliseconds, rounded down. A resource a peer holds, a lease that is already
+lost and a lease with no validity left answer no lease and release what was acquired. The backend keeps the leases in a
+table keyed by the instance's binding, not its id, at most 256 per instance (`LeaseWireLimits.MaxLeasesPerInstance`).
+The next acquire fails with the code `lease_limit` and a message that names the limit, which the plugin sees as a failed
+host call, and a check that lists more than 256 ids is `malformed_request`. An acquire that returns after its instance
+was unbound is refused `instance_unknown` and its lease is released.
+
+The pool keeps a local copy of each lease with its own deadline: the moment it sent the question the backend answered,
+plus the validity in that answer, so the copy never outlasts the backend's mutex. `IsStillOwnedAsync` is a check against
+that deadline and makes no call, and a read past the deadline loses the lease. While the instance holds a lease that is
+not lost, the pool sends `host.lease.check` every 5 s (`PoolLeaseLimits.CheckInterval`) with a 5 s deadline
+(`CheckDeadline`) and the ids of those leases. A lease the answer lists gets a new deadline counted from the moment the
+check was sent, and a lease it leaves out is lost. A failed check changes nothing, except `instance_unknown`, which
+loses every lease. A pool that hears nothing from its backend loses each lease at its deadline, at most 27 s after the
+backend's last renewal (`ClusterMutex:TimeToLive` minus the cluster safety margin), and at once when the session ends. A
+lease's `Lost` token is cancelled on the thread pool and never inline on a frame handler or the check loop, so a
+callback that blocks or throws holds nothing; `IsStillOwnedAsync` answers false from the moment the loss is known.
+Disposing a lease cancels `Lost`, sends `host.lease.release` and waits for the answer. A failed release is swallowed,
+because the backend releases a lease no check lists.
+
+When a backend mutex is lost, at a fence, at drain start or at its deadline, the backend tells the pool at once with
+`plugin.lease.lost`, an urgent call with a 2 s deadline (`PooledLeaseLimits.LossDeliveryDeadline`) that carries the
+instance as owner. The backend does not dispose the lease: the pool releases it once the plugin has closed the
+connection, as an in-process plugin does. An answer, or the failure `instance_unknown`, is an acknowledgement. Anything
+else, no answer within 2 s included, abandons the replica: the backend logs at Warning "The pool did not acknowledge
+that a connection lease of the plugin instance {InstanceId:N} is lost; its replica is abandoned." and `Abandon` logs at
+Error `Pool default replica <id> is abandoned: it did not acknowledge a lost connection lease`. The process is killed
+and every instance in the pool restarts. A notice that reaches the pool before the acquire answer carrying that lease id
+makes the pool release the lease and answer no lease. A notice and the end of the session reach the leases of an
+instance that is still ending, because its plugin code may still run. Once every lease of an instance was lost for good,
+by the end of the session, the disposal of its host services or a check refused `instance_unknown`, a later acquire
+answer yields no lease, and a check answer never revives a lease whose deadline passed.
+
+The backend releases a pooled lease only when the pool cannot be acting on it:
+
+- the pool released it;
+- the pool acknowledged that it is lost;
+- no check has listed it for `ClusterMutex:TimeToLive` (30 s), so the pool's own deadline has passed; the backend logs
+  at Warning that the lease "was released because no check from its pool listed it";
+- the pool process has exited, which is when the replica's `Lost` token is signalled.
+
+When an instance is unbound, whether it was stopped, restarted, deleted or lost with its pool, its leases leave the
+table at once and the caller does not wait. When the replica's `Lost` token is already cancelled the leases are
+disposed. When it is not, the pool is told as above and the leases are disposed after its acknowledgement, or, without
+one, after the replica was abandoned and its `Lost` token is cancelled. A disposal that fails is logged at Error and
+does not stop the others. While the host is stopping, a lease is not released on the paths that wait for the replica to
+be lost or unpublished: it is left to lapse at its time to live, as after a crash, because at a host stop `Lost` is
+signalled before the pool process is gone.
+
+`SendDeviceCommandToHolderAsync` (typed and raw) and `TriggerResyncOnHolderAsync` run in the pool in this order. The
+arguments are checked as an in-process plugin checks them. Inside a forwarded call the member throws
+`PluginHolderUnavailableException` with `AlreadyForwarded` and makes no host call. When the instance itself owns the
+resource, the member runs the plugin's own method inside the pool without a round trip, and the plugin's exception comes
+back unchanged. Otherwise the pool sends `host.holder.command`, `host.holder.raw-command` or `host.holder.resync` with a
+45 s deadline (`PoolLeaseLimits.HolderCallDeadline`) and no lane, and the backend calls the same member of the
+instance's own facade, so that the call goes on as for an in-process plugin ([plugin calls go to the connection-lease
+holder](cluster.md#plugin-calls-go-to-the-connection-lease-holder)). A deadline that passes in the pool is an
+unconfirmed call. The holder's failures cross the session as codes: `holder_unavailable` with the reason in the data key
+`reason`, `holder_unconfirmed`, and `holder_failed` with the data key `reasonCode`. The pool rebuilds the SDK exception
+with the resource id the plugin passed; a `holder_unavailable` whose reason is not a member of
+`PluginHolderUnavailableReason` comes back as a failed host call.
+
+The forwarded mark travels in the request. When the holder side of the backend runs a forwarded call on a pooled
+instance, `plugin.input.resync` (`ResyncRequest`), `plugin.input.command` and `plugin.input.typed-command` carry
+`Forwarded = true`, and the pool runs the plugin's method inside `PoolForwardedCall`, which marks the plugin's async
+flow for the length of the call as the backend does for an in-process plugin. A call that is not forwarded runs without
+the mark. A pooled plugin that forwards again fails with `plugin_forwarded_again`, and one that throws an
+`ArgumentException` with `plugin_argument_invalid`; the holder side answers them with the reason codes `forwarded-again`
+and `invalid-argument`, the codes an in-process holder gives.
 
 ### A lost pool restarts its instances
 

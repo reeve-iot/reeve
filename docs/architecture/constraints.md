@@ -128,7 +128,9 @@ host abandons the call and faults the instance.
 
 Every in-process plugin loads on every replica, so a plugin keeps no device state in memory. It takes the
 connection-ownership lease before opening a long-lived connection, polls it, and self-fences when it is lost. A
-probe failure counts as lease loss. Do not build a leader election on the broker or the distributed cache.
+probe failure counts as lease loss. A pooled plugin gets the same lease through the backend, with the differences
+listed in [plugin authoring](../development/plugin-authoring.md#connection-ownership). Do not build a leader election on
+the broker or the distributed cache.
 
 ### What the host keeps from a load context keeps the context
 
@@ -613,7 +615,7 @@ Membership, liveness and each replica's build come only from the library's membe
 
 `IClusterMutexProvider` is the per-key mutex. It lives for `ClusterMutex:TimeToLive` (default 30 s) and renews every `ClusterMutex:RenewInterval` (default 10 s). `TryAcquireAsync` answers `null` when the key is held or the replica is not serving, and a database error throws. Treat both as transient and retry. There is no re-entry.
 
-`Lost` is final and never re-arms. It fires at fence step 0, at drain start, on a renewal answered `Ended` or `NotServing`, when the validity deadline passes, and on disposal. Code that holds a mutex checks `Lost` or `IsValidAsync` before each effect and releases when `Lost` fires. `RemainingValidity` is the time until the validity deadline, counted from the start of the acquire or of the last successful renewal, and zero once `Lost` fires; a peer cannot take the slot while it is above zero. A mutex that read invalid stays invalid, so the holder acquires a new one. A crashed holder's key frees at its time to live.
+`Lost` is final and never re-arms. It fires at fence step 0, at drain start, on a renewal answered `Ended` or `NotServing`, when the validity deadline passes, and on disposal. Code that holds a mutex checks `Lost` or `IsValidAsync` before each effect and releases when `Lost` fires. `RemainingValidity` is the time until the validity deadline, counted from the start of the acquire or of the last successful renewal, and zero once `Lost` fires; a peer cannot take the slot while it is above zero. A read at or past the deadline fires `Lost` on the reading thread, so `IsValidAsync` and `RemainingValidity` are never read under a lock. A mutex that read invalid stays invalid, so the holder acquires a new one. A crashed holder's key frees at its time to live.
 
 ### The tenure contract
 
@@ -642,7 +644,31 @@ How each kind of holder learns of the loss:
 - Camera viewer and event-media slots renew every 10 s. A fenced replica is refused, and the fence aborts the socket at step 4.
 - The OIDC refresh lease is held for one provider call, at most `IdpTimeout` (10 s).
 - Plugin connections either observe `Lost` or poll `IsStillOwnedAsync`.
+- A pooled plugin's connection learns of the loss from the backend, which sends the notice at once with a 2 s deadline
+  and kills a pool that does not acknowledge it, so the pool's copy of the lease is told, or the process is killed, within
+  2 s of the backend's mutex being lost. When the backend cannot tell it, the copy ends at its own deadline, at most the
+  remaining validity of the mutex counted from the moment the pool asked, and at once when the session ends. The pool
+  never outlasts the backend's mutex, and `IsStillOwnedAsync` in a pool is a local clock check.
 - Plugin flows are not a tenure. Every step write and end is conditioned on the recorded owner and refused with `FLOW_OWNER_BUSY` otherwise.
+
+### A pooled lease is released only when its pool cannot act on it
+
+The backend holds the connection lease of a pooled instance and releases it only when the pool is not acting on it: the
+pool released it, the pool acknowledged that it is lost, no check from the pool listed it for `ClusterMutex:TimeToLive`
+so the pool's own deadline has passed, or the pool process has exited. The process is gone before the replica's `Lost`
+token is signalled, so nothing is released for a lost or abandoned replica while its process may still run. While the host
+is stopping, `Lost` is signalled before the pool process is gone, so a path that relies on the replica being lost or
+unpublished leaves the lease to lapse at its time to live instead of releasing it. A pooled lease's deadline in the pool
+is counted from the moment the pool sent the question the backend answered, never from the answer. The mutex timing
+must leave at least 10 s of validity after a renewal interval, because a pool checks every 5 s; the host refuses to
+start otherwise.
+
+### The forwarded mark travels in the request
+
+A holder call that reaches a pooled instance is marked as forwarded by a flag in the request that carries it into the
+pool (`Forwarded` on resync, raw command and typed command). The pool marks the plugin's async flow for the length of
+the call, and a holder member called inside it is refused in the pool without a host call. The mark never rests on the
+backend's ambient state across the session.
 
 ### Exclusive work stops while the replica is fenced
 

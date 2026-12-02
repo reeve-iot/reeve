@@ -382,6 +382,15 @@ by the plugin through `IPluginConnectionOwnership`, and the host carries it:
    facility again on that flow is refused. Otherwise it answers `not-holder`. A plugin failure answers
    `failed:<reason code>` with no message text.
 
+A plugin that runs in a pool reaches step 1 through its pool. A pooled copy that itself owns the resource runs the
+call in its own pool, without a round trip, and the plugin's exception comes back unchanged. Otherwise the pool sends
+the call to its backend as `host.holder.command`, `host.holder.raw-command` or `host.holder.resync` with a 45 s
+deadline and no lane, and from there the steps are those of an in-process plugin. On the holder, a pooled instance runs
+the call in its pool with the forwarded mark in the request, so a holder call made inside it is refused in the pool
+without a host call and answers `forwarded-again`. A deadline that passes in the pool is an unconfirmed call. The
+backend of a pooled instance holds the lease for it, and releases it only when its pool cannot be acting on it
+([the pooled lease](plugins.md#a-pooled-plugin-holds-its-connection-lease-through-the-backend)).
+
 A call that did not run (no holder, a failed lookup, not taken, `not-holder`, `unreadable`) throws
 `PluginHolderUnavailableException`. An unanswered call, an answer this build cannot read or a relay failure throws
 `PluginHolderCallUnconfirmedException`, a `TimeoutException`, because the holder may have run it. Nothing waits for a new
@@ -548,6 +557,7 @@ Changing them is a full-stop release
 | `PlacementInterval`, `StopBudget`, `FencedTransactionTimeout` | 2 s, 5 s, 5 s | With `LeaseTtl`, a unit's failover after a crash: 41 s |
 | `RenewInterval`, `RenewTimeout` | 3 s, 3 s | Lease renewal |
 | `ClusterMutex:TimeToLive`, `ClusterMutex:RenewInterval` | 30 s, 10 s | A crashed or draining holder's key; three renewals per time to live ride out a missed one |
+| Pooled connection lease: check, loss notice, exit wait, holder call | 5 s, 2 s, 5 s, 45 s | The pool asks the backend every 5 s whether its leases hold; a pool that does not acknowledge a loss notice within 2 s is killed; the backend waits at most 5 s for a killed pool process to exit before it releases anything for it; a holder call from a pool waits at most 45 s ([constraint](constraints.md#the-tenure-contract)) |
 | `Cluster:ReconcileTimeout` | 15 s | One reconciler attempt, a full load included |
 | `ApplyStallLimit`, `AckTimeout` (derived) | 30 s, 51 s | Fence after a stall (45 s with `ReconcileTimeout`); the longest a write waits |
 | `Cluster:ActionTimeBudget` | 55 s | The longest a writing handler is declared to take |
