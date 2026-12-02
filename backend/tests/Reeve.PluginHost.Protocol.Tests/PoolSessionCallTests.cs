@@ -383,7 +383,17 @@ public sealed class PoolSessionCallTests
         });
         await pair.StartAsync();
 
-        var call = () => pair.A.CallAsync("log", Json(payload)).WaitAsync(TimeSpan.FromSeconds(60));
+        var call = async () =>
+        {
+            try
+            {
+                return await pair.A.CallAsync("log", Json(payload)).WaitAsync(TimeSpan.FromSeconds(60));
+            }
+            catch (TimeoutException)
+            {
+                throw new Xunit.Sdk.XunitException("The malformed request was not answered within 60 seconds.");
+            }
+        };
 
         (await call.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.MalformedRequest);
         invoked.Should().Be(0);

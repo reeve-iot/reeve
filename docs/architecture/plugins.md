@@ -600,18 +600,24 @@ The pool says its build in the hello, and the backend compares it ordinally with
 refused with `build_mismatch`, as is a hello for another pool id or another replica id than the one the backend
 launched (`replica_unexpected`). `Reeve.PluginHost.dll` ships beside the backend, in the same image and the same
 publish output, so the two are the same build.
+A refusal, no hello within `StartTimeout` or a process that exits before the handshake kills the process and counts as
+a failed start.
 
-The build identifies the compilation of the protocol assembly, not only the release: the informational version, a
-`+`, and a 16-character hash of the protocol project's source files, stamped as a constant at compile time (when the
-informational version already has a `+` part, the hash follows it after a `.`). Two builds of one release from
-different sources differ, two builds from the same sources agree on any machine, and a peer that reports only the
-version number is refused. The backend and the pool compile the protocol project once each from the same files, so
-a change to the wire cannot go unnoticed by the handshake.
+The build identifies the sources of the wire, not only the release: the informational version, a `+`, and a
+16-character hash over the source files of the protocol project and of every project it references, directly or
+transitively (the plugin SDK, the contracts and the adapter protocol), stamped into the protocol assembly as a
+constant at compile time. When the informational version already has a `+` part, the hash follows it after a `.`. A
+change to a record that crosses the pipes, in any of those projects, gives a different build, so a pool and a backend
+built from different sources refuse each other and a descriptor row stored by one is not read by the other. The hash
+covers source text with line endings normalised, never a path, a time or a machine name, so the two ends of one build
+agree; builds made on other machines or operating systems are not promised to agree. A peer that reports only the
+version number is refused. The backend and the pool process load the protocol assembly of the same build.
 
-A payload record that the session deserializes is checked against its type: a member without a default is required
-and a member that is not nullable does not accept `null`. A request that fails the check is answered with
-`malformed_request` and no handler runs. A wire member that may be absent is declared nullable or with a default. A refusal, no hello within `StartTimeout` or a process that exits
-before the handshake kills the process and counts as a failed start.
+A payload record that the session deserializes is checked against its type: a member without a default is required,
+even when it is nullable (then it is present as `null`), and a member that is not nullable does not accept `null`. A
+request that fails the check is answered with `malformed_request` and no handler runs. A wire member that may be absent
+is declared with a default. The same rule holds when a value is written: a `null` in a non-nullable member of a payload,
+for example a plugin factory that returns `null` for the description of a descriptor, is refused and not sent.
 
 ### A lost session ends the process, and the backend restarts it
 

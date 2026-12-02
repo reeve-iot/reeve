@@ -79,6 +79,17 @@ public sealed class PoolHandshakeTests
         (await ack).Refusal.Should().Be("build_mismatch");
     }
 
+    [Theory]
+    [InlineData("1.2.0", "1.2.0+abc")]
+    [InlineData("1.2.0+sha", "1.2.0+sha.abc")]
+    public void The_build_carries_exactly_one_plus_after_the_version(string informationalVersion, string expected)
+    {
+        var build = PoolBuild.Compose(informationalVersion, "abc");
+
+        build.Should().Be(expected);
+        build.Count(character => character == '+').Should().Be(1);
+    }
+
     [Fact]
     public async Task Builds_are_compared_ordinally()
     {
