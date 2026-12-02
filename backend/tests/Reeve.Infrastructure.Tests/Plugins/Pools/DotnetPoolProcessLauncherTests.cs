@@ -119,6 +119,28 @@ public sealed class DotnetPoolProcessLauncherTests
     }
 
     [Fact]
+    public async Task A_descendant_that_holds_the_output_does_not_keep_the_pool_from_being_released()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "The test host is a POSIX shell script.");
+        var directory = Directory.CreateTempSubdirectory("pool-descendant-");
+        var pidFile = Path.Combine(directory.FullName, "descendant.pid");
+        var script = Path.Combine(directory.FullName, "host.sh");
+        await File.WriteAllTextAsync(script, $"/bin/sleep 600 &\necho $! > '{pidFile}'\nexit 0\n");
+        var process = new DotnetPoolProcessLauncher("/bin/sh").Launch(new PoolLaunchRequest("default", replicaId, script), _ => { });
+        try
+        {
+            (await process.Exited.WaitAsync(HangGuard)).Should().Be(0);
+
+            await process.DisposeAsync().AsTask().WaitAsync(HangGuard);
+        }
+        finally
+        {
+            EndDescendant(pidFile);
+            directory.Delete(true);
+        }
+    }
+
+    [Fact]
     public async Task Kill_ends_the_process()
     {
         await using var process = Launch();
@@ -210,6 +232,27 @@ public sealed class DotnetPoolProcessLauncherTests
             Facades: []);
         await session.CallAsync(PluginTargets.Create, create, PoolPluginJson.Default.CreateInstanceRequest, PoolPluginJson.Default.CreateInstanceResponse);
         await session.CallAsync(PluginTargets.Start, new InstanceRef(instanceId), PoolPluginJson.Default.InstanceRef, PoolPluginJson.Default.PluginHealthReport);
+    }
+
+    private static void EndDescendant(string pidFile)
+    {
+        if (!File.Exists(pidFile) || !int.TryParse(File.ReadAllText(pidFile).Trim(), out var pid))
+        {
+            return;
+        }
+
+        try
+        {
+            using var descendant = System.Diagnostics.Process.GetProcessById(pid);
+            descendant.Kill();
+            descendant.WaitForExit();
+        }
+        catch (ArgumentException)
+        {
+        }
+        catch (InvalidOperationException)
+        {
+        }
     }
 
     private static async Task ReadToEndAsync(Stream stream)

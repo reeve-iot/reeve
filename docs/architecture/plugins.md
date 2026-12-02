@@ -613,6 +613,28 @@ the delay up to `RestartDelayMax`; a session that was published for at least `St
 delay. A launcher or process failure is logged and counts as a failed start; it never stops the backend. The settings
 are in [configuration](../operations/configuration.md#the-default-pool-process).
 
+The backend releases a process that has exited without waiting for its descendants. It reads the pool's output until
+both streams end, but for at most `OutputDrainBudget` (2 s) after the exit, and then disposes the process handle, so a
+child that a plugin started and that still holds the pool's output cannot keep the pool from being launched again.
+Each relaunch the supervisor schedules is counted in `reeve_pool_restarts_total`.
+
+The backend keeps the last 20 lines of the pool's output, each cut to `PoolCallLimits.MaxErrorMessageLength`. When a
+pool ends that the backend did not ask to stop, or that exits with a code other than 0 after it was asked to, the
+backend logs one Error entry with the pool id, the replica id, how the session ended, the exit code and those lines. An
+unhandled exception on a plugin thread is in them, with the stack that names the plugin. Lines the backend could not
+log are counted, and the count is logged at Warning when the process is released.
+
+### What a pool does not recover from
+
+- A process a plugin starts is not ended when the pool process ends by itself. The backend kills the pool's process
+  tree only while the pool is still alive, and a descendant whose parent already exited is no longer in that tree. Such a
+  process keeps running until it ends on its own.
+- One plugin that crashes the pool restarts every instance of that pool. The supervisor's restart delay is the only
+  brake: there is no rule that keeps the instance that caused the crashes from starting again.
+- A plugin whose `StartAsync`, `StopAsync` or constructor never returns keeps its instance id refused
+  (`previous_copy_running`, `instance_exists`) until the pool process is replaced. The backend treats those refusals
+  like any failed start and tries again with its backoff, so the instance stays faulted until the pool restarts.
+
 ### The pool runs plugin instances
 
 The pool answers `plugin.create`, `plugin.start`, `plugin.stop`, `plugin.dispose`, `plugin.health`, the driver targets

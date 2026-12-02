@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -18,11 +19,27 @@ internal sealed partial class DefaultPoolSupervisor(
 {
     private const int LivenessMultiple = 3;
 
+    private sealed class ReplicaEnd
+    {
+        internal PoolSessionEnd? SessionEnd { get; set; }
+
+        internal bool AskedToStop { get; set; }
+    }
+
     private readonly DefaultPoolOptions pool = options.Value.Default;
     private readonly ILogger logger = loggerFactory.CreateLogger<DefaultPoolSupervisor>();
     private readonly Lock gate = new();
+    private readonly PoolMetrics metrics = new();
     private PoolReplica? current;
     private TaskCompletionSource<PoolReplica> published = NewWaiter();
+
+    internal PoolMetrics Metrics => metrics;
+
+    public override void Dispose()
+    {
+        metrics.Dispose();
+        base.Dispose();
+    }
 
     public PoolReplica? TryGetLocal(string poolId)
     {
@@ -85,6 +102,7 @@ internal sealed partial class DefaultPoolSupervisor(
 
             consecutiveEnds = publishedFor >= pool.StableAfter ? 1 : consecutiveEnds + 1;
             var delay = RestartDelayAfter(consecutiveEnds);
+            metrics.Restarted(PoolIds.Default);
             LogRestarting(logger, PoolIds.Default, delay);
             try
             {
@@ -116,13 +134,14 @@ internal sealed partial class DefaultPoolSupervisor(
     private async Task<TimeSpan?> RunReplicaAsync(CancellationToken stoppingToken)
     {
         var replicaId = PoolReplicaId.New();
+        var end = new ReplicaEnd();
         IPoolProcess? process = null;
         try
         {
             process = launcher.Launch(
                 new PoolLaunchRequest(PoolIds.Default, replicaId, pool.ResolveHostPath()),
                 line => LogOutput(logger, PoolIds.Default, line));
-            return await SuperviseProcessAsync(process, replicaId, stoppingToken).ConfigureAwait(false);
+            return await SuperviseProcessAsync(process, replicaId, end, stoppingToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
@@ -137,17 +156,18 @@ internal sealed partial class DefaultPoolSupervisor(
         {
             if (process is not null)
             {
-                await ReleaseAsync(process).ConfigureAwait(false);
+                await ReleaseAsync(process, replicaId, end).ConfigureAwait(false);
             }
         }
     }
 
-    private async Task ReleaseAsync(IPoolProcess process)
+    private async Task ReleaseAsync(IPoolProcess process, PoolReplicaId replicaId, ReplicaEnd end)
     {
         try
         {
             if (!process.Exited.IsCompleted)
             {
+                end.AskedToStop = true;
                 process.Kill();
             }
         }
@@ -163,6 +183,8 @@ internal sealed partial class DefaultPoolSupervisor(
             {
                 LogProcessExited(logger, PoolIds.Default, process.Exited.Result);
             }
+
+            ReportEnd(process, replicaId, end);
         }
         catch (Exception exception)
         {
@@ -170,7 +192,30 @@ internal sealed partial class DefaultPoolSupervisor(
         }
     }
 
-    private async Task<TimeSpan?> SuperviseProcessAsync(IPoolProcess process, PoolReplicaId replicaId, CancellationToken stoppingToken)
+    private void ReportEnd(IPoolProcess process, PoolReplicaId replicaId, ReplicaEnd end)
+    {
+        int? exitCode = process.Exited.IsCompletedSuccessfully ? process.Exited.Result : null;
+        if (!end.AskedToStop || exitCode != 0)
+        {
+            var output = process.LastOutputLines.Select(line => PoolCallLimits.CutMessage(line)).ToArray();
+            LogEnded(
+                logger,
+                PoolIds.Default,
+                replicaId.Value,
+                end.SessionEnd?.ToString() ?? "none",
+                end.AskedToStop,
+                exitCode?.ToString(CultureInfo.InvariantCulture) ?? "unknown",
+                Environment.NewLine + (output.Length == 0 ? "(no output)" : string.Join(Environment.NewLine, output)));
+        }
+
+        var dropped = process.DroppedOutputLines;
+        if (dropped > 0)
+        {
+            LogOutputDropped(logger, PoolIds.Default, dropped);
+        }
+    }
+
+    private async Task<TimeSpan?> SuperviseProcessAsync(IPoolProcess process, PoolReplicaId replicaId, ReplicaEnd replicaEnd, CancellationToken stoppingToken)
     {
         if (!await AcceptAsync(process, replicaId, stoppingToken).ConfigureAwait(false))
         {
@@ -203,10 +248,12 @@ internal sealed partial class DefaultPoolSupervisor(
             if (await Task.WhenAny(run, stopRequested.Task).ConfigureAwait(false) == run)
             {
                 end = await AwaitEndAsync(run).ConfigureAwait(false);
+                replicaEnd.SessionEnd = end;
             }
             else
             {
                 stopping = true;
+                replicaEnd.AskedToStop = true;
             }
         }
         finally
@@ -366,6 +413,12 @@ internal sealed partial class DefaultPoolSupervisor(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Pool {PoolId} process exited with code {ExitCode}.")]
     private static partial void LogProcessExited(ILogger logger, string poolId, int exitCode);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Pool {PoolId} replica {ReplicaId} ended (session end: {SessionEnd}, asked to stop: {AskedToStop}) with exit code {ExitCode}. Last output:{Output}")]
+    private static partial void LogEnded(ILogger logger, string poolId, Guid replicaId, string sessionEnd, bool askedToStop, string exitCode, string output);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Pool {PoolId} output dropped {Count} lines.")]
+    private static partial void LogOutputDropped(ILogger logger, string poolId, long count);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Pool {PoolId} restarts in {Delay}.")]
     private static partial void LogRestarting(ILogger logger, string poolId, TimeSpan delay);
