@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using Reeve.PluginHost.Instances;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Frames;
 using Reeve.PluginHost.Protocol.Handshake;
@@ -221,6 +222,60 @@ public sealed class PoolHostRunnerTests
     }
 
     [Fact]
+    public async Task Every_endpoint_set_is_registered_after_the_instance_handlers_with_the_session_and_the_instances()
+    {
+        await using var rig = new Rig();
+        var first = new RecordingEndpoints("test.first");
+        var second = new RecordingEndpoints("test.second");
+        var run = rig.Start(CancellationToken.None, [first, second]);
+        await rig.AcceptAsync(PoolBuild.Current, _ => null);
+        await using var host = rig.StartHostSession(CancellationToken.None);
+
+        await host.CallAsync(first.Target, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty);
+        await host.CallAsync(second.Target, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty);
+
+        first.Registrations.Should().Be(1);
+        second.Registrations.Should().Be(1);
+        first.InstanceHandlersWereRegistered.Should().BeTrue();
+        second.InstanceHandlersWereRegistered.Should().BeTrue();
+        first.Instances.Should().BeSameAs(second.Instances);
+        first.Session.Should().BeSameAs(second.Session);
+        await rig.CloseHostAsync();
+        await run;
+    }
+
+    private sealed class RecordingEndpoints(string target) : IPoolInstanceEndpoints
+    {
+        public string Target { get; } = target;
+        public int Registrations { get; private set; }
+        public bool InstanceHandlersWereRegistered { get; private set; }
+        public PoolSession? Session { get; private set; }
+        public PoolInstanceHost? Instances { get; private set; }
+
+        public void Register(PoolSession session, PoolInstanceHost instances)
+        {
+            Registrations++;
+            Session = session;
+            Instances = instances;
+            InstanceHandlersWereRegistered = Throws(() => session.Handle(PluginTargets.Create, PoolPluginJson.Default.CreateInstanceRequest, PoolPluginJson.Default.CreateInstanceResponse, (_, _, _) => throw new InvalidOperationException()));
+            session.Handle(Target, PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty, (_, _, _) => Task.FromResult(new PoolEmpty()));
+        }
+
+        private static bool Throws(Action action)
+        {
+            try
+            {
+                action();
+                return false;
+            }
+            catch (ArgumentException)
+            {
+                return true;
+            }
+        }
+    }
+
+    [Fact]
     public async Task A_broken_pipe_after_the_handshake_ends_as_session_lost()
     {
         await using var streams = new DuplexStreams();
@@ -255,9 +310,9 @@ public sealed class PoolHostRunnerTests
             return probe;
         }
 
-        public Task<int> Start(CancellationToken cancellationToken)
+        public Task<int> Start(CancellationToken cancellationToken, IReadOnlyList<IPoolInstanceEndpoints>? endpointSets = null)
         {
-            var runner = new PoolHostRunner(PoolTime, NullLoggerFactory.Instance);
+            var runner = new PoolHostRunner(PoolTime, NullLoggerFactory.Instance, endpointSets);
             run = runner.RunAsync(streams.AInput, streams.AOutput, Arguments, cancellationToken);
             return run;
         }

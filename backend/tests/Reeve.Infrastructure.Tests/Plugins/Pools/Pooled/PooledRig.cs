@@ -28,8 +28,9 @@ internal sealed class PooledRig : IAsyncDisposable
     private readonly List<string> gates = [];
     private bool plugsHang;
 
-    private PooledRig(PoolSessionOptions? sessionOptions)
+    private PooledRig(PoolSessionOptions? sessionOptions, IPooledInstanceCleanup? cleanup)
     {
+        Instances = cleanup is null ? new PooledInstances() : new PooledInstances([cleanup], NullLogger<PooledInstances>.Instance);
         Pair = new SessionPair(sessionOptions, Time);
         poolCaller = new GatedPoolCaller(Pair.B, Pair.TimeB);
         Host = new PoolInstanceHost(poolCaller, HostTime, NullLoggerFactory.Instance);
@@ -47,7 +48,7 @@ internal sealed class PooledRig : IAsyncDisposable
 
     public ObservedTimeProvider HostTime { get; } = new();
 
-    public PooledInstances Instances { get; } = new();
+    public PooledInstances Instances { get; }
 
     public PoolReplicaId ReplicaId { get; } = PoolReplicaId.New();
 
@@ -63,9 +64,9 @@ internal sealed class PooledRig : IAsyncDisposable
 
     public PooledPluginFactory Factory { get; }
 
-    public static async Task<PooledRig> StartAsync(PoolSessionOptions? sessionOptions = null)
+    public static async Task<PooledRig> StartAsync(PoolSessionOptions? sessionOptions = null, IPooledInstanceCleanup? cleanup = null)
     {
-        var rig = new PooledRig(sessionOptions);
+        var rig = new PooledRig(sessionOptions, cleanup);
         await rig.Pair.StartAsync();
         return rig;
     }

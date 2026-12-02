@@ -54,7 +54,7 @@ internal sealed partial class PoolLossRecovery(
 
     private async Task RestartBoundInstancesAsync(PoolReplica replica, CancellationToken stoppingToken)
     {
-        var bound = instances.BoundTo(replica.ReplicaId);
+        var bound = instances.UnbindReplica(replica.ReplicaId);
         LogLost(logger, PoolIds.Default, bound.Count);
         try
         {

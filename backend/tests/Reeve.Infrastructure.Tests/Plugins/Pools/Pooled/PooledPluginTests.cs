@@ -386,6 +386,80 @@ public sealed class PooledPluginTests
         instance.Binding.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData(PooledEnd.FailedStart)]
+    [InlineData(PooledEnd.Dispose)]
+    [InlineData(PooledEnd.LostPool)]
+    public async Task A_failed_start_a_dispose_and_a_lost_pool_each_run_the_cleanups(PooledEnd end)
+    {
+        var cleanup = new RecordingCleanup();
+        await using var rig = await PooledRig.StartAsync(cleanup: cleanup);
+        var manager = Substitute.For<IPluginInstanceManager>();
+        var recovery = new PoolLossRecovery(new ServesOnce(rig.Replicas), rig.Instances, manager, NullLogger<PoolLossRecovery>.Instance);
+        await recovery.StartAsync(CancellationToken.None);
+        try
+        {
+            var instance = end == PooledEnd.FailedStart ? rig.NewInstance(("start", "throw")) : rig.NewInstance();
+            if (end == PooledEnd.FailedStart)
+            {
+                var start = () => instance.Plugin.StartAsync(CancellationToken.None);
+                await start.Should().ThrowAsync<PooledPluginCallException>();
+            }
+            else
+            {
+                await instance.Plugin.StartAsync(CancellationToken.None);
+                cleanup.Calls.Should().BeEmpty();
+            }
+
+            if (end == PooledEnd.Dispose)
+            {
+                await instance.Plugin.DisposeAsync();
+            }
+
+            if (end == PooledEnd.LostPool)
+            {
+                await rig.LoseReplica();
+                await cleanup.WhenCalledAsync(1, HangGuard);
+                await instance.Plugin.DisposeAsync();
+            }
+
+            var unbound = cleanup.Calls.Should().ContainSingle().Subject;
+            unbound.InstanceId.Should().Be(instance.InstanceId);
+            unbound.ReplicaId.Should().Be(rig.ReplicaId);
+            unbound.HostServices.Should().BeSameAs(instance.Host);
+        }
+        finally
+        {
+            await recovery.StopAsync(CancellationToken.None);
+            recovery.Dispose();
+        }
+    }
+
+    private sealed class ServesOnce(IPoolReplicas inner) : IPoolReplicas
+    {
+        private int served;
+
+        public PoolReplica? TryGetLocal(string poolId) => inner.TryGetLocal(poolId);
+
+        public async Task<PoolReplica> WaitForLocalAsync(string poolId, CancellationToken cancellationToken)
+        {
+            if (Interlocked.Exchange(ref served, 1) == 0)
+            {
+                return await inner.WaitForLocalAsync(poolId, cancellationToken);
+            }
+
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            throw new InvalidOperationException();
+        }
+    }
+
+    public enum PooledEnd
+    {
+        FailedStart,
+        Dispose,
+        LostPool,
+    }
+
     [Fact]
     public async Task GetInputPlugin_answers_the_pooled_driver()
     {

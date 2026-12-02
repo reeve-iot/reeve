@@ -67,6 +67,43 @@ public sealed class PoolInstanceHostTests
     }
 
     [Fact]
+    public async Task The_host_services_of_an_instance_are_found_while_it_exists_and_not_after_its_dispose()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        rig.Host.HostServicesOf(id).Should().BeNull();
+
+        await rig.CreateAsync(rig.CreateRequest(id));
+        var services = rig.Host.HostServicesOf(id);
+        await rig.StartInstanceAsync(id);
+
+        services.Should().NotBeNull();
+        rig.Host.HostServicesOf(id).Should().BeSameAs(services);
+        rig.Host.HostServicesOf(Guid.NewGuid()).Should().BeNull();
+
+        await rig.DisposeInstanceAsync(id);
+
+        rig.Host.HostServicesOf(id).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task The_host_services_of_an_instance_are_gone_once_its_dispose_has_begun()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        var probe = rig.NewProbe();
+        var releaseDispose = Path.Combine(Path.GetDirectoryName(probe.Path)!, "release-dispose-services");
+        await rig.CreateAsync(rig.CreateRequest(id, probe, ("dispose", "wait:" + releaseDispose)));
+
+        var dispose = rig.DisposeInstanceAsync(id);
+        await probe.WaitForLineAsync("disposing");
+
+        rig.Host.HostServicesOf(id).Should().BeNull();
+        await File.WriteAllTextAsync(releaseDispose, "go");
+        await dispose.WaitAsync(HangGuard);
+    }
+
+    [Fact]
     public async Task A_second_create_of_a_live_instance_is_refused()
     {
         await using var rig = await PoolRig.StartAsync();

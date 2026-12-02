@@ -1,3 +1,4 @@
+using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 
@@ -14,6 +15,7 @@ internal sealed class PoolInstanceSlot(Guid instanceId, Action<PoolInstanceSlot>
     private int shutdownClaimed;
     private SlotState state = SlotState.Creating;
     private PoolInstance? instance;
+    private PoolHostServices? hostServices;
 
     internal enum SlotPresence
     {
@@ -56,11 +58,12 @@ internal sealed class PoolInstanceSlot(Guid instanceId, Action<PoolInstanceSlot>
 
     public bool TryClaimShutdown() => Interlocked.Exchange(ref shutdownClaimed, 1) == 0;
 
-    public void Publish(PoolInstance created)
+    public void Publish(PoolInstance created, PoolHostServices? services = null)
     {
         lock (gate)
         {
             instance = created;
+            hostServices = services;
             state = SlotState.Live;
         }
 
@@ -91,6 +94,14 @@ internal sealed class PoolInstanceSlot(Guid instanceId, Action<PoolInstanceSlot>
         lock (gate)
         {
             return state == SlotState.Live ? instance : null;
+        }
+    }
+
+    public PoolHostServices? TryHostServices()
+    {
+        lock (gate)
+        {
+            return state == SlotState.Live ? hostServices : null;
         }
     }
 

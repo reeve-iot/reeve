@@ -616,7 +616,8 @@ are in [configuration](../operations/configuration.md#the-default-pool-process).
 ### The pool runs plugin instances
 
 The pool answers `plugin.create`, `plugin.start`, `plugin.stop`, `plugin.dispose`, `plugin.health`, the driver targets
-and the notification sink targets. Each instance loads into its own collectible load context named
+and the notification sink targets, then registers every endpoint set the pool process lists on the same session. The
+host services of an instance are available from the moment its create succeeded until its dispose begins. Each instance loads into its own collectible load context named
 `Plugin.<type>.<instance>`, so two instances of one type share no statics.
 
 The pool keeps one slot per instance id, and every change of a slot happens under that slot's own short lock, never
@@ -791,7 +792,12 @@ calls, HTTP endpoints, views, flows, drain and camera sources are not available.
 When the pool process is lost, every call into it fails at once with "The pool process that ran this plugin is not
 running.", and the instances bound to the lost replica report `Faulted` with that text. Stopping or disposing such an
 instance completes without a call. A recovery service waits for the local replica and for its loss, then restarts each
-instance that was bound to it, four at a time. A restart waits for the next replica of the pool, so the instances come
+instance that was bound to it, four at a time. The recovery service removes the bindings of the lost replica when it
+observes the loss, before any restart, and everything bound to an instance is released then: each binding is removed
+once, and the cleanups registered for an unbound instance run once for it, outside any lock and in registration order,
+with a cleanup that throws logged and not stopping the others. A start that fails, a dispose and the loss of the pool
+each end in that removal; a binding that a restart's new copy replaces is cleaned up when the new copy binds, and the
+dispose of the old copy afterwards removes nothing. A restart waits for the next replica of the pool, so the instances come
 back when the supervisor has relaunched it. The wait is part of the 30 s start bound: when the relaunch outlasts it, the
 restart fails with the start bound's message and the manager's recovery sweep starts the instance again with its
 backoff. The service stops before the instances do and requests no restart once the host is stopping.

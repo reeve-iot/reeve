@@ -7,13 +7,29 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.PluginHost;
 
-public sealed partial class PoolHostRunner(TimeProvider timeProvider, ILoggerFactory loggerFactory)
+public sealed partial class PoolHostRunner
 {
     private const int LivenessMultiple = 3;
     private const int MinimumHeartbeatSeconds = 1;
     private const int MaximumHeartbeatSeconds = 30;
 
-    private readonly ILogger logger = loggerFactory.CreateLogger<PoolHostRunner>();
+    private readonly TimeProvider timeProvider;
+    private readonly ILoggerFactory loggerFactory;
+    private readonly IReadOnlyList<IPoolInstanceEndpoints> endpointSets;
+    private readonly ILogger logger;
+
+    public PoolHostRunner(TimeProvider timeProvider, ILoggerFactory loggerFactory)
+        : this(timeProvider, loggerFactory, null)
+    {
+    }
+
+    internal PoolHostRunner(TimeProvider timeProvider, ILoggerFactory loggerFactory, IReadOnlyList<IPoolInstanceEndpoints>? endpointSets)
+    {
+        this.timeProvider = timeProvider;
+        this.loggerFactory = loggerFactory;
+        this.endpointSets = endpointSets ?? PoolEndpointSets.All;
+        logger = loggerFactory.CreateLogger<PoolHostRunner>();
+    }
 
     public async Task<int> RunAsync(Stream input, Stream output, PoolHostArguments arguments, CancellationToken cancellationToken)
     {
@@ -67,6 +83,10 @@ public sealed partial class PoolHostRunner(TimeProvider timeProvider, ILoggerFac
         using var caller = new GatedPoolCaller(session, timeProvider);
         await using var instances = new PoolInstanceHost(caller, timeProvider, loggerFactory);
         instances.Register(session);
+        foreach (var endpoints in endpointSets)
+        {
+            endpoints.Register(session, instances);
+        }
 
         var end = await session.RunAsync(cancellationToken).ConfigureAwait(false);
         await instances.StopAllAsync(CancellationToken.None).ConfigureAwait(false);

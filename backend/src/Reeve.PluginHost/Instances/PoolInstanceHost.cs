@@ -108,6 +108,9 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
 
     public async ValueTask DisposeAsync() => await StopAllAsync(CancellationToken.None).ConfigureAwait(false);
 
+    internal PoolHostServices? HostServicesOf(Guid instanceId) =>
+        slots.TryGetValue(instanceId, out var slot) ? slot.TryHostServices() : null;
+
     internal Task WhenCopyEnded(Guid instanceId) =>
         slots.TryGetValue(instanceId, out var slot) ? slot.Ended : Task.CompletedTask;
 
@@ -232,7 +235,7 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
                 throw;
             }
 
-            slot.Publish(instance);
+            slot.Publish(instance, services);
             return new CreateInstanceResponse(instance.Capabilities);
         }
         catch
