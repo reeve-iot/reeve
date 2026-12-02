@@ -615,16 +615,26 @@ backend. The settings are in [configuration](../operations/configuration.md#the-
 
 The pool answers `plugin.create`, `plugin.start`, `plugin.stop`, `plugin.dispose`, `plugin.health`, the driver targets
 and the notification sink targets. Each instance loads into its own collectible load context named
-`Plugin.<type>.<instance>`, so two instances of one type share no statics. A create for an id that is running is
-refused `instance_exists`, and one whose start, stop or dispose call has not ended, even after the instance was disposed, is refused `previous_copy_running`. A dispose for an id that is still being created waits for the creation and then disposes the instance. One
-health getter runs per instance at a time; a refresh that arrives while it runs awaits the same read.
+`Plugin.<type>.<instance>`, so two instances of one type share no statics.
+
+The pool keeps one slot per instance id, and every change of a slot happens under that slot's own short lock, never
+across loading, a plugin call or a pool call. A slot is creating, live, disposing or draining until it is removed. A
+create adds the slot atomically: an id that is creating, live or disposing is refused `instance_exists`, and an id that
+is draining is refused `previous_copy_running`. A slot drains after its dispose when a start, stop or dispose call of
+that copy has not ended, even if the backend gave up waiting for it, and it is removed when the last of them ends. Each
+of these calls registers with the slot before the first line of plugin code runs, and only a live slot accepts one; any
+other call for a slot that is not live is refused `instance_unknown`. A dispose for an id that is still being created
+waits for the creation and then disposes the instance. When the session ends, the pool stops and disposes every slot,
+including those still being created, and creates no further instance. One health getter runs per instance at a time; a
+refresh that arrives while it runs awaits the same read.
 
 A plugin's host services call the backend through `host.log`, `host.audit`, `host.device-event`, `host.issue.raise`,
 `host.issue.clear`, `host.protect` and `host.unprotect`. Every call carries a 30 s deadline and the instance's lane, so
 the backend handles one instance's calls in the order they were sent. Log entries are queued per instance (1024 at
-most, the oldest dropped and counted) and sent in batches of at most 100; a message or exception text is cut at 4096 characters and a batch is closed early so that it fits in a frame. Data protection blocks the calling thread,
-because the plugin contract is synchronous. When the session ends the pool stops and disposes its instances within 5 s
-before it exits.
+most, the oldest dropped and counted) and sent in batches of at most 100; a message or exception text is cut at 4096
+characters and a batch is closed early so that it fits in a frame. Data protection blocks the calling thread, because
+the plugin contract is synchronous. When the session ends the pool stops and disposes its instances within 5 s before
+it exits.
 
 ### The backend answers the pool's host calls and stands in for the plugin
 

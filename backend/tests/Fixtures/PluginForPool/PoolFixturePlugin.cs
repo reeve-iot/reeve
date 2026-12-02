@@ -48,6 +48,11 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         Probe("starting");
+        if (Setting("start", "").StartsWith("block:", StringComparison.Ordinal))
+        {
+            WaitForFile(Setting("start", "")["block:".Length..]);
+        }
+
         switch (Setting("start", "ok"))
         {
             case "throw":

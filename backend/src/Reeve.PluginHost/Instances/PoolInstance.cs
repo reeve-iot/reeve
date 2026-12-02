@@ -11,11 +11,9 @@ internal sealed class PoolInstance(
     IReevePlugin plugin,
     PoolPluginLoadContext context,
     IAsyncDisposable services,
-    Action<Guid, Task> abandon)
+    PoolInstanceSlot slot)
 {
     private readonly object healthGate = new();
-    private readonly object lifecycleGate = new();
-    private readonly List<Task> lifecycleCalls = [];
     private Task<PluginHealthReport>? healthRead;
 
     public InstanceCapabilities Capabilities { get; } = new(
@@ -27,18 +25,18 @@ internal sealed class PoolInstance(
 
     public async Task<PluginHealthReport> StartAsync(CancellationToken cancellationToken)
     {
-        await RunAsync(plugin.StartAsync, cancellationToken, lifecycle: true).ConfigureAwait(false);
+        await RunAsync(plugin.StartAsync, cancellationToken, slot.BeginCall()).ConfigureAwait(false);
         return await HealthAsync(cancellationToken).ConfigureAwait(false);
     }
 
     public Task StopAsync(CancellationToken cancellationToken) =>
-        RunAsync(plugin.StopAsync, cancellationToken, lifecycle: true);
+        RunAsync(plugin.StopAsync, cancellationToken, slot.BeginCall());
 
-    public async Task DisposeAsync(CancellationToken cancellationToken)
+    public async Task DisposeAsync(LifecycleCall call, CancellationToken cancellationToken)
     {
         try
         {
-            await RunAsync(_ => plugin.DisposeAsync().AsTask(), cancellationToken, lifecycle: true).ConfigureAwait(false);
+            await RunAsync(_ => plugin.DisposeAsync().AsTask(), cancellationToken, call).ConfigureAwait(false);
         }
         finally
         {
@@ -50,15 +48,6 @@ internal sealed class PoolInstance(
             {
                 context.Unload();
             }
-        }
-    }
-
-    public Task? UnfinishedLifecycle()
-    {
-        lock (lifecycleGate)
-        {
-            lifecycleCalls.RemoveAll(call => call.IsCompleted);
-            return lifecycleCalls.Count == 0 ? null : Task.WhenAll(lifecycleCalls.ToArray());
         }
     }
 
@@ -129,7 +118,7 @@ internal sealed class PoolInstance(
         }
     }
 
-    private async Task RunAsync(Func<CancellationToken, Task> call, CancellationToken cancellationToken, bool lifecycle = false) =>
+    private async Task RunAsync(Func<CancellationToken, Task> call, CancellationToken cancellationToken, LifecycleCall? tracked = null) =>
         await RunAsync<object?>(
                 async token =>
                 {
@@ -137,10 +126,10 @@ internal sealed class PoolInstance(
                     return null;
                 },
                 cancellationToken,
-                lifecycle)
+                tracked)
             .ConfigureAwait(false);
 
-    private async Task<T> RunAsync<T>(Func<CancellationToken, Task<T>> call, CancellationToken cancellationToken, bool lifecycle = false)
+    private async Task<T> RunAsync<T>(Func<CancellationToken, Task<T>> call, CancellationToken cancellationToken, LifecycleCall? tracked = null)
     {
         Task<T> task;
         try
@@ -152,13 +141,7 @@ internal sealed class PoolInstance(
             task = Task.FromException<T>(exception);
         }
 
-        if (lifecycle)
-        {
-            lock (lifecycleGate)
-            {
-                lifecycleCalls.Add(task);
-            }
-        }
+        tracked?.Attach(task);
 
         try
         {
@@ -166,11 +149,6 @@ internal sealed class PoolInstance(
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            if (lifecycle && !task.IsCompleted)
-            {
-                abandon(instanceId, task);
-            }
-
             throw;
         }
         catch (Exception exception)

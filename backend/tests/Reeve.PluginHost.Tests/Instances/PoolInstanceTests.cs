@@ -15,9 +15,12 @@ public sealed class PoolInstanceTests
         var context = new PoolPluginLoadContext(PoolFixtureAssemblies.PathOf("PluginForPool"), "pool-instance-test");
         var unloaded = false;
         context.Unloading += _ => unloaded = true;
-        var instance = new PoolInstance(Guid.NewGuid(), new StubPlugin(), context, new FailingServices(), (_, _) => { });
+        var slot = new PoolInstanceSlot(Guid.NewGuid(), _ => { });
+        var instance = new PoolInstance(slot.InstanceId, new StubPlugin(), context, new FailingServices(), slot);
+        slot.Publish(instance);
+        var ticket = slot.BeginDispose()!;
 
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => instance.DisposeAsync(CancellationToken.None));
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => instance.DisposeAsync(ticket.Call, CancellationToken.None));
 
         failure.Message.Should().Be("services refused");
         unloaded.Should().BeTrue();

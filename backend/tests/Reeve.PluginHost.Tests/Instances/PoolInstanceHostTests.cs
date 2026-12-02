@@ -174,6 +174,69 @@ public sealed class PoolInstanceHostTests
     }
 
     [Fact]
+    public async Task A_create_is_refused_while_a_start_that_blocks_before_its_first_await_still_runs()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        var probe = rig.NewProbe();
+        var releaseStart = Path.Combine(Path.GetDirectoryName(probe.Path)!, "release-start");
+        var request = rig.CreateRequest(id, probe, ("start", "block:" + releaseStart));
+        await rig.CreateAsync(request);
+        var start = rig.StartInstanceAsync(id);
+        await probe.WaitForLineAsync("starting");
+
+        await rig.DisposeInstanceAsync(id);
+        var failure = await Assert.ThrowsAsync<PoolCallException>(() => rig.CreateAsync(request));
+        await File.WriteAllTextAsync(releaseStart, "go");
+        await start;
+        var recreated = await rig.CreateAsync(request);
+
+        failure.Code.Should().Be(PluginCallCodes.PreviousCopyRunning);
+        recreated.Capabilities.Input.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_start_that_arrives_after_dispose_began_is_refused_and_never_reaches_the_plugin()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        var probe = rig.NewProbe();
+        var releaseDispose = Path.Combine(Path.GetDirectoryName(probe.Path)!, "release-dispose");
+        await rig.CreateAsync(rig.CreateRequest(id, probe, ("dispose", "wait:" + releaseDispose)));
+        var dispose = rig.DisposeInstanceAsync(id);
+        await probe.WaitForLineAsync("disposing");
+
+        var failure = await Assert.ThrowsAsync<PoolCallException>(() => rig.StartInstanceAsync(id));
+        await File.WriteAllTextAsync(releaseDispose, "go");
+        await dispose;
+
+        failure.Code.Should().Be(PluginCallCodes.InstanceUnknown);
+        probe.Lines().Should().NotContain("starting").And.NotContain(line => line.StartsWith("started", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task An_instance_whose_creation_ends_after_shutdown_began_is_stopped_and_disposed()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        var probe = rig.NewProbe();
+        var releaseCreate = Path.Combine(Path.GetDirectoryName(probe.Path)!, "release-create");
+        var create = rig.CreateAsync(rig.CreateRequest(id, probe, ("create", "wait:" + releaseCreate)));
+        await probe.WaitForLineAsync("creating");
+
+        var stopping = rig.Host.StopAllAsync(CancellationToken.None);
+        await File.WriteAllTextAsync(releaseCreate, "go");
+        await create;
+        await stopping;
+
+        probe.Lines().Should().Contain(["stopped", "disposed"]);
+        var failure = await Assert.ThrowsAsync<PoolCallException>(() => rig.HealthAsync(id));
+        failure.Code.Should().Be(PluginCallCodes.InstanceUnknown);
+        var refused = await Assert.ThrowsAsync<PoolCallException>(() => rig.CreateAsync(rig.CreateRequest(id)));
+        refused.Code.Should().Be(PluginCallCodes.PluginFailed);
+    }
+
+    [Fact]
     public async Task Health_of_an_unknown_instance_is_refused()
     {
         await using var rig = await PoolRig.StartAsync();
