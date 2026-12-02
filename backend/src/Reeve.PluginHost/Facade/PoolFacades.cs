@@ -20,6 +20,18 @@ internal sealed partial class PoolFacades : IAsyncDisposable
     {
         granted = request.Facades.ToHashSet(StringComparer.Ordinal);
         this.logger = logger;
+        Add<IDeviceReadAccess>(HostFacades.DevicesRead, () => new PoolDeviceReadAccess(request.InstanceId, calls));
+        Add<IDeviceControlAccess>(HostFacades.DevicesControl, () => new PoolDeviceControlAccess(request.InstanceId, calls));
+        Add<IDeviceEventContribution>(HostFacades.DeviceEvents, () => new PoolDeviceEventContribution(request.InstanceId, calls));
+        Add<ISceneControlAccess>(HostFacades.Scenes, () => new PoolSceneControlAccess(request.InstanceId, calls));
+        Add<ISettingsStoreAccess>(HostFacades.Settings, () => new PoolSettingsStoreAccess(request.InstanceId, calls));
+        Add<IOAuthClientTokenAccess>(HostFacades.OAuthTokens, () => new PoolOAuthClientTokenAccess(request.InstanceId, calls));
+        Add<IPluginDistributedCache>(HostFacades.Cache, () => new PoolDistributedCache(request.InstanceId, calls));
+        Add<IPushDeviceAccess>(HostFacades.PushDevices, () => new PoolPushDeviceAccess(request.InstanceId, calls));
+        Add<IWorkloadCommandSender>(HostFacades.WorkloadCommands, () => new PoolWorkloadCommandSender(request.InstanceId, calls));
+        Add<IWorkloadObservationView>(HostFacades.WorkloadObservation, () => new PoolWorkloadObservationView(request.InstanceId, calls));
+        Add<IWorkloadEndpointResolver>(HostFacades.WorkloadEndpoints, () => new PoolWorkloadEndpointResolver(request.InstanceId, calls));
+        Add<IPeerPluginInvoke>(HostFacades.Peers, () => new PoolPeerInvoke(request.InstanceId, calls));
         Add<IPluginConnectionOwnership>(HostFacades.ConnectionOwnership, () => new PoolConnectionOwnership(request.InstanceId, calls, timeProvider, logger, published));
     }
 

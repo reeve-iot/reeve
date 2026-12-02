@@ -55,6 +55,33 @@ internal sealed class HostCalls(Guid instanceId, IPoolCaller host)
 
     public static string HolderOwnerOf(Guid instanceId) => instanceId.ToString("N") + "/holder";
 
+    public async Task<TResponse> CallAsync<TRequest, TResponse>(
+        string target,
+        Func<TRequest> build,
+        JsonTypeInfo<TRequest> requestInfo,
+        JsonTypeInfo<TResponse> responseInfo,
+        CancellationToken cancellationToken,
+        TimeSpan? deadline = null)
+    {
+        TRequest request;
+        try
+        {
+            request = build();
+        }
+        catch (PoolCallException exception)
+        {
+            throw ToPluginException(exception, target);
+        }
+
+        return await SendAsync(
+            target,
+            request,
+            requestInfo,
+            responseInfo,
+            new PoolCallOptions(deadline ?? PoolHostServices.CallDeadline, null, instanceId.ToString("N")),
+            cancellationToken).ConfigureAwait(false);
+    }
+
     private Task<TResponse> UrgentAsync<TRequest, TResponse>(
         string target,
         TRequest request,

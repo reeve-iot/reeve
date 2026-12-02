@@ -4,12 +4,11 @@ using Microsoft.Extensions.Logging;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
-using Reeve.PluginAbstractions.Cluster;
 using Reeve.PluginAbstractions.Repairs;
 
 namespace PluginForPool;
 
-public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
+public sealed partial class PoolFixturePlugin : IInputPlugin, INotificationSink
 {
     private const string SourceId = "fixture-1";
     private const string NotificationsSourceId = "notifications";
@@ -21,6 +20,7 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
     private readonly IReadOnlyDictionary<string, string> _config;
     private readonly IPluginHostServices _host;
     private readonly int _instanceNumber;
+    private readonly FixtureBackground _background = new();
     private PluginHealthStatus _status = PluginHealthStatus.Healthy;
     private string _healthMode;
 
@@ -90,6 +90,8 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
             await Emit(step, cancellationToken);
         }
 
+        await FixtureFacadeActions.RunAsync(_config, _host, Probe, cancellationToken, _background);
+
         Probe($"started {Environment.ProcessId}");
         if (Setting("echo", "") is { Length: > 0 } field && _config.TryGetValue(field, out var echoed))
         {
@@ -99,6 +101,7 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
 
     public async Task StopAsync(CancellationToken cancellationToken)
     {
+        await _background.StopAsync();
         Probe("stopping");
         if (Setting("stop", "ok") == "hang")
         {
@@ -195,6 +198,7 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
 
     public async ValueTask DisposeAsync()
     {
+        await _background.StopAsync();
         if (Setting("dispose", "").StartsWith("wait:", StringComparison.Ordinal))
         {
             var path = Setting("dispose", "")["wait:".Length..];
@@ -232,45 +236,7 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
         Probe("disposed");
     }
 
-    private async Task HolderCallAsync(Func<IPluginConnectionOwnership, string, Task> call)
-    {
-        if (!_config.TryGetValue("holder", out var mode))
-        {
-            return;
-        }
-
-        var ownership = _host.TryGet<IPluginConnectionOwnership>()!;
-        var resource = Setting("holder-resource", "peer-resource");
-        if (mode == "rethrow")
-        {
-            await call(ownership, resource);
-            return;
-        }
-
-        try
-        {
-            await call(ownership, resource);
-            Probe("holder:ok");
-        }
-        catch (Exception exception)
-        {
-            Probe($"holder:{exception.GetType().Name}:{(exception as PluginHolderUnavailableException)?.Reason}");
-        }
-    }
-
-    private static void WaitForFile(string path)
-    {
-        using var signal = new ManualResetEventSlim(false);
-        using var watcher = new FileSystemWatcher(Path.GetDirectoryName(path)!);
-        watcher.Created += (_, _) => signal.Set();
-        watcher.Changed += (_, _) => signal.Set();
-        watcher.EnableRaisingEvents = true;
-        while (!File.Exists(path))
-        {
-            signal.Wait();
-            signal.Reset();
-        }
-    }
+    private static void WaitForFile(string path) => FixtureGates.WaitForFile(path);
 
     private async Task Emit(string step, CancellationToken cancellationToken)
     {
@@ -371,7 +337,7 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
     {
         if (_config.TryGetValue("probe", out var path) && path.Length > 0)
         {
-            File.AppendAllText(path, line + Environment.NewLine);
+            FixtureProbe.Write(path, line);
         }
     }
 }
