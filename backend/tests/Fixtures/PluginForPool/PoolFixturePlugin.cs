@@ -1,9 +1,11 @@
 using System.Diagnostics;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.ObjectStorage;
 using Reeve.PluginAbstractions.Repairs;
 
 namespace PluginForPool;
@@ -13,6 +15,7 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
     private const string SourceId = "fixture-1";
     private const string NotificationsSourceId = "notifications";
     private const int HugeStateLength = 2 * 1024 * 1024;
+    private const int StoredPatternLength = 1024 * 1024;
 
     private static readonly ManualResetEventSlim NeverSet = new(false);
     private static int _loadedInstances;
@@ -22,6 +25,7 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
     private readonly int _instanceNumber;
     private PluginHealthStatus _status = PluginHealthStatus.Healthy;
     private string _healthMode;
+    private Stream? _openStream;
 
     public PoolFixturePlugin(IReadOnlyDictionary<string, string> config, IPluginHostServices host)
     {
@@ -155,6 +159,12 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
             case "echo":
                 await _host.DeviceEvents.DeviceStateChangedAsync(deviceSourceId, payloadJson, cancellationToken);
                 break;
+            case "store":
+                await StoreAsync(cancellationToken);
+                break;
+            case "open":
+                await OpenAsync(cancellationToken);
+                break;
             default:
                 throw new NotSupportedException($"The fixture has no command {commandName}.");
         }
@@ -227,6 +237,48 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
         }
 
         Probe("disposed");
+    }
+
+    private async Task StoreAsync(CancellationToken cancellationToken)
+    {
+        var storage = _host.TryGet<IObjectStorageAccess>()?.Storage;
+        if (storage is null)
+        {
+            Probe("no-storage");
+            return;
+        }
+
+        var key = Setting("storage", "");
+        var pattern = new byte[StoredPatternLength];
+        for (var index = 0; index < pattern.Length; index++)
+        {
+            pattern[index] = (byte)((index * 31) + 7);
+        }
+
+        await storage.PutStreamAsync(key, new MemoryStream(pattern), pattern.Length, null, cancellationToken);
+        await using var stored = await storage.OpenReadAsync(key, cancellationToken)
+            ?? throw new InvalidOperationException("The stored object cannot be read back.");
+        Probe(Convert.ToHexString(await SHA256.HashDataAsync(stored, cancellationToken)));
+    }
+
+    private async Task OpenAsync(CancellationToken cancellationToken)
+    {
+        var storage = _host.TryGet<IObjectStorageAccess>()?.Storage;
+        if (storage is null)
+        {
+            Probe("no-storage");
+            return;
+        }
+
+        _openStream = await storage.OpenReadAsync(Setting("storage", ""), cancellationToken)
+            ?? throw new InvalidOperationException("The object to open does not exist.");
+        var first = new byte[1];
+        if (await _openStream.ReadAsync(first, cancellationToken) != 1)
+        {
+            throw new InvalidOperationException("The opened object is empty.");
+        }
+
+        Probe("opened");
     }
 
     private static void WaitForFile(string path)
