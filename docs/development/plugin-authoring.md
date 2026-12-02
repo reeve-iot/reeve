@@ -21,7 +21,6 @@ These mistakes compile and fail silently or break the protocol.
 | A device credential in a fixture | Tests assert on shape, so a real secret produces a green suite and no signal. | Keep credentials out of source, test constants, example configuration, published artifacts and diagnostics exports. |
 | A static reference to a socket or native handle | It blocks the load context from unloading, and an unload can orphan a live connection. | Dispose in the unloading handler. |
 | Parsing an operator-supplied address with the framework parser | It accepts historical shorthand, so a three-part or zero-padded address resolves to a different host than the operator typed. | Parse strictly. |
-| Handing a host service a value of a type the plugin defines, such as a record or an anonymous object, or serializing such a type by reflection with `JsonSerializerOptions.Web` or `JsonSerializerOptions.Default` | The serializer's metadata cache keeps the type, and with it the plugin's load context, referenced for as long as the pool process runs, so the plugin's assemblies are never released. | Pass a `JsonElement`, a `JsonNode` or a dictionary of framework types to a host service, and serialize the plugin's own types through a source-generated context. |
 
 ## Project setup
 

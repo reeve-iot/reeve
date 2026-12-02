@@ -699,14 +699,12 @@ path](#a-listed-type-starts-through-the-pool)). Each instance loads into its own
 
 System.Text.Json caches the metadata of reflection-based serialization per `Type`. With `JsonSerializerOptions.Web`,
 `JsonSerializerOptions.Default` or an options object equal to one of them, such as one built with
-`JsonSerializerDefaults.Web`, a type that a plugin's assembly defines stays referenced by that cache, and the plugin's
-load context is not unloaded for as long as the process runs. The pool serializes a value that a plugin hands to a host
-service as an object (`PluginValues.ToElement`, with `Web` and the runtime type of the value), so a plugin that passes a
-record or an anonymous object of its own, such as the metadata of an audit entry or an issue, keeps its load context
-loaded even when its own code uses source generation everywhere. A source-generated context never holds a load context,
-and neither does a value of a framework type: a `JsonElement`, a `JsonNode`, a dictionary of framework types, a string
-or a number. When the cache holds a type of a plugin's assembly, each copy of an instance of that plugin that ends
-leaves its assemblies in the pool process until the pool process restarts.
+`JsonSerializerDefaults.Web`, a type that a plugin's assembly defines is cached in process-wide state. The pool
+serializes a value that a plugin hands to a host service as an object (`PluginValues.ToElement`, with `Web` and the
+runtime type of the value), so a plugin that passes a record or an anonymous object of its own, such as the metadata of
+an audit entry or an issue, has its type cached even when its own code uses source generation everywhere. A value of a
+framework type, such as a `JsonElement`, a `JsonNode`, a dictionary of framework types, a string or a number, caches no
+type of the plugin's assembly. The pool releases the cache when it retires the context, as described below.
 
 The pool keeps one slot per instance id, and every change of a slot happens under that slot's own short lock, never
 across loading, a plugin call or a pool call. A slot is creating, live, ending or gone, and a slot that is gone is
