@@ -284,6 +284,7 @@ public sealed class StorageReadEndpointsTests
         var stream = rig.Storage.OpenedStreams.Single();
         await stream.DisposedSignal.WaitAsync(Guard);
         stream.DisposeCalls.Should().Be(1);
+        stream.SecondDisposeSignal.IsCompleted.Should().BeFalse();
     }
 
     [Fact]
@@ -301,6 +302,7 @@ public sealed class StorageReadEndpointsTests
         (await open.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HandleCodes.Limit);
         await WaitUntilAsync(() => rig.Storage.ListingDisposals >= 1);
         rig.Storage.ListingDisposals.Should().Be(1);
+        rig.Storage.SecondListingDisposal.IsCompleted.Should().BeFalse();
         rig.Storage.OpenListings.Should().Be(0);
     }
 

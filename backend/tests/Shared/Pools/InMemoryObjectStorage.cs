@@ -16,6 +16,7 @@ internal sealed partial class InMemoryObjectStorage(long maxObjectSizeBytes = 50
     private TaskCompletionSource? putStoreGate;
     private Exception? putReadFailure;
     private int openListings;
+    private readonly TaskCompletionSource secondListingDisposal = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int listingDisposals;
 
     public ObjectStorageLimits Limits { get; } = new(maxObjectSizeBytes);
@@ -51,6 +52,8 @@ internal sealed partial class InMemoryObjectStorage(long maxObjectSizeBytes = 50
     public int OpenListings => Volatile.Read(ref openListings);
 
     public int ListingDisposals => Volatile.Read(ref listingDisposals);
+
+    public Task SecondListingDisposal => secondListingDisposal.Task;
 
     public IReadOnlyList<string> Keys
     {
@@ -224,7 +227,13 @@ internal sealed partial class InMemoryObjectStorage(long maxObjectSizeBytes = 50
     }
 
     public IAsyncEnumerable<string> ListKeysAsync(string? keyPrefix = null, CancellationToken ct = default) =>
-        new CountingEnumerable(Enumerate(keyPrefix, ct), () => Interlocked.Increment(ref listingDisposals));
+        new CountingEnumerable(Enumerate(keyPrefix, ct), () =>
+        {
+            if (Interlocked.Increment(ref listingDisposals) >= 2)
+            {
+                secondListingDisposal.TrySetResult();
+            }
+        });
 
     private async IAsyncEnumerable<string> Enumerate(string? keyPrefix, [EnumeratorCancellation] CancellationToken ct)
     {
@@ -344,6 +353,7 @@ internal sealed partial class InMemoryObjectStorage(long maxObjectSizeBytes = 50
     {
         private readonly MemoryStream inner = new(data, writable: false);
         private readonly TaskCompletionSource disposedSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource secondDisposeSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource readStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int disposeCalls;
         private Exception? nextReadFailure;
@@ -354,6 +364,8 @@ internal sealed partial class InMemoryObjectStorage(long maxObjectSizeBytes = 50
         public int DisposeCalls => Volatile.Read(ref disposeCalls);
 
         public Task DisposedSignal => disposedSignal.Task;
+
+        public Task SecondDisposeSignal => secondDisposeSignal.Task;
 
         public Task ReadStarted => readStarted.Task;
 
@@ -417,7 +429,11 @@ internal sealed partial class InMemoryObjectStorage(long maxObjectSizeBytes = 50
 
         protected override void Dispose(bool disposing)
         {
-            Interlocked.Increment(ref disposeCalls);
+            if (Interlocked.Increment(ref disposeCalls) >= 2)
+            {
+                secondDisposeSignal.TrySetResult();
+            }
+
             disposedSignal.TrySetResult();
             base.Dispose(disposing);
         }

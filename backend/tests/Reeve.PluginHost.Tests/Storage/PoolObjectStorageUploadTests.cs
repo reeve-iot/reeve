@@ -28,6 +28,17 @@ public sealed class PoolObjectStorageUploadTests
     private static byte[] Sent(ScriptedStorageCaller caller) =>
         caller.RequestsOf<StorageWriteChunkRequest>(StorageTargets.WriteChunk).SelectMany(request => request.Data).ToArray();
 
+    private static async Task ReleaseAsync(ScriptedSource source, Task put)
+    {
+        if (put.IsCompleted)
+        {
+            return;
+        }
+
+        await source.EndAsync();
+        await Task.WhenAny(put.WaitAsync(Guard));
+    }
+
     [Fact]
     public async Task A_slow_source_gets_a_partial_chunk_sent_once_the_flush_interval_has_passed()
     {
@@ -62,8 +73,7 @@ public sealed class PoolObjectStorageUploadTests
         }
         finally
         {
-            await source.EndAsync();
-            await put.WaitAsync(Guard);
+            await ReleaseAsync(source, put);
         }
     }
 
@@ -78,7 +88,7 @@ public sealed class PoolObjectStorageUploadTests
         {
             for (byte piece = 0; piece < 5; piece++)
             {
-                    await source.DeliverAsync([piece]);
+                await source.DeliverAsync([piece]);
             }
 
             caller.CountOf(StorageTargets.WriteChunk).Should().Be(0);
@@ -91,8 +101,7 @@ public sealed class PoolObjectStorageUploadTests
         }
         finally
         {
-            await source.EndAsync();
-            await put.WaitAsync(Guard);
+            await ReleaseAsync(source, put);
         }
     }
 
@@ -113,8 +122,7 @@ public sealed class PoolObjectStorageUploadTests
         }
         finally
         {
-            await source.EndAsync();
-            await put.WaitAsync(Guard);
+            await ReleaseAsync(source, put);
         }
     }
 
