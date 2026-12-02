@@ -19,7 +19,6 @@ namespace Reeve.Infrastructure.Tests.Plugins.Pools;
 public sealed class PooledStreamsEndToEndTests : PooledManagerTestBase, IAsyncLifetime
 {
     private const string FixtureTypeId = "pool-fixture";
-    private const string Source = "fixture-1";
     private const string ObjectKey = "streams/object.bin";
     private const int PatternBytes = 1024 * 1024;
 
@@ -128,13 +127,11 @@ public sealed class PooledStreamsEndToEndTests : PooledManagerTestBase, IAsyncLi
     {
         StorageIsGranted();
         var probe = NewProbe();
-        SetConfig(("storage", ObjectKey), ("probe", probe.Path));
-        var (input, _) = await StartAsync(probe);
+        SetConfig(("storage", ObjectKey), ("probe", probe.Path), ("facade", "storage.store"));
+        _ = await StartAsync(probe);
         var expected = Convert.ToHexString(SHA256.HashData(Pattern(PatternBytes)));
 
-        await input.SendDeviceCommandAsync(Source, "store", "{}", CancellationToken.None).WaitAsync(HangGuard);
-
-        probe.Lines().Should().Contain(expected);
+        FacadeOutcome.Of(probe).Should().ContainSingle().Which.Should().Be(new FacadeOutcome(false, $"\"{expected}\""));
         storage.Peek(ObjectKey).Should().NotBeNull();
         Convert.ToHexString(SHA256.HashData(storage.Peek(ObjectKey)!)).Should().Be(expected);
         storage.Peek(ObjectKey)!.Length.Should().Be(PatternBytes);
@@ -144,12 +141,10 @@ public sealed class PooledStreamsEndToEndTests : PooledManagerTestBase, IAsyncLi
     public async Task A_pooled_plugin_without_storage_has_no_storage_facade()
     {
         var probe = NewProbe();
-        SetConfig(("storage", ObjectKey), ("probe", probe.Path));
-        var (input, binding) = await StartAsync(probe);
+        SetConfig(("storage", ObjectKey), ("probe", probe.Path), ("facade", "storage.store"));
+        var (_, binding) = await StartAsync(probe);
 
-        await input.SendDeviceCommandAsync(Source, "store", "{}", CancellationToken.None).WaitAsync(HangGuard);
-
-        probe.Lines().Should().Contain("no-storage");
+        FacadeOutcome.Of(probe).Should().ContainSingle().Which.Should().Be(new FacadeOutcome(false, "\"no-storage\""));
         storage.Keys.Should().BeEmpty();
         handles.Count<IAsyncDisposable>(binding).Should().Be(0);
     }
@@ -160,9 +155,8 @@ public sealed class PooledStreamsEndToEndTests : PooledManagerTestBase, IAsyncLi
         StorageIsGranted();
         storage.Seed(ObjectKey, Pattern(3 * StorageWireLimits.ChunkBytes));
         var probe = NewProbe();
-        SetConfig(("storage", ObjectKey), ("probe", probe.Path));
-        var (input, binding) = await StartAsync(probe);
-        await input.SendDeviceCommandAsync(Source, "open", "{}", CancellationToken.None).WaitAsync(HangGuard);
+        SetConfig(("storage", ObjectKey), ("probe", probe.Path), ("facade", "storage.open"));
+        var (_, binding) = await StartAsync(probe);
         var stream = storage.OpenedStreams.Single();
         var heldOpen = (handles.Count<IAsyncDisposable>(binding), stream.Disposed);
 
@@ -171,7 +165,7 @@ public sealed class PooledStreamsEndToEndTests : PooledManagerTestBase, IAsyncLi
 
         stopped.Should().BeOfType<CallResult.Stopped>();
         heldOpen.Should().Be((1, false));
-        probe.Lines().Should().Contain("opened");
+        FacadeOutcome.Of(probe).Should().ContainSingle().Which.Should().Be(new FacadeOutcome(false, "\"opened\""));
         handles.Count<IAsyncDisposable>(binding).Should().Be(0);
         stream.Disposed.Should().BeTrue();
     }

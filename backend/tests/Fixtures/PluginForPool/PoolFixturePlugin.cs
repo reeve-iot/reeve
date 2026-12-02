@@ -1,21 +1,18 @@
 using System.Diagnostics;
-using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
-using Reeve.PluginAbstractions.ObjectStorage;
 using Reeve.PluginAbstractions.Repairs;
 
 namespace PluginForPool;
 
-public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
+public sealed partial class PoolFixturePlugin : IInputPlugin, INotificationSink
 {
     private const string SourceId = "fixture-1";
     private const string NotificationsSourceId = "notifications";
     private const int HugeStateLength = 2 * 1024 * 1024;
-    private const int StoredPatternLength = 1024 * 1024;
 
     private static readonly ManualResetEventSlim NeverSet = new(false);
     private static int _loadedInstances;
@@ -23,9 +20,9 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
     private readonly IReadOnlyDictionary<string, string> _config;
     private readonly IPluginHostServices _host;
     private readonly int _instanceNumber;
+    private readonly FixtureBackground _background = new();
     private PluginHealthStatus _status = PluginHealthStatus.Healthy;
     private string _healthMode;
-    private Stream? _openStream;
 
     public PoolFixturePlugin(IReadOnlyDictionary<string, string> config, IPluginHostServices host)
     {
@@ -93,6 +90,8 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
             await Emit(step, cancellationToken);
         }
 
+        await FixtureFacadeActions.RunAsync(_config, _host, Probe, cancellationToken, _background);
+
         Probe($"started {Environment.ProcessId}");
         if (Setting("echo", "") is { Length: > 0 } field && _config.TryGetValue(field, out var echoed))
         {
@@ -102,6 +101,7 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
 
     public async Task StopAsync(CancellationToken cancellationToken)
     {
+        await _background.StopAsync();
         Probe("stopping");
         if (Setting("stop", "ok") == "hang")
         {
@@ -159,12 +159,6 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
             case "echo":
                 await _host.DeviceEvents.DeviceStateChangedAsync(deviceSourceId, payloadJson, cancellationToken);
                 break;
-            case "store":
-                await StoreAsync(cancellationToken);
-                break;
-            case "open":
-                await OpenAsync(cancellationToken);
-                break;
             default:
                 throw new NotSupportedException($"The fixture has no command {commandName}.");
         }
@@ -202,6 +196,7 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
 
     public async ValueTask DisposeAsync()
     {
+        await _background.StopAsync();
         if (Setting("dispose", "").StartsWith("wait:", StringComparison.Ordinal))
         {
             var path = Setting("dispose", "")["wait:".Length..];
@@ -239,61 +234,7 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
         Probe("disposed");
     }
 
-    private async Task StoreAsync(CancellationToken cancellationToken)
-    {
-        var storage = _host.TryGet<IObjectStorageAccess>()?.Storage;
-        if (storage is null)
-        {
-            Probe("no-storage");
-            return;
-        }
-
-        var key = Setting("storage", "");
-        var pattern = new byte[StoredPatternLength];
-        for (var index = 0; index < pattern.Length; index++)
-        {
-            pattern[index] = (byte)((index * 31) + 7);
-        }
-
-        await storage.PutStreamAsync(key, new MemoryStream(pattern), pattern.Length, null, cancellationToken);
-        await using var stored = await storage.OpenReadAsync(key, cancellationToken)
-            ?? throw new InvalidOperationException("The stored object cannot be read back.");
-        Probe(Convert.ToHexString(await SHA256.HashDataAsync(stored, cancellationToken)));
-    }
-
-    private async Task OpenAsync(CancellationToken cancellationToken)
-    {
-        var storage = _host.TryGet<IObjectStorageAccess>()?.Storage;
-        if (storage is null)
-        {
-            Probe("no-storage");
-            return;
-        }
-
-        _openStream = await storage.OpenReadAsync(Setting("storage", ""), cancellationToken)
-            ?? throw new InvalidOperationException("The object to open does not exist.");
-        var first = new byte[1];
-        if (await _openStream.ReadAsync(first, cancellationToken) != 1)
-        {
-            throw new InvalidOperationException("The opened object is empty.");
-        }
-
-        Probe("opened");
-    }
-
-    private static void WaitForFile(string path)
-    {
-        using var signal = new ManualResetEventSlim(false);
-        using var watcher = new FileSystemWatcher(Path.GetDirectoryName(path)!);
-        watcher.Created += (_, _) => signal.Set();
-        watcher.Changed += (_, _) => signal.Set();
-        watcher.EnableRaisingEvents = true;
-        while (!File.Exists(path))
-        {
-            signal.Wait();
-            signal.Reset();
-        }
-    }
+    private static void WaitForFile(string path) => FixtureGates.WaitForFile(path);
 
     private async Task Emit(string step, CancellationToken cancellationToken)
     {
@@ -394,7 +335,7 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
     {
         if (_config.TryGetValue("probe", out var path) && path.Length > 0)
         {
-            File.AppendAllText(path, line + Environment.NewLine);
+            FixtureProbe.Write(path, line);
         }
     }
 }

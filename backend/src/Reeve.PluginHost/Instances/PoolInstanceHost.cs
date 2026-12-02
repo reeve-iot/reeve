@@ -111,6 +111,8 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
     internal PoolHostServices? HostServicesOf(Guid instanceId) =>
         slots.TryGetValue(instanceId, out var slot) ? slot.TryHostServices() : null;
 
+    internal IPeerCallHandler PeerHandlerOf(Guid instanceId) => Find(instanceId).PeerHandler;
+
     internal bool IsCreating(Guid instanceId) =>
         slots.TryGetValue(instanceId, out var slot) && slot.Presence == PoolInstanceSlot.SlotPresence.Present && slot.TryLive() is null;
 
@@ -270,7 +272,7 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
             ContextCreated?.Invoke(context);
             var factory = PoolFactoryScan.Find(Assemble(context, request.AssemblyPath), request.PluginTypeId);
             var plugin = Create(factory, request, services);
-            return new PoolInstance(request.InstanceId, plugin, context, services, slot);
+            return new PoolInstance(request.InstanceId, plugin, context, services, slot, services.RefreshContexts.Forward);
         }
         catch
         {
