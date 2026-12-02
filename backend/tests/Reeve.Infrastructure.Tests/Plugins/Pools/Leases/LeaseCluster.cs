@@ -51,13 +51,7 @@ internal sealed class LeaseCluster : IAsyncDisposable
 
     public Task AdvanceAsync(TimeSpan by) => Task.Run(() => Time.Advance(by)).GuardedAsync($"the fake clock to advance by {by}");
 
-    public async ValueTask DisposeAsync()
-    {
-        foreach (var replica in Replicas.Reverse())
-        {
-            await replica.DisposeAsync();
-        }
-    }
+    public ValueTask DisposeAsync() => LeaseCleanup.RunAllAsync([.. Replicas.Reverse().Select<LeaseReplica, Func<ValueTask>>(replica => replica.DisposeAsync)]);
 
     private IReadOnlyCollection<int> ExitedProcessIds() =>
         Replicas.SelectMany(replica => replica.Launcher.Launched).Where(process => process.Exited.IsCompleted).Select(process => process.ProcessId).ToList();

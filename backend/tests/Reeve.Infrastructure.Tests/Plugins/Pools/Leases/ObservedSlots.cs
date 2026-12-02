@@ -50,9 +50,6 @@ internal sealed class ObservedSlots(FakeSlots inner, Func<IReadOnlyCollection<in
     public Task WhenReleasedAsync(string key, int count = 1) =>
         WhenAsync($"{count} release(s) of the slot {key}", list => list.Count(slot => slot.Kind == "release" && slot.Key == key) >= count);
 
-    public Task WhenAcquiredAsync(string key, int count = 1) =>
-        WhenAsync($"{count} grant(s) of the slot {key}", list => list.Count(slot => slot.Kind == "acquire" && slot.Key == key && slot.Outcome == nameof(SlotAcquireResult.Acquired)) >= count);
-
     public Task WhenAttemptedAsync(string key, int count) =>
         WhenAsync($"{count} acquire attempt(s) of the slot {key}", list => list.Count(slot => slot.Kind == "acquire" && slot.Key == key) >= count);
 

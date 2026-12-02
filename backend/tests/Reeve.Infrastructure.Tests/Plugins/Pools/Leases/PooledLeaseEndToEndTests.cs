@@ -29,14 +29,29 @@ public sealed class PooledLeaseEndToEndTests
     {
         await using var cluster = new LeaseCluster();
         var backend = await cluster.AddReplicaAsync("backend-a");
-        var instance = await backend.StartInstanceAsync(Guid.NewGuid(), backend.NewProbe());
+        var probe = backend.NewProbe();
+        var gate = Path.Combine(Path.GetDirectoryName(probe.Path)!, "release.gate");
+        var instance = await backend.StartInstanceAsync(Guid.NewGuid(), probe, holdRelease: gate);
         await instance.Probe.WaitForAsync("acquired", "the plugin to acquire its connection lease");
+        var replica = await backend.ReplicaAsync();
 
         backend.Phase.Set(ReplicaPhase.Fencing);
 
+        await instance.Probe.WaitForAsync("lost", "the plugin to be told that its lease is lost");
+        var acknowledged = await backend.LeaseLogger.WaitForAsync($"The pool acknowledged that a connection lease of the plugin instance {instance.InstanceId:N} is lost.", LeaseCluster.Guard);
+        acknowledged.Should().NotBeNull("the backend logs that the pool acknowledged the loss");
+        instance.Probe.Lines().Should().NotContain("released", "the plugin holds the lease until the gate opens");
+        cluster.Slots.ValidRows(instance.LeaseKey).Should().Be(1, "only the pool's release frees the slot");
+        backend.PooledLeases.HeldBy(backend.BindingOf(instance, replica)).Should().Be(1);
+        cluster.Observed.Events.Should().NotContain(slot => slot.Kind == "release" && slot.Key == instance.LeaseKey);
+
+        await File.WriteAllTextAsync(gate, "open");
+
         await instance.Probe.WaitForAsync("released", "the plugin to release the lease it was told is lost");
         instance.Probe.Lines().Should().StartWith(["acquired", "lost", "released"]);
+        await cluster.Observed.WhenReleasedAsync(instance.LeaseKey);
         cluster.Slots.ValidRows(instance.LeaseKey).Should().Be(0);
+        backend.PooledLeases.HeldBy(backend.BindingOf(instance, replica)).Should().Be(0);
     }
 
     [Fact]
@@ -70,14 +85,21 @@ public sealed class PooledLeaseEndToEndTests
         var stopped = await backend.ReplicaAsync();
         var lossDeadlines = cluster.Time.CreatedCount(TimeSpan.FromSeconds(2));
         var restartDelays = cluster.Time.CreatedCount(LeaseReplica.RestartDelay);
-        Signal("STOP", stopped.ProcessId);
+        var process = backend.Launcher.Launched.Single(launched => launched.ProcessId == stopped.ProcessId);
+        Stop(stopped.ProcessId);
         try
         {
             backend.Phase.Set(ReplicaPhase.Fencing);
             await cluster.Time.WaitForTimerAsync(TimeSpan.FromSeconds(2), lossDeadlines + 1);
             cluster.Slots.ValidRows(instance.LeaseKey).Should().Be(1, "the lease is not released while the pool may still act on it");
+            backend.Supervisor.Find(stopped.ReplicaId).Should().NotBeNull("the pool is still published until its deadline passes");
+            cluster.Observed.Events.Should().NotContain(slot => slot.Kind == "release" && slot.Key == instance.LeaseKey);
 
-            await cluster.AdvanceAsync(TimeSpan.FromSeconds(2));
+            await cluster.AdvanceAsync(TimeSpan.FromMilliseconds(1999));
+            backend.Supervisor.Find(stopped.ReplicaId).Should().NotBeNull("the pool is given its whole 2 s");
+            cluster.Observed.Events.Should().NotContain(slot => slot.Kind == "release" && slot.Key == instance.LeaseKey);
+
+            await cluster.AdvanceAsync(TimeSpan.FromMilliseconds(1));
             await cluster.Observed.WhenReleasedAsync(instance.LeaseKey);
 
             var release = cluster.Observed.Events.Single(slot => slot.Kind == "release" && slot.Key == instance.LeaseKey);
@@ -93,7 +115,7 @@ public sealed class PooledLeaseEndToEndTests
         }
         finally
         {
-            Signal("KILL", stopped.ProcessId);
+            KillIfRunning(process);
         }
     }
 
@@ -157,13 +179,32 @@ public sealed class PooledLeaseEndToEndTests
         cluster.Slots.ValidRows(first.LeaseKey).Should().Be(1);
     }
 
-    private static void Signal(string signal, int processId)
+    private static void Stop(int processId)
     {
-        using var kill = Process.Start(new ProcessStartInfo("kill", $"-{signal} {processId}") { UseShellExecute = false })!;
-        kill.WaitForExit();
-        if (kill.ExitCode != 0 && signal != "KILL")
+        using var stop = Process.Start(new ProcessStartInfo("kill", $"-STOP {processId}") { UseShellExecute = false })!;
+        if (!stop.WaitForExit(LeaseCluster.Guard))
         {
-            throw new InvalidOperationException($"kill -{signal} {processId} exited with {kill.ExitCode}.");
+            stop.Kill();
+            throw new TimeoutException($"kill -STOP {processId} did not return within {LeaseCluster.Guard.TotalSeconds:0} s.");
+        }
+
+        if (stop.ExitCode != 0)
+        {
+            throw new InvalidOperationException($"kill -STOP {processId} exited with {stop.ExitCode}.");
+        }
+    }
+
+    private static void KillIfRunning(IPoolProcess process)
+    {
+        try
+        {
+            if (!process.Exited.IsCompleted)
+            {
+                process.Kill();
+            }
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
         }
     }
 }

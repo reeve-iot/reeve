@@ -12,6 +12,7 @@ public sealed class LeasePlugin : IInputPlugin
     private readonly string resource;
     private readonly string probe;
     private readonly TimeSpan retry;
+    private readonly string? holdRelease;
     private Task? holding;
 
     public LeasePlugin(IReadOnlyDictionary<string, string> config, IPluginHostServices host)
@@ -20,6 +21,7 @@ public sealed class LeasePlugin : IInputPlugin
         resource = config["resource"];
         probe = config["probe"];
         retry = TimeSpan.FromMilliseconds(config.TryGetValue("retry-ms", out var value) ? int.Parse(value) : 50);
+        holdRelease = config.GetValueOrDefault("hold-release");
     }
 
     public bool SupportsTypedCommands => true;
@@ -56,6 +58,11 @@ public sealed class LeasePlugin : IInputPlugin
         catch (Exception exception)
         {
             Write(exception.GetType().Name);
+            if (exception is PluginHolderCallFailedException failed)
+            {
+                Write($"reason:{failed.ReasonCode}");
+            }
+
             throw;
         }
     }
@@ -106,6 +113,11 @@ public sealed class LeasePlugin : IInputPlugin
                 }
 
                 Write("lost");
+                while (holdRelease is not null && !File.Exists(holdRelease))
+                {
+                    await Task.Delay(retry, stop);
+                }
+
                 await lease.DisposeAsync();
                 Write("released");
                 await Task.Delay(retry, stop);

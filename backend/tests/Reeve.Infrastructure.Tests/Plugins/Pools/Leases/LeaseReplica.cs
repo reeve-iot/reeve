@@ -146,13 +146,18 @@ internal sealed class LeaseReplica : IAsyncDisposable
     public Task<PoolReplica> ReplicaAsync() =>
         Supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).GuardedAsync($"a pool replica to be published on {Name}");
 
-    public async Task<LeaseInstance> StartInstanceAsync(Guid instanceId, ProbeFile probe, string resource = LeaseCluster.Resource, int retryMs = 50)
+    public async Task<LeaseInstance> StartInstanceAsync(Guid instanceId, ProbeFile probe, string resource = LeaseCluster.Resource, int retryMs = 50, string? holdRelease = null)
     {
         var fakes = PoolHostFakes.Create();
         var ownership = new PluginConnectionOwnership(Mutexes, HolderCalls, LeaseCluster.PluginTypeId, instanceId);
         fakes.Host.Has<IPluginConnectionOwnership>().Returns(true);
         fakes.Host.TryGet<IPluginConnectionOwnership>().Returns(ownership);
         var config = new Dictionary<string, string> { ["resource"] = resource, ["probe"] = probe.Path, ["retry-ms"] = retryMs.ToString() };
+        if (holdRelease is not null)
+        {
+            config["hold-release"] = holdRelease;
+        }
+
         var plugin = (PooledPlugin)factory.Create(instanceId, config, fakes.Host);
         running[instanceId] = plugin;
         await plugin.StartAsync(CancellationToken.None).GuardedAsync($"instance {instanceId:N} to start on {Name}");
@@ -173,43 +178,53 @@ internal sealed class LeaseReplica : IAsyncDisposable
         return binding!;
     }
 
-    public async ValueTask DisposeAsync()
-    {
-        try
+    public ValueTask DisposeAsync() => LeaseCleanup.RunAllAsync(
+        StopPluginsAsync,
+        () => new ValueTask(recovery.StopAsync(CancellationToken.None).WaitAsync(LeaseCluster.Guard)),
+        StopSupervisorAsync,
+        () => new ValueTask(Launcher.KillAllAndWaitAsync()),
+        () => Run(recovery.Dispose),
+        () => Run(Supervisor.Dispose),
+        () => Run(loggerFactory.Dispose),
+        () => Run(Lifetime.Dispose),
+        () => Run(() =>
         {
-            foreach (var plugin in running.Values)
-            {
-                try
-                {
-                    await plugin.StopAsync(CancellationToken.None).WaitAsync(LeaseCluster.Guard);
-                    await plugin.DisposeAsync().AsTask().WaitAsync(LeaseCluster.Guard);
-                }
-                catch (Exception exception) when (exception is not TimeoutException)
-                {
-                }
-            }
-
-            await recovery.StopAsync(CancellationToken.None).WaitAsync(LeaseCluster.Guard);
-            var stopping = Supervisor.StopAsync(CancellationToken.None);
-            if (await Task.WhenAny(stopping, Task.Delay(LeaseCluster.Guard)) != stopping)
-            {
-                Launcher.KillAll();
-            }
-
-            await stopping.WaitAsync(LeaseCluster.Guard);
-        }
-        finally
-        {
-            await Launcher.KillAllAndWaitAsync();
-            recovery.Dispose();
-            Supervisor.Dispose();
-            loggerFactory.Dispose();
-            Lifetime.Dispose();
             foreach (var probe in probes)
             {
                 probe.Dispose();
             }
+        }));
+
+    private static ValueTask Run(Action action)
+    {
+        action();
+        return ValueTask.CompletedTask;
+    }
+
+    private async ValueTask StopPluginsAsync()
+    {
+        foreach (var plugin in running.Values)
+        {
+            try
+            {
+                await plugin.StopAsync(CancellationToken.None).WaitAsync(LeaseCluster.Guard);
+                await plugin.DisposeAsync().AsTask().WaitAsync(LeaseCluster.Guard);
+            }
+            catch (Exception exception) when (exception is not TimeoutException)
+            {
+            }
         }
+    }
+
+    private async ValueTask StopSupervisorAsync()
+    {
+        var stopping = Supervisor.StopAsync(CancellationToken.None);
+        if (await Task.WhenAny(stopping, Task.Delay(LeaseCluster.Guard)) != stopping)
+        {
+            Launcher.KillAll();
+        }
+
+        await stopping.WaitAsync(LeaseCluster.Guard);
     }
 
     private IInputPlugin? InputOf(Guid instanceId) =>
