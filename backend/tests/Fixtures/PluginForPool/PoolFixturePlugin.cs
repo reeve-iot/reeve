@@ -53,6 +53,12 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
             WaitForFile(Setting("start", "")["block:".Length..]);
         }
 
+        if (Setting("start", "").StartsWith("blockthrow:", StringComparison.Ordinal))
+        {
+            WaitForFile(Setting("start", "")["blockthrow:".Length..]);
+            throw new InvalidOperationException("start refused after blocking");
+        }
+
         switch (Setting("start", "ok"))
         {
             case "throw":
@@ -75,9 +81,15 @@ public sealed class PoolFixturePlugin : IInputPlugin, INotificationSink
 
     public async Task StopAsync(CancellationToken cancellationToken)
     {
+        Probe("stopping");
         if (Setting("stop", "ok") == "hang")
         {
             await new TaskCompletionSource().Task;
+        }
+
+        if (Setting("stop", "").StartsWith("block:", StringComparison.Ordinal))
+        {
+            WaitForFile(Setting("stop", "")["block:".Length..]);
         }
 
         Probe("stopped");

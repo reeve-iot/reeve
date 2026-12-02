@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Loading;
@@ -6,7 +7,7 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.PluginHost.Instances;
 
-internal sealed class PoolInstance(
+internal sealed partial class PoolInstance(
     Guid instanceId,
     IReevePlugin plugin,
     PoolPluginLoadContext context,
@@ -25,18 +26,55 @@ internal sealed class PoolInstance(
 
     public async Task<PluginHealthReport> StartAsync(CancellationToken cancellationToken)
     {
-        await RunAsync(plugin.StartAsync, cancellationToken, slot.BeginCall()).ConfigureAwait(false);
+        await RunAsync(plugin.StartAsync, cancellationToken, slot.BeginCall(LifecycleKind.Start)).ConfigureAwait(false);
+        slot.Live();
         return await HealthAsync(cancellationToken).ConfigureAwait(false);
     }
 
     public Task StopAsync(CancellationToken cancellationToken) =>
-        RunAsync(plugin.StopAsync, cancellationToken, slot.BeginCall());
+        RunAsync(plugin.StopAsync, cancellationToken, slot.BeginCall(LifecycleKind.Stop));
+
+    public async Task StopAfterLateStartAsync(TimeProvider time, TimeSpan budget, ILogger logger)
+    {
+        var cancellation = new CancellationTokenSource();
+        var running = Task.Run(() => plugin.StopAsync(cancellation.Token), CancellationToken.None);
+        try
+        {
+            await running.WaitAsync(budget, time).ConfigureAwait(false);
+        }
+        catch (TimeoutException) when (!running.IsCompleted)
+        {
+            await cancellation.CancelAsync().ConfigureAwait(false);
+            LogLateStopOverran(logger, instanceId, budget);
+            await running.ContinueWith(static _ => { }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default)
+                .ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            LogLateStopFailed(logger, exception, instanceId);
+        }
+        finally
+        {
+            cancellation.Dispose();
+        }
+    }
 
     public async Task DisposeAsync(LifecycleCall call, CancellationToken cancellationToken)
     {
+        var teardown = DisposeAndUnloadAsync();
+        call.Attach(teardown);
+        await teardown.WaitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task DisposeAndUnloadAsync()
+    {
         try
         {
-            await RunAsync(_ => plugin.DisposeAsync().AsTask(), cancellationToken, call).ConfigureAwait(false);
+            await Task.Run(() => plugin.DisposeAsync().AsTask()).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            throw PluginFailures.ToCallException(exception);
         }
         finally
         {
@@ -156,4 +194,10 @@ internal sealed class PoolInstance(
             throw PluginFailures.ToCallException(exception);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The StopAsync of the instance {InstanceId} after its late start ended did not return within {Budget}; the dispose waits for it.")]
+    private static partial void LogLateStopOverran(ILogger logger, Guid instanceId, TimeSpan budget);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The StopAsync of the instance {InstanceId} after its late start ended failed.")]
+    private static partial void LogLateStopFailed(ILogger logger, Exception exception, Guid instanceId);
 }

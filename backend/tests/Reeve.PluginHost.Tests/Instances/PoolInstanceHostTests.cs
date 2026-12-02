@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using AwesomeAssertions;
+using Microsoft.Extensions.Logging;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Instances;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -113,6 +114,7 @@ public sealed class PoolInstanceHostTests
 
         failure.Code.Should().Be(PluginCallCodes.PreviousCopyRunning);
         start.IsCompleted.Should().BeFalse();
+        probe.Lines().Should().NotContain("disposed");
     }
 
     [Fact]
@@ -121,25 +123,21 @@ public sealed class PoolInstanceHostTests
         await using var rig = await PoolRig.StartAsync();
         var id = Guid.NewGuid();
         var probe = rig.NewProbe();
-        var releaseDispose = Path.Combine(Path.GetDirectoryName(probe.Path)!, "release-dispose");
-        var request = rig.CreateRequest(id, probe, ("start", "hang"), ("dispose", "wait:" + releaseDispose));
+        var request = rig.CreateRequest(id, probe, ("start", "hang"));
         await rig.CreateAsync(request);
         using var startCancellation = new CancellationTokenSource();
         var start = rig.StartInstanceAsync(id, startCancellation.Token);
         await probe.WaitForLineAsync("starting");
         await startCancellation.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => start);
-        using var disposeCancellation = new CancellationTokenSource();
-        var dispose = rig.DisposeInstanceAsync(id, disposeCancellation.Token);
-        await probe.WaitForLineAsync("disposing");
-        await disposeCancellation.CancelAsync();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => dispose);
+        await rig.StopInstanceAsync(id);
+        await probe.WaitForLineAsync("stopped");
 
-        await File.WriteAllTextAsync(releaseDispose, "go");
-        await probe.WaitForLineAsync("disposed");
+        await rig.DisposeInstanceAsync(id);
         var failure = await Assert.ThrowsAsync<PoolCallException>(() => rig.CreateAsync(request));
 
         failure.Code.Should().Be(PluginCallCodes.PreviousCopyRunning);
+        probe.Lines().Should().NotContain("disposed");
     }
 
     [Fact]
@@ -188,11 +186,157 @@ public sealed class PoolInstanceHostTests
         await rig.DisposeInstanceAsync(id);
         var failure = await Assert.ThrowsAsync<PoolCallException>(() => rig.CreateAsync(request));
         await File.WriteAllTextAsync(releaseStart, "go");
-        await start;
+        var late = await Assert.ThrowsAsync<PoolCallException>(() => start);
+        await rig.Host.WhenCopyEnded(id);
         var recreated = await rig.CreateAsync(request);
 
         failure.Code.Should().Be(PluginCallCodes.PreviousCopyRunning);
+        late.Code.Should().Be(PluginCallCodes.InstanceUnknown);
         recreated.Capabilities.Input.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_dispose_during_a_running_start_waits_for_the_start_then_stops_and_disposes()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        var probe = rig.NewProbe();
+        var releaseStart = Path.Combine(Path.GetDirectoryName(probe.Path)!, "release-start");
+        var releaseDispose = Path.Combine(Path.GetDirectoryName(probe.Path)!, "release-dispose");
+        await rig.CreateAsync(rig.CreateRequest(id, probe, ("start", "block:" + releaseStart), ("dispose", "wait:" + releaseDispose)));
+        var start = rig.StartInstanceAsync(id);
+        await probe.WaitForLineAsync("starting");
+
+        await rig.DisposeInstanceAsync(id);
+        probe.Lines().Should().NotContain("disposing");
+        await File.WriteAllTextAsync(releaseStart, "go");
+        var late = await Assert.ThrowsAsync<PoolCallException>(() => start);
+        await probe.WaitForLineAsync("disposing");
+        await File.WriteAllTextAsync(releaseDispose, "go");
+        await probe.WaitForLineAsync("disposed");
+
+        late.Code.Should().Be(PluginCallCodes.InstanceUnknown);
+        probe.Lines().Select(line => line.Split(' ')[0]).Where(line => line is "started" or "stopped" or "disposing" or "disposed" or "health")
+            .Should().Equal("started", "stopped", "disposing", "disposed");
+    }
+
+    [Fact]
+    public async Task A_start_that_fails_after_dispose_was_requested_is_disposed_without_a_stop()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        var probe = rig.NewProbe();
+        var releaseStart = Path.Combine(Path.GetDirectoryName(probe.Path)!, "release-start");
+        await rig.CreateAsync(rig.CreateRequest(id, probe, ("start", "blockthrow:" + releaseStart)));
+        var start = rig.StartInstanceAsync(id);
+        await probe.WaitForLineAsync("starting");
+
+        await rig.DisposeInstanceAsync(id);
+        await File.WriteAllTextAsync(releaseStart, "go");
+        await Assert.ThrowsAsync<PoolCallException>(() => start);
+        await rig.Host.WhenCopyEnded(id);
+
+        probe.Lines().Should().Contain("disposed").And.NotContain("stopping").And.NotContain("stopped");
+    }
+
+    [Fact]
+    public async Task A_create_is_refused_with_previous_copy_running_until_the_deferred_dispose_ended()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        var probe = rig.NewProbe();
+        var releaseStart = Path.Combine(Path.GetDirectoryName(probe.Path)!, "release-start");
+        var releaseDispose = Path.Combine(Path.GetDirectoryName(probe.Path)!, "release-dispose");
+        var request = rig.CreateRequest(id, probe, ("start", "block:" + releaseStart), ("dispose", "wait:" + releaseDispose));
+        await rig.CreateAsync(request);
+        var start = rig.StartInstanceAsync(id);
+        await probe.WaitForLineAsync("starting");
+        await rig.DisposeInstanceAsync(id);
+
+        var whileStarting = await Assert.ThrowsAsync<PoolCallException>(() => rig.CreateAsync(request));
+        await File.WriteAllTextAsync(releaseStart, "go");
+        await Assert.ThrowsAsync<PoolCallException>(() => start);
+        await probe.WaitForLineAsync("disposing");
+        var whileDisposing = await Assert.ThrowsAsync<PoolCallException>(() => rig.CreateAsync(request));
+        var health = await Assert.ThrowsAsync<PoolCallException>(() => rig.HealthAsync(id));
+        await File.WriteAllTextAsync(releaseDispose, "go");
+        await rig.Host.WhenCopyEnded(id);
+        var recreated = await rig.CreateAsync(request);
+
+        whileStarting.Code.Should().Be(PluginCallCodes.PreviousCopyRunning);
+        whileDisposing.Code.Should().Be(PluginCallCodes.PreviousCopyRunning);
+        health.Code.Should().Be(PluginCallCodes.InstanceUnknown);
+        recreated.Capabilities.Input.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Shutdown_waits_for_a_deferred_dispose()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        var probe = rig.NewProbe();
+        var releaseStart = Path.Combine(Path.GetDirectoryName(probe.Path)!, "release-start");
+        await rig.CreateAsync(rig.CreateRequest(id, probe, ("start", "block:" + releaseStart)));
+        var start = rig.StartInstanceAsync(id);
+        await probe.WaitForLineAsync("starting");
+        await rig.DisposeInstanceAsync(id);
+
+        var stopping = rig.Host.StopAllAsync(CancellationToken.None);
+        await rig.HostTime.WhenTimerCreated(PoolInstanceHost.ShutdownBudget);
+        stopping.IsCompleted.Should().BeFalse();
+        await File.WriteAllTextAsync(releaseStart, "go");
+        await stopping.WaitAsync(HangGuard);
+        await Assert.ThrowsAsync<PoolCallException>(() => start);
+
+        probe.Lines().Should().Contain(["stopped", "disposed"]);
+    }
+
+    [Fact]
+    public async Task Shutdown_logs_no_stop_failure_for_a_slot_that_is_not_live()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        var probe = rig.NewProbe();
+        var releaseStart = Path.Combine(Path.GetDirectoryName(probe.Path)!, "release-start");
+        await rig.CreateAsync(rig.CreateRequest(id, probe, ("start", "block:" + releaseStart)));
+        var start = rig.StartInstanceAsync(id);
+        await probe.WaitForLineAsync("starting");
+        await rig.DisposeInstanceAsync(id);
+
+        var stopping = rig.Host.StopAllAsync(CancellationToken.None);
+        await rig.HostTime.WhenTimerCreated(PoolInstanceHost.ShutdownBudget);
+        await File.WriteAllTextAsync(releaseStart, "go");
+        await stopping.WaitAsync(HangGuard);
+        await Assert.ThrowsAsync<PoolCallException>(() => start);
+
+        rig.Logs.Entries.Where(entry => entry.Level >= LogLevel.Warning).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_late_stop_that_overruns_is_logged_and_the_instance_is_still_disposed()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        var probe = rig.NewProbe();
+        var releaseStart = Path.Combine(Path.GetDirectoryName(probe.Path)!, "release-start");
+        var releaseStop = Path.Combine(Path.GetDirectoryName(probe.Path)!, "release-stop");
+        await rig.CreateAsync(rig.CreateRequest(id, probe, ("start", "block:" + releaseStart), ("stop", "block:" + releaseStop)));
+        var start = rig.StartInstanceAsync(id);
+        await probe.WaitForLineAsync("starting");
+        await rig.DisposeInstanceAsync(id);
+
+        await File.WriteAllTextAsync(releaseStart, "go");
+        await probe.WaitForLineAsync("stopping");
+        await rig.HostTime.WhenTimerCreated(PoolInstanceHost.LateStopBudget);
+        rig.HostTime.Advance(PoolInstanceHost.LateStopBudget);
+        await rig.Logs.WaitForAsync(entry => entry.Level == LogLevel.Warning && entry.Message.Contains(id.ToString(), StringComparison.Ordinal));
+        probe.Lines().Should().NotContain("disposed");
+        await File.WriteAllTextAsync(releaseStop, "go");
+        await rig.Host.WhenCopyEnded(id);
+        await Assert.ThrowsAsync<PoolCallException>(() => start);
+
+        probe.Lines().Select(line => line.Split(' ')[0]).Where(line => line is "stopped" or "disposed")
+            .Should().Equal("stopped", "disposed");
     }
 
     [Fact]

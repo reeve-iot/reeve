@@ -53,8 +53,6 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
     {
         var running = await replicas.WaitForLocalAsync(PoolIds.Default, cancellationToken).ConfigureAwait(false);
         var bound = new PooledBinding(InstanceId, running.ReplicaId, host);
-        binding = bound;
-        instances.Bind(bound);
         try
         {
             var created = await InvokeAsync(
@@ -65,6 +63,8 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
                 PoolPluginJson.Default.CreateInstanceResponse,
                 PluginLifecycleCall.Budget,
                 cancellationToken).ConfigureAwait(false);
+            binding = bound;
+            instances.Bind(bound);
             replica = running;
             var report = await InvokeAsync(
                 running,

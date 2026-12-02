@@ -619,20 +619,30 @@ and the notification sink targets. Each instance loads into its own collectible 
 `Plugin.<type>.<instance>`, so two instances of one type share no statics.
 
 The pool keeps one slot per instance id, and every change of a slot happens under that slot's own short lock, never
-across loading, a plugin call or a pool call. A slot is creating, live, disposing or draining until it is removed. A
-create adds the slot atomically: an id that is creating, live or disposing is refused `instance_exists`, and an id that
-is draining is refused `previous_copy_running`. A slot drains after its dispose when a start, stop or dispose call of
-that copy has not ended, even if the backend gave up waiting for it, and it is removed when the last of them ends. Each
-of these calls registers with the slot before the first line of plugin code runs, and only a live slot accepts one; any
-other call for a slot that is not live is refused `instance_unknown`. A dispose for an id that is still being created
-waits for the creation and then disposes the instance. When the session ends, the pool stops and disposes every slot,
-including those still being created, and creates no further instance. One health getter runs per instance at a time; a
-refresh that arrives while it runs awaits the same read.
+across loading, a plugin call or a pool call. A slot is creating, live, ending or gone, and a slot that is gone is
+removed. A create adds the slot atomically: an id whose slot is creating or live is refused `instance_exists`, and an
+id whose slot is ending is refused `previous_copy_running`; a slot that is already gone counts as absent. Each start,
+stop or dispose call of an instance registers with its slot before the first line of plugin code runs, and only a live
+slot accepts one; any other call for a slot that is not live is refused `instance_unknown`. A start whose slot left
+the live state while it ran answers `instance_unknown` and reads no health. A dispose for an id that is still being
+created waits for the creation and then disposes the instance.
+
+The plugin's `DisposeAsync`, the dispose of its host services and the unload of its load context never run while a
+start or stop call of that instance is still running, even one the backend gave up waiting for. `plugin.dispose`
+marks the slot ending. When no start or stop call is running, the pool disposes inline and answers afterwards. When
+one is running, the pool hands the rest to a background task and answers at once. The task waits for every call that
+was running when the dispose was requested, calls `StopAsync` if one of them was a start that returned successfully,
+bounded by 30 s, then disposes. A start that failed or was cancelled is not stopped, and a stop that fails or overruns
+is logged, though an overrunning stop is still waited for before the dispose runs. The slot is removed when the last
+call and the dispose have ended. When the session ends, the pool stops every live slot, waits for the slots that are
+ending, and disposes all of them within 5 s, including those still being created, and creates no further instance. One
+health getter runs per instance at a time; a refresh that arrives while it runs awaits the same read.
 
 The backend reads the refusals of a slot as follows. `instance_exists` and `previous_copy_running` mean the previous
 copy of the instance has not left the pool yet, so a replacement for the same id is not started before the old object
-was stopped and disposed; the second one also means a call of the disposed copy still runs. `instance_unknown` means
-the pool has no live instance under that id, which is what a call after a dispose or a lost session meets.
+was stopped and disposed; the second one also means that a call of the old copy or its dispose still runs.
+`instance_unknown` means the pool has no live instance under that id, which is what a call after a dispose or a lost
+session meets.
 
 `plugin.create` runs the plugin factory synchronously in its handler. A constructor that hangs holds one pool thread,
 and the backend's start fails at the 30 s lifecycle budget. `plugin.start` answers the plugin's health, so a health
@@ -670,8 +680,8 @@ type descriptor the pool produced and makes no pool call to create a plugin. The
 descriptor's schema number, so a replica that finds a row for the installed assembly never asks the pool. On a miss the
 replica calls `plugin.describe` on its local default pool with a 30 s deadline and stores the answer; two replicas that
 store the same key both succeed and keep one row. A row for an assembly that is no longer installed stays in place. Starting the plugin waits for the local
-replica of the default pool, binds the instance, then calls `plugin.create` and `plugin.start` with the 30 s lifecycle
-budget; a failure unbinds the instance and attempts `plugin.dispose` once. The input, notification sink and output
+replica of the default pool, calls `plugin.create` with the 30 s lifecycle budget, binds the instance once it succeeded,
+then calls `plugin.start` with the same budget; a failure unbinds the instance and attempts `plugin.dispose` once. The input, notification sink and output
 capabilities the pool reports are exposed as proxies that call the matching `plugin.*` targets. A pool call that fails
 maps to `NotSupportedException` for `plugin_not_supported`, `TimeoutException` for `deadline_exceeded`, and otherwise to
 `PooledPluginCallException` carrying the code; a call after the pool process was lost fails at once with the text "The

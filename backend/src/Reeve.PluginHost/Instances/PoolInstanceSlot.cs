@@ -5,9 +5,12 @@ namespace Reeve.PluginHost.Instances;
 
 internal sealed class PoolInstanceSlot(Guid instanceId, Action<PoolInstanceSlot> gone)
 {
+    private static readonly IReadOnlyList<LifecycleCall> NoCalls = [];
+
     private readonly object gate = new();
     private readonly List<LifecycleCall> calls = [];
     private readonly TaskCompletionSource creation = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int shutdownClaimed;
     private SlotState state = SlotState.Creating;
     private PoolInstance? instance;
@@ -16,6 +19,7 @@ internal sealed class PoolInstanceSlot(Guid instanceId, Action<PoolInstanceSlot>
     {
         Creating,
         Live,
+        Deferred,
         Disposing,
         Draining,
         Gone,
@@ -25,13 +29,26 @@ internal sealed class PoolInstanceSlot(Guid instanceId, Action<PoolInstanceSlot>
 
     public Task Creation => creation.Task;
 
-    public bool IsDraining
+    public Task Ended => ended.Task;
+
+    public bool IsEnding
     {
         get
         {
             lock (gate)
             {
-                return state == SlotState.Draining;
+                return state is SlotState.Deferred or SlotState.Disposing or SlotState.Draining;
+            }
+        }
+    }
+
+    public bool IsGone
+    {
+        get
+        {
+            lock (gate)
+            {
+                return state == SlotState.Gone;
             }
         }
     }
@@ -56,7 +73,7 @@ internal sealed class PoolInstanceSlot(Guid instanceId, Action<PoolInstanceSlot>
             state = SlotState.Gone;
         }
 
-        gone(this);
+        Finish();
         creation.TrySetResult();
     }
 
@@ -68,7 +85,15 @@ internal sealed class PoolInstanceSlot(Guid instanceId, Action<PoolInstanceSlot>
         }
     }
 
-    public LifecycleCall BeginCall()
+    public PoolInstance? TryLive()
+    {
+        lock (gate)
+        {
+            return state == SlotState.Live ? instance : null;
+        }
+    }
+
+    public LifecycleCall BeginCall(LifecycleKind kind)
     {
         lock (gate)
         {
@@ -77,7 +102,7 @@ internal sealed class PoolInstanceSlot(Guid instanceId, Action<PoolInstanceSlot>
                 throw Unknown();
             }
 
-            return Register();
+            return Register(kind);
         }
     }
 
@@ -90,8 +115,23 @@ internal sealed class PoolInstanceSlot(Guid instanceId, Action<PoolInstanceSlot>
                 return null;
             }
 
+            if (calls.Count == 0)
+            {
+                state = SlotState.Disposing;
+                return new DisposalTicket(instance!, Register(LifecycleKind.Dispose), NoCalls);
+            }
+
+            state = SlotState.Deferred;
+            return new DisposalTicket(instance!, null, [.. calls]);
+        }
+    }
+
+    public LifecycleCall ContinueDispose()
+    {
+        lock (gate)
+        {
             state = SlotState.Disposing;
-            return new DisposalTicket(instance!, Register());
+            return Register(LifecycleKind.Dispose);
         }
     }
 
@@ -106,18 +146,18 @@ internal sealed class PoolInstanceSlot(Guid instanceId, Action<PoolInstanceSlot>
 
         if (drained)
         {
-            gone(this);
+            Finish();
         }
     }
 
-    private LifecycleCall Register()
+    private LifecycleCall Register(LifecycleKind kind)
     {
-        var call = new LifecycleCall(Ended);
+        var call = new LifecycleCall(kind, CallEnded);
         calls.Add(call);
         return call;
     }
 
-    private void Ended(LifecycleCall call)
+    private void CallEnded(LifecycleCall call)
     {
         bool drained;
         lock (gate)
@@ -132,8 +172,14 @@ internal sealed class PoolInstanceSlot(Guid instanceId, Action<PoolInstanceSlot>
 
         if (drained)
         {
-            gone(this);
+            Finish();
         }
+    }
+
+    private void Finish()
+    {
+        gone(this);
+        ended.TrySetResult();
     }
 
     private PoolCallException Unknown() =>

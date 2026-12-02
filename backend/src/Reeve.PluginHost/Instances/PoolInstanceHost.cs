@@ -15,6 +15,8 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
 {
     public static readonly TimeSpan ShutdownBudget = TimeSpan.FromSeconds(5);
 
+    public static readonly TimeSpan LateStopBudget = TimeSpan.FromSeconds(30);
+
     private readonly ConcurrentDictionary<Guid, PoolInstanceSlot> slots = new();
     private readonly PluginTypeDescriber describer = new();
     private readonly ILogger logger = loggerFactory.CreateLogger<PoolInstanceHost>();
@@ -104,12 +106,18 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
 
     public async ValueTask DisposeAsync() => await StopAllAsync(CancellationToken.None).ConfigureAwait(false);
 
+    internal Task WhenCopyEnded(Guid instanceId) =>
+        slots.TryGetValue(instanceId, out var slot) ? slot.Ended : Task.CompletedTask;
+
     private async Task StopAndDisposeAsync(PoolInstanceSlot slot, CancellationToken cancellationToken)
     {
         try
         {
             await slot.Creation.WaitAsync(cancellationToken).ConfigureAwait(false);
-            await slot.Live().StopAsync(cancellationToken).ConfigureAwait(false);
+            if (slot.TryLive() is { } live)
+            {
+                await live.StopAsync(cancellationToken).ConfigureAwait(false);
+            }
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -119,6 +127,7 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
         try
         {
             await DisposeSlotAsync(slot, cancellationToken).ConfigureAwait(false);
+            await slot.Ended.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -134,13 +143,42 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
             return;
         }
 
+        if (ticket.IsDeferred)
+        {
+            _ = DisposeWhenCallsEndedAsync(slot, ticket);
+            return;
+        }
+
+        await DisposeTicketAsync(slot, ticket.Instance, ticket.Call!, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task DisposeTicketAsync(PoolInstanceSlot slot, PoolInstance instance, LifecycleCall call, CancellationToken cancellationToken)
+    {
         try
         {
-            await ticket.Instance.DisposeAsync(ticket.Call, cancellationToken).ConfigureAwait(false);
+            await instance.DisposeAsync(call, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
             slot.Retire();
+        }
+    }
+
+    private async Task DisposeWhenCallsEndedAsync(PoolInstanceSlot slot, DisposalTicket ticket)
+    {
+        try
+        {
+            await Task.WhenAll(ticket.InFlight.Select(call => call.Ended)).ConfigureAwait(false);
+            if (ticket.InFlight.Any(call => call.Kind == LifecycleKind.Start && call.Succeeded))
+            {
+                await ticket.Instance.StopAfterLateStartAsync(timeProvider, LateStopBudget, logger).ConfigureAwait(false);
+            }
+
+            await DisposeTicketAsync(slot, ticket.Instance, slot.ContinueDispose(), CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            LogDisposeFailed(logger, exception, slot.InstanceId);
         }
     }
 
@@ -156,7 +194,13 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
         {
             if (slots.TryGetValue(instanceId, out var existing))
             {
-                throw existing.IsDraining
+                if (existing.IsGone)
+                {
+                    Remove(existing);
+                    continue;
+                }
+
+                throw existing.IsEnding
                     ? new PoolCallException(PluginCallCodes.PreviousCopyRunning, $"A lifecycle call of an earlier copy of the instance {instanceId:N} is still running.")
                     : InstanceExists(instanceId);
             }

@@ -1,14 +1,35 @@
 namespace Reeve.PluginHost.Instances;
 
-internal sealed class LifecycleCall(Action<LifecycleCall> ended)
+internal enum LifecycleKind
 {
+    Start,
+    Stop,
+    Dispose,
+}
+
+internal sealed class LifecycleCall(LifecycleKind kind, Action<LifecycleCall> ended)
+{
+    private readonly TaskCompletionSource endedSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private int succeeded;
+
+    public LifecycleKind Kind => kind;
+
+    public Task Ended => endedSignal.Task;
+
+    public bool Succeeded => Volatile.Read(ref succeeded) == 1;
+
     public void Attach(Task plugin) =>
         plugin.ContinueWith(
-            static (_, state) => ((LifecycleCall)state!).End(),
+            static (task, state) => ((LifecycleCall)state!).End(task.IsCompletedSuccessfully),
             this,
             CancellationToken.None,
             TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default);
 
-    private void End() => ended(this);
+    private void End(bool completedSuccessfully)
+    {
+        Volatile.Write(ref succeeded, completedSuccessfully ? 1 : 0);
+        ended(this);
+        endedSignal.TrySetResult();
+    }
 }

@@ -1,5 +1,4 @@
 using System.Text.Json.Serialization.Metadata;
-using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Instances;
@@ -32,12 +31,13 @@ internal sealed class PoolRig : IAsyncDisposable
         Pair = new SessionPair();
         HostTime = new ObservedTimeProvider();
         Caller = new GatedPoolCaller(Pair.B);
-        Host = new PoolInstanceHost(Caller, HostTime, NullLoggerFactory.Instance) { ContextCreated = contextCreated };
+        Host = new PoolInstanceHost(Caller, HostTime, Logs) { ContextCreated = contextCreated };
         Host.Register(Pair.B);
         RegisterBackend();
     }
 
     public SessionPair Pair { get; }
+    public RecordingLoggerFactory Logs { get; } = new();
     public ObservedTimeProvider HostTime { get; }
     public GatedPoolCaller Caller { get; }
     public PoolInstanceHost Host { get; }
@@ -181,7 +181,19 @@ internal sealed class PoolRig : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        await Host.DisposeAsync();
+        var timers = HostTime.TimersCreated;
+        var stopping = Host.StopAllAsync(CancellationToken.None);
+        while (!stopping.IsCompleted)
+        {
+            timers++;
+            await Task.WhenAny(stopping, HostTime.WhenTimersCreated(timers));
+            if (!stopping.IsCompleted)
+            {
+                HostTime.Advance(TimeSpan.FromMinutes(1));
+            }
+        }
+
+        await stopping;
         Caller.Dispose();
         await Pair.DisposeAsync();
         foreach (var probe in probes)
