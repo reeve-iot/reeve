@@ -12,7 +12,8 @@ internal sealed partial class PoolInstance(
     IReevePlugin plugin,
     PoolPluginLoadContext context,
     IAsyncDisposable services,
-    PoolInstanceSlot slot)
+    PoolInstanceSlot slot,
+    Action<OAuthRefreshContext?> forwardRefreshContext)
 {
     private const int NotStarted = 0;
     private const int Started = 1;
@@ -28,14 +29,17 @@ internal sealed partial class PoolInstance(
         plugin is INotificationSink,
         plugin is IInputPlugin { SupportsTypedCommands: true },
         plugin is IInputPlugin { SupportsRedescribe: true },
-        PeerCalls: false);
+        PeerCalls: plugin is IPeerCallHandler { ExposesPeerCalls: true });
+
+    public IPeerCallHandler PeerHandler =>
+        Capabilities.PeerCalls && plugin is IPeerCallHandler handler ? handler : throw CapabilityMissing();
 
     public async Task<PluginHealthReport> StartAsync(TimeProvider time, CancellationToken cancellationToken)
     {
         await PluginCalls.RunAsync(
                 async token =>
                 {
-                    await plugin.StartAsync(token).ConfigureAwait(false);
+                    await InOwnerScope(plugin.StartAsync, token).ConfigureAwait(false);
                     Interlocked.CompareExchange(ref lifecycle, Started, NotStarted);
                 },
                 cancellationToken,
@@ -69,7 +73,7 @@ internal sealed partial class PoolInstance(
             token =>
             {
                 Interlocked.CompareExchange(ref lifecycle, StopBegun, Started);
-                return plugin.StopAsync(token);
+                return InOwnerScope(plugin.StopAsync, token);
             },
             cancellationToken,
             slot.BeginCall(LifecycleKind.Stop));
@@ -82,7 +86,7 @@ internal sealed partial class PoolInstance(
         }
 
         var cancellation = new CancellationTokenSource();
-        var running = PluginCalls.Start(plugin.StopAsync, cancellation.Token);
+        var running = PluginCalls.Start(token => InOwnerScope(plugin.StopAsync, token), cancellation.Token);
         try
         {
             await running.WaitAsync(budget, time, cancellationToken).ConfigureAwait(false);
@@ -136,7 +140,7 @@ internal sealed partial class PoolInstance(
     {
         try
         {
-            await PluginCalls.RunAsync(_ => plugin.DisposeAsync().AsTask(), CancellationToken.None).ConfigureAwait(false);
+            await PluginCalls.RunAsync(_ => InOwnerScope(_ => plugin.DisposeAsync().AsTask(), CancellationToken.None), CancellationToken.None).ConfigureAwait(false);
         }
         finally
         {
@@ -194,6 +198,14 @@ internal sealed partial class PoolInstance(
         var sink = Sink();
         var results = await PluginCalls.RunAsync(token => sink.TestNotificationAsync(request.Title, request.Message, request.Level, request.UserId, token), cancellationToken).ConfigureAwait(false);
         return new TestNotifyResponse(results.ToList());
+    }
+
+    private Task InOwnerScope(Func<CancellationToken, Task> call, CancellationToken cancellationToken)
+    {
+        using (OAuthRefreshContextRegistry.EnterOwnerScope(instanceId, forwardRefreshContext))
+        {
+            return call(cancellationToken);
+        }
     }
 
     private IInputPlugin Input(bool present) =>

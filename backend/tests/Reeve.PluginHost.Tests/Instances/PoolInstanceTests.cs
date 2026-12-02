@@ -17,7 +17,7 @@ public sealed class PoolInstanceTests
         var unloaded = false;
         context.Unloading += _ => unloaded = true;
         var slot = new PoolInstanceSlot(Guid.NewGuid(), _ => { });
-        var instance = new PoolInstance(slot.InstanceId, new StubPlugin(), context, new FailingServices(), slot);
+        var instance = new PoolInstance(slot.InstanceId, new StubPlugin(), context, new FailingServices(), slot, _ => { });
         slot.Publish(instance);
         var call = slot.ContinueDispose();
 
@@ -32,7 +32,7 @@ public sealed class PoolInstanceTests
     {
         var context = new PoolPluginLoadContext(PoolFixtureAssemblies.PathOf("PluginForPool"), "pool-slot-test");
         var slot = new PoolInstanceSlot(Guid.NewGuid(), _ => { });
-        var instance = new PoolInstance(slot.InstanceId, new StubPlugin(), context, new QuietServices(), slot);
+        var instance = new PoolInstance(slot.InstanceId, new StubPlugin(), context, new QuietServices(), slot, _ => { });
         slot.Publish(instance);
         var running = slot.BeginCall(LifecycleKind.Start);
         var presenceBefore = slot.Presence;

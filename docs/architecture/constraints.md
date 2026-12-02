@@ -191,8 +191,8 @@ author, never as product copy.
 ### Published packages open their internals only to the host
 
 A library package published for outside code grants `InternalsVisibleTo` only to the host assemblies declared in
-`ReevePackageInternalsVisibleTo` (`Reeve.PluginAbstractions` to `Reeve.Infrastructure`), never to a test
-assembly. `REEVE0006` fails `dotnet pack` for an undeclared name.
+`ReevePackageInternalsVisibleTo` (`Reeve.PluginAbstractions` to `Reeve.Infrastructure` and `Reeve.PluginHost`),
+never to a test assembly. `REEVE0006` fails `dotnet pack` for an undeclared name.
 
 ### Plugin contracts are append-only and move in lockstep
 
@@ -272,10 +272,11 @@ keeps a pool process alive to wait for the other.
 ### The backend never blocks on a pool call
 
 Every call into a pool is awaited with a deadline and a cancellation token, and the deadline covers the time the call
-waits for a free place at the gate: lifecycle, dispose, driver and notification calls carry 30 s and a health refresh
-2 s. No `.Result`, `.Wait()` or `GetAwaiter().GetResult()` in the backend waits for one, and no lock is held across a
-pool call or across a plugin's `StartAsync` and `StopAsync`. The pool blocks in exactly one place, the data protector,
-because the plugin contract is synchronous.
+waits for a free place at the gate: lifecycle, dispose, driver, notification and peer calls carry 30 s and a health
+refresh 2 s. No `.Result`, `.Wait()` or `GetAwaiter().GetResult()` in the backend waits for one, and no lock is held
+across a pool call or across a plugin's `StartAsync` and `StopAsync`. The pool blocks in three places, the data
+protector, `IPeerPluginInvoke.GetPeers()` and `OAuthRefreshContextRegistry.Register` and `Remove`, because the plugin
+contract is synchronous there.
 
 ### A host endpoint resolves its instance within the calling replica
 
@@ -285,10 +286,34 @@ for an instance another replica or another pool runs.
 
 ### One instance's calls from the pool are ordered by its lane
 
-Calls from a pool to the backend that belong to one instance carry its lane, and the backend handles them in the order
-they were sent. Calls of different instances run concurrently. Calls from the backend to a pool carry no lane: the
-manager's instance lane orders an instance's lifecycle calls, and every other call to the pool is not ordered with
-respect to the others.
+Baseline calls from a pool to the backend that belong to one instance, the log, audit, device event and issue calls,
+carry its lane, and the backend handles them in the order they were sent. Calls of different instances run
+concurrently. Calls from the backend to a pool carry no lane: the manager's instance lane orders an instance's
+lifecycle calls, and every other call to the pool is not ordered with respect to the others.
+
+### A host endpoint asks the instance's own host services for its facade
+
+A `host.*` endpoint that serves a gated facade gets the facade from the host services bound to the instance with
+`TryGet<T>()` and calls it. It never builds a facade, a store or a scope of its own, so the grant, the device type
+scope, the ownership checks and the audit of a pooled plugin are the ones of a plugin in the backend, and a facade the
+host services do not hold is refused `facade_not_granted`. The pool performs no authorization or ownership check of its
+own: a stub turns a call into a request and the answer back into the SDK's result.
+
+### A facade failure crosses as a code and named values
+
+A facade that throws fails its call with a code, a message and at most 8 named string values, mapped by
+`HostFaultMapping`; a serialized exception, a stack trace or an inner exception never crosses. The pool re-creates the
+SDK or BCL exception the code stands for, and every other code becomes an internal `HostCallFailedException`. A
+secret, such as an OAuth token, a client secret, a push token, a cache or settings value or a password, never enters an
+error message or error data on either side; an error about a value names its type or its key, never the value.
+
+### A pool-to-host call that can run long carries no lane
+
+A call from a pool that a plugin awaits and that can run long, such as a peer call, an awaited workload command or a
+catch-up, carries the owner and no lane, so it neither waits behind the instance's log entries and device events nor
+holds them up, and two pooled plugins that call each other never wait on each other's lanes. A call that carries a
+timeout of its own has a deadline of that timeout plus 10 s, and every other call has 30 s. Each instance has at most 16
+outstanding calls in each direction, so a long call cannot take the places of other instances.
 
 ### Capability interfaces are read through `PluginCapabilities`
 

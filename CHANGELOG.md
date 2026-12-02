@@ -6,6 +6,17 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 
 ## [Unreleased]
 
+### Added
+
+- A plugin that runs in the default pool has the host facades its grant holds: device read, control and event
+  contribution, scenes, settings, OAuth tokens and refresh context, the distributed cache, push devices, workload
+  commands, observation and endpoint resolution, and peer calls in both directions. `TryGet<T>()` answers `null`
+  exactly when the grant does not hold the facade, the checks run in the backend as for a plugin that runs there, and a
+  refusal reaches the plugin as the exception type the SDK documents. A value or an answer larger than 1 MiB fails the
+  call with an error that names the limit, and the device state feeds, `IHttpEgress`, `IHostTlsTrust`,
+  `IObjectStorageAccess`, `IOutputPluginLocator` and `IPluginConnectionOwnership` are not available in the pool. See
+  [a pooled plugin's host services](docs/architecture/plugins.md#a-pooled-plugins-host-services).
+
 ### Fixed
 
 - An observation that completes just as an idle session writer starts waiting is appended to the stream at once. Before,
