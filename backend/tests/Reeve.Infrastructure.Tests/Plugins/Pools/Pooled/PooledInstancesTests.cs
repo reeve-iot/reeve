@@ -119,9 +119,10 @@ public sealed class PooledInstancesTests
         instances.Unbind(binding);
 
         order.Should().Equal("failing", "after");
-        var entry = logger.Entries.Should().ContainSingle().Subject;
+        var entry = logger.Logged.Should().ContainSingle().Subject;
         entry.Level.Should().Be(LogLevel.Error);
         entry.Message.Should().Contain(binding.InstanceId.ToString());
+        entry.Exception.Should().BeOfType<InvalidOperationException>().Which.Message.Should().Be("cleanup failed for failing");
     }
 
     [Fact]

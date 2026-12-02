@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using NSubstitute;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Discovery;
 using Reeve.PluginAbstractions.Reload;
@@ -395,6 +396,8 @@ public sealed class PooledPluginTests
         var cleanup = new RecordingCleanup();
         await using var rig = await PooledRig.StartAsync(cleanup: cleanup);
         var manager = Substitute.For<IPluginInstanceManager>();
+        manager.RestartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<CallResult>(new CallResult.Ok("1.0.0")));
         var recovery = new PoolLossRecovery(new ServesOnce(rig.Replicas), rig.Instances, manager, NullLogger<PoolLossRecovery>.Instance);
         await recovery.StartAsync(CancellationToken.None);
         try

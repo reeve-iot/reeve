@@ -617,36 +617,39 @@ are in [configuration](../operations/configuration.md#the-default-pool-process).
 
 The pool answers `plugin.create`, `plugin.start`, `plugin.stop`, `plugin.dispose`, `plugin.health`, the driver targets
 and the notification sink targets, then registers every endpoint set the pool process lists on the same session. The
-host services of an instance are available from the moment its create succeeded until its dispose begins. Each instance loads into its own collectible load context named
-`Plugin.<type>.<instance>`, so two instances of one type share no statics.
+host services of an instance are available from the moment its create succeeded until its dispose begins. Each
+instance loads into its own collectible load context named `Plugin.<type>.<instance>`, so two instances of one type
+share no statics.
 
 The pool keeps one slot per instance id, and every change of a slot happens under that slot's own short lock, never
 across loading, a plugin call or a pool call. A slot is creating, live, ending or gone, and a slot that is gone is
 removed. A create adds the slot atomically: an id whose slot is creating or live is refused `instance_exists`, and an
 id whose slot is ending is refused `previous_copy_running`; a slot that is already gone counts as absent. The create
 decides which of these a slot is from one read under the slot's lock, so a slot that ends between two looks is never
-answered `instance_exists`. Each start,
-stop or dispose call of an instance registers with its slot before the first line of plugin code runs, and only a live
-slot accepts one; any other call for a slot that is not live is refused `instance_unknown`. A start whose slot left
-the live state while it ran answers `instance_unknown` and reads no health. A dispose for an id that is still being
-created waits for the creation and then disposes the instance.
+answered `instance_exists`. Each start, stop or dispose call of an instance registers with its slot before the first
+line of plugin code runs, and only a live slot accepts one; any other call for a slot that is not live is refused
+`instance_unknown`. A start whose slot left the live state while it ran answers `instance_unknown` and reads no
+health. A dispose for an id that is still being created waits for the creation and then disposes the instance.
 
 The plugin's `DisposeAsync`, the dispose of its host services and the unload of its load context never run while a
-start or stop call of that instance is still running, even one the backend gave up waiting for. `plugin.dispose`
-marks the slot ending. When no start or stop call is running, the pool disposes inline and answers afterwards. When
-one is running, the pool hands the rest to a background task and answers at once. The task waits for every call that
-was running when the dispose was requested, then disposes. An instance is not started, started or stopped, and
-the state only moves in that order: a start that returns moves it to started, and a `StopAsync` begun while it is
-started moves it to stopped. A stop that began before a start returned does not count, so a start that succeeds after
-the backend gave up on it, even after a stop ran, is stopped before it is disposed. Whichever way a dispose runs, it
-calls `StopAsync` first for a started instance and never repeats a stop that began after the start returned. An inline
-dispose shares the dispose call's own deadline and cancellation between the stop and the dispose; a dispose that ran
-after other calls, and a shutdown, bound the stop by `LateStopBudget` (30 s) and, for a shutdown, by its 5 s budget. A start
-that failed or was cancelled is not stopped, and a stop that fails or overruns is logged, though an overrunning stop is
-still waited for before the dispose runs. The slot is removed when the last
-call and the dispose have ended. When the session ends, the pool stops every live slot, waits for the slots that are
-ending, and disposes all of them within 5 s, including those still being created, and creates no further instance. One
-health getter runs per instance at a time; a refresh that arrives while it runs awaits the same read.
+start or stop call of that instance is still running, even one the backend gave up waiting for. `plugin.dispose` marks
+the slot ending. When no start or stop call is running, the pool disposes inline and answers afterwards. When one is
+running, the pool hands the rest to a background task and answers at once. The task waits for every call that was
+running when the dispose was requested, then disposes. An instance is not started, started or stopped, and the state
+only moves in that order: a start that returns moves it to started, and a `StopAsync` begun while it is started moves
+it to stopped. A stop that began before a start returned does not count, so a start that succeeds after the backend
+gave up on it, even after a stop ran, is stopped before it is disposed. Whichever way a dispose runs, it calls
+`StopAsync` first for a started instance and never repeats a stop that began after the start returned. An inline
+dispose shares the dispose call's own deadline and cancellation between the stop and the dispose: the stop has no
+budget of its own and the dispose call's cancellation cuts it off. A dispose that waited for other calls to end bounds
+the stop by `LateStopBudget` (30 s). A start that failed or was cancelled is not stopped, and a stop that fails or
+overruns is logged with its cause, the budget or the dispose call's cancellation, though an overrunning stop is still
+waited for before the dispose runs. The slot is removed when the last call and the dispose have ended. When the
+session ends, the pool stops every live slot, waits for the slots that are ending, and disposes all of them, including
+those still being created, and creates no further instance. `ShutdownBudget` (5 s) bounds how long the pool waits for
+those stops and disposes. It does not cancel them, so a stop or dispose still running after the budget goes on until
+the process exits. One health getter runs per instance at a time; a refresh that arrives while it runs awaits the same
+read.
 
 The backend reads the refusals of a slot as follows. `instance_exists` and `previous_copy_running` mean the previous
 copy of the instance has not left the pool yet, so a replacement for the same id is not started before the old object
@@ -655,76 +658,91 @@ was stopped and disposed; the second one also means that a call of the old copy 
 session meets.
 
 `plugin.create` runs the plugin factory synchronously in its handler. A constructor that hangs holds one pool thread,
-and the backend's start fails at the 30 s lifecycle budget. `plugin.start` answers the plugin's health, read once the start
-returned and bounded by `PoolInstanceHost.HealthDeadline` (2 s, read through the pool's `TimeProvider`). A health getter
-that throws, or does not return within that time, makes the start answer an `Unhealthy` report whose description names
-the exception type and message or the missed deadline, and the start succeeds. The read is registered as a lifecycle
-call of the slot, so a dispose waits for a getter that is still running. A getter that never returns keeps the slot
-ending, and a create of that id answers `previous_copy_running` until the getter returns. An exception the getter
-throws itself, a `TimeoutException` included, is reported as the getter's exception, not as a missed deadline.
+and the backend's start fails at the 30 s lifecycle budget. `plugin.start` answers the plugin's health, read once the
+start returned and bounded by `PoolInstanceHost.HealthDeadline` (2 s, read through the pool's `TimeProvider`). A
+health getter that throws, or does not return within that time, makes the start answer an `Unhealthy` report whose
+description names the exception type and message or the missed deadline, and the start succeeds. The read is
+registered as a lifecycle call of the slot, so a dispose waits for a getter that is still running. A getter that never
+returns keeps the slot ending, and a create of that id answers `previous_copy_running` until the getter returns. An
+exception the getter throws itself, a `TimeoutException` included, is reported as the getter's exception, not as a
+missed deadline.
 
-A host call that waits on its instance's lane holds one of the backend's inbound slots (64 per session). A call that was
-cancelled, or whose deadline passed while it waited, keeps its slot until it reaches the head of its lane. Each side
-therefore keeps at most 48 of its own requests outstanding, which stays below the other side's inbound limit, and at
-most 16 of them for one owner, so that an instance with many slow calls cannot take every slot from the others. The
+A host call that waits on its instance's lane holds one of the backend's inbound slots (64 per session). A call that
+was cancelled, or whose deadline passed while it waited, keeps its slot until it reaches the head of its lane. Each
+side therefore keeps at most 48 of its own requests outstanding, which stays below the other side's inbound limit, and
+at most 16 of them for one owner, so that an instance with many slow calls cannot take every slot from the others. The
 owner is the instance: every host service call of an instance, and the backend's command, resync, redescribe and
-notification calls to it, carry the instance id as owner, while lifecycle, dispose, health and describe calls carry none
-and count only toward the 48. A call beyond a limit waits in a queue; among the calls that may start, the one made first
-starts first, so one owner's calls start in the order they were made while another owner's call passes them. Its
-deadline starts when the call is made and covers the time in the queue: a call that is still queued when its deadline
-passes leaves the queue at once and fails as a call that missed its deadline does, a call that starts after waiting is
-given the rest of its deadline, and a call that is cancelled or abandoned leaves the queue at once. A call that has to
-wait and every call that completes run one pass over the queue, which stops when the 48 are outstanding. A pass costs
-up to the number of waiting calls, for instance when the waiting calls all belong to owners at their limit, whereas
-leaving the queue costs the same however many calls wait. The backend gives every call a deadline: 30 s for lifecycle
-calls, dispose, commands, resync, redescribe and notifications, and 2 s for a health refresh.
+notification calls to it, carry the instance id as owner, while lifecycle, dispose, health and describe calls carry
+none and count only toward the 48. A call beyond a limit waits in a queue; among the calls that may start, the one
+made first starts first, so one owner's calls start in the order they were made while another owner's call passes
+them. Its deadline starts when the call is made and covers the time in the queue: a call that is still queued when its
+deadline passes leaves the queue at once and fails as a call that missed its deadline does, a call that starts after
+waiting is given the rest of its deadline, and a call that is cancelled or abandoned leaves the queue at once. A call
+that has to wait and every call that completes run one pass over the queue, which stops when the 48 are outstanding. A
+pass costs up to the number of waiting calls, for instance when the waiting calls all belong to owners at their limit,
+whereas leaving the queue costs the same however many calls wait. The backend gives every call a deadline: 30 s for
+lifecycle calls, dispose, commands, resync, redescribe and notifications, and 2 s for a health refresh.
 
 A failed answer carries a code, a message and optionally error data. The sender cuts the code to 128 characters, the
-message to 2048 and the data to at most 8 entries, with keys and values of at most 512 characters each; an entry beyond
-the eighth is dropped, and of two keys that are equal after the cut the first is kept. A cut never splits a surrogate
-pair. The receiver applies the same limits to what a peer sends and drops an entry whose value is null, so the
-caller's `PoolCallException` never exceeds them whatever the peer wrote; its data is empty when there are none. A
+message to 2048 and the data to at most 8 entries, with keys and values of at most 512 characters each; an entry
+beyond the eighth is dropped, and of two keys that are equal after the cut the first is kept. A cut never splits a
+surrogate pair. The receiver applies the same limits to what a peer sends and drops an entry whose value is null, so
+the caller's `PoolCallException` never exceeds them whatever the peer wrote; its data is empty when there are none. A
 request that does not fit into a frame of 1048576 bytes fails that call with `request_too_large` before anything is
 written, and the session carries on; an answer that does not fit fails with `response_too_large`.
 
 A plugin's host services call the backend through `host.log`, `host.audit`, `host.device-event`, `host.issue.raise`,
-`host.issue.clear`, `host.protect` and `host.unprotect`. Every call carries a 30 s deadline and the instance's lane, so
-the backend handles one instance's calls in the order they were sent. Calls from the backend to the pool carry no lane:
-the manager's instance lane orders an instance's lifecycle calls, and the other calls to the pool are not ordered with
-respect to each other. Log entries are queued per instance (1024 at most, the oldest dropped and counted) and sent in
-batches of at most 100; a message or exception text is cut at 4096 characters and an event name at 256 per entry, and a
-batch is closed early so that it fits in a frame. The backend writes the rendered message at the level the entry
-carries. The pool gives the plugin's logger the lowest level the backend's logger for the instance had enabled when the
-instance was created, and does not follow a later change. A batch that cannot be sent is counted as dropped, and the
-next batch reports the count. When an instance is disposed its pending entries are flushed for at most the 30 s facade
-call deadline. Data protection blocks the calling thread, because the plugin contract is synchronous. When the session
-ends the pool stops and disposes its instances within 5 s before it exits.
+`host.issue.clear`, `host.protect` and `host.unprotect`. Every call carries a 30 s deadline and the instance as its
+owner. The ordered calls (log, audit, device event and issues) also carry the instance's lane, so the backend handles
+one instance's ordered calls in the order they were sent; `host.protect` and `host.unprotect` carry no lane. Calls
+from the backend to the pool carry no lane: the manager's instance lane orders an instance's lifecycle calls, and the
+other calls to the pool are not ordered with respect to each other. Log entries are queued per instance (1024 at most,
+the oldest dropped and counted) and sent in batches of at most 100; a message or exception text is cut at 4096
+characters and an event name at 256 per entry, and a batch is closed early so that it fits in a frame. The backend
+writes the rendered message at the level the entry carries. The pool gives the plugin's logger the lowest level the
+backend's logger for the instance had enabled when the instance was created, and does not follow a later change. A
+batch that cannot be sent is counted as dropped, and the next batch reports the count. When an instance is disposed
+its pending entries are flushed for at most the 30 s facade call deadline. Data protection blocks the calling thread,
+because the plugin contract is synchronous. When the session ends the pool waits at most 5 s for its instances to stop
+and dispose before it exits.
 
 ### The backend answers the pool's host calls and stands in for the plugin
 
 The backend answers the seven `host.*` targets by calling the instance's own host services: `host.log` writes to the
-instance's logger at the entry's level with its exception text appended (a non-zero dropped count becomes one warning),
-`host.audit` passes the metadata on as JSON, `host.device-event` calls the sink member its kind names,
+instance's logger at the entry's level with its exception text appended (a non-zero dropped count becomes one
+warning), `host.audit` passes the metadata on as JSON, `host.device-event` calls the sink member its kind names,
 `host.issue.raise` and `host.issue.clear` call the issue registry, and `host.protect` and `host.unprotect` call the
 instance's data protector. A call resolves its instance among the instances bound to the replica it arrived from; any
-other id is refused `instance_unknown`. A facade that throws fails only that call, so the session carries on, and the failure travels as a
-code with string data. `HostFaultMapping` maps `PluginPermissionDeniedException` to `permission_denied` (data `permission`),
-`PeerPluginNotAvailableException` to `peer_not_available` (data `pluginTypeId` and, when its message has one, `detail`),
-`PeerPluginAmbiguousException` to `peer_ambiguous` (data `pluginTypeId` and `matchCount`), `PeerInvokeException` to
-`peer_failed`, an `ArgumentException` or a type derived from it to `argument_invalid`, and `NotSupportedException` and
-`InvalidOperationException` themselves, never a derived type, to `not_supported` and `invalid_operation`. A
-`PoolCallException` keeps its code and data. Anything else is `host_failed` with the exception's type name and message
-and no stack trace, inner exception or other text. A cancellation is not a fault and is not mapped. In the pool,
-`HostCalls` turns the code back into the SDK exception of the same type, with the same message, type id and match count
-for the peer exceptions: `deadline_exceeded` becomes a `TimeoutException`, `request_too_large` an `ArgumentException`
-that names the target and the frame limit, and any other code, or a code whose data lacks a member it needs, a
-`HostCallFailedException` that carries the target, the code and the data. A call for a gated facade the instance's host
-services do not hold is refused `facade_not_granted`. The baseline calls (audit, device event, issue, log) wait on the
-instance's lane; the data protector blocks its calling thread and carries the owner but no lane. A canonical state whose JSON does not fit its device type is
-refused `value_not_carried` with the device type in the message, and the sink is not called.
+other id is refused `instance_unknown`. A facade that throws fails only that call, so the session carries on, and the
+failure travels as a code with string data. `HostFaultMapping` maps `PluginPermissionDeniedException` to
+`permission_denied` (data `permission`), `PeerPluginNotAvailableException` to `peer_not_available` (data
+`pluginTypeId` and, when its message has one, `detail`), `PeerPluginAmbiguousException` to `peer_ambiguous` (data
+`pluginTypeId` and `matchCount`), `PeerInvokeException` to `peer_failed`, an `ArgumentException` or a type derived
+from it to `argument_invalid`, and `NotSupportedException` and `InvalidOperationException` themselves, never a derived
+type, to `not_supported` and `invalid_operation`. A `PoolCallException` keeps its code and data. An
+`OperationCanceledException` that a facade throws while the call itself is not cancelled means the host cancelled the
+work, for example on its own timeout: it is answered `host_cancelled` with the exception's message and no data. One
+thrown because the call was cancelled, by the caller or by the deadline, is not mapped, because nobody waits for its
+answer. Anything else is `host_failed` with the exception's type name and message and no stack trace, inner exception
+or other text. Only `host_failed` is logged on the backend, at Error with the exception, the target and the instance
+id and never the request; the mapped faults are expected outcomes and are not logged. In the pool, `HostCalls` turns
+the code back into the SDK exception of the same type, with the message, and the type id and match count for the peer
+exceptions: `host_cancelled` becomes an `OperationCanceledException`, `deadline_exceeded` a `TimeoutException`,
+`request_too_large` an `ArgumentException` that names the target and the frame limit, and any other code, or a code
+whose data lacks a member it needs, a `HostCallFailedException` that names the target and carries the code and the
+data. The detail of a `PeerPluginNotAvailableException` travels in the error data and is cut to the data limit (512
+characters), so a longer detail does not come back whole. A call for a gated facade the instance's host services do
+not hold is refused `facade_not_granted`. The baseline calls (audit, device event, issue, log) wait on the instance's
+lane; the data protector blocks its calling thread and carries the owner but no lane. A canonical state whose JSON
+does not fit its device type is refused `value_not_carried` with the device type in the message, and the sink is not
+called.
 
 A pooled plugin appears to the backend as an ordinary `IPluginFactory` and `IReevePlugin`. The factory answers from the
 type descriptor the pool produced and makes no pool call to create a plugin.
+
+Text that a pool answers and the backend stores, shows or puts into an exception is cut to 2048 characters, the limit of
+an error message: the reason of a redescribe result, the unknown kind named in its failure, the message of a health
+report, and the channel name and error of a test notification result.
 
 The descriptor is stored as data in `integration.plugin_type_descriptors`, keyed by the lower-cased type id, the SHA-256
 of the plugin assembly and the build of the backend that stored it. A row belongs to one build: a replica reads only the
@@ -779,13 +797,13 @@ casts it. The proxy answers `IInputPlugin`, `INotificationSink` and `IOutputPlug
 Blocks, triggers and alert subscribers of a pooled type still load in the backend.
 
 A pooled plugin has the baseline host services: logger, audit sink, device events, issue registry, data protector, a
-cache local to the pool process, the replica id and the granted permissions and device types. The backend names the gated facades the
-instance's host services hold in `CreateInstanceRequest.Facades`, and `TryGet<T>()` answers the stub registered for `T`
-only when its facade name is among them; it creates the stub at the first call, answers the same object afterwards and
-disposes it with the host services. No gated facade has a stub yet, so `TryGet<T>()` answers null for every gated
-facade and a type that needs one is not listed. Of the capabilities of a plugin only the
-driver, the output and the notification capabilities are carried for a listed type: its discovery, onboarding, peer
-calls, HTTP endpoints, views, flows, drain and camera sources are not available.
+cache local to the pool process, the replica id and the granted permissions and device types. The backend names the
+gated facades the instance's host services hold in `CreateInstanceRequest.Facades`, and `TryGet<T>()` answers the stub
+registered for `T` only when its facade name is among them; it creates the stub at the first call, answers the same
+object afterwards and disposes it with the host services. No gated facade has a stub yet, so `TryGet<T>()` answers
+null for every gated facade and a type that needs one is not listed. Of the capabilities of a plugin only the driver,
+the output and the notification capabilities are carried for a listed type: its discovery, onboarding, peer calls,
+HTTP endpoints, views, flows, drain and camera sources are not available.
 
 ### A lost pool restarts its instances
 
@@ -797,10 +815,11 @@ observes the loss, before any restart, and everything bound to an instance is re
 once, and the cleanups registered for an unbound instance run once for it, outside any lock and in registration order,
 with a cleanup that throws logged and not stopping the others. A start that fails, a dispose and the loss of the pool
 each end in that removal; a binding that a restart's new copy replaces is cleaned up when the new copy binds, and the
-dispose of the old copy afterwards removes nothing. A restart waits for the next replica of the pool, so the instances come
-back when the supervisor has relaunched it. The wait is part of the 30 s start bound: when the relaunch outlasts it, the
-restart fails with the start bound's message and the manager's recovery sweep starts the instance again with its
-backoff. The service stops before the instances do and requests no restart once the host is stopping.
+dispose of the old copy afterwards removes nothing. Bindings still held when the host shuts down are released when
+each instance is disposed. A restart waits for the next replica of the pool, so the instances come back when the
+supervisor has relaunched it. The wait is part of the 30 s start bound: when the relaunch outlasts it, the restart
+fails with the start bound's message and the manager's recovery sweep starts the instance again with its backoff. The
+service stops before the instances do and requests no restart once the host is stopping.
 
 ### The pool process reports why it ended in its exit code
 

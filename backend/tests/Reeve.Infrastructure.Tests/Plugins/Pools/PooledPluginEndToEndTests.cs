@@ -39,7 +39,7 @@ public sealed class PooledPluginEndToEndTests : PooledManagerTestBase, IAsyncLif
             Options.Create(new PluginPoolsOptions { Default = pool }),
             TimeProvider.System,
             NullLoggerFactory.Instance,
-            [new BaselineHostEndpoints(instances)],
+            [new BaselineHostEndpoints(new HostEndpoints(instances, NullLogger<HostEndpoints>.Instance))],
             new TestHostApplicationLifetime());
         var types = new PooledPluginTypes(
             StoredFixtureDescriptor(),

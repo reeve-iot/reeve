@@ -150,7 +150,7 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
         }),
         TimeProvider.System,
         NullLoggerFactory.Instance,
-        [new BaselineHostEndpoints(instances)],
+        [new BaselineHostEndpoints(new HostEndpoints(instances, NullLogger<HostEndpoints>.Instance))],
         new TestHostApplicationLifetime());
 
     private PooledPluginTypes NewTypes()

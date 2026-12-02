@@ -77,7 +77,7 @@ public sealed class PooledShutdownOrderTests : PooledManagerTestBase, IAsyncLife
             }),
             TimeProvider.System,
             NullLoggerFactory.Instance,
-            [new BaselineHostEndpoints(instances)],
+            [new BaselineHostEndpoints(new HostEndpoints(instances, NullLogger<HostEndpoints>.Instance))],
             new TestHostApplicationLifetime());
         var types = new PooledPluginTypes(
             StoredFixtureDescriptor(), supervisor, instances, TimeProvider.System,

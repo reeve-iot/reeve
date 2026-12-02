@@ -13,7 +13,7 @@ internal static class PoolErrorLimits
         return text[..length];
     }
 
-    public static Dictionary<string, string>? CutData(IReadOnlyDictionary<string, string?>? data)
+    public static Dictionary<string, string>? CutData(IReadOnlyDictionary<string, string>? data)
     {
         if (data is null || data.Count == 0)
         {

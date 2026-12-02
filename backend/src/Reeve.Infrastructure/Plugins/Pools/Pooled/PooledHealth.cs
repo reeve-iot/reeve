@@ -37,7 +37,7 @@ internal sealed class PooledHealth(Func<Task<PluginHealthReport>> read, TimeProv
     {
         lock (gate)
         {
-            current = report;
+            current = Bounded(report);
         }
     }
 
@@ -69,7 +69,7 @@ internal sealed class PooledHealth(Func<Task<PluginHealthReport>> read, TimeProv
         PluginHealthReport report;
         try
         {
-            report = await read().ConfigureAwait(false);
+            report = Bounded(await read().ConfigureAwait(false));
         }
         catch (PoolCallException exception)
         {
@@ -88,6 +88,9 @@ internal sealed class PooledHealth(Func<Task<PluginHealthReport>> read, TimeProv
 
         refresh.SetResult();
     }
+
+    private static PluginHealthReport Bounded(PluginHealthReport report) =>
+        report with { Message = PoolCallLimits.CutMessage(report.Message) };
 
     private PluginHealthReport Failed(PoolCallException exception) => exception.Code switch
     {

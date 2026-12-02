@@ -19,9 +19,9 @@ public sealed class PoolInstanceTests
         var slot = new PoolInstanceSlot(Guid.NewGuid(), _ => { });
         var instance = new PoolInstance(slot.InstanceId, new StubPlugin(), context, new FailingServices(), slot);
         slot.Publish(instance);
-        var ticket = slot.BeginDispose()!;
+        var call = slot.ContinueDispose();
 
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => instance.DisposeAsync(ticket.Call, TimeProvider.System, Timeout.InfiniteTimeSpan, NullLogger.Instance, CancellationToken.None));
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => instance.DisposeAsync(call, TimeProvider.System, Timeout.InfiniteTimeSpan, NullLogger.Instance, CancellationToken.None));
 
         failure.Message.Should().Be("services refused");
         unloaded.Should().BeTrue();

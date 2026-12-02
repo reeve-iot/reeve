@@ -123,7 +123,7 @@ public sealed class PoolSessionReceivedErrorTests
         public async ValueTask DisposeAsync()
         {
             await shutdown.CancelAsync();
-            await End;
+            await End.WaitAsync(HangGuard);
             await session.DisposeAsync();
             await streams.DisposeAsync();
             shutdown.Dispose();

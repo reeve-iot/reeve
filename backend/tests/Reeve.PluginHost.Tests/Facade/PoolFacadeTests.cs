@@ -187,6 +187,37 @@ public sealed class PoolFacadeTests
     }
 
     [Fact]
+    public async Task After_dispose_a_lookup_answers_the_stub_it_had_created_and_null_for_the_rest_without_creating_or_throwing()
+    {
+        var created = new List<string>();
+        var facades = new PoolFacades(
+            new CreateInstanceRequest(Guid.NewGuid(), "type", "path", new Dictionary<string, string>(), "replica", [], true, [], 0, Facades: [HostFacades.Cache, HostFacades.Settings]),
+            new HostCalls(Guid.NewGuid(), new CapturingCaller()),
+            TimeProvider.System,
+            NullLogger.Instance);
+        facades.Add(HostFacades.Cache, () =>
+        {
+            created.Add("cache");
+            return new CacheStub();
+        });
+        facades.Add(HostFacades.Settings, () =>
+        {
+            created.Add("settings");
+            return new SettingsStub();
+        });
+        var stub = facades.TryGet<CacheStub>();
+        await facades.DisposeAsync();
+
+        var afterwards = () => (facades.TryGet<CacheStub>(), facades.TryGet<SettingsStub>(), facades.TryGet<string>());
+
+        var answers = afterwards.Should().NotThrow().Subject;
+        answers.Item1.Should().BeSameAs(stub);
+        answers.Item2.Should().BeNull();
+        answers.Item3.Should().BeNull();
+        created.Should().Equal("cache");
+    }
+
+    [Fact]
     public async Task Calls_to_the_backend_carry_the_instances_lane()
     {
         await using var rig = await PoolRig.StartAsync();
@@ -238,6 +269,10 @@ public sealed class PoolFacadeTests
         (await Assert.ThrowsAsync<PoolCallException>(() => raised!)).Code.Should().Be(PluginCallCodes.ValueNotCarried);
         (await Assert.ThrowsAsync<PoolCallException>(() => reported!)).Code.Should().Be(PluginCallCodes.ValueNotCarried);
     }
+
+    private sealed class CacheStub;
+
+    private sealed class SettingsStub;
 
     private sealed record MismatchedDevice() : CanonicalDevice(Guid.Empty, "source-1", "Mismatched", DeviceType.Switch, true, null);
 

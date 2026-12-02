@@ -35,7 +35,7 @@ internal sealed class PooledRig : IAsyncDisposable
         poolCaller = new GatedPoolCaller(Pair.B, Pair.TimeB);
         Host = new PoolInstanceHost(poolCaller, HostTime, NullLoggerFactory.Instance);
         Host.Register(Pair.B);
-        new BaselineHostEndpoints(Instances).Register(Pair.A, ReplicaId);
+        new BaselineHostEndpoints(new HostEndpoints(Instances, NullLogger<HostEndpoints>.Instance)).Register(Pair.A, ReplicaId);
         backendCaller = new GatedPoolCaller(Pair.A, Time);
         Calls = new RecordingPoolCaller(backendCaller);
         Replicas = new FixedReplicas(new PoolReplica(PoolIds.Default, ReplicaId, Environment.ProcessId, Calls, lost.Token));

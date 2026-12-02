@@ -52,6 +52,7 @@ internal sealed class HostCalls(Guid instanceId, IPoolCaller host)
                 && data.TryGetValue(HostFaultData.MatchCount, out var matchCount)
                 && int.TryParse(matchCount, NumberStyles.None, CultureInfo.InvariantCulture, out var count) =>
                 new PeerPluginAmbiguousException(pluginTypeId, count),
+            HostFaultCodes.HostCancelled => new OperationCanceledException(exception.Message),
             HostFaultCodes.PeerFailed => new PeerInvokeException(exception.Message),
             HostFaultCodes.ArgumentInvalid => new ArgumentException(exception.Message),
             HostFaultCodes.InvalidOperation => new InvalidOperationException(exception.Message),

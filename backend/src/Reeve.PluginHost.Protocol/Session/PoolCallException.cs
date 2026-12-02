@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace Reeve.PluginHost.Protocol.Session;
 
 public sealed class PoolCallException : Exception
@@ -43,4 +45,7 @@ public static class PoolCallLimits
     public const int MaxErrorDataEntries = 8;
     public const int MaxErrorDataKeyLength = 512;
     public const int MaxErrorDataValueLength = 512;
+
+    [return: NotNullIfNotNull(nameof(text))]
+    public static string? CutMessage(string? text) => text is null ? null : PoolErrorLimits.Cut(text, MaxErrorMessageLength);
 }

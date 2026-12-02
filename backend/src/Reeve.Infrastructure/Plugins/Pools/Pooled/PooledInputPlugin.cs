@@ -3,6 +3,7 @@ using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
@@ -41,10 +42,10 @@ internal sealed class PooledInputPlugin(PooledPlugin owner, InstanceCapabilities
         return answer.Kind switch
         {
             RedescribeAnswer.Described => new RedescribeResult.Described(answer.Devices ?? [], answer.ReplacesSourceIds, answer.Replacements),
-            RedescribeAnswer.Unreachable => new RedescribeResult.Unreachable(answer.Reason ?? string.Empty),
+            RedescribeAnswer.Unreachable => new RedescribeResult.Unreachable(PoolCallLimits.CutMessage(answer.Reason) ?? string.Empty),
             RedescribeAnswer.NotOwner => new RedescribeResult.NotOwner(),
-            RedescribeAnswer.NotSupported => new RedescribeResult.NotSupported(answer.Reason),
-            _ => throw new PooledPluginCallException(PluginCallCodes.PluginFailed, $"The plugin answered a redescribe result of the unknown kind '{answer.Kind}'."),
+            RedescribeAnswer.NotSupported => new RedescribeResult.NotSupported(PoolCallLimits.CutMessage(answer.Reason)),
+            _ => throw new PooledPluginCallException(PluginCallCodes.PluginFailed, $"The plugin answered a redescribe result of the unknown kind '{PoolCallLimits.CutMessage(answer.Kind)}'."),
         };
     }
 

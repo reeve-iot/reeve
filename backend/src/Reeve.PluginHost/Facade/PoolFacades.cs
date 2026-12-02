@@ -23,7 +23,6 @@ internal sealed partial class PoolFacades : IAsyncDisposable
     {
         lock (gate)
         {
-            ObjectDisposedException.ThrowIf(disposed, this);
             if (!registrations.TryGetValue(typeof(T), out var registration) || !granted.Contains(registration.FacadeName))
             {
                 return null;
@@ -31,6 +30,11 @@ internal sealed partial class PoolFacades : IAsyncDisposable
 
             if (registration.Stub is null)
             {
+                if (disposed)
+                {
+                    return null;
+                }
+
                 registration.Stub = registration.Create();
                 created.Add(registration.Stub);
             }

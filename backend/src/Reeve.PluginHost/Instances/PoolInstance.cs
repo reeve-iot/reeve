@@ -91,7 +91,15 @@ internal sealed partial class PoolInstance(
         catch (Exception exception) when ((exception is TimeoutException or OperationCanceledException) && !running.IsCompleted)
         {
             await cancellation.CancelAsync().ConfigureAwait(false);
-            LogLateStopOverran(logger, instanceId, budget);
+            if (exception is TimeoutException)
+            {
+                LogLateStopOverran(logger, instanceId, budget);
+            }
+            else
+            {
+                LogLateStopCutOff(logger, instanceId);
+            }
+
             await running.ContinueWith(static _ => { }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default)
                 .ConfigureAwait(false);
         }
@@ -249,6 +257,9 @@ internal sealed partial class PoolInstance(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The StopAsync of the instance {InstanceId} before its dispose did not return within {Budget}; the dispose waits for it.")]
     private static partial void LogLateStopOverran(ILogger logger, Guid instanceId, TimeSpan budget);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The StopAsync of the instance {InstanceId} before its dispose was cut off by the cancellation of the dispose call; the dispose waits for it.")]
+    private static partial void LogLateStopCutOff(ILogger logger, Guid instanceId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The StopAsync of the instance {InstanceId} before its dispose failed.")]
     private static partial void LogLateStopFailed(ILogger logger, Exception exception, Guid instanceId);

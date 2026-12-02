@@ -113,6 +113,16 @@ public sealed class HostCallsTests
     }
 
     [Fact]
+    public async Task A_cancellation_by_the_host_becomes_an_operation_canceled_exception_with_its_message()
+    {
+        var calls = Failing(HostFaultCodes.HostCancelled, "The facade gave up.");
+
+        var failure = await Assert.ThrowsAsync<OperationCanceledException>(() => calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None));
+
+        failure.Message.Should().Be("The facade gave up.");
+    }
+
+    [Fact]
     public async Task An_exceeded_deadline_becomes_a_timeout_exception_with_its_message()
     {
         var calls = Failing(PoolCallCodes.DeadlineExceeded, "The call did not finish in time.");

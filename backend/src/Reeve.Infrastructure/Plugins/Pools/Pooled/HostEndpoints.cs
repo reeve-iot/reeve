@@ -1,11 +1,12 @@
 using System.Text.Json.Serialization.Metadata;
+using Microsoft.Extensions.Logging;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
-internal sealed class HostEndpoints(PooledInstances instances)
+internal sealed partial class HostEndpoints(PooledInstances instances, ILogger<HostEndpoints> logger)
 {
     public void Handle<TRequest, TResponse>(
         PoolSession session,
@@ -24,9 +25,15 @@ internal sealed class HostEndpoints(PooledInstances instances)
             {
                 return await handler(binding, request, cancellationToken).ConfigureAwait(false);
             }
-            catch (Exception exception) when (exception is not (PoolCallException or OperationCanceledException))
+            catch (Exception exception) when (exception is not PoolCallException && (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested))
             {
-                throw HostFaultMapping.ToCallException(exception);
+                var fault = HostFaultMapping.ToCallException(exception);
+                if (fault.Code == HostFaultCodes.HostFailed)
+                {
+                    LogFacadeFailed(logger, exception, target, instanceId);
+                }
+
+                throw fault;
             }
         });
 
@@ -34,4 +41,7 @@ internal sealed class HostEndpoints(PooledInstances instances)
         where T : class =>
         binding.HostServices.TryGet<T>()
         ?? throw new PoolCallException(HostFaultCodes.FacadeNotGranted, $"The instance's host services hold no {typeof(T).Name}.");
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The host facade behind {Target} failed for the plugin instance {InstanceId:N}.")]
+    private static partial void LogFacadeFailed(ILogger logger, Exception exception, string target, Guid instanceId);
 }

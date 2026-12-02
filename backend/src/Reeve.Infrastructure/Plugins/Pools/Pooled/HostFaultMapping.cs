@@ -29,6 +29,7 @@ internal static class HostFaultMapping
                     [HostFaultData.PluginTypeId] = ambiguous.PluginTypeId,
                     [HostFaultData.MatchCount] = ambiguous.MatchCount.ToString(CultureInfo.InvariantCulture),
                 }),
+            OperationCanceledException => new PoolCallException(HostFaultCodes.HostCancelled, exception.Message, NoData),
             PeerInvokeException => new PoolCallException(HostFaultCodes.PeerFailed, exception.Message, NoData),
             ArgumentException => new PoolCallException(HostFaultCodes.ArgumentInvalid, exception.Message, NoData),
             _ when exception.GetType() == typeof(NotSupportedException) => new PoolCallException(HostFaultCodes.NotSupported, exception.Message, NoData),

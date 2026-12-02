@@ -8,9 +8,8 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
-internal sealed partial class BaselineHostEndpoints(PooledInstances instances) : IPoolHostEndpoints
+internal sealed partial class BaselineHostEndpoints(HostEndpoints endpoints) : IPoolHostEndpoints
 {
-    private readonly HostEndpoints endpoints = new(instances);
 
     public void Register(PoolSession session, PoolReplicaId replicaId)
     {

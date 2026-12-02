@@ -135,16 +135,22 @@ public sealed class PoolHostServicesTests
     }
 
     [Fact]
-    public async Task A_stub_asked_for_after_the_host_services_are_disposed_is_refused()
+    public async Task A_stub_never_asked_for_before_the_host_services_are_disposed_is_not_created_afterwards()
     {
+        var created = 0;
         var services = NewServices(["a"]);
-        services.Facades.Add("a", () => new SyncStub());
+        services.Facades.Add("a", () =>
+        {
+            created++;
+            return new SyncStub();
+        });
         await services.DisposeAsync();
         IPluginHostServices host = services;
 
-        var ask = () => host.TryGet<SyncStub>();
+        var ask = () => (host.TryGet<SyncStub>(), host.Has<SyncStub>());
 
-        ask.Should().Throw<ObjectDisposedException>();
+        ask.Should().NotThrow().Subject.Should().Be((null, false));
+        created.Should().Be(0);
     }
 
     private static PoolHostServices NewServices(IReadOnlyList<string> facades, ILoggerFactory? logs = null)
