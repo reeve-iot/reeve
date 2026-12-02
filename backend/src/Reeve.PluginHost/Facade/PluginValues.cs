@@ -20,6 +20,20 @@ internal static class PluginValues
         }
     }
 
+    public static JsonElement ToElement<TValue>(TValue value)
+    {
+        try
+        {
+            return JsonSerializer.SerializeToElement(value, typeof(TValue), JsonSerializerOptions.Web);
+        }
+        catch (Exception exception) when (exception is NotSupportedException or JsonException or InvalidOperationException)
+        {
+            throw new PoolCallException(
+                PluginCallCodes.ValueNotCarried,
+                $"A value of type {typeof(TValue).FullName} cannot be carried as JSON: {exception.Message}");
+        }
+    }
+
     public static TValue? FromElement<TValue>(JsonElement element)
     {
         try

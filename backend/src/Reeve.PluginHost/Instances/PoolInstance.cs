@@ -13,7 +13,7 @@ internal sealed partial class PoolInstance(
     PoolPluginLoadContext context,
     IAsyncDisposable services,
     PoolInstanceSlot slot,
-    Action<OAuthRefreshContext?>? forwardRefreshContext = null)
+    Action<OAuthRefreshContext?> forwardRefreshContext)
 {
     private const int NotStarted = 0;
     private const int Started = 1;
@@ -199,9 +199,7 @@ internal sealed partial class PoolInstance(
 
     private Task InOwnerScope(Func<CancellationToken, Task> call, CancellationToken cancellationToken)
     {
-        using (forwardRefreshContext is null
-            ? OAuthRefreshContextRegistry.EnterOwnerScope(instanceId)
-            : OAuthRefreshContextRegistry.EnterOwnerScope(instanceId, forwardRefreshContext))
+        using (OAuthRefreshContextRegistry.EnterOwnerScope(instanceId, forwardRefreshContext))
         {
             return call(cancellationToken);
         }

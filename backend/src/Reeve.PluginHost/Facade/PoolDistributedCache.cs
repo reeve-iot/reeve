@@ -56,5 +56,14 @@ internal sealed class PoolDistributedCache(Guid instanceId, HostCalls calls) : I
             PoolProtocolJson.Default.PoolEmpty,
             ct);
 
-    private static long? Milliseconds(TimeSpan? ttl) => ttl is { } value ? value.Ticks / TimeSpan.TicksPerMillisecond : null;
+    private static long? Milliseconds(TimeSpan? ttl)
+    {
+        if (ttl is not { } value)
+        {
+            return null;
+        }
+
+        var milliseconds = value.Ticks / TimeSpan.TicksPerMillisecond;
+        return value.Ticks % TimeSpan.TicksPerMillisecond > 0 ? milliseconds + 1 : milliseconds;
+    }
 }

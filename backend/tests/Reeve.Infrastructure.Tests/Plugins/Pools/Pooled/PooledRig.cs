@@ -33,11 +33,12 @@ internal sealed class PooledRig : IAsyncDisposable
         Instances = cleanup is null ? new PooledInstances() : new PooledInstances([cleanup], NullLogger<PooledInstances>.Instance);
         Pair = new SessionPair(sessionOptions, Time);
         poolCaller = new GatedPoolCaller(Pair.B, Pair.TimeB);
-        Host = new PoolInstanceHost(poolCaller, HostTime, NullLoggerFactory.Instance);
+        PoolCalls = new RecordingPoolCaller(poolCaller);
+        Host = new PoolInstanceHost(PoolCalls, HostTime, NullLoggerFactory.Instance);
         Host.Register(Pair.B);
         new BaselineHostEndpoints(new HostEndpoints(Instances, BackendLog)).Register(Pair.A, ReplicaId);
         new DeviceHostEndpoints(new HostEndpoints(Instances, BackendLog)).Register(Pair.A, ReplicaId);
-        new DataHostEndpoints(new HostEndpoints(Instances, BackendLog)).Register(Pair.A, ReplicaId);
+        new DataHostEndpoints(new HostEndpoints(Instances, BackendLog), Instances).Register(Pair.A, ReplicaId);
         backendCaller = new GatedPoolCaller(Pair.A, Time);
         Calls = new RecordingPoolCaller(backendCaller);
         Replicas = new FixedReplicas(new PoolReplica(PoolIds.Default, ReplicaId, Environment.ProcessId, Calls, lost.Token));
@@ -47,6 +48,8 @@ internal sealed class PooledRig : IAsyncDisposable
     }
 
     public RecordingLogger<HostEndpoints> BackendLog { get; } = new();
+
+    public RecordingPoolCaller PoolCalls { get; }
 
     public ObservedTimeProvider Time { get; } = new();
 

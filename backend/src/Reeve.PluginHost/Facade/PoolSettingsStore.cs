@@ -42,7 +42,7 @@ internal sealed class PoolSettingsStore(Guid instanceId, HostCalls calls) : IInt
     public Task SaveValueAsync<TValue>(string integrationKey, string settingKey, TValue value, DateTimeOffset updatedAtUtc, CancellationToken cancellationToken) =>
         calls.CallAsync(
             HostTargets.SettingsValueSave,
-            () => new SettingsValueSaveRequest(instanceId, integrationKey, settingKey, PluginValues.ToElement(value), updatedAtUtc),
+            () => new SettingsValueSaveRequest(instanceId, integrationKey, settingKey, PluginValues.ToElement<TValue>(value), updatedAtUtc),
             PoolPluginJson.Default.SettingsValueSaveRequest,
             PoolProtocolJson.Default.PoolEmpty,
             cancellationToken);

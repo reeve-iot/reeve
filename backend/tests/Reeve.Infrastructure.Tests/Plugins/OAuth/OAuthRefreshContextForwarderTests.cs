@@ -14,15 +14,23 @@ public sealed class OAuthRefreshContextForwarderTests
     private static readonly OAuthRefreshContext Context = new("https://provider.example/token", "client-id", "client-secret");
 
     [Fact]
-    public async Task A_scope_without_a_forwarder_writes_the_registry_as_before()
+    public void A_scope_without_a_forwarder_writes_the_registry_as_before()
     {
-        var plugin = new RegisteringPlugin(Guid.NewGuid());
+        var instanceId = Guid.NewGuid();
 
-        await RunAsync(plugin, null);
+        using (PluginOAuthRefreshContexts.EnterOwnerScope(instanceId))
+        {
+            OAuthRefreshContextRegistry.Register(instanceId, Context);
+        }
 
-        plugin.RegisterFailure.Should().BeNull();
-        plugin.WrittenLocallyAfterRegister.Should().BeTrue();
-        PluginOAuthRefreshContexts.TryGet(plugin.InstanceId, out _).Should().BeFalse();
+        PluginOAuthRefreshContexts.TryGet(instanceId, out var found).Should().BeTrue();
+        found.Should().Be(Context);
+        using (PluginOAuthRefreshContexts.EnterOwnerScope(instanceId))
+        {
+            OAuthRefreshContextRegistry.Remove(instanceId);
+        }
+
+        PluginOAuthRefreshContexts.TryGet(instanceId, out _).Should().BeFalse();
     }
 
     [Fact]
@@ -57,7 +65,7 @@ public sealed class OAuthRefreshContextForwarderTests
         PluginOAuthRefreshContexts.TryGet(plugin.InstanceId, out _).Should().BeFalse();
     }
 
-    private static async Task RunAsync(RegisteringPlugin plugin, Action<OAuthRefreshContext?>? forward)
+    private static async Task RunAsync(RegisteringPlugin plugin, Action<OAuthRefreshContext?> forward)
     {
         var context = new PoolPluginLoadContext(PoolFixtureAssemblies.PathOf("PluginForPool"), "pool-oauth-scope-test");
         var slot = new PoolInstanceSlot(plugin.InstanceId, _ => { });

@@ -8,6 +8,7 @@ using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.Tests.Shared;
 using Xunit;
@@ -32,6 +33,7 @@ public sealed class PooledOAuthRefreshContextTests
         FacadeOutcome.Of(probe).Should().ContainSingle().Which.Failed.Should().BeFalse();
         PluginOAuthRefreshContexts.TryGet(instanceId, out var found).Should().BeTrue();
         found.Should().Be(Context);
+        ExpectCrossing(rig, instanceId, sets: 1, clears: 0);
         await instance.Plugin.DisposeAsync();
     }
 
@@ -65,6 +67,7 @@ public sealed class PooledOAuthRefreshContextTests
         probe.Lines().Should().Contain("late-registered").And.NotContain(line => line.StartsWith("late-failed", StringComparison.Ordinal));
         PluginOAuthRefreshContexts.TryGet(instanceId, out var found).Should().BeTrue();
         found.Should().Be(Context);
+        ExpectCrossing(rig, instanceId, sets: 1, clears: 0);
         await instance.Plugin.DisposeAsync();
     }
 
@@ -84,6 +87,7 @@ public sealed class PooledOAuthRefreshContextTests
         outcome.Field("type").Should().Be(nameof(InvalidOperationException));
         PluginOAuthRefreshContexts.TryGet(other, out _).Should().BeFalse();
         PluginOAuthRefreshContexts.TryGet(instanceId, out _).Should().BeFalse();
+        ExpectCrossing(rig, instanceId, sets: 0, clears: 0);
         await instance.Plugin.DisposeAsync();
     }
 
@@ -101,6 +105,7 @@ public sealed class PooledOAuthRefreshContextTests
 
         FacadeOutcome.Of(probe).Should().ContainSingle().Which.Failed.Should().BeFalse();
         PluginOAuthRefreshContexts.TryGet(instanceId, out _).Should().BeFalse();
+        ExpectCrossing(rig, instanceId, sets: 0, clears: 1);
         await instance.Plugin.DisposeAsync();
     }
 
@@ -123,11 +128,13 @@ public sealed class PooledOAuthRefreshContextTests
             var instance = rig.NewInstance(instanceId, ("probe", probe.Path), ("facade", "oauth.register"), ("facade-arg", Registration(instanceId)));
             await instance.Plugin.StartAsync(CancellationToken.None);
             PluginOAuthRefreshContexts.TryGet(instanceId, out _).Should().BeTrue();
+            ExpectCrossing(rig, instanceId, sets: 1, clears: 0);
 
             if (poolLost)
             {
                 await rig.LoseReplica();
                 await AwaitAsync(cleanup.Called, "the cleanup of the lost pool's binding");
+                PluginOAuthRefreshContexts.TryGet(instanceId, out _).Should().BeFalse();
                 await instance.Plugin.DisposeAsync();
             }
             else
@@ -142,6 +149,16 @@ public sealed class PooledOAuthRefreshContextTests
             await recovery.StopAsync(CancellationToken.None);
             recovery.Dispose();
         }
+    }
+
+    private static void ExpectCrossing(PooledRig rig, Guid instanceId, int sets, int clears)
+    {
+        rig.PoolCalls.CountOf(HostTargets.OAuthRefreshContextSet).Should().Be(sets);
+        rig.PoolCalls.CountOf(HostTargets.OAuthRefreshContextClear).Should().Be(clears);
+        var owner = instanceId.ToString("N");
+        rig.PoolCalls.OwnersOf(HostTargets.OAuthRefreshContextSet).Should().OnlyContain(candidate => candidate == owner);
+        rig.PoolCalls.OwnersOf(HostTargets.OAuthRefreshContextClear).Should().OnlyContain(candidate => candidate == owner);
+        rig.PoolCalls.UrgencyOf(HostTargets.OAuthRefreshContextSet).Should().OnlyContain(urgent => urgent);
     }
 
     private static string Registration(Guid instanceId) =>

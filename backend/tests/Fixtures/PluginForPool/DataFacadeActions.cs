@@ -10,6 +10,10 @@ public sealed record FixtureSetting(string Name, int Count, DateTimeOffset At, I
 [JsonSerializable(typeof(FixtureSetting))]
 internal sealed partial class FixtureSettingJson : JsonSerializerContext;
 
+public record FixtureBase(string Name);
+
+public sealed record FixtureDerived(string Name, string Extra) : FixtureBase(Name);
+
 public sealed class DataFacadeActions : IFixtureFacadeActions
 {
     private static readonly DateTimeOffset Stamp = new(2026, 5, 6, 7, 8, 9, TimeSpan.Zero);
@@ -68,6 +72,15 @@ public sealed class DataFacadeActions : IFixtureFacadeActions
                 },
                 context.Token);
         },
+        ["settings.declared"] = async context =>
+            await Settings(context).WithSettingsStoreAsync(
+                async (store, token) =>
+                {
+                    FixtureBase value = new FixtureDerived("lamp", "extra");
+                    await store.SaveValueAsync("integration", "declared", value, Stamp, token);
+                    return "saved";
+                },
+                context.Token),
         ["settings.missing"] = async context =>
             await Settings(context).WithSettingsStoreAsync(
                 async (store, token) =>

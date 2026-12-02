@@ -247,6 +247,37 @@ public sealed class DataFacadeTests
     }
 
     [Fact]
+    public async Task A_ttl_below_one_millisecond_arrives_as_one_millisecond_and_never_as_zero()
+    {
+        await using var rig = await PooledRig.StartAsync();
+        var probe = rig.NewProbe();
+        var arg = JsonSerializer.Serialize(new { key = "k", value = "v", ttlSeconds = 0.0005 }, JsonSerializerOptions.Web);
+        var instance = rig.NewInstance(("probe", probe.Path), ("facade", "cache.set"), ("facade-arg", arg));
+        var cache = Grant<IPluginDistributedCache>(instance);
+
+        await instance.Plugin.StartAsync(CancellationToken.None);
+
+        await cache.Received(1).SetAsync("k", "v", TimeSpan.FromMilliseconds(1), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_value_saved_as_a_base_type_is_stored_with_the_properties_of_the_declared_type_only()
+    {
+        await using var rig = await PooledRig.StartAsync();
+        var probe = rig.NewProbe();
+        var instance = rig.NewInstance(("probe", probe.Path), ("facade", "settings.declared"));
+        var store = GrantSettings(instance);
+        JsonElement? saved = null;
+        store.SaveValueAsync<JsonElement>("integration", "declared", Arg.Do<JsonElement>(value => saved = value.Clone()), Stamp, Arg.Any<CancellationToken>())
+            .Returns(Task.CompletedTask);
+
+        await instance.Plugin.StartAsync(CancellationToken.None);
+
+        FacadeOutcome.Of(probe).Should().ContainSingle().Which.Failed.Should().BeFalse();
+        SameJson(saved!.Value.GetRawText(), "{\"name\":\"lamp\"}");
+    }
+
+    [Fact]
     public async Task Cache_get_get_delete_and_remove_reach_the_facade_with_the_key()
     {
         await using var rig = await PooledRig.StartAsync();
@@ -254,12 +285,14 @@ public sealed class DataFacadeTests
         var instance = rig.NewInstance(("probe", probe.Path), ("facade", "cache.get,cache.get-delete,cache.remove"), ("facade-arg", "k"));
         var cache = Grant<IPluginDistributedCache>(instance);
         cache.GetAsync("k", Arg.Any<CancellationToken>()).Returns("read");
-        cache.GetDeleteAsync("k", Arg.Any<CancellationToken>()).Returns((string?)null);
+        cache.GetDeleteAsync("k", Arg.Any<CancellationToken>()).Returns("deleted-value");
 
         await instance.Plugin.StartAsync(CancellationToken.None);
 
         await cache.Received(1).RemoveAsync("k", Arg.Any<CancellationToken>());
-        FacadeOutcome.Of(probe).Select(outcome => outcome.Json).Should().Equal("\"read\"", "null", "\"removed\"");
+        FacadeOutcome.Of(probe).Select(outcome => outcome.Json).Should().Equal("\"read\"", "\"deleted-value\"", "\"removed\"");
+        await cache.Received(1).GetAsync("k", Arg.Any<CancellationToken>());
+        await cache.Received(1).GetDeleteAsync("k", Arg.Any<CancellationToken>());
     }
 
     [Fact]

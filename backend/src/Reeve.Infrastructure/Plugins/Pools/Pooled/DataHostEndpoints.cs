@@ -7,7 +7,7 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
-internal sealed class DataHostEndpoints(HostEndpoints endpoints) : IPoolHostEndpoints
+internal sealed class DataHostEndpoints(HostEndpoints endpoints, PooledInstances instances) : IPoolHostEndpoints
 {
     public void Register(PoolSession session, PoolReplicaId replicaId)
     {
@@ -99,9 +99,14 @@ internal sealed class DataHostEndpoints(HostEndpoints endpoints) : IPoolHostEndp
         return new OAuthTokensResponse(tokens);
     }
 
-    private static Task<PoolEmpty> RefreshContextSetAsync(PooledBinding binding, OAuthRefreshContextSetRequest request, CancellationToken cancellationToken)
+    private Task<PoolEmpty> RefreshContextSetAsync(PooledBinding binding, OAuthRefreshContextSetRequest request, CancellationToken cancellationToken)
     {
         PooledOAuthRefreshContexts.Set(binding.InstanceId, request.Context);
+        if (!ReferenceEquals(instances.Find(binding.InstanceId, binding.ReplicaId), binding))
+        {
+            PooledOAuthRefreshContexts.Clear(binding.InstanceId);
+        }
+
         return Task.FromResult(new PoolEmpty());
     }
 
