@@ -272,11 +272,11 @@ keeps a pool process alive to wait for the other.
 ### The backend never blocks on a pool call
 
 Every call into a pool is awaited with a deadline and a cancellation token, and the deadline covers the time the call
-waits for a free place at the gate: lifecycle, dispose, driver, notification and peer calls carry 30 s and a health
-refresh 2 s. No `.Result`, `.Wait()` or `GetAwaiter().GetResult()` in the backend waits for one, and no lock is held
-across a pool call or across a plugin's `StartAsync` and `StopAsync`. The pool blocks in three places, the data
-protector, `IPeerPluginInvoke.GetPeers()` and `OAuthRefreshContextRegistry.Register` and `Remove`, because the plugin
-contract is synchronous there.
+waits for a free place at the gate: lifecycle, dispose, driver, notification, peer and state feed delivery calls carry 30 s and a
+health refresh 2 s. No `.Result`, `.Wait()` or `GetAwaiter().GetResult()` in the backend waits for one, and no lock is held
+across a pool call or across a plugin's `StartAsync` and `StopAsync`. The pool blocks in six places, the data
+protector, `IPeerPluginInvoke.GetPeers()`, `OAuthRefreshContextRegistry.Register` and `Remove`, `Subscribe` of the two
+device state feeds and `Limits` of the object storage, because the plugin contract is synchronous there.
 
 ### A host endpoint resolves its instance within the calling replica
 

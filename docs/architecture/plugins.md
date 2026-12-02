@@ -774,7 +774,7 @@ holds more such calls than the spare slots cover, a call that the gate admitted 
 call has no retry. A gate refuses a limit whose sum with the urgent limit would reach the other side's 64. At most 16 of
 the 48 are for one owner, so that an instance with many slow calls cannot take every slot from the others. The owner is
 the instance: every host service call of an instance, and the backend's command, resync, redescribe, notification and
-peer calls to it, carry the instance id as owner, while the backend's create, start, stop and dispose calls, its health
+peer calls and state feed deliveries to it, carry the instance id as owner, while the backend's create, start, stop and dispose calls, its health
 read and its describe call carry none and are urgent. A call beyond a limit waits in a queue of its owner, calls without
 an owner sharing one, and a queue holds at most 1024 calls (`MaxQueuedPerOwner`): the call after that is refused at once
 with `busy`, so one instance's backlog costs neither unbounded memory nor the calls of other instances. A freed slot
@@ -790,7 +790,7 @@ when the call is made and covers the time in the queue: a call that is still que
 queue at once and fails as a call that missed its deadline does, a call that starts after waiting is given the rest of
 its deadline, and a call that is cancelled or abandoned leaves the queue at once; an owner with no call queued or
 outstanding is not tracked. The backend gives every call a deadline: 30 s for lifecycle calls, dispose, commands,
-resync, redescribe, notifications and peer calls, and 2 s for a health refresh.
+resync, redescribe, notifications, peer calls and state feed deliveries, and 2 s for a health refresh.
 
 A failed answer carries a code, a message and optionally error data. The sender cuts the code to 128 characters, the
 message to 2048 and the data to at most 8 entries, with keys and values of at most 512 characters each; an entry
@@ -971,14 +971,16 @@ awaited workload command, cannot hold up the instance's log entries and device e
 plugin that calls back. A call has a deadline of 30 s that covers the time it waits at the gate. A call that carries a
 timeout of its own, `SendAdapterCommandAndAwaitAsync` and `CatchUpAsync`, has that timeout plus 10 s, so the host's
 answer to the timeout arrives before the deadline does. A call a plugin blocks a thread on is urgent and carries the
-owner and no lane: the data protector, `GetPeers()` and the registration and removal of an OAuth refresh context.
+owner and no lane: the data protector, `GetPeers()`, the registration and removal of an OAuth refresh context,
+`Subscribe` of the device state feeds and `Limits` of the object storage.
 
 An instance has at most 16 outstanding calls to the backend and at most 16 from it, inside the 48 each direction
 allows, so one instance with slow calls cannot take every place. The calls of the backend that count toward the 16 of
-an instance are its commands, typed commands, resync, redescribe, notifications and peer calls to the plugin; its
+an instance are its commands, typed commands, resync, redescribe, notifications, peer calls and state feed deliveries to the plugin; its
 create, start, stop, dispose and health calls are urgent, carry no owner and count toward neither limit. From the pool,
 every call of an instance counts toward its 16 except the calls a plugin blocks a thread on (the data protector,
-`GetPeers()` and the registration and removal of an OAuth refresh context). Those are urgent and count toward neither
+`GetPeers()`, the registration and removal of an OAuth refresh context, `Subscribe` of the device state feeds and
+`Limits` of the object storage). Those are urgent and count toward neither
 limit; they share the 8 urgent places of the pool's direction with every instance of the pool process.
 
 A failure of a facade call crosses as a code, a message and at most 8 named string values; a serialized exception never
@@ -1023,8 +1025,9 @@ A pooled plugin differs from one in the backend as follows.
   than `int.MaxValue` milliseconds (about 24.8 days). `CatchUpAsync` takes what the view in the backend takes: a timeout
   of zero, a negative timeout and `Timeout.InfiniteTimeSpan` mean no wait, and a timeout longer than `int.MaxValue`
   milliseconds, about 24.8 days, is carried as that maximum.
-- `GetPeers()` and the registration and removal of an OAuth refresh context block the calling thread, because their
-  members are synchronous, as the data protector does.
+- `GetPeers()`, the registration and removal of an OAuth refresh context, `Subscribe` of the device state feeds and
+  `Limits` of the object storage block the calling thread, because their members are synchronous, as the data protector
+  does.
 - A state handler runs under a deadline of 30 s and an instance holds at most 8 feed subscriptions, as described in
   [the device state feeds](#a-pooled-instances-device-state-feeds).
 
@@ -1133,17 +1136,25 @@ peer calls. Subscribing the same handler twice does nothing.
 
 The queue between the feed and a handler is the backend's own, the bounded queue each handler of an in-process plugin
 has. Its consumer delivers one snapshot at a time over `plugin.feed.state` or `plugin.feed.typed` and waits for the
-plugin's handler to finish before it delivers the next, so each source's states arrive in order and a slow handler holds
-back only its own subscription. The queue appends until 256 snapshots are queued. Once it is full, a snapshot of a
-source that already has one queued overwrites that source's newest queued snapshot and any other is dropped. A handler
-that falls behind therefore sees a backlog of up to 256 snapshots and then only the newest of each source. The queue is
-bounded by the larger of 256 and the number of distinct sources, and the backend logs a warning when it drops at most
+plugin's handler to finish, or for the deadline below, before it delivers the next, so each source's states arrive in
+order and a slow handler holds back only its own subscription. The queue appends until 256 snapshots are queued. Once
+it is full, a snapshot of a source that already has one queued overwrites that source's newest queued snapshot, and a
+snapshot of a source with none queued displaces the oldest queued snapshot that a newer one of the same source
+supersedes, or is appended beyond 256 when there is none. No snapshot of a new source is lost. A handler that falls
+behind therefore sees a backlog of up to 256 snapshots and then only the newest of each source. The queue is bounded by
+the larger of 256 and the number of distinct sources, and the backend logs a warning when it replaces a snapshot at most
 once a minute per subscription.
 
 A handler has 30 s per snapshot. When the deadline passes the token the handler received is cancelled, that update is
 dropped, and the next one is delivered; the backend warns at most once a minute per subscription. The pool never enters
 the plugin's code from an endpoint: it runs the handler through the instance's invoker, and cancels its token off the
-endpoint's thread.
+endpoint's thread. At the deadline the backend's call ends and the pool stops waiting for the handler, so a handler that
+ignores its token may still be running when the next snapshot is delivered and the pool invokes it again: after a
+deadline a handler can run concurrently with itself, which in the backend it never does.
+
+Reading `StateFeed` or `TypedStateFeed` after the instance's host services were disposed throws
+`ObjectDisposedException` when nothing touched a feed before, and `Subscribe` after it always does; unsubscribing a
+handler that was subscribed, in the plugin's own stop or dispose, is always fine.
 
 `Subscribe` blocks the calling thread on a host call and can throw `InvalidOperationException` (the limit of 8 or of
 open handles), `TimeoutException` (the 30 s deadline of a call) or the exception of a refused grant.
