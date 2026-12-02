@@ -1,5 +1,7 @@
 using System.Text.Json;
 using AwesomeAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Reeve.PluginHost.Protocol.Session;
 using Xunit;
 
@@ -114,6 +116,72 @@ public sealed class PoolSessionLaneTests
         }
 
         await Task.WhenAll(admitted).WaitAsync(HangGuard);
+    }
+
+    [Fact]
+    public async Task A_request_whose_answer_cannot_be_written_does_not_stall_its_lane()
+    {
+        await using var streams = new DuplexStreams();
+        await using var output = new FailingFirstWriteStream(streams.BOutput);
+        var options = new PoolSessionOptions();
+        await using var caller = new PoolSession(streams.AInput, streams.AOutput, options, new FakeTimeProvider(), NullLogger.Instance);
+        await using var peer = new PoolSession(streams.BInput, output, options, new FakeTimeProvider(), NullLogger.Instance);
+        peer.Handle("work", (_, payload, _) => Task.FromResult(payload));
+        using var stop = new CancellationTokenSource();
+        var callerRun = caller.RunAsync(stop.Token);
+        var peerRun = peer.RunAsync(stop.Token);
+        using var abandoned = new CancellationTokenSource();
+
+        var first = caller.CallAsync("work", Json(1), meta: new Dictionary<string, string> { [PoolRequestMeta.Lane] = "x" }, cancellationToken: abandoned.Token);
+        await output.FirstWriteFailed.WaitAsync(HangGuard);
+        var second = await caller.CallAsync("work", Json(2), meta: new Dictionary<string, string> { [PoolRequestMeta.Lane] = "x" }).WaitAsync(HangGuard);
+
+        second.GetInt32().Should().Be(2);
+        await abandoned.CancelAsync();
+        await first.Invoking(task => task).Should().ThrowAsync<OperationCanceledException>();
+        await stop.CancelAsync();
+        await Task.WhenAll(callerRun, peerRun);
+    }
+
+    private sealed class FailingFirstWriteStream(Stream inner) : Stream
+    {
+        private readonly TaskCompletionSource firstWriteFailed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int writes;
+
+        public Task FirstWriteFailed => firstWriteFailed.Task;
+
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => throw new NotSupportedException();
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (Interlocked.Increment(ref writes) == 1)
+            {
+                firstWriteFailed.SetResult();
+                throw new InvalidOperationException("The write failed.");
+            }
+
+            await inner.WriteAsync(buffer, cancellationToken);
+        }
+
+        public override Task FlushAsync(CancellationToken cancellationToken) => inner.FlushAsync(cancellationToken);
+
+        public override void Flush() => inner.Flush();
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
     private static Task<JsonElement> CallAsync(SessionPair pair, int number, string? lane, CancellationToken cancellationToken = default) =>

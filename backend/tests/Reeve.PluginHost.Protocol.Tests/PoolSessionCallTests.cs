@@ -382,6 +382,20 @@ public sealed class PoolSessionCallTests
         thrown.Message.Should().HaveLength(PoolCallLimits.MaxErrorMessageLength);
     }
 
+    [Fact]
+    public async Task An_error_message_cut_inside_a_surrogate_pair_keeps_valid_text()
+    {
+        await using var pair = new SessionPair();
+        var message = new string('m', PoolCallLimits.MaxErrorMessageLength - 1) + "\U0001F600" + "tail";
+        pair.B.Handle("long", (_, _, _) => throw new PoolCallException("x", message));
+        await pair.StartAsync();
+
+        var call = () => pair.A.CallAsync("long", Json("null"));
+
+        var thrown = (await call.Should().ThrowAsync<PoolCallException>()).Which;
+        thrown.Message.Should().Be(new string('m', PoolCallLimits.MaxErrorMessageLength - 1));
+    }
+
     private static JsonElement Json(string json)
     {
         using var document = JsonDocument.Parse(json);

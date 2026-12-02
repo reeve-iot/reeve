@@ -84,6 +84,40 @@ public sealed class GatedPoolCallerTests
     }
 
     [Fact]
+    public async Task Calls_in_flight_and_waiting_fail_as_session_ended_when_the_session_ends()
+    {
+        await using var pair = new SessionPair();
+        var peer = new GatedPeer(2);
+        peer.Register(pair.B);
+        await pair.StartAsync();
+        using var caller = new GatedPoolCaller(pair.A, 1);
+
+        var inFlight = Call(caller, 1);
+        await peer.Entered(1).WaitAsync(HangGuard);
+        var waiting = Call(caller, 2);
+        await pair.StopAAsync();
+
+        (await inFlight.Invoking(task => task).Should().ThrowAsync<PoolCallException>().WaitAsync(HangGuard)).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
+        (await waiting.Invoking(task => task).Should().ThrowAsync<PoolCallException>().WaitAsync(HangGuard)).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
+        peer.Release(1);
+    }
+
+    [Fact]
+    public async Task A_call_on_a_disposed_caller_fails_as_session_ended()
+    {
+        await using var pair = new SessionPair();
+        var peer = new GatedPeer(1);
+        peer.Register(pair.B);
+        await pair.StartAsync();
+        var caller = new GatedPoolCaller(pair.A, 1);
+        caller.Dispose();
+
+        var call = () => Call(caller, 1);
+
+        (await call.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
+    }
+
+    [Fact]
     public async Task The_limit_must_be_below_the_default_inbound_limit()
     {
         await using var pair = new SessionPair();

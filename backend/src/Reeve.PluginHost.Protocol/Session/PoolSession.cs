@@ -507,7 +507,14 @@ public sealed partial class PoolSession : IAsyncDisposable
 
             if (response is not null)
             {
-                await RespondAsync(response).ConfigureAwait(false);
+                try
+                {
+                    await RespondAsync(response).ConfigureAwait(false);
+                }
+                catch (Exception exception)
+                {
+                    LogResponseFailed(logger, exception, request.Target);
+                }
             }
         }
         finally
@@ -602,6 +609,9 @@ public sealed partial class PoolSession : IAsyncDisposable
     [LoggerMessage(Level = LogLevel.Error, Message = "The handler for pool target {Target} failed.")]
     private static partial void LogHandlerFailed(ILogger logger, Exception exception, string target);
 
+    [LoggerMessage(Level = LogLevel.Error, Message = "The answer to a request for pool target {Target} could not be sent.")]
+    private static partial void LogResponseFailed(ILogger logger, Exception exception, string target);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "Disposing the session stopped waiting for handlers that did not end.")]
     private static partial void LogDrainTimedOut(ILogger logger);
 
@@ -635,6 +645,19 @@ public sealed partial class PoolSession : IAsyncDisposable
     private static class PoolResponses
     {
         public static PoolResponse Failed(long id, string code, string message) =>
-            new(id, false, null, new PoolError(code, message.Length > PoolCallLimits.MaxErrorMessageLength ? message[..PoolCallLimits.MaxErrorMessageLength] : message));
+            new(id, false, null, new PoolError(code, CutMessage(message)));
+
+        private static string CutMessage(string message)
+        {
+            if (message.Length <= PoolCallLimits.MaxErrorMessageLength)
+            {
+                return message;
+            }
+
+            var length = char.IsHighSurrogate(message[PoolCallLimits.MaxErrorMessageLength - 1])
+                ? PoolCallLimits.MaxErrorMessageLength - 1
+                : PoolCallLimits.MaxErrorMessageLength;
+            return message[..length];
+        }
     }
 }
