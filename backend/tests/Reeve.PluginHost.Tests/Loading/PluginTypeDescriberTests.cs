@@ -74,12 +74,27 @@ public sealed class PluginTypeDescriberTests : IDisposable
         context.IsAlive.Should().BeFalse();
     }
 
+    [Fact]
+    public void Describing_a_factory_that_serialized_its_own_type_leaves_no_load_context_alive()
+    {
+        var context = DescribeAndTrackContext("pool-fixture-json");
+
+        for (var attempt = 0; attempt < 20 && context.IsAlive; attempt++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+
+        context.IsAlive.Should().BeFalse();
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static WeakReference DescribeAndTrackContext()
+    private static WeakReference DescribeAndTrackContext(string pluginTypeId = "pool-fixture")
     {
         WeakReference? tracked = null;
         var describer = new PluginTypeDescriber { ContextUsed = context => tracked = new WeakReference(context) };
-        describer.Describe(new DescribeTypeRequest(PoolFixtureAssemblies.PathOf("PluginForPool"), "pool-fixture"));
+        var descriptor = describer.Describe(new DescribeTypeRequest(PoolFixtureAssemblies.PathOf("PluginForPool"), pluginTypeId));
+        descriptor.PluginTypeId.Should().Be(pluginTypeId);
         return tracked!;
     }
 }
