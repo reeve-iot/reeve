@@ -11,6 +11,8 @@ internal sealed class PoolHostServices : IPluginHostServices, IAsyncDisposable
 {
     public static readonly TimeSpan CallDeadline = TimeSpan.FromSeconds(30);
 
+    public static readonly TimeSpan TimedCallMargin = TimeSpan.FromSeconds(10);
+
     private readonly PoolMemoryCache cache = new();
     private readonly PoolLogForwarder logForwarder;
 

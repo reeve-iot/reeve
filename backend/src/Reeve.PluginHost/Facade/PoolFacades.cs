@@ -25,6 +25,9 @@ internal sealed partial class PoolFacades : IAsyncDisposable
         Add<IOAuthClientTokenAccess>(HostFacades.OAuthTokens, () => new PoolOAuthClientTokenAccess(request.InstanceId, calls));
         Add<IPluginDistributedCache>(HostFacades.Cache, () => new PoolDistributedCache(request.InstanceId, calls));
         Add<IPushDeviceAccess>(HostFacades.PushDevices, () => new PoolPushDeviceAccess(request.InstanceId, calls));
+        Add<IWorkloadCommandSender>(HostFacades.WorkloadCommands, () => new PoolWorkloadCommandSender(request.InstanceId, calls));
+        Add<IWorkloadObservationView>(HostFacades.WorkloadObservation, () => new PoolWorkloadObservationView(request.InstanceId, calls));
+        Add<IWorkloadEndpointResolver>(HostFacades.WorkloadEndpoints, () => new PoolWorkloadEndpointResolver(request.InstanceId, calls));
     }
 
     public T? TryGet<T>()
