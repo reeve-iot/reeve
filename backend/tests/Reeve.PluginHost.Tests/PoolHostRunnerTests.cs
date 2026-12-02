@@ -177,7 +177,8 @@ public sealed class PoolHostRunnerTests
             [],
             true,
             [],
-            0);
+            0,
+            Facades: []);
         await host.CallAsync(PluginTargets.Create, request, PoolPluginJson.Default.CreateInstanceRequest, PoolPluginJson.Default.CreateInstanceResponse);
         await host.CallAsync(PluginTargets.Start, new InstanceRef(id), PoolPluginJson.Default.InstanceRef, PoolPluginJson.Default.PluginHealthReport);
     }

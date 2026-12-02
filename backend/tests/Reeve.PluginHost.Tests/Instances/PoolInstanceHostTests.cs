@@ -21,7 +21,7 @@ public sealed class PoolInstanceHostTests
 
         var answer = await rig.CreateAsync(rig.CreateRequest(Guid.NewGuid()));
 
-        answer.Capabilities.Should().Be(new InstanceCapabilities(true, true, true, true, true));
+        answer.Capabilities.Should().Be(new InstanceCapabilities(true, true, true, true, true, PeerCalls: false));
     }
 
     [Fact]

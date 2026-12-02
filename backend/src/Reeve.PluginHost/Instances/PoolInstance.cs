@@ -27,7 +27,8 @@ internal sealed partial class PoolInstance(
         plugin is IOutputPlugin,
         plugin is INotificationSink,
         plugin is IInputPlugin { SupportsTypedCommands: true },
-        plugin is IInputPlugin { SupportsRedescribe: true });
+        plugin is IInputPlugin { SupportsRedescribe: true },
+        PeerCalls: false);
 
     public async Task<PluginHealthReport> StartAsync(TimeProvider time, CancellationToken cancellationToken)
     {

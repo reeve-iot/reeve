@@ -18,7 +18,7 @@ public sealed class PoolFacadeTests
     {
         var id = Guid.NewGuid();
         var caller = new CapturingCaller();
-        await using var services = new PoolHostServices(new CreateInstanceRequest(id, "type", "path", new Dictionary<string, string>(), "replica", [], true, [], 0), caller, TimeProvider.System);
+        await using var services = new PoolHostServices(new CreateInstanceRequest(id, "type", "path", new Dictionary<string, string>(), "replica", [], true, [], 0, Facades: []), caller, TimeProvider.System);
 
         services.DataProtector.Protect([1, 2]);
 

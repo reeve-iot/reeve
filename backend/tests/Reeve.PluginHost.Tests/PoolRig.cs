@@ -77,7 +77,8 @@ internal sealed class PoolRig : IAsyncDisposable
             [],
             true,
             [],
-            0);
+            0,
+            Facades: []);
     }
 
     public Task<CreateInstanceResponse> CreateAsync(CreateInstanceRequest request, CancellationToken cancellationToken = default) =>

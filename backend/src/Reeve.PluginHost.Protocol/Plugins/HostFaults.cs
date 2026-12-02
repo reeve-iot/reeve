@@ -1,0 +1,38 @@
+namespace Reeve.PluginHost.Protocol.Plugins;
+
+public static class HostFacades
+{
+    public const string DevicesRead = "devices.read";
+    public const string DevicesControl = "devices.control";
+    public const string DeviceEvents = "devices.events";
+    public const string Scenes = "scenes";
+    public const string Settings = "settings";
+    public const string OAuthTokens = "oauth.tokens";
+    public const string Cache = "cache";
+    public const string PushDevices = "push.devices";
+    public const string WorkloadCommands = "workloads.commands";
+    public const string WorkloadObservation = "workloads.observation";
+    public const string WorkloadEndpoints = "workloads.endpoints";
+    public const string Peers = "peers";
+}
+
+public static class HostFaultCodes
+{
+    public const string PermissionDenied = "permission_denied";
+    public const string PeerNotAvailable = "peer_not_available";
+    public const string PeerAmbiguous = "peer_ambiguous";
+    public const string PeerFailed = "peer_failed";
+    public const string ArgumentInvalid = "argument_invalid";
+    public const string InvalidOperation = "invalid_operation";
+    public const string NotSupported = "not_supported";
+    public const string FacadeNotGranted = "facade_not_granted";
+    public const string HostFailed = "host_failed";
+}
+
+public static class HostFaultData
+{
+    public const string Permission = "permission";
+    public const string PluginTypeId = "pluginTypeId";
+    public const string Detail = "detail";
+    public const string MatchCount = "matchCount";
+}

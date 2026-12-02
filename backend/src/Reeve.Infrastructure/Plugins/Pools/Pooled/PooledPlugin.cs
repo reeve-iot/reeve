@@ -265,7 +265,8 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
             host.GrantedPermissions.ToList(),
             host.GrantedDeviceTypes.IsAllTypes,
             host.GrantedDeviceTypes.ToNames().ToList(),
-            (int)LowestEnabledLevel());
+            (int)LowestEnabledLevel(),
+            Facades: []);
 
     private LogLevel LowestEnabledLevel()
     {
