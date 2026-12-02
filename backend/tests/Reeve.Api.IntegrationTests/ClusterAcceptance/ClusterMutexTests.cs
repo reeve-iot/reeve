@@ -100,34 +100,34 @@ public sealed class ClusterMutexTests(ClusterAcceptanceFactory factory)
     [Fact]
     public async Task The_remaining_validity_ends_before_the_slot_can_be_taken()
     {
-        await RunAsync("mutex-validity", null, async holder =>
+        await RunAsync("mutex-validity", ShortTiming, async holder =>
         {
             var key = NewKey();
             var mutex = await ProviderOf(holder.Services).TryAcquireAsync(key);
             mutex.Should().NotBeNull();
             var peer = ProviderOf(factory.Services);
-            using var cadence = new PeriodicTimer(TimeSpan.FromSeconds(3));
+            using var cadence = new PeriodicTimer(TimeSpan.FromMilliseconds(700));
 
             try
             {
-                var reads = 0;
-                var previous = TimeSpan.MaxValue;
-                while (reads < 8 && !mutex!.Lost.IsCancellationRequested)
+                for (var reads = 0; reads < 8; reads++)
                 {
-                    var remaining = mutex.RemainingValidity;
-                    if (remaining > TimeSpan.Zero)
+                    await cadence.WaitForNextTickAsync();
+                    var remaining = mutex!.RemainingValidity;
+                    var slotLeft = await SlotLeftAsync(key);
+
+                    remaining.Should().BeGreaterThan(TimeSpan.Zero, "renewals keep restoring the validity");
+                    remaining.Should().BeLessThan(slotLeft, "the holder's deadline ends before the slot does");
+                    var taken = await peer.TryAcquireAsync(key);
+                    if (taken is not null)
                     {
-                        (await peer.TryAcquireAsync(key)).Should().BeNull("the slot is held while the holder still reads validity above zero");
-                        remaining.Should().BeLessThanOrEqualTo(TimeSpan.FromSeconds(27));
+                        await DisposeQuietlyAsync(taken);
                     }
 
-                    previous = remaining;
-                    reads++;
-                    await cadence.WaitForNextTickAsync();
+                    taken.Should().BeNull("the slot is held while the holder still reads validity above zero");
                 }
 
-                reads.Should().BeGreaterThan(1);
-                previous.Should().BeGreaterThan(TimeSpan.Zero, "renewals keep restoring the validity");
+                mutex!.Lost.IsCancellationRequested.Should().BeFalse();
             }
             finally
             {
@@ -137,6 +137,10 @@ public sealed class ClusterMutexTests(ClusterAcceptanceFactory factory)
             mutex!.RemainingValidity.Should().Be(TimeSpan.Zero, "a disposed mutex is lost");
         });
     }
+
+    private Task<TimeSpan> SlotLeftAsync(string key) =>
+        AcceptanceSupport.ScalarAsync<TimeSpan>(
+            factory, "SELECT max(expires_at) - clock_timestamp() FROM reeve_cluster.slot WHERE key = @key", ("key", key));
 
     private async Task<long> ValidSlotsAsync(string key) =>
         await AcceptanceSupport.ScalarAsync<long>(

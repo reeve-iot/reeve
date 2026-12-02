@@ -43,7 +43,7 @@ internal sealed class ScriptedMutex(string key) : IClusterMutex
 
     public TimeSpan RemainingValidity
     {
-        get => lost.IsCancellationRequested ? TimeSpan.Zero : remaining ?? TimeSpan.FromSeconds(27);
+        get => lost.IsCancellationRequested || !Valid ? TimeSpan.Zero : remaining ?? TimeSpan.FromSeconds(27);
         set => remaining = value;
     }
 

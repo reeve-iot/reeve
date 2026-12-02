@@ -24,12 +24,34 @@ public sealed class ClusterMutexValidityTests
     public async Task A_renewal_restores_the_validity_from_the_start_of_that_renewal()
     {
         await using var rig = new MutexRig();
-        var mutex = await rig.AcquireAsync("k");
-        await rig.AdvanceAsync(rig.Options.RenewInterval);
-        await rig.Slots.NextRenewAsync();
-        await rig.AdvanceAsync(TimeSpan.FromSeconds(3));
+        var answer = new TaskCompletionSource<SlotRenewResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        rig.Slots.RenewScript = async (_, cancellation) =>
+        {
+            if (Interlocked.Increment(ref calls) == 1)
+            {
+                return await answer.Task.WaitAsync(cancellation);
+            }
 
-        mutex.RemainingValidity.Should().Be(Full - TimeSpan.FromSeconds(3), "the renewal started when the interval ended, so three seconds have passed since");
+            await Task.Delay(Timeout.Infinite, cancellation);
+            return SlotRenewResult.Renewed;
+        };
+        var mutex = await rig.AcquireAsync("k");
+
+        await rig.TickAsync();
+        await rig.AdvanceAsync(TimeSpan.FromSeconds(5));
+        answer.SetResult(SlotRenewResult.Renewed);
+        await rig.TickAsync();
+
+        mutex.RemainingValidity.Should().Be(TimeSpan.FromSeconds(12), "the renewal started at 10 s and the clock is at 25 s, whatever time its answer came");
+
+        await rig.AdvanceAsync(TimeSpan.FromSeconds(12) - TimeSpan.FromTicks(1));
+        mutex.RemainingValidity.Should().Be(TimeSpan.FromTicks(1));
+        mutex.Lost.IsCancellationRequested.Should().BeFalse();
+        await rig.AdvanceAsync(TimeSpan.FromTicks(1));
+
+        mutex.RemainingValidity.Should().Be(TimeSpan.Zero);
+        mutex.Lost.IsCancellationRequested.Should().BeTrue();
     }
 
     [Theory]

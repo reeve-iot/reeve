@@ -45,7 +45,7 @@ public sealed class PluginConnectionOwnershipTests
         await rig.AdvanceAsync(TimeSpan.FromSeconds(4));
 
         timed.RemainingValidity.Should().Be(TimeSpan.FromSeconds(23));
-        await timed.DisposeAsync();
+        await timed.DisposeAsync().AsTask().WaitAsync(MutexRig.Bound);
         timed.RemainingValidity.Should().Be(TimeSpan.Zero);
     }
 

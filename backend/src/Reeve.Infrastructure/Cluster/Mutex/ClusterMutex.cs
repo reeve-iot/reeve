@@ -105,7 +105,7 @@ public sealed class ClusterMutex : IClusterMutex
         var remaining = validFor - time.GetElapsedTime(Volatile.Read(ref renewedAt));
         if (remaining > TimeSpan.Zero)
         {
-            return remaining;
+            return Lost.IsCancellationRequested ? null : remaining;
         }
 
         FireLost("its validity deadline passed");
