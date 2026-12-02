@@ -629,9 +629,8 @@ On shutdown the backend first removes the replica from the published set and sig
 when a session ends, so nothing keeps using a replica that is going away. It then calls `pool.shutdown` with
 `ShutdownTimeout` as the deadline, ends its session and closes its pipe ends, which lets the pool exit. It waits up
 to `ShutdownTimeout` for the process to exit and kills it when it has not. The pool service is registered before the
-plugin host, so it stops after it, last, inside the host's shared shutdown budget
-(`Hosting:ShutdownTimeoutSeconds`). When the host gives up first, the backend exits, the pipes close and the pool
-exits by itself. Nothing is launched after the stop begins.
+plugin host, so it stops after it, inside the host's shared shutdown budget (`Hosting:ShutdownTimeoutSeconds`). When
+the host gives up first, the backend exits, the pipes close and the pool exits by itself. Nothing is launched after the stop begins.
 
 ## Flows
 

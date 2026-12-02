@@ -39,10 +39,17 @@ internal sealed class PluginPoolsOptionsValidator : IValidateOptions<PluginPools
     {
         var pool = options.Default;
         var failures = new List<string>();
-        var hostPath = pool.ResolveHostPath();
-        if (!File.Exists(hostPath))
+        if (pool.HostPath is not null && string.IsNullOrWhiteSpace(pool.HostPath))
         {
-            failures.Add($"The pool host file '{hostPath}' does not exist. Set {KeyPrefix}HostPath to the Reeve.PluginHost.dll of this build.");
+            failures.Add($"{KeyPrefix}{nameof(DefaultPoolOptions.HostPath)} must not be empty. Leave it unset to use the Reeve.PluginHost.dll beside the backend.");
+        }
+        else
+        {
+            var hostPath = pool.ResolveHostPath();
+            if (!File.Exists(hostPath))
+            {
+                failures.Add($"The pool host file '{hostPath}' does not exist. Set {KeyPrefix}HostPath to the Reeve.PluginHost.dll of this build.");
+            }
         }
 
         Require(failures, nameof(DefaultPoolOptions.StartTimeout), pool.StartTimeout >= TimeSpan.FromSeconds(1) && pool.StartTimeout <= TimeSpan.FromMinutes(5), "between 1 second and 5 minutes");

@@ -70,6 +70,19 @@ public sealed class PluginPoolsOptionsTests : IDisposable
         result.FailureMessage.Should().Contain($"Plugins:Pools:Default:{key}");
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void An_empty_host_path_fails_and_names_its_key(string hostPath)
+    {
+        var options = new PluginPoolsOptions { Default = { HostPath = hostPath } };
+
+        var result = new PluginPoolsOptionsValidator().Validate(null, options);
+
+        result.Failed.Should().BeTrue();
+        result.FailureMessage.Should().Contain("Plugins:Pools:Default:HostPath");
+    }
+
     [Fact]
     public void The_host_path_defaults_to_the_file_beside_the_backend()
     {
