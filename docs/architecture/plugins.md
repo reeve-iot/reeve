@@ -933,12 +933,12 @@ creates the instance. `TryGet<T>()` in the pool answers the stub registered for 
 and `null` when it is not, so a facade the grant does not hold reads the same in the pool as in the backend. The pool
 creates a stub at the first call, answers the same object afterwards and disposes it with the host services. The
 interfaces `IHttpEgress`, `IHostTlsTrust`, `IOutputPluginLocator` and `IPluginConnectionOwnership` are not carried: `TryGet<T>()` answers `null` for them whatever the grant, and a type that
-needs one is not listed. The device state feeds of `IDeviceReadAccess` exist, but `Subscribe` throws
-`NotSupportedException` and `Unsubscribe` does nothing, so a type that needs a feed is not listed either.
+needs one is not listed. The device state feeds of `IDeviceReadAccess` are carried, as
+[subscriptions held in the backend](#a-pooled-instances-device-state-feeds).
 
 | Facade | Interface | `host.*` targets |
 |---|---|---|
-| `devices.read` | `IDeviceReadAccess` | `devices.visible`, `devices.details`, `devices.get`, `devices.metadata.get`, `devices.metadata.set`, `devices.metadata.delete`, `devices.metadata.all` |
+| `devices.read` | `IDeviceReadAccess` | `devices.visible`, `devices.details`, `devices.get`, `devices.metadata.get`, `devices.metadata.set`, `devices.metadata.delete`, `devices.metadata.all`, `feed.subscribe`, `feed.unsubscribe` ([state feeds](#a-pooled-instances-device-state-feeds)) |
 | `devices.control` | `IDeviceControlAccess` | `devices.command`, `devices.raw-properties` |
 | `devices.events` | `IDeviceEventContribution` | `devices.contribute-event` |
 | `scenes` | `ISceneControlAccess` | `scenes.list`, `scenes.activate` |
@@ -1025,7 +1025,8 @@ A pooled plugin differs from one in the backend as follows.
   milliseconds, about 24.8 days, is carried as that maximum.
 - `GetPeers()` and the registration and removal of an OAuth refresh context block the calling thread, because their
   members are synchronous, as the data protector does.
-- The device state feeds refuse `Subscribe`, as above.
+- A state handler runs under a deadline of 30 s and an instance holds at most 8 feed subscriptions, as described in
+  [the device state feeds](#a-pooled-instances-device-state-feeds).
 
 A peer call needs the capability of the target: the pool reports `ExposesPeerCalls` of the plugin once, in the answer to
 `plugin.create`, and a later change of it is not seen until the instance is created again. `host.peers.invoke` carries
@@ -1055,9 +1056,10 @@ storage facade on the backend, so the namespace stays the one of the plugin type
 
 Something a pooled instance has open in the backend and uses over several calls is a handle: an entry in `PooledHandles`,
 keyed by the instance's binding, not by the instance id, so a replaced binding is a different key and a call that names
-a handle of another binding is refused `handle_unknown`. Three kinds of handle a plugin can open exist: a read of an
-object, an upload and a key listing. An instance holds at most 64 handles, of which at most 4 are uploads, and the one
-that would exceed either limit is refused `handle_limit`. An upload is capped on its own because it holds the storage
+a handle of another binding is refused `handle_unknown`. Three kinds of handle of the storage exist: a read of an
+object, an upload and a key listing, and a subscription to a device state feed is a handle too, with a
+[limit of its own](#a-pooled-instances-device-state-feeds). An instance holds at most 64 handles in all, of which at
+most 4 are uploads, and the one that would exceed either limit is refused `handle_limit`. An upload is capped on its own because it holds the storage
 gate's lease from its open until its end, and the lease is a database connection inside a transaction for every backend.
 The cap is per instance and nothing bounds the uploads of a replica, and a lease that is held delays the drain of a
 storage migration. A second call on a handle that another call is using is refused `handle_busy`.
@@ -1113,6 +1115,52 @@ the storage backend comes back as a host call failure, an exception of a type th
 pooled instance is forward-only: it reports its length and cannot seek. Its storage calls carry the instance as owner and
 no lane, so a transfer does not hold back the instance's ordered calls; `Limits` is the exception, a blocking, urgent
 call.
+
+### A pooled instance's device state feeds
+
+`IDeviceReadAccess.StateFeed` and `TypedStateFeed` of a pooled instance with `devices.read` take handlers as they do in
+the backend. The pool keeps one `PoolStateFeeds` per instance, the stub the host services create at the first use of
+either feed and dispose with the instance, and the table of handlers lives in it. The feeds themselves, the filter by
+the instance's device types and the ownership check stay in the backend: `host.feed.subscribe` subscribes a relay to the
+instance's own feed, so a pooled plugin sees the devices a plugin in the backend would.
+
+A subscription is a handle in `PooledHandles`, keyed by the instance's binding, that is never closed for being idle, and
+an instance holds at most 8. The one beyond the limit is refused `subscription_limit`, which reaches the plugin as an
+`InvalidOperationException` from `Subscribe`. The limit is 8 and not the 16 outstanding calls an instance may have from
+the backend because a delivery is a call to the pool that carries the instance as its owner: 16 handlers that never
+return would take every such place of the instance, and 8 leave half of them for commands, resync, notifications and
+peer calls. Subscribing the same handler twice does nothing.
+
+The queue between the feed and a handler is the backend's own, the bounded queue each handler of an in-process plugin
+has. Its consumer delivers one snapshot at a time over `plugin.feed.state` or `plugin.feed.typed` and waits for the
+plugin's handler to finish before it delivers the next, so each source's states arrive in order and a slow handler holds
+back only its own subscription. The queue appends until 256 snapshots are queued. Once it is full, a snapshot of a
+source that already has one queued overwrites that source's newest queued snapshot and any other is dropped. A handler
+that falls behind therefore sees a backlog of up to 256 snapshots and then only the newest of each source. The queue is
+bounded by the larger of 256 and the number of distinct sources, and the backend logs a warning when it drops at most
+once a minute per subscription.
+
+A handler has 30 s per snapshot. When the deadline passes the token the handler received is cancelled, that update is
+dropped, and the next one is delivered; the backend warns at most once a minute per subscription. The pool never enters
+the plugin's code from an endpoint: it runs the handler through the instance's invoker, and cancels its token off the
+endpoint's thread.
+
+`Subscribe` blocks the calling thread on a host call and can throw `InvalidOperationException` (the limit of 8 or of
+open handles), `TimeoutException` (the 30 s deadline of a call) or the exception of a refused grant.
+`Unsubscribe` takes effect in the pool at once and tells the backend in the background. A delivery that crosses an
+unsubscribe invokes nothing in the pool and makes the backend drop the subscription. A subscribe that fails for a reason
+other than a refusal sends a background unsubscribe, so a call that timed out does not keep one of the 8 places. Because
+that unsubscribe is a background call, a plugin that unsubscribes a handler and subscribes another at the limit can be
+refused when its unsubscribe reaches the backend after the new subscribe; it can retry.
+
+A snapshot whose JSON, after escaping, does not fit into one frame (1 MiB) is dropped with a warning. That can happen
+from about 170 KiB of state and always happens above 1 MiB. An update published while the instance is still being
+created in the pool, for instance for a handler subscribed in the plugin's constructor, is dropped as well; the
+subscription stays.
+
+Subscriptions end when the instance stops, is replaced or its pool is lost: unbinding the instance closes every handle
+of the binding, which unsubscribes the relays from the feeds. A relaunched instance subscribes again from its own start,
+so a handler is called once per update after a relaunch, never twice.
 
 ### A lost pool restarts its instances
 

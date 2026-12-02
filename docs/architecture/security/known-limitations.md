@@ -380,3 +380,8 @@ These are not security boundaries, but an operator reading the figures they affe
   by default for the filesystem and S3 backends, and about 2 GiB, the most one in-memory buffer holds. An object above
   that cannot be read at all. The loads in progress are not bounded per instance below the pool session's limit of
   concurrent host calls. The pin is in the backend replica, not in the pool process.
+- **A state handler of a pooled plugin has 30 seconds.** A handler of the device state feeds runs under that deadline
+  in a pool and its token is cancelled when it passes, after which that update is dropped; in the backend a handler has
+  no limit. A handler that never returns holds one of the 16 call places the instance has from the backend, so the 8
+  subscriptions an instance may have cannot take them all, but hung handlers of several instances can fill the 48 places
+  of the pool replica's direction and delay the other instances' commands until the deadlines pass.
