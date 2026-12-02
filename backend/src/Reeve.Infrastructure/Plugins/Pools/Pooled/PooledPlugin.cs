@@ -76,9 +76,9 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
                 PoolPluginJson.Default.PluginHealthReport,
                 PluginLifecycleCall.Budget,
                 cancellationToken).ConfigureAwait(false);
+            bound.EndStart();
             health.Prime(report);
             exposed = Expose(created.Capabilities);
-            bound.EndStart();
         }
         catch
         {

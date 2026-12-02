@@ -151,6 +151,18 @@ public sealed class PooledPluginTests
         instance.Binding.Should().BeNull();
     }
 
+    private static async Task WithinGuardAsync(Task task, string what)
+    {
+        try
+        {
+            await task.WaitAsync(HangGuard);
+        }
+        catch (TimeoutException) when (!task.IsCompleted)
+        {
+            throw new TimeoutException($"{what} did not end within {HangGuard}.");
+        }
+    }
+
     [Fact]
     public async Task A_start_cancelled_after_the_pool_answered_it_ends_cancelled_and_unbinds_before_the_dispose()
     {
@@ -163,8 +175,10 @@ public sealed class PooledPluginTests
 
         var start = () => instance.Plugin.StartAsync(cancellation.Token);
 
-        await start.Should().ThrowAsync<OperationCanceledException>();
+        await WithinGuardAsync(start.Should().ThrowAsync<OperationCanceledException>(), "The cancelled start");
         cleanup.Observed.Should().Equal(false);
+        rig.Calls.CountOf(PluginTargets.Dispose).Should().Be(1);
+        instance.Plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Unknown);
         instance.Binding.Should().BeNull();
         instance.Events.ReceivedCalls().Should().BeEmpty();
         instance.Plugin.TryGetCapability<IInputPlugin>().Should().BeNull();
@@ -176,15 +190,17 @@ public sealed class PooledPluginTests
         await using var rig = await PooledRig.StartAsync();
         var instance = rig.NewInstance();
         using var cancellation = new CancellationTokenSource();
-        await instance.Plugin.StartAsync(cancellation.Token);
+        await WithinGuardAsync(instance.Plugin.StartAsync(cancellation.Token), "The start");
 
         await cancellation.CancelAsync();
 
         instance.Binding.Should().NotBeNull();
-        await rig.FromPoolAsync(
-            HostTargets.DeviceEvent,
-            new DeviceEventRequest(instance.InstanceId, DeviceEventRequest.Removed, Source),
-            PoolPluginJson.Default.DeviceEventRequest);
+        await WithinGuardAsync(
+            rig.FromPoolAsync(
+                HostTargets.DeviceEvent,
+                new DeviceEventRequest(instance.InstanceId, DeviceEventRequest.Removed, Source),
+                PoolPluginJson.Default.DeviceEventRequest),
+            "The device event of the pool");
         await instance.Events.Received(1).DeviceRemovedAsync(Source, Arg.Any<CancellationToken>());
     }
 

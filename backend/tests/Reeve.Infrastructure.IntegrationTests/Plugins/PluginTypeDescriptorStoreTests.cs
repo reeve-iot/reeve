@@ -2,7 +2,7 @@ using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
@@ -51,13 +51,29 @@ public sealed class PluginTypeDescriptorStoreTests
         CreatedAtUtc = DateTimeOffset.UnixEpoch,
     };
 
-    private static async Task<(ReeveDbContext Db, PluginTypeDescriptorStore Store)> StartAsync(string name)
+    private sealed class RecordingLogger : ILogger<PluginTypeDescriptorStore>
+    {
+        public List<(LogLevel Level, string Message)> Entries { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Entries.Add((logLevel, formatter(state, exception)));
+    }
+
+    private static async Task<(ReeveDbContext Db, PluginTypeDescriptorStore Store)> StartAsync(string name) =>
+        await StartAsync(name, new RecordingLogger());
+
+    private static async Task<(ReeveDbContext Db, PluginTypeDescriptorStore Store)> StartAsync(string name, RecordingLogger logger)
     {
         var db = await TestDbContextFactory.CreateAsync(name);
         var services = new ServiceCollection();
         services.AddScoped(_ => TestDbContextFactory.Create(name, ensureFresh: false));
         var scopes = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
-        return (db, new PluginTypeDescriptorStore(scopes, new FakeTimeProvider(), NullLogger<PluginTypeDescriptorStore>.Instance));
+        return (db, new PluginTypeDescriptorStore(scopes, new FakeTimeProvider(), logger));
     }
 
     [Fact]
@@ -166,7 +182,8 @@ public sealed class PluginTypeDescriptorStoreTests
     [Fact]
     public async Task A_row_that_does_not_deserialize_is_a_miss_and_is_replaced()
     {
-        var (db, store) = await StartAsync(nameof(A_row_that_does_not_deserialize_is_a_miss_and_is_replaced));
+        var logger = new RecordingLogger();
+        var (db, store) = await StartAsync(nameof(A_row_that_does_not_deserialize_is_a_miss_and_is_replaced), logger);
         await using var _ = db;
         var broken = OtherBuildRow(Descriptor());
         db.PluginTypeDescriptorRecords.Add(new PluginTypeDescriptorRecord
@@ -181,6 +198,8 @@ public sealed class PluginTypeDescriptorStoreTests
         await db.SaveChangesAsync();
 
         (await store.FindAsync(PoolIds.Default, "acme.fixture", Hash, CancellationToken.None)).Should().BeNull();
+        var warning = logger.Entries.Should().ContainSingle(entry => entry.Level == LogLevel.Warning).Subject;
+        warning.Message.Should().Contain(PoolIds.Default).And.Contain("acme.fixture").And.Contain(Hash);
         await store.SaveAsync(PoolIds.Default, Descriptor(), Hash, CancellationToken.None);
 
         (await store.FindAsync(PoolIds.Default, "acme.fixture", Hash, CancellationToken.None)).Should().BeEquivalentTo(Descriptor());

@@ -129,11 +129,11 @@ public sealed class DotnetPoolProcessLauncherTests
         var process = new DotnetPoolProcessLauncher("/bin/sh").Launch(new PoolLaunchRequest("default", replicaId, script), _ => { });
         try
         {
-            (await process.Exited.WaitAsync(HangGuard)).Should().Be(0);
+            (await WithinGuardAsync(process.Exited, "The pool process")).Should().Be(0);
 
-            await process.DisposeAsync().AsTask().WaitAsync(HangGuard);
+            await WithinGuardAsync(process.DisposeAsync().AsTask(), "The release of the pool process while a descendant holds its output");
 
-            await ((DotnetPoolProcessLauncher.DotnetPoolProcess)process).OutputEnded.WaitAsync(HangGuard);
+            await WithinGuardAsync(((DotnetPoolProcessLauncher.DotnetPoolProcess)process).OutputEnded, "The output readers of the pool process");
         }
         finally
         {
@@ -234,6 +234,24 @@ public sealed class DotnetPoolProcessLauncherTests
             Facades: []);
         await session.CallAsync(PluginTargets.Create, create, PoolPluginJson.Default.CreateInstanceRequest, PoolPluginJson.Default.CreateInstanceResponse);
         await session.CallAsync(PluginTargets.Start, new InstanceRef(instanceId), PoolPluginJson.Default.InstanceRef, PoolPluginJson.Default.PluginHealthReport);
+    }
+
+    private static async Task<T> WithinGuardAsync<T>(Task<T> task, string what)
+    {
+        await WithinGuardAsync((Task)task, what);
+        return task.Result;
+    }
+
+    private static async Task WithinGuardAsync(Task task, string what)
+    {
+        try
+        {
+            await task.WaitAsync(HangGuard);
+        }
+        catch (TimeoutException) when (!task.IsCompleted)
+        {
+            throw new TimeoutException($"{what} did not end within {HangGuard}.");
+        }
     }
 
     private static void EndDescendant(string pidFile)

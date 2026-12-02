@@ -1,6 +1,8 @@
 using System.Diagnostics.Metrics;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
+using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.PluginHost.Protocol.Session;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools;
@@ -31,8 +33,83 @@ public sealed class PoolEndReportingTests
         var message = errors[0].Message;
         message.Should().Contain("default").And.Contain("PeerClosed").And.Contain("134");
         message.Should().Contain("stack line 25").And.Contain("stack line 6");
-        message.Should().NotContain("stack line 5" + Environment.NewLine);
-        message.Split('\n').Count(line => line.Contains("stack line", StringComparison.Ordinal)).Should().Be(20);
+        message.Should().NotContain("stack line 5 ").And.NotContain("stack line 5" + Environment.NewLine);
+        message.Should().NotContain("\n").And.NotContain("\r");
+        message.Split(" | ").Count(line => line.Contains("stack line", StringComparison.Ordinal)).Should().Be(20);
+    }
+
+    [Fact]
+    public async Task A_tail_longer_than_the_limit_keeps_its_newest_whole_lines()
+    {
+        await using var rig = new SupervisorRig();
+        await rig.StartAsync();
+        var (process, _, _) = await rig.PublishAsync(1);
+
+        for (var number = 1; number <= 20; number++)
+        {
+            process.EmitOutput($"line {number:D2} " + new string('x', 300));
+        }
+
+        process.Exit(134);
+        process.ClosePoolSide();
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(1));
+
+        var message = rig.Logs.Entries.Single(entry => entry.Level == LogLevel.Error).Message;
+        var shown = message[message.IndexOf("Last output:", StringComparison.Ordinal)..];
+        shown.Length.Should().BeLessThanOrEqualTo(PoolCallLimits.MaxErrorMessageLength + "Last output: ".Length);
+        message.Should().Contain("line 20 ").And.NotContain("line 01 ");
+        foreach (var number in Enumerable.Range(1, 20).Where(number => message.Contains($"line {number:D2} ", StringComparison.Ordinal)))
+        {
+            message.Should().Contain($"line {number:D2} " + new string('x', 300));
+        }
+    }
+
+    [Fact]
+    public async Task A_line_longer_than_the_limit_is_left_out_and_counted()
+    {
+        await using var rig = new SupervisorRig();
+        await rig.StartAsync();
+        var (process, _, _) = await rig.PublishAsync(1);
+
+        process.EmitOutput("before");
+        process.EmitOutput("huge " + new string('y', PoolCallLimits.MaxErrorMessageLength));
+        process.EmitOutput("after");
+        process.Exit(134);
+        process.ClosePoolSide();
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(1));
+
+        var message = rig.Logs.Entries.Single(entry => entry.Level == LogLevel.Error).Message;
+        message.Should().Contain("before").And.Contain("after").And.NotContain("huge").And.Contain("1 line too long to show");
+    }
+
+    [Fact]
+    public async Task A_line_break_inside_a_pool_line_is_escaped_in_the_logged_tail()
+    {
+        await using var rig = new SupervisorRig();
+        await rig.StartAsync();
+        var (process, _, _) = await rig.PublishAsync(1);
+
+        process.EmitOutput("first\nforged backend line");
+        process.Exit(134);
+        process.ClosePoolSide();
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(1));
+
+        var message = rig.Logs.Entries.Single(entry => entry.Level == LogLevel.Error).Message;
+        message.Should().Contain("first\\nforged backend line").And.NotContain("\n");
+    }
+
+    [Fact]
+    public async Task A_backend_stop_during_the_handshake_logs_nothing_at_error_and_still_ends_the_process()
+    {
+        await using var rig = new SupervisorRig();
+        await rig.StartAsync();
+        var process = await rig.Launcher.LaunchNumberAsync(1);
+
+        await rig.StopAsync().WaitAsync(HangGuard);
+
+        await process.Killed.WaitAsync(HangGuard);
+        await process.Disposed.WaitAsync(HangGuard);
+        rig.Logs.Entries.Should().NotContain(entry => entry.Level == LogLevel.Error);
     }
 
     [Fact]

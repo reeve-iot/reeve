@@ -341,7 +341,7 @@ data, use `tools/sql-plan-compare`.
 | `reeve_known_secret_oversized_registrations_total` | counter | Observed secret values skipped by the masking registry for size ([secret masking](#secret-masking)) |
 | `reeve_plugin_alc_unloading` | gauge | Native plugin load contexts that have begun unloading |
 | `reeve_plugin_alc_retained_total` | counter | Contexts still alive at the one-hour check |
-| `reeve_pool_restarts_total` | counter | `pool_id` (`default`): pool processes the supervisor launches again after one ended or failed to start. Not counted: a stop with the backend |
+| `reeve_pool_restarts_total` | counter | `pool_id` (`default`): each relaunch the supervisor schedules after a pool process ended or failed to start. Not counted: a stop with the backend |
 | `reeve.analytics.routing` | counter | `source` (`raw \| hourly`) |
 | `reeve_cluster_replica_phase` | observable gauge | `phase` (`starting`, `loading`, `catching_up`, `activated`, `serving`, `fencing`, `fenced`, `draining`, `exited`): 1 for the current phase, 0 for the others |
 | `reeve_cluster_fences_total` | counter | `trigger` (`fence_start`, `applier_stall`, `stuck_attempt`, `fatal_fault`, `zero_row_renewal`, `timeline`, `unanswered_activation`). A database switchover or failover fences a serving replica once: with `timeline` when its renewal reaches the new primary before its fence start, otherwise with `fence_start` or `zero_row_renewal` |

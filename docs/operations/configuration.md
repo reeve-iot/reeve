@@ -695,10 +695,11 @@ missing host file, stops the backend at start with a message that names the key.
 `backend.extraEnv` as `Plugins__Pools__Default__<Setting>`.
 
 The pool process receives only these environment variables of the backend: `PATH`, `HOME`, `USER`, `TMPDIR`, `TMP`,
-`TEMP`, `LANG`, `LC_ALL`, `TZ`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `XDG_CACHE_HOME` and `SystemRoot`, plus every
-variable whose name starts with `DOTNET_`. A setting supplied to the backend under a `DOTNET_`-prefixed name therefore
-reaches the pool process. A relative `HostPath` is resolved against the backend's working directory. The pool process
-shares the memory limit of the backend's container and cannot be bounded separately: every `DOTNET_GC*` setting reaches both processes, and a pooled plugin that leaks memory can end the container and with it the replica.
+`TEMP`, `LANG`, `LC_ALL`, `TZ`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `XDG_CACHE_HOME` and `SystemRoot`, plus every variable
+whose name starts with `DOTNET_`. A setting supplied to the backend under a `DOTNET_`-prefixed name therefore reaches
+the pool process. A relative `HostPath` is resolved against the backend's working directory. The pool process shares the
+memory limit of the backend's container and cannot be bounded separately: every `DOTNET_GC*` setting reaches both
+processes, and a pooled plugin that leaks memory can end the container and with it the replica.
 
 | Setting | Default | Effect |
 |---|---|---|

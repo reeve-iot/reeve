@@ -582,15 +582,15 @@ replicas.
 
 The backend launches `dotnet Reeve.PluginHost.dll` with the pool id, a fresh replica id and the two inherited pipe
 handles. It writes to the pool on one pipe and reads from it on the other. The child's standard output and standard
-error are logged by the backend at Information with the pool id. The child receives only the environment variables
-on an allowlist and every variable whose name starts with `DOTNET_`, so a secret of the backend reaches it only when
-it is supplied under such a name; the list is in
-[configuration](../operations/configuration.md#the-default-pool-process). The pool process runs in the backend's
-container and shares its memory limit: the pool cannot be bounded separately, and a pooled plugin that leaks memory
-can end the container and with it the backend replica. The image build starts the published pool executable once without
-arguments and fails unless it exits with 2, the code for bad arguments. The protocol on the pipes is private to the two sides: length prefixed
-frames, a hello and its acknowledgement, then requests, responses, cancellations and heartbeats. The protocol is not
-a plugin contract and carries no version negotiation.
+error are logged by the backend at Information with the pool id. The child receives only the environment variables on an
+allowlist and every variable whose name starts with `DOTNET_`, so a secret of the backend reaches it only when it is
+supplied under such a name; the list is in [configuration](../operations/configuration.md#the-default-pool-process). The
+pool process runs in the backend's container and shares its memory limit: the pool cannot be bounded separately, and a
+pooled plugin that leaks memory can end the container and with it the backend replica. The image build starts the
+published pool executable once without arguments and fails unless it exits with 2, the code for bad arguments. The
+protocol on the pipes is private to the two sides: length prefixed frames, a hello and its acknowledgement, then
+requests, responses, cancellations and heartbeats. The protocol is not a plugin contract and carries no version
+negotiation.
 
 The launcher serializes pool launches, so that no pool process inherits another pool's pipe handles. Any other child
 process the backend starts while a pool is being launched can inherit them; that is accepted, because those are the
@@ -621,12 +621,15 @@ which ends the reads that are still pending, and the process handle. A child tha
 the pool's output cannot keep the pool from being launched again, and what it writes later is no longer logged.
 Each relaunch the supervisor schedules is counted in `reeve_pool_restarts_total`.
 
-The backend keeps the last 20 lines of the pool's output, each cut to `PoolCallLimits.MaxErrorMessageLength`. When a
-pool ends that the backend did not ask to stop, or that exits with a code other than 0 after it was asked to, the
-backend logs one Error entry with the pool id, the replica id, how the session ended, whether it asked the pool to stop
-and whether it had to kill the process, the exit code and those lines. An
-unhandled exception on a plugin thread is in them, with the stack that names the plugin. Lines the backend could not
-log are counted, and the count is logged at Warning when the process is released.
+The backend keeps the last 20 lines of the pool's output (`PoolOutputTail.MaxLines`). When a pool ends that the backend
+did not ask to stop, or that exits with a code other than 0 after it was asked to, the backend logs one Error entry with
+the pool id, the replica id, how the session ended, whether it asked the pool to stop and whether it had to kill the
+process, the exit code and the tail of those lines. The tail holds whole lines only, newest first until
+`PoolCallLimits.MaxErrorMessageLength` is reached, joined by ` | `, with a line break inside a line written as its
+escape; a line longer than the limit is left out and counted in the entry. A backend that is stopping while the pool has
+not yet said hello writes no Error entry. An unhandled exception on a plugin thread is normally in the tail, with the
+stack that names the plugin. Lines the backend could not log are counted, and the count is logged at Warning with the
+replica id when the process is released.
 
 ### What a pool does not recover from
 
@@ -643,10 +646,10 @@ log are counted, and the count is logged at Warning when the process is released
 
 The pool answers `plugin.create`, `plugin.start`, `plugin.stop`, `plugin.dispose`, `plugin.health`, the driver targets
 and the notification sink targets, then registers every endpoint set the pool process lists on the same session. The
-host services of an instance are available from the moment its create succeeded until its dispose begins, and the
-dispose of a copy whose start failed is still served by them. Each
-instance loads into its own collectible load context named `Plugin.<type>.<instance>`, so two instances of one type
-share no statics.
+host services of an instance are available from the moment its create succeeded until its dispose has ended, except for
+the dispose of a copy whose start was cancelled or ran out of time, which gets none ([the start
+path](#a-listed-type-starts-through-the-pool)). Each instance loads into its own collectible load context named
+`Plugin.<type>.<instance>`, so two instances of one type share no statics.
 
 The pool keeps one slot per instance id, and every change of a slot happens under that slot's own short lock, never
 across loading, a plugin call or a pool call. A slot is creating, live, ending or gone, and a slot that is gone is

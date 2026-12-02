@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Reeve.Application.Common;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Handshake;
 using Reeve.PluginHost.Protocol.Messages;
@@ -26,6 +27,8 @@ internal sealed partial class DefaultPoolSupervisor(
         internal bool AskedToStop { get; set; }
 
         internal bool Killed { get; set; }
+
+        internal bool StoppedBeforeSession { get; set; }
     }
 
     private readonly DefaultPoolOptions pool = options.Value.Default;
@@ -150,11 +153,13 @@ internal sealed partial class DefaultPoolSupervisor(
         {
             process = launcher.Launch(
                 new PoolLaunchRequest(PoolIds.Default, replicaId, pool.ResolveHostPath()),
-                line => LogOutput(logger, PoolIds.Default, line));
+                line => LogOutput(logger, PoolIds.Default, LogValue.Safe(line)!));
             return await SuperviseProcessAsync(process, replicaId, end, stoppingToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
+            end.AskedToStop = true;
+            end.StoppedBeforeSession = true;
             return null;
         }
         catch (Exception exception)
@@ -205,9 +210,8 @@ internal sealed partial class DefaultPoolSupervisor(
     private void ReportEnd(IPoolProcess process, PoolReplicaId replicaId, ReplicaEnd end)
     {
         int? exitCode = process.Exited.IsCompletedSuccessfully ? process.Exited.Result : null;
-        if (!end.AskedToStop || exitCode != 0)
+        if (!end.StoppedBeforeSession && (!end.AskedToStop || exitCode != 0))
         {
-            var output = process.LastOutputLines.Select(line => PoolCallLimits.CutMessage(line)).ToArray();
             LogEnded(
                 logger,
                 PoolIds.Default,
@@ -216,13 +220,13 @@ internal sealed partial class DefaultPoolSupervisor(
                 end.AskedToStop,
                 end.Killed,
                 exitCode?.ToString(CultureInfo.InvariantCulture) ?? "unknown",
-                Environment.NewLine + (output.Length == 0 ? "(no output)" : string.Join(Environment.NewLine, output)));
+                PoolOutputReport.Format(process.LastOutputLines));
         }
 
         var dropped = process.DroppedOutputLines;
         if (dropped > 0)
         {
-            LogOutputDropped(logger, PoolIds.Default, dropped);
+            LogOutputDropped(logger, PoolIds.Default, replicaId.Value, dropped);
         }
     }
 
@@ -425,11 +429,11 @@ internal sealed partial class DefaultPoolSupervisor(
     [LoggerMessage(Level = LogLevel.Information, Message = "Pool {PoolId} process exited with code {ExitCode}.")]
     private static partial void LogProcessExited(ILogger logger, string poolId, int exitCode);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Pool {PoolId} replica {ReplicaId} ended (session end: {SessionEnd}, asked to stop: {AskedToStop}, killed: {Killed}) with exit code {ExitCode}. Last output:{Output}")]
+    [LoggerMessage(Level = LogLevel.Error, Message = "Pool {PoolId} replica {ReplicaId} ended (session end: {SessionEnd}, asked to stop: {AskedToStop}, killed: {Killed}) with exit code {ExitCode}. Last output: {Output}")]
     private static partial void LogEnded(ILogger logger, string poolId, Guid replicaId, string sessionEnd, bool askedToStop, bool killed, string exitCode, string output);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Pool {PoolId} output dropped {Count} lines.")]
-    private static partial void LogOutputDropped(ILogger logger, string poolId, long count);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Pool {PoolId} replica {ReplicaId} output dropped {Count} lines.")]
+    private static partial void LogOutputDropped(ILogger logger, string poolId, Guid replicaId, long count);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Pool {PoolId} restarts in {Delay}.")]
     private static partial void LogRestarting(ILogger logger, string poolId, TimeSpan delay);
