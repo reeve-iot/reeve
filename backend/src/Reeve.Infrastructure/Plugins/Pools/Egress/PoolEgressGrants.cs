@@ -21,6 +21,8 @@ internal sealed partial class PoolEgressGrant
 {
     private readonly CancellationTokenSource closedSource = new();
     private readonly ILogger logger;
+    private readonly byte[] usernameBytes;
+    private readonly byte[] passwordBytes;
     private int inside;
     private int closing;
 
@@ -28,8 +30,8 @@ internal sealed partial class PoolEgressGrant
     {
         InstanceId = instanceId;
         Gate = gate;
-        UsernameBytes = username;
-        PasswordBytes = password;
+        usernameBytes = username;
+        passwordBytes = password;
         this.logger = logger;
         Closed = closedSource.Token;
     }
@@ -40,9 +42,11 @@ internal sealed partial class PoolEgressGrant
 
     public CancellationToken Closed { get; }
 
-    internal byte[] UsernameBytes { get; }
-
-    internal byte[] PasswordBytes { get; }
+    internal bool Matches(ReadOnlySpan<byte> username, ReadOnlySpan<byte> password)
+    {
+        var matched = username.SequenceEqual(usernameBytes) & CryptographicOperations.FixedTimeEquals(password, passwordBytes);
+        return matched && Volatile.Read(ref closing) == 0;
+    }
 
     public bool TryEnter()
     {
@@ -56,6 +60,12 @@ internal sealed partial class PoolEgressGrant
 
             if (Interlocked.CompareExchange(ref inside, current + 1, current) == current)
             {
+                if (Volatile.Read(ref closing) != 0)
+                {
+                    Interlocked.Decrement(ref inside);
+                    return false;
+                }
+
                 return true;
             }
         }
@@ -63,13 +73,10 @@ internal sealed partial class PoolEgressGrant
 
     public void Exit()
     {
-        while (true)
+        if (Interlocked.Decrement(ref inside) < 0)
         {
-            var current = Volatile.Read(ref inside);
-            if (current == 0 || Interlocked.CompareExchange(ref inside, current - 1, current) == current)
-            {
-                return;
-            }
+            Interlocked.Increment(ref inside);
+            throw new InvalidOperationException("Exit without a matching enter.");
         }
     }
 
@@ -77,6 +84,7 @@ internal sealed partial class PoolEgressGrant
     {
         if (Interlocked.Exchange(ref closing, 1) == 0)
         {
+            CryptographicOperations.ZeroMemory(passwordBytes);
             _ = CancelAsync();
         }
     }
@@ -85,7 +93,7 @@ internal sealed partial class PoolEgressGrant
     {
         try
         {
-            await Task.Run(closedSource.CancelAsync).ConfigureAwait(false);
+            await closedSource.CancelAsync().ConfigureAwait(false);
         }
         catch (AggregateException exception)
         {
@@ -93,7 +101,7 @@ internal sealed partial class PoolEgressGrant
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "A callback on the closed egress grant of plugin instance {InstanceId} failed.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A callback on the closed egress grant of plugin instance {InstanceId:N} failed.")]
     private static partial void LogCancellationFailed(ILogger logger, Exception exception, Guid instanceId);
 }
 
@@ -117,9 +125,11 @@ internal sealed class PoolEgressGrants(ILogger<PoolEgressGrants> logger) : IPool
         var grant = new PoolEgressGrant(
             binding.InstanceId, gate, Encoding.UTF8.GetBytes(username), Encoding.UTF8.GetBytes(password), logger);
 
-        grants.TryRemove(binding, out var replaced);
-        grants[binding] = grant;
-        replaced?.Close();
+        if (!grants.TryAdd(binding, grant))
+        {
+            throw new InvalidOperationException("The binding already has an egress grant.");
+        }
+
         return new PoolEgressCredentials(username, password);
     }
 
@@ -135,12 +145,11 @@ internal sealed class PoolEgressGrants(ILogger<PoolEgressGrants> logger) : IPool
 
     public PoolEgressGrant? Authenticate(ReadOnlySpan<byte> username, ReadOnlySpan<byte> password)
     {
-        foreach (var grant in grants.Values)
+        foreach (var pair in grants)
         {
-            if (username.SequenceEqual(grant.UsernameBytes)
-                && CryptographicOperations.FixedTimeEquals(password, grant.PasswordBytes))
+            if (pair.Value.Matches(username, password))
             {
-                return grant;
+                return pair.Value;
             }
         }
 

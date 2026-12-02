@@ -24,9 +24,10 @@ internal sealed class PluginEgressGate(
 
     public void HostRefused(string host, int port)
     {
-        logger.LogWarning(PluginEgressAllowlistHandler.DeniedMessage, pluginTypeId, host);
+        var normalized = host.ToLowerInvariant();
+        logger.LogWarning(PluginEgressAllowlistHandler.DeniedMessage, pluginTypeId, normalized);
         Record(new BlockedEgressSignal(
-            Host: host, Port: port, Scheme: null, ResolvedIp: null,
+            Host: normalized, Port: port, Scheme: null, ResolvedIp: null,
             Reason: PluginHttpCallSink.PluginHostNotAllowlistedReason, Subsystem: Subsystem,
             PluginTypeId: pluginTypeId, PluginInstanceId: instanceId,
             WorkflowExecutionId: null, ActorUserId: null));

@@ -51,6 +51,25 @@ public sealed class PluginEgressGateTests
     }
 
     [Fact]
+    public void A_mixed_case_host_with_a_trailing_dot_is_admitted_by_a_wildcard()
+    {
+        var rig = NewRig("*.example.test");
+
+        rig.Gate.Admits("API.Example.Test.", 443).Should().BeTrue();
+    }
+
+    [Fact]
+    public void A_refused_mixed_case_host_is_recorded_and_logged_lowercased()
+    {
+        var rig = NewRig("*.example.test");
+
+        rig.Gate.HostRefused("Elsewhere.INVALID", 443);
+
+        rig.Recorded.Signals.Should().ContainSingle().Subject.Host.Should().Be("elsewhere.invalid");
+        rig.Logger.Entries.Should().ContainSingle().Subject.Message.Should().Contain("host elsewhere.invalid denied");
+    }
+
+    [Fact]
     public void A_port_rule_admits_only_its_port()
     {
         var rig = NewRig("pinned.example.test:443");
