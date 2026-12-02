@@ -386,14 +386,14 @@ index that omits the partitioning column. Hypertables, the continuous aggregate,
 compression and retention policies are declared on the model and emitted as typed operations, so any context
 that applies a migration registers the TimescaleDB provider. Realtime aggregation on the continuous aggregate stays off.
 
-### The schema is one migration, applied at boot under a lock
+### The schema is a migration chain, applied at boot under a lock
 
-The host's schema is one migration, `InitialSchema`, in `backend/src/Reeve.Infrastructure/Migrations` with one
-model snapshot. It holds the operations EF Core cannot express: `lower()` indexes, the retention policy,
-workflow foreign keys and indexes, and the `dashboards.view` grant. The cluster, workflow and workloads
-libraries own their tables and histories. A host migration neither creates nor alters a library table, though it
+The host's schema is a chain of migrations in `backend/src/Reeve.Infrastructure/Migrations` with one model
+snapshot. The first, `InitialSchema`, holds the operations EF Core cannot express: `lower()` indexes, the
+retention policy, workflow foreign keys and indexes, and the `dashboards.view` grant. The cluster, workflow and
+workloads libraries own their tables and histories. A host migration neither creates nor alters a library table, though it
 may add a key or an index on one, so the library chain runs first. The boot order is the cluster runner, the
-workflow migrator, the host migration, then the workloads migrator.
+workflow migrator, the host migrations, then the workloads migrator.
 
 The API applies pending migrations at startup, then runs seeders. One replica takes the
 boot lock (`BootLock`, a session advisory lock) while the others wait and retry, so operators need no separate
@@ -523,7 +523,7 @@ asynchronous ones.
 The migration job, a replica that migrates at start and the sweep run the same schema path in one order: the
 [window check](#a-release-rolls-inside-its-window-and-a-full-stop-is-kept-for-the-rest), then the cluster
 library's schema, then its version floor where one is raised, then the remaining chains in the order given in
-[the schema section](#the-schema-is-one-migration-applied-at-boot-under-a-lock). The cluster schema comes first
+[the schema section](#the-schema-is-a-migration-chain-applied-at-boot-under-a-lock). The cluster schema comes first
 because the host's seeds are captured into its change log, and a seed written before those tables exist is lost
 to every peer.
 

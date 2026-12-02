@@ -72,6 +72,8 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<PluginUninstallTombstone> PluginUninstallTombstones => Set<PluginUninstallTombstone>();
 
+    public DbSet<PluginTypeDescriptorRecord> PluginTypeDescriptorRecords => Set<PluginTypeDescriptorRecord>();
+
     public DbSet<AlertRow> AlertRows => Set<AlertRow>();
     public DbSet<AlertDeliveryOutboxRow> AlertDeliveryOutbox => Set<AlertDeliveryOutboxRow>();
     public DbSet<AlertSuppressionRow> AlertSuppressions => Set<AlertSuppressionRow>();
@@ -1267,6 +1269,17 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(entity => entity.ArtifactManifestJson)
                 .IsRequired(false);
             builder.HasIndex(entity => new { entity.RepositoryId, entity.PluginTypeId }).IsUnique();
+        });
+
+        modelBuilder.Entity<PluginTypeDescriptorRecord>(builder =>
+        {
+            builder.ToTable("plugin_type_descriptors", "integration");
+            builder.HasKey(entity => new { entity.PluginTypeId, entity.AssemblySha256, entity.SchemaNumber });
+            builder.Property(entity => entity.PluginTypeId).HasColumnName("plugin_type_id").HasColumnType("text");
+            builder.Property(entity => entity.AssemblySha256).HasColumnName("assembly_sha256").HasColumnType("text");
+            builder.Property(entity => entity.SchemaNumber).HasColumnName("schema_number");
+            builder.Property(entity => entity.DescriptorJson).HasColumnName("descriptor").HasColumnType("jsonb").IsRequired();
+            builder.Property(entity => entity.CreatedAtUtc).HasColumnName("created_at_utc").HasColumnType("timestamp with time zone");
         });
 
         modelBuilder.Entity<PluginUninstallTombstone>(builder =>

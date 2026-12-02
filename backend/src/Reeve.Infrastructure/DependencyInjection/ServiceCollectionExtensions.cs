@@ -894,6 +894,14 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<Microsoft.Extensions.Hosting.IHostApplicationLifetime>()));
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolReplicas>(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.DefaultPoolSupervisor>());
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledInstances>();
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.IPluginTypeDescriptorStore>(sp => new Reeve.Infrastructure.Plugins.Pools.Pooled.PluginTypeDescriptorStore(
+            sp.GetRequiredService<IServiceScopeFactory>(),
+            TimeProvider.System));
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes>(sp => new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginTypes(
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.IPluginTypeDescriptorStore>(),
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolReplicas>(),
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledInstances>(),
+            TimeProvider.System));
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.BaselineHostEndpoints>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolHostEndpoints>(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.BaselineHostEndpoints>());
         services.AddHostedService(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.DefaultPoolSupervisor>());

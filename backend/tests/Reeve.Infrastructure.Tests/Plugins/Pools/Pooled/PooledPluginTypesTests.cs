@@ -1,0 +1,105 @@
+using AwesomeAssertions;
+using NSubstitute;
+using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.Tests.Shared;
+using Xunit;
+
+namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
+
+public sealed class PooledPluginTypesTests
+{
+    private static readonly string FixturePath = PoolFixtureAssemblies.PathOf("PluginForPool");
+
+    private static PooledPluginTypes TypesOver(PooledRig rig, IPluginTypeDescriptorStore store) =>
+        new(store, rig.Replicas, rig.Instances, rig.Time);
+
+    [Fact]
+    public async Task A_stored_descriptor_is_used_without_asking_the_pool()
+    {
+        await using var rig = await PooledRig.StartAsync();
+        var hash = await PluginAssemblyShaHasher.ComputeAsync(FixturePath, CancellationToken.None);
+        var store = Substitute.For<IPluginTypeDescriptorStore>();
+        store.FindAsync(PooledRig.FixtureTypeId, hash, Arg.Any<CancellationToken>()).Returns(rig.Descriptor);
+
+        var factory = await TypesOver(rig, store).ResolveAsync(PooledRig.FixtureTypeId, FixturePath, CancellationToken.None);
+
+        factory.PluginTypeId.Should().Be(PooledRig.FixtureTypeId);
+        factory.DisplayName.Should().Be(rig.Descriptor.DisplayName);
+        rig.Calls.CountOf(PluginTargets.Describe).Should().Be(0);
+        await store.DidNotReceiveWithAnyArgs().SaveAsync(default!, default!, default);
+    }
+
+    [Fact]
+    public async Task A_missing_descriptor_is_described_through_the_pool_and_stored()
+    {
+        await using var rig = await PooledRig.StartAsync();
+        var hash = await PluginAssemblyShaHasher.ComputeAsync(FixturePath, CancellationToken.None);
+        var store = Substitute.For<IPluginTypeDescriptorStore>();
+
+        var factory = await TypesOver(rig, store).ResolveAsync(PooledRig.FixtureTypeId, FixturePath, CancellationToken.None);
+
+        rig.Calls.CountOf(PluginTargets.Describe).Should().Be(1);
+        factory.ConfigurationSchema.Select(field => field.Name).Should().Equal("mode", "token");
+        await store.Received(1).SaveAsync(
+            Arg.Is<PluginTypeDescriptor>(saved => saved.PluginTypeId == PooledRig.FixtureTypeId && saved.DisplayName == rig.Descriptor.DisplayName),
+            hash,
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_describe_refusal_surfaces_its_code()
+    {
+        await using var rig = await PooledRig.StartAsync();
+        var store = Substitute.For<IPluginTypeDescriptorStore>();
+        var missing = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.dll");
+
+        var act = () => TypesOver(rig, store).ResolveAsync(PooledRig.FixtureTypeId, missing, CancellationToken.None);
+
+        (await act.Should().ThrowAsync<PooledPluginCallException>()).Which.Code.Should().Be(PluginCallCodes.AssemblyNotLoadable);
+        await store.DidNotReceiveWithAnyArgs().SaveAsync(default!, default!, default);
+    }
+
+    [Fact]
+    public async Task A_file_the_pool_cannot_load_surfaces_the_pool_refusal_and_stores_nothing()
+    {
+        await using var rig = await PooledRig.StartAsync();
+        var store = Substitute.For<IPluginTypeDescriptorStore>();
+        var notAssembly = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.dll");
+        await File.WriteAllTextAsync(notAssembly, "not an assembly");
+        try
+        {
+            var act = () => TypesOver(rig, store).ResolveAsync(PooledRig.FixtureTypeId, notAssembly, CancellationToken.None);
+
+            (await act.Should().ThrowAsync<PooledPluginCallException>()).Which.Code.Should().Be(PluginCallCodes.AssemblyNotLoadable);
+            rig.Calls.CountOf(PluginTargets.Describe).Should().Be(1);
+            await store.DidNotReceiveWithAnyArgs().SaveAsync(default!, default!, default);
+        }
+        finally
+        {
+            File.Delete(notAssembly);
+        }
+    }
+
+    [Fact]
+    public async Task The_resolved_factory_creates_a_pooled_plugin()
+    {
+        await using var rig = await PooledRig.StartAsync();
+        var store = Substitute.For<IPluginTypeDescriptorStore>();
+
+        var factory = await TypesOver(rig, store).ResolveAsync(PooledRig.FixtureTypeId, FixturePath, CancellationToken.None);
+        var plugin = factory.Create(Guid.NewGuid(), new Dictionary<string, string>(), Substitute.For<IPluginHostServices>());
+
+        plugin.Should().BeOfType<PooledPlugin>();
+    }
+
+    [Fact]
+    public async Task No_type_runs_in_the_pool_yet()
+    {
+        await using var rig = await PooledRig.StartAsync();
+
+        TypesOver(rig, Substitute.For<IPluginTypeDescriptorStore>()).RunsInPool(PooledRig.FixtureTypeId).Should().BeFalse();
+    }
+}

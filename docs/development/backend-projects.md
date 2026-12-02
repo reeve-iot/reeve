@@ -101,8 +101,8 @@ one conflict on that line: drop yours and its Designer, take the other branch's 
 The workflow, workload and cluster libraries own their own migration histories. The boot order is the cluster
 runner, the workflow library's migrator, the host's chain, then workloads.
 
-The directory holds one migration, `InitialSchema`, applied at boot. A few of its operations are written by hand
-because EF Core cannot express them, and a regeneration must keep them: the unique `lower()` indexes on
+The directory holds the host's migration chain, applied at boot. A few operations of the first migration,
+`InitialSchema`, are written by hand because EF Core cannot express them, and a regeneration must keep them: the unique `lower()` indexes on
 `plugin_installations`, `plugin_auto_update_subscriptions` and `rooms`, the retention policy on the
 `device_telemetry_hourly` aggregate, the two foreign keys into `automation.workflows`, the two journal indexes on
 the workflow library's execution tables, and the `dashboards.view` grant to the Household Member role. Every column

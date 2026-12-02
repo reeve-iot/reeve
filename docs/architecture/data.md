@@ -33,12 +33,12 @@ backend is the same database.
 
 ## Schema and migrations
 
-The host's schema is one migration, `InitialSchema`, in `backend/src/Reeve.Infrastructure/Migrations` with one
-model snapshot. It creates the tables, the hypertables, the continuous aggregate, and the refresh, compression
-and retention policies. The workflow, workloads and cluster libraries own their tables and histories, and boot
-migrates them in a fixed order: the cluster runner, the workflow library's migrator, the host's migration, then
+The host's schema is a chain of migrations in `backend/src/Reeve.Infrastructure/Migrations` with one model
+snapshot. The first, `InitialSchema`, creates the tables, the hypertables, the continuous aggregate, and the
+refresh, compression and retention policies. The workflow, workloads and cluster libraries own their tables and histories, and boot
+migrates them in a fixed order: the cluster runner, the workflow library's migrator, the host's migrations, then
 the workloads migrator. The host's keys and indexes point at library tables, so the library goes first
-([rule](constraints.md#the-schema-is-one-migration-applied-at-boot-under-a-lock)).
+([rule](constraints.md#the-schema-is-a-migration-chain-applied-at-boot-under-a-lock)).
 
 Migrations apply at boot, followed by reference-data seeders, the bootstrap administrator and repository seeds.
 In a fleet one replica takes the boot lock (`BootLock`, a PostgreSQL session advisory lock on
@@ -74,7 +74,7 @@ knowingly out of step with the model until the object is converted back.
   recorded as applied. A table seeded that way that the initializer does not recreate must be listed in the test
   reset's snapshot-and-restore set (the API integration factory and the end-to-end reset).
 - Raw SQL inside a migration is line-sensitive under idempotent-script generation
-  ([rule](constraints.md#the-schema-is-one-migration-applied-at-boot-under-a-lock)). Applying migrations the
+  ([rule](constraints.md#the-schema-is-a-migration-chain-applied-at-boot-under-a-lock)). Applying migrations the
   normal way runs each body verbatim and is blind to both hazards. Only generating the idempotent script and
   running it twice against an empty database (the first run provisions everything, the second is a no-op)
   exercises that path, which `IdempotentMigrationScriptTests` does.
