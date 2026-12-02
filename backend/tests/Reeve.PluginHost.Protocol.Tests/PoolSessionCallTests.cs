@@ -369,6 +369,153 @@ public sealed class PoolSessionCallTests
         (await call.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.MalformedRequest);
     }
 
+    [Theory]
+    [InlineData("""{"instanceId":"0b9f6c34-8e1a-4d52-a7c3-5e2d9b1f4a68","dropped":0}""")]
+    [InlineData("""{"instanceId":"0b9f6c34-8e1a-4d52-a7c3-5e2d9b1f4a68","entries":null,"dropped":0}""")]
+    public async Task A_request_without_a_member_its_record_requires_is_refused_as_malformed(string payload)
+    {
+        await using var pair = new SessionPair();
+        var invoked = 0;
+        pair.B.Handle("log", Protocol.Plugins.PoolPluginJson.Default.LogBatch, Protocol.Plugins.PoolPluginJson.Default.LogBatch, (request, _, _) =>
+        {
+            Interlocked.Increment(ref invoked);
+            return Task.FromResult(request);
+        });
+        await pair.StartAsync();
+
+        var call = async () =>
+        {
+            try
+            {
+                return await pair.A.CallAsync("log", Json(payload)).WaitAsync(TimeSpan.FromSeconds(60));
+            }
+            catch (TimeoutException)
+            {
+                throw new Xunit.Sdk.XunitException("The malformed request was not answered within 60 seconds.");
+            }
+        };
+
+        (await call.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.MalformedRequest);
+        invoked.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_handler_answering_a_record_with_a_null_in_a_required_member_fails_as_malformed_response_without_the_value()
+    {
+        await using var pair = new SessionPair();
+        var valid = new Protocol.Plugins.CacheSetRequest(Guid.NewGuid(), "k", "v", null);
+        pair.B.Handle(
+            "answer",
+            Protocol.Plugins.PoolPluginJson.Default.CacheSetRequest,
+            Protocol.Plugins.PoolPluginJson.Default.CacheSetRequest,
+            (request, _, _) => Task.FromResult(request with { Key = null!, Value = "recognisable-value" }));
+        await pair.StartAsync();
+
+        var call = () => pair.A.CallAsync(
+            "answer",
+            valid,
+            Protocol.Plugins.PoolPluginJson.Default.CacheSetRequest,
+            Protocol.Plugins.PoolPluginJson.Default.CacheSetRequest);
+
+        var thrown = (await call.Should().ThrowAsync<PoolCallException>().WaitAsync(TimeSpan.FromSeconds(60))).Which;
+        thrown.Code.Should().Be(PoolCallCodes.MalformedResponse);
+        thrown.Message.Should().Contain("CacheSetRequest").And.Contain("'key'").And.NotContain("recognisable-value");
+    }
+
+    [Fact]
+    public async Task A_call_whose_request_has_a_null_in_a_required_member_fails_as_malformed_request_without_the_value_and_sends_nothing()
+    {
+        await using var pair = new SessionPair();
+        var invoked = 0;
+        pair.B.Handle("answer", (_, payload, _) =>
+        {
+            Interlocked.Increment(ref invoked);
+            return Task.FromResult(payload);
+        });
+        await pair.StartAsync();
+        var request = new Protocol.Plugins.CacheSetRequest(Guid.NewGuid(), null!, "recognisable-value", null);
+
+        var call = () => pair.A.CallAsync(
+            "answer",
+            request,
+            Protocol.Plugins.PoolPluginJson.Default.CacheSetRequest,
+            Protocol.Plugins.PoolPluginJson.Default.CacheSetRequest);
+
+        var thrown = (await call.Should().ThrowAsync<PoolCallException>().WaitAsync(TimeSpan.FromSeconds(60))).Which;
+        thrown.Code.Should().Be(PoolCallCodes.MalformedRequest);
+        thrown.Message.Should().Contain("CacheSetRequest").And.Contain("'key'").And.NotContain("recognisable-value");
+        invoked.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_finished_handlers_inbound_slot_is_free_before_its_response_is_written()
+    {
+        var guard = TimeSpan.FromSeconds(60);
+        await using var streams = new DuplexStreams();
+        var gate = new GatedStream(streams.BOutput);
+        var options = new PoolSessionOptions { MaxConcurrentInbound = 1 };
+        var a = new PoolSession(streams.AInput, streams.AOutput, options, new Microsoft.Extensions.Time.Testing.FakeTimeProvider(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+        var b = new PoolSession(streams.BInput, gate, options, new Microsoft.Extensions.Time.Testing.FakeTimeProvider(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+        var firstEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstMayReturn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entries = 0;
+        var released = false;
+        b.Handle("work", async (_, payload, _) =>
+        {
+            if (Interlocked.Increment(ref entries) == 1)
+            {
+                firstEntered.SetResult();
+                await firstMayReturn.Task;
+            }
+            else
+            {
+                secondEntered.SetResult();
+            }
+
+            return payload;
+        });
+        using var shutdown = new CancellationTokenSource();
+        var runA = a.RunAsync(shutdown.Token);
+        var runB = b.RunAsync(shutdown.Token);
+        try
+        {
+            var first = a.CallAsync("work", Json("1"));
+            await firstEntered.Task.WaitAsync(guard);
+            var responseHeld = gate.HoldNextWrite();
+            firstMayReturn.SetResult();
+            await responseHeld.WaitAsync(guard);
+
+            var second = a.CallAsync("work", Json("2"));
+            try
+            {
+                await secondEntered.Task.WaitAsync(guard);
+            }
+            catch (TimeoutException)
+            {
+                throw new Xunit.Sdk.XunitException("The second request did not reach its handler within 60 seconds while the first response was still being written.");
+            }
+
+            released = true;
+            gate.ReleaseHeldWrite();
+            (await first.WaitAsync(guard)).GetInt32().Should().Be(1);
+            (await second.WaitAsync(guard)).GetInt32().Should().Be(2);
+        }
+        finally
+        {
+            if (!released && gate.IsHolding)
+            {
+                gate.ReleaseHeldWrite();
+            }
+
+            await shutdown.CancelAsync();
+            await runA.WaitAsync(guard);
+            await runB.WaitAsync(guard);
+            await a.DisposeAsync();
+            await b.DisposeAsync();
+        }
+    }
+
     [Fact]
     public async Task An_error_message_longer_than_the_cap_is_cut_and_still_delivered()
     {

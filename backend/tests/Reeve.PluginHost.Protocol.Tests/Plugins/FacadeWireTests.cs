@@ -59,7 +59,7 @@ public sealed class FacadeWireTests
 
     private static JsonElement Element(string json) => JsonDocument.Parse(json).RootElement.Clone();
 
-    private static Dictionary<string, (object Value, JsonTypeInfo Info)> Entries()
+    internal static Dictionary<string, (object Value, JsonTypeInfo Info)> Entries()
     {
         var entries = new Dictionary<string, (object, JsonTypeInfo)>();
         var json = PoolPluginJson.Default;

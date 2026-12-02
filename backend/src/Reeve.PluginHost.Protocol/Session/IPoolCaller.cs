@@ -2,7 +2,7 @@ using System.Text.Json.Serialization.Metadata;
 
 namespace Reeve.PluginHost.Protocol.Session;
 
-public readonly record struct PoolCallOptions(TimeSpan? Deadline = null, string? Lane = null, string? Owner = null);
+public readonly record struct PoolCallOptions(TimeSpan? Deadline = null, string? Lane = null, string? Owner = null, bool Urgent = false);
 
 public interface IPoolCaller
 {

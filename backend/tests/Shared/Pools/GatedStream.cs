@@ -23,6 +23,8 @@ public sealed class GatedStream(Stream inner) : Stream
         return hold.Entered.Task;
     }
 
+    public bool IsHolding => current is { } hold && hold.Entered.Task.IsCompleted && !hold.Release.Task.IsCompleted;
+
     public void ReleaseHeldWrite() => current!.Release.SetResult();
 
     public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)

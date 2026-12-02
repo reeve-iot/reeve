@@ -41,7 +41,14 @@ public static class PoolCanonicalStates
             throw NotCarried($"A {state.GetType().Name} cannot be sent as a {state.Type} state.");
         }
 
-        return new PoolCanonicalState(state.Type, JsonSerializer.SerializeToElement(state, info), state.ReportedKeys?.ToList());
+        try
+        {
+            return new PoolCanonicalState(state.Type, JsonSerializer.SerializeToElement(state, info), state.ReportedKeys?.ToList());
+        }
+        catch (JsonException exception)
+        {
+            throw NotCarried(PoolCallLimits.CutMessage($"A {state.Type} state cannot be written at {exception.Path ?? "$"}: {exception.Message}"));
+        }
     }
 
     public static CanonicalDevice FromWire(PoolCanonicalState wire)

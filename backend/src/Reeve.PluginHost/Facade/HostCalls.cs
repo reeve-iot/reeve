@@ -17,6 +17,26 @@ internal sealed class HostCalls(Guid instanceId, IPoolCaller host)
         CancellationToken cancellationToken) =>
         SendAsync(target, request, requestInfo, responseInfo, PoolHostServices.OptionsFor(instanceId), cancellationToken);
 
+    public async Task<TResponse> OrderedAsync<TRequest, TResponse>(
+        string target,
+        Func<TRequest> build,
+        JsonTypeInfo<TRequest> requestInfo,
+        JsonTypeInfo<TResponse> responseInfo,
+        CancellationToken cancellationToken)
+    {
+        TRequest request;
+        try
+        {
+            request = build();
+        }
+        catch (PoolCallException exception)
+        {
+            throw ToPluginException(exception, target);
+        }
+
+        return await SendAsync(target, request, requestInfo, responseInfo, PoolHostServices.OptionsFor(instanceId), cancellationToken).ConfigureAwait(false);
+    }
+
     public Task<TResponse> CallAsync<TRequest, TResponse>(
         string target,
         TRequest request,
@@ -32,12 +52,27 @@ internal sealed class HostCalls(Guid instanceId, IPoolCaller host)
             new PoolCallOptions(deadline ?? PoolHostServices.CallDeadline, null, instanceId.ToString("N")),
             cancellationToken);
 
+    private Task<TResponse> UrgentAsync<TRequest, TResponse>(
+        string target,
+        TRequest request,
+        JsonTypeInfo<TRequest> requestInfo,
+        JsonTypeInfo<TResponse> responseInfo,
+        TimeSpan? deadline) =>
+        SendAsync(
+            target,
+            request,
+            requestInfo,
+            responseInfo,
+            new PoolCallOptions(deadline ?? PoolHostServices.CallDeadline, null, instanceId.ToString("N"), Urgent: true),
+            CancellationToken.None);
+
     public TResponse Blocking<TRequest, TResponse>(
         string target,
         TRequest request,
         JsonTypeInfo<TRequest> requestInfo,
-        JsonTypeInfo<TResponse> responseInfo) =>
-        CallAsync(target, request, requestInfo, responseInfo, CancellationToken.None).GetAwaiter().GetResult();
+        JsonTypeInfo<TResponse> responseInfo,
+        TimeSpan? deadline = null) =>
+        UrgentAsync(target, request, requestInfo, responseInfo, deadline).GetAwaiter().GetResult();
 
     public static Exception ToPluginException(PoolCallException exception, string target)
     {

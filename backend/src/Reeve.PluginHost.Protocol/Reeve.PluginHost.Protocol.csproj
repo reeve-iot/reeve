@@ -13,4 +13,69 @@
     <ProjectReference Include="..\Reeve.PluginAbstractions\Reeve.PluginAbstractions.csproj" />
   </ItemGroup>
 
+  <UsingTask TaskName="HashCompileInputs" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Files ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+      <Hash Output="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.Linq" />
+      <Using Namespace="System.Security.Cryptography" />
+      <Using Namespace="System.Text" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+var comparison = Path.DirectorySeparatorChar == '\\' ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+var entries = Files
+    .Select(item =>
+    {
+        var root = Path.GetFullPath(item.GetMetadata("ProjectDirectory")).Replace('\\', '/').TrimEnd('/') + "/";
+        var full = Path.GetFullPath(item.GetMetadata("FullPath")).Replace('\\', '/');
+        var relative = full.StartsWith(root, comparison) ? full.Substring(root.Length) : "external/" + Path.GetFileName(full);
+        return new { Name = item.GetMetadata("ProjectName") + "/" + relative, Relative = relative, Full = full };
+    })
+    .Where(entry => !entry.Relative.StartsWith("obj/", comparison) && !entry.Relative.StartsWith("bin/", comparison))
+    .GroupBy(entry => entry.Name, StringComparer.Ordinal)
+    .Select(group => group.First())
+    .OrderBy(entry => entry.Name, StringComparer.Ordinal)
+    .ToList();
+var text = new StringBuilder();
+using (var sha = SHA256.Create())
+{
+    foreach (var entry in entries)
+    {
+        var content = File.ReadAllText(entry.Full).Replace("\r\n", "\n");
+        text.Append(entry.Name).Append('\n');
+        text.Append(BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(content)))).Append('\n');
+    }
+
+    var digest = sha.ComputeHash(Encoding.UTF8.GetBytes(text.ToString()));
+    Hash = BitConverter.ToString(digest).Replace("-", "").Substring(0, 16).ToLowerInvariant();
+}
+]]></Code>
+    </Task>
+  </UsingTask>
+
+  <Import Project="PoolBuildSources.targets" />
+
+  <Target Name="StampPoolBuildSource" BeforeTargets="BeforeCompile;CoreCompile">
+    <MSBuild Projects="@(ProjectReference)" Targets="PoolBuildCollectSources" Properties="CustomAfterMicrosoftCommonTargets=$(MSBuildThisFileDirectory)PoolBuildSources.targets">
+      <Output TaskParameter="TargetOutputs" ItemName="PoolBuildReferencedSource" />
+    </MSBuild>
+    <ItemGroup>
+      <PoolBuildReferencedSource Include="@(Compile->'%(FullPath)')" ProjectName="$(MSBuildProjectName)" ProjectDirectory="$(MSBuildProjectDirectory)" />
+    </ItemGroup>
+    <HashCompileInputs Files="@(PoolBuildReferencedSource)">
+      <Output TaskParameter="Hash" PropertyName="PoolBuildSourceHash" />
+    </HashCompileInputs>
+    <PropertyGroup>
+      <PoolBuildSourceFile>$(IntermediateOutputPath)PoolBuildSource.g.cs</PoolBuildSourceFile>
+      <PoolBuildSourceText>namespace Reeve.PluginHost.Protocol%3B%0A%0Ainternal static class PoolBuildSource%0A{%0A    internal const string Identity = "$(PoolBuildSourceHash)"%3B%0A}%0A</PoolBuildSourceText>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(PoolBuildSourceFile)" Lines="$(PoolBuildSourceText)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <Compile Include="$(PoolBuildSourceFile)" />
+      <FileWrites Include="$(PoolBuildSourceFile)" />
+    </ItemGroup>
+  </Target>
+
 </Project>

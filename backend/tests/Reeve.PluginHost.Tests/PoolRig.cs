@@ -28,9 +28,9 @@ internal sealed class PoolRig : IAsyncDisposable
     private Hold? heldDeviceEvents;
     private Hold? heldLogs;
 
-    private PoolRig(Action<PoolPluginLoadContext>? contextCreated)
+    private PoolRig(Action<PoolPluginLoadContext>? contextCreated, PoolSessionOptions? sessionOptions)
     {
-        Pair = new SessionPair();
+        Pair = new SessionPair(sessionOptions);
         HostTime = new ObservedTimeProvider();
         Caller = new GatedPoolCaller(Pair.B, Pair.TimeB);
         Host = new PoolInstanceHost(Caller, HostTime, Logs) { ContextCreated = contextCreated };
@@ -44,9 +44,9 @@ internal sealed class PoolRig : IAsyncDisposable
     public GatedPoolCaller Caller { get; }
     public PoolInstanceHost Host { get; }
 
-    public static async Task<PoolRig> StartAsync(Action<PoolPluginLoadContext>? contextCreated = null)
+    public static async Task<PoolRig> StartAsync(Action<PoolPluginLoadContext>? contextCreated = null, PoolSessionOptions? sessionOptions = null)
     {
-        var rig = new PoolRig(contextCreated);
+        var rig = new PoolRig(contextCreated, sessionOptions);
         await rig.Pair.StartAsync();
         return rig;
     }

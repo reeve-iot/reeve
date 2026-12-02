@@ -214,6 +214,32 @@ public sealed class HostCallsTests
     }
 
     [Fact]
+    public void A_blocking_host_call_carries_the_deadline_it_was_given()
+    {
+        var caller = new ScriptedCaller(null);
+        var calls = new HostCalls(InstanceId, caller);
+        var deadline = TimeSpan.FromSeconds(5);
+
+        calls.Blocking(Target, new PoolEmpty(), Empty, Empty, deadline);
+        calls.Blocking(Target, new PoolEmpty(), Empty, Empty);
+
+        caller.Options.Select(options => options.Deadline).Should().Equal(deadline, PoolHostServices.CallDeadline);
+        caller.Options.Should().OnlyContain(options => options.Urgent && options.Lane == null && options.Owner == InstanceId.ToString("N"));
+    }
+
+    [Fact]
+    public async Task A_blocking_call_reaches_the_gate_as_urgent_and_an_awaited_call_does_not()
+    {
+        var caller = new ScriptedCaller(null);
+        var calls = new HostCalls(InstanceId, caller);
+
+        calls.Blocking(Target, new PoolEmpty(), Empty, Empty);
+        await calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None);
+
+        caller.Options.Select(options => options.Urgent).Should().Equal(true, false);
+    }
+
+    [Fact]
     public async Task A_cancelled_token_stays_a_cancellation()
     {
         var calls = new HostCalls(InstanceId, new ScriptedCaller(null));
@@ -256,6 +282,20 @@ public sealed class HostCallsTests
         await calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None, TimeSpan.FromMinutes(5));
 
         caller.Options.Should().ContainSingle().Which.Deadline.Should().Be(TimeSpan.FromMinutes(5));
+    }
+
+    [Fact]
+    public async Task A_request_with_a_null_in_a_required_member_reaches_the_plugin_as_a_failed_host_call_without_the_value()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var calls = new HostCalls(InstanceId, rig.Caller);
+        var request = new CacheSetRequest(InstanceId, null!, "recognisable-value", null);
+
+        var failure = await Assert.ThrowsAsync<HostCallFailedException>(
+            () => calls.CallAsync(Target, request, PoolPluginJson.Default.CacheSetRequest, Empty, CancellationToken.None));
+
+        failure.Code.Should().Be(PoolCallCodes.MalformedRequest);
+        failure.Message.Should().Contain(Target).And.Contain("CacheSetRequest").And.Contain("'key'").And.NotContain("recognisable-value");
     }
 
     private static JsonTypeInfo<PoolEmpty> Empty => PoolProtocolJson.Default.PoolEmpty;
