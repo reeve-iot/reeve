@@ -61,7 +61,7 @@ public sealed class PoolEgressGrantsTests
 
         credentials.Username.Should().Be(binding.InstanceId.ToString("N"));
         Convert.FromBase64String(credentials.Password.Replace('-', '+').Replace('_', '/') + "=").Should().HaveCount(32);
-        credentials.Password.Should().NotContain("=");
+        credentials.Password.Contains('=').Should().BeFalse("the password is unpadded base64url");
         Authenticate(grants, credentials).Should().NotBeNull().And.Match<PoolEgressGrant>(grant => grant.InstanceId == binding.InstanceId);
         Authenticate(grants, credentials with { Password = credentials.Password + "x" }).Should().BeNull();
         Authenticate(grants, credentials with { Password = SwapCharacter(credentials.Password, credentials.Password.Length - 1) }).Should().BeNull();
@@ -94,7 +94,7 @@ public sealed class PoolEgressGrantsTests
         var newerCredentials = grants.Open(newer)!;
 
         newerCredentials.Username.Should().Be(olderCredentials.Username);
-        newerCredentials.Password.Should().NotBe(olderCredentials.Password);
+        (newerCredentials.Password == olderCredentials.Password).Should().BeFalse("each binding draws its own password");
         var olderGrant = Authenticate(grants, olderCredentials)!;
         var newerGrant = Authenticate(grants, newerCredentials)!;
         newerGrant.Should().NotBeSameAs(olderGrant);

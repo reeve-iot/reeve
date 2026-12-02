@@ -52,9 +52,9 @@ public sealed class PoolEgressProxyTests
         (await client.ReadToEndAsync("the end of the connection")).Should().BeEmpty();
         await rig.AssertIdleAsync();
         var warning = rig.Logs.Entries.Should().ContainSingle(entry => entry.Level == LogLevel.Warning).Subject;
-        warning.Message.Should().NotContain(instance.Credentials.Username).And.NotContain(instance.Credentials.Password);
-        rig.Logs.Entries.Should().NotContain(entry => entry.Message.Contains(instance.Credentials.Username)
-            || entry.Message.Contains(instance.Credentials.Password));
+        (warning.Message.Contains(instance.Credentials.Username) || warning.Message.Contains(instance.Credentials.Password)).Should().BeFalse("a log line carries no credentials");
+        rig.Logs.Entries.Any(entry => entry.Message.Contains(instance.Credentials.Username)
+            || entry.Message.Contains(instance.Credentials.Password)).Should().BeFalse("no log line carries credentials");
         rig.ResolveCalls.Should().Be(0);
         await rig.Target.ProbeAsync();
     }
@@ -482,7 +482,7 @@ public sealed class PoolEgressProxyTests
         (await failing.ReadToEndAsync("the end of the failed connection")).Should().BeEmpty();
         await rig.AssertIdleAsync();
         var entry = rig.Logs.Entries.Should().ContainSingle(logged => logged.Level == LogLevel.Error).Subject;
-        entry.Message.Should().NotContain(instance.Credentials.Password).And.NotContain(instance.Credentials.Username);
+        (entry.Message.Contains(instance.Credentials.Password) || entry.Message.Contains(instance.Credentials.Username)).Should().BeFalse("the error carries no credentials");
         rig.Resolve = (_, _) => Task.FromResult<IPAddress[]>([IPAddress.Loopback]);
         await using var healthy = await rig.ConnectAsync(instance, TargetHost, rig.Target.Port);
         healthy.Reply.Should().Be(Socks5Reply.Succeeded);

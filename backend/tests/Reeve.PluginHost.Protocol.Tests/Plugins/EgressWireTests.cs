@@ -80,8 +80,9 @@ public sealed class EgressWireTests
         var settings = Settings();
         var request = (CreateInstanceRequest)Entries()["CreateInstanceRequest/with egress"].Value;
 
-        settings.ToString().Should().NotContain(Secret).And.Contain("Password = ***").And.Contain("127.0.0.1").And.Contain("instance");
-        request.ToString().Should().NotContain(Secret);
+        settings.ToString().Contains(Secret).Should().BeFalse("the settings print no password");
+        settings.ToString().Should().Contain("Password = ***").And.Contain("127.0.0.1").And.Contain("instance");
+        request.ToString().Contains(Secret).Should().BeFalse("the request prints no password");
     }
 
     [Fact]

@@ -31,7 +31,8 @@ public sealed class PooledEgressStartTests
 
         await instance.Plugin.StartAsync(CancellationToken.None);
 
-        var settings = rig.Caller.Created.Should().ContainSingle().Which.Egress!;
+        rig.Caller.Created.Count.Should().Be(1);
+        var settings = rig.Caller.Created[0].Egress!;
         settings.ProxyHost.Should().Be("127.0.0.1");
         settings.ProxyPort.Should().Be(rig.Parts.Proxy.EndPoint.Port);
         settings.Username.Should().Be(instance.Id.ToString("N"));
@@ -49,7 +50,8 @@ public sealed class PooledEgressStartTests
 
         await instance.Plugin.StartAsync(CancellationToken.None);
 
-        rig.Caller.Created.Should().ContainSingle().Which.Egress.Should().BeNull();
+        rig.Caller.Created.Count.Should().Be(1);
+        (rig.Caller.Created[0].Egress is null).Should().BeTrue("the instance is created without egress settings");
         await instance.Plugin.DisposeAsync();
     }
 
@@ -61,7 +63,8 @@ public sealed class PooledEgressStartTests
 
         await instance.Plugin.StartAsync(CancellationToken.None);
 
-        rig.Caller.Created.Should().ContainSingle().Which.Facades.Should().Contain([HostFacades.HttpEgress, HostFacades.TlsTrust]);
+        rig.Caller.Created.Count.Should().Be(1);
+        rig.Caller.Created[0].Facades.Should().Contain([HostFacades.HttpEgress, HostFacades.TlsTrust]);
         await instance.Plugin.DisposeAsync();
     }
 
@@ -153,7 +156,7 @@ public sealed class PooledEgressStartTests
 
         var secondSettings = rig.Caller.Created.Last().Egress!;
         secondSettings.Username.Should().Be(firstSettings.Username);
-        secondSettings.Password.Should().NotBe(firstSettings.Password);
+        (secondSettings.Password == firstSettings.Password).Should().BeFalse("a restart draws a new password");
         rig.Authenticate(firstSettings).Should().BeNull();
         rig.Authenticate(secondSettings).Should().NotBeNull();
         await second.Plugin.DisposeAsync();
@@ -171,7 +174,7 @@ public sealed class PooledEgressStartTests
         await second.Plugin.StartAsync(CancellationToken.None);
 
         var secondSettings = rig.Caller.Created.Last().Egress!;
-        secondSettings.Password.Should().NotBe(firstSettings.Password);
+        (secondSettings.Password == firstSettings.Password).Should().BeFalse("a restart draws a new password");
         rig.Authenticate(firstSettings).Should().BeNull();
         rig.Authenticate(secondSettings).Should().NotBeNull();
         await second.Plugin.DisposeAsync();

@@ -28,7 +28,7 @@ public sealed partial class PoolHttpEgressTests
         var connection = (await rig.Socks.WaitForConnectionsAsync(1)).Should().ContainSingle().Subject;
         connection.OfferedMethods.Should().Contain((byte)2);
         connection.Username.Should().Be(EgressRig.Username);
-        connection.Password.Should().Be(EgressRig.Password);
+        (connection.Password == EgressRig.Password).Should().BeTrue("the proxy is given the instance password");
         connection.Command.Should().Be(1, "the proxy is asked to CONNECT");
         connection.AddressType.Should().Be(3, "the name goes to the proxy as a name");
         connection.Host.Should().Be("granted.invalid");
@@ -82,7 +82,7 @@ public sealed partial class PoolHttpEgressTests
         body.Should().Be("final");
         var connections = await rig.Socks.WaitForConnectionsAsync(2);
         connections.Select(connection => connection.Host).Should().Equal("granted.test", "second.test");
-        connections.Should().OnlyContain(connection => connection.Username == EgressRig.Username && connection.Password == EgressRig.Password);
+        connections.All(connection => connection.Username == EgressRig.Username && connection.Password == EgressRig.Password).Should().BeTrue("every connection authenticates with the instance credentials");
         rig.Backend.Requests<EgressAdmitRequest>(EgressTargets.Admit).Select(request => request.Host).Should().Equal("granted.test", "second.test");
     }
 
@@ -116,7 +116,7 @@ public sealed partial class PoolHttpEgressTests
         var failure = await Assert.ThrowsAsync<HttpRequestException>(
             () => Guarded.For(client.GetAsync("http://granted.test:8080/", TestContext.Current.CancellationToken), "the failure"));
 
-        failure.ToString().Should().NotContain(EgressRig.Password);
+        failure.ToString().Contains(EgressRig.Password).Should().BeFalse("the failure does not carry the password");
         rig.Socks.Connections.Should().ContainSingle();
     }
 

@@ -198,7 +198,8 @@ public sealed class PooledEgressEndToEndTests : PooledManagerTestBase, IAsyncLif
         await FetchAsync();
 
         probe.Lines().Should().Contain("no-http-egress").And.NotContain(line => line.StartsWith("fetch "));
-        creates.Created.Should().ContainSingle().Which.Egress.Should().BeNull();
+        creates.Created.Count.Should().Be(1);
+        (creates.Created[0].Egress is null).Should().BeTrue("the instance is created without egress settings");
         target.Accepted.Should().Be(0);
     }
 
@@ -211,7 +212,8 @@ public sealed class PooledEgressEndToEndTests : PooledManagerTestBase, IAsyncLif
         var first = await supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
         RequireOk(await Guarded(manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None), "the instance to start"));
         await FetchAsync();
-        var firstSettings = creates.Created.Should().ContainSingle().Which.Egress!;
+        creates.Created.Count.Should().Be(1);
+        var firstSettings = creates.Created[0].Egress!;
         grants.Authenticate(Encoding.UTF8.GetBytes(firstSettings.Username), Encoding.UTF8.GetBytes(firstSettings.Password))
             .Should().NotBeNull("the running instance's credentials authenticate");
         var restarted = new TaskCompletionSource<CallResult>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -240,9 +242,10 @@ public sealed class PooledEgressEndToEndTests : PooledManagerTestBase, IAsyncLif
 
         second.ProcessId.Should().NotBe(first.ProcessId);
         probe.Lines().Count(line => line == "fetch 200").Should().Be(2);
-        var secondSettings = creates.Created.Should().HaveCount(2).And.Subject.Last().Egress!;
+        creates.Created.Count.Should().Be(2);
+        var secondSettings = creates.Created[^1].Egress!;
         secondSettings.Username.Should().Be(firstSettings.Username);
-        secondSettings.Password.Should().NotBe(firstSettings.Password);
+        (secondSettings.Password == firstSettings.Password).Should().BeFalse("a restart draws a new password");
         grants.Authenticate(Encoding.UTF8.GetBytes(firstSettings.Username), Encoding.UTF8.GetBytes(firstSettings.Password))
             .Should().BeNull("the password of the lost pool is refused");
         grants.Authenticate(Encoding.UTF8.GetBytes(secondSettings.Username), Encoding.UTF8.GetBytes(secondSettings.Password))
