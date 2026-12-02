@@ -4,6 +4,7 @@ using Reeve.PluginAbstractions.Cluster;
 using Reeve.PluginHost.Instances;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
 using Xunit;
 
 namespace Reeve.PluginHost.Tests.Instances;
@@ -61,6 +62,72 @@ public sealed class LeaseInstanceEndpointsTests
         (await second.IsStillOwnedAsync()).Should().BeFalse();
     }
 
+    [Fact]
+    public async Task A_loss_notice_reaches_a_lease_of_an_instance_that_is_still_ending()
+    {
+        await using var rig = await StartAsync();
+        var id = Guid.NewGuid();
+        var probe = rig.NewProbe();
+        var releaseStart = Path.Combine(Path.GetDirectoryName(probe.Path)!, "release-start");
+        var lease = await AcquireAsync(rig, rig.CreateRequest(id, probe, ("start", "block:" + releaseStart)), "resource-1");
+        var start = rig.StartInstanceAsync(id);
+        try
+        {
+            await probe.WaitForLineAsync("starting");
+            await rig.DisposeInstanceAsync(id);
+            rig.Host.HostServicesOf(id).Should().BeNull();
+            lease.Lost.IsCancellationRequested.Should().BeFalse();
+
+            var answer = await rig.CallAsync(
+                LeaseTargets.Lost,
+                new LeaseLostNotice(id, ["lease-resource-1"]),
+                PoolLeaseJson.Default.LeaseLostNotice,
+                PoolProtocolJson.Default.PoolEmpty,
+                null,
+                CancellationToken.None);
+
+            answer.Should().NotBeNull();
+            await WhenCancelled(lease.Lost);
+            (await lease.IsStillOwnedAsync()).Should().BeFalse();
+        }
+        finally
+        {
+            await File.WriteAllTextAsync(releaseStart, "go");
+            await rig.Host.WhenCopyEnded(id).WaitAsync(Guard);
+            await Assert.ThrowsAsync<PoolCallException>(() => start);
+        }
+    }
+
+    [Fact]
+    public async Task The_end_of_the_session_loses_the_leases_of_an_instance_that_is_still_ending()
+    {
+        await using var rig = await StartAsync();
+        var id = Guid.NewGuid();
+        var probe = rig.NewProbe();
+        var releaseStart = Path.Combine(Path.GetDirectoryName(probe.Path)!, "release-start");
+        var lease = await AcquireAsync(rig, rig.CreateRequest(id, probe, ("start", "block:" + releaseStart)), "resource-1");
+        _ = rig.StartInstanceAsync(id);
+        var sessionEnd = Task.CompletedTask;
+        try
+        {
+            await probe.WaitForLineAsync("starting");
+            await rig.DisposeInstanceAsync(id);
+            rig.Host.HostServicesOf(id).Should().BeNull();
+            lease.Lost.IsCancellationRequested.Should().BeFalse();
+
+            sessionEnd = rig.Pair.B.DisposeAsync().AsTask();
+
+            await WhenCancelled(lease.Lost);
+            (await lease.IsStillOwnedAsync()).Should().BeFalse();
+        }
+        finally
+        {
+            await File.WriteAllTextAsync(releaseStart, "go");
+            await sessionEnd.WaitAsync(Guard);
+            await rig.Host.WhenCopyEnded(id).WaitAsync(Guard);
+        }
+    }
+
     private static Task<PoolRig> StartAsync() =>
         PoolRig.StartAsync(beforeStart: rig =>
         {
@@ -77,10 +144,13 @@ public sealed class LeaseInstanceEndpointsTests
                 (_, _, _) => Task.FromResult(new PoolEmpty()));
         });
 
-    private static async Task<IPluginConnectionLease> AcquireAsync(PoolRig rig, Guid instanceId, string resourceId)
+    private static Task<IPluginConnectionLease> AcquireAsync(PoolRig rig, Guid instanceId, string resourceId) =>
+        AcquireAsync(rig, rig.CreateRequest(instanceId), resourceId);
+
+    private static async Task<IPluginConnectionLease> AcquireAsync(PoolRig rig, CreateInstanceRequest request, string resourceId)
     {
-        await rig.CreateAsync(rig.CreateRequest(instanceId) with { Facades = [HostFacades.ConnectionOwnership] });
-        var ownership = ((IPluginHostServices)rig.Host.HostServicesOf(instanceId)!).TryGet<IPluginConnectionOwnership>()!;
+        await rig.CreateAsync(request with { Facades = [HostFacades.ConnectionOwnership] });
+        var ownership = ((IPluginHostServices)rig.Host.HostServicesOf(request.InstanceId)!).TryGet<IPluginConnectionOwnership>()!;
         return (await ownership.TryAcquireAsync(resourceId))!;
     }
 

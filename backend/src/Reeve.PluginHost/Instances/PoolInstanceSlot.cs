@@ -105,6 +105,14 @@ internal sealed class PoolInstanceSlot(Guid instanceId, Action<PoolInstanceSlot>
         }
     }
 
+    public PoolHostServices? TryHostServicesUnlessGone()
+    {
+        lock (gate)
+        {
+            return state == SlotState.Gone ? null : hostServices;
+        }
+    }
+
     public LifecycleCall BeginCall(LifecycleKind kind)
     {
         lock (gate)

@@ -15,6 +15,7 @@ internal sealed partial class PoolConnectionOwnership(Guid instanceId, HostCalls
     private int acquiring;
     private bool checking;
     private bool disposed;
+    private bool lostForGood;
 
     public bool IsMultiReplica => true;
 
@@ -100,6 +101,7 @@ internal sealed partial class PoolConnectionOwnership(Guid instanceId, HostCalls
         PoolLease[] held;
         lock (gate)
         {
+            lostForGood = true;
             held = leases.Values.ToArray();
         }
 
@@ -142,11 +144,17 @@ internal sealed partial class PoolConnectionOwnership(Guid instanceId, HostCalls
 
         PoolLease? lease = new PoolLease(this, timeProvider, logger, leaseId, resourceId, sentAt, response.ValidForMs);
         var startChecks = false;
+        var release = false;
         lock (gate)
         {
-            if (disposed || lostBeforeKnown.Contains(leaseId))
+            if (disposed || lostForGood)
             {
                 lease = null;
+            }
+            else if (lostBeforeKnown.Contains(leaseId))
+            {
+                lease = null;
+                release = true;
             }
             else
             {
@@ -158,7 +166,7 @@ internal sealed partial class PoolConnectionOwnership(Guid instanceId, HostCalls
 
         if (lease is null)
         {
-            if (!IsDisposed)
+            if (release)
             {
                 _ = SendReleaseAsync(leaseId);
             }
@@ -173,17 +181,6 @@ internal sealed partial class PoolConnectionOwnership(Guid instanceId, HostCalls
         }
 
         return lease;
-    }
-
-    private bool IsDisposed
-    {
-        get
-        {
-            lock (gate)
-            {
-                return disposed;
-            }
-        }
     }
 
     private void BeginAcquire()

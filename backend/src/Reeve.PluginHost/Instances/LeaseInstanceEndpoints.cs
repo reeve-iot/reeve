@@ -31,5 +31,5 @@ internal sealed class LeaseInstanceEndpoints : IPoolInstanceEndpoints
     }
 
     private static PoolConnectionOwnership? OwnershipOf(PoolInstanceHost instances, Guid instanceId) =>
-        instances.HostServicesOf(instanceId)?.Facades.TryGetCreated<IPluginConnectionOwnership>() as PoolConnectionOwnership;
+        instances.HostServicesUnlessGone(instanceId)?.Facades.TryGetCreated<IPluginConnectionOwnership>() as PoolConnectionOwnership;
 }

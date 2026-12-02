@@ -52,10 +52,10 @@ internal sealed partial class PoolLease : IPluginConnectionLease
     public void Start()
     {
         var created = Unflowed(() => timeProvider.CreateTimer(static self => ((PoolLease)self!).OnTimer(), this, DueIn(), Timeout.InfiniteTimeSpan));
-        Volatile.Write(ref timer, created);
+        Interlocked.Exchange(ref timer, created)?.Dispose();
         if (IsLost)
         {
-            created.Dispose();
+            Interlocked.Exchange(ref timer, null)?.Dispose();
         }
     }
 
@@ -84,6 +84,12 @@ internal sealed partial class PoolLease : IPluginConnectionLease
         do
         {
             current = Volatile.Read(ref deadline);
+            if (current <= timeProvider.GetTimestamp())
+            {
+                Lose();
+                return;
+            }
+
             if (candidate <= current)
             {
                 return;
@@ -112,7 +118,7 @@ internal sealed partial class PoolLease : IPluginConnectionLease
             return false;
         }
 
-        Volatile.Read(ref timer)?.Dispose();
+        Interlocked.Exchange(ref timer, null)?.Dispose();
         _ = CancelLostAsync();
         return true;
     }

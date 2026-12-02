@@ -261,15 +261,109 @@ public sealed class PoolConnectionOwnershipTests
     [Fact]
     public async Task No_check_is_sent_while_the_instance_holds_no_lease()
     {
+        var time = new TrackedTimeProvider();
+        await using var rig = new Rig(time);
+        var next = 0;
+        rig.Caller.Script(LeaseTargets.Acquire, _ => new LeaseAcquireResponse($"lease-{Interlocked.Increment(ref next)}", 27_000));
+        var first = (await rig.Ownership.TryAcquireAsync("resource-1"))!;
+        await first.DisposeAsync();
+
+        time.Advance(TimeSpan.FromSeconds(5));
+        await time.WhenTickTimersDisposed(1);
+        var second = (await rig.Ownership.TryAcquireAsync("resource-2"))!;
+        rig.Caller.Script(LeaseTargets.Check, _ => new LeaseCheckResponse([new LeaseValidity("lease-2", 27_000)]));
+        time.Advance(TimeSpan.FromSeconds(5));
+        var check = await rig.Caller.WaitForCallAsync(LeaseTargets.Check, 1);
+
+        rig.Caller.CallsTo(LeaseTargets.Check).Should().ContainSingle();
+        check.RequestAs<LeaseCheckRequest>().LeaseIds.Should().Equal("lease-2");
+        (await second.IsStillOwnedAsync()).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_check_answer_after_the_deadline_does_not_revive_the_lease()
+    {
+        var time = new TrackedTimeProvider { HoldLeaseTimers = true };
+        await using var rig = new Rig(time);
+        rig.AnswerAcquire("lease-1", 27_000);
+        var lease = (await rig.Ownership.TryAcquireAsync("resource-1"))!;
+        rig.Caller.Script(LeaseTargets.Check, _ => null);
+        time.Advance(TimeSpan.FromSeconds(5));
+        var check = await rig.Caller.WaitForCallAsync(LeaseTargets.Check, 1);
+        time.Advance(TimeSpan.FromMilliseconds(22_001));
+
+        check.Answer(new LeaseCheckResponse([new LeaseValidity("lease-1", 27_000)]));
+
+        await WhenCancelled(lease.Lost);
+        (await lease.IsStillOwnedAsync()).Should().BeFalse();
+        rig.Ownership.Owns("resource-1").Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_check_answer_for_a_lease_that_was_lost_meanwhile_does_not_revive_it()
+    {
         await using var rig = new Rig();
         rig.AnswerAcquire("lease-1", 27_000);
-
-        rig.Time.Advance(TimeSpan.FromSeconds(30));
         var lease = (await rig.Ownership.TryAcquireAsync("resource-1"))!;
-        await lease.DisposeAsync();
-        rig.Time.Advance(TimeSpan.FromSeconds(30));
+        rig.Caller.Script(LeaseTargets.Check, _ => null);
+        rig.Time.Advance(TimeSpan.FromSeconds(5));
+        var check = await rig.Caller.WaitForCallAsync(LeaseTargets.Check, 1);
+        rig.Ownership.Lose(["lease-1"]);
 
-        rig.Caller.CallsTo(LeaseTargets.Check).Should().BeEmpty();
+        check.Answer(new LeaseCheckResponse([new LeaseValidity("lease-1", 27_000)]));
+
+        await WhenCancelled(lease.Lost);
+        (await lease.IsStillOwnedAsync()).Should().BeFalse();
+        rig.Ownership.Owns("resource-1").Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Owns_answers_for_the_leases_of_a_resource_that_are_still_owned()
+    {
+        await using var rig = new Rig();
+        var next = 0;
+        rig.Caller.Script(LeaseTargets.Acquire, _ => new LeaseAcquireResponse($"lease-{Interlocked.Increment(ref next)}", 27_000));
+        await rig.Ownership.TryAcquireAsync("resource-1");
+        await rig.Ownership.TryAcquireAsync("resource-1");
+
+        rig.Ownership.Lose(["lease-1"]);
+        var withOneOwned = rig.Ownership.Owns("resource-1");
+        rig.Ownership.Lose(["lease-2"]);
+        var withNoneOwned = rig.Ownership.Owns("resource-1");
+
+        withOneOwned.Should().BeTrue();
+        withNoneOwned.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task An_acquire_answered_after_every_lease_was_lost_answers_null()
+    {
+        await using var rig = new Rig();
+        rig.Caller.Script(LeaseTargets.Acquire, _ => null);
+        var acquiring = rig.Ownership.TryAcquireAsync("resource-1");
+        var call = await rig.Caller.WaitForCallAsync(LeaseTargets.Acquire);
+        rig.Ownership.LoseAll();
+
+        call.Answer(new LeaseAcquireResponse("lease-1", 27_000));
+
+        (await acquiring).Should().BeNull();
+        rig.Ownership.Owns("resource-1").Should().BeFalse();
+        rig.Caller.CallsTo(LeaseTargets.Release).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_acquire_cancelled_by_the_plugin_throws_operation_canceled()
+    {
+        await using var rig = new Rig();
+        rig.Caller.Script(LeaseTargets.Acquire, _ => null);
+        using var cancellation = new CancellationTokenSource();
+        var acquiring = rig.Ownership.TryAcquireAsync("resource-1", cancellation.Token);
+        await rig.Caller.WaitForCallAsync(LeaseTargets.Acquire);
+
+        await cancellation.CancelAsync();
+
+        var outcome = async () => await acquiring;
+        await outcome.Should().ThrowAsync<OperationCanceledException>();
     }
 
     [Fact]
@@ -395,7 +489,7 @@ public sealed class PoolConnectionOwnershipTests
     [Fact]
     public async Task Disposing_the_ownership_loses_every_lease_and_sends_nothing()
     {
-        var rig = new Rig();
+        await using var rig = new Rig();
         var next = 0;
         rig.Caller.Script(LeaseTargets.Acquire, _ => new LeaseAcquireResponse($"lease-{Interlocked.Increment(ref next)}", 27_000));
         var first = (await rig.Ownership.TryAcquireAsync("resource-1"))!;
@@ -408,7 +502,6 @@ public sealed class PoolConnectionOwnershipTests
         await Task.WhenAll(WhenCancelled(first.Lost), WhenCancelled(second.Lost));
         (await second.IsStillOwnedAsync()).Should().BeFalse();
         rig.Caller.Calls.Should().HaveCount(before);
-        await rig.DisposeAsync();
     }
 
     [Fact]
@@ -437,8 +530,9 @@ public sealed class PoolConnectionOwnershipTests
 
     private sealed class Rig : IAsyncDisposable
     {
-        public Rig()
+        public Rig(FakeTimeProvider? time = null)
         {
+            Time = time ?? new FakeTimeProvider();
             Ownership = new PoolConnectionOwnership(InstanceId, new HostCalls(InstanceId, Caller), Time, Logs.CreateLogger("ownership"));
             Caller.Script(LeaseTargets.Release, _ => new PoolEmpty());
         }
@@ -447,7 +541,7 @@ public sealed class PoolConnectionOwnershipTests
 
         public ScriptedPoolCaller Caller { get; } = new();
 
-        public FakeTimeProvider Time { get; } = new();
+        public FakeTimeProvider Time { get; }
 
         public RecordingLoggerFactory Logs { get; } = new();
 
@@ -457,5 +551,88 @@ public sealed class PoolConnectionOwnershipTests
             Caller.Script(LeaseTargets.Acquire, _ => new LeaseAcquireResponse(leaseId, validForMs));
 
         public ValueTask DisposeAsync() => Ownership.DisposeAsync();
+    }
+
+    private sealed class TrackedTimeProvider : FakeTimeProvider
+    {
+        private readonly object gate = new();
+        private readonly List<(int Count, TaskCompletionSource Signal)> waiting = [];
+        private int tickTimersDisposed;
+
+        public bool HoldLeaseTimers { get; init; }
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            if (state is PoolLease)
+            {
+                return HoldLeaseTimers ? new InertTimer() : base.CreateTimer(callback, state, dueTime, period);
+            }
+
+            return new TrackedTimer(base.CreateTimer(callback, state, dueTime, period), OnTickTimerDisposed);
+        }
+
+        public Task WhenTickTimersDisposed(int count)
+        {
+            lock (gate)
+            {
+                if (tickTimersDisposed >= count)
+                {
+                    return Task.CompletedTask;
+                }
+
+                var signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                waiting.Add((count, signal));
+                return signal.Task.WaitAsync(Guard);
+            }
+        }
+
+        private void OnTickTimerDisposed()
+        {
+            lock (gate)
+            {
+                tickTimersDisposed++;
+                foreach (var entry in waiting.Where(entry => tickTimersDisposed >= entry.Count).ToList())
+                {
+                    waiting.Remove(entry);
+                    entry.Signal.TrySetResult();
+                }
+            }
+        }
+    }
+
+    private sealed class InertTimer : ITimer
+    {
+        public bool Change(TimeSpan dueTime, TimeSpan period) => true;
+
+        public void Dispose()
+        {
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class TrackedTimer(ITimer inner, Action disposed) : ITimer
+    {
+        private int isDisposed;
+
+        public bool Change(TimeSpan dueTime, TimeSpan period) => inner.Change(dueTime, period);
+
+        public void Dispose()
+        {
+            inner.Dispose();
+            if (Interlocked.Exchange(ref isDisposed, 1) == 0)
+            {
+                disposed();
+            }
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await inner.DisposeAsync();
+            if (Interlocked.Exchange(ref isDisposed, 1) == 0)
+            {
+                disposed();
+            }
+        }
     }
 }
