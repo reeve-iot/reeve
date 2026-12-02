@@ -51,6 +51,8 @@ public sealed class ClusterMutex : IClusterMutex
 
     public CancellationToken Lost { get; }
 
+    public TimeSpan RemainingValidity => Remaining() ?? TimeSpan.Zero;
+
     public Task<bool> IsValidAsync(CancellationToken cancellationToken = default) => Task.FromResult(IsValid());
 
     internal ClusterMutex Start()
@@ -91,20 +93,23 @@ public sealed class ClusterMutex : IClusterMutex
         }
     }
 
-    private bool IsValid()
+    private bool IsValid() => Remaining() is not null;
+
+    private TimeSpan? Remaining()
     {
         if (Lost.IsCancellationRequested)
         {
-            return false;
+            return null;
         }
 
-        if (!DeadlinePassed())
+        var remaining = validFor - time.GetElapsedTime(Volatile.Read(ref renewedAt));
+        if (remaining > TimeSpan.Zero)
         {
-            return true;
+            return remaining;
         }
 
         FireLost("its validity deadline passed");
-        return false;
+        return null;
     }
 
     private bool DeadlinePassed() => time.GetElapsedTime(Volatile.Read(ref renewedAt)) >= validFor;

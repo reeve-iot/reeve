@@ -838,6 +838,8 @@ public sealed class PluginRollTurnRunnerTests : IDisposable
 
             public CancellationToken Lost => CancellationToken.None;
 
+            public TimeSpan RemainingValidity { get; set; } = TimeSpan.FromSeconds(27);
+
             public Task<bool> IsValidAsync(CancellationToken cancellationToken = default) => Task.FromResult(true);
 
             public ValueTask DisposeAsync()

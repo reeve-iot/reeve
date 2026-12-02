@@ -35,6 +35,21 @@ public sealed class PluginConnectionOwnershipTests
     }
 
     [Fact]
+    public async Task The_lease_reports_the_remaining_validity_of_its_mutex()
+    {
+        await using var rig = new MutexRig();
+        await using var lease = await AcquireAsync(Ownership(rig));
+        var timed = lease.Should().BeAssignableTo<ITimedConnectionLease>().Subject;
+        timed.RemainingValidity.Should().Be(TimeSpan.FromSeconds(27));
+
+        await rig.AdvanceAsync(TimeSpan.FromSeconds(4));
+
+        timed.RemainingValidity.Should().Be(TimeSpan.FromSeconds(23));
+        await timed.DisposeAsync();
+        timed.RemainingValidity.Should().Be(TimeSpan.Zero);
+    }
+
+    [Fact]
     public async Task A_held_lease_refuses_a_peer_and_the_same_replica()
     {
         await using var rig = new MutexRig();

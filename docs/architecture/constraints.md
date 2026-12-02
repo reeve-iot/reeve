@@ -613,7 +613,7 @@ Membership, liveness and each replica's build come only from the library's membe
 
 `IClusterMutexProvider` is the per-key mutex. It lives for `ClusterMutex:TimeToLive` (default 30 s) and renews every `ClusterMutex:RenewInterval` (default 10 s). `TryAcquireAsync` answers `null` when the key is held or the replica is not serving, and a database error throws. Treat both as transient and retry. There is no re-entry.
 
-`Lost` is final and never re-arms. It fires at fence step 0, at drain start, on a renewal answered `Ended` or `NotServing`, when the validity deadline passes, and on disposal. Code that holds a mutex checks `Lost` or `IsValidAsync` before each effect and releases when `Lost` fires. A mutex that read invalid stays invalid, so the holder acquires a new one. A crashed holder's key frees at its time to live.
+`Lost` is final and never re-arms. It fires at fence step 0, at drain start, on a renewal answered `Ended` or `NotServing`, when the validity deadline passes, and on disposal. Code that holds a mutex checks `Lost` or `IsValidAsync` before each effect and releases when `Lost` fires. `RemainingValidity` is the time until the validity deadline, counted from the start of the last successful renewal, and zero once `Lost` fires; a peer cannot take the slot while it is above zero. A mutex that read invalid stays invalid, so the holder acquires a new one. A crashed holder's key frees at its time to live.
 
 ### The tenure contract
 
