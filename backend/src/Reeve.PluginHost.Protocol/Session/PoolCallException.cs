@@ -11,5 +11,6 @@ public static class PoolCallCodes
     public const string HandlerFailed = "handler_failed";
     public const string DeadlineExceeded = "deadline_exceeded";
     public const string Busy = "busy";
+    public const string ResponseTooLarge = "response_too_large";
     public const string SessionEnded = "session_ended";
 }

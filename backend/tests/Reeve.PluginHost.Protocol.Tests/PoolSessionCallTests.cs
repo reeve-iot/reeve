@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using AwesomeAssertions;
+using Reeve.PluginHost.Protocol.Frames;
 using Reeve.PluginHost.Protocol.Session;
 using Xunit;
 
@@ -327,6 +328,20 @@ public sealed class PoolSessionCallTests
         (await awaiting.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
         pair.GateA.ReleaseHeldWrite();
         (await first).GetInt32().Should().Be(1);
+    }
+
+    [Fact]
+    public async Task An_answer_too_large_for_a_frame_fails_the_call_with_response_too_large()
+    {
+        await using var pair = new SessionPair();
+        pair.B.Handle("large", (_, _, _) => Task.FromResult(Json("\"" + new string('x', PoolFrameCodec.MaxFrameBytes) + "\"")));
+        pair.B.Handle("echo", (_, payload, _) => Task.FromResult(payload));
+        await pair.StartAsync();
+
+        var large = () => pair.A.CallAsync("large", Json("null")).WaitAsync(TimeSpan.FromSeconds(60));
+
+        (await large.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.ResponseTooLarge);
+        (await pair.A.CallAsync("echo", Json("1"))).GetInt32().Should().Be(1);
     }
 
     private static JsonElement Json(string json)

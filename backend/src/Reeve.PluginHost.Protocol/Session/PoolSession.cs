@@ -129,7 +129,7 @@ public sealed partial class PoolSession : IAsyncDisposable
                 switch (frame.Value.Kind)
                 {
                     case PoolFrameKind.Request:
-                        Dispatch(PoolProtocolJson.FromFrame(frame.Value, PoolProtocolJson.Default.PoolRequest));
+                        await DispatchAsync(PoolProtocolJson.FromFrame(frame.Value, PoolProtocolJson.Default.PoolRequest)).ConfigureAwait(false);
                         break;
                     case PoolFrameKind.Response:
                         Complete(PoolProtocolJson.FromFrame(frame.Value, PoolProtocolJson.Default.PoolResponse));
@@ -284,7 +284,7 @@ public sealed partial class PoolSession : IAsyncDisposable
     {
         if (response.Ok ? response.Error is not null : response.Error is null || response.Payload is not null)
         {
-            throw new PoolProtocolException("response_shape_invalid", $"Response {response.Id} carries neither an answer nor an error.");
+            throw new PoolProtocolException("response_shape_invalid", $"Response {response.Id} is not exactly one of an answer and an error.");
         }
 
         if (!pending.TryRemove(response.Id, out var completion))
@@ -333,7 +333,7 @@ public sealed partial class PoolSession : IAsyncDisposable
         }
     }
 
-    private void Dispatch(PoolRequest request)
+    private async Task DispatchAsync(PoolRequest request)
     {
         if (request.DeadlineMs is <= 0)
         {
@@ -348,14 +348,14 @@ public sealed partial class PoolSession : IAsyncDisposable
 
         if (handler is null)
         {
-            _ = RespondAsync(PoolResponses.Failed(request.Id, PoolCallCodes.TargetUnknown, $"No handler is registered for '{request.Target}'."));
+            await RespondAsync(PoolResponses.Failed(request.Id, PoolCallCodes.TargetUnknown, $"No handler is registered for '{request.Target}'.")).ConfigureAwait(false);
             return;
         }
 
         if (Interlocked.Increment(ref inboundCount) > options.MaxConcurrentInbound)
         {
             Interlocked.Decrement(ref inboundCount);
-            _ = RespondAsync(PoolResponses.Failed(request.Id, PoolCallCodes.Busy, "The session is handling too many requests."));
+            await RespondAsync(PoolResponses.Failed(request.Id, PoolCallCodes.Busy, "The session is handling too many requests.")).ConfigureAwait(false);
             return;
         }
 
@@ -441,7 +441,18 @@ public sealed partial class PoolSession : IAsyncDisposable
     {
         try
         {
-            await SendAsync(PoolFrameKind.Response, response, PoolProtocolJson.Default.PoolResponse).ConfigureAwait(false);
+            try
+            {
+                await SendAsync(PoolFrameKind.Response, response, PoolProtocolJson.Default.PoolResponse).ConfigureAwait(false);
+            }
+            catch (PoolProtocolException) when (response.Ok)
+            {
+                var tooLarge = PoolResponses.Failed(
+                    response.Id,
+                    PoolCallCodes.ResponseTooLarge,
+                    $"The response does not fit into a frame of {PoolFrameCodec.MaxFrameBytes} bytes.");
+                await SendAsync(PoolFrameKind.Response, tooLarge, PoolProtocolJson.Default.PoolResponse).ConfigureAwait(false);
+            }
         }
         catch (Exception exception) when (exception is OperationCanceledException or IOException or ObjectDisposedException)
         {
