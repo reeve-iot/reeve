@@ -18,10 +18,7 @@ public sealed record PluginTypeDescriptor(
     IReadOnlyList<string> RequestedHosts,
     string? DeploymentManifestJson,
     bool IsSystem,
-    IReadOnlyList<string> FactoryCapabilities)
-{
-    public const int SchemaNumber = 1;
-}
+    IReadOnlyList<string> FactoryCapabilities);
 
 public sealed record CreateInstanceRequest(
     Guid InstanceId,

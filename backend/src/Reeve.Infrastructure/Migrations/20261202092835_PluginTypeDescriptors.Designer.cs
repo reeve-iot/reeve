@@ -15,8 +15,8 @@ using Reeve.Infrastructure.Persistence;
 namespace Reeve.Infrastructure.Migrations;
 
 [DbContext(typeof(ReeveDbContext))]
-[Migration("20261202070757_PluginTypeDescriptors")]
-partial class _20261202070757_PluginTypeDescriptors
+[Migration("20261202092835_PluginTypeDescriptors")]
+partial class _20261202092835_PluginTypeDescriptors
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -3032,9 +3032,9 @@ partial class _20261202070757_PluginTypeDescriptors
                     .HasColumnType("text")
                     .HasColumnName("assembly_sha256");
 
-                b.Property<int>("SchemaNumber")
-                    .HasColumnType("integer")
-                    .HasColumnName("schema_number");
+                b.Property<string>("Build")
+                    .HasColumnType("text")
+                    .HasColumnName("build");
 
                 b.Property<DateTimeOffset>("CreatedAtUtc")
                     .HasColumnType("timestamp with time zone")
@@ -3045,7 +3045,7 @@ partial class _20261202070757_PluginTypeDescriptors
                     .HasColumnType("jsonb")
                     .HasColumnName("descriptor");
 
-                b.HasKey("PluginTypeId", "AssemblySha256", "SchemaNumber");
+                b.HasKey("PluginTypeId", "AssemblySha256", "Build");
 
                 b.ToTable("plugin_type_descriptors", "integration");
             });

@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
+using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Plugins;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
@@ -19,7 +20,7 @@ public sealed class PluginTypeDescriptorStore(IServiceScopeFactory scopes, TimeP
             .AsNoTracking()
             .Where(record => record.PluginTypeId == typeId
                 && record.AssemblySha256 == assemblySha256
-                && record.SchemaNumber == PluginTypeDescriptor.SchemaNumber)
+                && record.Build == PoolBuild.Current)
             .Select(record => record.DescriptorJson)
             .FirstOrDefaultAsync(cancellationToken)
             .ConfigureAwait(false);
@@ -34,7 +35,7 @@ public sealed class PluginTypeDescriptorStore(IServiceScopeFactory scopes, TimeP
         {
             PluginTypeId = descriptor.PluginTypeId.ToLowerInvariant(),
             AssemblySha256 = assemblySha256,
-            SchemaNumber = PluginTypeDescriptor.SchemaNumber,
+            Build = PoolBuild.Current,
             DescriptorJson = JsonSerializer.Serialize(descriptor, PoolPluginJson.Default.PluginTypeDescriptor),
             CreatedAtUtc = timeProvider.GetUtcNow(),
         });

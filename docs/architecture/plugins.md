@@ -683,17 +683,24 @@ message, so the session carries on. A canonical state whose JSON does not fit it
 `value_not_carried` with the device type in the message, and the sink is not called.
 
 A pooled plugin appears to the backend as an ordinary `IPluginFactory` and `IReevePlugin`. The factory answers from the
-type descriptor the pool produced and makes no pool call to create a plugin. The descriptor is stored as data in
-`integration.plugin_type_descriptors`, keyed by the lower-cased type id, the SHA-256 of the plugin assembly and the
-descriptor's schema number, so a replica that finds a row for the installed assembly never asks the pool. On a miss the
-replica calls `plugin.describe` on its local default pool with a 30 s deadline and stores the answer; two replicas that
-store the same key both succeed and keep one row. A row for an assembly that is no longer installed stays in place. Starting the plugin waits for the local
-replica of the default pool, calls `plugin.create` with the 30 s lifecycle budget, binds the instance once it succeeded,
-then calls `plugin.start` with the same budget; a failure unbinds the instance and attempts `plugin.dispose` once. The input, notification sink and output
-capabilities the pool reports are exposed as proxies that call the matching `plugin.*` targets. A pool call that fails
-maps to `NotSupportedException` for `plugin_not_supported`, `TimeoutException` for `deadline_exceeded`, and otherwise to
-`PooledPluginCallException` carrying the code; a call after the pool process was lost fails at once with the text "The
-pool process that ran this plugin is not running."
+type descriptor the pool produced and makes no pool call to create a plugin.
+
+The descriptor is stored as data in `integration.plugin_type_descriptors`, keyed by the lower-cased type id, the SHA-256
+of the plugin assembly and the build of the backend that stored it. A row belongs to one build: a replica reads only the
+rows of its own build and ignores the rows of other builds, so replicas of adjacent releases that run side by side each
+describe a listed type once and keep their own row, and neither reads a descriptor written by a build whose records have
+members it does not know. A replica that finds a row for the installed assembly and its own build never asks the pool.
+On a miss the replica calls `plugin.describe` on its local default pool with a 30 s deadline and stores the answer; two
+replicas of one build that store the same key both succeed and keep one row. A row for an assembly that is no longer
+installed or for another build stays in place.
+
+Starting the plugin waits for the local replica of the default pool, calls `plugin.create` with the 30 s lifecycle
+budget, binds the instance once it succeeded, then calls `plugin.start` with the same budget; a failure unbinds the
+instance and attempts `plugin.dispose` once. The input, notification sink and output capabilities the pool reports are
+exposed as proxies that call the matching `plugin.*` targets. A pool call that fails maps to `NotSupportedException` for
+`plugin_not_supported`, `TimeoutException` for `deadline_exceeded`, and otherwise to `PooledPluginCallException`
+carrying the code; a call after the pool process was lost fails at once with the text "The pool process that ran this
+plugin is not running."
 
 `GetHealth()` never blocks and never throws. It returns the last report and, when no refresh is running, starts one with
 a 2 s deadline that includes the time the refresh waits for a free place at the gate, so a read sees the answer of the

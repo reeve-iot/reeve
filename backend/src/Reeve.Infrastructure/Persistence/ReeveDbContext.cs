@@ -1274,10 +1274,10 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
         modelBuilder.Entity<PluginTypeDescriptorRecord>(builder =>
         {
             builder.ToTable("plugin_type_descriptors", "integration");
-            builder.HasKey(entity => new { entity.PluginTypeId, entity.AssemblySha256, entity.SchemaNumber });
+            builder.HasKey(entity => new { entity.PluginTypeId, entity.AssemblySha256, entity.Build });
             builder.Property(entity => entity.PluginTypeId).HasColumnName("plugin_type_id").HasColumnType("text");
             builder.Property(entity => entity.AssemblySha256).HasColumnName("assembly_sha256").HasColumnType("text");
-            builder.Property(entity => entity.SchemaNumber).HasColumnName("schema_number");
+            builder.Property(entity => entity.Build).HasColumnName("build").HasColumnType("text");
             builder.Property(entity => entity.DescriptorJson).HasColumnName("descriptor").HasColumnType("jsonb").IsRequired();
             builder.Property(entity => entity.CreatedAtUtc).HasColumnName("created_at_utc").HasColumnType("timestamp with time zone");
         });

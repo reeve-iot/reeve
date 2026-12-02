@@ -8,6 +8,7 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Discovery;
+using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Plugins;
 using Xunit;
 
@@ -37,6 +38,15 @@ public sealed class PluginTypeDescriptorStoreTests
         null,
         false,
         []);
+
+    private static PluginTypeDescriptorRecord OtherBuildRow(PluginTypeDescriptor descriptor) => new()
+    {
+        PluginTypeId = "acme.fixture",
+        AssemblySha256 = Hash,
+        Build = PoolBuild.Current + "-other",
+        DescriptorJson = JsonSerializer.Serialize(descriptor, PoolPluginJson.Default.PluginTypeDescriptor),
+        CreatedAtUtc = DateTimeOffset.UnixEpoch,
+    };
 
     private static async Task<(ReeveDbContext Db, PluginTypeDescriptorStore Store)> StartAsync(string name)
     {
@@ -86,23 +96,31 @@ public sealed class PluginTypeDescriptorStoreTests
     }
 
     [Fact]
-    public async Task A_row_of_another_schema_number_is_a_miss()
+    public async Task A_row_of_another_build_is_a_miss()
     {
-        var (db, store) = await StartAsync(nameof(A_row_of_another_schema_number_is_a_miss));
+        var (db, store) = await StartAsync(nameof(A_row_of_another_build_is_a_miss));
         await using var _ = db;
-        db.PluginTypeDescriptorRecords.Add(new PluginTypeDescriptorRecord
-        {
-            PluginTypeId = "acme.fixture",
-            AssemblySha256 = Hash,
-            SchemaNumber = 0,
-            DescriptorJson = JsonSerializer.Serialize(Descriptor(), PoolPluginJson.Default.PluginTypeDescriptor),
-            CreatedAtUtc = DateTimeOffset.UnixEpoch,
-        });
+        db.PluginTypeDescriptorRecords.Add(OtherBuildRow(Descriptor()));
         await db.SaveChangesAsync();
 
         var found = await store.FindAsync("acme.fixture", Hash, CancellationToken.None);
 
         found.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Two_builds_keep_their_own_rows_for_one_type_and_hash()
+    {
+        var (db, store) = await StartAsync(nameof(Two_builds_keep_their_own_rows_for_one_type_and_hash));
+        await using var _ = db;
+        db.PluginTypeDescriptorRecords.Add(OtherBuildRow(Descriptor() with { DisplayName = "Another build" }));
+        await db.SaveChangesAsync();
+
+        await store.SaveAsync(Descriptor(), Hash, CancellationToken.None);
+        var found = await store.FindAsync("acme.fixture", Hash, CancellationToken.None);
+
+        found!.DisplayName.Should().Be("Acme fixture");
+        (await db.PluginTypeDescriptorRecords.AsNoTracking().CountAsync()).Should().Be(2);
     }
 
     [Fact]

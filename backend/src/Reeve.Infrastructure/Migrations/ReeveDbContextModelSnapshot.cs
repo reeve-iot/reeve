@@ -19,7 +19,7 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261202070757_PluginTypeDescriptors";
+    public override string LastMigrationId => "20261202092835_PluginTypeDescriptors";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -3034,9 +3034,9 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("text")
                     .HasColumnName("assembly_sha256");
 
-                b.Property<int>("SchemaNumber")
-                    .HasColumnType("integer")
-                    .HasColumnName("schema_number");
+                b.Property<string>("Build")
+                    .HasColumnType("text")
+                    .HasColumnName("build");
 
                 b.Property<DateTimeOffset>("CreatedAtUtc")
                     .HasColumnType("timestamp with time zone")
@@ -3047,7 +3047,7 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("jsonb")
                     .HasColumnName("descriptor");
 
-                b.HasKey("PluginTypeId", "AssemblySha256", "SchemaNumber");
+                b.HasKey("PluginTypeId", "AssemblySha256", "Build");
 
                 b.ToTable("plugin_type_descriptors", "integration");
             });
