@@ -8,7 +8,7 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled.Feeds;
 
 internal static class PooledFeedLimits
 {
-    public const int MaxSubscriptionsPerInstance = 16;
+    public const int MaxSubscriptionsPerInstance = 8;
 
     public static readonly TimeSpan DeliveryDeadline = TimeSpan.FromSeconds(30);
 
@@ -49,13 +49,16 @@ internal sealed partial class PooledFeedSubscription : IAsyncDisposable
         this.timeProvider = timeProvider;
         this.logger = logger;
         owner = binding.InstanceId.ToString("N");
-        if (kind == FeedKind.State)
+        switch (kind)
         {
-            stateRelay = DeliverStateAsync;
-        }
-        else
-        {
-            typedRelay = DeliverTypedAsync;
+            case FeedKind.State:
+                stateRelay = DeliverStateAsync;
+                break;
+            case FeedKind.Typed:
+                typedRelay = DeliverTypedAsync;
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(kind), kind, "The feed kind is not known.");
         }
     }
 
@@ -135,7 +138,23 @@ internal sealed partial class PooledFeedSubscription : IAsyncDisposable
         string sourceId,
         CancellationToken cancellationToken)
     {
-        if (Volatile.Read(ref disposed) != 0 || replicas.Find(binding.ReplicaId) is not { } replica || replica.Lost.IsCancellationRequested)
+        if (Volatile.Read(ref disposed) != 0)
+        {
+            return;
+        }
+
+        PoolReplica? replica;
+        try
+        {
+            replica = replicas.Find(binding.ReplicaId);
+        }
+        catch (Exception exception)
+        {
+            LogDropped(logger, exception.GetType().Name, binding.InstanceId, sourceId);
+            return;
+        }
+
+        if (replica is null || replica.Lost.IsCancellationRequested)
         {
             return;
         }
@@ -151,24 +170,24 @@ internal sealed partial class PooledFeedSubscription : IAsyncDisposable
                 new PoolCallOptions(PooledFeedLimits.DeliveryDeadline, Owner: owner),
                 cancellationToken).ConfigureAwait(false);
         }
-        catch (PoolCallException exception) when (exception.Code is PoolCallCodes.DeadlineExceeded)
+        catch (OperationCanceledException exception)
         {
-            WarnOnce(exception.Code, logicalDeviceId, sourceId);
+            LogDropped(logger, exception.GetType().Name, binding.InstanceId, sourceId);
             return;
         }
-        catch (PoolCallException exception) when (exception.Code is PoolCallCodes.RequestTooLarge or PoolCallCodes.MalformedRequest)
+        catch (PoolCallException exception) when (exception.Code == PoolCallCodes.SessionEnded)
         {
-            WarnOnce(exception.Code, logicalDeviceId, sourceId);
+            LogDropped(logger, exception.Code, binding.InstanceId, sourceId);
             return;
         }
-        catch (Exception exception) when (exception is not OperationCanceledException && exception is not PoolCallException)
+        catch (PoolCallException exception)
         {
-            WarnOnce(exception.GetType().Name, logicalDeviceId, sourceId);
+            WarnOnce(exception.Code, logicalDeviceId, sourceId);
             return;
         }
         catch (Exception exception)
         {
-            LogDropped(logger, exception.GetType().Name, binding.InstanceId, sourceId);
+            WarnOnce(exception.GetType().Name, logicalDeviceId, sourceId);
             return;
         }
 

@@ -24,6 +24,11 @@ internal sealed class FeedHostEndpoints(
 
     private async Task<PoolEmpty> SubscribeAsync(PooledBinding binding, FeedSubscribeRequest request, CancellationToken cancellationToken)
     {
+        if (request.Kind is not (FeedKind.State or FeedKind.Typed))
+        {
+            throw new PoolCallException(HostFaultCodes.ArgumentInvalid, "The feed kind is not known.");
+        }
+
         var access = HostEndpoints.Facade<IDeviceReadAccess>(binding);
         var subscription = new PooledFeedSubscription(binding, request.SubscriptionId, request.Kind, access, replicas, handles, timeProvider, logger);
         handles.Open(
@@ -37,6 +42,11 @@ internal sealed class FeedHostEndpoints(
         try
         {
             subscription.Start();
+        }
+        catch (ObjectDisposedException)
+        {
+            await handles.CloseAsync(binding, request.SubscriptionId).ConfigureAwait(false);
+            throw new PoolCallException(PluginCallCodes.InstanceUnknown, "The instance's device feeds have ended.");
         }
         catch
         {

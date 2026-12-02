@@ -65,6 +65,16 @@ public sealed class FeedWireTests
     }
 
     [Fact]
+    public void A_numeric_kind_binds_and_is_left_for_the_endpoint_to_refuse()
+    {
+        var json = $$"""{"instanceId":"{{InstanceId}}","subscriptionId":"{{SubscriptionId}}","kind":7}""";
+
+        var read = JsonSerializer.Deserialize(json, PoolFeedJson.Default.FeedSubscribeRequest)!;
+
+        Enum.IsDefined(read.Kind).Should().BeFalse();
+    }
+
+    [Fact]
     public void An_unknown_member_is_refused()
     {
         var json = $$"""{"instanceId":"{{InstanceId}}","subscriptionId":"{{SubscriptionId}}","extra":1}""";

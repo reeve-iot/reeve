@@ -19,6 +19,8 @@ internal sealed class FeedEndpointRig : IAsyncDisposable
 {
     public static readonly TimeSpan Guard = TimeSpan.FromSeconds(30);
 
+    public const string PingTarget = "test.ping";
+
     public static readonly Guid DeviceId = Guid.Parse("2d4f6a81-3b5c-4e7d-9f01-a2b3c4d5e6f7");
 
     private static readonly PoolSessionOptions SteadySession = new()
@@ -55,6 +57,7 @@ internal sealed class FeedEndpointRig : IAsyncDisposable
             StateArrivals.Add(request);
             return await OnState(request, cancellationToken).ConfigureAwait(false);
         });
+        Pair.B.Handle(PingTarget, PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty, (_, _, _) => Task.FromResult(new PoolEmpty()));
         Pair.B.Handle(FeedTargets.Typed, json.TypedDeliveryRequest, json.FeedDeliveryResponse, async (request, _, cancellationToken) =>
         {
             TypedArrivals.Add(request);
@@ -95,7 +98,13 @@ internal sealed class FeedEndpointRig : IAsyncDisposable
 
     public Task LookedUpWhileStopped => replicas.LookedUpWhileStopped;
 
+    public Arrivals<bool> Lookups => replicas.Lookups;
+
     public void PoolStops() => replicas.Current = null;
+
+    public void PoolIsLost() => lost.Cancel();
+
+    public void LookupsFail(bool fail) => replicas.Fails = fail;
 
     public void PoolReturns() => replicas.Current = replica;
 
@@ -107,8 +116,8 @@ internal sealed class FeedEndpointRig : IAsyncDisposable
         var typedSource = new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance);
         var stateObserved = new ObservedStateFeed(stateSource);
         var typedObserved = new ObservedTypedFeed(typedSource);
-        var stateFeed = new PluginScopedDeviceStateFeed(instanceId, PluginDeviceTypeScope.AllTypes, ownership, stateObserved, NullLogger.Instance, Clock);
-        var typedFeed = new PluginScopedTypedDeviceStateFeed(instanceId, PluginDeviceTypeScope.AllTypes, ownership, typedObserved, NullLogger.Instance, Clock);
+        var stateFeed = new PluginScopedDeviceStateFeed(instanceId, PluginDeviceTypeScope.AllTypes, ownership, stateObserved, loggerFactory.CreateLogger("state-queue"), Clock);
+        var typedFeed = new PluginScopedTypedDeviceStateFeed(instanceId, PluginDeviceTypeScope.AllTypes, ownership, typedObserved, loggerFactory.CreateLogger("typed-queue"), Clock);
         var access = Substitute.For<IDeviceReadAccess>();
         access.StateFeed.Returns(stateFeed);
         access.TypedStateFeed.Returns(typedFeed);
@@ -116,7 +125,7 @@ internal sealed class FeedEndpointRig : IAsyncDisposable
         host.TryGet<IDeviceReadAccess>().Returns(grantsDevicesRead ? access : null);
         var binding = new PooledBinding(instanceId, ReplicaId, host);
         Instances.Bind(binding);
-        return new BoundFeeds(binding, ownership, stateSource, typedSource, stateObserved, typedObserved);
+        return new BoundFeeds(binding, ownership, stateSource, typedSource, stateObserved, typedObserved, stateFeed, typedFeed);
     }
 
     public async Task<Guid> SubscribeAsync(BoundFeeds bound, FeedKind kind = FeedKind.State)
@@ -160,8 +169,16 @@ internal sealed class FeedEndpointRig : IAsyncDisposable
         InfrastructureDeviceStateFeed stateSource,
         InfrastructureTypedDeviceStateFeed typedSource,
         ObservedStateFeed state,
-        ObservedTypedFeed typed)
+        ObservedTypedFeed typed,
+        PluginScopedDeviceStateFeed stateFeed,
+        PluginScopedTypedDeviceStateFeed typedFeed)
     {
+        public void DisposeFeeds()
+        {
+            stateFeed.Dispose();
+            typedFeed.Dispose();
+        }
+
         public PooledBinding Binding { get; } = binding;
 
         public ObservedStateFeed State { get; } = state;
@@ -362,9 +379,19 @@ internal sealed class FeedEndpointRig : IAsyncDisposable
 
         public PoolReplica? TryGetLocal(string poolId) => Current;
 
+        public Arrivals<bool> Lookups { get; } = new();
+
+        public bool Fails { get; set; }
+
         public PoolReplica? Find(PoolReplicaId replicaId)
         {
-            if (Current is { } running && running.ReplicaId == replicaId && !running.Lost.IsCancellationRequested)
+            Lookups.Add(true);
+            if (Fails)
+            {
+                throw new InvalidOperationException("The replicas are gone.");
+            }
+
+            if (Current is { } running && running.ReplicaId == replicaId)
             {
                 return running;
             }

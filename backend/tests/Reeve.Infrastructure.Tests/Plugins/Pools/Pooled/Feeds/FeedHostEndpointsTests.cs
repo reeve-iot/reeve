@@ -7,6 +7,7 @@ using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled.Feeds;
 using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Xunit;
@@ -133,19 +134,16 @@ public sealed class FeedHostEndpointsTests
             {
                 await bound.PublishStateAsync("0xabc", StateOf(number));
             }
+
+            await bound.PublishStateAsync("0xother", StateOf(1000));
         }
         finally
         {
             release.TrySetResult();
         }
 
-        var capacity = PluginFeedSubscriberQueue<DeviceStateSnapshot>.Capacity;
-        var arrived = (await rig.StateArrivals.WaitForAsync(1 + capacity)).Select(NumberOf).ToList();
-        arrived.First().Should().Be(0);
-        arrived.Last().Should().Be(Published - 1);
-        arrived.Should().HaveCount(1 + capacity);
-        arrived.Should().BeInAscendingOrder();
-        arrived.Should().OnlyHaveUniqueItems();
+        var arrived = (await rig.StateArrivals.WaitForAsync(257)).Select(NumberOf).ToList();
+        arrived.Should().Equal([0, .. Enumerable.Range(2, 254), Published - 1, 1000]);
     }
 
     [Fact]
@@ -431,6 +429,205 @@ public sealed class FeedHostEndpointsTests
         var arrived = await rig.StateArrivals.WaitForAsync(1);
         arrived.Select(NumberOf).Should().Equal(2);
         rig.Logs.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task Every_subscription_stuck_in_its_handler_leaves_the_instance_a_call_slot()
+    {
+        await using var rig = await FeedEndpointRig.StartAsync();
+        var bound = rig.Bind();
+        var stuck = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.OnState = async (_, _) =>
+        {
+            await stuck.Task.WaitAsync(Guard);
+            return new FeedDeliveryResponse(true);
+        };
+        for (var index = 0; index < PooledFeedLimits.MaxSubscriptionsPerInstance; index++)
+        {
+            await rig.SubscribeAsync(bound);
+        }
+
+        try
+        {
+            await bound.PublishStateAsync("0xabc", StateOf(1));
+            await rig.StateArrivals.WaitForAsync(PooledFeedLimits.MaxSubscriptionsPerInstance);
+
+            var ping = rig.Calls.CallAsync(
+                FeedEndpointRig.PingTarget,
+                new PoolEmpty(),
+                PoolProtocolJson.Default.PoolEmpty,
+                PoolProtocolJson.Default.PoolEmpty,
+                new PoolCallOptions(Owner: bound.Binding.InstanceId.ToString("N")),
+                CancellationToken.None);
+
+            await ping.WaitAsync(Guard);
+        }
+        finally
+        {
+            stuck.TrySetResult();
+        }
+    }
+
+    [Fact]
+    public async Task A_kind_that_is_neither_state_nor_typed_is_refused_and_opens_nothing()
+    {
+        await using var rig = await FeedEndpointRig.StartAsync();
+        var bound = rig.Bind();
+
+        var code = await CodeOfAsync(() => rig.SubscribeWithAsync(bound, Guid.NewGuid(), (FeedKind)7));
+
+        code.Should().Be(HostFaultCodes.ArgumentInvalid);
+        rig.Handles.Count<PooledFeedSubscription>(bound.Binding).Should().Be(0);
+        (bound.State.Subscriptions + bound.Typed.Subscriptions).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_replica_lookup_that_fails_drops_the_update_and_the_next_one_arrives()
+    {
+        await using var rig = await FeedEndpointRig.StartAsync();
+        var bound = rig.Bind();
+        await rig.SubscribeAsync(bound);
+        rig.LookupsFail(true);
+
+        await bound.PublishStateAsync("0xabc", StateOf(1));
+        await rig.Lookups.WaitForAsync(1);
+        rig.LookupsFail(false);
+        await bound.PublishStateAsync("0xabc", StateOf(2));
+
+        var arrived = await rig.StateArrivals.WaitForAsync(1);
+        arrived.Select(NumberOf).Should().Equal(2);
+        rig.Logs.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task A_pool_that_fails_the_handler_gets_a_rate_limited_warning_and_the_next_update_arrives()
+    {
+        await using var rig = await FeedEndpointRig.StartAsync();
+        var bound = rig.Bind();
+        rig.OnState = (request, _) => NumberOf(request) == 1
+            ? throw new InvalidOperationException("secret detail")
+            : Task.FromResult(new FeedDeliveryResponse(true));
+        await rig.SubscribeAsync(bound);
+
+        await bound.PublishStateAsync("0xabc", StateOf(1));
+        await bound.PublishStateAsync("0xabc", StateOf(2));
+
+        var arrived = await rig.StateArrivals.WaitForAsync(2);
+        NumberOf(arrived[1]).Should().Be(2);
+        var warnings = rig.Logs.Entries.Where(entry => entry.Level == LogLevel.Warning).ToList();
+        warnings.Should().ContainSingle();
+        warnings[0].Message.Should().Contain(PoolCallCodes.HandlerFailed).And.Contain(bound.Binding.InstanceId.ToString("N"));
+    }
+
+    [Fact]
+    public async Task A_delivery_held_in_the_pool_is_cancelled_at_once_by_an_unsubscribe_and_a_new_subscription_delivers()
+    {
+        await using var rig = await FeedEndpointRig.StartAsync();
+        var bound = rig.Bind();
+        var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.OnState = async (request, cancellationToken) =>
+        {
+            if (NumberOf(request) != 1)
+            {
+                return new FeedDeliveryResponse(true);
+            }
+
+            entered.TrySetResult();
+            try
+            {
+                await new TaskCompletionSource().Task.WaitAsync(cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                cancelled.TrySetResult();
+                throw;
+            }
+
+            return new FeedDeliveryResponse(true);
+        };
+        var first = await rig.SubscribeAsync(bound);
+        await bound.PublishStateAsync("0xabc", StateOf(1));
+        await entered.Task.WaitAsync(Guard);
+
+        await rig.UnsubscribeAsync(bound, first);
+
+        await cancelled.Task.WaitAsync(Guard);
+        await rig.SubscribeAsync(bound);
+        await bound.PublishStateAsync("0xabc", StateOf(2));
+        var arrived = await rig.StateArrivals.WaitForAsync(2);
+        NumberOf(arrived[1]).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task A_delivery_held_in_the_pool_is_cancelled_at_once_when_the_instance_is_unbound()
+    {
+        await using var rig = await FeedEndpointRig.StartAsync();
+        var bound = rig.Bind();
+        var other = rig.Bind();
+        var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.OnState = async (request, cancellationToken) =>
+        {
+            if (request.InstanceId != bound.Binding.InstanceId)
+            {
+                return new FeedDeliveryResponse(true);
+            }
+
+            entered.TrySetResult();
+            try
+            {
+                await new TaskCompletionSource().Task.WaitAsync(cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                cancelled.TrySetResult();
+                throw;
+            }
+
+            return new FeedDeliveryResponse(true);
+        };
+        await rig.SubscribeAsync(bound);
+        await bound.PublishStateAsync("0xabc", StateOf(1));
+        await entered.Task.WaitAsync(Guard);
+
+        rig.Instances.Unbind(bound.Binding);
+
+        await cancelled.Task.WaitAsync(Guard);
+        await rig.SubscribeAsync(other);
+        await other.PublishStateAsync("0xabc", StateOf(2));
+        var arrived = await rig.StateArrivals.WaitForAsync(2);
+        arrived[1].InstanceId.Should().Be(other.Binding.InstanceId);
+    }
+
+    [Fact]
+    public async Task A_replica_that_is_lost_drops_the_update_without_a_call()
+    {
+        await using var rig = await FeedEndpointRig.StartAsync();
+        var bound = rig.Bind();
+        await rig.SubscribeAsync(bound);
+        rig.PoolIsLost();
+
+        await bound.PublishStateAsync("0xabc", StateOf(1));
+        await bound.PublishStateAsync("0xabc", StateOf(2));
+        await rig.Lookups.WaitForAsync(2);
+
+        rig.Calls.CountOf(FeedTargets.State).Should().Be(0);
+        rig.Logs.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task A_feed_that_was_disposed_meanwhile_refuses_the_subscription_as_instance_unknown()
+    {
+        await using var rig = await FeedEndpointRig.StartAsync();
+        var bound = rig.Bind();
+        bound.DisposeFeeds();
+
+        var code = await CodeOfAsync(() => rig.SubscribeAsync(bound));
+
+        code.Should().Be(PluginCallCodes.InstanceUnknown);
+        rig.Handles.Count<PooledFeedSubscription>(bound.Binding).Should().Be(0);
+        rig.Logs.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Error);
     }
 
     [Theory]
