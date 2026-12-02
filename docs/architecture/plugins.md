@@ -848,7 +848,7 @@ services do not hold is refused `facade_not_granted`. The baseline calls (audit,
 instance's lane; the data protector blocks its calling thread and carries the owner but no lane. A canonical state whose
 JSON does not fit its device type is refused `value_not_carried` with the device type in the message, and the sink is
 not called. The same code refuses a value the pool converts before it sends, such as the metadata of an audit entry or
-of an issue and a canonical state, when it cannot be carried; the plugin gets a `HostCallFailedException` that carries
+of an issue, or a canonical state, when it cannot be carried; the plugin gets a `HostCallFailedException` that carries
 the code, as a faulted task. A member of a request that the session itself serializes and cannot write is refused
 `malformed_request`.
 
