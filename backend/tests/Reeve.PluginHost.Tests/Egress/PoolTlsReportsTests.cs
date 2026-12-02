@@ -1,0 +1,231 @@
+using System.Net.Security;
+using AwesomeAssertions;
+using Microsoft.Extensions.Logging;
+using Reeve.Egress;
+using Reeve.PluginHost.Egress;
+using Reeve.PluginHost.Facade;
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
+using Xunit;
+
+namespace Reeve.PluginHost.Tests.Egress;
+
+public sealed class PoolTlsReportsTests
+{
+    private static readonly DateTimeOffset NotBefore = new(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
+    private static readonly DateTimeOffset NotAfter = new(2027, 1, 2, 3, 4, 5, TimeSpan.Zero);
+
+    [Fact]
+    public async Task A_rejection_is_sent_with_the_certificates_details()
+    {
+        await using var rig = new Rig();
+        var rejection = new TlsRejection(
+            "CN=Some CA", SslPolicyErrors.RemoteCertificateChainErrors, ["UntrustedRoot"], "CN=granted.test", NotBefore, NotAfter, "ABCDEF");
+
+        rig.Reports.Rejected("granted.test", 8443, rejection);
+
+        await rig.Backend.WaitForCallsAsync(EgressTargets.TlsRejected, 1);
+        var call = rig.Backend.Calls.Should().ContainSingle().Subject;
+        call.Request.Should().BeEquivalentTo(new TlsRejectedRequest(
+            rig.InstanceId, "granted.test", 8443, "CN=Some CA", (int)SslPolicyErrors.RemoteCertificateChainErrors, ["UntrustedRoot"],
+            "CN=granted.test", NotBefore, NotAfter, "ABCDEF"));
+        call.Options.Should().Be(new PoolCallOptions(PoolHostServices.CallDeadline, null, rig.InstanceId.ToString("N")));
+    }
+
+    [Fact]
+    public async Task Text_a_server_chose_is_cut_to_what_the_backend_accepts()
+    {
+        await using var rig = new Rig();
+        var rejection = new TlsRejection(
+            "CN=Bad\u0007CA" + new string('x', 5000),
+            SslPolicyErrors.RemoteCertificateChainErrors,
+            Enumerable.Range(0, 40).Select(number => $"Status{number}\n{new string('y', 200)}").ToList(),
+            "CN=\u001b[31m" + new string('z', 5000),
+            NotBefore,
+            NotAfter,
+            new string('a', 500));
+
+        rig.Reports.Rejected("granted.test", 443, rejection);
+
+        await rig.Backend.WaitForCallsAsync(EgressTargets.TlsRejected, 1);
+        var sent = rig.Backend.Requests<TlsRejectedRequest>(EgressTargets.TlsRejected).Single();
+        sent.Issuer.Should().StartWith("CN=Bad").And.HaveLength(PoolTlsReports.MaxCertificateTextLength).And.NotContain("\u0007");
+        sent.Subject.Should().HaveLength(PoolTlsReports.MaxCertificateTextLength).And.NotContain("\u001b");
+        sent.ThumbprintSha256.Should().HaveLength(PoolTlsReports.MaxThumbprintLength);
+        sent.ChainStatus.Should().HaveCount(PoolTlsReports.MaxChainStatusCount);
+        sent.ChainStatus.Should().OnlyContain(status => status.Length == PoolTlsReports.MaxChainStatusLength && !status.Contains('\n'));
+    }
+
+    [Fact]
+    public async Task The_first_accepted_handshake_of_a_host_is_sent_and_the_second_is_not()
+    {
+        await using var rig = new Rig();
+
+        rig.Reports.Accepted("granted.test", 443);
+        rig.Reports.Accepted("granted.test", 443);
+        rig.Reports.Accepted("granted.test", 8443);
+        rig.Reports.Accepted("other.test", 443);
+
+        await rig.Backend.WaitForCallsAsync(EgressTargets.TlsAccepted, 3);
+        await rig.DisposeAsync();
+        rig.Backend.Requests<TlsAcceptedRequest>(EgressTargets.TlsAccepted).Select(request => (request.Host, request.Port))
+            .Should().Equal(("granted.test", 443), ("granted.test", 8443), ("other.test", 443));
+    }
+
+    [Fact]
+    public async Task An_acceptance_after_a_rejection_is_sent_again()
+    {
+        await using var rig = new Rig();
+        var rejection = new TlsRejection("CN=Some CA", SslPolicyErrors.RemoteCertificateChainErrors, [], null, null, null, null);
+
+        rig.Reports.Accepted("granted.test", 443);
+        rig.Reports.Rejected("granted.test", 443, rejection);
+        rig.Reports.Rejected("granted.test", 443, rejection);
+        rig.Reports.Accepted("granted.test", 443);
+        rig.Reports.Accepted("granted.test", 443);
+
+        await rig.Backend.WaitForCallsAsync(EgressTargets.TlsAccepted, 2);
+        await rig.DisposeAsync();
+        rig.Backend.Calls.Select(call => call.Target).Should().Equal(
+            EgressTargets.TlsAccepted, EgressTargets.TlsRejected, EgressTargets.TlsRejected, EgressTargets.TlsAccepted);
+    }
+
+    [Fact]
+    public async Task Reports_past_the_capacity_are_dropped_and_the_caller_never_waits()
+    {
+        await using var rig = new Rig();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Backend.Before = async (_, _, _) =>
+        {
+            entered.TrySetResult();
+            await release.Task;
+        };
+        var rejection = new TlsRejection("CN=Some CA", SslPolicyErrors.RemoteCertificateChainErrors, [], null, null, null, null);
+        rig.Reports.Rejected("granted.test", 443, rejection);
+        await Guarded.For(entered.Task, "the first send");
+
+        var writing = Task.Run(() =>
+        {
+            for (var number = 0; number < PoolTlsReports.Capacity + 10; number++)
+            {
+                rig.Reports.Rejected($"host-{number}.test", 443, rejection);
+            }
+        });
+        await Guarded.For(writing, "the writes, which must not wait for the stuck send");
+        release.SetResult();
+        await rig.DisposeAsync();
+
+        rig.Backend.Requests<TlsRejectedRequest>(EgressTargets.TlsRejected).Should().HaveCount(1 + PoolTlsReports.Capacity);
+    }
+
+    [Fact]
+    public async Task A_dropped_acceptance_is_sent_when_the_host_is_accepted_again()
+    {
+        await using var rig = new Rig();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Backend.Before = async (_, _, _) =>
+        {
+            entered.TrySetResult();
+            await release.Task;
+        };
+        var rejection = new TlsRejection("CN=Some CA", SslPolicyErrors.RemoteCertificateChainErrors, [], null, null, null, null);
+        rig.Reports.Rejected("busy.test", 443, rejection);
+        await Guarded.For(entered.Task, "the first send");
+        for (var number = 0; number < PoolTlsReports.Capacity; number++)
+        {
+            rig.Reports.Rejected($"host-{number}.test", 443, rejection);
+        }
+
+        rig.Reports.Accepted("late.test", 443);
+        release.SetResult();
+        await rig.Backend.WaitForCallsAsync(EgressTargets.TlsRejected, 1 + PoolTlsReports.Capacity);
+        rig.Reports.Accepted("late.test", 443);
+        await rig.DisposeAsync();
+
+        rig.Backend.Requests<TlsAcceptedRequest>(EgressTargets.TlsAccepted).Should().ContainSingle()
+            .Which.Host.Should().Be("late.test");
+    }
+
+    [Fact]
+    public async Task A_failed_send_is_dropped_and_the_next_report_is_still_sent()
+    {
+        await using var rig = new Rig();
+        var failing = true;
+        rig.Backend.Before = (_, _, _) => failing
+            ? throw new PoolCallException(HostFaultCodes.HostFailed, "the backend failed")
+            : Task.CompletedTask;
+
+        rig.Reports.Accepted("first.test", 443);
+        await rig.Backend.WaitForCallsAsync(EgressTargets.TlsAccepted, 1);
+        failing = false;
+        rig.Reports.Accepted("second.test", 443);
+
+        await rig.Backend.WaitForCallsAsync(EgressTargets.TlsAccepted, 2);
+        await rig.DisposeAsync();
+        rig.Backend.Requests<TlsAcceptedRequest>(EgressTargets.TlsAccepted).Select(request => request.Host).Should().Equal("first.test", "second.test");
+        rig.Logs.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task Disposing_gives_up_on_a_send_that_never_ends()
+    {
+        var rig = new Rig();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Backend.Before = async (_, _, token) =>
+        {
+            entered.TrySetResult();
+            await Task.Delay(Timeout.Infinite, token);
+        };
+        rig.Reports.Accepted("stuck.test", 443);
+        await Guarded.For(entered.Task, "the stuck send");
+
+        var disposing = rig.DisposeAsync().AsTask();
+        await Guarded.For(rig.Time.WhenTimerCreated(PoolTlsReports.DrainBudget), "the drain timer");
+        rig.Time.Advance(PoolTlsReports.DrainBudget);
+
+        await Guarded.For(disposing, "the disposal");
+    }
+
+    [Fact]
+    public async Task Reports_after_disposal_are_ignored_without_throwing()
+    {
+        var rig = new Rig();
+        await rig.DisposeAsync();
+
+        var after = () =>
+        {
+            rig.Reports.Accepted("granted.test", 443);
+            rig.Reports.Rejected("granted.test", 443, new TlsRejection("CN=Some CA", SslPolicyErrors.None, [], null, null, null, null));
+        };
+
+        after.Should().NotThrow();
+        rig.Backend.Calls.Should().BeEmpty();
+    }
+
+    private sealed class Rig : IAsyncDisposable
+    {
+        private int disposed;
+
+        public Rig() => Reports = new PoolTlsReports(InstanceId, new HostCalls(InstanceId, Backend), Time, Logs.CreateLogger("reports"));
+
+        public Guid InstanceId { get; } = Guid.NewGuid();
+
+        public EgressBackend Backend { get; } = new();
+
+        public RecordingLoggerFactory Logs { get; } = new();
+
+        public ObservedTimeProvider Time { get; } = new();
+
+        public PoolTlsReports Reports { get; }
+
+        public async ValueTask DisposeAsync()
+        {
+            if (Interlocked.Exchange(ref disposed, 1) == 0)
+            {
+                await Reports.DisposeAsync();
+            }
+        }
+    }
+}
