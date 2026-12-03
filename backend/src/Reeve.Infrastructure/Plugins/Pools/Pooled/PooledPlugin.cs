@@ -4,7 +4,9 @@ using Reeve.Infrastructure.Plugins.Pools.Egress;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Devices;
 using Reeve.PluginAbstractions.Diagnostics;
+using Reeve.PluginAbstractions.Discovery;
 using Reeve.PluginAbstractions.Navigation;
+using Reeve.PluginAbstractions.Onboarding;
 using Reeve.PluginAbstractions.Views;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Messages;
@@ -48,9 +50,11 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
         TimeProvider timeProvider,
         PoolEgressAccess egress,
         ILoggerFactory loggerFactory,
-        TimeSpan contractBound)
+        TimeSpan contractBound,
+        PooledCallBudgets budgets)
     {
         this.contractBound = contractBound;
+        Budgets = budgets;
         InstanceId = instanceId;
         this.pluginTypeId = pluginTypeId;
         this.assemblyPath = assemblyPath;
@@ -73,6 +77,8 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
     internal PooledMenu Menu { get; }
 
     internal TimeSpan ContractBound => contractBound;
+
+    internal PooledCallBudgets Budgets { get; }
 
     internal InstanceFacts Facts => exposed?.Facts ?? NoFacts;
 
@@ -116,6 +122,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
                 cancellationToken,
                 callClass: PoolCallClass.Urgent).ConfigureAwait(false);
             var contracts = ContractsOf(created.Capabilities);
+            RequireFacts(contracts, created.Capabilities.Facts);
             started = true;
             var answer = await InvokeAsync(
                 replicaId,
@@ -262,6 +269,18 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
         {
             capability = current.SourceRemoval;
         }
+        else if (typeof(T) == typeof(IDiscoveryProvider))
+        {
+            capability = current.Discovery;
+        }
+        else if (typeof(T) == typeof(IDeviceOnboardingProvider))
+        {
+            capability = current.Onboarding;
+        }
+        else if (typeof(T) == typeof(IHttpEndpointPlugin))
+        {
+            capability = current.HttpEndpoint;
+        }
 
         return capability as T;
     }
@@ -373,6 +392,19 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
         return contracts;
     }
 
+    private static void RequireFacts(HashSet<string> contracts, InstanceFacts facts)
+    {
+        if (contracts.Contains(InstanceContracts.Discovery) && facts.DiscoveryProviderType is null)
+        {
+            throw PooledCallFailures.Malformed("The create answer lists the discovery contract without its provider type.");
+        }
+
+        if (contracts.Contains(InstanceContracts.Onboarding) && (facts.OnboardingKind is null || facts.OnboardingDisplayName is null))
+        {
+            throw PooledCallFailures.Malformed("The create answer lists the onboarding contract without its kind or display name.");
+        }
+    }
+
     private Task<InstanceMenu> ReadMenuAsync(CancellationToken cancellationToken) =>
         CallAsync(
             LifecycleTargets.Menu,
@@ -402,6 +434,9 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
             contracts.Contains(InstanceContracts.Diagnostics) ? new PooledDiagnostics(this) : null,
             contracts.Contains(InstanceContracts.DiagnosticsView) ? new PooledDiagnosticsView(this) : null,
             contracts.Contains(InstanceContracts.SourceRemoval) ? new PooledSourceRemovalHandler(this) : null,
+            contracts.Contains(InstanceContracts.Discovery) ? new PooledDiscoveryProvider(this) : null,
+            contracts.Contains(InstanceContracts.Onboarding) ? new PooledOnboardingProvider(this) : null,
+            contracts.Contains(InstanceContracts.HttpEndpoint) ? new PooledHttpEndpoint(this) : null,
             contracts,
             facts);
     }
@@ -416,6 +451,9 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
         PooledDiagnostics? Diagnostics,
         PooledDiagnosticsView? DiagnosticsView,
         PooledSourceRemovalHandler? SourceRemoval,
+        PooledDiscoveryProvider? Discovery,
+        PooledOnboardingProvider? Onboarding,
+        PooledHttpEndpoint? HttpEndpoint,
         IReadOnlySet<string> Contracts,
         InstanceFacts Facts);
 }

@@ -146,6 +146,30 @@ public sealed class PooledMenuTests
         rig.Plugin.Has(InstanceContracts.Views).Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(InstanceContracts.Discovery, null, "kind", "name")]
+    [InlineData(InstanceContracts.Onboarding, "mdns", null, "name")]
+    [InlineData(InstanceContracts.Onboarding, "mdns", "kind", null)]
+    public async Task A_create_answer_that_lists_a_contract_without_its_fact_is_refused(string contract, string? providerType, string? kind, string? displayName)
+    {
+        await using var rig = await Rig.CreateAsync(new InstanceCapabilities([contract], new InstanceFacts(providerType, kind, displayName)), MenuOf("first"));
+
+        var start = () => rig.Plugin.StartAsync(CancellationToken.None);
+
+        var failure = await start.Should().ThrowAsync<PooledPluginCallException>();
+        failure.Which.Code.Should().Be(PoolCallCodes.MalformedResponse);
+        rig.Plugin.Has(contract).Should().BeFalse();
+        rig.Caller.Targets.Should().Contain(LifecycleTargets.Dispose).And.NotContain(LifecycleTargets.Start);
+    }
+
+    [Fact]
+    public async Task A_fact_without_its_contract_is_not_an_error()
+    {
+        await using var rig = await Rig.StartAsync(new InstanceCapabilities([InstanceContracts.Views], new InstanceFacts(null, null, null)), MenuOf("first"));
+
+        rig.Plugin.Has(InstanceContracts.Views).Should().BeTrue();
+    }
+
     private static InstanceMenu MenuOf(string label) =>
         new([new PluginViewDescriptor("status", label)], [new MenuNavEntry(label, "status", null)], [new ActionFlowEntry("pair", label, null)], []);
 
@@ -208,7 +232,8 @@ public sealed class PooledMenuTests
                 TimeProvider.System,
                 PooledEgressParts.WithoutGates,
                 loggerFactory,
-                TimeSpan.FromSeconds(3));
+                TimeSpan.FromSeconds(3),
+                PooledTestBudgets.Defaults);
     }
 
     private sealed class Copy(PooledPlugin plugin) : IAsyncDisposable

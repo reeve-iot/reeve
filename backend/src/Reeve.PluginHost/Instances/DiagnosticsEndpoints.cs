@@ -1,6 +1,4 @@
-using System.Text.Json;
 using Reeve.PluginAbstractions.Diagnostics;
-using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 
@@ -20,7 +18,7 @@ internal sealed class DiagnosticsEndpoints : IPoolInstanceEndpoints
                 var diagnostics = instances.ContractOf<IPluginDiagnostics>(request.InstanceId);
                 return await instances.InvokePluginAsync(
                     request.InstanceId,
-                    async token => new DiagnosticsData(ToElements(await diagnostics.CollectAsync(token).ConfigureAwait(false))),
+                    async token => new DiagnosticsData(CarriedValues.ToElements(await diagnostics.CollectAsync(token).ConfigureAwait(false), "diagnostics value")),
                     cancellationToken).ConfigureAwait(false);
             });
         session.Handle(
@@ -33,25 +31,5 @@ internal sealed class DiagnosticsEndpoints : IPoolInstanceEndpoints
                 var view = await instances.InvokePluginAsync(request.InstanceId, diagnosticsView.BuildViewAsync, cancellationToken).ConfigureAwait(false);
                 return new DiagnosticsViewAnswer(view);
             });
-    }
-
-    private static Dictionary<string, JsonElement> ToElements(IReadOnlyDictionary<string, object?> collected)
-    {
-        var elements = new Dictionary<string, JsonElement>(collected.Count, StringComparer.Ordinal);
-        foreach (var (key, value) in collected)
-        {
-            try
-            {
-                elements[key] = PluginValues.ToElement(value);
-            }
-            catch (PoolCallException exception) when (exception.Code == PluginCallCodes.ValueNotCarried)
-            {
-                throw new PoolCallException(
-                    PluginCallCodes.ValueNotCarried,
-                    PoolCallLimits.CutMessage($"The diagnostics value '{PoolCallLimits.CutTo(key, PoolCallLimits.MaxErrorDataKeyLength)}' of type {value?.GetType().FullName} cannot be carried as JSON."));
-            }
-        }
-
-        return elements;
     }
 }

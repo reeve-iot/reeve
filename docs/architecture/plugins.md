@@ -1025,7 +1025,8 @@ lists a name when the plugin object has the capability, by the rule for each of 
 discovery provider and the `OnboardingKind` and `DisplayName` of the onboarding provider, each null when the plugin has
 no such provider. The names and the facts are read once, right after the factory returned, and a getter among them that
 throws fails the create as `factory_failed`. The backend refuses a create answer that holds a name outside
-`InstanceContracts.All` or the same name twice as `malformed_response` and disposes the created instance.
+`InstanceContracts.All` or the same name twice, or that lists `discovery` without a provider type or `onboarding`
+without a kind or a display name, as `malformed_response` and disposes the created instance.
 
 `plugin.start` answers the plugin's health and its menu, each read once the start returned and each bounded by
 `PoolDeadlines.Health` (2 s, read through the pool's `TimeProvider`). A health getter that throws, or does not return
@@ -1094,7 +1095,8 @@ peer calls and state feed deliveries, and 2 s for a health refresh and for the l
 The deadlines that both sides must agree on live in `PoolDeadlines` of the protocol library, and each side reads them
 from there: the 30 s call deadline, the 2 s health deadline, the 20 s scope close wait, and the lease check's 5 s
 interval and 5 s deadline with its 2 s margin. The backend's close of a type scope has the 30 s call deadline, which
-covers the 20 s close wait. A deadline only one side uses stays beside the code that uses it.
+covers the 20 s close wait. A deadline only one side uses stays beside the code that uses it. The payload limits live in
+`PoolPayloadLimits`: the body of an HTTP endpoint request is at most 512 KiB (`MaxEndpointBodyBytes`).
 
 A failed answer carries a code, a message and optionally error data. The sender cuts the code to 128 characters, the
 message to 2048 and the data to at most 8 entries, with keys and values of at most 512 characters each; an entry
@@ -1193,7 +1195,8 @@ type descriptor the pool produced and makes no pool call to create a plugin.
 
 The backend cuts the following texts a pool answers to 2048 characters, the limit of an error message: the kind and
 the reason of a redescribe result, the message of the health report from a start and from a health read, and the channel
-name and error message of a test notification result.
+name and error message of a test notification result, and the type, the identifier and the suggested plugin type of a
+discovered candidate and the node id and fabric id of a commission result.
 
 The descriptor is stored as data in `integration.plugin_type_descriptors`, keyed by the id of the pool that produced it
 (`default`), the lower-cased type id, the SHA-256 of the plugin assembly and the build of the backend that stored it
@@ -1293,12 +1296,12 @@ pool ([flows of a pooled type](#flows-of-a-pooled-type)).
 A pooled plugin has the baseline host services (logger, audit sink, device events, issue registry, data protector, a
 cache local to the pool process, the replica id and the granted permissions and device types) and the gated facades its
 grant holds, described in [a pooled plugin's host services](#a-pooled-plugins-host-services). Of the capabilities of a
-plugin the driver, the output, the notification, the peer call, the view, the navigation, the diagnostics and the source
-removal capabilities are carried for a listed type
-([views, diagnostics and source removal](#a-pooled-instances-views-diagnostics-and-source-removal)). The pool names its
-other contracts and the backend holds their names, the facts and the menu, but exposes no proxy for them: its discovery,
-onboarding, HTTP endpoints, drain and camera sources are not available. Its action list is the one its menu carries, and
-its action flows run through the flows of a pooled type, not through a proxy.
+plugin the driver, the output, the notification, the peer call, the view, the navigation, the diagnostics, the source
+removal, the discovery, the onboarding and the HTTP endpoint capabilities are carried for a listed type
+([views, diagnostics and source removal](#a-pooled-instances-views-diagnostics-and-source-removal),
+[discovery, onboarding and HTTP endpoints](#a-pooled-instances-discovery-onboarding-and-http-endpoint)). Its drain and
+camera sources are not available. Its action list is the one its menu carries, and its action flows run through the
+flows of a pooled type, not through a proxy.
 
 ### A pooled instance's views, diagnostics and source removal
 
@@ -1334,6 +1337,44 @@ at the describe bound, and trim and cut its answer to 500 characters as for a pl
 `DescribeSourceRemoval` answers null. After a pool loss every one of these proxies fails with the pool-not-running
 failure without a call: a view is dropped (a 404), the diagnostics give the error marker of a throwing collector, a
 removal has no notice text and its delivery is logged as failed and never retried.
+
+### A pooled instance's discovery, onboarding and HTTP endpoint
+
+These three proxies are built like the others in the section above, once per started copy and from the contract names of
+`plugin.create`. `ProviderType`, `OnboardingKind` and `DisplayName` come from the facts of the create answer and make no
+call. The other members call the pool with the instance's owner:
+
+| Target | Request | Answer | Deadline |
+| --- | --- | --- | --- |
+| `plugin.discovery.discover` | the instance | the candidates | `PoolDeadlines.Call` (30 s) |
+| `plugin.onboarding.context` | the instance | the onboarding context | `Over` of `ProviderContextTimeout` |
+| `plugin.onboarding.complete` | the instance id, the onboarding result, the context | the commission result | `Over` of `ProviderCommissionTimeout` |
+| `plugin.http.handle` | the instance id, the request | the response | `PoolDeadlines.Call` (30 s) |
+
+`Over` is `PooledDeadlines.Over`, as above, and the two bounds are `Onboarding:Service:ProviderContextTimeout` (5 s by
+default) and `Onboarding:Service:ProviderCommissionTimeout` (2 min by default), read through `PooledCallBudgets`, so an
+operator's longer commission timeout reaches the pool call and the service's own bound still answers first. A discovery
+scan and an HTTP request have no bound of their own in process, and a pooled one ends at 30 s: the discovery service
+audits the failure of that provider and scans the next, as for any provider that throws.
+
+A candidate's metadata crosses through `PluginValues.ToElement` inside the plugin call, so a value that JSON cannot
+write fails the scan with `value_not_carried`, naming the key and the type. The backend reads a string, a boolean, a
+number or null back as such and anything nested as a `JsonElement`. The type, the identifier and the suggested plugin
+type of a candidate are cut to 2048 characters.
+
+The pool rebuilds the SDK records from wire mirrors, and the onboarding context goes out and comes back with the
+commission unchanged: the backend keeps no copy of it. The mirrors of the Thread operational dataset and of the passcode
+print only their lengths, and neither is logged or put into an error. `CommissionStatusWire` has a member for each
+`CommissionStatus`.
+
+The HTTP endpoint proxy sits behind the same route as an endpoint plugin in the backend: the grant check, the
+acknowledgement of the writes, both header allow-lists and the content security policy stay in the backend and are not
+repeated in the pool. A request body of more than 512 KiB in UTF-8 (`PoolPayloadLimits.MaxEndpointBodyBytes`) is
+answered 413 without a call, with no header and no body. A body under that limit can still overflow the 1 MiB frame once
+JSON escapes it (a control character takes six bytes), and the session refuses that request as `request_too_large`,
+which the proxy answers 413 as well. A response that does not fit one frame fails with `response_too_large`, which the
+route answers as it answers a handler that throws: 500. After a pool loss these members fail with the pool-not-running
+failure without a call, as the other proxies do.
 
 ### A pooled plugin's host services
 

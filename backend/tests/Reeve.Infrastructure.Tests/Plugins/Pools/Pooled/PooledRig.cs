@@ -62,7 +62,7 @@ internal sealed class PooledRig : IAsyncDisposable
         Replicas = new FixedReplicas(new PoolReplica(PoolIds.Default, ReplicaId, Environment.ProcessId, Calls, lost.Token));
         var assemblyPath = PoolFixtureAssemblies.PathOf("PluginForPool");
         Descriptor = new PluginTypeDescriber().Describe(new DescribeTypeRequest(assemblyPath, FixtureTypeId));
-        Factory = new PooledPluginFactory(Descriptor, assemblyPath, "sha", Replicas, new PoolCalls(() => Replicas), Bindings, Time, PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3));
+        Factory = new PooledPluginFactory(Descriptor, assemblyPath, "sha", Replicas, new PoolCalls(() => Replicas), Bindings, Time, PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3), PooledTestBudgets.Defaults);
     }
 
     public bool CopiesEndedBeforeTeardown => Volatile.Read(ref copiesEndedBeforeTeardown);
@@ -113,7 +113,7 @@ internal sealed class PooledRig : IAsyncDisposable
     {
         var assemblyPath = PoolFixtureAssemblies.PathOf("PluginForPool");
         var descriptor = new PluginTypeDescriber().Describe(new DescribeTypeRequest(assemblyPath, "pool-fixture-bare"));
-        var bare = new PooledPluginFactory(descriptor, assemblyPath, "sha", Replicas, new PoolCalls(() => Replicas), Bindings, Time, PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3));
+        var bare = new PooledPluginFactory(descriptor, assemblyPath, "sha", Replicas, new PoolCalls(() => Replicas), Bindings, Time, PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3), PooledTestBudgets.Defaults);
         return NewInstance(bare, Guid.NewGuid());
     }
 

@@ -42,7 +42,17 @@ public sealed class WireSecretsTests
         [typeof(ConfigSubmitRequest)] = () => new ConfigSubmitRequest("step", FlowAnswers(), FlowConfigContext()),
         [typeof(RepairSubmitRequest)] = () => new RepairSubmitRequest("repair", "step", FlowAnswers(), new RepairFlowContextWire("flow", Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), FlowPrior())),
         [typeof(ActionSubmitRequest)] = () => new ActionSubmitRequest(Guid.NewGuid(), "pair", "step", FlowAnswers(), new ActionContextWire("flow", Guid.NewGuid(), FlowPrior())),
+        [typeof(ThreadDatasetWire)] = () => new ThreadDatasetWire(Secret, "border-agent"),
+        [typeof(OnboardingContextWire)] = () => new OnboardingContextWire(new ThreadDatasetWire(Secret, "border-agent")),
+        [typeof(OnboardingResultWire)] = () => OnboardingResult(),
+        [typeof(OnboardingCompleteRequest)] = () => new OnboardingCompleteRequest(Guid.NewGuid(), OnboardingResult(), new OnboardingContextWire(new ThreadDatasetWire(Secret, null))),
+        [typeof(HttpRequestWire)] = () => new HttpRequestWire("POST", "/hook", Secret, new Dictionary<string, string> { ["x-token"] = Secret }, Secret),
+        [typeof(HttpHandleRequest)] = () => new HttpHandleRequest(Guid.NewGuid(), new HttpRequestWire("POST", "/hook", Secret, new Dictionary<string, string> { ["x-token"] = Secret }, Secret)),
+        [typeof(HttpResponseWire)] = () => new HttpResponseWire(200, new Dictionary<string, string> { ["x-token"] = Secret }, Secret),
     };
+
+    private static OnboardingResultWire OnboardingResult() =>
+        new(new NetworkLocationWire("192.0.2.10", 5540), Secret, new DeviceDescriptorWire(1, 2, 3));
 
     private static OAuth2Wire FlowOAuth2() =>
         new("https://login.example/authorize", "https://login.example/token", "client", Secret, ["read"], true, new Dictionary<string, string> { ["prompt"] = Secret });

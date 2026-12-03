@@ -47,16 +47,15 @@ public sealed partial class PoolFixturePlugin :
     Task<PluginViewContent?> IPluginViewProvider.BuildViewAsync(string viewId, CancellationToken ct) =>
         BuildFixtureViewAsync(viewId, ct);
 
-    public Task<IReadOnlyList<DiscoveredCandidate>> DiscoverAsync(CancellationToken ct) =>
-        Task.FromResult<IReadOnlyList<DiscoveredCandidate>>([]);
+    public Task<IReadOnlyList<DiscoveredCandidate>> DiscoverAsync(CancellationToken ct) => DiscoverFixtureAsync(ct);
 
-    public Task<OnboardingContext> GetContextAsync(CancellationToken ct) => Task.FromResult(new OnboardingContext());
+    public Task<OnboardingContext> GetContextAsync(CancellationToken ct) => Task.FromResult(FixtureOnboardingContext());
 
     public Task<CommissionResult> CompleteOnboardingAsync(OnboardingResult result, OnboardingContext context, CancellationToken ct) =>
-        Task.FromResult(new CommissionResult("node", "fabric", CommissionStatus.Commissioned));
+        CompleteFixtureAsync(result, context, ct);
 
     public Task<HttpEndpointResponse> HandleRequestAsync(HttpEndpointRequest request, CancellationToken ct) =>
-        Task.FromResult(new HttpEndpointResponse(200, new Dictionary<string, string>(), request.Path));
+        HandleFixtureAsync(request, ct);
 
     public Task OnSourcesRemovedAsync(DeviceSourcesRemovedNotice notice, CancellationToken cancellationToken)
     {

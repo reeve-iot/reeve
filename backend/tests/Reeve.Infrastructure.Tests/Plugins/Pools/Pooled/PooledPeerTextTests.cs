@@ -115,7 +115,8 @@ public sealed class PooledPeerTextTests
                 TimeProvider.System,
                 PooledEgressParts.WithoutGates,
                 NullLoggerFactory.Instance,
-                TimeSpan.FromSeconds(3));
+                TimeSpan.FromSeconds(3),
+                PooledTestBudgets.Defaults);
             await plugin.StartAsync(CancellationToken.None);
             return new Rig(
                 plugin,
