@@ -1,6 +1,7 @@
 using System.Text.Json;
 using AwesomeAssertions;
 using Reeve.Adapters.Protocol;
+using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -40,6 +41,27 @@ public sealed class PoolAnswerReaderTests
         var control = new PoolDeviceControlAccess(InstanceId, calls);
 
         await AssertInternalFailure(() => control.SetRawPropertiesAsync(Guid.NewGuid(), new Dictionary<string, JsonElement>(), CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task A_device_command_answer_that_does_not_bind_is_the_internal_failure_not_an_argument_exception()
+    {
+        var (calls, caller) = Rig();
+        caller.Script(DeviceTargets.Command, _ => new DeviceCommandAnswer(Misfit()));
+        var control = new PoolDeviceControlAccess(InstanceId, calls);
+        var request = new CanonicalDeviceCommandRequest(DeviceType.Light, []);
+
+        await AssertInternalFailure(() => control.SendCanonicalCommandAsync(Guid.NewGuid(), request, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task A_device_get_answer_that_does_not_bind_is_the_internal_failure_not_an_argument_exception()
+    {
+        var (calls, caller) = Rig();
+        caller.Script(DeviceTargets.Get, _ => new DeviceResponse(Misfit()));
+        var read = new PoolDeviceReadAccess(InstanceId, calls, () => null);
+
+        await AssertInternalFailure(() => read.GetDeviceAsync(Guid.NewGuid(), CancellationToken.None));
     }
 
     [Fact]
