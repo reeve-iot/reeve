@@ -843,7 +843,10 @@ host call meets. The host services of a scope differ from an instance's in three
 only:
 
 - Connection ownership. A scope's grant never names `connection.ownership`, so `TryGet<IPluginConnectionOwnership>()`
-  answers `null`, and every `host.lease.*` and `host.holder.*` target refuses a Type binding `facade_not_granted`.
+  answers `null`, and every `host.lease.*` and `host.holder.*` target refuses a Type binding `facade_not_granted`. This
+  differs from the in-process path: the host services that the backend builds for type-level code, such as a
+  configuration or repair flow, always hold an `IPluginConnectionOwnership`, and type-level code in a type scope holds
+  none.
 - Device state feeds. `Subscribe` of `StateFeed` and of `TypedStateFeed` throws `NotSupportedException` ("A state feed
   belongs to a plugin instance.") without a call, `Unsubscribe` does nothing, and the `host.feed.*` targets refuse a
   Type binding `facade_not_granted`. Every other member of `IDeviceReadAccess` works as for an instance.
