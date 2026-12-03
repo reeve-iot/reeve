@@ -899,17 +899,17 @@ scope that is closing awaits the first.
 
 The backend opens, calls and ends a scope through `IPooledScopes`, a singleton. No backend code opens a scope:
 `IPooledScopes` is the seam for a caller that does. A caller builds the scope's host services for the scope's subject
-id, so the proxy user name, the limit lines, the log category and the pool TLS subsystem name one id. `OpenAsync`
-takes the plugin type id, the assembly path, the subject
-id and the host services. It refuses a type that is not listed in `Plugins:Pools:Default:Types` with
-`InvalidOperationException`, waits for the local replica of the default pool as an instance's start does, and hashes the
-assembly file at every open, so a file that changed gets another SHA-256 and another shared context; no hash is kept by
-path. It then requests an egress grant for the binding as an instance does (host services without an egress gate get no
-proxy settings; the user name is the subject id, and the settings travel in the `ScopeGrant` of `plugin.scope.open`),
-builds the grant from the host services, and binds a Type binding on that replica before the open call, so that a host
-call the plugin makes while it opens finds its binding. The grant names the facades the host services hold except
-connection ownership, which a type scope never receives, so every `host.lease.*` target refuses its binding
-`facade_not_granted`. When the grant cannot be built, the egress grant is closed, nothing is bound and nothing is sent.
+id, so the proxy user name, the limit lines, the log category, the pool TLS subsystem, the blocked-egress rows and the
+`egress.denied` alerts name one id. `OpenAsync` takes the plugin type id, the assembly path, the subject id and the
+host services. It refuses a type that is not listed in `Plugins:Pools:Default:Types` with `InvalidOperationException`,
+waits for the local replica of the default pool as an instance's start does, and hashes the assembly file at every
+open, so a file that changed gets another SHA-256 and another shared context; no hash is kept by path. It then requests
+an egress grant for the binding as an instance does (host services without an egress gate get no proxy settings; the
+user name is the subject id, and the settings travel in the `ScopeGrant` of `plugin.scope.open`), builds the grant from
+the host services, and binds a Type binding on that replica before the open call, so that a host call the plugin makes
+while it opens finds its binding. The grant names the facades the host services hold except connection ownership, which
+a type scope never receives, so every `host.lease.*` target refuses its binding `facade_not_granted`. When the grant
+cannot be built, the egress grant is closed, nothing is bound and nothing is sent.
 
 The open call is a normal call, not an urgent one, with no owner, as an instance's lifecycle calls, and the 30 s
 `PoolDeadlines.Call`. An open the pool refused unbinds and sends no close. An open that ends without the pool's answer,

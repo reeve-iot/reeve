@@ -303,13 +303,13 @@ The egress writer raises one `egress.denied` per coalesced row of a flush window
 - A raise or row that fails is logged and the rest of the window is still written.
 - A denial with no host (a URL that did not parse) keeps its row under the host `(none)` and raises no alert.
 - A host longer than the column is cut to 255 characters in the row. The alert keeps the full name.
-- The fingerprint is the subsystem, the plugin instance (plugin denials only), the host and the port. The host is lowercased, in punycode and without IPv6 brackets.
+- The fingerprint is the subsystem, the plugin instance or, for a type scope, the scope's id (plugin denials only), the host and the port. The host is lowercased, in punycode and without IPv6 brackets.
 - The message gives the reason as a sentence, and the catalogue supplies the route to fix it.
 
 An allowed call from the same subject to the same host and port clears the alert. The subjects that clear it are:
 
 - the core clients: `core:oci`, `core:webhook`, `core:blueprints`, `core:resource-index`, `core:widgets`, `core:error-reporting`
-- a plugin instance (subsystem `plugin` and its instance id)
+- a plugin instance or type scope (subsystem `plugin` and the id its host services carry; the fingerprint parameter keeps the name `pluginInstanceId`)
 - a workflow HTTP block or C# script: `core:workflow-http`, `core:script`
 
 Each replica keeps the set of open denials and refreshes it from the active alerts every 30 seconds, so a denial raised on another replica, or acknowledged or purged elsewhere, is seen.
