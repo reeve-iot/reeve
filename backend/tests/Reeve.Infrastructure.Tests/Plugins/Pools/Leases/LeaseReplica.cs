@@ -69,7 +69,7 @@ internal sealed class LeaseReplica : IAsyncDisposable
             NullLogger<PluginHolderCalls>.Instance);
         Lifetime = new FakeHostLifetime();
         LeaseLogger = new RecordingLogger<PooledLeases>();
-        PooledLeases = new PooledLeases(late, Options.Create(MutexOptions), cluster.Time, LeaseLogger, Lifetime);
+        PooledLeases = new PooledLeases(new PoolCalls(() => late), Options.Create(MutexOptions), cluster.Time, LeaseLogger, Lifetime);
         Instances = new PooledInstances([PooledLeases], NullLogger<PooledInstances>.Instance);
         var endpoints = new HostEndpoints(Instances, NullLogger<HostEndpoints>.Instance);
         loggerFactory = LoggerFactory.Create(builder => builder.AddProvider(Logs).SetMinimumLevel(LogLevel.Trace));
@@ -92,7 +92,7 @@ internal sealed class LeaseReplica : IAsyncDisposable
         recovery = new PoolLossRecovery(Supervisor, Instances, Manager, NullLogger<PoolLossRecovery>.Instance);
         var assemblyPath = PoolFixtureAssemblies.PathOf("PoolLeasePlugin");
         var descriptor = new PluginTypeDescriber().Describe(new DescribeTypeRequest(assemblyPath, LeaseCluster.PluginTypeId));
-        factory = new PooledPluginFactory(descriptor, assemblyPath, late, Instances, cluster.Time, PooledEgressParts.WithoutGates);
+        factory = new PooledPluginFactory(descriptor, assemblyPath, late, new PoolCalls(() => late), Instances, cluster.Time, PooledEgressParts.WithoutGates);
     }
 
     public static TimeSpan RestartDelay { get; } = TimeSpan.FromMilliseconds(100);

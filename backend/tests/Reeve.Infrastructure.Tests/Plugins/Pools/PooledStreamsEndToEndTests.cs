@@ -58,6 +58,7 @@ public sealed class PooledStreamsEndToEndTests : PooledManagerTestBase, IAsyncLi
         var types = new PooledPluginTypes(
             StoredFixtureDescriptor(),
             supervisor,
+            new PoolCalls(() => supervisor),
             instances,
             TimeProvider.System,
             Options.Create(new PluginPoolsOptions { Default = { Types = [FixtureTypeId] } }),
@@ -99,7 +100,7 @@ public sealed class PooledStreamsEndToEndTests : PooledManagerTestBase, IAsyncLi
     }
 
     private FeedHostEndpoints FeedEndpoints(HostEndpoints endpoints) =>
-        new(endpoints, handles, new LazyPoolReplicas(() => supervisor), TimeProvider.System, NullLogger<FeedHostEndpoints>.Instance);
+        new(endpoints, handles, new PoolCalls(() => supervisor), TimeProvider.System, NullLogger<FeedHostEndpoints>.Instance);
 
     private static async Task Guarded(Task waited, string waitedFor)
     {

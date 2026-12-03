@@ -9,7 +9,7 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled.Feeds;
 internal sealed class FeedHostEndpoints(
     HostEndpoints endpoints,
     PooledHandles handles,
-    IPoolReplicas replicas,
+    PoolCalls calls,
     TimeProvider timeProvider,
     ILogger<FeedHostEndpoints> logger) : IPoolHostEndpoints
 {
@@ -30,7 +30,7 @@ internal sealed class FeedHostEndpoints(
         }
 
         var access = HostEndpoints.Facade<IDeviceReadAccess>(binding);
-        var subscription = new PooledFeedSubscription(binding, request.SubscriptionId, request.Kind, access, replicas, handles, timeProvider, logger);
+        var subscription = new PooledFeedSubscription(binding, request.SubscriptionId, request.Kind, access, calls, handles, timeProvider, logger);
         handles.Open(
             binding,
             request.SubscriptionId,

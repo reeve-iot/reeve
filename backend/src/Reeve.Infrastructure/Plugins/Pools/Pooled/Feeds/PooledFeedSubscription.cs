@@ -20,7 +20,7 @@ internal sealed partial class PooledFeedSubscription : IAsyncDisposable, IPooled
     private readonly PooledBinding binding;
     private readonly Guid subscriptionId;
     private readonly IDeviceReadAccess access;
-    private readonly IPoolReplicas replicas;
+    private readonly PoolCalls calls;
     private readonly PooledHandles handles;
     private readonly TimeProvider timeProvider;
     private readonly ILogger logger;
@@ -36,7 +36,7 @@ internal sealed partial class PooledFeedSubscription : IAsyncDisposable, IPooled
         Guid subscriptionId,
         FeedKind kind,
         IDeviceReadAccess access,
-        IPoolReplicas replicas,
+        PoolCalls calls,
         PooledHandles handles,
         TimeProvider timeProvider,
         ILogger logger)
@@ -44,7 +44,7 @@ internal sealed partial class PooledFeedSubscription : IAsyncDisposable, IPooled
         this.binding = binding;
         this.subscriptionId = subscriptionId;
         this.access = access;
-        this.replicas = replicas;
+        this.calls = calls;
         this.handles = handles;
         this.timeProvider = timeProvider;
         this.logger = logger;
@@ -147,10 +147,12 @@ internal sealed partial class PooledFeedSubscription : IAsyncDisposable, IPooled
             return;
         }
 
-        PoolReplica? replica;
         try
         {
-            replica = replicas.Find(binding.ReplicaId);
+            if (!calls.IsPublished(binding.ReplicaId))
+            {
+                return;
+            }
         }
         catch (Exception exception)
         {
@@ -158,15 +160,11 @@ internal sealed partial class PooledFeedSubscription : IAsyncDisposable, IPooled
             return;
         }
 
-        if (replica is null || replica.Lost.IsCancellationRequested)
-        {
-            return;
-        }
-
         FeedDeliveryResponse response;
         try
         {
-            response = await replica.Caller.CallAsync(
+            response = await calls.CallAsync(
+                binding.ReplicaId,
                 target,
                 request,
                 requestInfo,

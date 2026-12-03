@@ -92,7 +92,7 @@ public sealed class LeaseHostEndpointsTests
             Binding = new PooledBinding(Guid.NewGuid(), bindToAnotherReplica ? PoolReplicaId.New() : replica.ReplicaId, host);
             var instances = new PooledInstances();
             instances.Bind(Binding);
-            Leases = new PooledLeases(replicas, Options.Create(new ClusterMutexOptions()), new FakeTimeProvider(), NullLogger<PooledLeases>.Instance, new FakeHostLifetime());
+            Leases = new PooledLeases(new PoolCalls(() => replicas), Options.Create(new ClusterMutexOptions()), new FakeTimeProvider(), NullLogger<PooledLeases>.Instance, new FakeHostLifetime());
             new LeaseHostEndpoints(new HostEndpoints(instances, NullLogger<HostEndpoints>.Instance), Leases).Register(pair.A, replica.ReplicaId);
         }
 

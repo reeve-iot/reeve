@@ -104,6 +104,7 @@ public sealed class PooledPeerTextTests
                 new Dictionary<string, string>(),
                 PoolHostFakes.Create().Host,
                 replicas,
+                new PoolCalls(() => replicas),
                 new PooledInstances(),
                 TimeProvider.System,
                 PooledEgressParts.WithoutGates);

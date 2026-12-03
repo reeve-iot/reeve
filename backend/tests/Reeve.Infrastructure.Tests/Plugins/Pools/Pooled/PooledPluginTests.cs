@@ -535,6 +535,29 @@ public sealed class PooledPluginTests
         instance.Binding.Should().BeNull();
     }
 
+    [Fact]
+    public async Task After_an_abandon_a_pooled_plugin_call_fails_without_reaching_the_old_session()
+    {
+        await using var rig = await PooledRig.StartAsync();
+        var instance = rig.NewInstance();
+        await instance.Plugin.StartAsync(CancellationToken.None);
+        var input = instance.Plugin.TryGetCapability<IInputPlugin>()!;
+        var callsBefore = rig.Calls.Targets.Count;
+
+        rig.Replicas.Abandon(rig.ReplicaId, "abandoned by the test while its process is still alive");
+
+        var health = instance.Plugin.GetHealth();
+        await instance.Plugin.HealthSettled.WaitAsync(HangGuard);
+        health.Status.Should().Be(PluginHealthStatus.Faulted);
+        health.Message.Should().Be(PooledPlugin.PoolNotRunningMessage);
+        var command = () => input.SendDeviceCommandAsync(Source, "echo", "{}", CancellationToken.None);
+        var failure = await command.Should().ThrowAsync<PooledPluginCallException>();
+        failure.Which.Code.Should().Be(PoolCallCodes.SessionEnded);
+        await instance.Plugin.StopAsync(CancellationToken.None).WaitAsync(HangGuard);
+        await instance.Plugin.DisposeAsync();
+        rig.Calls.Targets.Should().HaveCount(callsBefore);
+    }
+
     [Theory]
     [InlineData(PooledEnd.FailedStart)]
     [InlineData(PooledEnd.Dispose)]

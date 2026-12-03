@@ -15,7 +15,7 @@ internal static class PoolLeaseRegistration
     internal static IServiceCollection AddPoolLeases(this IServiceCollection services)
     {
         services.AddSingleton(sp => new PooledLeases(
-            new ResolvedPoolReplicas(sp),
+            sp.GetRequiredService<PoolCalls>(),
             sp.GetRequiredService<IOptions<ClusterMutexOptions>>(),
             TimeProvider.System,
             sp.GetRequiredService<ILogger<PooledLeases>>(),
@@ -28,19 +28,6 @@ internal static class PoolLeaseRegistration
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<ClusterMutexOptions>, PoolLeaseMutexOptionsValidator>());
         services.AddOptions<ClusterMutexOptions>().ValidateOnStart();
         return services;
-    }
-
-    private sealed class ResolvedPoolReplicas(IServiceProvider services) : IPoolReplicas
-    {
-        private IPoolReplicas Replicas => services.GetRequiredService<IPoolReplicas>();
-
-        public PoolReplica? TryGetLocal(string poolId) => Replicas.TryGetLocal(poolId);
-
-        public PoolReplica? Find(PoolReplicaId replicaId) => Replicas.Find(replicaId);
-
-        public Task<PoolReplica> WaitForLocalAsync(string poolId, CancellationToken cancellationToken) => Replicas.WaitForLocalAsync(poolId, cancellationToken);
-
-        public void Abandon(PoolReplicaId replicaId, string reason) => Replicas.Abandon(replicaId, reason);
     }
 }
 

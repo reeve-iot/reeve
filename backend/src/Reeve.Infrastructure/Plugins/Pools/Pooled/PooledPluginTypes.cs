@@ -9,6 +9,7 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 internal sealed class PooledPluginTypes(
     IPluginTypeDescriptorStore store,
     IPoolReplicas replicas,
+    PoolCalls calls,
     PooledInstances instances,
     TimeProvider timeProvider,
     IOptions<PluginPoolsOptions> options,
@@ -37,7 +38,7 @@ internal sealed class PooledPluginTypes(
             await store.SaveAsync(PoolIds.Default, descriptor, hash, cancellationToken).ConfigureAwait(false);
         }
 
-        return new PooledPluginFactory(descriptor, assemblyPath, replicas, instances, timeProvider, egress);
+        return new PooledPluginFactory(descriptor, assemblyPath, replicas, calls, instances, timeProvider, egress);
     }
 
     private static async Task<string> HashAsync(string assemblyPath, CancellationToken cancellationToken)
@@ -69,15 +70,11 @@ internal sealed class PooledPluginTypes(
             throw PooledCallFailures.PoolNotRunningForResolve($"The default pool did not come up within {DescribeBudget.TotalSeconds:0} s.");
         }
 
-        if (running.Lost.IsCancellationRequested)
-        {
-            throw PooledCallFailures.PoolNotRunningForResolve(PooledPlugin.PoolNotRunningMessage);
-        }
-
         var remaining = DescribeBudget - timeProvider.GetElapsedTime(started);
         try
         {
-            return await running.Caller.CallAsync(
+            return await calls.CallAsync(
+                running.ReplicaId,
                 PluginTargets.Describe,
                 new DescribeTypeRequest(assemblyPath, pluginTypeId),
                 PoolPluginJson.Default.DescribeTypeRequest,

@@ -904,15 +904,19 @@ host services. A start whose pool answer arrives after its token was cancelled e
 that finished inside its bound keeps accepting host calls whatever happens to the token later. The input,
 notification sink, output and peer call capabilities the pool reports are exposed as proxies that call the matching
 `plugin.*` targets. A pool call that fails maps to `NotSupportedException` for `plugin_not_supported`,
-`TimeoutException` for `deadline_exceeded`, and otherwise to `PooledPluginCallException` carrying the code; a call after
-the pool process was lost fails at once with the text "The pool process that ran this plugin is not running."
+`TimeoutException` for `deadline_exceeded`, and otherwise to `PooledPluginCallException` carrying the code. The plugin
+keeps the id of the replica it started on and calls through `PoolCalls`, which looks the replica up for every call, the
+lifecycle calls and the health refresh included: a call after the replica was lost or abandoned fails at once with
+`session_ended` and the text "The pool process that ran this plugin is not running.", without reaching the old session,
+and a stop of such an instance completes without a call. A start whose binding fails closes the egress credentials it
+opened.
 
 `GetHealth()` never blocks and never throws. It returns the last report and, when no refresh is running, starts one with
 a 2 s deadline that includes the time the refresh waits for a free place at the gate, so a read sees the answer of the
 refresh before it: the health the backend shows lags the plugin by one read. The first report is the one `plugin.start`
 answered. A refresh that misses its deadline stores `Unhealthy` ("The plugin's health getter did not answer within
-2 s."), and one that fails in the plugin stores `Unhealthy` with the plugin's message. After the replica is lost the
-report is `Faulted`.
+2 s."), and one that fails in the plugin stores `Unhealthy` with the plugin's message. After the replica is lost or
+abandoned the report is `Faulted`.
 
 ### A listed type starts through the pool
 

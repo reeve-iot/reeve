@@ -296,6 +296,16 @@ waits for a free place at the gate: lifecycle, dispose, driver, notification, pe
 storage and the fetch of the operator's trusted CA roots by `IHostTlsTrust`, because the plugin contract is synchronous
 there.
 
+### The backend reaches a pool through one caller
+
+Backend code that calls into a pool keeps no replica object. It holds the `PoolReplicaId` and calls through `PoolCalls`,
+which looks the replica up with `IPoolReplicas.Find` at each call and fails the call with `session_ended` when the
+replica is not published, or when its `Lost` token is cancelled, without touching the session. A replica that
+`IPoolReplicas.Abandon` unpublished is therefore never called, although its `Lost` token fires only after the process was
+killed. `PoolCalls` is registered once and resolves the replicas at its first call, which breaks the dependency cycle
+between the pool supervisor and the host endpoints that call back into a pool. Only `PoolCalls` and the supervisor hold a
+`PoolReplica` between calls; a new caller takes `PoolCalls` and never a replica or a wrapper of its own.
+
 ### A host endpoint resolves its instance within the calling replica
 
 A pool performs no authorization. A `host.*` call names an instance id, and the backend resolves it only among the

@@ -43,7 +43,7 @@ internal sealed class LeaseRig : IAsyncDisposable
         Logger = new Plugins.RecordingLogger<PooledLeases>();
         Mutex = mutexOptions ?? new ClusterMutexOptions();
         Lifetime = new FakeHostLifetime();
-        Leases = new PooledLeases(Replicas, Options.Create(Mutex), Time, Logger, Lifetime);
+        Leases = new PooledLeases(new PoolCalls(() => Replicas), Options.Create(Mutex), Time, Logger, Lifetime);
         Pair.B.Handle(
             LeaseTargets.Lost,
             PoolLeaseJson.Default.LeaseLostNotice,

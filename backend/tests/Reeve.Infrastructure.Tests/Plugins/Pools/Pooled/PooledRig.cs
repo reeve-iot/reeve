@@ -59,7 +59,7 @@ internal sealed class PooledRig : IAsyncDisposable
         Replicas = new FixedReplicas(new PoolReplica(PoolIds.Default, ReplicaId, Environment.ProcessId, Calls, lost.Token));
         var assemblyPath = PoolFixtureAssemblies.PathOf("PluginForPool");
         Descriptor = new PluginTypeDescriber().Describe(new DescribeTypeRequest(assemblyPath, FixtureTypeId));
-        Factory = new PooledPluginFactory(Descriptor, assemblyPath, Replicas, Instances, Time, PooledEgressParts.WithoutGates);
+        Factory = new PooledPluginFactory(Descriptor, assemblyPath, Replicas, new PoolCalls(() => Replicas), Instances, Time, PooledEgressParts.WithoutGates);
     }
 
     public ConcurrentQueue<FeedSubscribeRequest> FeedSubscribes { get; } = new();
@@ -186,12 +186,28 @@ internal sealed class PooledRig : IAsyncDisposable
     {
         public List<(PoolReplicaId ReplicaId, string Reason)> Abandoned { get; } = [];
 
-        public void Abandon(PoolReplicaId replicaId, string reason) => Abandoned.Add((replicaId, reason));
+        public void Abandon(PoolReplicaId replicaId, string reason)
+        {
+            lock (Abandoned)
+            {
+                Abandoned.Add((replicaId, reason));
+            }
+        }
 
         public PoolReplica? TryGetLocal(string poolId) => replica;
 
-        public PoolReplica? Find(PoolReplicaId replicaId) =>
-            replica.ReplicaId == replicaId && !replica.Lost.IsCancellationRequested ? replica : null;
+        public PoolReplica? Find(PoolReplicaId replicaId)
+        {
+            lock (Abandoned)
+            {
+                if (Abandoned.Any(entry => entry.ReplicaId == replicaId))
+                {
+                    return null;
+                }
+            }
+
+            return replica.ReplicaId == replicaId && !replica.Lost.IsCancellationRequested ? replica : null;
+        }
 
         public Task<PoolReplica> WaitForLocalAsync(string poolId, CancellationToken cancellationToken) => Task.FromResult(replica);
     }

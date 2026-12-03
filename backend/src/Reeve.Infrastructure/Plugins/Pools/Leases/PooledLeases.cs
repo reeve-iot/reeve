@@ -15,7 +15,7 @@ using Reeve.Workloads.Abstractions;
 namespace Reeve.Infrastructure.Plugins.Pools.Leases;
 
 internal sealed partial class PooledLeases(
-    IPoolReplicas replicas,
+    PoolCalls calls,
     IOptions<ClusterMutexOptions> mutexOptions,
     TimeProvider timeProvider,
     ILogger<PooledLeases> logger,
@@ -56,7 +56,7 @@ internal sealed partial class PooledLeases(
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            var replica = replicas.Find(binding.ReplicaId)
+            var replicaLost = calls.LostOf(binding.ReplicaId)
                 ?? throw new PoolCallException(PluginCallCodes.InstanceUnknown, $"The instance {binding.InstanceId:N} is not bound to a running pool replica.");
             var validForMs = WholeMilliseconds(timed.RemainingValidity);
             if (validForMs <= 0 || timed.Lost.IsCancellationRequested)
@@ -64,7 +64,7 @@ internal sealed partial class PooledLeases(
                 return new LeaseAcquireResponse(null, 0);
             }
 
-            var entry = new Entry(Guid.NewGuid().ToString("N"), binding, timed, replica.ReplicaId, replica.Lost, timeProvider.GetTimestamp());
+            var entry = new Entry(Guid.NewGuid().ToString("N"), binding, timed, binding.ReplicaId, replicaLost, timeProvider.GetTimestamp());
             Enter(entry);
             entered = true;
             Arm(entry);
@@ -412,15 +412,15 @@ internal sealed partial class PooledLeases(
 
     private async Task<Told> TellPoolAsync(PoolReplicaId replicaId, Guid instanceId, IReadOnlyList<string> leaseIds)
     {
-        var replica = replicas.Find(replicaId);
-        if (replica is null)
+        if (!calls.IsPublished(replicaId))
         {
             return Told.NoPool;
         }
 
         try
         {
-            await replica.Caller.CallAsync(
+            await calls.CallAsync(
+                replicaId,
                 LeaseTargets.Lost,
                 new LeaseLostNotice(instanceId, leaseIds),
                 PoolLeaseJson.Default.LeaseLostNotice,
@@ -441,7 +441,7 @@ internal sealed partial class PooledLeases(
             }
 
             LogNotAcknowledged(logger, exception, instanceId);
-            replicas.Abandon(replicaId, NotAcknowledged);
+            calls.Abandon(replicaId, NotAcknowledged);
             return Told.NotAcknowledged;
         }
     }

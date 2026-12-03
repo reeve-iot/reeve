@@ -35,6 +35,8 @@ internal sealed class PoolEgressAccess(PoolEgressGrants grants, PoolEgressProxy 
         }
     }
 
+    public void Close(PooledBinding binding) => grants.Close(binding);
+
     private static int ConnectTimeoutMs(TimeSpan timeout) =>
         (int)Math.Max(1, Math.Min(timeout.TotalMilliseconds, int.MaxValue));
 }

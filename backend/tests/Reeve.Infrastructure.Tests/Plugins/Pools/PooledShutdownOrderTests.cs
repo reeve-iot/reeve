@@ -81,7 +81,7 @@ public sealed class PooledShutdownOrderTests : PooledManagerTestBase, IAsyncLife
             [new BaselineHostEndpoints(new HostEndpoints(instances, NullLogger<HostEndpoints>.Instance))],
             new TestHostApplicationLifetime());
         var types = new PooledPluginTypes(
-            StoredFixtureDescriptor(), supervisor, instances, TimeProvider.System,
+            StoredFixtureDescriptor(), supervisor, new PoolCalls(() => supervisor), instances, TimeProvider.System,
             Options.Create(new PluginPoolsOptions { Default = { Types = [PooledRig.FixtureTypeId] } }),
             PooledEgressParts.WithoutGates);
         var manager = NewManager(pooledTypes: types);

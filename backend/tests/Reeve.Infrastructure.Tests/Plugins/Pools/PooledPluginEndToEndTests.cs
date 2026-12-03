@@ -56,6 +56,7 @@ public sealed class PooledPluginEndToEndTests : PooledManagerTestBase, IAsyncLif
         var types = new PooledPluginTypes(
             StoredFixtureDescriptor(),
             supervisor,
+            new PoolCalls(() => supervisor),
             instances,
             TimeProvider.System,
             Options.Create(new PluginPoolsOptions { Default = { Types = [FixtureTypeId] } }),
