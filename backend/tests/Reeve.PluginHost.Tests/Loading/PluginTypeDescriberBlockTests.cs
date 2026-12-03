@@ -60,8 +60,9 @@ public sealed class PluginTypeDescriberBlockTests
         block.ConfigurationSchema.Select(field => (field.Name, field.Type, field.Required, field.DefaultValue)).Should().Equal(
             ("Suffix", BlockConfigFieldType.String, false, "!"), ("Mode", BlockConfigFieldType.Enum, true, "Plain"));
         block.ConfigurationSchema[1].AllowedValues.Should().Equal("Plain", "Loud");
+        block.Outputs.Select(port => port.Name).Should().Equal("Echoed", "Length");
         block.IsIdempotent.Should().BeTrue();
-        block.IsPrivileged.Should().BeTrue();
+        block.IsPrivileged.Should().BeFalse();
         block.Source.Should().Be("pool-fixture");
     }
 
@@ -129,6 +130,17 @@ public sealed class PluginTypeDescriberBlockFaultTests
 
         refusal.Code.Should().Be(PluginCallCodes.FactoryFailed);
         refusal.Message.Should().Contain("PoolBlockFlakyRegistration").And.Contain("constructing this block registration throws");
+    }
+
+    [Fact]
+    public void A_block_registration_whose_factory_listing_throws_is_answered_factory_failed_naming_it()
+    {
+        using var mark = new EnvironmentMark("POOL_BLOCK_LISTING_MARK");
+
+        var refusal = Assert.Throws<PoolCallException>(() => Describe());
+
+        refusal.Code.Should().Be(PluginCallCodes.FactoryFailed);
+        refusal.Message.Should().Contain("PoolBlockListingRegistration").And.Contain("listing this block registration's factories throws");
     }
 
     [Fact]

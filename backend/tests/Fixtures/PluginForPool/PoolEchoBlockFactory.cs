@@ -23,7 +23,7 @@ public sealed class PoolEchoBlockFactory : IWorkflowBlockFactory
 
     public IReadOnlyCollection<BlockPortDefinition> Outputs =>
     [
-        new("Text", "Text", PortValueType.String, true),
+        new("Echoed", "Echoed", PortValueType.String, true),
         new("Length", "Length", PortValueType.Int, true),
     ];
 
@@ -35,7 +35,7 @@ public sealed class PoolEchoBlockFactory : IWorkflowBlockFactory
 
     public bool IsIdempotent => true;
 
-    public bool IsPrivileged => true;
+    public bool IsPrivileged => false;
 
     public string? Source => "pool-fixture";
 
@@ -49,6 +49,6 @@ public sealed class PoolEchoBlock : IWorkflowBlockPlugin
     {
         var text = inputs.TryGetValue("Text", out var value) ? value as string ?? string.Empty : string.Empty;
         return Task.FromResult<IReadOnlyDictionary<string, object?>>(
-            new Dictionary<string, object?> { ["Text"] = text, ["Length"] = text.Length });
+            new Dictionary<string, object?> { ["Echoed"] = text, ["Length"] = text.Length });
     }
 }
