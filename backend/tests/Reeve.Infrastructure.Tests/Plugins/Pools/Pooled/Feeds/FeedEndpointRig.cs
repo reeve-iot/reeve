@@ -269,6 +269,7 @@ internal sealed class FeedEndpointRig : IAsyncDisposable
         private readonly TaskCompletionSource unsubscribed = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int subscribed;
         private int held;
+        private int unsubscriptions;
 
         public int Subscriptions
         {
@@ -292,6 +293,17 @@ internal sealed class FeedEndpointRig : IAsyncDisposable
             }
         }
 
+        public int Unsubscriptions
+        {
+            get
+            {
+                lock (gate)
+                {
+                    return unsubscriptions;
+                }
+            }
+        }
+
         public Task Unsubscribed => unsubscribed.Task;
 
         public void Subscribe(Func<DeviceStateSnapshot, CancellationToken, Task> handler)
@@ -311,6 +323,7 @@ internal sealed class FeedEndpointRig : IAsyncDisposable
             lock (gate)
             {
                 held--;
+                unsubscriptions++;
             }
 
             unsubscribed.TrySetResult();

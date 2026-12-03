@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net;
 using System.Text;
+using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -9,6 +10,7 @@ using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster.HolderCalls;
+using Reeve.Infrastructure.Plugins.OAuth;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Runtime;
@@ -36,6 +38,7 @@ public sealed class PooledWholeSystemEndToEndTests : IAsyncLifetime
     private const string GrantedHost = "held.test";
 
     private static readonly TimeSpan Guard = LeaseCluster.Guard;
+    private static readonly OAuthRefreshContext RefreshContext = new("https://provider.example/token", "fixture-client", "fixture-secret");
 
     private readonly LeaseCluster cluster = new();
     private readonly InMemoryObjectStorage storage = new();
@@ -194,7 +197,8 @@ public sealed class PooledWholeSystemEndToEndTests : IAsyncLifetime
         {
             ["probe"] = probe.Path,
             ["hold-lease"] = Resource,
-            ["facade"] = "storage.open,storage.hold-upload,egress.hold",
+            ["facade"] = "oauth.register,storage.open,storage.hold-upload,egress.hold",
+            ["facade-arg"] = JsonSerializer.Serialize(new { instanceId, context = RefreshContext }, JsonSerializerOptions.Web),
             ["storage"] = ReadKey,
             ["upload-key"] = UploadKey,
             ["upload-gate"] = gate,
@@ -202,6 +206,7 @@ public sealed class PooledWholeSystemEndToEndTests : IAsyncLifetime
             ["http"] = $"http://{GrantedHost}:{target.Port}/",
         };
         var puts = storage.Puts.Count;
+        var opened = storage.OpenedStreams.Count;
 
         var plugin = await backend.StartPluginAsync(factory, instanceId, config, fakes.Host);
 
@@ -215,14 +220,16 @@ public sealed class PooledWholeSystemEndToEndTests : IAsyncLifetime
         var settings = backend.Container.Creates.Created.Last(request => request.InstanceId == instanceId).Egress
             ?? throw new InvalidOperationException("The instance was created without egress settings.");
         return new HeldInstance(
-            plugin, replica, binding, probe, PluginHolderCalls.LeaseKey(FixtureTypeId, instanceId, Resource), settings, storage.Puts[puts]);
+            plugin, replica, binding, probe, PluginHolderCalls.LeaseKey(FixtureTypeId, instanceId, Resource), settings, storage.Puts[puts], storage.OpenedStreams[opened]);
     }
 
     private async Task AssertHeldAsync(HeldInstance held)
     {
         backend.PooledLeases.HeldBy(held.Binding).Should().Be(1);
-        backend.Container.Handles.Count<object>(held.Binding).Should().BeGreaterThanOrEqualTo(3, "the open read, the open upload and the feed subscription");
+        backend.Container.Handles.Count<object>(held.Binding).Should().Be(3, "the open read, the open upload and the feed subscription");
+        held.Read.Disposed.Should().BeFalse();
         feeds.State.Held.Should().Be(1);
+        PluginOAuthRefreshContexts.TryGet(instanceId, out _).Should().BeTrue("the instance registered its refresh context");
         Authenticates(held).Should().BeTrue("the running instance's credential is accepted");
         backend.Container.Proxy.OpenConnections.Should().Be(1);
         held.Put.Ended.IsCompleted.Should().BeFalse();
@@ -238,7 +245,11 @@ public sealed class PooledWholeSystemEndToEndTests : IAsyncLifetime
         acquired.Should().NotBeNull("a second replica can take the lease");
         backend.PooledLeases.HeldBy(held.Binding).Should().Be(0);
         backend.Container.Handles.Count<object>(held.Binding).Should().Be(0);
+        held.Read.DisposeCalls.Should().Be(1, "the open read was released once");
         feeds.State.Held.Should().Be(0);
+        feeds.State.Unsubscriptions.Should().Be(1, "the feed subscription was released once");
+        cluster.Observed.Events.Count(slot => slot.Kind == "release" && slot.Key == held.LeaseKey).Should().Be(1, "the connection lease was released once");
+        PluginOAuthRefreshContexts.TryGet(instanceId, out _).Should().BeFalse("the refresh context was removed with the instance");
         Authenticates(held).Should().BeFalse("the proxy refuses the old credential");
         held.Put.Token.IsCancellationRequested.Should().BeTrue("the open upload was aborted");
         storage.Peek(UploadKey).Should().BeNull("the aborted upload stored nothing");
@@ -255,5 +266,6 @@ public sealed class PooledWholeSystemEndToEndTests : IAsyncLifetime
         ProbeFile Probe,
         string LeaseKey,
         PoolEgressSettings Egress,
-        InMemoryObjectStorage.PutRecord Put);
+        InMemoryObjectStorage.PutRecord Put,
+        InMemoryObjectStorage.ThrottledStream Read);
 }
