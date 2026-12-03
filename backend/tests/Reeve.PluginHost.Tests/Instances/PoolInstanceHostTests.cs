@@ -108,6 +108,34 @@ public sealed class PoolInstanceHostTests
         }
     }
 
+    [Theory]
+    [InlineData("views-mode", MenuFailure.Views)]
+    [InlineData("navigation-mode", MenuFailure.Navigation)]
+    [InlineData("actions-mode", MenuFailure.Actions)]
+    public async Task A_menu_entry_with_a_null_text_is_a_menu_failure_and_the_instance_starts(string setting, string member)
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        await rig.CreateAsync(rig.CreateRequest(id, null, (setting, "null")));
+
+        var started = await rig.StartWithMenuAsync(id).WaitAsync(HangGuard);
+        var read = await rig.MenuAsync(id).WaitAsync(HangGuard);
+
+        foreach (var menu in new[] { started.Menu, read })
+        {
+            menu.Failures.Should().Equal(new MenuFailure(member, nameof(InvalidOperationException)));
+        }
+
+        var members = new (string Setting, IReadOnlyCollection<object>? List)[]
+        {
+            ("views-mode", started.Menu.Views?.Cast<object>().ToList()),
+            ("navigation-mode", started.Menu.Navigation?.Cast<object>().ToList()),
+            ("actions-mode", started.Menu.Actions?.Cast<object>().ToList()),
+        };
+        members.Single(entry => entry.Setting == setting).List.Should().BeNull();
+        members.Where(entry => entry.Setting != setting).Should().OnlyContain(entry => entry.List != null);
+    }
+
     [Fact]
     public async Task A_menu_getter_that_hangs_does_not_hold_the_start()
     {

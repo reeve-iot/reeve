@@ -24,13 +24,13 @@ public sealed partial class PoolFixturePlugin :
     private int _menuReads;
 
     public IReadOnlyCollection<PluginViewDescriptor> Views =>
-        MenuMember<IReadOnlyCollection<PluginViewDescriptor>>("views", () => [new PluginViewDescriptor("status", MenuLabel())]);
+        MenuMember<IReadOnlyCollection<PluginViewDescriptor>>("views", () => [new PluginViewDescriptor("status", MenuText("views", MenuLabel()))]);
 
     public IReadOnlyCollection<PluginNavEntryDescriptor> NavigationEntries =>
-        MenuMember<IReadOnlyCollection<PluginNavEntryDescriptor>>("navigation", () => [new PluginNavEntryDescriptor(MenuLabel(), "status")]);
+        MenuMember<IReadOnlyCollection<PluginNavEntryDescriptor>>("navigation", () => [new PluginNavEntryDescriptor(MenuText("navigation", MenuLabel()), "status")]);
 
     public IReadOnlyCollection<IInstanceActionFlow> InstanceActionFlows =>
-        MenuMember<IReadOnlyCollection<IInstanceActionFlow>>("actions", () => [new FixtureActionFlow($"Pair {_menuReads}", FlowLog)]);
+        MenuMember<IReadOnlyCollection<IInstanceActionFlow>>("actions", () => [new FixtureActionFlow(MenuText("actions", $"Pair {_menuReads}"), FlowLog)]);
 
     public string ProviderType => Fact("fixture-mdns");
 
@@ -62,6 +62,8 @@ public sealed partial class PoolFixturePlugin :
         RecordRemoval(notice);
         return Task.CompletedTask;
     }
+
+    private string MenuText(string member, string text) => Setting($"{member}-mode", "") == "null" ? null! : text;
 
     private T MenuMember<T>(string member, Func<T> read)
     {

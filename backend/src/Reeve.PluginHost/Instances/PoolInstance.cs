@@ -76,16 +76,18 @@ internal sealed partial class PoolInstance(
     private InstanceMenu ReadMenu()
     {
         var failures = new List<MenuFailure>();
-        var views = ReadMember(InstanceContracts.Views, MenuFailure.Views, failures, () => ((IPluginViewProvider)plugin).Views.ToList());
+        var views = ReadMember(InstanceContracts.Views, MenuFailure.Views, failures, view => view is { ViewId: not null, Label: not null }, () => ((IPluginViewProvider)plugin).Views.ToList());
         var navigation = ReadMember(
             InstanceContracts.Navigation,
             MenuFailure.Navigation,
             failures,
+            entry => entry is { Label: not null, ViewId: not null },
             () => ((IPluginNavigationProvider)plugin).NavigationEntries.Select(entry => new MenuNavEntry(entry.Label, entry.ViewId, entry.Icon)).ToList());
         var actions = ReadMember(
             InstanceContracts.Actions,
             MenuFailure.Actions,
             failures,
+            entry => entry is { ActionId: not null, Label: not null },
             () => ((IInstanceActionFlowProvider)plugin).InstanceActionFlows.Select(flow => new ActionFlowEntry(flow.ActionId, flow.Label, flow.RequiredClientCapability)).ToList());
         return new InstanceMenu(views, navigation, actions, failures);
     }
@@ -99,7 +101,7 @@ internal sealed partial class PoolInstance(
 
     private bool Has(string contract) => Capabilities.Contracts.Contains(contract);
 
-    private IReadOnlyList<T>? ReadMember<T>(string contract, string member, List<MenuFailure> failures, Func<List<T>> read)
+    private IReadOnlyList<T>? ReadMember<T>(string contract, string member, List<MenuFailure> failures, Func<T, bool> isComplete, Func<List<T>> read)
     {
         if (!Has(contract))
         {
@@ -108,7 +110,13 @@ internal sealed partial class PoolInstance(
 
         try
         {
-            return read();
+            var list = read();
+            if (!list.All(isComplete))
+            {
+                throw new InvalidOperationException();
+            }
+
+            return list;
         }
         catch (Exception exception)
         {
