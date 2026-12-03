@@ -67,12 +67,15 @@ public sealed class PooledInstanceContractsEndToEndTests : PooledManagerTestBase
         var views = plugin.TryGetCapability<IPluginViewProvider>()!;
         var navigation = plugin.TryGetCapability<IPluginNavigationProvider>()!;
 
+        var startMenuLabel = plugin.Menu.Current.Views!.Single().Label;
+
         var first = views.Views.Single();
         await plugin.Menu.Settled.WaitAsync(Guard);
         var second = views.Views.Single();
         await plugin.Menu.Settled.WaitAsync(Guard);
 
         first.ViewId.Should().Be("status");
+        first.Label.Should().Be(startMenuLabel);
         navigation.NavigationEntries.Single().ViewId.Should().Be("status");
         plugin.Menu.Current.Actions!.Single().ActionId.Should().Be("pair");
         plugin.Menu.Current.Actions!.Single().RequiredClientCapability.Should().Be("camera");
@@ -110,7 +113,7 @@ public sealed class PooledInstanceContractsEndToEndTests : PooledManagerTestBase
 
         content.Should().Be(new PluginViewContent("Markdown", "status"));
         none.Should().BeNull();
-        (await failing.Should().ThrowAsync<PooledPluginCallException>()).Which.Code.Should().Be(PluginCallCodes.PluginFailed);
+        (await failing.Should().ThrowAsync<PooledPluginCallException>().WaitAsync(Guard)).Which.Code.Should().Be(PluginCallCodes.PluginFailed);
     }
 
     [Fact]
@@ -134,7 +137,7 @@ public sealed class PooledInstanceContractsEndToEndTests : PooledManagerTestBase
     {
         var huge = (await StartAsync(("diagnostics", "huge"))).TryGetCapability<IPluginDiagnostics>()!;
         var hugeCollect = () => huge.CollectAsync(CancellationToken.None);
-        (await hugeCollect.Should().ThrowAsync<PooledPluginCallException>()).Which.Code.Should().Be(PoolCallCodes.ResponseTooLarge);
+        (await hugeCollect.Should().ThrowAsync<PooledPluginCallException>().WaitAsync(Guard)).Which.Code.Should().Be(PoolCallCodes.ResponseTooLarge);
         await manager.StopInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(Guard);
 
         SetConfig(("probe", NewProbe().Path), ("diagnostics", "unwritable"));
@@ -142,7 +145,7 @@ public sealed class PooledInstanceContractsEndToEndTests : PooledManagerTestBase
         var unwritable = ((PooledPlugin)manager.GetPlugin(_instanceId)!).TryGetCapability<IPluginDiagnostics>()!;
         var unwritableCollect = () => unwritable.CollectAsync(CancellationToken.None);
 
-        var failure = (await unwritableCollect.Should().ThrowAsync<PooledPluginCallException>()).Which;
+        var failure = (await unwritableCollect.Should().ThrowAsync<PooledPluginCallException>().WaitAsync(Guard)).Which;
         failure.Code.Should().Be(PluginCallCodes.ValueNotCarried);
         failure.Message.Should().Contain("'broken'");
     }
@@ -215,7 +218,7 @@ public sealed class PooledInstanceContractsEndToEndTests : PooledManagerTestBase
 
         var commission = () => onboarding.CompleteOnboardingAsync(Result, new OnboardingContext(), CancellationToken.None);
 
-        var failure = (await commission.Should().ThrowAsync<PooledPluginCallException>()).Which;
+        var failure = (await commission.Should().ThrowAsync<PooledPluginCallException>().WaitAsync(Guard)).Which;
         failure.Code.Should().Be(PluginCallCodes.PluginFailed);
         failure.Message.Should().NotContain(Passcode);
     }
@@ -237,7 +240,7 @@ public sealed class PooledInstanceContractsEndToEndTests : PooledManagerTestBase
     }
 
     [Fact]
-    public async Task After_the_pool_is_killed_each_contract_fails_as_its_caller_expects_and_works_again_after_the_relaunch()
+    public async Task After_the_pool_is_killed_every_proxy_fails_session_ended_without_waiting_and_works_again_after_the_relaunch()
     {
         var config = new (string Key, string Value)[] { ("discovery", "candidates"), ("onboarding", "thread"), ("commission", "echo"), ("http", "echo") };
         var plugin = await StartAsync(config);
@@ -260,7 +263,7 @@ public sealed class PooledInstanceContractsEndToEndTests : PooledManagerTestBase
         ];
         foreach (var call in calls)
         {
-            (await call.Should().ThrowAsync<PooledPluginCallException>()).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
+            (await call.Should().ThrowAsync<PooledPluginCallException>().WaitAsync(Guard)).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
         }
 
         views.Views.Should().ContainSingle();

@@ -319,7 +319,7 @@ marker as in process, without its size. `DescribeSourceRemoval` is called from y
 as before; it is still abandoned after 2 s. While the pool restarts a view is dropped, the diagnostics show the error
 marker and a removal shows no notice, and its delivery is logged as failed and never retried.
 
-The blocks, triggers and alert subscribers of a pooled type load and run in the backend, not in the pool; its configuration flows, repair flows and instance action flows run in the pool, and a flow step there sees the same host services as in process except the ones that belong to an instance (see "Multi-step configuration"). Keep long-lived connections in the instance.
+A pooled instance offers no camera or WebRTC source, no adapter ingest or observation and no drain, so a type that needs one stays off the pool list. The blocks, triggers and alert subscribers of a pooled type load and run in the backend, not in the pool; its configuration flows, repair flows and instance action flows run in the pool, and a flow step there sees the same host services as in process except the ones that belong to an instance (see "Multi-step configuration"). Keep long-lived connections in the instance.
 
 ### Reporting plugin issues
 

@@ -252,6 +252,19 @@ public sealed class PooledFlowsEndToEndTests : PooledManagerTestBase, IAsyncLife
     }
 
     [Fact]
+    public async Task An_action_flow_starts_through_the_instance_and_an_unknown_action_is_the_seam_s_answer()
+    {
+        await StartInstanceAsync();
+
+        var start = await Flows.ActionStartAsync(_instanceId, ActionId, CancellationToken.None).WaitAsync(Guard);
+        var unknown = await Flows.ActionStartAsync(_instanceId, "no-such-action", CancellationToken.None).WaitAsync(Guard);
+
+        start.Lookup.Should().Be(FlowLookup.Found);
+        start.Value!.Id.Should().Be("start");
+        unknown.Lookup.Should().Be(FlowLookup.UnknownFlow);
+    }
+
+    [Fact]
     public async Task An_action_flow_writes_an_audit_entry_attributed_to_its_instance()
     {
         await StartInstanceAsync();

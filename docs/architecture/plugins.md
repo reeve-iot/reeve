@@ -1307,10 +1307,9 @@ removal, the discovery, the onboarding and the HTTP endpoint capabilities are ca
 is the one its menu carries, and its action flows run through the flows of a pooled type, not through a proxy.
 
 For a pooled type the backend still loads the assembly to list the type and validate its manifest, and to read the
-configuration schema and the discovery matchers; the blocks, triggers and alert subscribers of the type run there too.
-The flows of the type and every instance capability above run in the pool. A pooled instance has no contract for a
-WebRTC or camera source, for adapter ingest and observation, or for drain: the proxy answers null for them, so a plugin
-that offers one of these keeps it in the backend until the pool carries it.
+configuration schema and the discovery matchers. The flows of the type and every instance capability above run in the
+pool. A pooled instance offers no camera or WebRTC source, no adapter ingest or observation and no drain:
+`TryGetCapability` answers null for them, so a type that needs one stays off `Plugins:Pools:Default:Types`.
 
 Each contract that crosses the process boundary is proved by a test that runs the fixture plugin in a real pool process
 (`PooledInstanceContractsEndToEndTests` for the instance contracts, `PooledFlowsEndToEndTests` for the flows):
@@ -1326,10 +1325,15 @@ Each contract that crosses the process boundary is proved by a test that runs th
 | Discovery | `plugin.discovery.discover` | `A_discovery_returns_candidates_with_plain_metadata_and_the_provider_type_comes_from_the_facts` |
 | Onboarding | `plugin.onboarding.context`, `plugin.onboarding.complete` | `An_onboarding_reads_its_context_and_commissions_with_the_result_and_the_context_that_went_out` and `A_commission_that_fails_in_the_plugin_throws_a_failure_without_the_passcode` |
 | HTTP endpoint | `plugin.http.handle` | `An_http_request_goes_through_the_pool_and_its_answer_comes_back_whole_and_an_oversized_body_is_answered_413` |
-| Every contract after a pool kill | all of the above | `After_the_pool_is_killed_each_contract_fails_as_its_caller_expects_and_works_again_after_the_relaunch` |
-| Configuration flow | `plugin.config.*` | `A_config_flow_runs_from_start_to_finish_in_the_pool` and `A_flow_continues_after_the_pool_is_killed_between_two_steps` |
-| Repair flow | `plugin.repair.*` | `A_repair_flow_runs_for_an_instance_that_is_not_running` |
-| Action flow | `plugin.action.*` | `An_action_flow_writes_an_audit_entry_attributed_to_its_instance` |
+| Every proxy after a pool kill (the callers' own handling is proved by the proxy tests) | all of the instance targets | `After_the_pool_is_killed_every_proxy_fails_session_ended_without_waiting_and_works_again_after_the_relaunch` |
+| Configuration start | `plugin.config.start` | `A_config_flow_runs_from_start_to_finish_in_the_pool` |
+| Configuration submit | `plugin.config.submit` | `A_config_flow_runs_from_start_to_finish_in_the_pool` and `A_flow_continues_after_the_pool_is_killed_between_two_steps` |
+| Configuration ended | `plugin.config.ended` | `An_end_hook_reaches_the_type_s_factory` |
+| Repair start | `plugin.repair.start` | `A_repair_flow_runs_for_an_instance_that_is_not_running` |
+| Repair submit | `plugin.repair.submit` | `A_repair_flow_runs_for_an_instance_that_is_not_running` |
+| Action start | `plugin.action.start` | `An_action_flow_starts_through_the_instance_and_an_unknown_action_is_the_seam_s_answer` |
+| Action submit | `plugin.action.submit` | `An_action_flow_writes_an_audit_entry_attributed_to_its_instance` |
+| Action ended | `plugin.action.ended` | `A_repair_flow_of_a_running_instance_runs_on_the_type_s_factory_and_shares_no_memory_with_it` |
 
 ### A pooled instance's views, diagnostics and source removal
 
