@@ -415,7 +415,111 @@ public sealed class PoolEgressProxyTests
     }
 
     [Fact]
-    public async Task Connections_past_the_pending_limit_are_closed_without_an_answer()
+    public async Task A_second_instance_connects_while_other_instances_have_many_dials_in_progress()
+    {
+        await using var rig = await EgressProxyRig.StartAsync();
+        var held = new HeldDials(rig);
+        var dialing = new List<SocksClient>();
+        try
+        {
+            var holders = Enumerable.Range(0, PoolEgressLimits.MaxPendingHandshakes / PoolEgressLimits.MaxDialsPerInstance + 1)
+                .Select(_ => rig.Open(HeldDials.Host))
+                .ToList();
+            foreach (var holder in holders)
+            {
+                for (var dial = 0; dial < PoolEgressLimits.MaxDialsPerInstance; dial++)
+                {
+                    dialing.Add(await held.StartAsync(holder));
+                }
+            }
+
+            await held.WaitForDialsAsync(holders.Count * PoolEgressLimits.MaxDialsPerInstance);
+            dialing.Count.Should().BeGreaterThan(PoolEgressLimits.MaxPendingHandshakes);
+            var other = rig.Open(TargetHost);
+
+            await using var connected = await rig.ConnectAsync(other, TargetHost, rig.Target.Port);
+
+            connected.Reply.Should().Be(Socks5Reply.Succeeded);
+        }
+        finally
+        {
+            foreach (var client in dialing)
+            {
+                await client.DisposeAsync();
+            }
+        }
+    }
+
+    [Fact]
+    public async Task A_dial_beyond_the_per_instance_limit_is_refused_and_the_place_returns_when_a_dial_ends()
+    {
+        await using var rig = await EgressProxyRig.StartAsync();
+        var held = new HeldDials(rig);
+        var instance = rig.Open(HeldDials.Host);
+        var dialing = new List<SocksClient>();
+        try
+        {
+            for (var dial = 0; dial < PoolEgressLimits.MaxDialsPerInstance; dial++)
+            {
+                dialing.Add(await held.StartAsync(instance));
+            }
+
+            await held.WaitForDialsAsync(PoolEgressLimits.MaxDialsPerInstance);
+            await using var refused = await rig.RawClientAsync();
+            (await refused.AuthenticateAsync(instance.Credentials.Username, instance.Credentials.Password)).Should().Be(0);
+
+            (await refused.RequestAsync(HeldDials.Host, rig.Target.Port)).Should().Be(Socks5Reply.GeneralFailure);
+            (await refused.ReadToEndAsync("the end of the refused connection")).Should().BeEmpty();
+            rig.ResolveCalls.Should().Be(PoolEgressLimits.MaxDialsPerInstance);
+
+            held.EndOneDial();
+            var ended = await Awaited.For(Task.WhenAny(dialing.Select(client => client.ReplyTask())), "a dial to end");
+            (await ended).Should().Be(Socks5Reply.HostUnreachable);
+            dialing.Add(await held.StartAsync(instance));
+            await held.WaitForDialsAsync(PoolEgressLimits.MaxDialsPerInstance + 1);
+        }
+        finally
+        {
+            foreach (var client in dialing)
+            {
+                await client.DisposeAsync();
+            }
+        }
+    }
+
+    [Fact]
+    public async Task The_saturation_warning_names_the_instance_whose_authenticated_connections_hold_the_places()
+    {
+        await using var rig = await EgressProxyRig.StartAsync();
+        var instance = rig.Open(TargetHost);
+        var silent = new List<SocksClient>();
+        try
+        {
+            for (var index = 0; index < PoolEgressLimits.MaxPendingHandshakes; index++)
+            {
+                var client = await rig.RawClientAsync();
+                silent.Add(client);
+                (await client.AuthenticateAsync(instance.Credentials.Username, instance.Credentials.Password)).Should().Be(0);
+            }
+
+            await rig.Time.WaitForTimerAsync(PoolEgressLimits.HandshakeTimeout, PoolEgressLimits.MaxPendingHandshakes);
+            await using var over = await rig.RawClientAsync();
+
+            (await over.ReadToEndAsync("the end of the connection past the limit")).Should().BeEmpty();
+            var warning = rig.Logs.Entries.Should().ContainSingle(entry => entry.Level == LogLevel.Warning).Subject;
+            warning.Message.Should().Contain(instance.InstanceId.ToString("N"));
+        }
+        finally
+        {
+            foreach (var client in silent)
+            {
+                await client.DisposeAsync();
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Silent_connections_still_fill_the_pending_budget_until_the_handshake_timeout()
     {
         await using var rig = await EgressProxyRig.StartAsync();
         var silent = new List<SocksClient>();
@@ -575,5 +679,72 @@ public sealed class PoolEgressProxyTests
         rig.Blocked.Signals.Should().BeEmpty();
         rig.ResolveCalls.Should().Be(0);
         await rig.Target.ProbeAsync();
+    }
+}
+
+internal sealed class HeldDials
+{
+    public const string Host = "hold.example.test";
+
+    private readonly EgressProxyRig rig;
+    private readonly SemaphoreSlim ending = new(0);
+    private readonly object gate = new();
+    private readonly List<(int Count, TaskCompletionSource Reached)> waiting = [];
+    private int dials;
+
+    public HeldDials(EgressProxyRig rig)
+    {
+        this.rig = rig;
+        rig.Resolve = ResolveAsync;
+    }
+
+    public async Task<SocksClient> StartAsync(RigInstance instance)
+    {
+        var client = await rig.RawClientAsync();
+        (await client.AuthenticateAsync(instance.Credentials.Username, instance.Credentials.Password)).Should().Be(0);
+        client.BeginRequest(Host, rig.Target.Port);
+        return client;
+    }
+
+    public Task WaitForDialsAsync(int count)
+    {
+        TaskCompletionSource reached;
+        lock (gate)
+        {
+            reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (dials >= count)
+            {
+                reached.SetResult();
+            }
+            else
+            {
+                waiting.Add((count, reached));
+            }
+        }
+
+        return Awaited.For(reached.Task, $"{count} dials to be in progress");
+    }
+
+    public void EndOneDial() => ending.Release();
+
+    private async Task<IPAddress[]> ResolveAsync(string host, CancellationToken token)
+    {
+        if (host != Host)
+        {
+            return [IPAddress.Loopback];
+        }
+
+        lock (gate)
+        {
+            dials++;
+            foreach (var entry in waiting.Where(entry => dials >= entry.Count).ToList())
+            {
+                entry.Reached.TrySetResult();
+                waiting.Remove(entry);
+            }
+        }
+
+        await ending.WaitAsync(token);
+        return [];
     }
 }

@@ -9,6 +9,8 @@ namespace Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
 
 internal sealed class SocksClient(Socket socket) : IAsyncDisposable
 {
+    private Task<Socks5Reply>? begun;
+
     public Socket Socket => socket;
 
     public Socks5Reply Reply { get; private set; }
@@ -85,6 +87,10 @@ internal sealed class SocksClient(Socket socket) : IAsyncDisposable
         await SendAsync([1, (byte)user.Length, .. user, (byte)pass.Length, .. pass]);
         return (await ReadExactlyAsync(2, "the authentication status"))[1];
     }
+
+    public void BeginRequest(string host, int port) => begun = RequestAsync(host, port);
+
+    public Task<Socks5Reply> ReplyTask() => begun ?? throw new InvalidOperationException("No request was begun.");
 
     public async Task<Socks5Reply> RequestAsync(string host, int port, byte command = 1, byte[]? trailing = null)
     {

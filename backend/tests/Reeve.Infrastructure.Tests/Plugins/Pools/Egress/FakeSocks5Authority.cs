@@ -27,6 +27,8 @@ internal sealed class FakeSocks5Session : ISocks5Session
     private int connected;
     private int ended;
 
+    public string Name => "fake-instance";
+
     public Socks5Entry Entry { get; set; } = Socks5Entry.Entered;
 
     public bool Admits { get; set; } = true;
