@@ -22,7 +22,7 @@ public sealed class PoolRemoteReadStreamTests
         caller.Script(StorageTargets.ReadOpen, open);
         caller.Script(StorageTargets.ReadNext, next);
         caller.Script(StorageTargets.Close, new PoolEmpty(), new PoolEmpty());
-        var storage = new PoolObjectStorage(Guid.NewGuid(), new HostCalls(Guid.NewGuid(), caller), TimeProvider.System);
+        var storage = new PoolObjectStorage(Guid.NewGuid(), new HostCalls(Guid.NewGuid(), Guid.NewGuid(), caller), TimeProvider.System);
         var stream = await storage.OpenReadAsync("key");
         return (stream!, caller);
     }
@@ -108,10 +108,75 @@ public sealed class PoolRemoteReadStreamTests
         var first = async () => await stream.ReadAsync(buffer);
         var second = async () => await stream.ReadAsync(buffer);
 
-        var original = (await first.Should().ThrowAsync<HostCallFailedException>()).Which;
+        var original = (await first.Should().ThrowAsync<IOException>()).Which;
+        original.InnerException.Should().BeOfType<HostCallFailedException>();
         var later = (await second.Should().ThrowAsync<IOException>()).Which;
         later.Message.Should().Be("An earlier read of this storage stream failed.");
         later.InnerException.Should().BeSameAs(original);
+    }
+
+    [Theory]
+    [InlineData(PoolCallCodes.DeadlineExceeded, typeof(TimeoutException))]
+    [InlineData(PoolCallCodes.SessionEnded, typeof(HostCallFailedException))]
+    [InlineData(PoolCallCodes.Busy, typeof(HostCallFailedException))]
+    [InlineData(HostFaultCodes.HostCancelled, typeof(OperationCanceledException))]
+    public async Task The_first_read_that_the_pool_cannot_complete_is_an_io_exception(string code, Type inner)
+    {
+        var (stream, _) = await OpenAsync(
+            new StorageReadOpenResponse(true, Handle, 10, Pattern(4), false),
+            new PoolCallException(code, "The call did not finish."));
+        var buffer = new byte[4];
+        (await stream.ReadAsync(buffer)).Should().Be(4);
+
+        var first = async () => await stream.ReadAsync(buffer);
+        var second = async () => await stream.ReadAsync(buffer);
+
+        (await first.Should().ThrowAsync<IOException>()).Which.InnerException.Should().BeOfType(inner);
+        await second.Should().ThrowAsync<IOException>();
+    }
+
+    [Fact]
+    public async Task The_first_read_that_times_out_is_an_io_exception()
+    {
+        var (stream, _) = await OpenAsync(
+            new StorageReadOpenResponse(true, Handle, 10, Pattern(4), false),
+            new PoolCallException(PoolCallCodes.DeadlineExceeded, "The chunk did not arrive."));
+        var buffer = new byte[4];
+        stream.ReadExactly(buffer);
+
+        var read = () => stream.ReadExactly(buffer);
+
+        read.Should().Throw<IOException>().Which.InnerException.Should().BeOfType<TimeoutException>();
+    }
+
+    [Fact]
+    public async Task The_first_read_refused_by_the_host_is_an_io_exception()
+    {
+        var (stream, _) = await OpenAsync(
+            new StorageReadOpenResponse(true, Handle, 10, Pattern(4), false),
+            new PoolCallException(HostFaultCodes.HostFailed, "The store failed."));
+        var buffer = new byte[4];
+        (await stream.ReadAsync(buffer)).Should().Be(4);
+
+        var read = async () => await stream.ReadAsync(buffer);
+
+        (await read.Should().ThrowAsync<IOException>()).Which.InnerException.Should().BeOfType<HostCallFailedException>();
+    }
+
+    [Fact]
+    public async Task A_cancelled_first_read_is_a_cancellation()
+    {
+        var (stream, _) = await OpenAsync(
+            new StorageReadOpenResponse(true, Handle, 10, Pattern(4), false),
+            new StorageChunkResponse(Pattern(6, 4), true));
+        var buffer = new byte[4];
+        (await stream.ReadAsync(buffer)).Should().Be(4);
+        using var cancel = new CancellationTokenSource();
+        await cancel.CancelAsync();
+
+        var read = async () => await stream.ReadAsync(buffer, cancel.Token);
+
+        await read.Should().ThrowAsync<OperationCanceledException>();
     }
 
     [Fact]
@@ -125,7 +190,7 @@ public sealed class PoolRemoteReadStreamTests
         (await stream.ReadAsync(buffer)).Should().Be(4);
 
         var busy = async () => await stream.ReadAsync(buffer);
-        await busy.Should().ThrowAsync<InvalidOperationException>();
+        (await busy.Should().ThrowAsync<IOException>()).Which.InnerException.Should().BeAssignableTo<InvalidOperationException>();
 
         (await stream.ReadAsync(buffer)).Should().Be(4);
         buffer.Should().Equal(Pattern(4, 4));
@@ -202,7 +267,7 @@ public sealed class PoolRemoteReadStreamTests
         var read = async () => await stream.ReadAsync(new byte[2]);
 
         await read.Should().ThrowAsync<ObjectDisposedException>();
-        ((Action)(() => stream.Read(new byte[2], 0, 2))).Should().Throw<ObjectDisposedException>();
+        ((Action)(() => stream.ReadExactly(new byte[2]))).Should().Throw<ObjectDisposedException>();
     }
 
     [Fact]

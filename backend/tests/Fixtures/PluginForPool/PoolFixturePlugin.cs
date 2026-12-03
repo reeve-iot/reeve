@@ -97,6 +97,8 @@ public sealed partial class PoolFixturePlugin : IInputPlugin, INotificationSink
 
         await FixtureFacadeActions.RunAsync(_config, _host, Probe, cancellationToken, _background);
         FeedProbe.Subscribe(_config, _host, Probe);
+        StartLeakedCalls();
+        await HoldLeaseAsync();
 
         Probe($"started {Environment.ProcessId}");
         if (Setting("echo", "") is { Length: > 0 } field && _config.TryGetValue(field, out var echoed))

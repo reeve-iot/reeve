@@ -17,11 +17,11 @@ internal sealed partial class HostEndpoints(PooledInstances instances, ILogger<H
         Func<TRequest, Guid> instanceOf,
         Func<PooledBinding, TRequest, CancellationToken, Task<TResponse>> handler,
         Func<Exception, PoolCallException?>? faultOf = null) =>
-        session.Handle(target, requestInfo, responseInfo, async (request, _, cancellationToken) =>
+        session.Handle(target, requestInfo, responseInfo, async (request, context, cancellationToken) =>
         {
             var instanceId = instanceOf(request);
             var binding = instances.Find(instanceId, replicaId);
-            if (binding is null)
+            if (binding is null || !IsBoundCopy(binding, context))
             {
                 LogInstanceUnknown(logger, target, instanceId);
                 throw new PoolCallException(PluginCallCodes.InstanceUnknown, $"The instance {instanceId:N} is not bound to this pool replica.");
@@ -42,6 +42,11 @@ internal sealed partial class HostEndpoints(PooledInstances instances, ILogger<H
                 throw fault;
             }
         });
+
+    private static bool IsBoundCopy(PooledBinding binding, PoolRequestContext context) =>
+        context.Meta.TryGetValue(PoolRequestMeta.Binding, out var text)
+        && Guid.TryParseExact(text, "N", out var bindingId)
+        && bindingId == binding.BindingId;
 
     public static T Facade<T>(PooledBinding binding)
         where T : class =>

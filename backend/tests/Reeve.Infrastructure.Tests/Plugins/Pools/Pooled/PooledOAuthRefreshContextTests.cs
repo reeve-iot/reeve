@@ -97,15 +97,13 @@ public sealed class PooledOAuthRefreshContextTests
         await using var rig = await PooledRig.StartAsync(cleanup: new OAuthRefreshContextCleanup());
         var probe = rig.NewProbe();
         var instanceId = Guid.NewGuid();
-        PooledOAuthRefreshContexts.Set(instanceId, Context);
-        PluginOAuthRefreshContexts.TryGet(instanceId, out _).Should().BeTrue();
-        var instance = rig.NewInstance(instanceId, ("probe", probe.Path), ("facade", "oauth.remove"), ("facade-arg", instanceId.ToString()));
+        var instance = rig.NewInstance(instanceId, ("probe", probe.Path), ("facade", "oauth.register-and-remove"), ("facade-arg", Registration(instanceId)));
 
         await instance.Plugin.StartAsync(CancellationToken.None);
 
         FacadeOutcome.Of(probe).Should().ContainSingle().Which.Failed.Should().BeFalse();
         PluginOAuthRefreshContexts.TryGet(instanceId, out _).Should().BeFalse();
-        ExpectCrossing(rig, instanceId, sets: 0, clears: 1);
+        ExpectCrossing(rig, instanceId, sets: 1, clears: 1);
         await instance.Plugin.DisposeAsync();
     }
 

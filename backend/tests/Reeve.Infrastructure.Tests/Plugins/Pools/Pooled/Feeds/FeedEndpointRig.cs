@@ -47,7 +47,7 @@ internal sealed class FeedEndpointRig : IAsyncDisposable
         var endpoints = new FeedHostEndpoints(
             new HostEndpoints(Instances, NullLogger<HostEndpoints>.Instance),
             Handles,
-            replicas,
+            new PoolCalls(() => replicas),
             Clock,
             loggerFactory.CreateLogger<FeedHostEndpoints>());
         endpoints.Register(Pair.A, ReplicaId);
@@ -104,7 +104,6 @@ internal sealed class FeedEndpointRig : IAsyncDisposable
 
     public void PoolIsLost() => lost.Cancel();
 
-    public void LookupsFail(bool fail) => replicas.Fails = fail;
 
     public void PoolReturns() => replicas.Current = replica;
 
@@ -142,7 +141,7 @@ internal sealed class FeedEndpointRig : IAsyncDisposable
             PoolFeedJson.Default.FeedSubscribeRequest,
             PoolProtocolJson.Default.PoolEmpty,
             null,
-            null,
+            BindingMeta.Of(bound.Binding),
             CancellationToken.None);
 
     public Task<PoolEmpty> UnsubscribeAsync(BoundFeeds bound, Guid subscriptionId) =>
@@ -152,7 +151,7 @@ internal sealed class FeedEndpointRig : IAsyncDisposable
             PoolFeedJson.Default.FeedUnsubscribeRequest,
             PoolProtocolJson.Default.PoolEmpty,
             null,
-            null,
+            BindingMeta.Of(bound.Binding),
             CancellationToken.None);
 
     public async ValueTask DisposeAsync()
@@ -383,16 +382,9 @@ internal sealed class FeedEndpointRig : IAsyncDisposable
 
         public Arrivals<bool> Lookups { get; } = new();
 
-        public bool Fails { get; set; }
-
         public PoolReplica? Find(PoolReplicaId replicaId)
         {
             Lookups.Add(true);
-            if (Fails)
-            {
-                throw new InvalidOperationException("The replicas are gone.");
-            }
-
             if (Current is { } running && running.ReplicaId == replicaId)
             {
                 return running;

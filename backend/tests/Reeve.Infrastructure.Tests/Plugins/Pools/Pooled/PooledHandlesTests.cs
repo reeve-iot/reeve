@@ -51,11 +51,11 @@ public sealed class PooledHandlesTests
     }
 
     [Fact]
-    public async Task A_cap_counts_the_handles_of_the_same_type_and_refuses_with_its_own_code_and_message()
+    public async Task A_cap_counts_the_handles_of_the_same_type_and_refuses_naming_its_resource_and_limit()
     {
         var handles = Handles();
         var binding = Bind();
-        var cap = new PooledHandleCap(2, "kind_limit", "Too many of this kind.");
+        var cap = new PooledHandleCap(HostLimitResources.Uploads, 2);
         handles.Open(binding, new Tracked(), closeWhenIdle: false, cap);
         handles.Open(binding, new OtherTracked(), closeWhenIdle: false, cap);
         handles.Open(binding, new OtherTracked(), closeWhenIdle: false, cap);
@@ -64,8 +64,10 @@ public sealed class PooledHandlesTests
 
         var refusal = Record.Exception(() => handles.Open(binding, surplus, closeWhenIdle: false, cap));
 
-        refusal.Should().BeOfType<PoolCallException>().Which.Code.Should().Be("kind_limit");
-        refusal!.Message.Should().Be("Too many of this kind.");
+        var limit = refusal.Should().BeOfType<PoolCallException>().Which;
+        limit.Code.Should().Be(HostFaultCodes.LimitReached);
+        limit.Data[HostFaultData.Resource].Should().Be(HostLimitResources.Uploads);
+        limit.Data[HostFaultData.Limit].Should().Be("2");
         await surplus.Disposed.WaitAsync(Guard);
         handles.Count<Tracked>(binding).Should().Be(2);
         handles.Count<OtherTracked>(binding).Should().Be(2);
@@ -83,7 +85,7 @@ public sealed class PooledHandlesTests
 
         var surplus = new Tracked();
 
-        CodeOf(() => handles.Open(binding, surplus, closeWhenIdle: false)).Should().Be(HandleCodes.Limit);
+        CodeOf(() => handles.Open(binding, surplus, closeWhenIdle: false)).Should().Be(HostFaultCodes.LimitReached);
         await surplus.Disposed.WaitAsync(Guard);
         handles.Count<Tracked>(binding).Should().Be(PooledHandleLimits.MaxPerInstance);
     }
@@ -452,7 +454,7 @@ public sealed class PooledHandlesTests
     {
         var handles = Handles();
         var binding = Bind();
-        var replicaCap = new PooledHandleCap(1, "replica_limit", "The replica holds too many.");
+        var replicaCap = new PooledHandleCap(HostLimitResources.ReplicaUploads, 1);
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var closing = new Tracked { Gate = gate };
         var id = handles.Open(binding, closing, closeWhenIdle: false, replicaCap: replicaCap);
@@ -460,7 +462,7 @@ public sealed class PooledHandlesTests
         var close = handles.CloseAsync(binding, id).AsTask();
         await closing.Started.WaitAsync(Guard);
 
-        CodeOf(() => handles.Open(Bind(), new Tracked(), closeWhenIdle: false, replicaCap: replicaCap)).Should().Be("replica_limit");
+        CodeOf(() => handles.Open(Bind(), new Tracked(), closeWhenIdle: false, replicaCap: replicaCap)).Should().Be(HostFaultCodes.LimitReached);
 
         gate.TrySetResult();
         await close.WaitAsync(Guard);

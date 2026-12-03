@@ -130,9 +130,11 @@ public sealed class DataFacadeActions : IFixtureFacadeActions
             });
             return Task.FromResult<object?>("scheduled");
         },
-        ["oauth.remove"] = context =>
+        ["oauth.register-and-remove"] = context =>
         {
-            OAuthRefreshContextRegistry.Remove(Guid.Parse(context.Arg));
+            var request = context.ArgJson<RefreshRegistration>();
+            OAuthRefreshContextRegistry.Register(request.InstanceId, request.Context);
+            OAuthRefreshContextRegistry.Remove(request.InstanceId);
             return Task.FromResult<object?>("removed");
         },
         ["cache.get"] = async context => await Cache(context).GetAsync(context.Arg, context.Token),

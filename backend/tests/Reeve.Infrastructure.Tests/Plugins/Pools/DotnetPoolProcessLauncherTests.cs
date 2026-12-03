@@ -222,7 +222,7 @@ public sealed class DotnetPoolProcessLauncherTests
     {
         var instanceId = Guid.NewGuid();
         var create = new CreateInstanceRequest(
-            instanceId,
+            instanceId, Guid.NewGuid(),
             "pool-fixture",
             PoolFixtureAssemblies.PathOf("PluginForPool"),
             new Dictionary<string, string> { ["thread"] = "foreground" },

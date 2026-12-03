@@ -34,6 +34,7 @@ public static class PoolCallCodes
 public static class PoolRequestMeta
 {
     public const string Lane = "lane";
+    public const string Binding = "binding";
 }
 
 public static class PoolCallLimits
@@ -41,6 +42,7 @@ public static class PoolCallLimits
     public const int MaxOutstanding = 48;
     public const int MaxOutstandingPerOwner = 16;
     public const int MaxUrgentOutstanding = 8;
+    public const int MaxReservedOutstanding = 4;
     public const int MaxQueuedPerOwner = 1024;
     public const int MaxErrorCodeLength = 128;
     public const int MaxErrorMessageLength = 2048;

@@ -30,7 +30,7 @@ public sealed class PoolStateFeedsTests
     {
         public Fixture()
         {
-            Feeds = new PoolStateFeeds(InstanceId, new HostCalls(InstanceId, Caller), Logs.CreateLogger("feeds"));
+            Feeds = new PoolStateFeeds(InstanceId, new HostCalls(InstanceId, Guid.NewGuid(), Caller), Logs.CreateLogger("feeds"));
         }
 
         public Guid InstanceId { get; } = Guid.NewGuid();
@@ -150,18 +150,21 @@ public sealed class PoolStateFeedsTests
         fixture.Caller.CountOf(FeedTargets.Unsubscribe).Should().Be(0);
     }
 
-    [Theory]
-    [InlineData(FeedCodes.SubscriptionLimit, "state feed subscriptions")]
-    [InlineData(HandleCodes.Limit, "open in the host")]
-    public async Task A_limit_the_backend_names_is_an_invalid_operation_for_the_plugin(string code, string expectedPart)
+    [Fact]
+    public async Task A_subscribe_refused_by_the_handle_table_and_one_refused_by_the_subscription_table_look_alike_to_the_plugin()
     {
         await using var fixture = new Fixture();
-        fixture.Caller.Script(FeedTargets.Subscribe, new PoolCallException(code, "The instance holds 8 feed subscriptions, the most it may."));
+        fixture.Caller.Script(FeedTargets.Subscribe, HostLimitRefusal.Reached(HostLimitResources.Handles, 64));
+        fixture.Caller.Script(FeedTargets.Subscribe, HostLimitRefusal.Reached(HostLimitResources.Subscriptions, 8));
 
-        var failure = Assert.Throws<InvalidOperationException>(() => fixture.Feeds.State.Subscribe((_, _) => Task.CompletedTask));
+        var byHandles = Assert.ThrowsAny<Exception>(() => fixture.Feeds.State.Subscribe((_, _) => Task.CompletedTask));
+        var bySubscriptions = Assert.ThrowsAny<Exception>(() => fixture.Feeds.Typed.Subscribe((_, _) => Task.CompletedTask));
 
-        failure.Message.Should().Contain(expectedPart);
-        failure.Should().NotBeAssignableTo<PoolCallException>();
+        byHandles.Should().BeAssignableTo<InvalidOperationException>();
+        bySubscriptions.GetType().Should().Be(byHandles.GetType());
+        byHandles.Message.Should().Contain(HostLimitResources.Handles).And.Contain("64");
+        bySubscriptions.Message.Should().Contain(HostLimitResources.Subscriptions).And.Contain("8");
+        byHandles.Should().NotBeAssignableTo<PoolCallException>();
     }
 
     [Fact]
@@ -698,8 +701,7 @@ public sealed class PoolStateFeedsTests
     }
 
     [Theory]
-    [InlineData(FeedCodes.SubscriptionLimit)]
-    [InlineData(HandleCodes.Limit)]
+    [InlineData(HostFaultCodes.LimitReached)]
     [InlineData(HostFaultCodes.ArgumentInvalid)]
     [InlineData(HostFaultCodes.FacadeNotGranted)]
     [InlineData(PluginCallCodes.InstanceUnknown)]

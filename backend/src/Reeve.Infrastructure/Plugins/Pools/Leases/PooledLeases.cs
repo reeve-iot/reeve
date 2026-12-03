@@ -15,7 +15,7 @@ using Reeve.Workloads.Abstractions;
 namespace Reeve.Infrastructure.Plugins.Pools.Leases;
 
 internal sealed partial class PooledLeases(
-    IPoolReplicas replicas,
+    PoolCalls calls,
     IOptions<ClusterMutexOptions> mutexOptions,
     TimeProvider timeProvider,
     ILogger<PooledLeases> logger,
@@ -28,6 +28,8 @@ internal sealed partial class PooledLeases(
     private readonly Lock gate = new();
 
     private readonly ConditionalWeakTable<PooledBinding, object> unbound = [];
+
+    private readonly Dictionary<PooledBinding, List<Entry>> lostPending = [];
 
     [SingleNodeState("The connection leases this process holds on behalf of the instances bound to its own pool replica. A restarted process forgets them, and they end at the time to live of their mutex.")]
     private readonly Dictionary<PooledBinding, Dictionary<string, Entry>> table = [];
@@ -56,7 +58,7 @@ internal sealed partial class PooledLeases(
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            var replica = replicas.Find(binding.ReplicaId)
+            var replicaLost = calls.LostOf(binding.ReplicaId)
                 ?? throw new PoolCallException(PluginCallCodes.InstanceUnknown, $"The instance {binding.InstanceId:N} is not bound to a running pool replica.");
             var validForMs = WholeMilliseconds(timed.RemainingValidity);
             if (validForMs <= 0 || timed.Lost.IsCancellationRequested)
@@ -64,7 +66,7 @@ internal sealed partial class PooledLeases(
                 return new LeaseAcquireResponse(null, 0);
             }
 
-            var entry = new Entry(Guid.NewGuid().ToString("N"), binding, timed, replica.ReplicaId, replica.Lost, timeProvider.GetTimestamp());
+            var entry = new Entry(Guid.NewGuid().ToString("N"), binding, timed, binding.ReplicaId, replicaLost, timeProvider.GetTimestamp());
             Enter(entry);
             entered = true;
             Arm(entry);
@@ -183,7 +185,7 @@ internal sealed partial class PooledLeases(
         validity <= TimeSpan.Zero ? 0 : (int)Math.Min(int.MaxValue, validity.Ticks / TimeSpan.TicksPerMillisecond);
 
     private static PoolCallException LimitReached() =>
-        new(LeaseFaultCodes.LeaseLimit, $"The instance holds {LeaseWireLimits.MaxLeasesPerInstance} connection leases, the most one instance may hold.");
+        HostLimitRefusal.Reached(HostLimitResources.Leases, LeaseWireLimits.MaxLeasesPerInstance);
 
     private static async Task WhenCancelledAsync(CancellationToken token, Task? alsoEnds = null)
     {
@@ -334,18 +336,48 @@ internal sealed partial class PooledLeases(
 
     private void OnLost(Entry entry)
     {
-        if (!entry.Removed)
+        var first = false;
+        lock (gate)
         {
-            Start(() => TellLostAsync(entry), entry.Binding.InstanceId);
+            if (entry.Removed)
+            {
+                return;
+            }
+
+            if (!lostPending.TryGetValue(entry.Binding, out var pending))
+            {
+                lostPending[entry.Binding] = pending = [];
+                first = true;
+            }
+
+            pending.Add(entry);
+        }
+
+        if (first)
+        {
+            Start(() => TellLostAsync(entry.Binding), entry.Binding.InstanceId);
         }
     }
 
-    private async Task TellLostAsync(Entry entry)
+    private async Task TellLostAsync(PooledBinding binding)
     {
-        var told = await TellPoolAsync(entry.ReplicaId, entry.Binding.InstanceId, [entry.Id]).ConfigureAwait(false);
+        await Task.Delay(PooledLeaseLimits.LossBatchWindow, timeProvider).ConfigureAwait(false);
+        List<Entry> lost;
+        lock (gate)
+        {
+            lost = lostPending.Remove(binding, out var pending) ? [.. pending.Where(entry => !entry.Removed)] : [];
+        }
+
+        if (lost.Count == 0)
+        {
+            return;
+        }
+
+        var instanceId = binding.InstanceId;
+        var told = await TellPoolAsync(lost[0].ReplicaId, instanceId, [.. lost.Select(entry => entry.Id)]).ConfigureAwait(false);
         if (told == Told.Acknowledged)
         {
-            LogLostAcknowledged(logger, entry.Binding.InstanceId);
+            LogLostAcknowledged(logger, instanceId);
             return;
         }
 
@@ -354,15 +386,18 @@ internal sealed partial class PooledLeases(
             return;
         }
 
-        await WhenCancelledAsync(entry.ReplicaLost, entry.Gone.Task).ConfigureAwait(false);
-        if (HostStopping(entry.Binding.InstanceId))
+        foreach (var entry in lost)
         {
-            return;
-        }
+            await WhenCancelledAsync(entry.ReplicaLost, entry.Gone.Task).ConfigureAwait(false);
+            if (HostStopping(instanceId))
+            {
+                return;
+            }
 
-        if (TakeOut(entry))
-        {
-            await DisposeQuietlyAsync(entry.Lease, entry.Binding.InstanceId).ConfigureAwait(false);
+            if (TakeOut(entry))
+            {
+                await DisposeQuietlyAsync(entry.Lease, instanceId).ConfigureAwait(false);
+            }
         }
     }
 
@@ -412,26 +447,30 @@ internal sealed partial class PooledLeases(
 
     private async Task<Told> TellPoolAsync(PoolReplicaId replicaId, Guid instanceId, IReadOnlyList<string> leaseIds)
     {
-        var replica = replicas.Find(replicaId);
-        if (replica is null)
+        if (!calls.IsPublished(replicaId))
         {
             return Told.NoPool;
         }
 
         try
         {
-            await replica.Caller.CallAsync(
+            await calls.CallAsync(
+                replicaId,
                 LeaseTargets.Lost,
                 new LeaseLostNotice(instanceId, leaseIds),
                 PoolLeaseJson.Default.LeaseLostNotice,
                 PoolProtocolJson.Default.PoolEmpty,
-                new PoolCallOptions(PooledLeaseLimits.LossDeliveryDeadline, Owner: instanceId.ToString("N"), Urgent: true),
+                new PoolCallOptions(PooledLeaseLimits.LossDeliveryDeadline, Class: PoolCallClass.Reserved),
                 CancellationToken.None).ConfigureAwait(false);
             return Told.Acknowledged;
         }
         catch (PoolCallException exception) when (exception.Code == PluginCallCodes.InstanceUnknown)
         {
             return Told.Acknowledged;
+        }
+        catch (PoolCallException exception) when (exception.Code == PoolCallCodes.SessionEnded && !calls.IsPublished(replicaId))
+        {
+            return Told.NoPool;
         }
         catch (Exception exception)
         {
@@ -441,7 +480,7 @@ internal sealed partial class PooledLeases(
             }
 
             LogNotAcknowledged(logger, exception, instanceId);
-            replicas.Abandon(replicaId, NotAcknowledged);
+            calls.Abandon(replicaId, NotAcknowledged);
             return Told.NotAcknowledged;
         }
     }

@@ -41,7 +41,7 @@ internal sealed partial class PoolTlsReports : IAsyncDisposable
             accepted.Remove((host, port));
             if (queue.Writer.TryWrite(new Report(host, port, rejection)))
             {
-                loop ??= Task.Run(RunAsync);
+                loop ??= InstanceLoops.Run(RunAsync);
             }
         }
     }
@@ -59,7 +59,7 @@ internal sealed partial class PoolTlsReports : IAsyncDisposable
             if (queue.Writer.TryWrite(new Report(host, port, null)))
             {
                 accepted.Add(key);
-                loop ??= Task.Run(RunAsync);
+                loop ??= InstanceLoops.Run(RunAsync);
             }
         }
     }

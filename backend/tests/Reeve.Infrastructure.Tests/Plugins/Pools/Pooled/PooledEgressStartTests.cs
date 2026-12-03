@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json.Serialization.Metadata;
 using AwesomeAssertions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -214,6 +215,22 @@ public sealed class PooledEgressStartTests
     }
 
     [Fact]
+    public async Task A_start_whose_bind_throws_closes_the_egress_grant()
+    {
+        await using var rig = await Rig.StartAsync(bindFailsWhenReplacing: true);
+        var first = rig.NewInstance(withGate: true);
+        await first.Plugin.StartAsync(CancellationToken.None);
+        var second = rig.NewInstance(withGate: true, first.Id);
+
+        var start = () => second.Plugin.StartAsync(CancellationToken.None);
+
+        await start.Should().ThrowAsync<InvalidOperationException>().WithMessage(ThrowingLogger.Message);
+        rig.Instances.Find(first.Id, rig.ReplicaId).Should().BeNull();
+        var failedBinding = rig.Cleanup.Calls[^1];
+        rig.Parts.Grants.Invoking(grants => grants.Open(failedBinding)).Should().NotThrow();
+    }
+
+    [Fact]
     public async Task A_replica_lost_while_the_credentials_are_made_leaves_none_that_authenticate()
     {
         await using var rig = await Rig.StartAsync();
@@ -231,6 +248,19 @@ public sealed class PooledEgressStartTests
             new PluginConnectPolicy(PluginEgressScope.FromGrant(PluginHostScope.FromTokens(["*.example.test"])), LanOnlyThroughOwnerAddresses: false),
             "p.type", instanceId, NullLogger.Instance, new OpenEgressAlerts(), null, Rig.GateBufferBytes);
 
+    private sealed class ThrowingLogger : ILogger<PooledInstances>
+    {
+        public const string Message = "the logger failed";
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            throw new InvalidOperationException(Message);
+    }
+
     private sealed record StartedInstance(Guid Id, PooledPlugin Plugin);
 
     private sealed class Rig : IAsyncDisposable
@@ -240,17 +270,19 @@ public sealed class PooledEgressStartTests
         private readonly CancellationTokenSource lost = new();
         private readonly Replica replica;
 
-        private Rig(PooledEgressParts parts)
+        private Rig(PooledEgressParts parts, bool bindFailsWhenReplacing)
         {
             Parts = parts;
-            Cleanup = new RecordingCleanup();
-            Instances = new PooledInstances([parts.Grants, Cleanup], NullLogger<PooledInstances>.Instance);
+            Cleanup = new RecordingCleanup(throws: bindFailsWhenReplacing);
+            Instances = bindFailsWhenReplacing
+                ? new PooledInstances([parts.Grants, Cleanup], new ThrowingLogger())
+                : new PooledInstances([parts.Grants, Cleanup], NullLogger<PooledInstances>.Instance);
             Caller = new ScriptedCaller();
             ReplicaId = PoolReplicaId.New();
             var poolReplica = new PoolReplica(PoolIds.Default, ReplicaId, Environment.ProcessId, Caller, lost.Token);
             replica = new Replica(poolReplica);
             Replicas = replica;
-            Factory = new PooledPluginFactory(Descriptor(), "/plugins/fixture.dll", Replicas, Instances, TimeProvider.System, parts.Access);
+            Factory = new PooledPluginFactory(Descriptor(), "/plugins/fixture.dll", Replicas, new PoolCalls(() => Replicas), Instances, TimeProvider.System, parts.Access);
         }
 
         public PooledEgressParts Parts { get; }
@@ -267,7 +299,7 @@ public sealed class PooledEgressStartTests
 
         public PooledPluginFactory Factory { get; }
 
-        public static async Task<Rig> StartAsync() => new(await PooledEgressParts.StartAsync());
+        public static async Task<Rig> StartAsync(bool bindFailsWhenReplacing = false) => new(await PooledEgressParts.StartAsync(), bindFailsWhenReplacing);
 
         public StartedInstance NewInstance(bool withGate, Guid? instanceId = null, bool namesFacades = false, bool loseReplicaAtGateLookup = false)
         {

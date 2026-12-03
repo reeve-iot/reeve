@@ -87,6 +87,7 @@ public sealed class PooledEgressEndToEndTests : PooledManagerTestBase, IAsyncLif
         var types = new PooledPluginTypes(
             StoredFixtureDescriptor(),
             creates,
+            new PoolCalls(() => creates),
             instances,
             TimeProvider.System,
             Options.Create(new PluginPoolsOptions { Default = { Types = [FixtureTypeId] } }),

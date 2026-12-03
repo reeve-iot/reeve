@@ -200,7 +200,7 @@ public sealed class PoolHostServicesTests
 
     private static PoolHostServices NewServices(IReadOnlyList<string> facades, ILoggerFactory? logs = null, PoolEgressSettings? egress = null)
     {
-        var request = new CreateInstanceRequest(Guid.NewGuid(), "type", "path", new Dictionary<string, string>(), "replica", [], true, [], 0, facades, egress);
+        var request = new CreateInstanceRequest(Guid.NewGuid(), Guid.NewGuid(), "type", "path", new Dictionary<string, string>(), "replica", [], true, [], 0, facades, egress);
         return new PoolHostServices(request, new UnusedCaller(), TimeProvider.System, logs ?? new RecordingLoggerFactory());
     }
 

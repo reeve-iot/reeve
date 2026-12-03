@@ -593,7 +593,7 @@ public sealed class DefaultPoolSupervisorTests
     }
 
     [Fact]
-    public async Task The_shutdown_call_waits_for_an_urgent_slot_and_is_never_the_ninth_urgent_call()
+    public async Task A_shutdown_request_is_sent_while_every_urgent_place_is_taken()
     {
         await using var rig = new SupervisorRig();
         await rig.StartAsync();
@@ -608,18 +608,16 @@ public sealed class DefaultPoolSupervisorTests
                 new PoolEmpty(),
                 PoolProtocolJson.Default.PoolEmpty,
                 PoolProtocolJson.Default.PoolEmpty,
-                new PoolCallOptions(Urgent: true),
+                new PoolCallOptions(Class: PoolCallClass.Urgent),
                 CancellationToken.None))
             .ToList();
         await pool.WaitForParkedAsync(PoolCallLimits.MaxUrgentOutstanding).WaitAsync(HangGuard);
         pool.HoldShutdownAnswer();
 
         var stopping = rig.StopAsync();
-        await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(10), 1);
-        pool.ReleaseParked();
         await pool.ShutdownRequested.WaitAsync(HangGuard);
-        parkedAtShutdown.Should().Be(PoolCallLimits.MaxUrgentOutstanding - 1);
-        pool.ReleaseParked(PoolCallLimits.MaxUrgentOutstanding - 1);
+        parkedAtShutdown.Should().Be(PoolCallLimits.MaxUrgentOutstanding);
+        pool.ReleaseParked(PoolCallLimits.MaxUrgentOutstanding);
         await Task.WhenAll(holding).WaitAsync(HangGuard);
         pool.AnswerShutdown();
         await stopping.WaitAsync(HangGuard);

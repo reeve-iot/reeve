@@ -65,9 +65,9 @@ internal sealed class PoolInstanceSlot(Guid instanceId, Action<PoolInstanceSlot>
             instance = created;
             hostServices = services;
             state = SlotState.Live;
+            services?.Facades.MarkPublished();
         }
 
-        services?.Facades.MarkPublished();
         creation.TrySetResult();
     }
 

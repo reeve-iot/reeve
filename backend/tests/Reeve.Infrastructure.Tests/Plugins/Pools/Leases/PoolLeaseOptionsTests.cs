@@ -37,26 +37,37 @@ public sealed class PoolLeaseOptionsTests
     }
 
     [Fact]
-    public void A_timing_that_leaves_exactly_10_seconds_after_a_renewal_is_accepted()
+    public void A_timing_that_leaves_exactly_12_seconds_after_a_renewal_is_accepted()
     {
-        var options = Resolve(Mutex(30, 17), 3);
+        var options = Resolve(Mutex(30, 15), 3, "example.type");
 
-        options.Value.RenewInterval.Should().Be(TimeSpan.FromSeconds(17));
+        options.Value.RenewInterval.Should().Be(TimeSpan.FromSeconds(15));
     }
 
     [Fact]
-    public void A_timing_that_leaves_under_10_seconds_after_a_renewal_is_refused_with_a_message_that_names_both_numbers()
+    public void A_start_is_refused_when_a_renewal_leaves_under_twelve_seconds()
+    {
+        var options = Resolve(Mutex(30, 16), 3, "example.type");
+
+        var read = () => options.Value;
+
+        read.Should().Throw<OptionsValidationException>().Which.Message.Should().Contain(
+            "ClusterMutex leaves 11 s of validity after a renewal interval; pooled plugins check their connection leases every 5 s and need at least 12 s.");
+    }
+
+    [Fact]
+    public void A_timing_that_leaves_under_12_seconds_after_a_renewal_is_refused_with_a_message_that_names_both_numbers()
     {
         var options = Resolve(Mutex(15, 4), 3, "example.type");
 
         var read = () => options.Value;
 
         read.Should().Throw<OptionsValidationException>().Which.Message.Should().Contain(
-            "ClusterMutex leaves 8 s of validity after a renewal interval; pooled plugins check their connection leases every 5 s and need at least 10 s.");
+            "ClusterMutex leaves 8 s of validity after a renewal interval; pooled plugins check their connection leases every 5 s and need at least 12 s.");
     }
 
     [Fact]
-    public void A_timing_under_10_seconds_is_accepted_when_no_type_runs_in_a_pool()
+    public void A_timing_under_12_seconds_is_accepted_when_no_type_runs_in_a_pool()
     {
         var options = Resolve(Mutex(15, 4), 3);
 

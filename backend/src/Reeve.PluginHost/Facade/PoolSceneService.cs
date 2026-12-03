@@ -16,14 +16,7 @@ internal sealed class PoolSceneService(Guid instanceId, HostCalls calls) : IScen
             PoolPluginJson.Default.InstanceRef,
             PoolPluginJson.Default.SceneListResponse,
             cancellationToken).ConfigureAwait(false);
-        try
-        {
-            return PoolContractJson.FromElement<IReadOnlyCollection<SceneSummaryResponse>>(answer.Scenes);
-        }
-        catch (PoolCallException exception)
-        {
-            throw HostCalls.ToPluginException(exception, HostTargets.ScenesList);
-        }
+        return PoolAnswers.Read<IReadOnlyCollection<SceneSummaryResponse>>(answer.Scenes, HostTargets.ScenesList);
     }
 
     public Task ActivateSceneAsync(Guid sceneId, CancellationToken cancellationToken = default) =>

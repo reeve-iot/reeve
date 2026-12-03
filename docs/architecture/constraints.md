@@ -302,16 +302,34 @@ Every call into a pool is awaited with a deadline and a cancellation token, and 
 waits for a free place at the gate: lifecycle, dispose, driver, notification, peer and state feed delivery calls carry
 30 s and a health refresh and the loss notice of a connection lease 2 s. No `.Result`, `.Wait()` or
 `GetAwaiter().GetResult()` in the backend waits for one, and no lock is held across a pool call or across a plugin's
-`StartAsync` and `StopAsync`. The pool blocks in seven places, the data protector, `IPeerPluginInvoke.GetPeers()`,
+`StartAsync` and `StopAsync`. The pool blocks in eight places, the data protector, `IPeerPluginInvoke.GetPeers()`,
 `OAuthRefreshContextRegistry.Register` and `Remove`, `Subscribe` of the two device state feeds, `Limits` of the object
-storage and the fetch of the operator's trusted CA roots by `IHostTlsTrust`, because the plugin contract is synchronous
-there.
+storage, the synchronous `Read` of a storage read stream, which waits for the next chunk under the deadline of a call and
+fails with `IOException`, and the fetch of the operator's trusted CA roots by `IHostTlsTrust`, because the plugin contract
+is synchronous there.
+
+### The backend reaches a pool through one caller
+
+Backend code that calls into a pool keeps no replica object. It holds the `PoolReplicaId` and calls through `PoolCalls`,
+which looks the replica up with `IPoolReplicas.Find` at each call and fails the call with `session_ended` when the
+replica is not published, or when its `Lost` token is cancelled, without touching the session. A replica that
+`IPoolReplicas.Abandon` unpublished is therefore never called, although its `Lost` token fires only after the process
+was killed. `PoolCalls` is registered once and resolves the replicas at its first call, which breaks the dependency
+cycle between the pool supervisor and the host endpoints that call back into a pool. Only `PoolCalls` and the
+supervisor call through a `PoolReplica`; a new caller takes `PoolCalls` and never a replica or a wrapper of its own.
 
 ### A host endpoint resolves its instance within the calling replica
 
 A pool performs no authorization. A `host.*` call names an instance id, and the backend resolves it only among the
 instances bound to the replica the call arrived from; any other id is refused `instance_unknown`, so a pool cannot act
-for an instance another replica or another pool runs.
+for an instance another replica or another pool runs. The instance id names the instance, not the copy of it: every
+`PooledBinding` has a `BindingId` that the backend issues and sends in `plugin.create`, the pool sends it in the
+request meta (`binding`) of every host call, and `HostEndpoints.Handle` refuses with `instance_unknown` a call whose
+binding is absent, is not a `Guid` in `N` format or is not the bound one. A copy that outlives its replacement therefore
+acts on nothing of the new copy. That check is the only one an endpoint makes of the binding meta: an endpoint set
+never makes its own (the refresh-context registry alone re-checks the binding under its lock, so that a set that raced
+a replacement does not land), and a new host call
+reaches the backend through `HostCalls` in the pool and `HostEndpoints.Handle` in the backend.
 
 ### What a pooled instance has open in the backend is a handle keyed by its binding
 
@@ -342,7 +360,9 @@ own: a stub turns a call into a request and the answer back into the SDK's resul
 
 A facade that throws fails its call with a code, a message and at most 8 named string values, mapped by
 `HostFaultMapping`; a serialized exception, a stack trace or an inner exception never crosses. The pool re-creates the
-SDK or BCL exception the code stands for, and every other code becomes an internal `HostCallFailedException`. A
+SDK or BCL exception the code stands for, and every other code becomes an internal `HostCallFailedException`; the codes
+that do so are one list beside the mapper, and a test fails for a code that is neither mapped nor on it. A reached
+per-instance limit is one code, `limit_reached`, whatever the resource. A
 secret, such as an OAuth token, a client secret, a push token, a cache or settings value or a password, never enters an
 error message or error data on either side; an error about a value names its type or its key, never the value.
 
@@ -352,9 +372,10 @@ A call from a pool that a plugin awaits and that can run long, such as a peer ca
 catch-up, carries the owner and no lane, so it neither waits behind the instance's log entries and device events nor
 holds them up, and two pooled plugins that call each other never wait on each other's lanes. A call that carries a
 timeout of its own has a deadline of that timeout plus 10 s, and every other call has 30 s, except the lease check with
-5 s and the holder calls with 45 s. Each instance has at most 16 outstanding calls in each direction, and its lease
-calls and its holder calls have 16 of their own, so a long call cannot take the places of other instances or of the
-lease check.
+5 s and the holder calls with 45 s. Each instance has at most 16 outstanding calls in each direction, lease and holder
+calls included, so a long call cannot take the places of other instances. A call has one of three classes: ordinary,
+urgent (8 places) or reserved (4 places), and only `plugin.lease.lost`, `pool.shutdown` and `host.lease.check` are
+reserved, so the lease check and the loss notice never wait behind other traffic.
 
 ### The pool never resolves a name it sends to the proxy
 
@@ -738,7 +759,7 @@ How each kind of holder learns of the loss:
 
 ### A pooled lease is released only when its pool cannot act on it
 
-Code that releases a connection lease held for a pooled instance does so only on one of these facts: the pool released it, the pool acknowledged that it is lost, no check from the pool listed it for `ClusterMutex:TimeToLive` (the pool's own deadline has passed), or the pool process has exited. Never release on the replica being unpublished alone. A killed pool process is waited for at most 5 s and the replica's `Lost` token is signalled after that wait; when the process has not exited by then it is logged at Error and the leases are released anyway, the one case in which a release can come while the process could still run. While the host is stopping, `Lost` is signalled before the process is gone, so leave the lease to lapse at its time to live, and never abandon a pool over a loss notice it did not acknowledge: its instances are being stopped together and the notice can expire in their queue. Count a pool-side deadline from the moment the question was sent, never from the answer. Keep the mutex timing at 10 s of validity or more after a renewal interval, because a pool checks every 5 s; the host refuses to start otherwise when `Plugins:Pools:Default:Types` lists a type.
+Code that releases a connection lease held for a pooled instance does so only on one of these facts: the pool released it, the pool acknowledged that it is lost, no check from the pool listed it for `ClusterMutex:TimeToLive` (the pool's own deadline has passed), or the pool process has exited. Never release on the replica being unpublished alone. A killed pool process is waited for at most 5 s and the replica's `Lost` token is signalled after that wait; when the process has not exited by then it is logged at Error and the leases are released anyway, the one case in which a release can come while the process could still run. While the host is stopping, `Lost` is signalled before the process is gone, so leave the lease to lapse at its time to live, and never abandon a pool over a loss notice it did not acknowledge: its instances are being stopped together and the notice can expire in their queue. Count a pool-side deadline from the moment the question was sent, never from the answer. Keep the mutex timing at 12 s of validity or more after a renewal interval, because a pool checks every 5 s, a check can wait its whole 5 s deadline, and 2 s are margin; the host refuses to start otherwise when `Plugins:Pools:Default:Types` lists a type.
 
 ### The forwarded mark travels in the request
 

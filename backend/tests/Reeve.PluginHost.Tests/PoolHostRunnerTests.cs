@@ -172,7 +172,7 @@ public sealed class PoolHostRunnerTests
     {
         var id = Guid.NewGuid();
         var request = new CreateInstanceRequest(
-            id,
+            id, Guid.NewGuid(),
             "pool-fixture",
             PoolFixtureAssemblies.PathOf("PluginForPool"),
             new Dictionary<string, string> { ["probe"] = probe.Path },

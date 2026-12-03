@@ -48,20 +48,14 @@ internal sealed class PoolFeedTable<TSnapshot>(Guid instanceId, FeedKind kind, H
         }
         catch (Exception exception)
         {
-            var mapped = ToPluginException(exception);
             Detach(entry);
-            entry.Outcome.TrySetResult(mapped);
+            entry.Outcome.TrySetResult(exception);
             if (!IsRefusal(exception))
             {
                 _ = SendUnsubscribeAsync(entry.Id);
             }
 
-            if (ReferenceEquals(mapped, exception))
-            {
-                throw;
-            }
-
-            throw mapped;
+            throw;
         }
 
         entry.Outcome.TrySetResult(null);
@@ -154,14 +148,6 @@ internal sealed class PoolFeedTable<TSnapshot>(Guid instanceId, FeedKind kind, H
         }
     }
 
-    private static Exception ToPluginException(Exception exception) =>
-        exception switch
-        {
-            HostCallFailedException { Code: FeedCodes.SubscriptionLimit } => new InvalidOperationException("The instance has too many state feed subscriptions.", exception),
-            HostCallFailedException { Code: HandleCodes.Limit } => new InvalidOperationException("The instance has too many things open in the host.", exception),
-            _ => exception,
-        };
-
     private void Detach(Entry entry)
     {
         lock (gate)
@@ -192,9 +178,9 @@ internal sealed class PoolFeedTable<TSnapshot>(Guid instanceId, FeedKind kind, H
     private void CancelFailed(Exception exception) => PoolFeedLog.CancelFailed(logger, exception, kind, instanceId);
 
     private static bool IsRefusal(Exception exception) =>
-        exception is ArgumentException or HostCallFailedException
+        exception is ArgumentException or HostLimitReachedException or HostCallFailedException
         {
-            Code: FeedCodes.SubscriptionLimit or HandleCodes.Limit or HostFaultCodes.FacadeNotGranted or PluginCallCodes.InstanceUnknown,
+            Code: HostFaultCodes.FacadeNotGranted or PluginCallCodes.InstanceUnknown,
         };
 
     private async Task SendUnsubscribeAfterOutcomeAsync(Entry entry)

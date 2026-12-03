@@ -264,7 +264,10 @@ public sealed class StorageWriteEndpointsTests
 
         var fifth = () => rig.WriteOpenAsync("u-fifth");
 
-        (await fifth.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HandleCodes.Limit);
+        var refusal = (await fifth.Should().ThrowAsync<PoolCallException>()).Which;
+        refusal.Code.Should().Be(HostFaultCodes.LimitReached);
+        refusal.Data[HostFaultData.Resource].Should().Be(HostLimitResources.Uploads);
+        refusal.Data[HostFaultData.Limit].Should().Be("4");
         rig.Storage.Puts.Should().NotContain(put => put.Key == "u-fifth");
         rig.Storage.Puts.Should().HaveCount(PooledHandleLimits.MaxUploadsPerInstance);
         rig.Storage.Keys.Should().BeEmpty();
@@ -326,7 +329,10 @@ public sealed class StorageWriteEndpointsTests
         var other = rig.BindInstance(rig.Storage);
         var seventeenth = () => rig.WriteOpenAsync("u-surplus", instanceId: other.InstanceId);
 
-        (await seventeenth.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HandleCodes.Limit);
+        var refusal = (await seventeenth.Should().ThrowAsync<PoolCallException>()).Which;
+        refusal.Code.Should().Be(HostFaultCodes.LimitReached);
+        refusal.Data[HostFaultData.Resource].Should().Be(HostLimitResources.ReplicaUploads);
+        refusal.Data[HostFaultData.Limit].Should().Be("16");
         rig.Storage.Puts.Should().NotContain(put => put.Key == "u-surplus");
         rig.Storage.Puts.Should().HaveCount(PooledHandleLimits.MaxUploadsPerReplica);
 
@@ -370,7 +376,10 @@ public sealed class StorageWriteEndpointsTests
 
         var another = rig.BindInstance(rig.Storage);
         var surplus = () => rig.WriteOpenAsync("r-surplus", instanceId: another.InstanceId);
-        (await surplus.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HandleCodes.Limit);
+        var refusal = (await surplus.Should().ThrowAsync<PoolCallException>()).Which;
+        refusal.Code.Should().Be(HostFaultCodes.LimitReached);
+        refusal.Data[HostFaultData.Resource].Should().Be(HostLimitResources.ReplicaUploads);
+        refusal.Data[HostFaultData.Limit].Should().Be("16");
     }
 
     [Fact]
@@ -515,7 +524,10 @@ public sealed class StorageWriteEndpointsTests
 
             var open = () => rig.WriteOpenAsync("refused");
 
-            (await open.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HandleCodes.Limit);
+            var refusal = (await open.Should().ThrowAsync<PoolCallException>()).Which;
+            refusal.Code.Should().Be(HostFaultCodes.LimitReached);
+            refusal.Data[HostFaultData.Resource].Should().Be(HostLimitResources.Handles);
+            refusal.Data[HostFaultData.Limit].Should().Be("64");
             rig.Storage.Puts.Should().BeEmpty();
             rig.Storage.Keys.Should().BeEmpty();
         }
@@ -591,7 +603,7 @@ public sealed class StorageWriteEndpointsTests
                 await rig.WriteOpenAsync(key, instanceId: instanceId);
                 return;
             }
-            catch (PoolCallException exception) when (exception.Code == HandleCodes.Limit)
+            catch (PoolCallException exception) when (exception.Code == HostFaultCodes.LimitReached)
             {
                 await Task.Yield();
                 expiry.Token.ThrowIfCancellationRequested();

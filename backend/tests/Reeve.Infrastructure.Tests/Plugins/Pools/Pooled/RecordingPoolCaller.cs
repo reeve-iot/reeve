@@ -10,7 +10,7 @@ internal sealed class RecordingPoolCaller(IPoolCaller inner) : IPoolCaller
     private readonly object gate = new();
     private readonly List<string> targets = [];
     private readonly List<(string Target, string? Owner)> owners = [];
-    private readonly List<(string Target, bool Urgent)> urgents = [];
+    private readonly List<(string Target, PoolCallClass Class)> classes = [];
     private readonly List<(string Target, object Request)> requests = [];
     private readonly List<(string Target, int Count, TaskCompletionSource Signal)> waiting = [];
     private readonly Dictionary<string, Hold> holds = [];
@@ -36,11 +36,14 @@ internal sealed class RecordingPoolCaller(IPoolCaller inner) : IPoolCaller
         }
     }
 
-    public IReadOnlyList<bool> UrgencyOf(string target)
+    public IReadOnlyList<bool> UrgencyOf(string target) =>
+        ClassOf(target).Select(callClass => callClass == PoolCallClass.Urgent).ToList();
+
+    public IReadOnlyList<PoolCallClass> ClassOf(string target)
     {
         lock (gate)
         {
-            return urgents.Where(entry => entry.Target == target).Select(entry => entry.Urgent).ToList();
+            return classes.Where(entry => entry.Target == target).Select(entry => entry.Class).ToList();
         }
     }
 
@@ -115,7 +118,7 @@ internal sealed class RecordingPoolCaller(IPoolCaller inner) : IPoolCaller
         {
             targets.Add(target);
             owners.Add((target, options.Owner));
-            urgents.Add((target, options.Urgent));
+            classes.Add((target, options.Class));
             requests.Add((target, request!));
             var reached = targets.Count(candidate => candidate == target);
             foreach (var entry in waiting.Where(entry => entry.Target == target && reached >= entry.Count).ToList())

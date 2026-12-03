@@ -22,7 +22,7 @@ public sealed class PooledPluginTypesTests
     private static readonly string FixturePath = PoolFixtureAssemblies.PathOf("PluginForPool");
 
     private static PooledPluginTypes TypesOver(PooledRig rig, IPluginTypeDescriptorStore store, params string[] listed) =>
-        new(store, rig.Replicas, rig.Instances, rig.Time, Options.Create(new PluginPoolsOptions { Default = { Types = listed } }), PooledEgressParts.WithoutGates);
+        new(store, rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Instances, rig.Time, Options.Create(new PluginPoolsOptions { Default = { Types = listed } }), PooledEgressParts.WithoutGates);
 
     private static IPoolCaller Throwing(PoolCallException exception)
     {
@@ -55,10 +55,11 @@ public sealed class PooledPluginTypesTests
     private static PooledPluginTypes TypesOverCaller(IPoolCaller caller, IPluginTypeDescriptorStore? store = null)
     {
         var replicas = Substitute.For<IPoolReplicas>();
-        replicas.WaitForLocalAsync(PoolIds.Default, Arg.Any<CancellationToken>())
-            .Returns(new PoolReplica(PoolIds.Default, PoolReplicaId.New(), Environment.ProcessId, caller, CancellationToken.None));
+        var replica = new PoolReplica(PoolIds.Default, PoolReplicaId.New(), Environment.ProcessId, caller, CancellationToken.None);
+        replicas.WaitForLocalAsync(PoolIds.Default, Arg.Any<CancellationToken>()).Returns(replica);
+        replicas.Find(replica.ReplicaId).Returns(replica);
         return new PooledPluginTypes(
-            store ?? Substitute.For<IPluginTypeDescriptorStore>(), replicas, new PooledInstances(), TimeProvider.System,
+            store ?? Substitute.For<IPluginTypeDescriptorStore>(), replicas, new PoolCalls(() => replicas), new PooledInstances(), TimeProvider.System,
             Options.Create(new PluginPoolsOptions()),
             PooledEgressParts.WithoutGates);
     }
@@ -189,7 +190,7 @@ public sealed class PooledPluginTypesTests
         var clock = new FakeTimeProvider();
         var replicas = new LateReplicas(rig.Replicas);
         var types = new PooledPluginTypes(
-            Substitute.For<IPluginTypeDescriptorStore>(), replicas, rig.Instances, clock,
+            Substitute.For<IPluginTypeDescriptorStore>(), replicas, new PoolCalls(() => replicas), rig.Instances, clock,
             Options.Create(new PluginPoolsOptions()),
             PooledEgressParts.WithoutGates);
 
@@ -200,7 +201,7 @@ public sealed class PooledPluginTypesTests
 
         var act = async () => await resolve.WaitAsync(TimeSpan.FromSeconds(60));
         var failure = (await act.Should().ThrowAsync<PooledPluginCallException>()).Which;
-        failure.Code.Should().Be(PooledCallFailures.PoolNotRunningCode);
+        failure.Code.Should().Be(PluginCallCodes.PoolNotRunning);
         rig.Calls.CountOf(PluginTargets.Describe).Should().Be(0);
     }
 
@@ -213,7 +214,7 @@ public sealed class PooledPluginTypesTests
 
         var act = () => types.ResolveAsync(PooledRig.FixtureTypeId, FixturePath, CancellationToken.None);
 
-        (await act.Should().ThrowAsync<PooledPluginCallException>()).Which.Code.Should().Be(PooledCallFailures.PoolNotRunningCode);
+        (await act.Should().ThrowAsync<PooledPluginCallException>()).Which.Code.Should().Be(PluginCallCodes.PoolNotRunning);
     }
 
     [Fact]
@@ -223,7 +224,7 @@ public sealed class PooledPluginTypesTests
 
         var act = () => types.ResolveAsync(PooledRig.FixtureTypeId, FixturePath, CancellationToken.None);
 
-        (await act.Should().ThrowAsync<PooledPluginCallException>()).Which.Code.Should().Be(PooledCallFailures.PoolNotRunningCode);
+        (await act.Should().ThrowAsync<PooledPluginCallException>()).Which.Code.Should().Be(PluginCallCodes.PoolNotRunning);
     }
 
     [Fact]
@@ -233,7 +234,7 @@ public sealed class PooledPluginTypesTests
 
         var act = () => types.ResolveAsync(PooledRig.FixtureTypeId, FixturePath, CancellationToken.None);
 
-        (await act.Should().ThrowAsync<PooledPluginCallException>()).Which.Code.Should().Be(PooledCallFailures.PoolNotRunningCode);
+        (await act.Should().ThrowAsync<PooledPluginCallException>()).Which.Code.Should().Be(PluginCallCodes.PoolNotRunning);
     }
 
     [Fact]
@@ -243,7 +244,7 @@ public sealed class PooledPluginTypesTests
         var clock = new FakeTimeProvider();
         var replicas = new LateReplicas(rig.Replicas);
         var types = new PooledPluginTypes(
-            Substitute.For<IPluginTypeDescriptorStore>(), replicas, rig.Instances, clock,
+            Substitute.For<IPluginTypeDescriptorStore>(), replicas, new PoolCalls(() => replicas), rig.Instances, clock,
             Options.Create(new PluginPoolsOptions()),
             PooledEgressParts.WithoutGates);
 

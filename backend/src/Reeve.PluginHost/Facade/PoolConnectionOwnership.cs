@@ -4,6 +4,7 @@ using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.PluginHost.Facade;
 
@@ -36,8 +37,7 @@ internal sealed partial class PoolConnectionOwnership(Guid instanceId, HostCalls
                 new LeaseAcquireRequest(instanceId, resourceId),
                 PoolLeaseJson.Default.LeaseAcquireRequest,
                 PoolLeaseJson.Default.LeaseAcquireResponse,
-                cancellationToken,
-                owner: CallOwner.Lease).ConfigureAwait(false);
+                cancellationToken).ConfigureAwait(false);
             return Take(response, resourceId, sentAt);
         }
         finally
@@ -60,8 +60,7 @@ internal sealed partial class PoolConnectionOwnership(Guid instanceId, HostCalls
                 PoolLeaseJson.Default.HolderTypedCommandRequest,
                 PoolProtocolJson.Default.PoolEmpty,
                 cancellationToken,
-                PoolLeaseLimits.HolderCallDeadline,
-                CallOwner.Holder));
+                PoolLeaseLimits.HolderCallDeadline));
     }
 
     public Task SendDeviceCommandToHolderAsync(string resourceId, string deviceSourceId, string commandName, string payloadJson,
@@ -80,8 +79,7 @@ internal sealed partial class PoolConnectionOwnership(Guid instanceId, HostCalls
                 PoolLeaseJson.Default.HolderRawCommandRequest,
                 PoolProtocolJson.Default.PoolEmpty,
                 cancellationToken,
-                PoolLeaseLimits.HolderCallDeadline,
-                CallOwner.Holder));
+                PoolLeaseLimits.HolderCallDeadline));
     }
 
     public Task TriggerResyncOnHolderAsync(string resourceId, CancellationToken cancellationToken)
@@ -96,8 +94,7 @@ internal sealed partial class PoolConnectionOwnership(Guid instanceId, HostCalls
                 PoolLeaseJson.Default.HolderResyncRequest,
                 PoolProtocolJson.Default.PoolEmpty,
                 cancellationToken,
-                PoolLeaseLimits.HolderCallDeadline,
-                CallOwner.Holder));
+                PoolLeaseLimits.HolderCallDeadline));
     }
 
     internal int LeaseCount
@@ -302,7 +299,7 @@ internal sealed partial class PoolConnectionOwnership(Guid instanceId, HostCalls
         lease.Start();
         if (startChecks)
         {
-            _ = PoolLease.Unflowed(() => CheckLoopAsync());
+            _ = InstanceLoops.Unflowed(CheckLoopAsync);
         }
 
         return lease;
@@ -352,8 +349,7 @@ internal sealed partial class PoolConnectionOwnership(Guid instanceId, HostCalls
                 new LeaseReleaseRequest(instanceId, leaseId),
                 PoolLeaseJson.Default.LeaseReleaseRequest,
                 PoolProtocolJson.Default.PoolEmpty,
-                CancellationToken.None,
-                owner: CallOwner.Lease).ConfigureAwait(false);
+                CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception exception)
         {
@@ -412,7 +408,7 @@ internal sealed partial class PoolConnectionOwnership(Guid instanceId, HostCalls
                 PoolLeaseJson.Default.LeaseCheckResponse,
                 stop.Token,
                 PoolLeaseLimits.CheckDeadline,
-                CallOwner.Lease).ConfigureAwait(false);
+                PoolCallClass.Reserved).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
         {

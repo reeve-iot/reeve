@@ -63,7 +63,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         InstallPoolFixture();
         SetConfig();
         var types = new PooledPluginTypes(
-            Substitute.For<IPluginTypeDescriptorStore>(), rig.Replicas, rig.Instances, rig.Time,
+            Substitute.For<IPluginTypeDescriptorStore>(), rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Instances, rig.Time,
             Options.Create(new PluginPoolsOptions { Default = { Types = [FixtureTypeId] } }),
             PooledEgressParts.WithoutGates);
         manager = NewManager(pooledTypes: types);
@@ -72,7 +72,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
 
         var reason = result.Should().BeOfType<CallResult.Failed>().Which.Reason;
-        reason.Should().Contain(PooledCallFailures.PoolNotRunningCode).And.NotContain("cannot run in the pool");
+        reason.Should().Contain(PluginCallCodes.PoolNotRunning).And.NotContain("cannot run in the pool");
     }
 
     [Fact]
@@ -344,7 +344,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     private PluginInstanceManager ManagerListing(string listed, Microsoft.Extensions.Logging.ILogger<PluginInstanceManager>? logger = null)
     {
         var types = new PooledPluginTypes(
-            StoredFixtureDescriptor(), rig.Replicas, rig.Instances, rig.Time,
+            StoredFixtureDescriptor(), rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Instances, rig.Time,
             Options.Create(new PluginPoolsOptions { Default = { Types = [listed] } }),
             PooledEgressParts.WithoutGates);
         return NewManager(logger: logger, pooledTypes: types);

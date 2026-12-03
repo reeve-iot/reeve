@@ -25,11 +25,7 @@ public sealed class FeedHostEndpointsTests
     private static int NumberOf(StateDeliveryRequest request) =>
         JsonDocument.Parse(request.Snapshot.StateJson!).RootElement.GetProperty("n").GetInt32();
 
-    private static async Task<string> CodeOfAsync(Func<Task> action)
-    {
-        var failure = await Assert.ThrowsAsync<PoolCallException>(action);
-        return failure.Code;
-    }
+    private static async Task<string> CodeOfAsync(Func<Task> action) => (await Assert.ThrowsAsync<PoolCallException>(action)).Code;
 
     [Fact]
     public async Task A_published_state_reaches_the_pool_with_every_field()
@@ -357,11 +353,15 @@ public sealed class FeedHostEndpointsTests
             await rig.SubscribeAsync(bound, index % 2 == 0 ? FeedKind.State : FeedKind.Typed);
         }
 
-        var stateCode = await CodeOfAsync(() => rig.SubscribeAsync(bound));
-        var typedCode = await CodeOfAsync(() => rig.SubscribeAsync(bound, FeedKind.Typed));
+        var stateRefusal = await Assert.ThrowsAsync<PoolCallException>(() => rig.SubscribeAsync(bound));
+        var typedRefusal = await Assert.ThrowsAsync<PoolCallException>(() => rig.SubscribeAsync(bound, FeedKind.Typed));
 
-        stateCode.Should().Be(FeedCodes.SubscriptionLimit);
-        typedCode.Should().Be(FeedCodes.SubscriptionLimit);
+        foreach (var refusal in new[] { stateRefusal, typedRefusal })
+        {
+            refusal.Code.Should().Be(HostFaultCodes.LimitReached);
+            refusal.Data[HostFaultData.Resource].Should().Be(HostLimitResources.Subscriptions);
+            refusal.Data[HostFaultData.Limit].Should().Be(PooledFeedLimits.MaxSubscriptionsPerInstance.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
         (bound.State.Subscriptions + bound.Typed.Subscriptions).Should().Be(PooledFeedLimits.MaxSubscriptionsPerInstance);
         rig.Handles.Count<PooledFeedSubscription>(bound.Binding).Should().Be(PooledFeedLimits.MaxSubscriptionsPerInstance);
         await rig.SubscribeAsync(other);
@@ -525,24 +525,6 @@ public sealed class FeedHostEndpointsTests
     }
 
     [Fact]
-    public async Task A_replica_lookup_that_fails_drops_the_update_and_the_next_one_arrives()
-    {
-        await using var rig = await FeedEndpointRig.StartAsync();
-        var bound = rig.Bind();
-        await rig.SubscribeAsync(bound);
-        rig.LookupsFail(true);
-
-        await bound.PublishStateAsync("0xabc", StateOf(1));
-        await rig.Lookups.WaitForAsync(1);
-        rig.LookupsFail(false);
-        await bound.PublishStateAsync("0xabc", StateOf(2));
-
-        var arrived = await rig.StateArrivals.WaitForAsync(1);
-        arrived.Select(NumberOf).Should().Equal(2);
-        rig.Logs.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Warning);
-    }
-
-    [Fact]
     public async Task A_pool_that_fails_the_handler_gets_a_rate_limited_warning_and_the_next_update_arrives()
     {
         await using var rig = await FeedEndpointRig.StartAsync();
@@ -685,7 +667,7 @@ public sealed class FeedHostEndpointsTests
             Guid.NewGuid(),
             kind,
             bound.Binding.HostServices.TryGet<IDeviceReadAccess>()!,
-            Substitute.For<IPoolReplicas>(),
+            new PoolCalls(() => Substitute.For<IPoolReplicas>()),
             rig.Handles,
             rig.Clock,
             NullLogger.Instance);
@@ -707,7 +689,7 @@ public sealed class FeedHostEndpointsTests
             Guid.NewGuid(),
             FeedKind.State,
             bound.Binding.HostServices.TryGet<IDeviceReadAccess>()!,
-            Substitute.For<IPoolReplicas>(),
+            new PoolCalls(() => Substitute.For<IPoolReplicas>()),
             rig.Handles,
             rig.Clock,
             NullLogger.Instance);

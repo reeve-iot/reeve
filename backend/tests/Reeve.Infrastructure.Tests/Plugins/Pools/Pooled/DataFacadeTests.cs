@@ -171,7 +171,7 @@ public sealed class DataFacadeTests
 
         var outcome = FacadeOutcome.Of(probe).Should().ContainSingle().Which;
         outcome.Failed.Should().BeTrue();
-        outcome.Field("type").Should().Be("HostCallFailedException");
+        outcome.Field("type").Should().Be("ArgumentException");
         outcome.Json.Should().NotContain(Secret);
         BackendLogText(rig).Should().NotContain(text => text.Contains(Secret, StringComparison.Ordinal));
     }

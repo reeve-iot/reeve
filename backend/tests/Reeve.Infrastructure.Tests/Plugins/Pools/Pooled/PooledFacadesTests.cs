@@ -241,6 +241,8 @@ public sealed class PooledFacadesTests
         where T : class
     {
         private readonly SessionPair pair = new();
+        private PooledInstances? instances;
+        private PoolReplicaId replicaId;
 
         public Guid InstanceId { get; } = Guid.NewGuid();
 
@@ -253,6 +255,8 @@ public sealed class PooledFacadesTests
             var endpoint = new FacadeEndpoint<T>();
             var instances = new PooledInstances();
             var replicaId = PoolReplicaId.New();
+            endpoint.instances = instances;
+            endpoint.replicaId = replicaId;
             if (host is not null)
             {
                 instances.Bind(new PooledBinding(endpoint.InstanceId, replicaId, host));
@@ -280,7 +284,7 @@ public sealed class PooledFacadesTests
         }
 
         public Task<ProtectResponse> CallAsync(CancellationToken cancellationToken = default) =>
-            pair.B.CallAsync(Target, new ProtectRequest(InstanceId, [7]), PoolPluginJson.Default.ProtectRequest, PoolPluginJson.Default.ProtectResponse, null, null, cancellationToken);
+            pair.B.CallAsync(Target, new ProtectRequest(InstanceId, [7]), PoolPluginJson.Default.ProtectRequest, PoolPluginJson.Default.ProtectResponse, null, BindingMeta.For(instances!, replicaId, new ProtectRequest(InstanceId, [7]), PoolPluginJson.Default.ProtectRequest), cancellationToken);
 
         public ValueTask EndBackendCallsAsync() => pair.A.DisposeAsync();
 

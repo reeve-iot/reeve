@@ -16,7 +16,7 @@ internal sealed class EgressRig : IAsyncDisposable
     {
         Socks = new RecordingSocksServer(decide);
         Settings = new PoolEgressSettings("127.0.0.1", Socks.Port, Username, Password, connectTimeoutMs, maxResponseContentBufferBytes);
-        Calls = new HostCalls(InstanceId, Backend);
+        Calls = new HostCalls(InstanceId, Guid.NewGuid(), Backend);
         Logger = Logs.CreateLogger("plugin");
         Trust = new PoolTlsTrust(InstanceId, Calls, Logger);
         Reports = new PoolTlsReports(InstanceId, Calls, Time, Logger);

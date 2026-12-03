@@ -46,13 +46,6 @@ internal sealed class PoolDeviceControlAccess(Guid instanceId, HostCalls calls) 
 
     private static DeviceCommandResponse ReadResponse(DeviceCommandAnswer answer, string target)
     {
-        try
-        {
-            return PoolContractJson.FromElement<DeviceCommandResponse>(answer.Response);
-        }
-        catch (PoolCallException exception)
-        {
-            throw HostCalls.ToPluginException(exception, target);
-        }
+        return PoolAnswers.Read<DeviceCommandResponse>(answer.Response, target);
     }
 }

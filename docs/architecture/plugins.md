@@ -802,38 +802,42 @@ missed deadline.
 A host call that waits on its instance's lane holds one of the backend's inbound slots; a session accepts 64 inbound
 calls at a time (`MaxConcurrentInbound`) and answers the 65th `busy`. A call that was cancelled, or whose deadline
 passed while it waited, keeps its slot until it reaches the head of its lane. Each side therefore keeps at most 48 of
-its own requests outstanding (`MaxOutstanding`) and, beside them, at most 8 urgent ones (`MaxUrgentOutstanding`). A
-session frees the inbound slot of a call when its handler has ended, before it writes the response, so a caller that
-sends its next request as soon as it reads a response is never refused for a slot the finished call still held. The sum,
-56, stays below the other side's 64 slots, and the 8 that are spare are for the calls whose slots the other side still
-holds when the caller has already freed its own: the caller frees the slot of a cancelled call or of a call whose
-deadline passed at once, while the other side keeps the slot until that call's handler has ended. When the other side
-holds more such calls than the spare slots cover, a call that the gate admitted can be answered `busy`, and an urgent
-call has no retry. A gate refuses a limit whose sum with the urgent limit would reach the other side's 64. At most 16 of
-the 48 are for one owner, so that an instance with many slow calls cannot take every slot from the others. The owner is
-the instance: every host service call of an instance, and the backend's command, resync, redescribe, notification and
-peer calls and state feed deliveries to it, carry the instance id as owner, while the backend's create, start, stop and
-dispose calls, its health read and its describe call carry none and are urgent, and the loss notice `plugin.lease.lost` is urgent and carries the
-instance id. The lease calls and the holder calls of a pooled plugin are the exception: the lease calls carry the
-instance id with the suffix `/lease` as owner and the holder calls the instance id with the suffix `/holder`, so each
-group has 16 slots of its own and a burst of slow facade or holder calls never queues the instance's lease checks. The
-owner is a key of the sending gate only: it never crosses the session. A call beyond a limit waits in a queue of its
-owner, calls without an owner sharing one, and a queue holds at most 1024 calls (`MaxQueuedPerOwner`): the call after
-that is refused at once with `busy`, so one instance's backlog costs neither unbounded memory nor the calls of other
-instances. A freed slot goes to the owners that have a call waiting and room to run in turn, one call each, the owner
-after the one served last first, so one owner's calls start in the order they were made and a deep backlog of one owner
-never delays another owner's call. A call marked urgent skips its owner's queue and counts neither toward the 48 nor
-toward the 16 of its owner; an urgent call beyond the 8 waits in one queue in arrival order that is served before any
-other. On the backend's side the urgent lane holds those six calls, the loss notice and the supervisor's shutdown call,
-which is sent through the gate with the shutdown timeout as its deadline; nothing else the backend sends is urgent. On
-the pool's side the host calls a plugin blocks a thread on are urgent. Admitting a call and releasing a slot cost the
-same however many calls other owners have waiting, because they touch only the queue of one owner and the list of owners
-that are ready. A call's deadline starts when the call is made and covers the time in the queue: a call that is still
-queued when its deadline passes leaves the queue at once and fails as a call that missed its deadline does, a call that
-starts after waiting is given the rest of its deadline, and a call that is cancelled or abandoned leaves the queue at
-once; an owner with no call queued or outstanding is not tracked. The backend gives every call a deadline: 30 s for
-lifecycle calls, dispose, commands, resync, redescribe, notifications, peer calls and state feed deliveries, and 2 s for
-a health refresh and for the loss notice.
+its own requests outstanding (`MaxOutstanding`) and, beside them, at most 8 urgent ones (`MaxUrgentOutstanding`) and at
+most 4 reserved ones (`MaxReservedOutstanding`). A session frees the inbound slot of a call when its handler has ended,
+before it writes the response, so a caller that sends its next request as soon as it reads a response is never refused
+for a slot the finished call still held. The sum, 60, stays below the other side's 64 slots, and the 4 that are spare
+are for the calls whose slots the other side still holds when the caller has already freed its own: the caller frees the
+slot of a cancelled call or of a call whose deadline passed at once, while the other side keeps the slot until that
+call's handler has ended. When the other side holds more such calls than the spare slots cover, a call that the gate
+admitted can be answered `busy`, and an urgent call has no retry. A gate refuses a limit whose sum with the urgent and
+the reserved limit would reach the other side's 64. At most 16 of the 48 are for one owner, so that an instance with
+many slow calls cannot take every slot from the others. The owner is the instance: every host service call of an
+instance, and the backend's command, resync, redescribe, notification and peer calls and state feed deliveries to it,
+carry the instance id as owner, while the backend's create, start, stop and dispose calls, its health read and its
+describe call carry none and are urgent, and the loss notice `plugin.lease.lost` is reserved. The lease calls and the
+holder calls of a pooled plugin have the instance as owner like its other host calls, so an instance that fills its 16
+places with calls of any kind delays only its own calls. The owner is a key of the sending gate only: it never crosses
+the session. A call beyond a limit waits in a queue of its owner, calls without an owner sharing one, and a queue holds
+at most 1024 calls (`MaxQueuedPerOwner`): the call after that is refused at once with `busy`, so one instance's backlog
+costs neither unbounded memory nor the calls of other instances. A freed slot goes to the owners that have a call
+waiting and room to run in turn, one call each, the owner after the one served last first, so one owner's calls start in
+the order they were made and a deep backlog of one owner never delays another owner's call. A call marked urgent skips
+its owner's queue and counts neither toward the 48 nor toward the 16 of its owner; an urgent call beyond the 8 waits in
+one queue in arrival order that is served before any other. A reserved call takes one of 4 places of its own: it counts
+toward neither the 48, nor the 16 of its owner, nor the 8 urgent places, and beyond the 4 it waits in a queue of its own
+in arrival order, so it is never behind an urgent or an ordinary call; a reserved call takes no owner place, whatever owner it carries. Exactly three calls are reserved, the ones whose
+delay costs a lease or a shutdown: `plugin.lease.lost` and `pool.shutdown` from the backend and `host.lease.check` from
+the pool. On the backend's side the urgent lane holds the create, start, stop, dispose, health and describe calls, and
+the reserved lane the loss notice and the supervisor's shutdown call, which is sent through the gate with the shutdown
+timeout as its deadline; nothing else the backend sends is urgent or reserved. On the pool's side the host calls a
+plugin blocks a thread on are urgent. Admitting a call and releasing a slot cost the same however many calls other
+owners have waiting, because they touch only the queue of one owner and the list of owners that are ready. A call's
+deadline starts when the call is made and covers the time in the queue: a call that is still queued when its deadline
+passes leaves the queue at once and fails as a call that missed its deadline does, a call that starts after waiting is
+given the rest of its deadline, and a call that is cancelled or abandoned leaves the queue at once; an owner with no
+call queued or outstanding is not tracked. The backend gives every call a deadline: 30 s for lifecycle calls, dispose,
+commands, resync, redescribe, notifications, peer calls and state feed deliveries, and 2 s for a health refresh and for
+the loss notice.
 
 A failed answer carries a code, a message and optionally error data. The sender cuts the code to 128 characters, the
 message to 2048 and the data to at most 8 entries, with keys and values of at most 512 characters each; an entry
@@ -845,8 +849,8 @@ written, and the session carries on; an answer that does not fit fails with `res
 
 The baseline host services call the backend through `host.log`, `host.audit`, `host.device-event`, `host.issue.raise`,
 `host.issue.clear`, `host.protect` and `host.unprotect`; each of these calls carries a 30 s deadline and the instance as
-its owner. The `host.lease.*` calls carry the instance's lease owner, with 30 s for acquire and release and 5 s for the
-check, and the `host.holder.*` calls carry 45 s and the instance's holder owner. The ordered calls (log, audit,
+its owner. The `host.lease.*` calls carry the instance as owner, with 30 s for acquire and release, and `host.lease.check` is
+a reserved call with 5 s; the `host.holder.*` calls carry 45 s and the instance as owner. The ordered calls (log, audit,
 device event and issues) also carry the instance's lane, so the backend handles one instance's ordered calls in the
 order they were sent; `host.protect` and `host.unprotect` carry no lane. Calls from the backend to the pool carry no
 lane: the manager's instance lane orders an instance's lifecycle calls, and the other calls to the pool are not ordered
@@ -873,7 +877,18 @@ instance's data protector. The gated targets are listed in
 [device state feeds](#a-pooled-instances-device-state-feeds), and the six lease and holder targets in
 [the connection lease](#a-pooled-plugin-holds-its-connection-lease-through-the-backend); `host.tls.roots` answers from
 the backend's TLS options. A call resolves its instance among the instances bound to the replica it arrived from; any
-other id is refused `instance_unknown`. A facade that throws fails only that call, so the session carries on, and the
+other id is refused `instance_unknown`.
+The backend gives every binding of an instance a binding id, `plugin.create` carries it, and the pool sends it as the
+request meta `binding` (the id in `N` format) of every host call, the log batches included. A call whose meta holds no
+binding, a value that is not a `Guid` in that format or the id of another binding of the same instance, such as a
+previous copy that is still running in the pool, is refused `instance_unknown` in the same place and before any
+handler runs, so a copy that outlives its replacement reaches none of the new copy's leases, handles, subscriptions or
+refresh context. The OAuth refresh context registered through `host.oauth.refresh-context.set` belongs to the binding
+that registered it: the clear of another binding, or the unbind of a replaced one, leaves it in place. In the pool,
+the host services of an instance are closed once the plugin's dispose has returned or thrown: every host call made
+through them afterwards throws `ObjectDisposedException` without reaching the backend. A dispose that never returns
+leaves them open until the instance is abandoned, and the backend's binding check alone stops such a copy.
+A facade that throws fails only that call, so the session carries on, and the
 failure travels as a code with string data. `HostFaultMapping` maps `PluginPermissionDeniedException` to
 `permission_denied` (data `permission`), `PeerPluginNotAvailableException` to `peer_not_available` (data `pluginTypeId`
 and, when its message has one, `detail`), `PeerPluginAmbiguousException` to `peer_ambiguous` (data `pluginTypeId` and
@@ -899,8 +914,8 @@ services do not hold is refused `facade_not_granted`. The baseline calls (audit,
 instance's lane; the data protector blocks its calling thread and carries the owner but no lane. A canonical state whose
 JSON does not fit its device type is refused `value_not_carried` with the device type in the message, and the sink is
 not called. The same code refuses a value the pool converts before it sends, such as the metadata of an audit entry or
-of an issue, or a canonical state, when it cannot be carried; the plugin gets a `HostCallFailedException` that carries
-the code, as a faulted task. A member of a request that the session itself serializes and cannot write is refused
+of an issue, or a canonical state, when it cannot be carried; the plugin gets an `ArgumentException` with the
+message, as a faulted task. A member of a request that the session itself serializes and cannot write is refused
 `malformed_request`.
 
 A pooled plugin appears to the backend as an ordinary `IPluginFactory` and `IReevePlugin`. The factory answers from the
@@ -934,15 +949,19 @@ host services. A start whose pool answer arrives after its token was cancelled e
 that finished inside its bound keeps accepting host calls whatever happens to the token later. The input,
 notification sink, output and peer call capabilities the pool reports are exposed as proxies that call the matching
 `plugin.*` targets. A pool call that fails maps to `NotSupportedException` for `plugin_not_supported`,
-`TimeoutException` for `deadline_exceeded`, and otherwise to `PooledPluginCallException` carrying the code; a call after
-the pool process was lost fails at once with the text "The pool process that ran this plugin is not running."
+`TimeoutException` for `deadline_exceeded`, and otherwise to `PooledPluginCallException` carrying the code. The plugin
+keeps the id of the replica it started on and calls through `PoolCalls`, which looks the replica up for every call, the
+lifecycle calls and the health refresh included: a call after the replica was lost or abandoned fails at once with
+`session_ended` and the text "The pool process that ran this plugin is not running.", without reaching the old session,
+and a stop of such an instance completes without a call. A start whose binding fails closes the egress credentials it
+opened.
 
 `GetHealth()` never blocks and never throws. It returns the last report and, when no refresh is running, starts one with
 a 2 s deadline that includes the time the refresh waits for a free place at the gate, so a read sees the answer of the
 refresh before it: the health the backend shows lags the plugin by one read. The first report is the one `plugin.start`
 answered. A refresh that misses its deadline stores `Unhealthy` ("The plugin's health getter did not answer within
-2 s."), and one that fails in the plugin stores `Unhealthy` with the plugin's message. After the replica is lost the
-report is `Faulted`.
+2 s."), and one that fails in the plugin stores `Unhealthy` with the plugin's message. After the replica is lost or
+abandoned the report is `Faulted`.
 
 ### A listed type starts through the pool
 
@@ -955,7 +974,7 @@ The backend resolves the installed assembly and checks its compatibility as for 
 and looks the type descriptor up by that hash. On a miss it asks its local pool to describe the type and stores the
 answer. Waiting for the local replica and the describe call share one 30 s budget. A pool that has not come up within
 it, a replica that is lost meanwhile and a describe call that misses the rest of the budget all fail the start with the
-one code `pool_not_running`, each with a message that says which of them happened, and the caller's cancellation still
+one code `pool_not_running` (`PluginCallCodes.PoolNotRunning`), each with a message that says which of them happened, and the caller's cancellation still
 ends the wait. A failure of that step fails the start with the pool's code and message, for instance
 `assembly_not_loadable`, and does not fall back to loading the plugin in the backend. The rest of the start is the same
 as for a plugin in the backend: the identity check against the descriptor, the sensitive fields and configuration, the
@@ -1041,13 +1060,13 @@ An instance has at most 16 outstanding calls to the backend and at most 16 from 
 allows, so one instance with slow calls cannot take every place. The calls of the backend that count toward the 16 of
 an instance are its commands, typed commands, resync, redescribe, notifications, peer calls and state feed deliveries
 to the plugin; its create, start, stop, dispose and health calls are urgent, carry no owner and count toward neither
-limit, and the loss notice `plugin.lease.lost` is urgent, carries the instance as owner and counts toward neither limit.
-From the pool, an instance has three owners with 16 places each. The instance's own owner takes its host service calls:
-the baseline calls and every facade call except the two groups below, the chunk calls of the object storage included.
-The lease owner (the instance id with the suffix `/lease`) takes `host.lease.acquire`, `host.lease.check` and
-`host.lease.release`, and the holder owner (the instance id with the suffix `/holder`) takes `host.holder.command`,
-`host.holder.raw-command` and `host.holder.resync`. Slow calls of one owner never queue the calls of another, so sixteen
-long facade calls leave the lease check its place and its 5 s deadline. The calls a plugin blocks a thread on (the data
+limit, and the loss notice `plugin.lease.lost` is reserved and counts toward neither limit.
+From the pool, an instance is one owner with 16 places: its host service calls, the baseline calls, every facade call,
+the chunk calls of the object storage, `host.lease.acquire` and `host.lease.release`, and `host.holder.command`,
+`host.holder.raw-command` and `host.holder.resync`, all carry the instance as owner. Slow calls of an instance queue
+only its own calls, so 16 long calls of any kind never take a place from another instance. `host.lease.check` is
+reserved and counts toward none of the limits, so an instance that fills its own 16 places still sends the check within
+its 5 s deadline. The calls a plugin blocks a thread on (the data
 protector, `GetPeers()`, the registration and removal of an OAuth refresh context, `Subscribe` of the device state
 feeds, `Limits` of the object storage and the fetch of the trusted CA roots) are urgent and count toward none of the
 limits; they share the 8 urgent places of the pool's direction with every instance of the pool process.
@@ -1070,9 +1089,11 @@ exceptions of the facades, `HostCalls` consumes them.
 | `cryptography_failed` | `CryptographicException` and derived types | `CryptographicException` |
 | `host_cancelled` | an `OperationCanceledException` the facade threw while the call's own token was not cancelled | `OperationCanceledException` |
 | `deadline_exceeded` | the call missed its deadline | `TimeoutException` |
+| `limit_reached` | a limit of the backend was reached (data `resource`: `handles`, `uploads`, `subscriptions`, `leases` or `replica-uploads`, the last being the limit of the pool replica; `limit`: the number) | `InvalidOperationException` whose message names the resource and the limit; a storage operation wraps it in `IOException` |
 | `request_too_large` | the request does not fit into a frame | `ArgumentException` that names the target and the limit |
-| `host_failed` | any other exception, with its type name and message | `HostCallFailedException` |
-| any other code, such as `facade_not_granted`, `value_not_carried`, `instance_unknown`, `malformed_request`, `response_too_large`, `busy`, `session_ended` | | `HostCallFailedException` |
+| `value_not_carried` | a value the plugin passed that the protocol cannot carry, or a stored value that does not bind to the type the plugin asked for | `ArgumentException` with the message |
+| `host_failed` (any other exception of a facade, with its type name and message), `busy`, `facade_not_granted`, `session_ended`, `instance_unknown`, `handler_failed`, `target_unknown`, `malformed_request`, `malformed_response`, `response_too_large` | the session or the host, not the facade's own exception; `malformed_response` also stands for an answer of the backend that the pool could not read | `HostCallFailedException`, on purpose: the list is one member beside the mapper, and a test fails for a code that is neither mapped to a public type nor on it |
+| any other code | | `HostCallFailedException` |
 
 A code whose data lacks a member the exception needs also becomes a `HostCallFailedException`. A facade's own
 cancellation reaches the plugin as an `OperationCanceledException`. A value or an answer larger than one frame (1 MiB)
@@ -1094,9 +1115,9 @@ A pooled plugin differs from one in the backend as follows.
   than `int.MaxValue` milliseconds (about 24.8 days). `CatchUpAsync` takes what the view in the backend takes: a timeout
   of zero, a negative timeout and `Timeout.InfiniteTimeSpan` mean no wait, and a timeout longer than `int.MaxValue`
   milliseconds, about 24.8 days, is carried as that maximum.
-- `GetPeers()`, the registration and removal of an OAuth refresh context, `Subscribe` of the device state feeds and
-  `Limits` of the object storage block the calling thread, because their members are synchronous, as the data protector
-  does.
+- `GetPeers()`, the registration and removal of an OAuth refresh context, `Subscribe` of the device state feeds,
+  `Limits` of the object storage and the synchronous `Read` of a storage read stream block the calling thread, because
+  their members are synchronous, as the data protector does. The blocked `Read` ends at the deadline of the call.
 - A state handler runs under a deadline of 30 s and an instance holds at most 8 feed subscriptions, as described in
   [the device state feeds](#a-pooled-instances-device-state-feeds).
 
@@ -1160,16 +1181,16 @@ keyed by the instance's binding, not by the instance id, so a replaced binding i
 a handle of another binding is refused `handle_unknown`. Three kinds of handle of the storage exist: a read of an
 object, an upload and a key listing, and a subscription to a device state feed is a handle too, with a
 [limit of its own](#a-pooled-instances-device-state-feeds). An instance holds at most 64 handles in all, of which at
-most 4 are uploads, and the one that would exceed either limit is refused `handle_limit`. An upload is capped on its
-own because it holds the storage gate's lease from its open until its end, and the lease is a database connection
-inside a transaction for every backend. A lease that is held delays the drain of a storage migration, so an upload is
-bounded twice more: the instances bound to one pool replica hold at most 16 uploads together (`MaxUploadsPerReplica`),
-and the seventeenth is refused `handle_limit` until one ends by commit, close, idle timeout, lifetime or unbinding;
-and an upload lives at most 15 minutes from its open (`UploadLifetime`), however steadily it is fed. A second call on
-a handle that another call is using is refused `handle_busy`. The backend logs at Information the closing of a handle
-for idleness and, with a different message, its closing at the lifetime, naming the instance, the handle and the
-limit. A replica's place of an upload returns when its disposal has ended, which is after its storage hold is
-released.
+most 4 are uploads, and the one that would exceed either limit is refused `limit_reached`, naming the resource `handles` or
+`uploads`. An upload is capped on its own because it holds the storage gate's lease from its open until its end, and the
+lease is a database connection inside a transaction for every backend. A lease that is held delays the drain of a
+storage migration, so an upload is bounded twice more: the instances bound to one pool replica hold at most 16 uploads
+together (`MaxUploadsPerReplica`), and the seventeenth is refused `limit_reached` for the resource `replica-uploads`
+until one ends by commit, close, idle timeout, lifetime or unbinding; and an upload lives at most 15 minutes from its
+open (`UploadLifetime`), however steadily it is fed. A second call on a handle that another call is using is refused
+`handle_busy`. The backend logs at Information the closing of a handle for idleness and, with a different message, its
+closing at the lifetime, naming the instance, the handle and the limit. A replica's place of an upload returns when its
+disposal has ended, which is after its storage hold is released.
 
 A read, an upload or a listing that has not been in use for 2 minutes is closed, and the next call on it is
 `handle_unknown`. The 2 minutes count the time between the plugin's calls to the host for that handle, from the end of
@@ -1222,8 +1243,10 @@ A storage failure keeps the exception type the plugin sees in process where that
 and an unavailable backend travel as their own codes, `storage_migration_in_progress` and `storage_unavailable`, and come
 back as `ObjectStorageMigrationInProgressException` and `ObjectStorageUnavailableException`. An `ArgumentException`
 of the storage, such as an invalid key or an object over the cap, comes back as `ArgumentException`. Any other failure of
-the storage backend comes back as a host call failure, an exception of a type the plugin cannot name. A read stream of a
-pooled instance is forward-only: it reports its length and cannot seek. Its storage calls carry the instance as owner and
+the storage backend comes back as a host call failure, an exception of a type the plugin cannot name. A reached limit is `limit_reached` and
+comes back as `IOException` from a storage operation. A read stream of a
+pooled instance is forward-only: it reports its length and cannot seek, and every read of it, the first failing one
+included, fails only with `IOException` (the failure as its inner exception) or with the caller's cancellation. Its storage calls carry the instance as owner and
 no lane, so a transfer does not hold back the instance's ordered calls; `Limits` is the exception, a blocking, urgent
 call.
 
@@ -1236,11 +1259,12 @@ the instance's device types and the ownership check stay in the backend: `host.f
 instance's own feed, so a pooled plugin sees the devices a plugin in the backend would.
 
 A subscription is a handle in `PooledHandles`, keyed by the instance's binding, that is never closed for being idle, and
-an instance holds at most 8. The one beyond the limit is refused `subscription_limit`, which reaches the plugin as an
-`InvalidOperationException` from `Subscribe`. The limit is 8 and not the 16 outstanding calls an instance may have from
-the backend because a delivery is a call to the pool that carries the instance as its owner: 16 handlers that never
-return would take every such place of the instance, and 8 leave half of them for commands, resync, notifications and
-peer calls. Subscribing the same handler twice does nothing.
+an instance holds at most 8. The one beyond the limit is refused `limit_reached` for the resource `subscriptions`,
+which reaches the plugin as an `InvalidOperationException` from `Subscribe` that names the resource and the limit. The
+limit is 8 and not the 16 outstanding calls an instance may have from the backend because a delivery is a call to the
+pool that carries the instance as its owner: 16 handlers that never return would take every such place of the
+instance, and 8 leave half of them for commands, resync, notifications and peer calls. Subscribing the same handler
+twice does nothing.
 
 The queue between the feed and a handler is the backend's own, the bounded queue each handler of an in-process plugin
 has. Its consumer delivers one snapshot at a time over `plugin.feed.state` or `plugin.feed.typed` and waits for the
@@ -1295,8 +1319,8 @@ by the heartbeat of the session.
 the mutex's remaining validity in whole milliseconds, rounded down. A resource a peer holds, a lease that is already
 lost and a lease with no validity left answer no lease and release what was acquired. The backend keeps the leases in a
 table keyed by the instance's binding, not its id, at most 256 per instance (`LeaseWireLimits.MaxLeasesPerInstance`).
-The next acquire fails with the code `lease_limit` and a message that names the limit, which the plugin sees as a failed
-host call, and a check that lists more than 256 ids is `malformed_request`. An acquire that returns after its instance
+The next acquire fails with the code `limit_reached` for the resource `leases`, which the plugin sees as an
+`InvalidOperationException` that names the limit, and a check that lists more than 256 ids is `malformed_request`. An acquire that returns after its instance
 was unbound is refused `instance_unknown` and its lease is released.
 
 The pool keeps a local copy of each lease with its own deadline: the moment it sent the question the backend answered,
@@ -1309,16 +1333,20 @@ loses every lease. A pool that hears nothing from its backend loses each lease a
 backend's last renewal (`ClusterMutex:TimeToLive` minus the cluster safety margin), and at once when the session ends. A
 lease's `Lost` token is cancelled on the thread pool and never inline on a frame handler or the check loop, so a
 callback that blocks or throws holds nothing; `IsStillOwnedAsync` answers false from the moment the loss is known.
-The three lease calls travel under the instance's lease owner, apart from the owner of its other host calls. Disposing
+The three lease calls carry the instance as owner like its other host calls, and the check is a reserved call. Disposing
 a lease cancels `Lost`, sends `host.lease.release` and waits for the answer. A failed release is swallowed,
 because the backend releases a lease no check lists.
 A lost lease leaves the pool's table at once; disposing it later still sends the release. The pool refuses an acquire
 with `InvalidOperationException` until the instance is published, because only a published instance can be told that a
-lease is lost: a factory or constructor cannot take a lease, `StartAsync` can.
+lease is lost: a factory or constructor cannot take a lease, `StartAsync` can, and so can a feed handler that runs once
+the instance is live. The slot marks the instance published in the same step that makes it live, so no handler runs in
+between.
 
-Whenever the backend's mutex for a lease fires `Lost`, the backend tells the pool at once with `plugin.lease.lost`, an
-urgent call with a 2 s deadline (`PooledLeaseLimits.LossDeliveryDeadline`) that carries the instance as owner and
-counts toward neither the 48 nor the 16 of that owner. The
+Whenever the backend's mutex for a lease fires `Lost`, the backend tells the pool with `plugin.lease.lost`, a reserved
+call with a 2 s deadline (`PooledLeaseLimits.LossDeliveryDeadline`) that counts toward neither the 48 nor the 16 of the
+instance and waits behind no urgent call. Leases of one instance that are lost within 50 ms
+(`PooledLeaseLimits.LossBatchWindow`) of the first loss that opens the window travel in one notice, which lists them
+all; the 2 s count from the end of that 50 ms window, once the notice enters the gate. The
 backend does not dispose the lease: the pool releases it once the plugin has closed the connection, as an in-process
 plugin does. An answer, or the failure `instance_unknown`, is an acknowledgement. Anything else, no answer within 2 s
 included, abandons the replica: the backend logs at Warning "The pool did not acknowledge that a connection lease of the
@@ -1356,13 +1384,12 @@ arguments are checked as an in-process plugin checks them. Inside a forwarded ca
 `PluginHolderUnavailableException` with `AlreadyForwarded` and makes no host call. When the instance itself owns the
 resource, the member runs the plugin's own method inside the pool without a round trip, and the plugin's exception comes
 back unchanged. Otherwise the pool sends `host.holder.command`, `host.holder.raw-command` or `host.holder.resync` with a
-45 s deadline (`PoolLeaseLimits.HolderCallDeadline`), no lane and the owner of the instance's holder calls (the instance
-id with the suffix `/holder`, apart from the owner of its other calls), and the backend calls the same member of the
-instance's own facade, so that the call goes on as for an in-process plugin ([plugin calls go to the connection-lease
-holder](cluster.md#plugin-calls-go-to-the-connection-lease-holder)). A deadline that passes in the pool is an
-unconfirmed call. The holder's failures cross the session as codes: `holder_unavailable` with the reason in the data key
-`reason`, `holder_unconfirmed`, and `holder_failed` with the data key `reasonCode`. The pool rebuilds the SDK exception
-with the resource id the plugin passed; a `holder_unavailable` whose reason is not a member of
+45 s deadline (`PoolLeaseLimits.HolderCallDeadline`), no lane and the instance as owner, and the backend calls the same
+member of the instance's own facade, so that the call goes on as for an in-process plugin ([plugin calls go to the
+connection-lease holder](cluster.md#plugin-calls-go-to-the-connection-lease-holder)). A deadline that passes in the pool
+is an unconfirmed call. The holder's failures cross the session as codes: `holder_unavailable` with the reason in the
+data key `reason`, `holder_unconfirmed`, and `holder_failed` with the data key `reasonCode`. The pool rebuilds the SDK
+exception with the resource id the plugin passed; a `holder_unavailable` whose reason is not a member of
 `PluginHolderUnavailableReason` comes back as a failed host call.
 
 The forwarded mark travels in the request. When the holder side of the backend runs a forwarded call on a pooled
@@ -1407,14 +1434,15 @@ The backend logs the exit code with the pool id when the process ends.
 
 On shutdown the backend first removes the replica from the published set and signals its `Lost` token, so nothing keeps
 using a replica that is going away; unlike a lost session, it does not wait for the process to exit first. It then sends
-`pool.shutdown` through the replica's gate as an urgent call with `ShutdownTimeout` as the deadline. The call waits its
-turn in the urgent lane when 8 urgent calls are outstanding, and its deadline counts the time it waits. A call that is
-still waiting when the deadline passes is never sent: the pool is not asked, the backend logs that the shutdown was not
-acknowledged and carries on. The backend then ends its session and closes its pipe ends, which lets the pool exit. It
-waits up to `ShutdownTimeout` for the process to exit and kills it when it has not. The pool service is registered
-before the plugin host, so it stops after it and the pooled instances are stopped while the pool still runs, inside the
-host's shared shutdown budget (`Hosting:ShutdownTimeoutSeconds`). When the host gives up first, the backend exits, the
-pipes close and the pool exits by itself. Nothing is launched after the stop begins.
+`pool.shutdown` through the replica's gate as a reserved call with `ShutdownTimeout` as the deadline. The call starts at
+once whatever the urgent and ordinary calls hold; only 4 outstanding reserved calls make it wait, and its deadline
+counts the time it waits. A call that is still waiting when the deadline passes is never sent: the pool is not asked,
+the backend logs that the shutdown was not acknowledged and carries on. The backend then ends its session and closes its
+pipe ends, which lets the pool exit. It waits up to `ShutdownTimeout` for the process to exit and kills it when it has
+not. The pool service is registered before the plugin host, so it stops after it and the pooled instances are stopped
+while the pool still runs, inside the host's shared shutdown budget (`Hosting:ShutdownTimeoutSeconds`). When the host
+gives up first, the backend exits, the pipes close and the pool exits by itself. Nothing is launched after the stop
+begins.
 
 ## Flows
 

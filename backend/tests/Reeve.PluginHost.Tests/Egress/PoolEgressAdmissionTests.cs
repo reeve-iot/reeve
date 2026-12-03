@@ -117,7 +117,7 @@ public sealed class PoolEgressAdmissionTests
 
         var call = rig.Backend.Calls.Should().ContainSingle().Subject;
         call.Request.Should().Be(new EgressAdmitRequest(rig.InstanceId, "xn--bcher-kva.test", 443));
-        call.Options.Should().Be(new PoolCallOptions(PoolHostServices.CallDeadline, null, rig.InstanceId.ToString("N")));
+        (call.Options with { Binding = null }).Should().Be(new PoolCallOptions(PoolHostServices.CallDeadline, null, rig.InstanceId.ToString("N")));
     }
 
     [Fact]
@@ -175,7 +175,7 @@ public sealed class PoolEgressAdmissionTests
     {
         public Rig()
         {
-            Invoker = new HttpMessageInvoker(new PoolEgressAdmissionHandler(InstanceId, new HostCalls(InstanceId, Backend), new AdmittedEndpoints())
+            Invoker = new HttpMessageInvoker(new PoolEgressAdmissionHandler(InstanceId, new HostCalls(InstanceId, Guid.NewGuid(), Backend), new AdmittedEndpoints())
             {
                 InnerHandler = Inner,
             });

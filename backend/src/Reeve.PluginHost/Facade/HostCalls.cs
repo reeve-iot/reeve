@@ -7,22 +7,34 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.PluginHost.Facade;
 
-internal enum CallOwner
+internal sealed class HostCalls(Guid instanceId, Guid bindingId, IPoolCaller host)
 {
-    Instance,
-    Lease,
-    Holder,
-}
+    public static readonly IReadOnlySet<string> InternalFailureCodes = new HashSet<string>
+    {
+        PoolCallCodes.Busy,
+        HostFaultCodes.FacadeNotGranted,
+        HostFaultCodes.HostFailed,
+        PoolCallCodes.SessionEnded,
+        PluginCallCodes.InstanceUnknown,
+        PoolCallCodes.HandlerFailed,
+        PoolCallCodes.TargetUnknown,
+        PoolCallCodes.MalformedRequest,
+        PoolCallCodes.MalformedResponse,
+        PoolCallCodes.ResponseTooLarge,
+    };
 
-internal sealed class HostCalls(Guid instanceId, IPoolCaller host)
-{
+    private int closed;
+
     public Task<TResponse> OrderedAsync<TRequest, TResponse>(
         string target,
         TRequest request,
         JsonTypeInfo<TRequest> requestInfo,
         JsonTypeInfo<TResponse> responseInfo,
-        CancellationToken cancellationToken) =>
-        SendAsync(target, request, requestInfo, responseInfo, PoolHostServices.OptionsFor(instanceId), cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        ThrowIfClosed();
+        return SendAsync(target, request, requestInfo, responseInfo, OptionsFor(null, ordered: true, PoolCallClass.Normal), cancellationToken);
+    }
 
     public async Task<TResponse> OrderedAsync<TRequest, TResponse>(
         string target,
@@ -31,17 +43,9 @@ internal sealed class HostCalls(Guid instanceId, IPoolCaller host)
         JsonTypeInfo<TResponse> responseInfo,
         CancellationToken cancellationToken)
     {
-        TRequest request;
-        try
-        {
-            request = build();
-        }
-        catch (PoolCallException exception)
-        {
-            throw ToPluginException(exception, target);
-        }
-
-        return await SendAsync(target, request, requestInfo, responseInfo, PoolHostServices.OptionsFor(instanceId), cancellationToken).ConfigureAwait(false);
+        ThrowIfClosed();
+        var request = Build(target, build);
+        return await SendAsync(target, request, requestInfo, responseInfo, OptionsFor(null, ordered: true, PoolCallClass.Normal), cancellationToken).ConfigureAwait(false);
     }
 
     public Task<TResponse> CallAsync<TRequest, TResponse>(
@@ -51,26 +55,11 @@ internal sealed class HostCalls(Guid instanceId, IPoolCaller host)
         JsonTypeInfo<TResponse> responseInfo,
         CancellationToken cancellationToken,
         TimeSpan? deadline = null,
-        CallOwner owner = CallOwner.Instance) =>
-        SendAsync(
-            target,
-            request,
-            requestInfo,
-            responseInfo,
-            new PoolCallOptions(deadline ?? PoolHostServices.CallDeadline, null, OwnerOf(instanceId, owner)),
-            cancellationToken);
-
-    public static string HolderOwnerOf(Guid instanceId) => instanceId.ToString("N") + "/holder";
-
-    public static string LeaseOwnerOf(Guid instanceId) => instanceId.ToString("N") + "/lease";
-
-    private static string OwnerOf(Guid instanceId, CallOwner owner) =>
-        owner switch
-        {
-            CallOwner.Holder => HolderOwnerOf(instanceId),
-            CallOwner.Lease => LeaseOwnerOf(instanceId),
-            _ => instanceId.ToString("N"),
-        };
+        PoolCallClass callClass = PoolCallClass.Normal)
+    {
+        ThrowIfClosed();
+        return SendAsync(target, request, requestInfo, responseInfo, OptionsFor(deadline, ordered: false, callClass), cancellationToken);
+    }
 
     public async Task<TResponse> CallAsync<TRequest, TResponse>(
         string target,
@@ -80,46 +69,23 @@ internal sealed class HostCalls(Guid instanceId, IPoolCaller host)
         CancellationToken cancellationToken,
         TimeSpan? deadline = null)
     {
-        TRequest request;
-        try
-        {
-            request = build();
-        }
-        catch (PoolCallException exception)
-        {
-            throw ToPluginException(exception, target);
-        }
-
-        return await SendAsync(
-            target,
-            request,
-            requestInfo,
-            responseInfo,
-            new PoolCallOptions(deadline ?? PoolHostServices.CallDeadline, null, instanceId.ToString("N")),
-            cancellationToken).ConfigureAwait(false);
+        ThrowIfClosed();
+        var request = Build(target, build);
+        return await SendAsync(target, request, requestInfo, responseInfo, OptionsFor(deadline, ordered: false, PoolCallClass.Normal), cancellationToken).ConfigureAwait(false);
     }
-
-    private Task<TResponse> UrgentAsync<TRequest, TResponse>(
-        string target,
-        TRequest request,
-        JsonTypeInfo<TRequest> requestInfo,
-        JsonTypeInfo<TResponse> responseInfo,
-        TimeSpan? deadline) =>
-        SendAsync(
-            target,
-            request,
-            requestInfo,
-            responseInfo,
-            new PoolCallOptions(deadline ?? PoolHostServices.CallDeadline, null, instanceId.ToString("N"), Urgent: true),
-            CancellationToken.None);
 
     public TResponse Blocking<TRequest, TResponse>(
         string target,
         TRequest request,
         JsonTypeInfo<TRequest> requestInfo,
         JsonTypeInfo<TResponse> responseInfo,
-        TimeSpan? deadline = null) =>
-        UrgentAsync(target, request, requestInfo, responseInfo, deadline).GetAwaiter().GetResult();
+        TimeSpan? deadline = null)
+    {
+        ThrowIfClosed();
+        return SendAsync(target, request, requestInfo, responseInfo, OptionsFor(deadline, ordered: false, PoolCallClass.Urgent), CancellationToken.None).GetAwaiter().GetResult();
+    }
+
+    public void Close() => Interlocked.Exchange(ref closed, 1);
 
     public static Exception ToPluginException(PoolCallException exception, string target)
     {
@@ -136,14 +102,43 @@ internal sealed class HostCalls(Guid instanceId, IPoolCaller host)
                 new PeerPluginAmbiguousException(pluginTypeId, count),
             HostFaultCodes.HostCancelled => new OperationCanceledException(exception.Message),
             HostFaultCodes.PeerFailed => new PeerInvokeException(exception.Message),
-            HostFaultCodes.ArgumentInvalid => new ArgumentException(exception.Message),
+            HostFaultCodes.ArgumentInvalid or PluginCallCodes.ValueNotCarried => new ArgumentException(exception.Message),
             HostFaultCodes.InvalidOperation => new InvalidOperationException(exception.Message),
             HostFaultCodes.NotSupported => new NotSupportedException(exception.Message),
             HostFaultCodes.CryptographyFailed => new System.Security.Cryptography.CryptographicException(exception.Message),
+            HostFaultCodes.LimitReached => new HostLimitReachedException(exception.Message),
             PoolCallCodes.DeadlineExceeded => new TimeoutException(exception.Message),
             PoolCallCodes.RequestTooLarge => new ArgumentException($"The value passed to {target} does not fit into one call of {PoolFrameCodec.MaxFrameBytes} bytes."),
             _ => new HostCallFailedException(target, exception.Code, exception.Message, data),
         };
+    }
+
+    private PoolCallOptions OptionsFor(TimeSpan? deadline, bool ordered, PoolCallClass callClass) =>
+        new(
+            deadline ?? PoolHostServices.CallDeadline,
+            ordered ? instanceId.ToString("N") : null,
+            instanceId.ToString("N"),
+            callClass,
+            bindingId);
+
+    private static TRequest Build<TRequest>(string target, Func<TRequest> build)
+    {
+        try
+        {
+            return build();
+        }
+        catch (PoolCallException exception)
+        {
+            throw ToPluginException(exception, target);
+        }
+    }
+
+    private void ThrowIfClosed()
+    {
+        if (Volatile.Read(ref closed) != 0)
+        {
+            throw new ObjectDisposedException(nameof(HostCalls), $"The host services of the instance {instanceId:N} are disposed.");
+        }
     }
 
     private async Task<TResponse> SendAsync<TRequest, TResponse>(
@@ -154,6 +149,7 @@ internal sealed class HostCalls(Guid instanceId, IPoolCaller host)
         PoolCallOptions options,
         CancellationToken cancellationToken)
     {
+        ThrowIfClosed();
         try
         {
             return await host.CallAsync(target, request, requestInfo, responseInfo, options, cancellationToken).ConfigureAwait(false);

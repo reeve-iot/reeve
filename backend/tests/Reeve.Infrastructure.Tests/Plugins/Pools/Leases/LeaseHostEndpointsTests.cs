@@ -5,6 +5,7 @@ using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Pools.Leases;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
@@ -81,6 +82,7 @@ public sealed class LeaseHostEndpointsTests
     {
         private readonly SessionPair pair = new();
         private readonly PoolReplica replica;
+        private readonly PooledInstances instances;
 
         private EndpointRig(IPluginConnectionOwnership ownership, bool bindToAnotherReplica)
         {
@@ -90,9 +92,9 @@ public sealed class LeaseHostEndpointsTests
             var host = Substitute.For<IPluginHostServices>();
             host.TryGet<IPluginConnectionOwnership>().Returns(ownership);
             Binding = new PooledBinding(Guid.NewGuid(), bindToAnotherReplica ? PoolReplicaId.New() : replica.ReplicaId, host);
-            var instances = new PooledInstances();
+            instances = new PooledInstances();
             instances.Bind(Binding);
-            Leases = new PooledLeases(replicas, Options.Create(new ClusterMutexOptions()), new FakeTimeProvider(), NullLogger<PooledLeases>.Instance, new FakeHostLifetime());
+            Leases = new PooledLeases(new PoolCalls(() => replicas), Options.Create(new ClusterMutexOptions()), new FakeTimeProvider(), NullLogger<PooledLeases>.Instance, new FakeHostLifetime());
             new LeaseHostEndpoints(new HostEndpoints(instances, NullLogger<HostEndpoints>.Instance), Leases).Register(pair.A, replica.ReplicaId);
         }
 
@@ -112,7 +114,7 @@ public sealed class LeaseHostEndpointsTests
             TRequest request,
             System.Text.Json.Serialization.Metadata.JsonTypeInfo<TRequest> requestInfo,
             System.Text.Json.Serialization.Metadata.JsonTypeInfo<TResponse> responseInfo) =>
-            pair.B.CallAsync(target, request, requestInfo, responseInfo, null, null, CancellationToken.None).WaitAsync(LeaseRig.Guard);
+            pair.B.CallAsync(target, request, requestInfo, responseInfo, null, BindingMeta.For(instances, replica.ReplicaId, request, requestInfo), CancellationToken.None).WaitAsync(LeaseRig.Guard);
 
         public ValueTask DisposeAsync() => pair.DisposeAsync();
     }

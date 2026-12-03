@@ -1,10 +1,12 @@
 using System.Text.Json.Serialization.Metadata;
 using AwesomeAssertions;
 using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.Cluster;
 using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginHost.Storage;
 using Xunit;
 
 namespace Reeve.PluginHost.Tests.Facade;
@@ -14,6 +16,8 @@ public sealed class HostCallsTests
     private const string Target = "host.test-facade";
 
     private static readonly Guid InstanceId = Guid.Parse("0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0");
+
+    private static readonly Guid BindingId = Guid.Parse("a1b2c3d4-e5f6-4708-9a1b-2c3d4e5f6071");
 
     [Fact]
     public async Task A_permission_denial_becomes_the_permission_denied_exception_of_the_sdk()
@@ -216,7 +220,7 @@ public sealed class HostCallsTests
     public void A_blocking_call_answers_the_response_and_carries_the_owner()
     {
         var caller = new ScriptedCaller(null);
-        var calls = new HostCalls(InstanceId, caller);
+        var calls = new HostCalls(InstanceId, BindingId, caller);
 
         calls.Blocking(Target, new PoolEmpty(), Empty, Empty);
 
@@ -227,32 +231,32 @@ public sealed class HostCallsTests
     public void A_blocking_host_call_carries_the_deadline_it_was_given()
     {
         var caller = new ScriptedCaller(null);
-        var calls = new HostCalls(InstanceId, caller);
+        var calls = new HostCalls(InstanceId, BindingId, caller);
         var deadline = TimeSpan.FromSeconds(5);
 
         calls.Blocking(Target, new PoolEmpty(), Empty, Empty, deadline);
         calls.Blocking(Target, new PoolEmpty(), Empty, Empty);
 
         caller.Options.Select(options => options.Deadline).Should().Equal(deadline, PoolHostServices.CallDeadline);
-        caller.Options.Should().OnlyContain(options => options.Urgent && options.Lane == null && options.Owner == InstanceId.ToString("N"));
+        caller.Options.Should().OnlyContain(options => options.Class == PoolCallClass.Urgent && options.Lane == null && options.Owner == InstanceId.ToString("N"));
     }
 
     [Fact]
     public async Task A_blocking_call_reaches_the_gate_as_urgent_and_an_awaited_call_does_not()
     {
         var caller = new ScriptedCaller(null);
-        var calls = new HostCalls(InstanceId, caller);
+        var calls = new HostCalls(InstanceId, BindingId, caller);
 
         calls.Blocking(Target, new PoolEmpty(), Empty, Empty);
         await calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None);
 
-        caller.Options.Select(options => options.Urgent).Should().Equal(true, false);
+        caller.Options.Select(options => options.Class).Should().Equal(PoolCallClass.Urgent, PoolCallClass.Normal);
     }
 
     [Fact]
     public async Task A_cancelled_token_stays_a_cancellation()
     {
-        var calls = new HostCalls(InstanceId, new ScriptedCaller(null));
+        var calls = new HostCalls(InstanceId, BindingId, new ScriptedCaller(null));
         using var cancelled = new CancellationTokenSource();
         await cancelled.CancelAsync();
 
@@ -265,29 +269,29 @@ public sealed class HostCallsTests
     public async Task A_gated_call_carries_the_owner_and_no_lane()
     {
         var caller = new ScriptedCaller(null);
-        var calls = new HostCalls(InstanceId, caller);
+        var calls = new HostCalls(InstanceId, BindingId, caller);
 
         await calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None);
 
-        caller.Options.Should().ContainSingle().Which.Should().Be(new PoolCallOptions(PoolHostServices.CallDeadline, null, InstanceId.ToString("N")));
+        caller.Options.Should().ContainSingle().Which.Should().Be(new PoolCallOptions(PoolHostServices.CallDeadline, null, InstanceId.ToString("N"), PoolCallClass.Normal, BindingId));
     }
 
     [Fact]
     public async Task A_baseline_call_carries_the_lane_and_the_owner()
     {
         var caller = new ScriptedCaller(null);
-        var calls = new HostCalls(InstanceId, caller);
+        var calls = new HostCalls(InstanceId, BindingId, caller);
 
         await calls.OrderedAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None);
 
-        caller.Options.Should().ContainSingle().Which.Should().Be(new PoolCallOptions(TimeSpan.FromSeconds(30), InstanceId.ToString("N"), InstanceId.ToString("N")));
+        caller.Options.Should().ContainSingle().Which.Should().Be(new PoolCallOptions(TimeSpan.FromSeconds(30), InstanceId.ToString("N"), InstanceId.ToString("N"), PoolCallClass.Normal, BindingId));
     }
 
     [Fact]
     public async Task A_call_with_its_own_deadline_carries_it()
     {
         var caller = new ScriptedCaller(null);
-        var calls = new HostCalls(InstanceId, caller);
+        var calls = new HostCalls(InstanceId, BindingId, caller);
 
         await calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None, TimeSpan.FromMinutes(5));
 
@@ -298,7 +302,7 @@ public sealed class HostCallsTests
     public async Task A_request_with_a_null_in_a_required_member_reaches_the_plugin_as_a_failed_host_call_without_the_value()
     {
         await using var rig = await PoolRig.StartAsync();
-        var calls = new HostCalls(InstanceId, rig.Caller);
+        var calls = new HostCalls(InstanceId, BindingId, rig.Caller);
         var request = new CacheSetRequest(InstanceId, null!, "recognisable-value", null);
 
         var failure = await Assert.ThrowsAsync<HostCallFailedException>(
@@ -308,10 +312,136 @@ public sealed class HostCallsTests
         failure.Message.Should().Contain(Target).And.Contain("CacheSetRequest").And.Contain("'key'").And.NotContain("recognisable-value");
     }
 
+    [Fact]
+    public async Task Every_host_call_carries_the_binding()
+    {
+        var caller = new ScriptedCaller(null);
+        var calls = new HostCalls(InstanceId, BindingId, caller);
+
+        await calls.OrderedAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None);
+        await calls.OrderedAsync(Target, () => new PoolEmpty(), Empty, Empty, CancellationToken.None);
+        await calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None);
+        await calls.CallAsync(Target, () => new PoolEmpty(), Empty, Empty, CancellationToken.None);
+        await calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None, callClass: PoolCallClass.Reserved);
+        calls.Blocking(Target, new PoolEmpty(), Empty, Empty);
+
+        caller.Options.Should().HaveCount(6).And.OnlyContain(options => options.Binding == BindingId);
+    }
+
+    [Fact]
+    public async Task A_closed_host_calls_refuses_without_sending()
+    {
+        var caller = new ScriptedCaller(null);
+        var calls = new HostCalls(InstanceId, BindingId, caller);
+        calls.Close();
+
+        var ordered = () => calls.OrderedAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None);
+        var orderedBuilt = () => calls.OrderedAsync(Target, () => new PoolEmpty(), Empty, Empty, CancellationToken.None);
+        var plain = () => calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None);
+        var built = () => calls.CallAsync(Target, () => new PoolEmpty(), Empty, Empty, CancellationToken.None);
+        var blocking = () => calls.Blocking(Target, new PoolEmpty(), Empty, Empty);
+
+        await ordered.Should().ThrowAsync<ObjectDisposedException>().WithMessage($"*{InstanceId:N}*");
+        await orderedBuilt.Should().ThrowAsync<ObjectDisposedException>();
+        await plain.Should().ThrowAsync<ObjectDisposedException>();
+        await built.Should().ThrowAsync<ObjectDisposedException>();
+        blocking.Should().Throw<ObjectDisposedException>();
+        caller.Options.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Every_fault_code_the_backend_can_send_has_a_decision()
+    {
+        var data = new Dictionary<string, string>
+        {
+            [HostFaultData.Permission] = "devices.read",
+            [HostFaultData.PluginTypeId] = "acme.peer",
+            [HostFaultData.Detail] = "detail",
+            [HostFaultData.MatchCount] = "2",
+            [HostFaultData.Resource] = HostLimitResources.Handles,
+            [HostFaultData.Limit] = "4",
+            [LeaseFaultData.Reason] = Enum.GetNames<PluginHolderUnavailableReason>()[0],
+            [LeaseFaultData.ReasonCode] = "reason",
+        };
+        var undecided = new List<string>();
+        var codes = FaultCodes().ToList();
+        codes.Select(entry => entry.Code).Should().Contain([HostFaultCodes.LimitReached, PoolCallCodes.Busy, PluginCallCodes.InstanceUnknown, PluginCallCodes.ValueNotCarried]);
+
+        foreach (var (owner, code) in codes)
+        {
+            var mapped = HostCalls.ToPluginException(new PoolCallException(code, "failed", data), Target);
+            mapped = PoolStorageFaults.ToPluginException(mapped);
+            mapped = PoolHolderFaults.ToPluginException(mapped, "resource");
+            var deliberate = HostCalls.InternalFailureCodes.Contains(code);
+            if (mapped is HostCallFailedException != deliberate)
+            {
+                undecided.Add($"{owner}.{code}");
+            }
+        }
+
+        undecided.Should().BeEmpty("a code reaches a plugin as a public exception type or is on the deliberate list, never both and never neither");
+    }
+
+    [Fact]
+    public async Task A_value_the_host_cannot_carry_is_an_argument_exception()
+    {
+        var calls = Failing(PluginCallCodes.ValueNotCarried, "The value does not bind to DeviceEventRequest.");
+
+        var failure = await Assert.ThrowsAnyAsync<ArgumentException>(() => calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None));
+
+        failure.Message.Should().Contain("does not bind to DeviceEventRequest");
+    }
+
+    [Theory]
+    [InlineData(HostLimitResources.Handles, 64)]
+    [InlineData(HostLimitResources.Subscriptions, 8)]
+    [InlineData(HostLimitResources.Leases, 256)]
+    public async Task A_reached_limit_is_an_invalid_operation_naming_the_resource(string resource, int limit)
+    {
+        var calls = new HostCalls(InstanceId, BindingId, new ScriptedCaller(HostLimitRefusal.Reached(resource, limit)));
+
+        var failure = await Assert.ThrowsAnyAsync<InvalidOperationException>(() => calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None));
+
+        failure.Message.Should().Contain(resource).And.Contain(limit.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        failure.Should().NotBeOfType<HostCallFailedException>();
+    }
+
+    private static IEnumerable<(string Owner, string Code)> FaultCodes()
+    {
+        var classes = typeof(HostFaultCodes).Assembly.GetTypes()
+            .Where(type => type.IsAbstract && type.IsSealed && type.IsPublic && type.Name.EndsWith("Codes", StringComparison.Ordinal));
+        foreach (var type in classes)
+        {
+            foreach (var field in type.GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static).Where(field => field.IsLiteral))
+            {
+                var code = (string)field.GetRawConstantValue()!;
+                if (!BackendToPoolOnlyCodes.Contains(code))
+                {
+                    yield return (type.Name, code);
+                }
+            }
+        }
+    }
+
+    private static readonly HashSet<string> BackendToPoolOnlyCodes =
+    [
+        PluginCallCodes.AssemblyNotLoadable,
+        PluginCallCodes.TypeNotFound,
+        PluginCallCodes.FactoryFailed,
+        PluginCallCodes.InstanceExists,
+        PluginCallCodes.PreviousCopyRunning,
+        PluginCallCodes.CapabilityMissing,
+        PluginCallCodes.PluginFailed,
+        PluginCallCodes.PluginNotSupported,
+        PluginCallCodes.PluginArgumentInvalid,
+        PluginCallCodes.PluginForwardedAgain,
+        PluginCallCodes.PoolNotRunning,
+    ];
+
     private static JsonTypeInfo<PoolEmpty> Empty => PoolProtocolJson.Default.PoolEmpty;
 
     private static HostCalls Failing(string code, string message, params (string Key, string Value)[] data) =>
-        new(InstanceId, new ScriptedCaller(new PoolCallException(code, message, data.ToDictionary(pair => pair.Key, pair => pair.Value))));
+        new(InstanceId, BindingId, new ScriptedCaller(new PoolCallException(code, message, data.ToDictionary(pair => pair.Key, pair => pair.Value))));
 
     private sealed class ScriptedCaller(PoolCallException? failure) : IPoolCaller
     {

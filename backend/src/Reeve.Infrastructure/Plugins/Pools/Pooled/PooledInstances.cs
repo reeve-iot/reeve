@@ -17,6 +17,8 @@ internal sealed class PooledBinding(Guid instanceId, PoolReplicaId replicaId, IP
 
     public Guid InstanceId { get; } = instanceId;
 
+    public Guid BindingId { get; } = Guid.NewGuid();
+
     public PoolReplicaId ReplicaId { get; } = replicaId;
 
     public IPluginHostServices HostServices { get; } = hostServices;

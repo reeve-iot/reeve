@@ -14,16 +14,16 @@ internal sealed class PoolLogForwarder : IAsyncDisposable
     public const int MaxBatchCharacters = 150_000;
 
     private readonly Guid instanceId;
-    private readonly IPoolCaller host;
+    private readonly HostCalls calls;
     private readonly TimeProvider timeProvider;
     private readonly Channel<LogEntry> queue;
     private readonly Task loop;
     private int dropped;
 
-    public PoolLogForwarder(Guid instanceId, IPoolCaller host, TimeProvider timeProvider)
+    public PoolLogForwarder(Guid instanceId, HostCalls calls, TimeProvider timeProvider)
     {
         this.instanceId = instanceId;
-        this.host = host;
+        this.calls = calls;
         this.timeProvider = timeProvider;
         queue = Channel.CreateBounded<LogEntry>(
             new BoundedChannelOptions(QueueCapacity)
@@ -32,7 +32,7 @@ internal sealed class PoolLogForwarder : IAsyncDisposable
                 SingleReader = true,
             },
             _ => Interlocked.Increment(ref dropped));
-        loop = Task.Run(RunAsync);
+        loop = InstanceLoops.Run(RunAsync);
     }
 
     public void Enqueue(LogEntry entry) =>
@@ -90,18 +90,17 @@ internal sealed class PoolLogForwarder : IAsyncDisposable
             var reportedDropped = Interlocked.Exchange(ref dropped, 0);
             try
             {
-                await host.CallAsync(
+                await calls.OrderedAsync(
                     HostTargets.Log,
                     new LogBatch(instanceId, entries, reportedDropped),
                     PoolPluginJson.Default.LogBatch,
                     PoolProtocolJson.Default.PoolEmpty,
-                    PoolHostServices.OptionsFor(instanceId),
                     CancellationToken.None).ConfigureAwait(false);
             }
             catch (Exception exception)
             {
                 Interlocked.Add(ref dropped, reportedDropped + entries.Count);
-                if (exception is PoolCallException { Code: PoolCallCodes.SessionEnded })
+                if (exception is HostCallFailedException { Code: PoolCallCodes.SessionEnded } or ObjectDisposedException)
                 {
                     return;
                 }

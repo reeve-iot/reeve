@@ -88,7 +88,7 @@ internal sealed class PoolRig : IAsyncDisposable
         }
 
         return new CreateInstanceRequest(
-            instanceId,
+            instanceId, Guid.NewGuid(),
             "pool-fixture",
             PoolFixtureAssemblies.PathOf("PluginForPool"),
             values,

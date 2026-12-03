@@ -1202,7 +1202,7 @@ public sealed partial class PluginInstanceManager(
         }
         catch (Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginCallException exception)
         {
-            var wording = exception.Code == Reeve.Infrastructure.Plugins.Pools.Pooled.PooledCallFailures.PoolNotRunningCode
+            var wording = exception.Code == Reeve.PluginHost.Protocol.Plugins.PluginCallCodes.PoolNotRunning
                 ? $"The plugin type '{pluginTypeId}' cannot start while the default pool is not running ({exception.Code}): {exception.Message}"
                 : $"The plugin type '{pluginTypeId}' cannot run in the pool ({exception.Code}): {exception.Message}";
             throw new InvalidOperationException(wording, exception);

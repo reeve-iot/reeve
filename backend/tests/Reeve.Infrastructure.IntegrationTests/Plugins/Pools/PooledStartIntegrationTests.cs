@@ -176,6 +176,7 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
         return new PooledPluginTypes(
             new PluginTypeDescriptorStore(scopes, TimeProvider.System, NullLogger<PluginTypeDescriptorStore>.Instance),
             supervisor!,
+            new PoolCalls(() => supervisor!),
             instances,
             TimeProvider.System,
             Options.Create(new PluginPoolsOptions { Default = { Types = [FixtureTypeId] } }),

@@ -11,11 +11,6 @@ public static class FeedTargets
     public const string Typed = "plugin.feed.typed";
 }
 
-public static class FeedCodes
-{
-    public const string SubscriptionLimit = "subscription_limit";
-}
-
 [JsonConverter(typeof(JsonStringEnumConverter<FeedKind>))]
 public enum FeedKind
 {

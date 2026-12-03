@@ -78,4 +78,5 @@ public static class PluginCallCodes
     public const string ValueNotCarried = "value_not_carried";
     public const string PluginArgumentInvalid = "plugin_argument_invalid";
     public const string PluginForwardedAgain = "plugin_forwarded_again";
+    public const string PoolNotRunning = "pool_not_running";
 }

@@ -31,7 +31,7 @@ public sealed class PoolConnectionOwnershipTests
     }
 
     [Fact]
-    public async Task An_acquire_carries_the_lease_owner_and_no_lane()
+    public async Task An_acquire_carries_the_instance_as_owner_and_no_lane()
     {
         await using var rig = new Rig();
         rig.AnswerAcquire("lease-1", 27_000);
@@ -40,7 +40,7 @@ public sealed class PoolConnectionOwnershipTests
 
         var call = rig.Caller.CallsTo(LeaseTargets.Acquire).Should().ContainSingle().Subject;
         call.Request.Should().Be(new LeaseAcquireRequest(rig.InstanceId, "resource-1"));
-        call.Options.Should().Be(new PoolCallOptions(PoolHostServices.CallDeadline, null, HostCalls.LeaseOwnerOf(rig.InstanceId)));
+        (call.Options with { Binding = null }).Should().Be(new PoolCallOptions(PoolHostServices.CallDeadline, null, rig.InstanceId.ToString("N")));
     }
 
     [Fact]
@@ -49,7 +49,7 @@ public sealed class PoolConnectionOwnershipTests
         var instanceId = Guid.NewGuid();
         var caller = new ScriptedPoolCaller();
         await using var ownership = new PoolConnectionOwnership(
-            instanceId, new HostCalls(instanceId, caller), new FakeTimeProvider(), new RecordingLoggerFactory().CreateLogger("ownership"), ready: false);
+            instanceId, new HostCalls(instanceId, Guid.NewGuid(), caller), new FakeTimeProvider(), new RecordingLoggerFactory().CreateLogger("ownership"), ready: false);
 
         var acquire = () => ownership.TryAcquireAsync("resource-1").WaitAsync(Guard);
 
@@ -60,11 +60,11 @@ public sealed class PoolConnectionOwnershipTests
     [Fact]
     public async Task A_stub_obtained_while_the_instance_is_being_created_refuses_until_the_instance_is_published()
     {
-        var request = new CreateInstanceRequest(Guid.NewGuid(), "t", "a.dll", new Dictionary<string, string>(), "r", [], true, [], 0, [HostFacades.ConnectionOwnership]);
+        var request = new CreateInstanceRequest(Guid.NewGuid(), Guid.NewGuid(), "t", "a.dll", new Dictionary<string, string>(), "r", [], true, [], 0, [HostFacades.ConnectionOwnership]);
         var caller = new ScriptedPoolCaller();
         caller.Script(LeaseTargets.Acquire, _ => new LeaseAcquireResponse("lease-1", 27_000));
         caller.Script(LeaseTargets.Release, _ => new PoolEmpty());
-        var calls = new HostCalls(request.InstanceId, caller);
+        var calls = new HostCalls(request.InstanceId, Guid.NewGuid(), caller);
         await using var creating = new PoolFacades(request, calls, new FakeTimeProvider(), new RecordingLoggerFactory().CreateLogger("facades"));
         var early = creating.TryGet<IPluginConnectionOwnership>()!;
 
@@ -99,13 +99,12 @@ public sealed class PoolConnectionOwnershipTests
         await using var rig = new Rig();
         rig.Caller.Script(
             LeaseTargets.Acquire,
-            _ => throw new PoolCallException(LeaseFaultCodes.LeaseLimit, "The instance holds 256 connection leases, the most one instance may hold."));
+            _ => throw HostLimitRefusal.Reached(HostLimitResources.Leases, 256));
 
         var acquire = () => rig.Ownership.TryAcquireAsync("resource-1");
 
-        var failure = (await acquire.Should().ThrowAsync<HostCallFailedException>()).Which;
-        failure.Code.Should().Be(LeaseFaultCodes.LeaseLimit);
-        failure.Message.Should().Contain("256 connection leases");
+        var failure = (await acquire.Should().ThrowAsync<InvalidOperationException>()).Which;
+        failure.Message.Should().Contain(HostLimitResources.Leases).And.Contain("256");
     }
 
     [Fact]
@@ -438,7 +437,7 @@ public sealed class PoolConnectionOwnershipTests
         (await lease.IsStillOwnedAsync()).Should().BeFalse();
         var release = rig.Caller.CallsTo(LeaseTargets.Release).Should().ContainSingle().Subject;
         release.Request.Should().Be(new LeaseReleaseRequest(rig.InstanceId, "lease-1"));
-        release.Options.Should().Be(new PoolCallOptions(PoolHostServices.CallDeadline, null, HostCalls.LeaseOwnerOf(rig.InstanceId)));
+        (release.Options with { Binding = null }).Should().Be(new PoolCallOptions(PoolHostServices.CallDeadline, null, rig.InstanceId.ToString("N")));
     }
 
     [Fact]
@@ -578,7 +577,7 @@ public sealed class PoolConnectionOwnershipTests
     {
         var caller = new ScriptedPoolCaller();
         var logs = new RecordingLoggerFactory();
-        var granted = new CreateInstanceRequest(Guid.NewGuid(), "type", "path", new Dictionary<string, string>(), "replica", [], true, [], 0, [HostFacades.ConnectionOwnership]);
+        var granted = new CreateInstanceRequest(Guid.NewGuid(), Guid.NewGuid(), "type", "path", new Dictionary<string, string>(), "replica", [], true, [], 0, [HostFacades.ConnectionOwnership]);
         var withheld = granted with { Facades = [] };
         await using var granting = new PoolHostServices(granted, caller, TimeProvider.System, logs);
         await using var without = new PoolHostServices(withheld, caller, TimeProvider.System, logs);
@@ -602,7 +601,7 @@ public sealed class PoolConnectionOwnershipTests
         public Rig(FakeTimeProvider? time = null)
         {
             Time = time ?? new FakeTimeProvider();
-            Ownership = new PoolConnectionOwnership(InstanceId, new HostCalls(InstanceId, Caller), Time, Logs.CreateLogger("ownership"));
+            Ownership = new PoolConnectionOwnership(InstanceId, new HostCalls(InstanceId, Guid.NewGuid(), Caller), Time, Logs.CreateLogger("ownership"));
             Caller.Script(LeaseTargets.Release, _ => new PoolEmpty());
         }
 

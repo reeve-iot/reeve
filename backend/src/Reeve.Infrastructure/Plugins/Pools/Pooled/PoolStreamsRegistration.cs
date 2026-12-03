@@ -16,7 +16,7 @@ internal static class PoolStreamsRegistration
         services.AddSingleton(sp => new FeedHostEndpoints(
             sp.GetRequiredService<HostEndpoints>(),
             sp.GetRequiredService<PooledHandles>(),
-            new LazyPoolReplicas(sp.GetRequiredService<IPoolReplicas>),
+            sp.GetRequiredService<PoolCalls>(),
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILogger<FeedHostEndpoints>>()));
         services.AddSingleton<IPoolHostEndpoints>(sp => sp.GetRequiredService<FeedHostEndpoints>());
