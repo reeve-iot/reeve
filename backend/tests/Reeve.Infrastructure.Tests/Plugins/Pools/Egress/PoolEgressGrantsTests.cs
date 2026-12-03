@@ -72,7 +72,7 @@ public sealed class PoolEgressGrantsTests
         credentials.Username.Should().Be(binding.SubjectId.ToString("N"));
         Convert.FromBase64String(credentials.Password.Replace('-', '+').Replace('_', '/') + "=").Should().HaveCount(32);
         credentials.Password.Contains('=').Should().BeFalse("the password is unpadded base64url");
-        Authenticate(grants, credentials).Should().NotBeNull().And.Match<PoolEgressGrant>(grant => grant.InstanceId == binding.SubjectId);
+        Authenticate(grants, credentials).Should().NotBeNull().And.Match<PoolEgressGrant>(grant => grant.SubjectId == binding.SubjectId);
         Authenticate(grants, credentials with { Password = credentials.Password + "x" }).Should().BeNull();
         Authenticate(grants, credentials with { Password = SwapCharacter(credentials.Password, credentials.Password.Length - 1) }).Should().BeNull();
         Authenticate(grants, credentials with { Password = SwapCharacter(credentials.Password, 0) }).Should().BeNull();

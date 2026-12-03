@@ -39,7 +39,7 @@ public sealed class PooledEgressStartTests
         settings.Username.Should().Be(instance.Id.ToString("N"));
         settings.ConnectTimeoutMs.Should().Be(7000);
         settings.MaxResponseContentBufferBytes.Should().Be(Rig.GateBufferBytes);
-        rig.Authenticate(settings).Should().NotBeNull().And.Match<PoolEgressGrant>(grant => grant.InstanceId == instance.Id);
+        rig.Authenticate(settings).Should().NotBeNull().And.Match<PoolEgressGrant>(grant => grant.SubjectId == instance.Id);
         await instance.Plugin.DisposeAsync();
     }
 

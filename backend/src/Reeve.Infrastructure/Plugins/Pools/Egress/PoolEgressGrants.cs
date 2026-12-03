@@ -29,9 +29,9 @@ internal sealed partial class PoolEgressGrant
     private int limitReported;
     private int dialLimitReported;
 
-    public PoolEgressGrant(Guid instanceId, PluginEgressGate gate, byte[] username, byte[] password, ILogger logger)
+    public PoolEgressGrant(Guid subjectId, PluginEgressGate gate, byte[] username, byte[] password, ILogger logger)
     {
-        InstanceId = instanceId;
+        SubjectId = subjectId;
         Gate = gate;
         usernameBytes = username;
         passwordBytes = password;
@@ -39,7 +39,7 @@ internal sealed partial class PoolEgressGrant
         Closed = closedSource.Token;
     }
 
-    public Guid InstanceId { get; }
+    public Guid SubjectId { get; }
 
     public PluginEgressGate Gate { get; }
 
@@ -128,12 +128,12 @@ internal sealed partial class PoolEgressGrant
         }
         catch (AggregateException exception)
         {
-            LogCancellationFailed(logger, exception, InstanceId);
+            LogCancellationFailed(logger, exception, SubjectId);
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "A callback on the closed egress grant of plugin instance {InstanceId:N} failed.")]
-    private static partial void LogCancellationFailed(ILogger logger, Exception exception, Guid instanceId);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A callback on the closed egress grant of the binding subject {SubjectId:N} failed.")]
+    private static partial void LogCancellationFailed(ILogger logger, Exception exception, Guid subjectId);
 }
 
 internal sealed class PoolEgressGrants(ILogger<PoolEgressGrants> logger) : IPooledBindingCleanup

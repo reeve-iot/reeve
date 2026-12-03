@@ -18,7 +18,7 @@ internal sealed class PoolEgressAccess(PoolEgressGrants grants, PoolEgressProxy 
         try
         {
             var gate = binding.HostServices.TryGet<PluginEgressGate>()
-                ?? throw new InvalidOperationException("The instance's host services lost their egress gate.");
+                ?? throw new InvalidOperationException("The binding's host services lost their egress gate.");
             var endPoint = proxy.EndPoint;
             return new PoolEgressSettings(
                 endPoint.Address.ToString(),

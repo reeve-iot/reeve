@@ -77,7 +77,7 @@ internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<P
         {
             if (disposed || unbound.TryGetValue(binding, out _))
             {
-                refusal = new PoolCallException(PluginCallCodes.InstanceUnknown, "The instance is no longer bound to this pool replica.");
+                refusal = new PoolCallException(PluginCallCodes.InstanceUnknown, "The binding is no longer bound to this pool replica.");
             }
             else
             {
@@ -101,7 +101,7 @@ internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<P
                 }
                 else if (handles.ContainsKey(handleId))
                 {
-                    refusal = new PoolCallException(HostFaultCodes.ArgumentInvalid, "The instance already holds a handle with that id.");
+                    refusal = new PoolCallException(HostFaultCodes.ArgumentInvalid, "The binding already holds a handle with that id.");
                 }
                 else
                 {
@@ -138,7 +138,7 @@ internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<P
                 || !handles.TryGetValue(handleId, out entry!)
                 || entry.Resource is not T)
             {
-                throw new PoolCallException(HandleCodes.Unknown, "The instance holds no such handle.");
+                throw new PoolCallException(HandleCodes.Unknown, "The binding holds no such handle.");
             }
 
             if (entry.InUse)
