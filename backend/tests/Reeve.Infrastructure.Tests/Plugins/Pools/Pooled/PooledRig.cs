@@ -62,7 +62,7 @@ internal sealed class PooledRig : IAsyncDisposable
         Replicas = new FixedReplicas(new PoolReplica(PoolIds.Default, ReplicaId, Environment.ProcessId, Calls, lost.Token));
         var assemblyPath = PoolFixtureAssemblies.PathOf("PluginForPool");
         Descriptor = new PluginTypeDescriber().Describe(new DescribeTypeRequest(assemblyPath, FixtureTypeId));
-        Factory = new PooledPluginFactory(Descriptor, assemblyPath, Replicas, new PoolCalls(() => Replicas), Bindings, Time, PooledEgressParts.WithoutGates);
+        Factory = new PooledPluginFactory(Descriptor, assemblyPath, "sha", Replicas, new PoolCalls(() => Replicas), Bindings, Time, PooledEgressParts.WithoutGates);
     }
 
     public bool CopiesEndedBeforeTeardown => Volatile.Read(ref copiesEndedBeforeTeardown);

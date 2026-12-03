@@ -221,32 +221,32 @@ public sealed class HostCallsTests
     public void A_blocking_call_answers_the_response_and_carries_the_owner()
     {
         var caller = new ScriptedCaller(null);
-        var calls = new HostCalls(InstanceId, BindingId, caller);
+        var calls = new HostCalls(TestIdentity.Of(InstanceId, BindingId), caller);
 
         calls.Blocking(Target, new PoolEmpty(), Empty, Empty);
 
-        caller.Options.Should().ContainSingle().Which.Owner.Should().Be(InstanceId.ToString("N"));
+        caller.Options.Should().ContainSingle().Which.Owner.Should().Be(PoolOwners.Instance(InstanceId));
     }
 
     [Fact]
     public void A_blocking_host_call_carries_the_deadline_it_was_given()
     {
         var caller = new ScriptedCaller(null);
-        var calls = new HostCalls(InstanceId, BindingId, caller);
+        var calls = new HostCalls(TestIdentity.Of(InstanceId, BindingId), caller);
         var deadline = TimeSpan.FromSeconds(5);
 
         calls.Blocking(Target, new PoolEmpty(), Empty, Empty, deadline);
         calls.Blocking(Target, new PoolEmpty(), Empty, Empty);
 
         caller.Options.Select(options => options.Deadline).Should().Equal(deadline, PoolDeadlines.Call);
-        caller.Options.Should().OnlyContain(options => options.Class == PoolCallClass.Urgent && options.Lane == null && options.Owner == InstanceId.ToString("N"));
+        caller.Options.Should().OnlyContain(options => options.Class == PoolCallClass.Urgent && options.Lane == null && options.Owner == PoolOwners.Instance(InstanceId));
     }
 
     [Fact]
     public async Task A_blocking_call_reaches_the_gate_as_urgent_and_an_awaited_call_does_not()
     {
         var caller = new ScriptedCaller(null);
-        var calls = new HostCalls(InstanceId, BindingId, caller);
+        var calls = new HostCalls(TestIdentity.Of(InstanceId, BindingId), caller);
 
         calls.Blocking(Target, new PoolEmpty(), Empty, Empty);
         await calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None);
@@ -257,7 +257,7 @@ public sealed class HostCallsTests
     [Fact]
     public async Task A_cancelled_token_stays_a_cancellation()
     {
-        var calls = new HostCalls(InstanceId, BindingId, new ScriptedCaller(null));
+        var calls = new HostCalls(TestIdentity.Of(InstanceId, BindingId), new ScriptedCaller(null));
         using var cancelled = new CancellationTokenSource();
         await cancelled.CancelAsync();
 
@@ -270,29 +270,47 @@ public sealed class HostCallsTests
     public async Task A_gated_call_carries_the_owner_and_no_lane()
     {
         var caller = new ScriptedCaller(null);
-        var calls = new HostCalls(InstanceId, BindingId, caller);
+        var calls = new HostCalls(TestIdentity.Of(InstanceId, BindingId), caller);
 
         await calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None);
 
-        caller.Options.Should().ContainSingle().Which.Should().Be(new PoolCallOptions(PoolDeadlines.Call, null, InstanceId.ToString("N"), PoolCallClass.Normal, BindingId));
+        caller.Options.Should().ContainSingle().Which.Should().Be(new PoolCallOptions(PoolDeadlines.Call, null, PoolOwners.Instance(InstanceId), PoolCallClass.Normal, BindingId));
     }
 
     [Fact]
-    public async Task A_baseline_call_carries_the_lane_and_the_owner()
+    public async Task An_instance_host_call_has_the_instance_as_owner_and_its_binding_as_lane()
     {
         var caller = new ScriptedCaller(null);
-        var calls = new HostCalls(InstanceId, BindingId, caller);
+        var calls = new HostCalls(TestIdentity.Of(InstanceId, BindingId), caller);
 
         await calls.OrderedAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None);
+        await calls.OrderedAsync(Target, () => new PoolEmpty(), Empty, Empty, CancellationToken.None);
+        await calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None);
 
-        caller.Options.Should().ContainSingle().Which.Should().Be(new PoolCallOptions(TimeSpan.FromSeconds(30), InstanceId.ToString("N"), InstanceId.ToString("N"), PoolCallClass.Normal, BindingId));
+        caller.Options.Take(2).Should().OnlyContain(options =>
+            options.Owner == PoolOwners.Instance(InstanceId) && options.Binding == BindingId && options.Lane == PoolOwners.Lane(BindingId) && options.Lane != PoolOwners.Instance(InstanceId));
+        caller.Options[2].Should().Be(new PoolCallOptions(PoolDeadlines.Call, null, PoolOwners.Instance(InstanceId), PoolCallClass.Normal, BindingId));
+    }
+
+    [Fact]
+    public async Task A_type_scope_host_call_has_the_type_as_owner_and_its_binding_as_lane()
+    {
+        var caller = new ScriptedCaller(null);
+        var identity = new HostCallIdentity(Guid.NewGuid(), BindingId, PoolOwners.Type("Vendor.Thing"), false);
+        var calls = new HostCalls(identity, caller);
+
+        await calls.OrderedAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None);
+        await calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None);
+
+        caller.Options[0].Should().Be(new PoolCallOptions(PoolDeadlines.Call, PoolOwners.Lane(BindingId), PoolOwners.Type("Vendor.Thing"), PoolCallClass.Normal, BindingId));
+        caller.Options[1].Should().Be(new PoolCallOptions(PoolDeadlines.Call, null, PoolOwners.Type("Vendor.Thing"), PoolCallClass.Normal, BindingId));
     }
 
     [Fact]
     public async Task A_call_with_its_own_deadline_carries_it()
     {
         var caller = new ScriptedCaller(null);
-        var calls = new HostCalls(InstanceId, BindingId, caller);
+        var calls = new HostCalls(TestIdentity.Of(InstanceId, BindingId), caller);
 
         await calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None, TimeSpan.FromMinutes(5));
 
@@ -303,7 +321,7 @@ public sealed class HostCallsTests
     public async Task A_request_with_a_null_in_a_required_member_reaches_the_plugin_as_a_failed_host_call_without_the_value()
     {
         await using var rig = await PoolRig.StartAsync();
-        var calls = new HostCalls(InstanceId, BindingId, rig.Caller);
+        var calls = new HostCalls(TestIdentity.Of(InstanceId, BindingId), rig.Caller);
         var request = new CacheSetRequest(InstanceId, null!, "recognisable-value", null);
 
         var failure = await Assert.ThrowsAsync<HostCallFailedException>(
@@ -317,7 +335,7 @@ public sealed class HostCallsTests
     public async Task Every_host_call_carries_the_binding()
     {
         var caller = new ScriptedCaller(null);
-        var calls = new HostCalls(InstanceId, BindingId, caller);
+        var calls = new HostCalls(TestIdentity.Of(InstanceId, BindingId), caller);
 
         await calls.OrderedAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None);
         await calls.OrderedAsync(Target, () => new PoolEmpty(), Empty, Empty, CancellationToken.None);
@@ -333,7 +351,7 @@ public sealed class HostCallsTests
     public async Task A_closed_host_calls_refuses_without_sending()
     {
         var caller = new ScriptedCaller(null);
-        var calls = new HostCalls(InstanceId, BindingId, caller);
+        var calls = new HostCalls(TestIdentity.Of(InstanceId, BindingId), caller);
         calls.Close();
 
         var ordered = () => calls.OrderedAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None);
@@ -399,7 +417,7 @@ public sealed class HostCallsTests
     [InlineData(HostLimitResources.Leases, 256)]
     public async Task A_reached_limit_is_an_invalid_operation_naming_the_resource(string resource, int limit)
     {
-        var calls = new HostCalls(InstanceId, BindingId, new ScriptedCaller(HostLimitRefusal.Reached(resource, limit)));
+        var calls = new HostCalls(TestIdentity.Of(InstanceId, BindingId), new ScriptedCaller(HostLimitRefusal.Reached(resource, limit)));
 
         var failure = await Assert.ThrowsAnyAsync<InvalidOperationException>(() => calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None));
 
@@ -442,7 +460,7 @@ public sealed class HostCallsTests
     private static JsonTypeInfo<PoolEmpty> Empty => PoolProtocolJson.Default.PoolEmpty;
 
     private static HostCalls Failing(string code, string message, params (string Key, string Value)[] data) =>
-        new(InstanceId, BindingId, new ScriptedCaller(new PoolCallException(code, message, data.ToDictionary(pair => pair.Key, pair => pair.Value))));
+        new(TestIdentity.Of(InstanceId, BindingId), new ScriptedCaller(new PoolCallException(code, message, data.ToDictionary(pair => pair.Key, pair => pair.Value))));
 
     private sealed class ScriptedCaller(PoolCallException? failure) : IPoolCaller
     {

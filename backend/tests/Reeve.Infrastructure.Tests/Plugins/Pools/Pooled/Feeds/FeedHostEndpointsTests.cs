@@ -47,7 +47,7 @@ public sealed class FeedHostEndpointsTests
         arrived.Snapshot.CapturedAtUtc.Should().Be(new DateTimeOffset(2026, 12, 2, 9, 15, 0, TimeSpan.Zero));
         arrived.Snapshot.SourceTimestampUtc.Should().Be(observed);
         arrived.Snapshot.CanonicalState.Should().BeEquivalentTo(canonical);
-        rig.Calls.OwnersOf(FeedTargets.State).Should().Equal(bound.Binding.SubjectId.ToString("N"));
+        rig.Calls.OwnersOf(FeedTargets.State).Should().Equal(PoolOwners.Instance(bound.Binding.SubjectId));
         rig.Calls.UrgencyOf(FeedTargets.State).Should().Equal(false);
     }
 
@@ -75,7 +75,7 @@ public sealed class FeedHostEndpointsTests
             arrived.Snapshot.Properties[key].GetRawText().Should().Be(value.GetRawText());
         }
 
-        rig.Calls.OwnersOf(FeedTargets.Typed).Should().Equal(bound.Binding.SubjectId.ToString("N"));
+        rig.Calls.OwnersOf(FeedTargets.Typed).Should().Equal(PoolOwners.Instance(bound.Binding.SubjectId));
         rig.Calls.UrgencyOf(FeedTargets.Typed).Should().Equal(false);
         rig.StateArrivals.Items.Should().BeEmpty();
     }
@@ -500,7 +500,7 @@ public sealed class FeedHostEndpointsTests
                 new PoolEmpty(),
                 PoolProtocolJson.Default.PoolEmpty,
                 PoolProtocolJson.Default.PoolEmpty,
-                new PoolCallOptions(Owner: bound.Binding.SubjectId.ToString("N")),
+                new PoolCallOptions(Owner: PoolOwners.Instance(bound.Binding.SubjectId)),
                 CancellationToken.None);
 
             await ping.WaitAsync(Guard);

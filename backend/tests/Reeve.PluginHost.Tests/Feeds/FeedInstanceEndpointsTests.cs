@@ -34,7 +34,7 @@ public sealed class FeedInstanceEndpointsTests
     private static async Task<Guid> CreateInstanceAsync(PoolRig rig, params string[] facades)
     {
         var id = Guid.NewGuid();
-        await rig.CreateAsync(rig.CreateRequest(id) with { Facades = facades });
+        await rig.CreateAsync(rig.CreateRequest(id).With(grant => grant with { Facades = facades }));
         return id;
     }
 
@@ -213,7 +213,7 @@ public sealed class FeedInstanceEndpointsTests
             gate.Wait(Guard);
         });
         var id = Guid.NewGuid();
-        Task creating = rig.CreateAsync(rig.CreateRequest(id) with { Facades = [HostFacades.DevicesRead] });
+        Task creating = rig.CreateAsync(rig.CreateRequest(id).With(grant => grant with { Facades = [HostFacades.DevicesRead] }));
 
         try
         {

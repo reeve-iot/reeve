@@ -48,7 +48,7 @@ internal sealed partial class PooledFeedSubscription : IAsyncDisposable, IPooled
         this.handles = handles;
         this.timeProvider = timeProvider;
         this.logger = logger;
-        owner = binding.SubjectId.ToString("N");
+        owner = PoolOwners.Instance(binding.SubjectId);
         switch (kind)
         {
             case FeedKind.State:

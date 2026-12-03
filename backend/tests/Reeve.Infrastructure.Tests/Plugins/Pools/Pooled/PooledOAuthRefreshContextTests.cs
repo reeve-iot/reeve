@@ -153,7 +153,7 @@ public sealed class PooledOAuthRefreshContextTests
     {
         rig.PoolCalls.CountOf(OAuthTargets.RefreshContextSet).Should().Be(sets);
         rig.PoolCalls.CountOf(OAuthTargets.RefreshContextClear).Should().Be(clears);
-        var owner = instanceId.ToString("N");
+        var owner = PoolOwners.Instance(instanceId);
         rig.PoolCalls.OwnersOf(OAuthTargets.RefreshContextSet).Should().OnlyContain(candidate => candidate == owner);
         rig.PoolCalls.OwnersOf(OAuthTargets.RefreshContextClear).Should().OnlyContain(candidate => candidate == owner);
         rig.PoolCalls.UrgencyOf(OAuthTargets.RefreshContextSet).Should().OnlyContain(urgent => urgent);

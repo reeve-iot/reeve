@@ -8,7 +8,7 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.PluginHost.Facade;
 
-internal sealed class HostCalls(Guid instanceId, Guid bindingId, IPoolCaller host)
+internal sealed class HostCalls(HostCallIdentity identity, IPoolCaller host)
 {
     public static readonly IReadOnlySet<string> InternalFailureCodes = new HashSet<string>
     {
@@ -117,10 +117,10 @@ internal sealed class HostCalls(Guid instanceId, Guid bindingId, IPoolCaller hos
     private PoolCallOptions OptionsFor(TimeSpan? deadline, bool ordered, PoolCallClass callClass) =>
         new(
             deadline ?? PoolDeadlines.Call,
-            ordered ? instanceId.ToString("N") : null,
-            instanceId.ToString("N"),
+            ordered ? PoolOwners.Lane(identity.BindingId) : null,
+            identity.Owner,
             callClass,
-            bindingId);
+            identity.BindingId);
 
     private static TRequest Build<TRequest>(string target, Func<TRequest> build)
     {
@@ -138,7 +138,7 @@ internal sealed class HostCalls(Guid instanceId, Guid bindingId, IPoolCaller hos
     {
         if (Volatile.Read(ref closed) != 0)
         {
-            throw new ObjectDisposedException(nameof(HostCalls), $"The host services of the instance {instanceId:N} are disposed.");
+            throw new ObjectDisposedException(nameof(HostCalls), $"The host services of {identity.Owner} are disposed.");
         }
     }
 

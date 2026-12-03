@@ -15,6 +15,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
 
     private readonly string pluginTypeId;
     private readonly string assemblyPath;
+    private readonly string assemblySha256;
     private readonly IReadOnlyDictionary<string, string> config;
     private readonly IPluginHostServices host;
     private readonly IPoolReplicas replicas;
@@ -31,6 +32,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
         Guid instanceId,
         string pluginTypeId,
         string assemblyPath,
+        string assemblySha256,
         IReadOnlyDictionary<string, string> config,
         IPluginHostServices host,
         IPoolReplicas replicas,
@@ -42,6 +44,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
         InstanceId = instanceId;
         this.pluginTypeId = pluginTypeId;
         this.assemblyPath = assemblyPath;
+        this.assemblySha256 = assemblySha256;
         this.config = config;
         this.host = host;
         this.replicas = replicas;
@@ -237,7 +240,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
             responseInfo,
             deadline,
             cancellationToken,
-            InstanceId.ToString("N")).ConfigureAwait(false);
+            PoolOwners.Instance(InstanceId)).ConfigureAwait(false);
 
     private async Task<TResponse> InvokeAsync<TRequest, TResponse>(
         PoolReplicaId replicaId,
@@ -307,29 +310,8 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
         new(
             InstanceId,
             bound.BindingId,
-            pluginTypeId,
-            assemblyPath,
             config,
-            host.ReplicaId,
-            host.GrantedPermissions.ToList(),
-            host.GrantedDeviceTypes.IsAllTypes,
-            host.GrantedDeviceTypes.ToNames().ToList(),
-            (int)LowestEnabledLevel(),
-            Facades: PooledFacades.NamesHeldBy(host),
-            Egress: settings);
-
-    private LogLevel LowestEnabledLevel()
-    {
-        foreach (var level in Enum.GetValues<LogLevel>().Where(level => level != LogLevel.None).Order())
-        {
-            if (host.Logger.IsEnabled(level))
-            {
-                return level;
-            }
-        }
-
-        return LogLevel.None;
-    }
+            ScopeGrants.From(pluginTypeId, assemblyPath, assemblySha256, host, PooledFacades.NamesHeldBy(host), settings));
 
     private Exposed Expose(InstanceCapabilities capabilities)
     {

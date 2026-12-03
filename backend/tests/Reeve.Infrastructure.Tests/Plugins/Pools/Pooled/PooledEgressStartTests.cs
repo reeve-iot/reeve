@@ -33,7 +33,7 @@ public sealed class PooledEgressStartTests
         await instance.Plugin.StartAsync(CancellationToken.None);
 
         rig.Caller.Created.Count.Should().Be(1);
-        var settings = rig.Caller.Created[0].Egress!;
+        var settings = rig.Caller.Created[0].Grant.Egress!;
         settings.ProxyHost.Should().Be("127.0.0.1");
         settings.ProxyPort.Should().Be(rig.Parts.Proxy.EndPoint.Port);
         settings.Username.Should().Be(instance.Id.ToString("N"));
@@ -52,7 +52,7 @@ public sealed class PooledEgressStartTests
         await instance.Plugin.StartAsync(CancellationToken.None);
 
         rig.Caller.Created.Count.Should().Be(1);
-        (rig.Caller.Created[0].Egress is null).Should().BeTrue("the instance is created without egress settings");
+        (rig.Caller.Created[0].Grant.Egress is null).Should().BeTrue("the instance is created without egress settings");
         await instance.Plugin.DisposeAsync();
     }
 
@@ -65,7 +65,7 @@ public sealed class PooledEgressStartTests
         await instance.Plugin.StartAsync(CancellationToken.None);
 
         rig.Caller.Created.Count.Should().Be(1);
-        rig.Caller.Created[0].Facades.Should().Contain([HostFacades.HttpEgress, HostFacades.TlsTrust]);
+        rig.Caller.Created[0].Grant.Facades.Should().Contain([HostFacades.HttpEgress, HostFacades.TlsTrust]);
         await instance.Plugin.DisposeAsync();
     }
 
@@ -75,7 +75,7 @@ public sealed class PooledEgressStartTests
         await using var rig = await Rig.StartAsync();
         var instance = rig.NewInstance(withGate: true);
         await instance.Plugin.StartAsync(CancellationToken.None);
-        var settings = rig.Caller.Created.Single().Egress!;
+        var settings = rig.Caller.Created.Single().Grant.Egress!;
         rig.Authenticate(settings).Should().NotBeNull();
 
         await instance.Plugin.DisposeAsync();
@@ -95,7 +95,7 @@ public sealed class PooledEgressStartTests
         var start = () => instance.Plugin.StartAsync(CancellationToken.None);
 
         await start.Should().ThrowAsync<PooledPluginCallException>();
-        rig.Authenticate(rig.Caller.Created.Single().Egress!).Should().BeNull();
+        rig.Authenticate(rig.Caller.Created.Single().Grant.Egress!).Should().BeNull();
     }
 
     [Fact]
@@ -108,7 +108,7 @@ public sealed class PooledEgressStartTests
 
         var start = instance.Plugin.StartAsync(cancellation.Token);
         await rig.Caller.HeldAsync(LifecycleTargets.Create).WaitAsync(HangGuard);
-        var settings = rig.Caller.Created.Single().Egress!;
+        var settings = rig.Caller.Created.Single().Grant.Egress!;
         rig.Authenticate(settings).Should().NotBeNull();
         await cancellation.CancelAsync();
 
@@ -122,7 +122,7 @@ public sealed class PooledEgressStartTests
         await using var rig = await Rig.StartAsync();
         var instance = rig.NewInstance(withGate: true);
         await instance.Plugin.StartAsync(CancellationToken.None);
-        var settings = rig.Caller.Created.Single().Egress!;
+        var settings = rig.Caller.Created.Single().Grant.Egress!;
         var manager = Substitute.For<IPluginInstanceManager>();
         manager.RestartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<CallResult>(new CallResult.Failed("restart is not part of this test", null)));
@@ -149,13 +149,13 @@ public sealed class PooledEgressStartTests
         await using var rig = await Rig.StartAsync();
         var first = rig.NewInstance(withGate: true);
         await first.Plugin.StartAsync(CancellationToken.None);
-        var firstSettings = rig.Caller.Created.Single().Egress!;
+        var firstSettings = rig.Caller.Created.Single().Grant.Egress!;
         await first.Plugin.DisposeAsync();
 
         var second = rig.NewInstance(withGate: true, first.Id);
         await second.Plugin.StartAsync(CancellationToken.None);
 
-        var secondSettings = rig.Caller.Created.Last().Egress!;
+        var secondSettings = rig.Caller.Created.Last().Grant.Egress!;
         secondSettings.Username.Should().Be(firstSettings.Username);
         (secondSettings.Password == firstSettings.Password).Should().BeFalse("a restart draws a new password");
         rig.Authenticate(firstSettings).Should().BeNull();
@@ -169,12 +169,12 @@ public sealed class PooledEgressStartTests
         await using var rig = await Rig.StartAsync();
         var first = rig.NewInstance(withGate: true);
         await first.Plugin.StartAsync(CancellationToken.None);
-        var firstSettings = rig.Caller.Created.Single().Egress!;
+        var firstSettings = rig.Caller.Created.Single().Grant.Egress!;
 
         var second = rig.NewInstance(withGate: true, first.Id);
         await second.Plugin.StartAsync(CancellationToken.None);
 
-        var secondSettings = rig.Caller.Created.Last().Egress!;
+        var secondSettings = rig.Caller.Created.Last().Grant.Egress!;
         (secondSettings.Password == firstSettings.Password).Should().BeFalse("a restart draws a new password");
         rig.Authenticate(firstSettings).Should().BeNull();
         rig.Authenticate(secondSettings).Should().NotBeNull();
@@ -240,7 +240,7 @@ public sealed class PooledEgressStartTests
         var start = () => instance.Plugin.StartAsync(CancellationToken.None);
 
         await start.Should().ThrowAsync<PooledPluginCallException>();
-        rig.Authenticate(rig.Caller.Created.Single().Egress!).Should().BeNull();
+        rig.Authenticate(rig.Caller.Created.Single().Grant.Egress!).Should().BeNull();
     }
 
     private static PluginEgressGate NewGate(Guid instanceId) =>
@@ -282,7 +282,7 @@ public sealed class PooledEgressStartTests
             var poolReplica = new PoolReplica(PoolIds.Default, ReplicaId, Environment.ProcessId, Caller, lost.Token);
             replica = new Replica(poolReplica);
             Replicas = replica;
-            Factory = new PooledPluginFactory(Descriptor(), "/plugins/fixture.dll", Replicas, new PoolCalls(() => Replicas), Bindings, TimeProvider.System, parts.Access);
+            Factory = new PooledPluginFactory(Descriptor(), "/plugins/fixture.dll", "sha", Replicas, new PoolCalls(() => Replicas), Bindings, TimeProvider.System, parts.Access);
         }
 
         public PooledEgressParts Parts { get; }

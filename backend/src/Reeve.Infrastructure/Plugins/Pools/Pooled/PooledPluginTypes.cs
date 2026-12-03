@@ -23,7 +23,7 @@ internal sealed class PooledPluginTypes(
 
     public async Task<IPluginFactory> ResolveAsync(string pluginTypeId, string assemblyPath, CancellationToken cancellationToken)
     {
-        var hash = await HashAsync(assemblyPath, cancellationToken).ConfigureAwait(false);
+        var hash = await PluginAssemblyHash.ComputeAsync(assemblyPath, cancellationToken).ConfigureAwait(false);
         var descriptor = await store.FindAsync(PoolIds.Default, pluginTypeId, hash, cancellationToken).ConfigureAwait(false);
         if (descriptor is null)
         {
@@ -38,21 +38,7 @@ internal sealed class PooledPluginTypes(
             await store.SaveAsync(PoolIds.Default, descriptor, hash, cancellationToken).ConfigureAwait(false);
         }
 
-        return new PooledPluginFactory(descriptor, assemblyPath, replicas, calls, bindings, timeProvider, egress);
-    }
-
-    private static async Task<string> HashAsync(string assemblyPath, CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await PluginAssemblyShaHasher.ComputeAsync(assemblyPath, cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            throw new PooledPluginCallException(
-                PluginCallCodes.AssemblyNotLoadable,
-                $"The assembly {assemblyPath} cannot be read: {exception.Message}");
-        }
+        return new PooledPluginFactory(descriptor, assemblyPath, hash, replicas, calls, bindings, timeProvider, egress);
     }
 
     private async Task<PluginTypeDescriptor> DescribeAsync(string pluginTypeId, string assemblyPath, CancellationToken cancellationToken)

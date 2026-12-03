@@ -669,7 +669,7 @@ string enum a context reaches. A record that holds a secret overrides `PrintMemb
 is absent from its text: the egress settings (the proxy password), the OAuth refresh context and its set request (the
 client secret), `OAuthClientTokenSet` (the access and the refresh token) and the answer that carries it. The test that
 checks that no record prints its secret also lists the records that carry one without an override of their own
-(`CreateInstanceRequest` carries the egress settings, `PushDeviceListResponse` the device tokens), and fails for a wire
+(`ScopeGrant`, and `CreateInstanceRequest` through its `Grant`, carry the egress settings, `PushDeviceListResponse` the device tokens), and fails for a wire
 record with a member whose name says secret, password, token or credential that is not on its list.
 
 The target names are constants of the protocol library, one class per feature, each holding the `host.*` and `plugin.*`
@@ -837,9 +837,13 @@ slot of a cancelled call or of a call whose deadline passed at once, while the o
 call's handler has ended. When the other side holds more such calls than the spare slots cover, a call that the gate
 admitted can be answered `busy`, and an urgent call has no retry. A gate refuses a limit whose sum with the urgent and
 the reserved limit would reach the other side's 64. At most 16 of the 48 are for one owner, so that an instance with
-many slow calls cannot take every slot from the others. The owner is the instance: every host service call of an
+many slow calls cannot take every slot from the others. There is one owner per unit of plugin code, and every owner
+string comes from `PoolOwners` in the protocol library: `PoolOwners.Instance` makes `instance:` and the instance id in
+`N` format, and `PoolOwners.Type` makes `type:` and the lower-cased plugin type id for the code of a plugin type that is
+not an instance, so that all code of one type shares the 16 places and the two kinds of owner never collide, whatever a
+type id is spelled like. The owner of an instance is `PoolOwners.Instance`: every host service call of an
 instance, and the backend's command, resync, redescribe, notification and peer calls and state feed deliveries to it,
-carry the instance id as owner, while the backend's create, start, stop and dispose calls, its health read and its
+carry it as owner, while the backend's create, start, stop and dispose calls, its health read and its
 describe call carry none and are urgent, and the loss notice `plugin.lease.lost` is reserved. The lease calls and the
 holder calls of a pooled plugin have the instance as owner like its other host calls, so an instance that fills its 16
 places with calls of any kind delays only its own calls. The owner is a key of the sending gate only: it never crosses
@@ -882,8 +886,9 @@ The baseline host services call the backend through `host.log`, `host.audit`, `h
 `host.issue.clear`, `host.protect` and `host.unprotect`; each of these calls carries a 30 s deadline and the instance as
 its owner. The `host.lease.*` calls carry the instance as owner, with 30 s for acquire and release, and
 `host.lease.check` is a reserved call with 5 s; the `host.holder.*` calls carry 45 s and the instance as owner. The
-ordered calls (log, audit, device event and issues) also carry the instance's lane, so the backend handles one
-instance's ordered calls in the order they were sent; `host.protect` and `host.unprotect` carry no lane. Calls from the
+ordered calls (log, audit, device event and issues) also carry a lane, which is the binding id (`PoolOwners.Lane`), so
+the backend handles the ordered calls of one binding in the order they were sent, and the calls of a copy that outlived
+its restart do not queue behind those of its replacement; `host.protect` and `host.unprotect` carry no lane. Calls from the
 backend to the pool carry no lane: the manager's instance lane orders an instance's lifecycle calls, and the other calls
 to the pool are not ordered with respect to each other. Log entries are queued per instance (1024 at most, the oldest
 dropped and counted) and sent in batches of at most 100; a message or exception text is cut at 4096 characters and an
@@ -1055,8 +1060,13 @@ discovery, onboarding, HTTP endpoints, views, flows, drain and camera sources ar
 
 ### A pooled plugin's host services
 
-The backend names the gated facades the instance's host services hold in `CreateInstanceRequest.Facades` when it creates
-the instance. `TryGet<T>()` in the pool answers the stub registered for `T` when its facade name is among them and
+`plugin.create` carries a `CreateInstanceRequest` of the instance id, the binding id, the instance's configuration and a
+`ScopeGrant`. The grant holds what the instance is allowed, apart from who it is: the plugin type id, the assembly path
+and its SHA-256, the replica id, the granted permissions, the granted device types (a flag for all of them, or the
+names), the lowest log level the backend's logger enables, the gated facades and the egress settings. One function of
+the backend (`ScopeGrants.From`) derives it from the instance's host services. The pool loads an instance from the
+grant's assembly path and does not use the SHA-256 for an instance. The backend names the gated facades the instance's
+host services hold in `ScopeGrant.Facades` when it creates the instance. `TryGet<T>()` in the pool answers the stub registered for `T` when its facade name is among them and
 `null` when it is not, so a facade the grant does not hold reads the same in the pool as in the backend. The pool
 creates a stub at the first call, answers the same object afterwards and disposes it with the host services. The
 interface `IOutputPluginLocator` is not carried: `TryGet<T>()` answers `null` for it whatever the grant, and a type that
@@ -1100,7 +1110,7 @@ the replica the call came from, and a request that names another subject than th
 `instance_unknown`. The backend cannot tell which instance in the process
 made a call, so the pool process is the boundary.
 
-The baseline calls that carry the instance's lane are the log, audit, device event and issue calls. A gated call carries
+The baseline calls that carry the binding's lane are the log, audit, device event and issue calls. A gated call carries
 the owner and no lane: the plugin awaits it and orders its own calls, and a long call, such as a peer call or an awaited
 workload command, cannot hold up the instance's log entries and device events, or wait on its own lane for a plugin that
 calls back. A call has a deadline of 30 s that covers the time it waits at the gate; the lease and holder calls have the
@@ -1314,7 +1324,10 @@ a blocking, urgent call.
 the backend. The pool keeps one `PoolStateFeeds` per instance, the stub the host services create at the first use of
 either feed and dispose with the instance, and the table of handlers lives in it. The feeds themselves, the filter by
 the instance's device types and the ownership check stay in the backend: `host.feed.subscribe` subscribes a relay to the
-instance's own feed, so a pooled plugin sees the devices a plugin in the backend would.
+instance's own feed, so a pooled plugin sees the devices a plugin in the backend would. Host services that are not an
+instance's (`HostCallIdentity.ForInstance` is false) build no `PoolStateFeeds`: `Subscribe` of either feed throws
+`NotSupportedException` ("A state feed belongs to a plugin instance.") without a call, and every other member of
+`IDeviceReadAccess` works as for an instance.
 
 A subscription is a handle in `PooledHandles`, keyed by the binding, that is never closed for being idle, and a binding
 holds at most 8. The feed targets accept Instance bindings only, so a Type binding holds no subscription. The one beyond

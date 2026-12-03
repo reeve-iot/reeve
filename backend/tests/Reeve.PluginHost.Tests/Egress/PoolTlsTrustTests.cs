@@ -58,7 +58,7 @@ public sealed class PoolTlsTrustTests
         var call = rig.Backend.Calls.Should().ContainSingle().Subject;
         call.Target.Should().Be(EgressTargets.TlsRoots);
         call.Request.Should().Be(new InstanceRef(rig.InstanceId));
-        (call.Options with { Binding = null }).Should().Be(new PoolCallOptions(PoolTlsTrust.RootsDeadline, null, rig.InstanceId.ToString("N"), Class: PoolCallClass.Urgent));
+        (call.Options with { Binding = null }).Should().Be(new PoolCallOptions(PoolTlsTrust.RootsDeadline, null, PoolOwners.Instance(rig.InstanceId), Class: PoolCallClass.Urgent));
     }
 
     [Fact]
@@ -220,7 +220,7 @@ public sealed class PoolTlsTrustTests
 
     private sealed class Rig : IDisposable
     {
-        public Rig() => Trust = new PoolTlsTrust(InstanceId, new HostCalls(InstanceId, Guid.NewGuid(), Backend), Logs.CreateLogger("trust"));
+        public Rig() => Trust = new PoolTlsTrust(InstanceId, new HostCalls(TestIdentity.Of(InstanceId, Guid.NewGuid()), Backend), Logs.CreateLogger("trust"));
 
         public Guid InstanceId { get; } = Guid.NewGuid();
 

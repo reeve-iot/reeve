@@ -103,6 +103,7 @@ public sealed class PooledPeerTextTests
                 Guid.NewGuid(),
                 "pool-fixture",
                 "/plugins/fixture.dll",
+                "sha",
                 new Dictionary<string, string>(),
                 PoolHostFakes.Create().Host,
                 replicas,

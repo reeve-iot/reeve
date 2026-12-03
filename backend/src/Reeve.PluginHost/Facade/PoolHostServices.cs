@@ -15,21 +15,21 @@ internal sealed class PoolHostServices : IPluginHostServices, IAsyncDisposable
     private readonly HostCalls calls;
     private readonly PoolLogForwarder logForwarder;
 
-    public PoolHostServices(CreateInstanceRequest request, IPoolCaller host, TimeProvider timeProvider, ILoggerFactory loggerFactory)
+    public PoolHostServices(HostCallIdentity identity, ScopeGrant grant, IPoolCaller host, TimeProvider timeProvider, ILoggerFactory loggerFactory)
     {
-        PoolFacades.RequireProxySettings(request);
-        calls = new HostCalls(request.InstanceId, request.BindingId, host);
-        logForwarder = new PoolLogForwarder(request.InstanceId, calls, timeProvider);
-        Logger = new PoolLogger(logForwarder, (LogLevel)request.MinimumLogLevel);
-        Facades = new PoolFacades(request, calls, timeProvider, loggerFactory.CreateLogger<PoolFacades>(), Logger);
-        AuditSink = new PoolAuditSink(request.InstanceId, calls);
-        DeviceEvents = new PoolDeviceEventSink(request.InstanceId, calls);
-        IssueRegistry = new PoolIssueRegistry(request.InstanceId, calls);
-        DataProtector = new PoolDataProtector(request.InstanceId, calls);
-        RefreshContexts = new PoolOAuthRefreshContexts(request.InstanceId, calls);
-        ReplicaId = request.ReplicaId;
-        GrantedPermissions = request.GrantedPermissions.ToArray();
-        GrantedDeviceTypes = ScopeOf(request);
+        PoolFacades.RequireProxySettings(grant);
+        calls = new HostCalls(identity, host);
+        logForwarder = new PoolLogForwarder(identity.SubjectId, calls, timeProvider);
+        Logger = new PoolLogger(logForwarder, (LogLevel)grant.MinimumLogLevel);
+        Facades = new PoolFacades(identity, grant, calls, timeProvider, loggerFactory.CreateLogger<PoolFacades>(), Logger);
+        AuditSink = new PoolAuditSink(identity.SubjectId, calls);
+        DeviceEvents = new PoolDeviceEventSink(identity.SubjectId, calls);
+        IssueRegistry = new PoolIssueRegistry(identity.SubjectId, calls);
+        DataProtector = new PoolDataProtector(identity.SubjectId, calls);
+        RefreshContexts = new PoolOAuthRefreshContexts(identity.SubjectId, calls);
+        ReplicaId = grant.ReplicaId;
+        GrantedPermissions = grant.GrantedPermissions.ToArray();
+        GrantedDeviceTypes = ScopeOf(grant);
     }
 
     public IPluginAuditSink AuditSink { get; }
@@ -65,14 +65,14 @@ internal sealed class PoolHostServices : IPluginHostServices, IAsyncDisposable
         calls.Close();
     }
 
-    private static PluginDeviceTypeScope ScopeOf(CreateInstanceRequest request)
+    private static PluginDeviceTypeScope ScopeOf(ScopeGrant grant)
     {
-        if (request.AllDeviceTypesGranted)
+        if (grant.AllDeviceTypesGranted)
         {
             return PluginDeviceTypeScope.AllTypes;
         }
 
-        var scope = PluginDeviceTypeScope.FromNames(request.GrantedDeviceTypes);
+        var scope = PluginDeviceTypeScope.FromNames(grant.GrantedDeviceTypes);
         return scope.IsAllTypes ? PluginDeviceTypeScope.NoTypes : scope;
     }
 }

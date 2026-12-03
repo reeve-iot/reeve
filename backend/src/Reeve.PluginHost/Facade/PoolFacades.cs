@@ -20,32 +20,35 @@ internal sealed partial class PoolFacades : IAsyncDisposable
     private bool disposed;
     private bool published;
 
-    public PoolFacades(CreateInstanceRequest request, HostCalls calls, TimeProvider timeProvider, ILogger logger, ILogger? pluginLogger = null)
+    public PoolFacades(HostCallIdentity identity, ScopeGrant grant, HostCalls calls, TimeProvider timeProvider, ILogger logger, ILogger? pluginLogger = null)
     {
-        RequireProxySettings(request);
-        granted = request.Facades.ToHashSet(StringComparer.Ordinal);
+        RequireProxySettings(grant);
+        granted = grant.Facades.ToHashSet(StringComparer.Ordinal);
         this.logger = logger;
-        Add<IDeviceReadAccess>(HostFacades.DevicesRead, () => new PoolDeviceReadAccess(request.InstanceId, calls, TryGet<PoolStateFeeds>));
-        Add<IDeviceControlAccess>(HostFacades.DevicesControl, () => new PoolDeviceControlAccess(request.InstanceId, calls));
-        Add<IDeviceEventContribution>(HostFacades.DeviceEvents, () => new PoolDeviceEventContribution(request.InstanceId, calls));
-        Add<ISceneControlAccess>(HostFacades.Scenes, () => new PoolSceneControlAccess(request.InstanceId, calls));
-        Add<ISettingsStoreAccess>(HostFacades.Settings, () => new PoolSettingsStoreAccess(request.InstanceId, calls));
-        Add<IOAuthClientTokenAccess>(HostFacades.OAuthTokens, () => new PoolOAuthClientTokenAccess(request.InstanceId, calls));
-        Add<IPluginDistributedCache>(HostFacades.Cache, () => new PoolDistributedCache(request.InstanceId, calls));
-        Add<IPushDeviceAccess>(HostFacades.PushDevices, () => new PoolPushDeviceAccess(request.InstanceId, calls));
-        Add<IWorkloadCommandSender>(HostFacades.WorkloadCommands, () => new PoolWorkloadCommandSender(request.InstanceId, calls));
-        Add<IWorkloadObservationView>(HostFacades.WorkloadObservation, () => new PoolWorkloadObservationView(request.InstanceId, calls));
-        Add<IWorkloadEndpointResolver>(HostFacades.WorkloadEndpoints, () => new PoolWorkloadEndpointResolver(request.InstanceId, calls));
-        Add<IPeerPluginInvoke>(HostFacades.Peers, () => new PoolPeerInvoke(request.InstanceId, calls));
-        Add<IPluginConnectionOwnership>(HostFacades.ConnectionOwnership, () => new PoolConnectionOwnership(request.InstanceId, calls, timeProvider, logger, published));
-        PoolEgressFacades.Register(this, request, calls, timeProvider, pluginLogger ?? logger);
-        Add<IObjectStorageAccess>(HostFacades.Storage, () => new PoolObjectStorageAccess(new PoolObjectStorage(request.InstanceId, calls, timeProvider)));
-        Add<PoolStateFeeds>(HostFacades.DevicesRead, () => new PoolStateFeeds(request.InstanceId, calls, pluginLogger ?? logger));
+        Add<IDeviceReadAccess>(HostFacades.DevicesRead, () => new PoolDeviceReadAccess(identity, calls, TryGet<PoolStateFeeds>));
+        Add<IDeviceControlAccess>(HostFacades.DevicesControl, () => new PoolDeviceControlAccess(identity.SubjectId, calls));
+        Add<IDeviceEventContribution>(HostFacades.DeviceEvents, () => new PoolDeviceEventContribution(identity.SubjectId, calls));
+        Add<ISceneControlAccess>(HostFacades.Scenes, () => new PoolSceneControlAccess(identity.SubjectId, calls));
+        Add<ISettingsStoreAccess>(HostFacades.Settings, () => new PoolSettingsStoreAccess(identity.SubjectId, calls));
+        Add<IOAuthClientTokenAccess>(HostFacades.OAuthTokens, () => new PoolOAuthClientTokenAccess(identity.SubjectId, calls));
+        Add<IPluginDistributedCache>(HostFacades.Cache, () => new PoolDistributedCache(identity.SubjectId, calls));
+        Add<IPushDeviceAccess>(HostFacades.PushDevices, () => new PoolPushDeviceAccess(identity.SubjectId, calls));
+        Add<IWorkloadCommandSender>(HostFacades.WorkloadCommands, () => new PoolWorkloadCommandSender(identity.SubjectId, calls));
+        Add<IWorkloadObservationView>(HostFacades.WorkloadObservation, () => new PoolWorkloadObservationView(identity.SubjectId, calls));
+        Add<IWorkloadEndpointResolver>(HostFacades.WorkloadEndpoints, () => new PoolWorkloadEndpointResolver(identity.SubjectId, calls));
+        Add<IPeerPluginInvoke>(HostFacades.Peers, () => new PoolPeerInvoke(identity.SubjectId, calls));
+        Add<IPluginConnectionOwnership>(HostFacades.ConnectionOwnership, () => new PoolConnectionOwnership(identity.SubjectId, calls, timeProvider, logger, published));
+        PoolEgressFacades.Register(this, identity, grant, calls, timeProvider, pluginLogger ?? logger);
+        Add<IObjectStorageAccess>(HostFacades.Storage, () => new PoolObjectStorageAccess(new PoolObjectStorage(identity.SubjectId, calls, timeProvider)));
+        if (identity.ForInstance)
+        {
+            Add<PoolStateFeeds>(HostFacades.DevicesRead, () => new PoolStateFeeds(identity.SubjectId, calls, pluginLogger ?? logger));
+        }
     }
 
-    internal static void RequireProxySettings(CreateInstanceRequest request)
+    internal static void RequireProxySettings(ScopeGrant grant)
     {
-        if (request.Egress is null && request.Facades.Contains(HostFacades.HttpEgress))
+        if (grant.Egress is null && grant.Facades.Contains(HostFacades.HttpEgress))
         {
             throw new InvalidOperationException("The backend granted http.egress without proxy settings.");
         }

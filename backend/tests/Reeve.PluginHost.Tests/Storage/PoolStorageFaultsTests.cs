@@ -12,7 +12,7 @@ namespace Reeve.PluginHost.Tests.Storage;
 public sealed class PoolStorageFaultsTests
 {
     private static PoolObjectStorage StorageOver(ScriptedStorageCaller caller) =>
-        new(Guid.NewGuid(), new HostCalls(Guid.NewGuid(), Guid.NewGuid(), caller), TimeProvider.System);
+        new(Guid.NewGuid(), new HostCalls(TestIdentity.Of(Guid.NewGuid(), Guid.NewGuid()), caller), TimeProvider.System);
 
     [Fact]
     public async Task A_migration_in_progress_keeps_its_message_and_type()

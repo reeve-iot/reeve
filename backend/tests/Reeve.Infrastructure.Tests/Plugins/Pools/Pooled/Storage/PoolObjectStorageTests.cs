@@ -78,7 +78,7 @@ public sealed class PoolObjectStorageTests
 
         read.Should().Equal(data);
         rig.Calls.Targets.Should().Equal(StorageTargets.Put, StorageTargets.ReadOpen);
-        rig.Calls.OwnersOf(StorageTargets.Put).Should().Equal(rig.InstanceId.ToString("N"));
+        rig.Calls.OwnersOf(StorageTargets.Put).Should().Equal(PoolOwners.Instance(rig.InstanceId));
         rig.Calls.UrgencyOf(StorageTargets.Put).Should().Equal(false);
     }
 
@@ -299,7 +299,7 @@ public sealed class PoolObjectStorageTests
 
         limits.MaxObjectSizeBytes.Should().Be(12345);
         rig.Calls.UrgencyOf(StorageTargets.Limits).Should().Equal(true);
-        rig.Calls.OwnersOf(StorageTargets.Limits).Should().Equal(rig.InstanceId.ToString("N"));
+        rig.Calls.OwnersOf(StorageTargets.Limits).Should().Equal(PoolOwners.Instance(rig.InstanceId));
     }
 
     [Fact]
@@ -353,7 +353,7 @@ public sealed class PoolObjectStorageTests
             gated = new GatedPoolCaller(inner.Pair.B, inner.Pair.TimeB);
             Calls = new RecordingPoolCaller(gated);
             Calls.OnAnswered(StorageTargets.Close, () => closeAnswered.TrySetResult());
-            HostCalls = new HostCalls(inner.InstanceId, inner.Binding.BindingId, Calls);
+            HostCalls = new HostCalls(new HostCallIdentity(inner.InstanceId, inner.Binding.BindingId, PoolOwners.Instance(inner.InstanceId), true), Calls);
             Storage = new PoolObjectStorage(inner.InstanceId, HostCalls, TimeProvider.System);
         }
 

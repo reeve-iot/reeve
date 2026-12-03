@@ -960,6 +960,121 @@ public sealed class GatedPoolCallerTests
         return (JsonTypeInfo<Greeting>)options.GetTypeInfo(typeof(Greeting));
     }
 
+    [Fact]
+    public async Task Scopes_of_one_type_share_sixteen_places()
+    {
+        const int Scopes = 3;
+        var calls = PoolCallLimits.MaxOutstandingPerOwner * Scopes;
+        await using var pair = new SessionPair();
+        var peer = new GatedPeer(calls);
+        peer.Register(pair.B);
+        await pair.StartAsync();
+        using var caller = new GatedPoolCaller(pair.A, pair.TimeA);
+        var bindings = Enumerable.Range(0, Scopes).Select(_ => Guid.NewGuid()).ToList();
+
+        var held = Enumerable.Range(1, calls)
+            .Select(number => Call(caller, number, new PoolCallOptions(Owner: PoolOwners.Type("Vendor.Thing"), Binding: bindings[(number - 1) % Scopes])))
+            .ToList();
+        for (var number = 1; number <= PoolCallLimits.MaxOutstandingPerOwner; number++)
+        {
+            await peer.Entered(number).WaitAsync(HangGuard);
+        }
+
+        peer.Seen.Should().HaveCount(PoolCallLimits.MaxOutstandingPerOwner);
+        caller.Queued.Should().Be(calls - PoolCallLimits.MaxOutstandingPerOwner);
+        for (var number = 1; number <= calls; number++)
+        {
+            peer.Release(number);
+        }
+
+        await Task.WhenAll(held).WaitAsync(HangGuard);
+    }
+
+    [Fact]
+    public async Task A_second_type_starts_calls_while_the_first_fills_its_places()
+    {
+        var first = PoolCallLimits.MaxOutstandingPerOwner + 4;
+        var other = first + 1;
+        await using var pair = new SessionPair();
+        var peer = new GatedPeer(other);
+        peer.Register(pair.B);
+        await pair.StartAsync();
+        using var caller = new GatedPoolCaller(pair.A, pair.TimeA);
+
+        var held = Enumerable.Range(1, first).Select(number => Call(caller, number, new PoolCallOptions(Owner: PoolOwners.Type("Vendor.First")))).ToList();
+        for (var number = 1; number <= PoolCallLimits.MaxOutstandingPerOwner; number++)
+        {
+            await peer.Entered(number).WaitAsync(HangGuard);
+        }
+
+        held.Add(Call(caller, other, new PoolCallOptions(Owner: PoolOwners.Type("Vendor.Second"))));
+        await peer.Entered(other).WaitAsync(HangGuard);
+
+        peer.Seen.Should().BeEquivalentTo(Enumerable.Range(1, PoolCallLimits.MaxOutstandingPerOwner).Append(other));
+        for (var number = 1; number <= other; number++)
+        {
+            peer.Release(number);
+        }
+
+        await Task.WhenAll(held).WaitAsync(HangGuard);
+    }
+
+    [Fact]
+    public async Task Owner_strings_of_an_instance_and_a_type_never_collide()
+    {
+        var instanceId = Guid.NewGuid();
+        var typeSpelledAsInstance = instanceId.ToString("N");
+        var typeCalls = PoolCallLimits.MaxOutstandingPerOwner + 1;
+        var instanceCall = typeCalls + 1;
+        await using var pair = new SessionPair();
+        var peer = new GatedPeer(instanceCall);
+        peer.Register(pair.B);
+        await pair.StartAsync();
+        using var caller = new GatedPoolCaller(pair.A, pair.TimeA);
+
+        var held = Enumerable.Range(1, typeCalls).Select(number => Call(caller, number, new PoolCallOptions(Owner: PoolOwners.Type(typeSpelledAsInstance)))).ToList();
+        for (var number = 1; number <= PoolCallLimits.MaxOutstandingPerOwner; number++)
+        {
+            await peer.Entered(number).WaitAsync(HangGuard);
+        }
+
+        held.Add(Call(caller, instanceCall, new PoolCallOptions(Owner: PoolOwners.Instance(instanceId))));
+        await peer.Entered(instanceCall).WaitAsync(HangGuard);
+
+        peer.Seen.Should().HaveCount(PoolCallLimits.MaxOutstandingPerOwner + 1).And.Contain(instanceCall).And.NotContain(typeCalls);
+        caller.Queued.Should().Be(1);
+        for (var number = 1; number <= instanceCall; number++)
+        {
+            peer.Release(number);
+        }
+
+        await Task.WhenAll(held).WaitAsync(HangGuard);
+    }
+
+    [Fact]
+    public async Task Ordered_calls_of_two_bindings_of_one_owner_do_not_wait_on_each_other()
+    {
+        await using var pair = new SessionPair();
+        var peer = new GatedPeer(2);
+        peer.Register(pair.B);
+        await pair.StartAsync();
+        using var caller = new GatedPoolCaller(pair.A, pair.TimeA);
+        var owner = PoolOwners.Type("Vendor.Thing");
+        var bindingA = Guid.NewGuid();
+        var bindingB = Guid.NewGuid();
+
+        var parked = Call(caller, 1, new PoolCallOptions(Lane: PoolOwners.Lane(bindingA), Owner: owner, Binding: bindingA));
+        await peer.Entered(1).WaitAsync(HangGuard);
+        var other = Call(caller, 2, new PoolCallOptions(Lane: PoolOwners.Lane(bindingB), Owner: owner, Binding: bindingB));
+        await peer.Entered(2).WaitAsync(HangGuard);
+        peer.Release(2);
+        await other.WaitAsync(HangGuard);
+
+        parked.IsCompleted.Should().BeFalse();
+        peer.Release(1);
+        await parked.WaitAsync(HangGuard);
+    }
+
     private static Task<Greeting> Call(GatedPoolCaller caller, int number, CancellationToken cancellationToken = default) =>
         Call(caller, number, new PoolCallOptions(), cancellationToken);
 

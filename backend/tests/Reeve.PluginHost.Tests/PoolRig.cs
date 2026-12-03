@@ -79,17 +79,7 @@ internal sealed class PoolRig : IAsyncDisposable
             values["probe"] = probe.Path;
         }
 
-        return new CreateInstanceRequest(
-            instanceId, Guid.NewGuid(),
-            "pool-fixture",
-            PoolFixtureAssemblies.PathOf("PluginForPool"),
-            values,
-            ReplicaId,
-            [],
-            true,
-            [],
-            0,
-            Facades: [], Egress: null);
+        return new CreateInstanceRequest(instanceId, Guid.NewGuid(), values, new ScopeGrant("pool-fixture", PoolFixtureAssemblies.PathOf("PluginForPool"), "sha", ReplicaId, [], true, [], 0, [], null));
     }
 
     public Task<CreateInstanceResponse> CreateAsync(CreateInstanceRequest request, CancellationToken cancellationToken = default) =>

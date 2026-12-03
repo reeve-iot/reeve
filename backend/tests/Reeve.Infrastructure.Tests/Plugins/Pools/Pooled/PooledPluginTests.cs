@@ -301,9 +301,7 @@ public sealed class PooledPluginTests
     {
         await using var rig = await PooledRig.StartAsync();
         var instance = rig.NewInstance();
-        var request = new CreateInstanceRequest(
-            instance.InstanceId, Guid.NewGuid(), PooledRig.FixtureTypeId, PoolFixtureAssemblies.PathOf("PluginForPool"),
-            new Dictionary<string, string>(), rig.ReplicaId.Value.ToString("D"), [], true, [], 0, Facades: [], Egress: null);
+        var request = new CreateInstanceRequest(instance.InstanceId, Guid.NewGuid(), new Dictionary<string, string>(), new ScopeGrant(PooledRig.FixtureTypeId, PoolFixtureAssemblies.PathOf("PluginForPool"), "sha", rig.ReplicaId.Value.ToString("D"), [], true, [], 0, [], null));
         await rig.Calls.CallAsync(
             LifecycleTargets.Create, request, PoolPluginJson.Default.CreateInstanceRequest,
             PoolPluginJson.Default.CreateInstanceResponse, new PoolCallOptions(), CancellationToken.None);
@@ -395,7 +393,7 @@ public sealed class PooledPluginTests
     {
         await using var rig = await PooledRig.StartAsync();
         var instance = rig.NewInstance(("redescribe", "described"));
-        var owner = instance.InstanceId.ToString("N");
+        var owner = PoolOwners.Instance(instance.InstanceId);
         await instance.Plugin.StartAsync(CancellationToken.None);
         var input = instance.Plugin.TryGetCapability<IInputPlugin>()!;
         var sink = instance.Plugin.TryGetCapability<INotificationSink>()!;

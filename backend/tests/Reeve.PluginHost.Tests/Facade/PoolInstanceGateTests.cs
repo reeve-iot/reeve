@@ -91,7 +91,7 @@ public sealed class PoolInstanceGateTests
         public static Instance Create(IPoolCaller caller)
         {
             var id = Guid.NewGuid();
-            return new Instance(id, new HostCalls(id, Guid.NewGuid(), caller));
+            return new Instance(id, new HostCalls(TestIdentity.Of(id, Guid.NewGuid()), caller));
         }
 
         public List<Task> ParkEveryKind(int perKind)

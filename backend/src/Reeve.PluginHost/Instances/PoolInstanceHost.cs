@@ -243,7 +243,7 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
                 throw new PoolCallException(PluginCallCodes.PluginFailed, "The pool is shutting down and creates no instances.");
             }
 
-            var services = new PoolHostServices(request, host, timeProvider, loggerFactory);
+            var services = new PoolHostServices(new HostCallIdentity(request.InstanceId, request.BindingId, PoolOwners.Instance(request.InstanceId), true), request.Grant, host, timeProvider, loggerFactory);
             PoolInstance instance;
             try
             {
@@ -273,7 +273,7 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
         {
             context = NewContext(request);
             ContextCreated?.Invoke(context);
-            var factory = PoolFactoryScan.Find(Assemble(context, request.AssemblyPath), request.PluginTypeId);
+            var factory = PoolFactoryScan.Find(Assemble(context, request.Grant.AssemblyPath), request.Grant.PluginTypeId);
             var plugin = Create(factory, request, services);
             services.Facades.Attach(plugin);
             return new PoolInstance(request.InstanceId, plugin, context, services, slot, services.RefreshContexts.Forward);
@@ -289,11 +289,11 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
     {
         try
         {
-            return new PoolPluginLoadContext(request.AssemblyPath, $"Plugin.{request.PluginTypeId}.{request.InstanceId:N}");
+            return new PoolPluginLoadContext(request.Grant.AssemblyPath, $"Plugin.{request.Grant.PluginTypeId}.{request.InstanceId:N}");
         }
         catch (Exception exception)
         {
-            throw NotLoadable(request.AssemblyPath, exception);
+            throw NotLoadable(request.Grant.AssemblyPath, exception);
         }
     }
 

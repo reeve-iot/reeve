@@ -23,7 +23,7 @@ public sealed class PoolAnswerReaderTests
     private static (HostCalls Calls, ScriptedPoolCaller Caller) Rig()
     {
         var caller = new ScriptedPoolCaller();
-        return (new HostCalls(InstanceId, Guid.NewGuid(), caller), caller);
+        return (new HostCalls(TestIdentity.Of(InstanceId, Guid.NewGuid()), caller), caller);
     }
 
     private static async Task AssertInternalFailure(Func<Task> read)
@@ -59,7 +59,7 @@ public sealed class PoolAnswerReaderTests
     {
         var (calls, caller) = Rig();
         caller.Script(DeviceTargets.Get, _ => new DeviceResponse(Misfit()));
-        var read = new PoolDeviceReadAccess(InstanceId, calls, () => null);
+        var read = new PoolDeviceReadAccess(TestIdentity.Of(InstanceId), calls, () => null);
 
         await AssertInternalFailure(() => read.GetDeviceAsync(Guid.NewGuid(), CancellationToken.None));
     }
@@ -69,7 +69,7 @@ public sealed class PoolAnswerReaderTests
     {
         var (calls, caller) = Rig();
         caller.Script(DeviceTargets.Visible, _ => new DeviceListResponse(Misfit()));
-        var read = new PoolDeviceReadAccess(InstanceId, calls, () => null);
+        var read = new PoolDeviceReadAccess(TestIdentity.Of(InstanceId), calls, () => null);
 
         await AssertInternalFailure(() => read.GetVisibleDevicesAsync(CancellationToken.None));
     }

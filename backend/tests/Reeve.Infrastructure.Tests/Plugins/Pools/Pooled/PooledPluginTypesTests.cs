@@ -81,6 +81,24 @@ public sealed class PooledPluginTypesTests
     }
 
     [Fact]
+    public async Task The_hash_computed_to_find_the_descriptor_reaches_the_grant_of_the_create_request()
+    {
+        await using var rig = await PooledRig.StartAsync();
+        var hash = await PluginAssemblyShaHasher.ComputeAsync(FixturePath, CancellationToken.None);
+        var store = Substitute.For<IPluginTypeDescriptorStore>();
+        store.FindAsync(PoolIds.Default, PooledRig.FixtureTypeId, hash, Arg.Any<CancellationToken>()).Returns(rig.Descriptor);
+        var factory = await TypesOver(rig, store).ResolveAsync(PooledRig.FixtureTypeId, FixturePath, CancellationToken.None);
+        var plugin = factory.Create(Guid.NewGuid(), new Dictionary<string, string>(), PoolHostFakes.Create().Host);
+
+        await plugin.StartAsync(CancellationToken.None);
+
+        var grant = rig.Calls.RequestsTo<CreateInstanceRequest>(LifecycleTargets.Create).Should().ContainSingle().Subject.Grant;
+        grant.AssemblySha256.Should().Be(hash);
+        grant.AssemblyPath.Should().Be(FixturePath);
+        await plugin.DisposeAsync();
+    }
+
+    [Fact]
     public async Task A_missing_descriptor_is_described_through_the_pool_and_stored()
     {
         await using var rig = await PooledRig.StartAsync();

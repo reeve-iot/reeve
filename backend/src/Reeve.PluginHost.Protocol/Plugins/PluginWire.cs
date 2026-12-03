@@ -20,12 +20,10 @@ public sealed record PluginTypeDescriptor(
     bool IsSystem,
     IReadOnlyList<string> FactoryCapabilities);
 
-public sealed record CreateInstanceRequest(
-    Guid InstanceId,
-    Guid BindingId,
+public sealed record ScopeGrant(
     string PluginTypeId,
     string AssemblyPath,
-    IReadOnlyDictionary<string, string> Config,
+    string AssemblySha256,
     string ReplicaId,
     IReadOnlyList<string> GrantedPermissions,
     bool AllDeviceTypesGranted,
@@ -33,6 +31,12 @@ public sealed record CreateInstanceRequest(
     int MinimumLogLevel,
     IReadOnlyList<string> Facades,
     PoolEgressSettings? Egress);
+
+public sealed record CreateInstanceRequest(
+    Guid InstanceId,
+    Guid BindingId,
+    IReadOnlyDictionary<string, string> Config,
+    ScopeGrant Grant);
 
 public sealed record InstanceCapabilities(
     bool Input,
