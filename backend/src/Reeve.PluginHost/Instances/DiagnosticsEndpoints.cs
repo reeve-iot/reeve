@@ -18,8 +18,10 @@ internal sealed class DiagnosticsEndpoints : IPoolInstanceEndpoints
             async (request, _, cancellationToken) =>
             {
                 var diagnostics = instances.ContractOf<IPluginDiagnostics>(request.InstanceId);
-                var collected = await instances.InvokePluginAsync(request.InstanceId, diagnostics.CollectAsync, cancellationToken).ConfigureAwait(false);
-                return new DiagnosticsData(ToElements(collected));
+                return await instances.InvokePluginAsync(
+                    request.InstanceId,
+                    async token => new DiagnosticsData(ToElements(await diagnostics.CollectAsync(token).ConfigureAwait(false))),
+                    cancellationToken).ConfigureAwait(false);
             });
         session.Handle(
             DiagnosticsTargets.View,
@@ -46,7 +48,7 @@ internal sealed class DiagnosticsEndpoints : IPoolInstanceEndpoints
             {
                 throw new PoolCallException(
                     PluginCallCodes.ValueNotCarried,
-                    $"The diagnostics value '{PoolCallLimits.CutTo(key, PoolCallLimits.MaxErrorDataKeyLength)}' of type {value?.GetType().FullName} cannot be carried as JSON.");
+                    PoolCallLimits.CutMessage($"The diagnostics value '{PoolCallLimits.CutTo(key, PoolCallLimits.MaxErrorDataKeyLength)}' of type {value?.GetType().FullName} cannot be carried as JSON."));
             }
         }
 

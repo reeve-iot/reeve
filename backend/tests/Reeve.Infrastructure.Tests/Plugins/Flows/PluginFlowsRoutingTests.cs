@@ -177,7 +177,8 @@ public sealed class PluginFlowsRoutingTests
             new PooledBindings(),
             TimeProvider.System,
             PooledEgressParts.WithoutGates,
-            NullLoggerFactory.Instance);
+            NullLoggerFactory.Instance,
+            TimeSpan.FromSeconds(3));
     }
 
     private static InstanceActionContext ActionContext(Guid instanceId) => new()

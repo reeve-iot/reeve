@@ -270,7 +270,7 @@ public sealed class SourceRemovalNotifierTests
         plugin.Cancelled.Should().BeFalse();
         time.Advance(SourceRemovalNotifier.DescribeBound + TimeSpan.FromMilliseconds(1));
 
-        (await pending).Should().BeNull();
+        (await pending.WaitAsync(TimeSpan.FromSeconds(60))).Should().BeNull();
         plugin.Cancelled.Should().BeTrue("the pool call is cancelled at the bound");
         plugin.SyncCalls.Should().Be(0);
         logger.Messages.Should().ContainSingle().Which.Should().Contain(InstanceA.ToString()).And.Contain("a-1");
@@ -315,7 +315,7 @@ public sealed class SourceRemovalNotifierTests
         await plugin.Entered.Task.WaitAsync(TimeSpan.FromSeconds(60));
         caller.Cancel();
 
-        await pending.Invoking(task => task).Should().ThrowAsync<OperationCanceledException>();
+        await pending.Invoking(task => task.WaitAsync(TimeSpan.FromSeconds(60))).Should().ThrowAsync<OperationCanceledException>();
         logger.Messages.Should().BeEmpty();
     }
 

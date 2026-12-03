@@ -207,7 +207,8 @@ public sealed class PooledMenuTests
                 new PooledBindings(),
                 TimeProvider.System,
                 PooledEgressParts.WithoutGates,
-                loggerFactory);
+                loggerFactory,
+                TimeSpan.FromSeconds(3));
     }
 
     private sealed class Copy(PooledPlugin plugin) : IAsyncDisposable

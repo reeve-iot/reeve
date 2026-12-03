@@ -1,5 +1,7 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using NSubstitute;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
@@ -152,7 +154,7 @@ public sealed class PooledInstanceContractsTests
         await probe.WaitForLineAsync("view-waiting").GuardedAsync("the plugin to start the view");
         await cancel.CancelAsync();
 
-        await building.Invoking(task => task).Should().ThrowAsync<OperationCanceledException>();
+        await building.Invoking(task => task).Should().ThrowAsync<OperationCanceledException>().GuardedAsync("the view build to end cancelled");
         await probe.WaitForLineAsync("view-cancelled").GuardedAsync("the plugin to see the cancellation");
     }
 
@@ -267,25 +269,17 @@ public sealed class PooledInstanceContractsTests
     }
 
     [Fact]
-    public async Task The_calls_carry_the_deadline_of_their_caller_s_bound_and_the_default_collect_bound_is_three_seconds()
+    public async Task A_removal_delivery_carries_the_delivery_bound_plus_the_slack()
     {
         await using var rig = await PooledRig.StartAsync();
         var instance = await StartedAsync(rig);
-        var views = instance.Plugin.TryGetCapability<IPluginViewProvider>()!;
         var handler = instance.Plugin.TryGetCapability<IDeviceSourceRemovalHandler>()!;
 
-        await views.BuildViewAsync("status", CancellationToken.None).GuardedAsync("the view build");
-        await instance.Plugin.TryGetCapability<IPluginDiagnostics>()!.CollectAsync(CancellationToken.None).GuardedAsync("the collection");
-        await instance.Plugin.TryGetCapability<IPluginDiagnosticsView>()!.BuildViewAsync(CancellationToken.None).GuardedAsync("the diagnostics view");
-        await ((IAsyncSourceRemovalDescriber)handler).DescribeAsync("src-1", CancellationToken.None).GuardedAsync("the description");
         await handler.OnSourcesRemovedAsync(new DeviceSourcesRemovedNotice(["a"], [], null), CancellationToken.None).GuardedAsync("the delivery");
 
-        var collectBound = PooledDeadlines.Over(TimeSpan.FromSeconds(3));
-        rig.Calls.OptionsOf(ViewTargets.Build).Single().Deadline.Should().Be(collectBound);
-        rig.Calls.OptionsOf(DiagnosticsTargets.Collect).Single().Deadline.Should().Be(collectBound);
-        rig.Calls.OptionsOf(DiagnosticsTargets.View).Single().Deadline.Should().Be(collectBound);
-        rig.Calls.OptionsOf(RemovalTargets.Describe).Single().Deadline.Should().Be(PooledDeadlines.Over(SourceRemovalNotifier.DescribeBound));
-        rig.Calls.OptionsOf(RemovalTargets.Removed).Single().Deadline.Should().Be(PooledDeadlines.Over(SourceRemovalNotifier.DeliveryBound));
+        var expected = SourceRemovalNotifier.DeliveryBound + PooledDeadlines.Slack;
+        expected.Should().BeGreaterThan(PoolDeadlines.Call);
+        rig.Calls.OptionsOf(RemovalTargets.Removed).Single().Deadline.Should().Be(expected);
     }
 
     [Fact]
@@ -293,17 +287,19 @@ public sealed class PooledInstanceContractsTests
     {
         await using var rig = await PooledRig.StartAsync();
         var operatorBound = TimeSpan.FromSeconds(45);
-        var factory = new PooledPluginFactory(
-            rig.Descriptor,
-            PoolFixtureAssemblies.PathOf("PluginForPool"),
-            "sha",
+        var store = Substitute.For<IPluginTypeDescriptorStore>();
+        store.FindAsync(PoolIds.Default, PooledRig.FixtureTypeId, Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(rig.Descriptor);
+        var types = new PooledPluginTypes(
+            store,
             rig.Replicas,
             new PoolCalls(() => rig.Replicas),
             rig.Bindings,
             rig.Time,
+            Options.Create(new PluginPoolsOptions()),
             PooledEgressParts.WithoutGates,
             NullLoggerFactory.Instance,
-            operatorBound);
+            Options.Create(new PluginsOptions { Diagnostics = new PluginDiagnosticsOptions { CollectTimeoutSeconds = (int)operatorBound.TotalSeconds } }));
+        var factory = await types.ResolveAsync(PooledRig.FixtureTypeId, PoolFixtureAssemblies.PathOf("PluginForPool"), CancellationToken.None).GuardedAsync("the type to resolve");
         var plugin = (PooledPlugin)factory.Create(Guid.NewGuid(), new Dictionary<string, string>(), PoolHostFakes.Create().Host);
         await plugin.StartAsync(CancellationToken.None).GuardedAsync("the instance to start");
 

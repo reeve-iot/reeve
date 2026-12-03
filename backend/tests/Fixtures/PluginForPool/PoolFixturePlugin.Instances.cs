@@ -62,6 +62,7 @@ public sealed partial class PoolFixturePlugin
                 },
             },
             "huge" => new Dictionary<string, object?> { ["blob"] = new string('x', HugeDiagnosticsLength) },
+            "getter-throws" => new Dictionary<string, object?> { ["broken"] = new ThrowingGetterValue() },
             "unwritable" => new Dictionary<string, object?> { ["fine"] = 1, ["broken"] = new Action(() => { }) },
             _ => new Dictionary<string, object?> { ["fixture"] = true },
         };
@@ -76,4 +77,9 @@ public sealed partial class PoolFixturePlugin
 
     private void RecordRemoval(DeviceSourcesRemovedNotice notice) =>
         Probe($"removed:{string.Join(",", notice.RemovedSourceIds)}|{string.Join(",", notice.RemainingSourceIds)}|{notice.ActorUserId}");
+
+    private sealed class ThrowingGetterValue
+    {
+        public string Name => throw new ApplicationException("diagnostics getter refused");
+    }
 }

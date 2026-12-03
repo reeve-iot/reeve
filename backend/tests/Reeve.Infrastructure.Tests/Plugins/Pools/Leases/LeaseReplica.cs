@@ -86,7 +86,7 @@ internal sealed class LeaseReplica : IAsyncDisposable
         recovery = Container.NewLossRecovery(Manager);
         var assemblyPath = PoolFixtureAssemblies.PathOf("PoolLeasePlugin");
         var descriptor = new PluginTypeDescriber().Describe(new DescribeTypeRequest(assemblyPath, LeaseCluster.PluginTypeId));
-        factory = new PooledPluginFactory(descriptor, assemblyPath, "sha", Container.Replicas, Container.Calls, Container.Bindings, cluster.Time, Container.Egress, NullLoggerFactory.Instance);
+        factory = new PooledPluginFactory(descriptor, assemblyPath, "sha", Container.Replicas, Container.Calls, Container.Bindings, cluster.Time, Container.Egress, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3));
     }
 
     public static TimeSpan RestartDelay { get; } = TimeSpan.FromMilliseconds(100);
@@ -177,7 +177,7 @@ internal sealed class LeaseReplica : IAsyncDisposable
     {
         var path = PoolFixtureAssemblies.PathOf(assemblyName);
         var descriptor = new PluginTypeDescriber().Describe(new DescribeTypeRequest(path, pluginTypeId));
-        return new PooledPluginFactory(descriptor, path, "sha", Container.Replicas, Container.Calls, Container.Bindings, cluster.Time, Container.Egress, NullLoggerFactory.Instance);
+        return new PooledPluginFactory(descriptor, path, "sha", Container.Replicas, Container.Calls, Container.Bindings, cluster.Time, Container.Egress, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3));
     }
 
     public async Task EndPluginAsync(Guid instanceId, PooledPlugin plugin)

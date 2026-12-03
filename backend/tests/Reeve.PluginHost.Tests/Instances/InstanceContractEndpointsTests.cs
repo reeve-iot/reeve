@@ -139,6 +139,18 @@ public sealed class InstanceContractEndpointsTests
     }
 
     [Fact]
+    public async Task A_diagnostics_value_whose_getter_throws_fails_the_call_as_the_plugin_s_failure()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var instance = await CreatedAsync(rig, null, ("diagnostics", "getter-throws"));
+
+        var failure = await Assert.ThrowsAsync<PoolCallException>(() => CollectAsync(rig, instance));
+
+        failure.Code.Should().Be(PluginCallCodes.PluginFailed);
+        failure.Message.Should().Contain("diagnostics getter refused");
+    }
+
+    [Fact]
     public async Task A_diagnostics_answer_over_the_frame_is_refused_as_too_large()
     {
         await using var rig = await PoolRig.StartAsync();

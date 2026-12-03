@@ -242,7 +242,8 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
             TimeProvider.System,
             Options.Create(new PluginPoolsOptions { Default = { Types = [FixtureTypeId] } }),
             NoGates,
-            NullLoggerFactory.Instance);
+            NullLoggerFactory.Instance,
+            Options.Create(new Reeve.Infrastructure.Plugins.PluginsOptions()));
     }
 
     private static void RequireOk(CallResult result) => result.Should().BeOfType<CallResult.Ok>();

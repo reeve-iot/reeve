@@ -308,8 +308,9 @@ open of a scope and the start and ended calls of a flow carry 30 s, and a flow's
 collection and a diagnostics view carry the caller's bound plus 10 s and at least 30 s (for the last three the bound is
 the operator's collect timeout). The description of a source removal carries its 2 s bound plus 10 s and at least 30 s,
 its delivery 30 s plus 10 s, and a health refresh and the loss notice of a connection lease 2 s. No `.Result`,
-`.Wait()` or `GetAwaiter().GetResult()` in the backend waits for one, and no lock is held across a pool call or across a plugin's
-`StartAsync` and `StopAsync`. The pool blocks in eight places, the data protector, `IPeerPluginInvoke.GetPeers()`,
+`.Wait()` or `GetAwaiter().GetResult()` in the backend waits for one, and no lock is held across a pool call or across
+a plugin's `StartAsync` and `StopAsync`. The pool blocks in eight places, the data protector,
+`IPeerPluginInvoke.GetPeers()`,
 `OAuthRefreshContextRegistry.Register` and `Remove`, `Subscribe` of the two device state feeds, `Limits` of the object
 storage, the synchronous `Read` of a storage read stream, which waits for the next chunk under the deadline of a call and
 fails with `IOException`, and the fetch of the operator's trusted CA roots by `IHostTlsTrust`, because the plugin contract

@@ -15,8 +15,6 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
 {
-    public static readonly TimeSpan DefaultContractBound = TimeSpan.FromSeconds(3);
-
     public const string PoolNotRunningMessage = "The pool process that ran this plugin is not running.";
 
     private readonly string pluginTypeId;
@@ -50,9 +48,9 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
         TimeProvider timeProvider,
         PoolEgressAccess egress,
         ILoggerFactory loggerFactory,
-        TimeSpan? contractBound = null)
+        TimeSpan contractBound)
     {
-        this.contractBound = contractBound ?? DefaultContractBound;
+        this.contractBound = contractBound;
         InstanceId = instanceId;
         this.pluginTypeId = pluginTypeId;
         this.assemblyPath = assemblyPath;

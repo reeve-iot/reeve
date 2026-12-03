@@ -16,7 +16,7 @@ internal sealed class PooledPluginFactory(
     TimeProvider timeProvider,
     PoolEgressAccess egress,
     ILoggerFactory loggerFactory,
-    TimeSpan? contractBound = null) : IPluginFactory, IPluginCapabilitySource
+    TimeSpan contractBound) : IPluginFactory, IPluginCapabilitySource
 {
     public string PluginTypeId => descriptor.PluginTypeId;
 

@@ -282,7 +282,7 @@ public sealed class PooledEgressStartTests
             var poolReplica = new PoolReplica(PoolIds.Default, ReplicaId, Environment.ProcessId, Caller, lost.Token);
             replica = new Replica(poolReplica);
             Replicas = replica;
-            Factory = new PooledPluginFactory(Descriptor(), "/plugins/fixture.dll", "sha", Replicas, new PoolCalls(() => Replicas), Bindings, TimeProvider.System, parts.Access, NullLoggerFactory.Instance);
+            Factory = new PooledPluginFactory(Descriptor(), "/plugins/fixture.dll", "sha", Replicas, new PoolCalls(() => Replicas), Bindings, TimeProvider.System, parts.Access, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3));
         }
 
         public PooledEgressParts Parts { get; }
