@@ -63,9 +63,7 @@ internal sealed class PoolWorkloadCommandSender(Guid instanceId, HostCalls calls
         }
         catch (JsonException)
         {
-            throw HostCalls.ToPluginException(
-                new PoolCallException(PluginCallCodes.ValueNotCarried, "The adapter response does not bind to AdapterCommandResponse."),
-                HostTargets.WorkloadsSendAwait);
+            throw PoolAnswers.Malformed("The adapter response does not bind to AdapterCommandResponse.", HostTargets.WorkloadsSendAwait);
         }
     }
 }

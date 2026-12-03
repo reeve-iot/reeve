@@ -1060,8 +1060,8 @@ exceptions of the facades, `HostCalls` consumes them.
 | `deadline_exceeded` | the call missed its deadline | `TimeoutException` |
 | `limit_reached` | a per-instance limit of the backend was reached (data `resource`: `handles`, `uploads`, `subscriptions` or `leases`; `limit`: the number) | `InvalidOperationException` whose message names the resource and the limit; a storage operation wraps it in `IOException` |
 | `request_too_large` | the request does not fit into a frame | `ArgumentException` that names the target and the limit |
-| `value_not_carried` | a value that does not bind to its wire type, in either direction | `ArgumentException` with the message |
-| `host_failed` (any other exception of a facade, with its type name and message), `busy`, `facade_not_granted`, `session_ended`, `instance_unknown`, `handler_failed`, `target_unknown`, `malformed_request`, `malformed_response`, `response_too_large` | the session or the host, not the facade's own exception | `HostCallFailedException`, on purpose: the list is one member beside the mapper, and a test fails for a code that is neither mapped to a public type nor on it |
+| `value_not_carried` | a value the plugin passed that the protocol cannot carry, or a stored value that does not bind to the type the plugin asked for | `ArgumentException` with the message |
+| `host_failed` (any other exception of a facade, with its type name and message), `busy`, `facade_not_granted`, `session_ended`, `instance_unknown`, `handler_failed`, `target_unknown`, `malformed_request`, `malformed_response`, `response_too_large` | the session or the host, not the facade's own exception; `malformed_response` also stands for an answer of the backend that the pool could not read | `HostCallFailedException`, on purpose: the list is one member beside the mapper, and a test fails for a code that is neither mapped to a public type nor on it |
 | any other code | | `HostCallFailedException` |
 
 A code whose data lacks a member the exception needs also becomes a `HostCallFailedException`. A facade's own
@@ -1219,11 +1219,12 @@ the instance's device types and the ownership check stay in the backend: `host.f
 instance's own feed, so a pooled plugin sees the devices a plugin in the backend would.
 
 A subscription is a handle in `PooledHandles`, keyed by the instance's binding, that is never closed for being idle, and
-an instance holds at most 8. The one beyond the limit is refused `limit_reached` for the resource `subscriptions`, which reaches the plugin as an
-`InvalidOperationException` from `Subscribe` that names the resource and the limit. The limit is 8 and not the 16 outstanding calls an instance may have from
-the backend because a delivery is a call to the pool that carries the instance as its owner: 16 handlers that never
-return would take every such place of the instance, and 8 leave half of them for commands, resync, notifications and
-peer calls. Subscribing the same handler twice does nothing.
+an instance holds at most 8. The one beyond the limit is refused `limit_reached` for the resource `subscriptions`,
+which reaches the plugin as an `InvalidOperationException` from `Subscribe` that names the resource and the limit. The
+limit is 8 and not the 16 outstanding calls an instance may have from the backend because a delivery is a call to the
+pool that carries the instance as its owner: 16 handlers that never return would take every such place of the
+instance, and 8 leave half of them for commands, resync, notifications and peer calls. Subscribing the same handler
+twice does nothing.
 
 The queue between the feed and a handler is the backend's own, the bounded queue each handler of an in-process plugin
 has. Its consumer delivers one snapshot at a time over `plugin.feed.state` or `plugin.feed.typed` and waits for the

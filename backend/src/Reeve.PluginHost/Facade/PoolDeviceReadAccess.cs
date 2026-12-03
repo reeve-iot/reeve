@@ -67,17 +67,7 @@ internal sealed class PoolDeviceReadAccess(Guid instanceId, HostCalls calls, Fun
     private static IReadOnlyCollection<TypedDeviceSummaryResponse> ReadSummaries(JsonElement devices, string target) =>
         Read<IReadOnlyCollection<TypedDeviceSummaryResponse>>(devices, target).Select(WithClrValues).ToList();
 
-    private static T Read<T>(JsonElement element, string target)
-    {
-        try
-        {
-            return PoolContractJson.FromElement<T>(element);
-        }
-        catch (PoolCallException exception)
-        {
-            throw HostCalls.ToPluginException(exception, target);
-        }
-    }
+    private static T Read<T>(JsonElement element, string target) => PoolAnswers.Read<T>(element, target);
 
     private static TypedDeviceSummaryResponse WithClrValues(TypedDeviceSummaryResponse device) =>
         device with { UnmappedProperties = ClrValues(device.UnmappedProperties) };
