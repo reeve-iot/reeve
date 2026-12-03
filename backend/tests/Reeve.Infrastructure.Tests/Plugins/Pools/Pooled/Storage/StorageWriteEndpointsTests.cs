@@ -359,7 +359,8 @@ public sealed class StorageWriteEndpointsTests
         rig.Instances.Unbind(instances[0]);
         var other = rig.BindInstance(rig.Storage);
 
-        for (var index = 0; index < PooledHandleLimits.MaxUploadsPerInstance; index++)
+        await OpenWhenAPlaceIsFreeAsync(rig, "r0", other.InstanceId);
+        for (var index = 1; index < PooledHandleLimits.MaxUploadsPerInstance; index++)
         {
             await rig.WriteOpenAsync($"r{index}", instanceId: other.InstanceId);
         }
@@ -575,6 +576,24 @@ public sealed class StorageWriteEndpointsTests
         await WaitUntilInUseAsync(rig, handleId);
         blocked.IsCompleted.Should().BeFalse();
         return (handleId, blocked);
+    }
+
+    private static async Task OpenWhenAPlaceIsFreeAsync(StorageEndpointRig rig, string key, Guid instanceId)
+    {
+        using var expiry = new CancellationTokenSource(Guard);
+        while (true)
+        {
+            try
+            {
+                await rig.WriteOpenAsync(key, instanceId: instanceId);
+                return;
+            }
+            catch (PoolCallException exception) when (exception.Code == HandleCodes.Limit)
+            {
+                await Task.Yield();
+                expiry.Token.ThrowIfCancellationRequested();
+            }
+        }
     }
 
     private static async Task WaitUntilInUseAsync(StorageEndpointRig rig, Guid handleId)

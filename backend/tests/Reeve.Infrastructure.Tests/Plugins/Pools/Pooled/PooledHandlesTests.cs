@@ -447,6 +447,26 @@ public sealed class PooledHandlesTests
         return thrown.Code;
     }
 
+    [Fact]
+    public async Task A_place_is_free_only_after_the_closed_upload_released_its_storage_hold()
+    {
+        var handles = Handles();
+        var binding = Bind();
+        var replicaCap = new PooledHandleCap(1, "replica_limit", "The replica holds too many.");
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var closing = new Tracked { Gate = gate };
+        var id = handles.Open(binding, closing, closeWhenIdle: false, replicaCap: replicaCap);
+
+        var close = handles.CloseAsync(binding, id).AsTask();
+        await closing.Started.WaitAsync(Guard);
+
+        CodeOf(() => handles.Open(Bind(), new Tracked(), closeWhenIdle: false, replicaCap: replicaCap)).Should().Be("replica_limit");
+
+        gate.TrySetResult();
+        await close.WaitAsync(Guard);
+        handles.Open(Bind(), new Tracked(), closeWhenIdle: false, replicaCap: replicaCap);
+    }
+
     private PooledHandles Handles() => new(clock, NullLogger<PooledHandles>.Instance);
 
     private PooledBinding Bind(Guid? instanceId = null) =>
