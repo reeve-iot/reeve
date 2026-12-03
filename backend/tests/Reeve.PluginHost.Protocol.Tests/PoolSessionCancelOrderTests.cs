@@ -57,6 +57,53 @@ public sealed class PoolSessionCancelOrderTests
     }
 
     [Fact]
+    public async Task A_call_cancelled_while_its_request_waits_for_the_write_lock_writes_neither_request_nor_cancel()
+    {
+        await using var pair = new SessionPair();
+        var neverRun = true;
+        pair.B.Handle("never", (_, payload, _) =>
+        {
+            neverRun = false;
+            return Task.FromResult(payload);
+        });
+        pair.B.Handle("barrier", (_, payload, _) => Task.FromResult(payload));
+        await pair.StartAsync();
+        var held = pair.GateA.HoldNextWrite();
+        var earlier = pair.A.CallAsync("barrier", Json("1"));
+        await held.WaitAsync(HangGuard);
+        using var cancellation = new CancellationTokenSource();
+        var queued = pair.A.CallAsync("never", Json("2"), cancellationToken: cancellation.Token);
+
+        await cancellation.CancelAsync();
+        var awaiting = () => queued.WaitAsync(HangGuard);
+        await awaiting.Should().ThrowAsync<OperationCanceledException>();
+        pair.GateA.ReleaseHeldWrite();
+
+        (await earlier.WaitAsync(HangGuard)).GetInt32().Should().Be(1);
+        (await pair.A.CallAsync("barrier", Json("3")).WaitAsync(HangGuard)).GetInt32().Should().Be(3);
+        neverRun.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_call_cancelled_while_its_request_is_being_written_is_followed_by_its_cancel()
+    {
+        await using var pair = new SessionPair();
+        var rig = Register(pair);
+        await pair.StartAsync();
+        using var cancellation = new CancellationTokenSource();
+        var held = pair.GateA.HoldNextWrite();
+        var slow = pair.A.CallAsync("slow", Json("null"), cancellationToken: cancellation.Token);
+        await held.WaitAsync(HangGuard);
+        var sequel = SendAfterAsync(pair, slow);
+
+        await cancellation.CancelAsync();
+        pair.GateA.ReleaseHeldWrite();
+
+        await sequel.WaitAsync(HangGuard);
+        (await rig.CancelSeenWhenSecondWasRead.Task.WaitAsync(HangGuard)).Should().BeTrue();
+    }
+
+    [Fact]
     public async Task A_cancelled_call_completes_even_when_its_cancel_cannot_be_written()
     {
         await using var streams = new DuplexStreams();
@@ -120,7 +167,7 @@ public sealed class PoolSessionCancelOrderTests
         });
         pair.B.Handle("second", (_, payload, _) =>
         {
-            rig.CancelSeenWhenSecondWasRead.TrySetResult(rig.SlowToken.IsCancellationRequested);
+            rig.CancelSeenWhenSecondWasRead.TrySetResult(!rig.Started.Task.IsCompleted || rig.SlowToken.IsCancellationRequested);
             return Task.FromResult(payload);
         });
         return rig;
