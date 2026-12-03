@@ -40,16 +40,16 @@ public sealed class PoolTypeScopeTests
     }
 
     [Fact]
-    public async Task Owning_on_a_closed_scope_disposes_at_once_and_throws()
+    public async Task Owning_on_a_closed_scope_disposes_before_it_throws()
     {
         await using var rig = await PoolRig.StartAsync();
         var scope = NewScope(rig);
         var owned = new Owned();
         scope.BeginClose();
 
-        var act = () => scope.Own(owned);
+        var act = async () => await scope.OwnAsync(owned);
 
-        act.Should().Throw<ObjectDisposedException>();
+        await act.Should().ThrowAsync<ObjectDisposedException>();
         owned.Disposals.Should().Be(1);
         scope.TakeOwned().Should().BeEmpty();
     }
@@ -61,8 +61,8 @@ public sealed class PoolTypeScopeTests
         var scope = NewScope(rig);
         var first = new Owned();
         var second = new Owned();
-        scope.Own(first);
-        scope.Own(second);
+        await scope.OwnAsync(first);
+        await scope.OwnAsync(second);
 
         var taken = scope.TakeOwned();
 
@@ -77,17 +77,15 @@ public sealed class PoolTypeScopeTests
         var scope = NewScope(rig);
         scope.BeginClose();
 
-        var act = () => scope.Own(new Owned(throws: true));
+        var act = async () => await scope.OwnAsync(new Owned(throws: true));
 
-        act.Should().Throw<ObjectDisposedException>();
+        await act.Should().ThrowAsync<ObjectDisposedException>();
         await Guarded.For(rig.Logs.WaitForAsync(entry => entry.Exception is InvalidOperationException), "the failed dispose to be logged");
     }
 
     private sealed class NoClaims : IPoolTypeClaims
     {
-        public void Claim(PoolTypeContext context)
-        {
-        }
+        public bool TryClaim(PoolTypeContext context) => true;
 
         public void Release(PoolTypeContext context)
         {

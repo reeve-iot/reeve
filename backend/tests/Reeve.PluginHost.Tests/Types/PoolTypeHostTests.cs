@@ -608,6 +608,82 @@ public sealed class PoolTypeHostTests
     }
 
     [Fact]
+    public async Task Owning_on_a_closed_scope_disposes_the_object_before_it_refuses_and_keeps_the_context_loaded_meanwhile()
+    {
+        var retired = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var retirements = 0;
+        await using var rig = await PoolRig.StartAsync(typeContextRetired: (_, _) =>
+        {
+            Interlocked.Increment(ref retirements);
+            retired.TrySetResult();
+        });
+        var id = Guid.NewGuid();
+        await rig.OpenScopeAsync(id);
+        var parking = rig.TypeProbe.Parking = new PoolRig.Hold();
+        var disposing = rig.TypeProbe.OwnDispose = new PoolRig.Hold();
+        var owning = rig.OwnLateAsync(id);
+        try
+        {
+            await Guarded.For(parking.Entered, "the handler to start");
+            var close = rig.CloseScopeAsync(id);
+            await Guarded.For(rig.HostTime.WhenTimerCreated(PoolDeadlines.ScopeCloseWait), "the close to wait for the running call");
+            rig.HostTime.Advance(PoolDeadlines.ScopeCloseWait);
+            await Guarded.For(close, "the close to answer after the close wait");
+
+            parking.Release();
+            await Guarded.For(disposing.Entered, "the dispose of the late object to start");
+            await rig.ReleaseTypeAsync("pool-fixture");
+
+            rig.Types.ContextCount.Should().Be(1);
+            Volatile.Read(ref retirements).Should().Be(0);
+            disposing.Release();
+            (await Guarded.For(owning, "the handler to be refused")).Text.Should().Be("refused");
+            await Guarded.For(retired.Task, "the context to be retired");
+            rig.Types.ContextCount.Should().Be(0);
+            Volatile.Read(ref retirements).Should().Be(1);
+        }
+        finally
+        {
+            parking.Release();
+            disposing.Release();
+        }
+    }
+
+    [Fact]
+    public async Task A_construction_is_refused_in_a_context_that_session_end_retired()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        await rig.OpenScopeAsync(id);
+        using var probe = new ProbeFile();
+        var go = probe.Path + ".go";
+        Environment.SetEnvironmentVariable("POOL_TYPE_PARKING_PROBE", probe.Path);
+        var parking = rig.TypeProbe.Parking = new PoolRig.Hold();
+        var reading = rig.ParkedRegistrationAsync(id);
+        try
+        {
+            await Guarded.For(parking.Entered, "the call to start");
+            var ending = rig.Types.CloseAllAsync(CancellationToken.None);
+            await Guarded.For(rig.HostTime.WhenTimerCreated(PoolInstanceHost.ShutdownBudget), "the session end to wait for the running call");
+            rig.HostTime.Advance(PoolInstanceHost.ShutdownBudget);
+            await Guarded.For(ending, "the session end to stop waiting at the shutdown budget");
+            rig.Types.ContextCount.Should().Be(0);
+
+            parking.Release();
+            var refusal = await Assert.ThrowsAsync<PoolCallException>(() => Guarded.For(reading, "the late reader to be refused"));
+
+            refusal.Code.Should().Be(PluginCallCodes.InstanceUnknown);
+            probe.Lines().Should().BeEmpty();
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("POOL_TYPE_PARKING_PROBE", null);
+            parking.Release();
+            await File.WriteAllTextAsync(go, "go");
+        }
+    }
+
+    [Fact]
     public async Task A_handler_failure_is_mapped_by_fault_of_and_a_refusal_before_the_handler_is_not()
     {
         await using var rig = await PoolRig.StartAsync();

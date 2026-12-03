@@ -2,7 +2,7 @@ namespace Reeve.PluginHost.Types;
 
 internal interface IPoolTypeClaims
 {
-    void Claim(PoolTypeContext context);
+    bool TryClaim(PoolTypeContext context);
 
     void Release(PoolTypeContext context);
 }

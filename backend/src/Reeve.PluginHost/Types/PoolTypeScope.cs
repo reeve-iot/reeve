@@ -61,7 +61,7 @@ internal sealed partial class PoolTypeScope(Guid bindingId, Guid subjectId, Pool
         return drained.Task;
     }
 
-    public void Own(IAsyncDisposable owned)
+    public async ValueTask OwnAsync(IAsyncDisposable owned)
     {
         lock (gate)
         {
@@ -72,7 +72,7 @@ internal sealed partial class PoolTypeScope(Guid bindingId, Guid subjectId, Pool
             }
         }
 
-        _ = DisposeLoggedAsync(owned);
+        await DisposeLoggedAsync(owned).ConfigureAwait(false);
         throw new ObjectDisposedException(nameof(PoolTypeScope), $"The scope {bindingId:N} is closed and owns nothing more.");
     }
 

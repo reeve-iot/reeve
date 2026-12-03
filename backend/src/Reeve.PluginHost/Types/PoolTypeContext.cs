@@ -2,6 +2,8 @@ using System.Reflection;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Instances;
 using Reeve.PluginHost.Loading;
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.PluginHost.Types;
 
@@ -45,7 +47,11 @@ internal sealed class PoolTypeContext(string pluginTypeId, string assemblySha256
             }
             else
             {
-                claims.Claim(this);
+                if (!claims.TryClaim(this))
+                {
+                    return Task.FromException<TResult>(new PoolCallException(PluginCallCodes.InstanceUnknown, $"The plugin type {pluginTypeId} is no longer loaded in this pool."));
+                }
+
                 construction = PluginCalls.Observed(Task.Run(() => Construct(key, create), CancellationToken.None));
                 constructions.Add(key, construction);
             }

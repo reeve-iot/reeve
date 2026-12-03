@@ -20,12 +20,16 @@ internal sealed class TypeProbeEndpoints : IPoolTypeEndpoints
     public const string FlakyRegistration = "test.type.flaky-registration";
     public const string Fault = "test.type.fault";
     public const string Own = "test.type.own";
+    public const string OwnLate = "test.type.own-late";
+    public const string ParkedRegistration = "test.type.parked-registration";
 
     private readonly List<object> factories = [];
     private readonly List<string> disposed = [];
     private int faultMappings;
 
     public PoolRig.Hold? Parking { get; set; }
+
+    public PoolRig.Hold? OwnDispose { get; set; }
 
     public SemaphoreSlim ParkingReadsStarted { get; } = new(0);
 
@@ -99,11 +103,34 @@ internal sealed class TypeProbeEndpoints : IPoolTypeEndpoints
                 Interlocked.Increment(ref faultMappings);
                 return exception is InvalidOperationException ? new PoolCallException("mapped_code", "mapped " + exception.Message) : null;
             });
-        types.Handle(session, Own, answer, empty, (scope, request, _) =>
+        types.Handle(session, Own, answer, empty, async (scope, request, _) =>
         {
-            scope.Own(new OwnedProbe(request.Text, scope.HostServices, disposed));
-            return Task.FromResult(new PoolEmpty());
+            await scope.OwnAsync(new OwnedProbe(request.Text, scope.HostServices, disposed));
+            return new PoolEmpty();
         });
+        types.Handle(session, OwnLate, empty, answer, async (scope, _, _) =>
+        {
+            await Parking!.PassAsync();
+            try
+            {
+                await scope.OwnAsync(new GatedOwned(OwnDispose!));
+                return new ProbeAnswer("owned");
+            }
+            catch (ObjectDisposedException)
+            {
+                return new ProbeAnswer("refused");
+            }
+        });
+        types.Handle(session, ParkedRegistration, empty, answer, async (scope, _, token) =>
+        {
+            await Parking!.PassAsync();
+            return new ProbeAnswer((await scope.Type.RegistrationsAsync<IFormatProvider>(token)).Count.ToString(CultureInfo.InvariantCulture));
+        });
+    }
+
+    private sealed class GatedOwned(PoolRig.Hold gate) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync() => await gate.PassAsync();
     }
 
     private sealed class OwnedProbe(string name, PoolHostServices services, List<string> disposed) : IAsyncDisposable

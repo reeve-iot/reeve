@@ -825,10 +825,11 @@ endpoint sets that may call into scopes, is empty. An endpoint set registers its
 `PoolTypeHost.Handle` and is given the session's instance host beside the type host, so that a handler of a later
 target can find the running instance whose id a scope has as its subject. `Handle` takes an optional function that maps
 an exception of the handler to the failure the caller gets; it never sees the refusals made before the handler runs. A
-scope can own objects (`PoolTypeScope.Own`, for something that lives as long as the scope, such as a subscriber): at
-close they are disposed in reverse order, each once, after the running calls ended or the wait elapsed and before the
-host services are disposed, and one that fails is logged and stops no other. Owning on a closed scope disposes the
-object at once and throws `ObjectDisposedException`.
+scope can own objects (`PoolTypeScope.OwnAsync`, for something that lives as long as the scope, such as a subscriber):
+at close they are disposed in reverse order, each once, after the running calls ended or the wait elapsed and before the
+host services are disposed, and one that fails is logged and stops no other. `OwnAsync` on a closed scope awaits the
+object's dispose, logs a failure of it, and then throws `ObjectDisposedException`, once; the handler that calls it is a
+counted call, so the scope's claim covers the dispose.
 
 A call into a scope names it in the request meta `binding`, like every call from the pool. `PoolTypeHost.Handle`
 resolves the scope from that meta before any plugin code runs and refuses the call `instance_unknown` when the meta
@@ -883,9 +884,11 @@ under it. A scope has a lock of its own for its running calls and its closed fla
 of constructions; neither is held while plugin code runs. A call that starts and a close that begins are ordered by the
 scope's lock, the call either counted, so that the close waits for it, or refused. A scope claims its context until its
 close has ended and its calls have ended, and a construction claims it until the constructor returns, through the same
-two members, so the context is retired in one place, where the last claim ends. A context is neither retired under a
-call nor a construction that still runs, nor missed by an open that arrives meanwhile, and a release that arrives before
-an open leaves the open a new context, one that arrives after leaves the open's context alone.
+two members, and a context with claims is retired only where its last claim ends. A claim on a context that is no longer
+live, because a newer hash, a release or the session end retired it, is refused: a construction asked for in such a
+context starts no constructor and answers `instance_unknown`, as a call on a closed scope does. A context is neither
+retired under a call nor a construction that still runs, nor missed by an open that arrives meanwhile, and a release
+that arrives before an open leaves the open a new context, one that arrives after leaves the open's context alone.
 
 The backend reads the refusals of a slot as follows. `instance_exists` and `previous_copy_running` mean the previous
 copy of the instance has not left the pool yet, so a replacement for the same id is not started before the old object

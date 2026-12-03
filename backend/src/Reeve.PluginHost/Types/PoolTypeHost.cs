@@ -214,7 +214,7 @@ public sealed partial class PoolTypeHost(IPoolCaller host, TimeProvider timeProv
         }
 
         context.Superseded = false;
-        Claim(context);
+        context.Claims++;
         scopes.Add(request.BindingId, new PoolTypeScope(request.BindingId, request.SubjectId, context, services, logger));
     }
 
@@ -319,17 +319,21 @@ public sealed partial class PoolTypeHost(IPoolCaller host, TimeProvider timeProv
         }
     }
 
-    void IPoolTypeClaims.Claim(PoolTypeContext context) => Claim(context);
-
-    void IPoolTypeClaims.Release(PoolTypeContext context) => ReleaseClaim(context);
-
-    private void Claim(PoolTypeContext context)
+    bool IPoolTypeClaims.TryClaim(PoolTypeContext context)
     {
         lock (gate)
         {
+            if (!live.Contains(context))
+            {
+                return false;
+            }
+
             context.Claims++;
+            return true;
         }
     }
+
+    void IPoolTypeClaims.Release(PoolTypeContext context) => ReleaseClaim(context);
 
     private void ReleaseClaim(PoolTypeContext context)
     {
