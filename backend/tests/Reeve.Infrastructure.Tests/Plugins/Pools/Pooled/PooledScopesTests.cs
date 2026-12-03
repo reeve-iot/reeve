@@ -104,6 +104,44 @@ public sealed class PooledScopesTests
     }
 
     [Fact]
+    public async Task An_open_that_times_out_unbinds_and_closes_the_scope_in_the_pool()
+    {
+        await using var rig = await ScopeRig.StartAsync();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.OnOpen = async (_, cancellationToken) =>
+        {
+            entered.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+        };
+        var opening = rig.Scopes.OpenAsync(rig.RequestFor(), CancellationToken.None);
+        await entered.Task.WaitAsync(HangGuard);
+        await rig.Time.WaitForTimerAsync(PoolDeadlines.Call);
+
+        rig.Time.Advance(PoolDeadlines.Call);
+
+        await opening.Awaiting(task => task.WaitAsync(HangGuard)).Should().ThrowAsync<TimeoutException>();
+        await rig.WaitForClosedAsync(1);
+        var opened = rig.Opened.Single();
+        rig.Closed.Single().BindingId.Should().Be(opened.BindingId);
+        rig.Bindings.Find(opened.BindingId, rig.Replica.ReplicaId).Should().BeNull();
+        rig.Cleanup.Calls.Should().ContainSingle(binding => binding.BindingId == opened.BindingId);
+    }
+
+    [Fact]
+    public async Task An_open_the_pool_refused_sends_no_close()
+    {
+        await using var rig = await ScopeRig.StartAsync();
+        rig.FailOpen = true;
+
+        var open = () => rig.OpenAsync();
+
+        await open.Should().ThrowAsync<PooledPluginCallException>();
+        rig.Calls.CountOf(ScopeTargets.Close).Should().Be(0);
+        rig.Closed.Should().BeEmpty();
+        rig.Cleanup.Calls.Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task A_changed_assembly_file_gets_another_hash_on_the_next_open()
     {
         await using var rig = await ScopeRig.StartAsync();

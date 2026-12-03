@@ -92,6 +92,11 @@ internal sealed partial class PooledScope : IAsyncDisposable
 
     internal static async Task CloseRemoteAsync(PoolCalls calls, ILogger logger, PoolReplicaId replicaId, Guid bindingId, string pluginTypeId)
     {
+        if (!calls.IsPublished(replicaId))
+        {
+            return;
+        }
+
         try
         {
             await calls.CallAsync(
@@ -103,11 +108,18 @@ internal sealed partial class PooledScope : IAsyncDisposable
                 new PoolCallOptions(PoolDeadlines.Call, Owner: PoolOwners.Type(pluginTypeId), Class: PoolCallClass.Normal),
                 CancellationToken.None).ConfigureAwait(false);
         }
+        catch (PoolCallException exception) when (exception.Code == PluginCallCodes.InstanceUnknown)
+        {
+            LogCloseUnknown(logger, bindingId, pluginTypeId);
+        }
         catch (PoolCallException exception)
         {
             LogCloseFailed(logger, bindingId, pluginTypeId, exception.Code, PoolCallLimits.CutMessage(exception.Message));
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "The pool holds no scope {BindingId:N} of the plugin type {PluginTypeId} to close.")]
+    private static partial void LogCloseUnknown(ILogger logger, Guid bindingId, string pluginTypeId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The pool did not close the scope {BindingId:N} of the plugin type {PluginTypeId}: {Code}: {Message}")]
     private static partial void LogCloseFailed(ILogger logger, Guid bindingId, string pluginTypeId, string code, string? message);

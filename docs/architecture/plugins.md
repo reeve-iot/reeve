@@ -875,8 +875,10 @@ is kept by path. It then binds a Type binding on that replica before the open ca
 while it opens finds its binding, and requests an egress grant as an instance does: host services without an egress
 gate get no proxy settings. The grant names the facades the host services hold except connection ownership, which a
 type scope never receives, so every `host.lease.*` target refuses its binding `facade_not_granted`. The open call is a
-normal call, not an urgent one, with the owner `PoolOwners.Type` and the 30 s `PoolDeadlines.Call`. A failed open
-unbinds; an open cancelled by its caller unbinds and also sends a close, so that the pool keeps no scope. The returned
+normal call, not an urgent one, with the owner `PoolOwners.Type` and the 30 s `PoolDeadlines.Call`. An open the pool
+refused unbinds. An open that ends without the pool's answer, because its caller cancelled it or its deadline passed,
+unbinds and also sends a close while the replica is published, so that the pool keeps no scope; a close for a scope the
+pool never opened is answered `instance_unknown` and logged at Debug, not thrown. The returned
 `PooledScope` holds the binding id, the replica it was opened on, the SHA-256 it sent, and `Ended`, which is cancelled
 when the scope is unbound.
 

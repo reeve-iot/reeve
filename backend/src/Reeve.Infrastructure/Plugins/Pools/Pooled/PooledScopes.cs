@@ -72,20 +72,20 @@ internal sealed partial class PooledScopes(
                 new PoolCallOptions(PoolDeadlines.Call, Owner: PoolOwners.Type(request.PluginTypeId), Class: PoolCallClass.Normal),
                 cancellationToken).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            bindings.Unbind(bound);
-            await PooledScope.CloseRemoteAsync(calls, logger, bound.ReplicaId, bound.BindingId, request.PluginTypeId).ConfigureAwait(false);
-            throw;
-        }
-        catch (PoolCallException exception)
+        catch (PoolCallException exception) when (exception.Code is not PoolCallCodes.DeadlineExceeded)
         {
             bindings.Unbind(bound);
             throw PooledCallFailures.Map(exception);
         }
-        catch
+        catch (Exception exception)
         {
             bindings.Unbind(bound);
+            await PooledScope.CloseRemoteAsync(calls, logger, bound.ReplicaId, bound.BindingId, request.PluginTypeId).ConfigureAwait(false);
+            if (exception is PoolCallException unanswered)
+            {
+                throw PooledCallFailures.Map(unanswered);
+            }
+
             throw;
         }
 
