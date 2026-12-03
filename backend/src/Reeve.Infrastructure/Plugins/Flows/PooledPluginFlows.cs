@@ -143,7 +143,7 @@ internal sealed partial class PooledPluginFlows(
             return [];
         }
 
-        return actions.Select(action => new ActionEntry(action.ActionId, action.Label, action.RequiredClientCapability)).ToArray();
+        return actions.Select(action => new ActionEntry(PoolCallLimits.CutMessage(action.ActionId), PoolCallLimits.CutMessage(action.Label), PoolCallLimits.CutMessage(action.RequiredClientCapability))).ToArray();
     }
 
     public async Task<FlowAnswer<ConfigFlowStep>> ActionStartAsync(Guid instanceId, string actionId, CancellationToken cancellationToken)

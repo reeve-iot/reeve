@@ -59,7 +59,7 @@ internal static class FlowWireMapping
     public static ConfigFlowStep ToSdk(FlowStep step) =>
         new()
         {
-            Id = step.Id,
+            Id = StepId(step.Id, nameof(step.Id)),
             Title = step.Title,
             Description = step.Description,
             Mode = ToSdk(step.Mode),
@@ -80,7 +80,7 @@ internal static class FlowWireMapping
             FlowResultKind.Retry => new ConfigFlowResult.Retry(PoolCallLimits.CutMessage(result.Message ?? throw Missing(result.Kind, nameof(result.Message)))),
             FlowResultKind.Error => new ConfigFlowResult.Error(PoolCallLimits.CutMessage(result.Message ?? throw Missing(result.Kind, nameof(result.Message)))),
             FlowResultKind.Poll => new ConfigFlowResult.Poll(
-                result.StepId ?? throw Missing(result.Kind, nameof(result.StepId)),
+                StepId(result.StepId ?? throw Missing(result.Kind, nameof(result.StepId)), nameof(result.StepId)),
                 result.IntervalMs ?? throw Missing(result.Kind, nameof(result.IntervalMs))),
             _ => throw Unmirrored("result kind", result.Kind),
         };
@@ -146,6 +146,11 @@ internal static class FlowWireMapping
 
         return config;
     }
+
+    private static string StepId(string value, string member) =>
+        value.Length <= PoolCallLimits.MaxErrorMessageLength
+            ? value
+            : throw PooledCallFailures.Malformed($"A flow step's {member} is longer than {PoolCallLimits.MaxErrorMessageLength} characters.");
 
     private static PooledPluginCallException Missing(FlowResultKind kind, string member) =>
         PooledCallFailures.Malformed($"A flow result of kind {kind} has no {member}.");

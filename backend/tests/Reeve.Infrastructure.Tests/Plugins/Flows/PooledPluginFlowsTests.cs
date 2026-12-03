@@ -651,6 +651,22 @@ public sealed class PooledPluginFlowsTests
     }
 
     [Fact]
+    public async Task Action_texts_over_the_text_limit_are_cut()
+    {
+        var huge = new string('x', PoolCallLimits.MaxErrorMessageLength + 10);
+        await using var instance = await InstanceRig.StartAsync(
+            [InstanceContracts.Actions],
+            new InstanceMenu(null, null, [new ActionFlowEntry(huge, huge, huge)], []));
+        var flows = NewFlows(instance.Plugin);
+
+        var listed = flows.Actions(instance.Plugin.InstanceId).Single();
+
+        listed.ActionId.Should().HaveLength(PoolCallLimits.MaxErrorMessageLength);
+        listed.Label.Should().HaveLength(PoolCallLimits.MaxErrorMessageLength);
+        listed.RequiredClientCapability.Should().HaveLength(PoolCallLimits.MaxErrorMessageLength);
+    }
+
+    [Fact]
     public async Task Action_start_and_ended_are_calls_on_the_instance()
     {
         await using var instance = await InstanceRig.StartAsync([InstanceContracts.Actions], new InstanceMenu(null, null, [], []));

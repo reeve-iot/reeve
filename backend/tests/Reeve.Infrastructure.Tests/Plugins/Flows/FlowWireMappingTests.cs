@@ -96,6 +96,36 @@ public sealed class FlowWireMappingTests
         step.ClientValueHints.Should().BeNull();
     }
 
+    [Fact]
+    public void A_step_id_over_the_text_limit_is_refused_naming_the_member_and_no_value()
+    {
+        var id = new string('s', Reeve.PluginHost.Protocol.Session.PoolCallLimits.MaxErrorMessageLength + 1);
+        var read = () => FlowWireMapping.ToSdk(new FlowStep(id, "Info", null, FlowStepMode.InfoMessage, null, null, null, false, null, null, null));
+
+        var failure = read.Should().Throw<PooledPluginCallException>().Which;
+        failure.Code.Should().Be(Reeve.PluginHost.Protocol.Session.PoolCallCodes.MalformedResponse);
+        failure.Message.Should().Contain("Id").And.NotContain(id);
+    }
+
+    [Fact]
+    public void A_poll_step_id_over_the_text_limit_is_refused_naming_the_member_and_no_value()
+    {
+        var id = new string('p', Reeve.PluginHost.Protocol.Session.PoolCallLimits.MaxErrorMessageLength + 1);
+        var read = () => FlowWireMapping.ToSdk(new FlowResultWire(FlowResultKind.Poll, null, null, null, id, 500));
+
+        var failure = read.Should().Throw<PooledPluginCallException>().Which;
+        failure.Code.Should().Be(Reeve.PluginHost.Protocol.Session.PoolCallCodes.MalformedResponse);
+        failure.Message.Should().Contain("StepId").And.NotContain(id);
+    }
+
+    [Fact]
+    public void A_step_id_at_the_text_limit_is_read_unchanged()
+    {
+        var id = new string('s', Reeve.PluginHost.Protocol.Session.PoolCallLimits.MaxErrorMessageLength);
+
+        FlowWireMapping.ToSdk(new FlowStep(id, "Info", null, FlowStepMode.InfoMessage, null, null, null, false, null, null, null)).Id.Should().Be(id);
+    }
+
     [Theory]
     [InlineData("not a uri", "https://provider.example/token", "AuthorizationEndpoint")]
     [InlineData("https://provider.example/authorize", "relative/token", "TokenEndpoint")]
