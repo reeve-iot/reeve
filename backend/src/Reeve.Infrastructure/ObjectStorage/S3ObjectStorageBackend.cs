@@ -9,7 +9,6 @@ using Amazon.Runtime;
 using Amazon.S3;
 using Amazon.S3.Model;
 using Microsoft.Extensions.Logging;
-using Reeve.Application.Common;
 using Reeve.Egress;
 using Reeve.Infrastructure.ObjectStorage.Providers;
 using Reeve.Infrastructure.Security;
@@ -513,8 +512,6 @@ internal sealed class S3ObjectStorageBackend : IObjectStorageBackend, IDisposabl
         private byte _held;
         private bool _holding;
         private bool _ended;
-
-        public long TotalRead => _total;
 
         public override bool CanRead => inner.CanRead;
         public override bool CanSeek => false;
