@@ -198,6 +198,28 @@ public sealed class FlowWireMappingTests
     }
 
     [Fact]
+    public void Carried_answers_and_prior_answers_are_read_without_regard_to_case()
+    {
+        var context = new ConfigFlowContext
+        {
+            FlowId = "flow",
+            UserId = Guid.NewGuid(),
+            PluginTypeId = "type",
+            PriorStepAnswers = new Dictionary<string, IReadOnlyDictionary<string, object?>>
+            {
+                ["first"] = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase) { ["Host"] = "h" },
+            },
+            HostServices = NSubstitute.Substitute.For<IPluginHostServices>(),
+        };
+
+        var carried = FlowWireMapping.Answers(new Dictionary<string, object?> { ["Host"] = "value" });
+        var wire = FlowWireMapping.ToWire(context);
+
+        carried["host"].GetString().Should().Be("value");
+        wire.PriorStepAnswers["first"]["HOST"].GetString().Should().Be("h");
+    }
+
+    [Fact]
     public void An_answer_of_another_clr_type_is_refused_naming_the_key()
     {
         var carry = () => FlowWireMapping.Answers(new Dictionary<string, object?> { ["port"] = 8080 });

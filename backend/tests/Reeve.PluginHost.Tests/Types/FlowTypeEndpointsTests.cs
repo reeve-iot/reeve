@@ -201,6 +201,20 @@ public sealed class FlowTypeEndpointsTests
     }
 
     [Fact]
+    public async Task Answer_keys_are_read_without_regard_to_case_as_they_are_in_the_backend()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var binding = await OpenAsync(rig);
+        var prior = FlowCalls.Prior(("one", FlowCalls.Answers(("name", "n"))));
+
+        var result = await Guarded.For(
+            FlowCalls.ConfigSubmitAsync(rig, binding, "case-lookup", FlowCalls.Answers(("host", "h")), FlowCalls.ConfigContext(prior: prior)),
+            "the case lookup step");
+
+        result.Message.Should().Be("h|n");
+    }
+
+    [Fact]
     public async Task The_context_carries_the_flow_the_user_the_type_and_the_pending_instance()
     {
         await using var rig = await PoolRig.StartAsync();

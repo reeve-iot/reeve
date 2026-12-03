@@ -152,14 +152,38 @@ public sealed class PooledPluginFlowsTests
             return new FlowStepAnswer(null);
         });
 
+        var timers = rig.Scope.Time.CreatedCount(PoolDeadlines.Call);
+
         var start = rig.Flows.ConfigStartAsync(TypeId, rig.Path, Guid.NewGuid(), CancellationToken.None);
         await entered.Task.WaitAsync(HangGuard);
+        await rig.Scope.Time.WaitForTimerAsync(PoolDeadlines.Call, timers + 3);
         rig.Scope.Time.Advance(PoolDeadlines.Call - TimeSpan.FromSeconds(1));
 
         start.IsCompleted.Should().BeFalse();
 
         rig.Scope.Time.Advance(TimeSpan.FromSeconds(1));
         await FailsAtItsDeadline(start);
+    }
+
+    [Fact]
+    public async Task An_ended_call_carries_the_call_deadline()
+    {
+        await using var rig = await FlowRig.StartAsync();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Script.On<FlowEndedRequest, PoolEmpty>(FlowTargets.ConfigEnded, async (_, token) =>
+        {
+            entered.TrySetResult();
+            await Task.Delay(Timeout.Infinite, token);
+            return new PoolEmpty();
+        });
+        var timers = rig.Scope.Time.CreatedCount(PoolDeadlines.Call);
+
+        var ended = rig.Flows.ConfigEndedAsync(TypeId, rig.Path, "flow", ConfigFlowEndReason.Aborted, CancellationToken.None);
+        await entered.Task.WaitAsync(HangGuard);
+        await rig.Scope.Time.WaitForTimerAsync(PoolDeadlines.Call, timers + 3);
+        rig.Scope.Time.Advance(PoolDeadlines.Call);
+
+        await FailsAtItsDeadline(ended);
     }
 
     [Fact]
@@ -724,8 +748,10 @@ public sealed class PooledPluginFlowsTests
 
     private static async Task FailsAtItsDeadline(Task task)
     {
-        var failure = await Record.ExceptionAsync(() => task.WaitAsync(HangGuard));
-        (failure is OperationCanceledException || failure is TimeoutException).Should().BeTrue($"the call failed at its deadline, but it ended with {failure?.GetType().Name ?? "no failure"}");
+        var finished = await Task.WhenAny(task, Task.Delay(HangGuard));
+        finished.Should().BeSameAs(task, "the call has to end at its deadline and not hang");
+        task.IsFaulted.Should().BeTrue("the call has to fail at its deadline");
+        task.Exception!.InnerException.Should().BeOfType<TimeoutException>();
     }
 
     private static ConfigFlowContext ConfigContext(IPluginHostServices? host = null) => new()

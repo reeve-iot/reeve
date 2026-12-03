@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Text.Json.Serialization.Metadata;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -12,6 +14,9 @@ using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Actions;
 using Reeve.PluginAbstractions.Configuration;
 using Reeve.PluginAbstractions.Repairs;
+using Reeve.PluginHost.Protocol.Messages;
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Flows;
@@ -96,16 +101,26 @@ public sealed class PluginFlowsRoutingTests
     [Fact]
     public async Task An_instance_served_by_a_pooled_plugin_goes_to_the_pool()
     {
+        var replica = new PoolReplica(PoolIds.Default, PoolReplicaId.New(), Environment.ProcessId, new ActionsCaller(), CancellationToken.None);
+        var replicas = Substitute.For<IPoolReplicas>();
+        replicas.WaitForLocalAsync(PoolIds.Default, Arg.Any<CancellationToken>()).Returns(replica);
+        replicas.Find(replica.ReplicaId).Returns(replica);
         var instanceId = Guid.NewGuid();
-        var plugin = PooledPluginOf(instanceId);
+        var plugin = PooledPluginOf(instanceId, replicas);
+        await plugin.StartAsync(CancellationToken.None);
         instances.GetPlugin(instanceId).Returns(plugin);
         instances.GetLoadedPlugin(instanceId).Returns(plugin);
         paths.Resolve(TypeId).Returns(new PluginAssemblyPathSelection.Missing(false));
+        var flows = Build();
 
-        var submit = () => Build().ActionSubmitAsync(TypeId, "step", NoAnswers, ActionContext(instanceId), TimeSpan.FromSeconds(30), CancellationToken.None);
+        var submit = () => flows.ActionSubmitAsync(TypeId, "step", NoAnswers, ActionContext(instanceId), TimeSpan.FromSeconds(30), CancellationToken.None);
+        var started = await flows.ActionStartAsync(instanceId, "action", CancellationToken.None);
+        await flows.ActionEndedAsync(instanceId, "action", "flow", ConfigFlowEndReason.Aborted, CancellationToken.None);
 
         (await submit.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should().Contain(TypeId);
-        Build().Actions(instanceId).Should().BeEmpty();
+        flows.Actions(instanceId).Should().ContainSingle().Which.ActionId.Should().Be("action");
+        started.Value!.Id.Should().Be("first");
+        ActionsCaller.Targets.Should().Contain([FlowTargets.ActionStart, FlowTargets.ActionEnded]);
     }
 
     [Fact]
@@ -147,9 +162,9 @@ public sealed class PluginFlowsRoutingTests
             Arg.Any<CancellationToken>());
     }
 
-    private static PooledPlugin PooledPluginOf(Guid instanceId)
+    private static PooledPlugin PooledPluginOf(Guid instanceId, IPoolReplicas? served = null)
     {
-        var replicas = Substitute.For<IPoolReplicas>();
+        var replicas = served ?? Substitute.For<IPoolReplicas>();
         return new PooledPlugin(
             instanceId,
             TypeId,
@@ -187,4 +202,32 @@ public sealed class PluginFlowsRoutingTests
     };
 
     private sealed class ReachedThePool : Exception;
+
+    private sealed class ActionsCaller : IPoolCaller
+    {
+        private static readonly ConcurrentQueue<string> Seen = new();
+
+        public static IReadOnlyCollection<string> Targets => Seen.ToArray();
+
+        public Task<TResponse> CallAsync<TRequest, TResponse>(
+            string target,
+            TRequest request,
+            JsonTypeInfo<TRequest> requestInfo,
+            JsonTypeInfo<TResponse> responseInfo,
+            PoolCallOptions options,
+            CancellationToken cancellationToken)
+        {
+            Seen.Enqueue(target);
+            var menu = new InstanceMenu(null, null, [new ActionFlowEntry("action", "Action", null)], []);
+            object reply = target switch
+            {
+                LifecycleTargets.Create => new CreateInstanceResponse(new InstanceCapabilities([InstanceContracts.Actions], new InstanceFacts(null, null, null))),
+                LifecycleTargets.Start => new StartInstanceResponse(new PluginHealthReport(PluginHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch), menu),
+                LifecycleTargets.Menu => menu,
+                FlowTargets.ActionStart => new FlowStepAnswer(new FlowStep("first", "First", null, FlowStepMode.InfoMessage, null, null, null, false, null, null, null)),
+                _ => new PoolEmpty(),
+            };
+            return Task.FromResult((TResponse)reply);
+        }
+    }
 }

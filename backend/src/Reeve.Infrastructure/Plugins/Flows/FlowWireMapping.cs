@@ -101,7 +101,7 @@ internal static class FlowWireMapping
 
     public static IReadOnlyDictionary<string, JsonElement> Answers(IReadOnlyDictionary<string, object?> answers)
     {
-        var carried = new Dictionary<string, JsonElement>(answers.Count, StringComparer.Ordinal);
+        var carried = new Dictionary<string, JsonElement>(answers.Count, StringComparer.OrdinalIgnoreCase);
         foreach (var (key, value) in answers)
         {
             carried[key] = value switch

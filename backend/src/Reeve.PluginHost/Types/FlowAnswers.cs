@@ -18,7 +18,7 @@ internal static class FlowAnswers
         };
 
     public static IReadOnlyDictionary<string, object?> Answers(IReadOnlyDictionary<string, JsonElement> answers) =>
-        answers.ToDictionary(pair => pair.Key, pair => Value(pair.Value), StringComparer.Ordinal);
+        answers.ToDictionary(pair => pair.Key, pair => Value(pair.Value), StringComparer.OrdinalIgnoreCase);
 
     public static IReadOnlyDictionary<string, IReadOnlyDictionary<string, object?>> Prior(IReadOnlyDictionary<string, IReadOnlyDictionary<string, JsonElement>> steps) =>
         steps.ToDictionary(step => step.Key, step => Answers(step.Value), StringComparer.Ordinal);

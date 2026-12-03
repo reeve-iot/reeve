@@ -853,16 +853,16 @@ for a type context and every scope of that context shares, so a flow's in-memory
 not as long as a scope. A repair flow therefore runs on the type's factory, never on an instance's object, and shares no
 in-memory state with an instance. The backend opens every flow scope with the installed assembly of the type, whether or
 not an instance runs ([flows of a pooled type](#flows-of-a-pooled-type)), so the context is the one loaded from that
-assembly. A factory that is not an
-`IConfigFlowFactory` answers every config target `capability_missing`; a factory that is not an `IRepairFlowFactory` or
-publishes no repair flow answers the repair targets `capability_missing`; a repair flow id the factory does not publish
-and an action id the instance does not have answer `flow_unknown`, a code of its own. A step id the plugin does not know
-is the plugin's own answer, not a refusal of the pool. The action targets answer `instance_unknown` for an instance that
-is not running, `capability_missing` for an instance without action flows and `flow_unknown` for an action id it does
-not have; `plugin.action.ended` answers success for the last two. On `plugin.action.submit` the code `instance_unknown`
-has three causes that the backend does not tell apart: the instance is not running, the request names another instance
-than the subject of the scope, and the binding is missing or closed. The second is refused before any plugin code runs,
-and the other messages of a call that reaches the pool through a type binding name the binding subject, not an instance.
+assembly. A factory that is not an `IConfigFlowFactory` answers every config target `capability_missing`; a factory that
+is not an `IRepairFlowFactory` or publishes no repair flow answers the repair targets `capability_missing`; a repair
+flow id the factory does not publish and an action id the instance does not have answer `flow_unknown`, a code of its
+own. A step id the plugin does not know is the plugin's own answer, not a refusal of the pool. The action targets answer
+`instance_unknown` for an instance that is not running, `capability_missing` for an instance without action flows and
+`flow_unknown` for an action id it does not have; `plugin.action.ended` answers success for the last two. On
+`plugin.action.submit` the code `instance_unknown` has three causes that the backend does not tell apart: the instance
+is not running, the request names another instance than the subject of the scope, and the binding is missing or closed.
+The second is refused before any plugin code runs, and the other messages of a call that reaches the pool through a type
+binding name the binding subject, not an instance.
 
 What a step's context holds in a pool: the flow id, the user, and the plugin type id of the scope (for a config flow),
 the instance id and the issue id (for a repair flow) or the instance id and the action id (for an action flow), the
@@ -870,14 +870,15 @@ answers of the prior steps by step id, and for a config flow the OAuth result an
 services are the scope's host services and nothing else: the grant the backend built the scope with decides which
 facades a step has: the step context's host services are the scope's and never the running instance's own. An action
 step's flow object still belongs to the running instance, so what the plugin keeps in that object, it can reach with its
-own references. An answer value reaches
-the plugin as it does in the backend: a JSON string as a `string`, JSON null as null and anything else as a
-`JsonElement` of its own that does not depend on the request buffer. A step's results cross as JSON: the values of a
-`Finish` configuration go through `PluginValues`, and a value it cannot write fails the call with `value_not_carried`,
-naming the key and the CLR type and never the value; a step whose OAuth 2.0 definition holds a relative endpoint fails
-the same way, naming the member. The client secret of an OAuth 2.0 definition, the tokens of an OAuth result and the
-answers of a step are carried and never printed: the records that hold them print step ids and key names only. A plugin
-exception in a step is answered as every plugin call's failure is.
+own references. An answer value reaches the plugin as it does in the backend: a JSON string as a `string`, JSON null as
+null and anything else as a `JsonElement` of its own that does not depend on the request buffer, and the keys of the
+answers, those of a prior step included, are compared without regard to case, as they are in the backend (the step ids
+are not). A step's results cross as JSON: the values of a `Finish` configuration go through `PluginValues`, and a value
+it cannot write fails the call with `value_not_carried`, naming the key and the CLR type and never the value; a step
+whose OAuth 2.0 definition holds a relative endpoint fails the same way, naming the member. The client secret of an
+OAuth 2.0 definition, the tokens of an OAuth result and the answers of a step are carried and never printed: the records
+that hold them print step ids and key names only. A plugin exception in a step is answered as every plugin call's
+failure is.
 
 The binding of a scope has the kind Type, and its subject is the subject id of the open request: the id that its host
 calls and its log entries name, as those of an instance name the instance id. [The backend's answers to host
@@ -1846,10 +1847,10 @@ A member keyed by a plugin type (configuration start, submit and ended, repair s
 type that has no native assembly, such as a WASM type, runs in the backend as an unlisted type does. The router asks
 `RunsInPool` first and resolves only for a listed type, once per call, because `Resolve` reads the installation rows and
 scans the plugin directories; it hands the path on. A member keyed by an instance (the action list, and the start,
-submit and ended calls of an action flow) goes to the pool when the instance's plugin is a pooled plugin. An action submit
-for an instance that is not running answers `NotRunning` without opening a scope, and one whose type's installed assembly does not resolve fails with an
-`InvalidOperationException` that names the type; only a plugin directory removed by hand under a running instance
-reaches the second.
+submit and ended calls of an action flow) goes to the pool when the instance's plugin is a pooled plugin. An action
+submit for an instance that is not running answers `NotRunning` without opening a scope, and one whose type's installed
+assembly does not resolve fails with an `InvalidOperationException` that names the type; only a plugin directory removed
+by hand under a running instance reaches the second.
 
 A plugin call is one scope: the backend opens it with the plugin type id, the installed assembly, a subject id and the
 host services of the call, makes the call and closes the scope, whatever the call did. After an answer the close is
@@ -1884,13 +1885,14 @@ instance runs.
 
 A call made through a scope carries the owner `PoolOwners.TypeWork(<type>, "flow")`, so the flow steps of one type have
 16 places of their own and do not wait behind the type's other scope work. The calls on an instance carry the instance's
-owner. The deadlines are `PoolDeadlines.Call` (30 s) for the starts and the ended calls, and `PooledDeadlines.Over` of
-the orchestrator's bound for a submit: the larger of `PoolDeadlines.Call` and the bound plus `PooledDeadlines.Slack` (10
-s), so that the orchestrator's own timeout answers first. `IPooledScopes.OpenAsync` waits for a replica under the
-caller's token only, so the flows run the open under a token that is also cancelled at the member's deadline, and the
-call that follows carries the same deadline. When that token fires during the open and the caller's own has not, a start
-or an ended call fails with the pool-not-running failure and a submit answers `Retry`, because nothing ran. The caller's
-token cancels the open and the call, and a cancelled call closes its scope in the background.
+owner. The deadlines are `PoolDeadlines.Call` (30 s) for the starts and the ended calls, and `PooledDeadlines.Over` of the
+orchestrator's bound for a submit: the larger of `PoolDeadlines.Call` and the bound plus `PooledDeadlines.Slack` (10 s),
+so that the orchestrator's own timeout answers first. `IPooledScopes.OpenAsync` waits for a replica under the caller's
+token only, so the flows run the open under a token that is also cancelled at the member's deadline, and the call that
+follows carries the same deadline. When that token fires during the open and the caller's own has not, a start or an
+ended call fails with the pool-not-running failure and a submit answers `Retry`, because nothing ran. The caller's token
+cancels the open and the call, and a cancelled call closes its scope in the background. A call that reaches its deadline
+fails with a `TimeoutException`, never with a cancellation the caller did not make.
 
 When the replica is lost during the open of a submit or between the open and the answer (a `session_ended` failure, or
 the scope's `Ended` token), the submit answers `Found` with the result `Retry("The plugin's process restarted. Submit
@@ -1914,8 +1916,6 @@ them), any other number as a `double`, and an object or array as a `JsonElement`
 kind needs, or an OAuth 2.0 endpoint that is not an absolute URI, is refused as a malformed answer
 (`PooledCallFailures.Malformed`, code `malformed_response`) that names the member and no value. A step's secrets, the
 client secret of an OAuth 2.0 definition and the answers among them, are carried and never logged or printed.
-
-
 
 ## The plugin authoring tool
 

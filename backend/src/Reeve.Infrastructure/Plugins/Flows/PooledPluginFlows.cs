@@ -318,6 +318,10 @@ internal sealed partial class PooledPluginFlows(
         {
             return onLoss();
         }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && expiry.IsCancellationRequested)
+        {
+            throw new TimeoutException("The pool did not answer the flow call within its deadline.");
+        }
         finally
         {
             if (answered)

@@ -61,6 +61,8 @@ internal static class FixtureFlowSteps
                 return new ConfigFlowResult.Retry(string.Join(";", answers.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => $"{pair.Key}={pair.Value}")));
             case "prior":
                 return new ConfigFlowResult.Retry(string.Join(";", prior.OrderBy(step => step.Key, StringComparer.Ordinal).SelectMany(step => step.Value.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => $"{step.Key}.{pair.Key}={pair.Value}:{pair.Value?.GetType().Name ?? "null"}"))));
+            case "case-lookup":
+                return new ConfigFlowResult.Retry($"{answers["HOST"]}|{prior["one"]["NAME"]}");
             case "context":
                 return new ConfigFlowResult.Retry(context);
             case "oauth":
