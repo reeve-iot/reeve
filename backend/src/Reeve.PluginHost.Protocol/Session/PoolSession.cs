@@ -207,9 +207,9 @@ public sealed partial class PoolSession : IAsyncDisposable
             {
                 if (pending.TryRemove(call.Id, out var removed))
                 {
+                    _ = SendCancelAsync(call);
                     removed.TrySetCanceled(cancellationToken);
                     call.Abandoned.Cancel();
-                    _ = SendCancelAsync(call);
                 }
             });
 
@@ -220,9 +220,9 @@ public sealed partial class PoolSession : IAsyncDisposable
                     {
                         if (pending.TryRemove(call.Id, out var removed))
                         {
+                            _ = SendCancelAsync(call);
                             removed.TrySetException(new PoolCallException(PoolCallCodes.DeadlineExceeded, "The call exceeded its deadline."));
                             call.Abandoned.Cancel();
-                            _ = SendCancelAsync(call);
                         }
                     },
                     null,

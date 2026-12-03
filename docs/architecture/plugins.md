@@ -706,6 +706,9 @@ cancel that is still running cannot meet a disposed source. A session that ends 
 code and its message, cut to the error message limit, once at Warning. Any other exception that escapes the frame
 reader is logged at Error and ends the session the same way, as a protocol error. A response for a call that is no
 longer pending, because the caller cancelled it or its deadline passed, is dropped and the session carries on.
+A caller's call that ends cancelled or timed out queues its cancel frame for writing before the call completes, so a
+request sent after that call ended is read by the peer after the call's cancel; a call whose request was never written
+sends no cancel, and a cancel that cannot be written does not keep the call from completing.
 
 The backend releases a process that has exited without waiting for its descendants. It reads the pool's output until
 both streams end, but for at most `OutputDrainBudget` (2 s) after the exit. It then disposes the two output readers,
