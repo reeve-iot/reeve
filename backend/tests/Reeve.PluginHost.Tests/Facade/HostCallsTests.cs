@@ -455,6 +455,7 @@ public sealed class HostCallsTests
         PluginCallCodes.PluginArgumentInvalid,
         PluginCallCodes.PluginForwardedAgain,
         PluginCallCodes.PoolNotRunning,
+        PluginCallCodes.FlowUnknown,
     ];
 
     private static JsonTypeInfo<PoolEmpty> Empty => PoolProtocolJson.Default.PoolEmpty;

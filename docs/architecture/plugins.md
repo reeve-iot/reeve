@@ -819,10 +819,11 @@ type's metadata.
 
 ### A type scope is the pool's home of code that is not an instance
 
-A type scope is where the pool runs plugin code of a listed type that is not an instance. The configuration and repair
-flows, workflow blocks, triggers and alert subscribers of a listed type run in the backend, and the pool answers no
-target that runs plugin code through a scope, so `PoolEndpointSets.Types`, the list of endpoint sets that may call into
-scopes, is empty. The backend opens and closes a scope with three targets, each answered `PoolEmpty`:
+A type scope is where the pool runs plugin code of a listed type that is not an instance. The configuration, repair and
+action flow steps of a listed type run in the pool through type scopes: `PoolEndpointSets.Types`, the list of endpoint
+sets that may call into scopes, holds `FlowTypeEndpoints`. Workflow blocks, triggers and alert subscribers of a listed
+type run in the backend, and the pool answers no target that runs their code. The backend opens and closes a scope with
+three targets, each answered `PoolEmpty`:
 `plugin.scope.open` carries an `OpenScopeRequest` of the binding id, the subject id and a `ScopeGrant`,
 `plugin.scope.close` carries a `ScopeRef` of the binding id, and `plugin.type.release` carries a `TypeReleaseRequest` of
 the plugin type id. A scope is addressed by its binding id, as an instance is, and its host services are built from the
@@ -836,6 +837,43 @@ once, after the running calls ended or the wait elapsed and before the host serv
 logged and stops no other. `OwnAsync` on a closed scope awaits the object's dispose, logs a failure of it, and then
 throws `ObjectDisposedException`, once; the handler that calls it is a counted call, so the scope's claim covers the
 dispose.
+
+The flow targets are the eight names of `FlowTargets`. Six run under a type scope: `plugin.config.start`,
+`plugin.config.submit` and `plugin.config.ended`, `plugin.repair.start` and `plugin.repair.submit`, and
+`plugin.action.submit`, whose scope has the instance as its subject. Two run on the instance and name it in the request,
+as every instance target does: `plugin.action.start` and `plugin.action.ended`, which `PoolEndpointSets.All` lists in
+`ActionFlowEndpoints`. A step answers a `FlowResultWire` of the kind `Next`, `Finish`, `Retry`, `Error` or `Poll`, and a
+start answers a `FlowStepAnswer`, whose step is null only from `plugin.config.start` for a factory whose `StartStep` is
+null; the two ended targets answer `PoolEmpty`. The pool mirrors the SDK enums `ConfigFlowStepMode` and
+`ConfigFlowEndReason` as the protocol enums `FlowStepMode` and `FlowEndReason`, written as names, and refuses an SDK
+value without a mirror, naming the value.
+
+The config and repair targets run on the plugin type's factory, the object `PoolTypeContext.FactoryAsync` builds once
+for a type context and every scope of that context shares, so a flow's in-memory work lives as long as the context and
+not as long as a scope. A repair flow therefore runs on the type's factory in the context loaded from the installed
+assembly whether or not any instance runs, and shares no in-memory state with an instance. A factory that is not an
+`IConfigFlowFactory` answers every config target `capability_missing`; a factory that is not an `IRepairFlowFactory` or
+publishes no repair flow answers the repair targets `capability_missing`; a repair flow id the factory does not publish
+and an action id the instance does not have answer `flow_unknown`, a code of its own. A step id the plugin does not know
+is the plugin's own answer, not a refusal of the pool. The action targets answer `instance_unknown` for an instance that
+is not running, `capability_missing` for an instance without action flows and `flow_unknown` for an action id it does
+not have; `plugin.action.ended` answers success for the last two. On `plugin.action.submit` the code `instance_unknown`
+has three causes that the backend does not tell apart: the instance is not running, the request names another instance
+than the subject of the scope, and the binding is missing or closed. The second is refused before any plugin code runs,
+and the other messages of a call that reaches the pool through a type binding name the binding subject, not an instance.
+
+What a step's context holds in a pool: the flow id, the user, and the plugin type id of the scope (for a config flow),
+the instance id and the issue id (for a repair flow) or the instance id and the action id (for an action flow), the
+answers of the prior steps by step id, and for a config flow the OAuth result and the pending instance id. Its host
+services are the scope's host services and nothing else: the grant the backend built the scope with decides which
+facades a step has, and an action step never reaches the running instance's own host services. An answer value reaches
+the plugin as it does in the backend: a JSON string as a `string`, JSON null as null and anything else as a
+`JsonElement` of its own that does not depend on the request buffer. A step's results cross as JSON: the values of a
+`Finish` configuration go through `PluginValues`, and a value it cannot write fails the call with `value_not_carried`,
+naming the key and the CLR type and never the value; a step whose OAuth 2.0 definition holds a relative endpoint fails
+the same way, naming the member. The client secret of an OAuth 2.0 definition, the tokens of an OAuth result and the
+answers of a step are carried and never printed: the records that hold them print step ids and key names only. A plugin
+exception in a step is answered as every plugin call's failure is.
 
 The binding of a scope has the kind Type, and its subject is the subject id of the open request: the id that its host
 calls and its log entries name, as those of an instance name the instance id. [The backend's answers to host

@@ -206,10 +206,10 @@ internal sealed class PoolRig : IAsyncDisposable
     public ScopeGrant ScopeGrantOf(string assemblySha256, string pluginTypeId = "pool-fixture", string? assemblyPath = null) =>
         new(pluginTypeId, assemblyPath ?? PoolFixtureAssemblies.PathOf("PluginForPool"), assemblySha256, ReplicaId, [], true, [], 0, [], null);
 
-    public Task<PoolEmpty> OpenScopeAsync(Guid bindingId, string assemblySha256 = "sha-1", string pluginTypeId = "pool-fixture", string? assemblyPath = null, CancellationToken cancellationToken = default) =>
+    public Task<PoolEmpty> OpenScopeAsync(Guid bindingId, string assemblySha256 = "sha-1", string pluginTypeId = "pool-fixture", string? assemblyPath = null, CancellationToken cancellationToken = default, Guid? subjectId = null, IReadOnlyList<string>? facades = null) =>
         CallAsync(
             ScopeTargets.Open,
-            new OpenScopeRequest(bindingId, Guid.NewGuid(), ScopeGrantOf(assemblySha256, pluginTypeId, assemblyPath)),
+            new OpenScopeRequest(bindingId, subjectId ?? Guid.NewGuid(), ScopeGrantOf(assemblySha256, pluginTypeId, assemblyPath) with { Facades = facades ?? [] }),
             PoolPluginJson.Default.OpenScopeRequest,
             PoolProtocolJson.Default.PoolEmpty,
             null,

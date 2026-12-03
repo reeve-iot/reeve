@@ -3,7 +3,7 @@ using Reeve.PluginAbstractions.Discovery;
 
 namespace PluginForPool;
 
-public sealed class PoolFixtureFactory : IPluginFactory
+public sealed partial class PoolFixtureFactory : IPluginFactory
 {
     public string PluginTypeId => "pool-fixture";
     public string DisplayName => "Pool fixture";

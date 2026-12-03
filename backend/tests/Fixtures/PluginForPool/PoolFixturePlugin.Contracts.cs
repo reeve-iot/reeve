@@ -30,7 +30,7 @@ public sealed partial class PoolFixturePlugin :
         MenuMember<IReadOnlyCollection<PluginNavEntryDescriptor>>("navigation", () => [new PluginNavEntryDescriptor($"Status {_menuReads}", "status")]);
 
     public IReadOnlyCollection<IInstanceActionFlow> InstanceActionFlows =>
-        MenuMember<IReadOnlyCollection<IInstanceActionFlow>>("actions", () => [new FixtureActionFlow($"Pair {_menuReads}")]);
+        MenuMember<IReadOnlyCollection<IInstanceActionFlow>>("actions", () => [new FixtureActionFlow($"Pair {_menuReads}", FlowLog)]);
 
     public string ProviderType => Fact("fixture-mdns");
 
@@ -88,7 +88,7 @@ public sealed partial class PoolFixturePlugin :
         return Setting("facts", "") == "throw" ? throw new InvalidOperationException("facts refused") : value;
     }
 
-    private sealed class FixtureActionFlow(string label) : IInstanceActionFlow
+    private sealed class FixtureActionFlow(string label, FixtureFlowLog log) : IInstanceActionFlow
     {
         public string ActionId => "pair";
 
@@ -98,7 +98,14 @@ public sealed partial class PoolFixturePlugin :
 
         public ConfigFlowStep StartStep => new() { Id = "start", Title = "Pair", Mode = ConfigFlowStepMode.Form };
 
-        public Task<ConfigFlowResult> SubmitAsync(string stepId, IReadOnlyDictionary<string, object?> answers, InstanceActionContext context, CancellationToken cancellationToken) =>
-            Task.FromResult<ConfigFlowResult>(new ConfigFlowResult.Finish([]));
+        public async Task<ConfigFlowResult> SubmitAsync(string stepId, IReadOnlyDictionary<string, object?> answers, InstanceActionContext context, CancellationToken cancellationToken) =>
+            await FixtureFlowSteps.RunAsync(stepId, answers, context.PriorStepAnswers, context.HostServices, log, $"{context.FlowId}|{context.UserId}|{context.PluginInstanceId}|{context.ActionId}", null, cancellationToken)
+            ?? new ConfigFlowResult.Finish([]);
+
+        public ValueTask OnFlowEndedAsync(string flowId, ConfigFlowEndReason reason, CancellationToken cancellationToken)
+        {
+            log.Add($"{flowId}:{reason}");
+            return ValueTask.CompletedTask;
+        }
     }
 }
