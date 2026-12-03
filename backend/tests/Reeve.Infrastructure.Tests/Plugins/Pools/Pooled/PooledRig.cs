@@ -3,6 +3,7 @@ using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Leases;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Repairs;
@@ -30,7 +31,7 @@ internal sealed class PooledRig : IAsyncDisposable
     private readonly List<ProbeFile> probes = [];
     private readonly List<string> gates = [];
     private readonly HashSet<Guid> hungInstances = [];
-    private readonly TaskCompletionSource copiesAwaited = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private bool copiesEndedBeforeTeardown;
     private bool plugsHang;
 
     private PooledRig(PoolSessionOptions? sessionOptions, IPooledInstanceCleanup? cleanup)
@@ -64,7 +65,7 @@ internal sealed class PooledRig : IAsyncDisposable
         Factory = new PooledPluginFactory(Descriptor, assemblyPath, Replicas, new PoolCalls(() => Replicas), Instances, Time, PooledEgressParts.WithoutGates);
     }
 
-    public Task AwaitingCopies => copiesAwaited.Task;
+    public bool CopiesEndedBeforeTeardown => Volatile.Read(ref copiesEndedBeforeTeardown);
 
     public ConcurrentQueue<FeedSubscribeRequest> FeedSubscribes { get; } = new();
 
@@ -165,7 +166,8 @@ internal sealed class PooledRig : IAsyncDisposable
 
         await guard.CancelAsync();
         await stopping;
-        await AwaitCopiesAsync(ending);
+        await Task.WhenAll(ending).GuardedAsync("every pool instance copy to end");
+        Volatile.Write(ref copiesEndedBeforeTeardown, ending.All(copy => copy.IsCompleted));
         poolCaller.Dispose();
         backendCaller.Dispose();
         await Pair.DisposeAsync();
@@ -174,12 +176,6 @@ internal sealed class PooledRig : IAsyncDisposable
         {
             probe.Dispose();
         }
-    }
-
-    private async Task AwaitCopiesAsync(IReadOnlyCollection<Task> ending)
-    {
-        copiesAwaited.TrySetResult();
-        await Task.WhenAll(ending).WaitAsync(HangGuard);
     }
 
     internal sealed record RigInstance(

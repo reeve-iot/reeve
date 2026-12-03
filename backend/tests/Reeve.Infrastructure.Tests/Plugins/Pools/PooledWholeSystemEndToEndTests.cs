@@ -258,10 +258,11 @@ public sealed class PooledWholeSystemEndToEndTests : IAsyncLifetime
             backend.Container.ErrorsOf<PooledInstances>().Should().BeEmpty("no cleanup threw");
             var peerLease = acquired!;
             acquired = null;
-            await peerLease.DisposeAsync();
+            await peerLease.DisposeAsync().AsTask().GuardedAsync("replica b to release the lease");
             await cluster.Observed.WhenReleasedAsync(held.LeaseKey, 2);
             var events = cluster.Observed.Events.Where(slot => slot.Key == held.LeaseKey).ToList();
             var releases = events.Where(slot => slot.Kind == "release").ToList();
+            releases[0].Outcome.Should().Be("True", "the instance's release removed its holder");
             releases.Should().HaveCount(2, "the instance's release and the peer's own release, nothing else");
             releases[0].Sequence.Should().BeLessThan(events.Last(slot => slot.Kind == "acquire").Sequence, "the instance's release happened before the peer took the lease");
         }
@@ -269,7 +270,7 @@ public sealed class PooledWholeSystemEndToEndTests : IAsyncLifetime
         {
             if (acquired is not null)
             {
-                await acquired.DisposeAsync();
+                await acquired.DisposeAsync().AsTask().GuardedAsync("replica b to release the lease");
             }
         }
     }
