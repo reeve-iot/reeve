@@ -438,6 +438,19 @@ the plugin's grant, as for an instance. `context.Services` resolves nothing, `co
 `context.Expressions.Evaluate` throws. A block cannot park the run: the suspension types live in `ReeveWorkflow.Core`,
 which a plugin does not reference (see [what a plugin may reference](../reference/plugins.md#what-a-plugin-may-reference)).
 
+**A block of a pooled plugin runs in the pool.** Each attempt of a node is one call to the pool, and the pool calls
+`Create()` of your factory for it, so the attempts of one node execution do not share a block object: a block that keeps
+state between retries in its own fields loses it. The call has no deadline of its own, and the node's timeout cancels
+the token you are given. Your inputs and your outputs each have to fit into one pool call of 1048576 bytes as JSON; a
+node whose block exceeds it fails with `plugin-block-input-too-large` or `block-output-too-large` and nothing else is
+affected. A pool that is lost while a block runs fails the node with the retryable code `plugin-pool-lost`, and a node
+that retries runs again in a fresh scope once the pool is back. A block that throws `OperationCanceledException` while
+its token is live fails the node as any other exception. The log lines of a block reach the replica log through the
+logger you get, without the workflow execution and node properties. The executions of one plugin type's blocks hold at
+most 16 of the pool's 48 call places per replica; the blocks of up to two pooled types can hold their 16 without
+delaying any instance, and the blocks of three types that all run long executions at once fill the 48 and make instance
+calls of that replica wait.
+
 ## Adapter frames on every replica
 
 A plugin that runs a sidecar receives the sidecar's frames through two optional interfaces on the plugin object.

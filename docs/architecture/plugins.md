@@ -902,8 +902,11 @@ table at that point, but it keeps its claim on its context until its last call h
 goes on in a context that stays loaded. Closing a binding that is not open answers success, and a second close of a
 scope that is closing awaits the first.
 
-The backend opens, calls and ends a scope through `IPooledScopes`, a singleton. No backend code opens a scope:
-`IPooledScopes` is the seam for a caller that does. A caller builds the scope's host services for the scope's subject
+The backend opens, calls and ends a scope through `IPooledScopes`, a singleton. The caller of a workflow run is the
+run's block facade scope (`WorkflowBlockFacadeScope`, one per run scope): it opens one scope per plugin type at the
+first execution of a block of that type in the run, with the host services of that type's block facade, and every
+later execution of the run reuses it; [the execution section](#a-workflow-block-executes-in-a-type-scope) describes the
+rest. A caller builds the scope's host services for the scope's subject
 id, so the proxy user name, the limit lines, the log category, the pool TLS subsystem, the blocked-egress rows and the
 `egress.denied` alerts name one id. `OpenAsync` takes the plugin type id, the assembly path, the subject id and the
 host services. It refuses a type that is not listed in `Plugins:Pools:Default:Types` with `InvalidOperationException`,
@@ -1002,7 +1005,12 @@ comes from `PoolOwners` in the protocol library: `PoolOwners.Instance` makes `in
 format, and `PoolOwners.Type` makes `type:` and the lower-cased plugin type id for the code of a plugin type that is not
 an instance, the owner of every host call of a type scope and of the backend's calls through `PooledScope.CallAsync`,
 so that all code of one type shares the 16 places, apart from the calls the backend sends with a `PoolOwners.TypeWork`
-owner, and the two kinds of owner never collide, whatever a type id is spelled like. The backend's `plugin.scope.open`,
+owner, and the two kinds of owner never collide, whatever a type id is spelled like. The one `TypeWork` owner today is
+`type:<id>/blocks`, which every `plugin.block.execute` carries: the executions of a type's blocks hold at most 16 places
+of their own and take none of the 16 of the type's other calls, so a scope open, a close and every host call of a scope
+are not delayed by slow blocks. The 48 places of the gate are shared by every owner of a replica, so the blocks of three
+pooled types that each hold 16 long executions fill it and every instance call of that replica then waits; the blocks of
+one or two such types never do. The backend's `plugin.scope.open`,
 `plugin.scope.close` and `plugin.type.release` carry no owner, so a type whose own calls fill its 16 places still opens
 and closes its scopes. The owner of an instance is `PoolOwners.Instance`: every
 host service call of an instance, and the backend's command, resync, redescribe, notification and peer calls and state
@@ -1030,7 +1038,9 @@ covers the time in the queue: a call that is still queued when its deadline pass
 a call that missed its deadline does, a call that starts after waiting is given the rest of its deadline, and a call
 that is cancelled or abandoned leaves the queue at once; an owner with no call queued or outstanding is not tracked. The
 backend gives every call a deadline: 30 s for lifecycle calls, dispose, commands, resync, redescribe, notifications,
-peer calls and state feed deliveries, and 2 s for a health refresh and for the loss notice.
+peer calls and state feed deliveries, and 2 s for a health refresh and for the loss notice. The one exception is a block
+execution (`plugin.block.execute`): it carries no deadline of its own, because the node's timeout in the workflow
+engine, which every leaf node has and which is at most a day, cancels the call's token.
 
 The deadlines that both sides must agree on live in `PoolDeadlines` of the protocol library, and each side reads them
 from there: the 30 s call deadline, the 2 s health deadline, the 20 s scope close wait, and the lease check's 5 s
@@ -1333,6 +1343,61 @@ execution id, the user id, the outputs the node declares, and an optional reveal
 `BlockExecuteResponse` of the outputs as JSON. Both print the names of their members and never a value. The call runs
 under the scope's binding and counts as one call of the scope, so a close waits for it. A cancelled call cancels the
 block's token and ends as any cancelled call does.
+
+The backend side of an execution is the proxy `PooledWorkflowBlockPlugin`, which `Create()` of a pooled block factory
+returns. The sandbox the engine asks for before a node runs answers host services that carry the run's facade scope and
+the block's owner (`PooledBlockHostServices`), and the proxy finds them in `context.HostServices`: executed with any
+other host services it throws `InvalidOperationException`. Neither the sandbox nor `Create()` opens a scope or calls the
+pool, because the engine runs both once per node execution, before its retry pipeline, and a failure there would never
+be retried. Every attempt opens the run's scope for the plugin type, or reuses it, inside `ExecuteAsync`:
+
+- The scope is opened once per run and type. The open is shared by the executions that arrive while it runs and runs
+  under a token of the run's facade scope, so an execution that is cancelled while it waits leaves the open to the
+  others, and an open that failed is not kept: the next execution opens again. An execution waits for the open under
+  its own token, and for the replica as the open does, so an attempt that meets a pool still relaunching waits for it
+  inside the node's timeout instead of spending its attempts. A scope that has ended is closed in the background and
+  replaced at the next execution.
+- The open is made from the assembly the loader chose for the plugin type. The proxy does not choose a path.
+- The call is `plugin.block.execute` under the owner `type:<id>/blocks`, with the engine's token and no deadline.
+- The end of the run scope starts the close of its pool scopes and does not wait for them, because the backend never
+  blocks on a pool call and a close can take 30 s when a block ignores its cancelled token; the close is observed, and
+  the host services of the facade are disposed right after the closes were started. A binding can therefore outlive its
+  run by up to 30 s, and a host call a late block makes in that time meets disposed host services and is refused.
+
+The proxy writes every input with the writer of its port type, `ClosedPortType.ToJson` of the node's `context.Types`; an
+input with no entry there, such as a configuration key, is written with the backend's serializer, and a null crosses as
+JSON null. A port type that cannot be written as JSON fails the attempt with the code `plugin-block-input-not-carried`
+and names the port. It reads each declared output back with `ClosedPortType.FromJson`, a JSON null as null and an output
+without a port type as its `JsonElement`; an output that does not read as its port type fails with
+`block-output-type-mismatch` and names the output.
+
+A node that holds a stored secret for an input the block declares sensitive gets a reveal handle: the proxy opens one
+handle on the scope's binding for the length of the call, holding the context's `Secrets` and the inputs it sent. The
+`host.block.secret.reveal` call finds the handle under the binding it arrived on, reveals the value the backend sent for
+the input through the context's `Secrets.RevealAsync` and never reads a value from the pool; an input the backend did
+not send answers null values. An unknown handle, a handle of another binding, a handle after the execution ended and a
+call of an instance binding are refused. A library refusal keeps its workflow code in the fault data under
+`workflowCode`.
+
+The proxy tells cancellation and pool loss apart in a fixed order: when the engine's token is cancelled, the
+cancellation is rethrown, even if the scope ended too, because the engine reads a node timeout from it; otherwise a
+scope that ended or a call that failed because the pool was lost fails with `PooledBlockPoolLostException`, an
+`HttpRequestException` with the code `plugin-pool-lost`. It is never an `OperationCanceledException`, which would end
+the whole run as cancelled. The node's retry and error policy then apply, and a retry runs in a fresh scope after the
+relaunch. The failures of a call map as follows:
+
+| The pool answers | The node fails with |
+|---|---|
+| `block_failed`, kind `coded` | an exception with the code the block's exception carried |
+| `block_failed`, kind `http` | an `HttpRequestException` |
+| `block_failed`, kind `task_cancelled` | a `TaskCanceledException` |
+| `block_failed`, kind `other`, `block_unknown` and `plugin_failed` (including an `OperationCanceledException` the block threw while its call was live) | a plain failure whose message starts with the block exception's type name |
+| `block_output_not_carried` | the code `block-output-type-mismatch`, naming the output |
+| `session_ended` or a scope that ended | the code `plugin-pool-lost` |
+| `request_too_large` | the code `plugin-block-input-too-large`, naming the one-call limit of 1048576 bytes |
+| `response_too_large` | the code `block-output-too-large`, naming the one-call limit of 1048576 bytes |
+
+A message from the pool is cut with `PoolCallLimits.CutMessage`, and none of these messages holds a value.
 
 The pool reads the block factories of a context once: `BlockTypeEndpoints` keeps them in a
 `ConditionalWeakTable` keyed by the context, read from every `IWorkflowBlockRegistration` of the assembly through the

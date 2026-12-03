@@ -13,6 +13,7 @@ internal sealed class PooledWorkflowBlockFactory : IPluginScopedBlockFactory
     private readonly IReadOnlyCollection<BlockConfigFieldDefinition> configurationSchema;
     private readonly IReadOnlyList<WorkflowTypeParameter> typeParameters;
     private readonly IReadOnlyDictionary<string, SubCanvasPorts> subCanvases;
+    private readonly IReadOnlySet<string> sensitiveInputs;
 
     public PooledWorkflowBlockFactory(PooledBlockOwner owner, BlockTypeDescriptor descriptor)
     {
@@ -21,6 +22,7 @@ internal sealed class PooledWorkflowBlockFactory : IPluginScopedBlockFactory
         Owner = owner;
         this.descriptor = descriptor;
         inputs = descriptor.Inputs.Select(Port).ToArray();
+        sensitiveInputs = descriptor.Inputs.Where(port => port.Sensitive).Select(port => port.Name).ToHashSet(StringComparer.Ordinal);
         outputs = descriptor.Outputs.Select(Port).ToArray();
         configurationSchema = descriptor.ConfigurationSchema.Select(Field).ToArray();
         typeParameters = descriptor.TypeParameters.Select(parameter => new WorkflowTypeParameter(parameter.Name, parameter.Constraints)).ToArray();
@@ -78,7 +80,7 @@ internal sealed class PooledWorkflowBlockFactory : IPluginScopedBlockFactory
 
     public string? RunsWorkflowFrom => descriptor.RunsWorkflowFrom;
 
-    public IWorkflowBlockPlugin Create() => new UnexecutablePooledBlock();
+    public IWorkflowBlockPlugin Create() => new PooledWorkflowBlockPlugin(Owner, descriptor.BlockTypeId, sensitiveInputs);
 
     private static BlockPortDefinition Port(BlockPortDescriptor port)
     {
@@ -102,11 +104,4 @@ internal sealed class PooledWorkflowBlockFactory : IPluginScopedBlockFactory
         };
 
     private sealed record SubCanvasPorts(IReadOnlyCollection<BlockPortDefinition> Inputs, IReadOnlyCollection<BlockPortDefinition> Outputs);
-
-    private sealed class UnexecutablePooledBlock : IWorkflowBlockPlugin
-    {
-        public Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
-            IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken) =>
-            throw new NotSupportedException("A pooled block does not execute in the backend.");
-    }
 }

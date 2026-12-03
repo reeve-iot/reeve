@@ -384,6 +384,27 @@ public sealed class WorkflowBlockScopeTests : IDisposable
         await ((IAsyncDisposable)healthy).Received(1).DisposeAsync();
     }
 
+    [Fact]
+    public async Task A_pooled_block_gets_host_services_that_carry_its_owner_and_a_plugin_block_does_not()
+    {
+        await using var rig = await Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.PooledBlockRig.StartAsync();
+        var pooled = rig.Factory();
+        await using var run = rig.NewRun();
+
+        var sandbox = await rig.SandboxAsync(pooled, run);
+
+        var host = sandbox!.HostServices.Should().BeOfType<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledBlockHostServices>().Subject;
+        host.Owner.Should().Be(rig.Owner);
+        host.Facade.Should().BeSameAs(rig.Facades.Single());
+        host.GrantedPermissions.Should().BeEquivalentTo(rig.Facades.Single().GrantedPermissions);
+        sandbox.BlockServices.Should().BeSameAs(DenyAllBlockServiceProvider.Instance);
+
+        var inProcess = new PluginScopedWorkflowBlockFactory(
+            Substitute.For<IWorkflowBlockFactory>(), "acme.plugin", PluginManifestPermissions.Empty, "acme.plugin");
+        var plain = await rig.SandboxAsync(inProcess, run);
+        plain!.HostServices.Should().BeOfType<PluginWorkflowHostServices>();
+    }
+
     private static IPluginHostServices AsyncOnlyFacade() => Substitute.For<IPluginHostServices, IAsyncDisposable>();
 
     [Fact]
