@@ -40,6 +40,16 @@ internal sealed class PoolRig : IAsyncDisposable
         Host.Register(Pair.B);
         Types = new PoolTypeHost(Caller, HostTime, Logs) { ContextCreated = typeContextCreated, ContextRetired = typeContextRetired };
         Types.Register(Pair.B);
+        foreach (var endpoints in PoolEndpointSets.All)
+        {
+            endpoints.Register(Pair.B, Host);
+        }
+
+        foreach (var endpoints in PoolEndpointSets.Types)
+        {
+            endpoints.Register(Pair.B, Types, Host);
+        }
+
         TypeProbe.Register(Pair.B, Types, Host);
         RegisterBackend();
     }

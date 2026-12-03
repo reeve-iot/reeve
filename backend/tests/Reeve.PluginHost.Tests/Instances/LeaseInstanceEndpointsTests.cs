@@ -2,7 +2,6 @@ using System.Collections.Concurrent;
 using AwesomeAssertions;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
-using Reeve.PluginHost.Instances;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
@@ -165,7 +164,6 @@ public sealed class LeaseInstanceEndpointsTests
     private static Task<PoolRig> StartAsync(ConcurrentQueue<string>? released = null) =>
         PoolRig.StartAsync(beforeStart: rig =>
         {
-            new LeaseInstanceEndpoints().Register(rig.Pair.B, rig.Host);
             rig.Pair.A.Handle(
                 LeaseTargets.Acquire,
                 PoolLeaseJson.Default.LeaseAcquireRequest,

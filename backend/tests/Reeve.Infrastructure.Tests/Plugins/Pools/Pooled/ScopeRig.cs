@@ -12,6 +12,7 @@ using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
 using Reeve.Infrastructure.Plugins.Pools.Leases;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.Infrastructure.Plugins.Pools.Pooled.Storage;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Leases;
 using Reeve.PluginAbstractions;
@@ -42,12 +43,19 @@ internal sealed class ScopeRig : IAsyncDisposable
     {
         Parts = parts;
         Cleanup = new RecordingCleanup();
-        Bindings = new PooledBindings([parts.Grants, Cleanup], NullLogger<PooledBindings>.Instance);
+        Handles = new PooledHandles(new FakeTimeProvider(), NullLogger<PooledHandles>.Instance);
+        Bindings = new PooledBindings([parts.Grants, Cleanup, Handles], NullLogger<PooledBindings>.Instance);
         loggers = LoggerFactory.Create(builder => builder.AddProvider(Logs).SetMinimumLevel(LogLevel.Trace));
         replicas = new ObservedReplicas(() => Supervisor.Supervisor, target => CallFault?.Invoke(target));
         var calls = new PoolCalls(() => replicas);
         var leases = new PooledLeases(calls, Options.Create(new ClusterMutexOptions()), new FakeTimeProvider(), NullLogger<PooledLeases>.Instance, new FakeHostLifetime());
-        Supervisor = new SupervisorRig(options => options.HeartbeatSeconds = SessionHeartbeatSeconds, new LeaseHostEndpoints(new HostEndpoints(Bindings, NullLogger<HostEndpoints>.Instance), leases));
+        var hostEndpoints = new HostEndpoints(Bindings, NullLogger<HostEndpoints>.Instance);
+        Supervisor = new SupervisorRig(
+            options => options.HeartbeatSeconds = SessionHeartbeatSeconds,
+            new LeaseHostEndpoints(hostEndpoints, leases),
+            new DataHostEndpoints(hostEndpoints, Bindings),
+            new DeviceHostEndpoints(hostEndpoints),
+            new StorageHostEndpoints(hostEndpoints, Handles));
         Scopes = new PooledScopes(new ListedTypes(listed), replicas, calls, Bindings, parts.Access, loggers.CreateLogger<PooledScopes>());
     }
 
@@ -58,6 +66,8 @@ internal sealed class ScopeRig : IAsyncDisposable
     public RecordingCleanup Cleanup { get; }
 
     public PooledBindings Bindings { get; }
+
+    public PooledHandles Handles { get; }
 
     public PooledScopes Scopes { get; }
 
@@ -173,6 +183,7 @@ internal sealed class ScopeRig : IAsyncDisposable
         }
 
         await Supervisor.DisposeAsync();
+        await Handles.DisposeAsync();
         await Parts.DisposeAsync();
         loggers.Dispose();
         foreach (var file in files)

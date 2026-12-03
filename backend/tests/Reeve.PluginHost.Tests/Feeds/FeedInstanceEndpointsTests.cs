@@ -2,7 +2,6 @@ using System.Text.Json;
 using AwesomeAssertions;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Feeds;
-using Reeve.PluginHost.Instances;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -19,7 +18,6 @@ public sealed class FeedInstanceEndpointsTests
             contextCreated,
             beforeStart: rig =>
             {
-                new FeedInstanceEndpoints().Register(rig.Pair.B, rig.Host);
                 rig.Pair.A.Handle(
                     FeedTargets.Subscribe,
                     PoolFeedJson.Default.FeedSubscribeRequest,
