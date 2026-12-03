@@ -322,9 +322,10 @@ supervisor call through a `PoolReplica`; a new caller takes `PoolCalls` and neve
 
 A pool performs no authorization. A `host.*` call names an instance id, and the backend resolves it only among the
 instances bound to the replica the call arrived from; any other id is refused `instance_unknown`, so a pool cannot act
-for an instance another replica or another pool runs. Within one pool the backend cannot tell which instance made a
-call: an instance can name any instance its pool hosts, so the unit of isolation is the pool process and never the
-instance ([the pool process is the unit of isolation](plugins.md#the-pool-process-is-the-unit-of-isolation)). The
+for an instance its own process does not run. The backend runs one pool, so the only other process that can hold an
+instance of the same id is the pool process of another backend replica. Within one pool the backend cannot tell which
+instance made a call: an instance can name any instance its pool hosts, so the unit of isolation is the pool process and
+never the instance ([the pool process is the unit of isolation](plugins.md#the-pool-process-is-the-unit-of-isolation)). The
 instance id names the instance, not the copy of it: every `PooledBinding` has a `BindingId` that the backend issues and
 sends in `plugin.create`, the pool sends it in the request meta (`binding`) of every host call, and
 `HostEndpoints.Handle` refuses with `instance_unknown` a call whose binding is absent, is not a `Guid` in `N` format or
