@@ -32,7 +32,7 @@ internal sealed class PoolLogForwarder : IAsyncDisposable
                 SingleReader = true,
             },
             _ => Interlocked.Increment(ref dropped));
-        loop = Task.Run(RunAsync);
+        loop = InstanceLoops.Run(RunAsync);
     }
 
     public void Enqueue(LogEntry entry) =>

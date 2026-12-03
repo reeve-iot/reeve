@@ -315,7 +315,7 @@ because a host started with another content root has no `appsettings.json`.
 | `Cluster:StatusReportInterval` | `RenewInterval` | How often a replica writes its status sections. 3 s to 22.5 s, or the host refuses to start: the replica roster and the plugin roll census count a `reeve` section only while it is at most 45 s old, and the section reads the plugins' health for up to 2 s |
 | `Cluster:CheckSynchronousReplication` | `true` | When the database has a standby and `synchronous_standby_names` is empty or `synchronous_commit` is `local` or `off`, every replica warns in its log and its `replication` status section that an acknowledged write may be lost on a failover. Readiness is never affected; `false` silences the warning |
 | `ClusterMutex:TimeToLive` | `00:00:30` | Lease of a cluster mutex, and so the bound on how long a crashed holder's key stays taken |
-| `ClusterMutex:RenewInterval` | `00:00:10` | Its renewal cadence. `TimeToLive` minus the cluster `SafetyMargin` must allow two renewals, and `TimeToLive` minus `SafetyMargin` minus `RenewInterval` must be at least 10 s, or the host refuses to start when a type runs in a pool ([why](#the-default-pool-process)) |
+| `ClusterMutex:RenewInterval` | `00:00:10` | Its renewal cadence. `TimeToLive` minus the cluster `SafetyMargin` must allow two renewals, and `TimeToLive` minus `SafetyMargin` minus `RenewInterval` must be at least 12 s, or the host refuses to start when a type runs in a pool ([why](#the-default-pool-process)) |
 
 ### Coordination and replica identity
 
@@ -717,10 +717,11 @@ proxy fails the start of the host. See [egress of a pooled plugin](../architectu
 | `Plugins:Pools:Default:Types` | empty | The plugin type ids whose instances run in the pool process instead of the backend, matched ignoring case. Applies to native types; a WASM type named here starts as it does without the setting. A blank entry stops the backend at start. A pooled plugin has the baseline host services and the gated facades its grant holds, including object storage, the device state feeds and, when the grant holds `http.outbound`, the vended HTTP client and `IHostTlsTrust`, whose requests go through the backend's proxy ([egress of a pooled plugin](../architecture/security/network-egress.md#egress-of-a-pooled-plugin)), except `IOutputPluginLocator`, so list a type only when it does not need it. It also has `IPluginConnectionOwnership`, which needs no grant and whose lease the backend holds. For a listed type only the driver, output, notification and peer call capabilities are carried: its discovery, onboarding, HTTP endpoints, views, flows, drain and camera sources are not available. Changing the list takes effect when the backend restarts. On Helm, supply a list as `Plugins__Pools__Default__Types__0`, `Plugins__Pools__Default__Types__1` and so on |
 
 **Connection leases of pooled plugins.** A pooled plugin's connection lease is held by the backend and checked by the
-pool every 5 s, so the mutex must still be valid for at least 10 s after a renewal interval. The host refuses to start,
+pool every 5 s and a check can wait its whole 5 s deadline, so the mutex must still be valid for at least 12 s after a
+renewal interval (the check interval, the check deadline and 2 s of margin). The host refuses to start,
 when a type is listed, when `ClusterMutex:TimeToLive` minus the cluster `SafetyMargin` minus
 `ClusterMutex:RenewInterval` is below that, with `ClusterMutex leaves {seconds} s of validity after a renewal interval;
-pooled plugins check their connection leases every 5 s and need at least 10 s.` The defaults leave 17 s. The check
+pooled plugins check their connection leases every 5 s and need at least 12 s.` The defaults leave 17 s. The check
 applies only when `Plugins:Pools:Default:Types` lists at least one type; with an empty list any timing the cluster
 accepts starts. A pool that does not acknowledge a lost lease within 2 s is killed and restarted, and every instance in
 it restarts. The backend logs at Warning `The pool did not acknowledge that a connection lease of the plugin instance

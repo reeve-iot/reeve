@@ -38,20 +38,9 @@ internal sealed partial class PoolLease : IPluginConnectionLease
     public static long DeadlineOf(TimeProvider timeProvider, long sentAt, int validForMs) =>
         checked(sentAt + (validForMs * timeProvider.TimestampFrequency / 1000));
 
-    public static T Unflowed<T>(Func<T> start)
-    {
-        if (ExecutionContext.IsFlowSuppressed())
-        {
-            return start();
-        }
-
-        using var flow = ExecutionContext.SuppressFlow();
-        return start();
-    }
-
     public void Start()
     {
-        var created = Unflowed(() => timeProvider.CreateTimer(static self => ((PoolLease)self!).OnTimer(), this, DueIn(), Timeout.InfiniteTimeSpan));
+        var created = InstanceLoops.Unflowed(() => timeProvider.CreateTimer(static self => ((PoolLease)self!).OnTimer(), this, DueIn(), Timeout.InfiniteTimeSpan));
         Interlocked.Exchange(ref timer, created)?.Dispose();
         if (IsLost)
         {

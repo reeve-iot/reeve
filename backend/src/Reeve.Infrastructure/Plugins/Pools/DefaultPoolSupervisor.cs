@@ -436,7 +436,7 @@ internal sealed partial class DefaultPoolSupervisor(
                 new PoolEmpty(),
                 PoolProtocolJson.Default.PoolEmpty,
                 PoolProtocolJson.Default.PoolEmpty,
-                new PoolCallOptions(pool.ShutdownTimeout, Urgent: true),
+                new PoolCallOptions(pool.ShutdownTimeout, Class: PoolCallClass.Reserved),
                 CancellationToken.None).ConfigureAwait(false);
         }
         catch (PoolCallException exception)

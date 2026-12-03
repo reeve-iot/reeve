@@ -3,6 +3,7 @@ using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Plugins.Pools.Leases;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Leases;
@@ -35,7 +36,10 @@ public sealed class PooledLeaseEndToEndTests
         await instance.Probe.WaitForAsync("acquired", "the plugin to acquire its connection lease");
         var replica = await backend.ReplicaAsync();
 
+        var windows = cluster.Time.CreatedCount(PooledLeaseLimits.LossBatchWindow);
         backend.Phase.Set(ReplicaPhase.Fencing);
+        await cluster.Time.WaitForTimerAsync(PooledLeaseLimits.LossBatchWindow, windows + 1);
+        await cluster.AdvanceAsync(PooledLeaseLimits.LossBatchWindow);
 
         await instance.Probe.WaitForAsync("lost", "the plugin to be told that its lease is lost");
         var acknowledged = await backend.LeaseLogger.WaitForAsync($"The pool acknowledged that a connection lease of the plugin instance {instance.InstanceId:N} is lost.", LeaseCluster.Guard);
@@ -89,7 +93,10 @@ public sealed class PooledLeaseEndToEndTests
         Stop(stopped.ProcessId);
         try
         {
+            var windows = cluster.Time.CreatedCount(PooledLeaseLimits.LossBatchWindow);
             backend.Phase.Set(ReplicaPhase.Fencing);
+            await cluster.Time.WaitForTimerAsync(PooledLeaseLimits.LossBatchWindow, windows + 1);
+            await cluster.AdvanceAsync(PooledLeaseLimits.LossBatchWindow);
             await cluster.Time.WaitForTimerAsync(TimeSpan.FromSeconds(2), lossDeadlines + 1);
             cluster.Slots.ValidRows(instance.LeaseKey).Should().Be(1, "the lease is not released while the pool may still act on it");
             backend.Supervisor.Find(stopped.ReplicaId).Should().NotBeNull("the pool is still published until its deadline passes");

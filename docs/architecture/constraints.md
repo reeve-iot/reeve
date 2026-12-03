@@ -356,9 +356,10 @@ A call from a pool that a plugin awaits and that can run long, such as a peer ca
 catch-up, carries the owner and no lane, so it neither waits behind the instance's log entries and device events nor
 holds them up, and two pooled plugins that call each other never wait on each other's lanes. A call that carries a
 timeout of its own has a deadline of that timeout plus 10 s, and every other call has 30 s, except the lease check with
-5 s and the holder calls with 45 s. Each instance has at most 16 outstanding calls in each direction, and its lease
-calls and its holder calls have 16 of their own, so a long call cannot take the places of other instances or of the
-lease check.
+5 s and the holder calls with 45 s. Each instance has at most 16 outstanding calls in each direction, lease and holder
+calls included, so a long call cannot take the places of other instances. A call has one of three classes: ordinary,
+urgent (8 places) or reserved (4 places), and only `plugin.lease.lost`, `pool.shutdown` and `host.lease.check` are
+reserved, so the lease check and the loss notice never wait behind other traffic.
 
 ### The pool never resolves a name it sends to the proxy
 
@@ -742,7 +743,7 @@ How each kind of holder learns of the loss:
 
 ### A pooled lease is released only when its pool cannot act on it
 
-Code that releases a connection lease held for a pooled instance does so only on one of these facts: the pool released it, the pool acknowledged that it is lost, no check from the pool listed it for `ClusterMutex:TimeToLive` (the pool's own deadline has passed), or the pool process has exited. Never release on the replica being unpublished alone. A killed pool process is waited for at most 5 s and the replica's `Lost` token is signalled after that wait; when the process has not exited by then it is logged at Error and the leases are released anyway, the one case in which a release can come while the process could still run. While the host is stopping, `Lost` is signalled before the process is gone, so leave the lease to lapse at its time to live, and never abandon a pool over a loss notice it did not acknowledge: its instances are being stopped together and the notice can expire in their queue. Count a pool-side deadline from the moment the question was sent, never from the answer. Keep the mutex timing at 10 s of validity or more after a renewal interval, because a pool checks every 5 s; the host refuses to start otherwise when `Plugins:Pools:Default:Types` lists a type.
+Code that releases a connection lease held for a pooled instance does so only on one of these facts: the pool released it, the pool acknowledged that it is lost, no check from the pool listed it for `ClusterMutex:TimeToLive` (the pool's own deadline has passed), or the pool process has exited. Never release on the replica being unpublished alone. A killed pool process is waited for at most 5 s and the replica's `Lost` token is signalled after that wait; when the process has not exited by then it is logged at Error and the leases are released anyway, the one case in which a release can come while the process could still run. While the host is stopping, `Lost` is signalled before the process is gone, so leave the lease to lapse at its time to live, and never abandon a pool over a loss notice it did not acknowledge: its instances are being stopped together and the notice can expire in their queue. Count a pool-side deadline from the moment the question was sent, never from the answer. Keep the mutex timing at 12 s of validity or more after a renewal interval, because a pool checks every 5 s, a check can wait its whole 5 s deadline, and 2 s are margin; the host refuses to start otherwise when `Plugins:Pools:Default:Types` lists a type.
 
 ### The forwarded mark travels in the request
 

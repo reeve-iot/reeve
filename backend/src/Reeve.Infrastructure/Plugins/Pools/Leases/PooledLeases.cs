@@ -29,6 +29,8 @@ internal sealed partial class PooledLeases(
 
     private readonly ConditionalWeakTable<PooledBinding, object> unbound = [];
 
+    private readonly Dictionary<PooledBinding, List<Entry>> lostPending = [];
+
     [SingleNodeState("The connection leases this process holds on behalf of the instances bound to its own pool replica. A restarted process forgets them, and they end at the time to live of their mutex.")]
     private readonly Dictionary<PooledBinding, Dictionary<string, Entry>> table = [];
 
@@ -334,18 +336,48 @@ internal sealed partial class PooledLeases(
 
     private void OnLost(Entry entry)
     {
-        if (!entry.Removed)
+        var first = false;
+        lock (gate)
         {
-            Start(() => TellLostAsync(entry), entry.Binding.InstanceId);
+            if (entry.Removed)
+            {
+                return;
+            }
+
+            if (!lostPending.TryGetValue(entry.Binding, out var pending))
+            {
+                lostPending[entry.Binding] = pending = [];
+                first = true;
+            }
+
+            pending.Add(entry);
+        }
+
+        if (first)
+        {
+            Start(() => TellLostAsync(entry.Binding), entry.Binding.InstanceId);
         }
     }
 
-    private async Task TellLostAsync(Entry entry)
+    private async Task TellLostAsync(PooledBinding binding)
     {
-        var told = await TellPoolAsync(entry.ReplicaId, entry.Binding.InstanceId, [entry.Id]).ConfigureAwait(false);
+        await Task.Delay(PooledLeaseLimits.LossBatchWindow, timeProvider).ConfigureAwait(false);
+        List<Entry> lost;
+        lock (gate)
+        {
+            lost = lostPending.Remove(binding, out var pending) ? [.. pending.Where(entry => !entry.Removed)] : [];
+        }
+
+        if (lost.Count == 0)
+        {
+            return;
+        }
+
+        var instanceId = binding.InstanceId;
+        var told = await TellPoolAsync(lost[0].ReplicaId, instanceId, [.. lost.Select(entry => entry.Id)]).ConfigureAwait(false);
         if (told == Told.Acknowledged)
         {
-            LogLostAcknowledged(logger, entry.Binding.InstanceId);
+            LogLostAcknowledged(logger, instanceId);
             return;
         }
 
@@ -354,15 +386,18 @@ internal sealed partial class PooledLeases(
             return;
         }
 
-        await WhenCancelledAsync(entry.ReplicaLost, entry.Gone.Task).ConfigureAwait(false);
-        if (HostStopping(entry.Binding.InstanceId))
+        foreach (var entry in lost)
         {
-            return;
-        }
+            await WhenCancelledAsync(entry.ReplicaLost, entry.Gone.Task).ConfigureAwait(false);
+            if (HostStopping(instanceId))
+            {
+                return;
+            }
 
-        if (TakeOut(entry))
-        {
-            await DisposeQuietlyAsync(entry.Lease, entry.Binding.InstanceId).ConfigureAwait(false);
+            if (TakeOut(entry))
+            {
+                await DisposeQuietlyAsync(entry.Lease, instanceId).ConfigureAwait(false);
+            }
         }
     }
 
@@ -425,7 +460,7 @@ internal sealed partial class PooledLeases(
                 new LeaseLostNotice(instanceId, leaseIds),
                 PoolLeaseJson.Default.LeaseLostNotice,
                 PoolProtocolJson.Default.PoolEmpty,
-                new PoolCallOptions(PooledLeaseLimits.LossDeliveryDeadline, Owner: instanceId.ToString("N"), Urgent: true),
+                new PoolCallOptions(PooledLeaseLimits.LossDeliveryDeadline, Owner: instanceId.ToString("N"), Class: PoolCallClass.Reserved),
                 CancellationToken.None).ConfigureAwait(false);
             return Told.Acknowledged;
         }

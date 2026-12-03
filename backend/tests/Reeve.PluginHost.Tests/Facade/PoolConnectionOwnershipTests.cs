@@ -38,7 +38,7 @@ public sealed class PoolConnectionOwnershipTests
 
         var call = rig.Caller.CallsTo(LeaseTargets.Acquire).Should().ContainSingle().Subject;
         call.Request.Should().Be(new LeaseAcquireRequest(rig.InstanceId, "resource-1"));
-        (call.Options with { Binding = null }).Should().Be(new PoolCallOptions(PoolHostServices.CallDeadline, null, HostCalls.LeaseOwnerOf(rig.InstanceId)));
+        (call.Options with { Binding = null }).Should().Be(new PoolCallOptions(PoolHostServices.CallDeadline, null, rig.InstanceId.ToString("N")));
     }
 
     [Fact]
@@ -436,7 +436,7 @@ public sealed class PoolConnectionOwnershipTests
         (await lease.IsStillOwnedAsync()).Should().BeFalse();
         var release = rig.Caller.CallsTo(LeaseTargets.Release).Should().ContainSingle().Subject;
         release.Request.Should().Be(new LeaseReleaseRequest(rig.InstanceId, "lease-1"));
-        (release.Options with { Binding = null }).Should().Be(new PoolCallOptions(PoolHostServices.CallDeadline, null, HostCalls.LeaseOwnerOf(rig.InstanceId)));
+        (release.Options with { Binding = null }).Should().Be(new PoolCallOptions(PoolHostServices.CallDeadline, null, rig.InstanceId.ToString("N")));
     }
 
     [Fact]

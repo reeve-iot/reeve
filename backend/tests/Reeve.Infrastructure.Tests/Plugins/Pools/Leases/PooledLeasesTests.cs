@@ -4,6 +4,8 @@ using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Leases;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
+using Reeve.PluginHost.Facade;
+using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Xunit;
@@ -278,7 +280,7 @@ public sealed class PooledLeasesTests
         var answered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         rig.Calls.OnAnswered(LeaseTargets.Lost, () => answered.TrySetResult());
 
-        lease.Lose();
+        await rig.LoseAsync(lease);
 
         await rig.WhenNoticedAsync();
         await answered.Task.WaitAsync(LeaseRig.Guard);
@@ -286,17 +288,130 @@ public sealed class PooledLeasesTests
         var notice = rig.Notices.Should().ContainSingle().Subject;
         notice.InstanceId.Should().Be(binding.InstanceId);
         notice.LeaseIds.Should().Equal(id);
-        rig.Calls.UrgencyOf(LeaseTargets.Lost).Should().Equal(true);
+        rig.Calls.ClassOf(LeaseTargets.Lost).Should().Equal(PoolCallClass.Reserved);
         rig.Calls.OwnersOf(LeaseTargets.Lost).Should().Equal(binding.InstanceId.ToString("N"));
         lease.Disposals.Should().Be(0);
         rig.Leases.HeldBy(binding).Should().Be(1);
         rig.Replicas.Abandoned.Should().BeEmpty();
         await rig.Replicas.LoseAsync();
-        rig.Time.Advance(rig.Mutex.TimeToLive - TimeSpan.FromMilliseconds(1));
+        rig.Time.Advance(rig.Mutex.TimeToLive - PooledLeaseLimits.LossBatchWindow - TimeSpan.FromMilliseconds(1));
         lease.Disposals.Should().Be(0);
         rig.Leases.HeldBy(binding).Should().Be(1);
         await rig.Leases.ReleaseAsync(binding, id);
         lease.Disposals.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_loss_notice_is_acknowledged_while_eight_urgent_calls_are_parked()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var allParked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var parked = 0;
+        await using var rig = await LeaseRig.StartAsync(configure: pool => pool.Handle(
+            "test.park",
+            PoolProtocolJson.Default.PoolEmpty,
+            PoolProtocolJson.Default.PoolEmpty,
+            async (_, _, _) =>
+            {
+                if (Interlocked.Increment(ref parked) == PoolCallLimits.MaxUrgentOutstanding)
+                {
+                    allParked.TrySetResult();
+                }
+
+                await release.Task;
+                return new PoolEmpty();
+            }));
+        var holding = Enumerable.Range(0, PoolCallLimits.MaxUrgentOutstanding)
+            .Select(_ => rig.Calls.CallAsync(
+                "test.park",
+                new PoolEmpty(),
+                PoolProtocolJson.Default.PoolEmpty,
+                PoolProtocolJson.Default.PoolEmpty,
+                new PoolCallOptions(Class: PoolCallClass.Urgent),
+                CancellationToken.None))
+            .ToList();
+        try
+        {
+            await allParked.Task.WaitAsync(LeaseRig.Guard);
+            var lease = Lease();
+            var binding = rig.NewBinding(ScriptedOwnership.Handing(lease));
+            await rig.AcquireAsync(binding);
+
+            await rig.LoseAsync(lease);
+            await rig.WhenNoticedAsync();
+            (await rig.Logger.WaitForAsync(AcknowledgedLoss, LeaseRig.Guard)).Should().NotBeNull();
+            rig.Time.Advance(PooledLeaseLimits.LossDeliveryDeadline);
+
+            rig.Replicas.Abandoned.Should().BeEmpty();
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        await Task.WhenAll(holding).WaitAsync(LeaseRig.Guard);
+    }
+
+    [Fact]
+    public async Task Losing_many_leases_of_one_instance_sends_one_notice()
+    {
+        await using var rig = await LeaseRig.StartAsync();
+        var leases = Enumerable.Range(0, 10).Select(number => Lease($"resource-{number}")).ToArray();
+        var binding = rig.NewBinding(ScriptedOwnership.Handing(leases));
+        var ids = new List<string>();
+        for (var number = 0; number < leases.Length; number++)
+        {
+            ids.Add((await rig.AcquireAsync(binding, $"resource-{number}")).LeaseId!);
+        }
+
+        await rig.LoseAsync(leases);
+        await rig.WhenNoticedAsync();
+
+        (await rig.Logger.WaitForAsync(AcknowledgedLoss, LeaseRig.Guard)).Should().NotBeNull();
+        rig.Calls.CountOf(LeaseTargets.Lost).Should().Be(1);
+        rig.Notices.Should().ContainSingle().Which.LeaseIds.Should().BeEquivalentTo(ids);
+    }
+
+    [Fact]
+    public async Task Leases_lost_for_two_instances_send_one_notice_each()
+    {
+        await using var rig = await LeaseRig.StartAsync();
+        var first = new[] { Lease("a1"), Lease("a2") };
+        var second = new[] { Lease("b1"), Lease("b2") };
+        var firstBinding = rig.NewBinding(ScriptedOwnership.Handing(first));
+        var secondBinding = rig.NewBinding(ScriptedOwnership.Handing(second));
+        await rig.AcquireAsync(firstBinding, "a1");
+        await rig.AcquireAsync(firstBinding, "a2");
+        await rig.AcquireAsync(secondBinding, "b1");
+        await rig.AcquireAsync(secondBinding, "b2");
+
+        await rig.LoseAsync(windows: 2, [.. first, .. second]);
+        await rig.WhenNoticedAsync(2);
+
+        rig.Notices.Select(notice => (notice.InstanceId, notice.LeaseIds.Count)).Should().BeEquivalentTo(
+            [(firstBinding.InstanceId, 2), (secondBinding.InstanceId, 2)]);
+    }
+
+    [Fact]
+    public async Task An_acquire_cancelled_after_the_backend_granted_it_frees_the_resource_within_one_time_to_live()
+    {
+        await using var rig = await LeaseRig.StartAsync();
+        var resource = new SingleResource();
+        var firstReplica = rig.NewBinding(ScriptedOwnership.Generating(resource.TryTake));
+        var secondReplica = rig.NewBinding(ScriptedOwnership.Generating(resource.TryTake));
+        using var cancellation = new CancellationTokenSource();
+        var granted = await rig.AcquireAsync(firstReplica, "bridge-1", cancellation.Token);
+        await cancellation.CancelAsync();
+        granted.LeaseId.Should().NotBeNull();
+
+        (await rig.AcquireAsync(secondReplica)).LeaseId.Should().BeNull();
+        rig.Time.Advance(rig.Mutex.TimeToLive - TimeSpan.FromMilliseconds(1));
+        (await rig.AcquireAsync(secondReplica)).LeaseId.Should().BeNull();
+        rig.Time.Advance(TimeSpan.FromMilliseconds(1));
+        await resource.Holder!.Disposed;
+        rig.Time.Advance(PoolLeaseLimits.CheckInterval);
+
+        (await rig.AcquireAsync(secondReplica)).LeaseId.Should().NotBeNull();
     }
 
     [Fact]
@@ -306,10 +421,10 @@ public sealed class PooledLeasesTests
         var lease = Lease();
         var binding = rig.NewBinding(ScriptedOwnership.Handing(lease));
         await rig.AcquireAsync(binding);
-        lease.Lose();
+        await rig.LoseAsync(lease);
         (await rig.Logger.WaitForAsync(AcknowledgedLoss, LeaseRig.Guard)).Should().NotBeNull();
 
-        rig.Time.Advance(rig.Mutex.TimeToLive - TimeSpan.FromMilliseconds(1));
+        rig.Time.Advance(rig.Mutex.TimeToLive - PooledLeaseLimits.LossBatchWindow - TimeSpan.FromMilliseconds(1));
         lease.Disposals.Should().Be(0);
         rig.Time.Advance(TimeSpan.FromMilliseconds(1));
 
@@ -325,7 +440,7 @@ public sealed class PooledLeasesTests
         var lease = Lease();
         var binding = rig.NewBinding(ScriptedOwnership.Handing(lease));
         await rig.AcquireAsync(binding);
-        lease.Lose();
+        await rig.LoseAsync(lease);
         await rig.WhenNoticedAsync();
 
         rig.Time.Advance(PooledLeaseLimits.LossDeliveryDeadline);
@@ -347,7 +462,7 @@ public sealed class PooledLeasesTests
         var found = rig.Replicas.FindCalls;
         rig.Replicas.UnpublishAfterNextFind();
 
-        lease.Lose();
+        await rig.LoseAsync(lease);
         await rig.Replicas.WhenFoundAsync(found + 2);
         await rig.Replicas.LoseAsync();
 
@@ -365,7 +480,7 @@ public sealed class PooledLeasesTests
         var lease = Lease();
         var binding = rig.NewBinding(ScriptedOwnership.Handing(lease));
         await rig.AcquireAsync(binding);
-        lease.Lose();
+        await rig.LoseAsync(lease);
         await rig.WhenNoticedAsync();
         rig.Lifetime.Stop();
 
@@ -421,7 +536,7 @@ public sealed class PooledLeasesTests
         var binding = rig.NewBinding(ScriptedOwnership.Handing(lease));
         await rig.AcquireAsync(binding);
 
-        lease.Lose();
+        await rig.LoseAsync(lease);
 
         await rig.WhenNoticedAsync();
         (await rig.Logger.WaitForAsync(AcknowledgedLoss, LeaseRig.Guard)).Should().NotBeNull();
@@ -440,7 +555,7 @@ public sealed class PooledLeasesTests
         rig.Replicas.Unpublish();
         var found = rig.Replicas.FindCalls;
 
-        lease.Lose();
+        await rig.LoseAsync(lease);
         await rig.Replicas.WhenFoundAsync(found + 1);
         lease.Disposals.Should().Be(0);
         rig.Leases.HeldBy(binding).Should().Be(1);
@@ -480,7 +595,7 @@ public sealed class PooledLeasesTests
         await second.Disposed;
         bystander.Disposals.Should().Be(0);
         rig.Leases.HeldBy(other).Should().Be(1);
-        rig.Calls.UrgencyOf(LeaseTargets.Lost).Should().Equal(true);
+        rig.Calls.ClassOf(LeaseTargets.Lost).Should().Equal(PoolCallClass.Reserved);
     }
 
     [Fact]
@@ -607,7 +722,7 @@ public sealed class PooledLeasesTests
         await rig.AcquireAsync(binding);
         rig.Replicas.Unpublish();
         var found = rig.Replicas.FindCalls;
-        lease.Lose();
+        await rig.LoseAsync(lease);
         await rig.Replicas.WhenFoundAsync(found + 1);
 
         rig.Lifetime.Stop();
@@ -664,6 +779,26 @@ public sealed class PooledLeasesTests
         {
             disposed.TrySetResult();
             return ValueTask.CompletedTask;
+        }
+    }
+
+    private sealed class SingleResource
+    {
+        private readonly Lock gate = new();
+
+        public FakeTimedLease? Holder { get; private set; }
+
+        public IPluginConnectionLease? TryTake(string resourceId)
+        {
+            lock (gate)
+            {
+                if (Holder is { Disposals: 0 })
+                {
+                    return null;
+                }
+
+                return Holder = Lease(resourceId);
+            }
         }
     }
 }

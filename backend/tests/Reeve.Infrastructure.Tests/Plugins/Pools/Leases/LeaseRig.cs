@@ -33,9 +33,9 @@ internal sealed class LeaseRig : IAsyncDisposable
     private readonly GatedPoolCaller gated;
     private Func<LeaseLostNotice, CancellationToken, Task> noticeHandler = (_, _) => Task.CompletedTask;
 
-    private LeaseRig(ClusterMutexOptions? mutexOptions)
+    private LeaseRig(ClusterMutexOptions? mutexOptions, Action<PoolSession>? configure)
     {
-        Time = new FakeTimeProvider();
+        Time = new ObservedTimeProvider();
         Pair = new SessionPair(QuietSession, Time);
         gated = new GatedPoolCaller(Pair.A, Time);
         Calls = new RecordingPoolCaller(gated);
@@ -54,9 +54,10 @@ internal sealed class LeaseRig : IAsyncDisposable
                 await noticeHandler(notice, cancellationToken);
                 return new PoolEmpty();
             });
+        configure?.Invoke(Pair.B);
     }
 
-    public FakeTimeProvider Time { get; }
+    public ObservedTimeProvider Time { get; }
 
     public SessionPair Pair { get; }
 
@@ -83,11 +84,25 @@ internal sealed class LeaseRig : IAsyncDisposable
         }
     }
 
-    public static async Task<LeaseRig> StartAsync(ClusterMutexOptions? mutexOptions = null)
+    public static async Task<LeaseRig> StartAsync(ClusterMutexOptions? mutexOptions = null, Action<PoolSession>? configure = null)
     {
-        var rig = new LeaseRig(mutexOptions);
+        var rig = new LeaseRig(mutexOptions, configure);
         await rig.Pair.StartAsync();
         return rig;
+    }
+
+    public Task LoseAsync(params FakeTimedLease[] leases) => LoseAsync(1, leases);
+
+    public async Task LoseAsync(int windows, params FakeTimedLease[] leases)
+    {
+        var created = Time.CreatedCount(PooledLeaseLimits.LossBatchWindow);
+        foreach (var lease in leases)
+        {
+            lease.Lose();
+        }
+
+        await Time.WaitForTimerAsync(PooledLeaseLimits.LossBatchWindow, created + windows);
+        Time.Advance(PooledLeaseLimits.LossBatchWindow);
     }
 
     public void OnNotice(Func<LeaseLostNotice, CancellationToken, Task> handler) => noticeHandler = handler;

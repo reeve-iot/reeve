@@ -236,7 +236,7 @@ public sealed class HostCallsTests
         calls.Blocking(Target, new PoolEmpty(), Empty, Empty);
 
         caller.Options.Select(options => options.Deadline).Should().Equal(deadline, PoolHostServices.CallDeadline);
-        caller.Options.Should().OnlyContain(options => options.Urgent && options.Lane == null && options.Owner == InstanceId.ToString("N"));
+        caller.Options.Should().OnlyContain(options => options.Class == PoolCallClass.Urgent && options.Lane == null && options.Owner == InstanceId.ToString("N"));
     }
 
     [Fact]
@@ -248,7 +248,7 @@ public sealed class HostCallsTests
         calls.Blocking(Target, new PoolEmpty(), Empty, Empty);
         await calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None);
 
-        caller.Options.Select(options => options.Urgent).Should().Equal(true, false);
+        caller.Options.Select(options => options.Class).Should().Equal(PoolCallClass.Urgent, PoolCallClass.Normal);
     }
 
     [Fact]
@@ -271,7 +271,7 @@ public sealed class HostCallsTests
 
         await calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None);
 
-        caller.Options.Should().ContainSingle().Which.Should().Be(new PoolCallOptions(PoolHostServices.CallDeadline, null, InstanceId.ToString("N"), false, BindingId));
+        caller.Options.Should().ContainSingle().Which.Should().Be(new PoolCallOptions(PoolHostServices.CallDeadline, null, InstanceId.ToString("N"), PoolCallClass.Normal, BindingId));
     }
 
     [Fact]
@@ -282,7 +282,7 @@ public sealed class HostCallsTests
 
         await calls.OrderedAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None);
 
-        caller.Options.Should().ContainSingle().Which.Should().Be(new PoolCallOptions(TimeSpan.FromSeconds(30), InstanceId.ToString("N"), InstanceId.ToString("N"), false, BindingId));
+        caller.Options.Should().ContainSingle().Which.Should().Be(new PoolCallOptions(TimeSpan.FromSeconds(30), InstanceId.ToString("N"), InstanceId.ToString("N"), PoolCallClass.Normal, BindingId));
     }
 
     [Fact]
@@ -320,11 +320,10 @@ public sealed class HostCallsTests
         await calls.OrderedAsync(Target, () => new PoolEmpty(), Empty, Empty, CancellationToken.None);
         await calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None);
         await calls.CallAsync(Target, () => new PoolEmpty(), Empty, Empty, CancellationToken.None);
-        await calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None, owner: CallOwner.Lease);
-        await calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None, owner: CallOwner.Holder);
+        await calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None, callClass: PoolCallClass.Reserved);
         calls.Blocking(Target, new PoolEmpty(), Empty, Empty);
 
-        caller.Options.Should().HaveCount(7).And.OnlyContain(options => options.Binding == BindingId);
+        caller.Options.Should().HaveCount(6).And.OnlyContain(options => options.Binding == BindingId);
     }
 
     [Fact]

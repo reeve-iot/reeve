@@ -118,14 +118,14 @@ public sealed class PoolHolderCallTests
                 break;
         }
 
-        (call.Options with { Binding = null }).Should().Be(new PoolCallOptions(PoolLeaseLimits.HolderCallDeadline, null, HostCalls.HolderOwnerOf(rig.InstanceId)));
-        call.Options.Urgent.Should().BeFalse();
+        (call.Options with { Binding = null }).Should().Be(new PoolCallOptions(PoolLeaseLimits.HolderCallDeadline, null, rig.InstanceId.ToString("N")));
+        call.Options.Class.Should().Be(PoolCallClass.Normal);
         rig.Plugin.Runs.Should().BeEmpty();
     }
 
     [Theory]
     [MemberData(nameof(Members))]
-    public async Task A_holder_call_a_lease_call_and_a_facade_call_travel_under_three_different_owners(Member member)
+    public async Task A_holder_call_a_lease_call_and_a_facade_call_travel_under_the_instance_as_their_one_owner(Member member)
     {
         await using var rig = await Rig.OwningAsync();
         rig.Caller.Script(LeaseTargets.Check, _ => new LeaseCheckResponse([new LeaseValidity("lease-1", 27_000)]));
@@ -140,14 +140,9 @@ public sealed class PoolHolderCallTests
         var check = rig.Caller.CallsTo(LeaseTargets.Check).First().Options;
         var release = rig.Caller.CallsTo(LeaseTargets.Release).Should().NotBeEmpty().And.Subject.First().Options;
         var holder = rig.HolderCalls.Should().ContainSingle().Subject.Options;
-        instance.Should().Be(rig.InstanceId.ToString("N"));
-        acquire.Owner.Should().Be(HostCalls.LeaseOwnerOf(rig.InstanceId));
-        release.Owner.Should().Be(HostCalls.LeaseOwnerOf(rig.InstanceId));
-        check.Owner.Should().Be(HostCalls.LeaseOwnerOf(rig.InstanceId));
-        holder.Owner.Should().Be(HostCalls.HolderOwnerOf(rig.InstanceId));
-        new[] { instance, acquire.Owner, holder.Owner }.Should().OnlyHaveUniqueItems().And.OnlyContain(owner => !string.IsNullOrEmpty(owner));
-        HostCalls.LeaseOwnerOf(rig.InstanceId).Should().StartWith(instance);
-        HostCalls.HolderOwnerOf(rig.InstanceId).Should().StartWith(instance);
+        new[] { acquire.Owner, release.Owner, check.Owner, holder.Owner }.Should().OnlyContain(owner => owner == instance);
+        check.Class.Should().Be(PoolCallClass.Reserved);
+        new[] { acquire.Class, release.Class, holder.Class }.Should().OnlyContain(callClass => callClass == PoolCallClass.Normal);
     }
 
     [Fact]
@@ -196,7 +191,7 @@ public sealed class PoolHolderCallTests
                 PoolLeaseJson.Default.LeaseCheckResponse,
                 CancellationToken.None,
                 PoolLeaseLimits.CheckDeadline,
-                CallOwner.Lease).WaitAsync(Guard);
+                PoolCallClass.Reserved).WaitAsync(Guard);
 
             check.Held.Should().BeEmpty();
         }
@@ -257,7 +252,7 @@ public sealed class PoolHolderCallTests
                 PoolLeaseJson.Default.LeaseCheckResponse,
                 CancellationToken.None,
                 PoolLeaseLimits.CheckDeadline,
-                CallOwner.Lease).WaitAsync(Guard);
+                PoolCallClass.Reserved).WaitAsync(Guard);
 
             check.Held.Should().BeEmpty();
         }

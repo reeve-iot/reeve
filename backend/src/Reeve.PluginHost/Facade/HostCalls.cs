@@ -7,13 +7,6 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.PluginHost.Facade;
 
-internal enum CallOwner
-{
-    Instance,
-    Lease,
-    Holder,
-}
-
 internal sealed class HostCalls(Guid instanceId, Guid bindingId, IPoolCaller host)
 {
     private int closed;
@@ -26,7 +19,7 @@ internal sealed class HostCalls(Guid instanceId, Guid bindingId, IPoolCaller hos
         CancellationToken cancellationToken)
     {
         ThrowIfClosed();
-        return SendAsync(target, request, requestInfo, responseInfo, OptionsFor(CallOwner.Instance, null, ordered: true, urgent: false), cancellationToken);
+        return SendAsync(target, request, requestInfo, responseInfo, OptionsFor(null, ordered: true, PoolCallClass.Normal), cancellationToken);
     }
 
     public async Task<TResponse> OrderedAsync<TRequest, TResponse>(
@@ -38,7 +31,7 @@ internal sealed class HostCalls(Guid instanceId, Guid bindingId, IPoolCaller hos
     {
         ThrowIfClosed();
         var request = Build(target, build);
-        return await SendAsync(target, request, requestInfo, responseInfo, OptionsFor(CallOwner.Instance, null, ordered: true, urgent: false), cancellationToken).ConfigureAwait(false);
+        return await SendAsync(target, request, requestInfo, responseInfo, OptionsFor(null, ordered: true, PoolCallClass.Normal), cancellationToken).ConfigureAwait(false);
     }
 
     public Task<TResponse> CallAsync<TRequest, TResponse>(
@@ -48,10 +41,10 @@ internal sealed class HostCalls(Guid instanceId, Guid bindingId, IPoolCaller hos
         JsonTypeInfo<TResponse> responseInfo,
         CancellationToken cancellationToken,
         TimeSpan? deadline = null,
-        CallOwner owner = CallOwner.Instance)
+        PoolCallClass callClass = PoolCallClass.Normal)
     {
         ThrowIfClosed();
-        return SendAsync(target, request, requestInfo, responseInfo, OptionsFor(owner, deadline, ordered: false, urgent: false), cancellationToken);
+        return SendAsync(target, request, requestInfo, responseInfo, OptionsFor(deadline, ordered: false, callClass), cancellationToken);
     }
 
     public async Task<TResponse> CallAsync<TRequest, TResponse>(
@@ -64,7 +57,7 @@ internal sealed class HostCalls(Guid instanceId, Guid bindingId, IPoolCaller hos
     {
         ThrowIfClosed();
         var request = Build(target, build);
-        return await SendAsync(target, request, requestInfo, responseInfo, OptionsFor(CallOwner.Instance, deadline, ordered: false, urgent: false), cancellationToken).ConfigureAwait(false);
+        return await SendAsync(target, request, requestInfo, responseInfo, OptionsFor(deadline, ordered: false, PoolCallClass.Normal), cancellationToken).ConfigureAwait(false);
     }
 
     public TResponse Blocking<TRequest, TResponse>(
@@ -75,14 +68,10 @@ internal sealed class HostCalls(Guid instanceId, Guid bindingId, IPoolCaller hos
         TimeSpan? deadline = null)
     {
         ThrowIfClosed();
-        return SendAsync(target, request, requestInfo, responseInfo, OptionsFor(CallOwner.Instance, deadline, ordered: false, urgent: true), CancellationToken.None).GetAwaiter().GetResult();
+        return SendAsync(target, request, requestInfo, responseInfo, OptionsFor(deadline, ordered: false, PoolCallClass.Urgent), CancellationToken.None).GetAwaiter().GetResult();
     }
 
     public void Close() => Interlocked.Exchange(ref closed, 1);
-
-    public static string HolderOwnerOf(Guid instanceId) => instanceId.ToString("N") + "/holder";
-
-    public static string LeaseOwnerOf(Guid instanceId) => instanceId.ToString("N") + "/lease";
 
     public static Exception ToPluginException(PoolCallException exception, string target)
     {
@@ -109,17 +98,12 @@ internal sealed class HostCalls(Guid instanceId, Guid bindingId, IPoolCaller hos
         };
     }
 
-    private PoolCallOptions OptionsFor(CallOwner owner, TimeSpan? deadline, bool ordered, bool urgent) =>
+    private PoolCallOptions OptionsFor(TimeSpan? deadline, bool ordered, PoolCallClass callClass) =>
         new(
             deadline ?? PoolHostServices.CallDeadline,
             ordered ? instanceId.ToString("N") : null,
-            owner switch
-            {
-                CallOwner.Holder => HolderOwnerOf(instanceId),
-                CallOwner.Lease => LeaseOwnerOf(instanceId),
-                _ => instanceId.ToString("N"),
-            },
-            urgent,
+            instanceId.ToString("N"),
+            callClass,
             bindingId);
 
     private static TRequest Build<TRequest>(string target, Func<TRequest> build)

@@ -25,7 +25,7 @@ public sealed class PoolFacadeTests
 
         await services.AuditSink.WriteAsync("action", "entity");
 
-        caller.Options.Should().ContainSingle().Which.Should().Be(new PoolCallOptions(PoolHostServices.CallDeadline, id.ToString("N"), id.ToString("N"), false, bindingId));
+        caller.Options.Should().ContainSingle().Which.Should().Be(new PoolCallOptions(PoolHostServices.CallDeadline, id.ToString("N"), id.ToString("N"), PoolCallClass.Normal, bindingId));
     }
 
     [Fact]
@@ -38,7 +38,7 @@ public sealed class PoolFacadeTests
 
         services.DataProtector.Protect([1, 2]);
 
-        caller.Options.Should().ContainSingle().Which.Should().Be(new PoolCallOptions(PoolHostServices.CallDeadline, null, id.ToString("N"), Urgent: true, Binding: bindingId));
+        caller.Options.Should().ContainSingle().Which.Should().Be(new PoolCallOptions(PoolHostServices.CallDeadline, null, id.ToString("N"), Class: PoolCallClass.Urgent, Binding: bindingId));
     }
 
     [Fact]

@@ -79,7 +79,7 @@ internal sealed class PooledPluginTypes(
                 new DescribeTypeRequest(assemblyPath, pluginTypeId),
                 PoolPluginJson.Default.DescribeTypeRequest,
                 PoolPluginJson.Default.PluginTypeDescriptor,
-                new PoolCallOptions(remaining > TimeSpan.Zero ? remaining : TimeSpan.FromMilliseconds(1), Urgent: true),
+                new PoolCallOptions(remaining > TimeSpan.Zero ? remaining : TimeSpan.FromMilliseconds(1), Class: PoolCallClass.Urgent),
                 cancellationToken).ConfigureAwait(false);
         }
         catch (PoolCallException exception) when (exception.Code == PoolCallCodes.SessionEnded)

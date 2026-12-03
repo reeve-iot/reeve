@@ -12,11 +12,12 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
     private readonly TimeProvider timeProvider;
     private readonly int maxOutstanding;
     private readonly object sync = new();
-    private readonly LinkedList<Pending> urgentQueue = new();
+    private readonly ClassLane urgent = new(PoolCallLimits.MaxUrgentOutstanding);
+    private readonly ClassLane reserved = new(PoolCallLimits.MaxReservedOutstanding);
+    private readonly ClassLane[] lanes;
     private readonly LinkedList<OwnerQueue> ready = new();
     private readonly Dictionary<string, OwnerQueue> owners = [];
     private readonly OwnerQueue ownerless = new(null);
-    private int urgentOutstanding;
     private int outstanding;
     private int queued;
     private bool closed;
@@ -24,14 +25,15 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
 
     public GatedPoolCaller(PoolSession session, TimeProvider timeProvider, int maxOutstanding = PoolCallLimits.MaxOutstanding)
     {
-        if (maxOutstanding < 1 || maxOutstanding + PoolCallLimits.MaxUrgentOutstanding >= new PoolSessionOptions().MaxConcurrentInbound)
+        if (maxOutstanding < 1 || maxOutstanding + PoolCallLimits.MaxUrgentOutstanding + PoolCallLimits.MaxReservedOutstanding >= new PoolSessionOptions().MaxConcurrentInbound)
         {
-            throw new ArgumentOutOfRangeException(nameof(maxOutstanding), "The limit plus the urgent limit must stay below the default inbound limit of the peer.");
+            throw new ArgumentOutOfRangeException(nameof(maxOutstanding), "The limit plus the urgent and reserved limits must stay below the default inbound limit of the peer.");
         }
 
         this.session = session;
         this.timeProvider = timeProvider;
         this.maxOutstanding = maxOutstanding;
+        lanes = [urgent, reserved];
     }
 
     public int Queued
@@ -74,7 +76,12 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
         Pending? pending = null;
         pending = new Pending(
             options.Owner,
-            options.Urgent,
+            options.Class switch
+            {
+                PoolCallClass.Urgent => urgent,
+                PoolCallClass.Reserved => reserved,
+                _ => null,
+            },
             options.Deadline,
             timeProvider.GetTimestamp(),
             remaining => Begin(
@@ -94,16 +101,16 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
             {
                 refusal = Ended();
             }
-            else if (pending.Urgent)
+            else if (pending.Lane is { } lane)
             {
-                if (urgentQueue.Count == 0 && !draining && urgentOutstanding < PoolCallLimits.MaxUrgentOutstanding)
+                if (lane.Calls.Count == 0 && !draining && lane.Outstanding < lane.Limit)
                 {
-                    urgentOutstanding++;
+                    lane.Outstanding++;
                     startNow = true;
                 }
                 else if (Volatile.Read(ref pending.State) == Waiting)
                 {
-                    pending.Node = urgentQueue.AddLast(pending);
+                    pending.Node = lane.Calls.AddLast(pending);
                     queued++;
                     StartTimer(pending, completion, options.Deadline);
                 }
@@ -162,8 +169,9 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
         lock (sync)
         {
             closed = true;
-            abandoned = [.. urgentQueue];
-            urgentQueue.Clear();
+            abandoned = [.. urgent.Calls, .. reserved.Calls];
+            urgent.Calls.Clear();
+            reserved.Calls.Clear();
             foreach (var queue in owners.Values.Append(ownerless))
             {
                 abandoned.AddRange(queue.Calls);
@@ -248,23 +256,37 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
 
     private async Task FinishAsync<TResponse>(Pending pending, TaskCompletionSource<TResponse> completion, Task<TResponse> call)
     {
+        TResponse? result = default;
+        Exception? failure = null;
         try
         {
-            completion.TrySetResult(await call.ConfigureAwait(false));
-        }
-        catch (OperationCanceledException exception)
-        {
-            completion.TrySetCanceled(exception.CancellationToken);
+            result = await call.ConfigureAwait(false);
         }
         catch (Exception exception)
         {
-            completion.TrySetException(exception);
+            failure = exception;
         }
-        finally
+
+        pending.Registration.Dispose();
+        lock (sync)
         {
-            pending.Registration.Dispose();
-            Release(pending);
+            Free(pending);
         }
+
+        switch (failure)
+        {
+            case null:
+                completion.TrySetResult(result!);
+                break;
+            case OperationCanceledException cancelled:
+                completion.TrySetCanceled(cancelled.CancellationToken);
+                break;
+            default:
+                completion.TrySetException(failure);
+                break;
+        }
+
+        Drain();
     }
 
     private void StartTimer<TResponse>(Pending pending, TaskCompletionSource<TResponse> completion, TimeSpan? deadline)
@@ -335,9 +357,9 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
 
     private void Free(Pending pending)
     {
-        if (pending.Urgent)
+        if (pending.Lane is { } lane)
         {
-            urgentOutstanding--;
+            lane.Outstanding--;
             return;
         }
 
@@ -364,13 +386,16 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
             List<Pending> batch = [];
             lock (sync)
             {
-                while (urgentOutstanding < PoolCallLimits.MaxUrgentOutstanding && urgentQueue.First is { } urgentNode)
+                foreach (var lane in lanes)
                 {
-                    urgentQueue.RemoveFirst();
-                    urgentNode.Value.Node = null;
-                    queued--;
-                    urgentOutstanding++;
-                    batch.Add(urgentNode.Value);
+                    while (lane.Outstanding < lane.Limit && lane.Calls.First is { } laneNode)
+                    {
+                        lane.Calls.RemoveFirst();
+                        laneNode.Value.Node = null;
+                        queued--;
+                        lane.Outstanding++;
+                        batch.Add(laneNode.Value);
+                    }
                 }
 
                 while (outstanding < maxOutstanding && ready.First is { } readyNode)
@@ -407,6 +432,13 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
         }
     }
 
+    private sealed class ClassLane(int limit)
+    {
+        public int Limit { get; } = limit;
+        public LinkedList<Pending> Calls { get; } = new();
+        public int Outstanding;
+    }
+
     private sealed class OwnerQueue(string? owner)
     {
         public string? Owner { get; } = owner;
@@ -415,11 +447,11 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
         public LinkedListNode<OwnerQueue>? ReadyNode;
     }
 
-    private sealed class Pending(string? owner, bool urgent, TimeSpan? deadline, long enteredAt, Action<TimeSpan?> begin)
+    private sealed class Pending(string? owner, ClassLane? lane, TimeSpan? deadline, long enteredAt, Action<TimeSpan?> begin)
     {
         public int State;
         public string? Owner { get; } = owner;
-        public bool Urgent { get; } = urgent;
+        public ClassLane? Lane { get; } = lane;
         public OwnerQueue? Queue;
         public CancellationTokenRegistration Registration;
         public Action<Exception>? Fail;
