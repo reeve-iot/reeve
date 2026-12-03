@@ -1,6 +1,13 @@
 using Microsoft.Extensions.Logging;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.Actions;
+using Reeve.PluginAbstractions.Devices;
+using Reeve.PluginAbstractions.Diagnostics;
+using Reeve.PluginAbstractions.Discovery;
+using Reeve.PluginAbstractions.Navigation;
+using Reeve.PluginAbstractions.Onboarding;
+using Reeve.PluginAbstractions.Views;
 using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Loading;
 using Reeve.PluginHost.Protocol;
@@ -15,7 +22,8 @@ internal sealed partial class PoolInstance(
     PoolPluginLoadContext context,
     IAsyncDisposable services,
     PoolInstanceSlot slot,
-    Action<OAuthRefreshContext?> forwardRefreshContext)
+    Action<OAuthRefreshContext?> forwardRefreshContext,
+    InstanceCapabilities capabilities)
 {
     private const int NotStarted = 0;
     private const int Started = 1;
@@ -23,20 +31,157 @@ internal sealed partial class PoolInstance(
 
     private readonly object healthGate = new();
     private Task<PluginHealthReport>? healthRead;
+    private Task<InstanceMenu>? menuRead;
     private int lifecycle;
 
-    public InstanceCapabilities Capabilities { get; } = new(
-        plugin is IInputPlugin,
-        plugin is IOutputPlugin,
-        plugin is INotificationSink,
-        plugin is IInputPlugin { SupportsTypedCommands: true },
-        plugin is IInputPlugin { SupportsRedescribe: true },
-        PeerCalls: plugin is IPeerCallHandler { ExposesPeerCalls: true });
+    public InstanceCapabilities Capabilities { get; } = capabilities;
 
     public IPeerCallHandler PeerHandler =>
-        Capabilities.PeerCalls && plugin is IPeerCallHandler handler ? handler : throw CapabilityMissing();
+        Has(InstanceContracts.PeerCalls) && plugin is IPeerCallHandler handler ? handler : throw CapabilityMissing();
 
-    public async Task<PluginHealthReport> StartAsync(TimeProvider time, CancellationToken cancellationToken)
+    public static InstanceCapabilities CapabilitiesOf(IReevePlugin plugin)
+    {
+        var contracts = new List<string>();
+        void Add(bool present, string contract)
+        {
+            if (present)
+            {
+                contracts.Add(contract);
+            }
+        }
+
+        Add(plugin is IInputPlugin, InstanceContracts.Input);
+        Add(plugin is IInputPlugin { SupportsTypedCommands: true }, InstanceContracts.InputTypedCommands);
+        Add(plugin is IInputPlugin { SupportsRedescribe: true }, InstanceContracts.InputRedescribe);
+        Add(plugin is IOutputPlugin, InstanceContracts.Output);
+        Add(plugin is INotificationSink, InstanceContracts.NotificationSink);
+        Add(plugin is IPeerCallHandler { ExposesPeerCalls: true }, InstanceContracts.PeerCalls);
+        Add(plugin is IPluginViewProvider, InstanceContracts.Views);
+        Add(plugin is IPluginNavigationProvider, InstanceContracts.Navigation);
+        Add(plugin is IInstanceActionFlowProvider, InstanceContracts.Actions);
+        Add(plugin is IPluginDiagnostics, InstanceContracts.Diagnostics);
+        Add(plugin is IPluginDiagnosticsView, InstanceContracts.DiagnosticsView);
+        Add(plugin is IDiscoveryProvider, InstanceContracts.Discovery);
+        Add(plugin is IDeviceOnboardingProvider, InstanceContracts.Onboarding);
+        Add(plugin is IHttpEndpointPlugin, InstanceContracts.HttpEndpoint);
+        Add(plugin is IDeviceSourceRemovalHandler, InstanceContracts.SourceRemoval);
+        var onboarding = plugin as IDeviceOnboardingProvider;
+        return new InstanceCapabilities(contracts, new InstanceFacts((plugin as IDiscoveryProvider)?.ProviderType, onboarding?.OnboardingKind, onboarding?.DisplayName));
+    }
+
+    public T Contract<T>()
+        where T : class =>
+        plugin as T ?? throw CapabilityMissing();
+
+    private InstanceMenu ReadMenu()
+    {
+        var failures = new List<MenuFailure>();
+        var views = ReadMember(InstanceContracts.Views, MenuFailure.Views, failures, view => view is { ViewId: not null, Label: not null }, () => ((IPluginViewProvider)plugin).Views.ToList());
+        var navigation = ReadMember(
+            InstanceContracts.Navigation,
+            MenuFailure.Navigation,
+            failures,
+            entry => entry is { Label: not null, ViewId: not null },
+            () => ((IPluginNavigationProvider)plugin).NavigationEntries.Select(entry => new MenuNavEntry(entry.Label, entry.ViewId, entry.Icon)).ToList());
+        var actions = ReadMember(
+            InstanceContracts.Actions,
+            MenuFailure.Actions,
+            failures,
+            entry => entry is { ActionId: not null, Label: not null },
+            () => ((IInstanceActionFlowProvider)plugin).InstanceActionFlows.Select(flow => new ActionFlowEntry(flow.ActionId, flow.Label, flow.RequiredClientCapability)).ToList());
+        return new InstanceMenu(views, navigation, actions, failures);
+    }
+
+    private static readonly (string Contract, string Member)[] MenuContracts =
+    [
+        (InstanceContracts.Views, MenuFailure.Views),
+        (InstanceContracts.Navigation, MenuFailure.Navigation),
+        (InstanceContracts.Actions, MenuFailure.Actions),
+    ];
+
+    private bool Has(string contract) => Capabilities.Contracts.Contains(contract);
+
+    private IReadOnlyList<T>? ReadMember<T>(string contract, string member, List<MenuFailure> failures, Func<T, bool> isComplete, Func<List<T>> read)
+    {
+        if (!Has(contract))
+        {
+            return null;
+        }
+
+        try
+        {
+            var list = read();
+            if (!list.All(isComplete))
+            {
+                throw new InvalidOperationException();
+            }
+
+            return list;
+        }
+        catch (Exception exception)
+        {
+            failures.Add(new MenuFailure(member, exception.GetType().Name));
+            return null;
+        }
+    }
+
+    public async Task<InstanceMenu> MenuAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await CurrentMenuRead().WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw PluginFailures.ToCallException(exception);
+        }
+    }
+
+    private Task<InstanceMenu> CurrentMenuRead()
+    {
+        lock (healthGate)
+        {
+            if (menuRead is null || menuRead.IsCompleted)
+            {
+                menuRead = PluginCalls.Start(_ => Task.FromResult(ReadMenu()), CancellationToken.None);
+            }
+
+            return menuRead;
+        }
+    }
+
+    private async Task<InstanceMenu> ReadMenuForStartAsync(TimeProvider time, CancellationToken cancellationToken)
+    {
+        if (!MenuContracts.Any(entry => Has(entry.Contract)))
+        {
+            return new InstanceMenu(null, null, null, []);
+        }
+
+        using var budget = new CancellationTokenSource(PoolDeadlines.Health, time);
+        using var bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budget.Token);
+        try
+        {
+            return await MenuAsync(bounded.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return new InstanceMenu(
+                null,
+                null,
+                null,
+                [.. MenuContracts.Where(entry => Has(entry.Contract)).Select(entry => new MenuFailure(entry.Member, nameof(TimeoutException)))]);
+        }
+    }
+
+    public async Task<StartInstanceResponse> StartAsync(TimeProvider time, CancellationToken cancellationToken)
+    {
+        await RunStartAsync(cancellationToken).ConfigureAwait(false);
+        var health = await ReadHealthForStartAsync(time, cancellationToken).ConfigureAwait(false);
+        var menu = await ReadMenuForStartAsync(time, cancellationToken).ConfigureAwait(false);
+        return new StartInstanceResponse(health, menu);
+    }
+
+    private async Task RunStartAsync(CancellationToken cancellationToken)
     {
         await PluginCalls.RunAsync(
                 async token =>
@@ -48,6 +193,10 @@ internal sealed partial class PoolInstance(
                 slot.BeginCall(LifecycleKind.Start))
             .ConfigureAwait(false);
         _ = slot.Live();
+    }
+
+    private async Task<PluginHealthReport> ReadHealthForStartAsync(TimeProvider time, CancellationToken cancellationToken)
+    {
         var read = CurrentHealthRead();
         try
         {
@@ -171,13 +320,13 @@ internal sealed partial class PoolInstance(
 
     public Task ResyncAsync(bool forwarded, CancellationToken cancellationToken)
     {
-        var input = Input(Capabilities.Input);
+        var input = Input(InstanceContracts.Input);
         return PluginCalls.RunAsync(token => Marked(forwarded, () => input.TriggerResyncAsync(token)), cancellationToken);
     }
 
     public Task CommandAsync(RawCommandRequest request, CancellationToken cancellationToken)
     {
-        var input = Input(Capabilities.Input);
+        var input = Input(InstanceContracts.Input);
         return PluginCalls.RunAsync(
             token => Marked(request.Forwarded, () => input.SendDeviceCommandAsync(request.DeviceSourceId, request.CommandName, request.PayloadJson, token)),
             cancellationToken);
@@ -185,7 +334,7 @@ internal sealed partial class PoolInstance(
 
     public Task TypedCommandAsync(TypedCommandRequest request, CancellationToken cancellationToken)
     {
-        var input = Input(Capabilities.TypedCommands);
+        var input = Input(InstanceContracts.InputTypedCommands);
         return PluginCalls.RunAsync(
             token => Marked(request.Forwarded, () => input.SendDeviceCommandAsync(request.DeviceSourceId, request.Command, token)),
             cancellationToken);
@@ -193,7 +342,7 @@ internal sealed partial class PoolInstance(
 
     public async Task<RedescribeAnswer> RedescribeAsync(RedescribeRequest request, CancellationToken cancellationToken)
     {
-        var input = Input(Capabilities.Redescribe);
+        var input = Input(InstanceContracts.InputRedescribe);
         var result = await PluginCalls.RunAsync(token => input.RedescribeDeviceAsync(request.SourceId, request.Options, token).AsTask(), cancellationToken).ConfigureAwait(false);
         return result switch
         {
@@ -226,11 +375,11 @@ internal sealed partial class PoolInstance(
         }
     }
 
-    private IInputPlugin Input(bool present) =>
-        present && plugin is IInputPlugin input ? input : throw CapabilityMissing();
+    private IInputPlugin Input(string contract) =>
+        Has(contract) && plugin is IInputPlugin input ? input : throw CapabilityMissing();
 
     private INotificationSink Sink() =>
-        Capabilities.NotificationSink && plugin is INotificationSink sink ? sink : throw CapabilityMissing();
+        Has(InstanceContracts.NotificationSink) && plugin is INotificationSink sink ? sink : throw CapabilityMissing();
 
     private PoolCallException CapabilityMissing() =>
         new(PluginCallCodes.CapabilityMissing, $"The instance {instanceId:N} does not have the capability this call needs.");

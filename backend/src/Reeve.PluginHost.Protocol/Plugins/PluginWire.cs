@@ -37,15 +37,13 @@ public sealed record CreateInstanceRequest(
     IReadOnlyDictionary<string, string> Config,
     ScopeGrant Grant);
 
-public sealed record InstanceCapabilities(
-    bool Input,
-    bool Output,
-    bool NotificationSink,
-    bool TypedCommands,
-    bool Redescribe,
-    bool PeerCalls);
+public sealed record InstanceFacts(string? DiscoveryProviderType, string? OnboardingKind, string? OnboardingDisplayName);
+
+public sealed record InstanceCapabilities(IReadOnlyList<string> Contracts, InstanceFacts Facts);
 
 public sealed record CreateInstanceResponse(InstanceCapabilities Capabilities);
+
+public sealed record StartInstanceResponse(PluginHealthReport Health, InstanceMenu Menu);
 
 public sealed record InstanceRef(Guid InstanceId);
 

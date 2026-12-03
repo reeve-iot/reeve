@@ -4,6 +4,7 @@ using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Repairs;
+using Reeve.PluginAbstractions.Views;
 using Reeve.PluginHost.Protocol.Plugins;
 
 namespace Reeve.PluginHost.Protocol.Tests.Plugins;
@@ -31,7 +32,25 @@ internal static class PluginWireSamples
         Add("populated", descriptor, json.PluginTypeDescriptor);
         Add("populated", new ScopeGrant("reeve.demo", "/plugins/demo.dll", "ab12", "replica", ["network"], false, ["Light"], 2, ["devices"], null), json.ScopeGrant);
         Add("populated", new CreateInstanceRequest(InstanceId, Guid.NewGuid(), new Dictionary<string, string> { ["host"] = "x" }, new ScopeGrant("reeve.demo", "/plugins/demo.dll", "ab12", "replica", ["network"], false, ["Light"], 2, ["devices"], null)), json.CreateInstanceRequest);
-        Add("populated", new CreateInstanceResponse(new InstanceCapabilities(true, true, false, true, false, true)), json.CreateInstanceResponse);
+        var facts = new InstanceFacts("mdns", "matter", "Matter");
+        var menu = new InstanceMenu(
+            [new PluginViewDescriptor("status", "Status")],
+            [new MenuNavEntry("Status", "status", "chart")],
+            [new ActionFlowEntry("pair", "Pair", "camera")],
+            [new MenuFailure(MenuFailure.Navigation, "InvalidOperationException")]);
+        var health = new PluginHealthReport(PluginHealthStatus.Healthy, null, At);
+
+        Add("populated", new CreateInstanceResponse(new InstanceCapabilities([InstanceContracts.Input, InstanceContracts.Views, InstanceContracts.Onboarding], facts)), json.CreateInstanceResponse);
+        Add("populated", new InstanceCapabilities([InstanceContracts.Discovery], facts), json.InstanceCapabilities);
+        Add("none", new InstanceCapabilities([], new InstanceFacts(null, null, null)), json.InstanceCapabilities);
+        Add("populated", facts, json.InstanceFacts);
+        Add("populated", new StartInstanceResponse(health, menu), json.StartInstanceResponse);
+        Add("populated", menu, json.InstanceMenu);
+        Add("unavailable", new InstanceMenu(null, null, null, []), json.InstanceMenu);
+        Add("populated", new MenuNavEntry("Status", "status", "chart"), json.MenuNavEntry);
+        Add("no-icon", new MenuNavEntry("Status", "status", null), json.MenuNavEntry);
+        Add("populated", new ActionFlowEntry("pair", "Pair", "camera"), json.ActionFlowEntry);
+        Add("populated", new MenuFailure(MenuFailure.Views, "TimeoutException"), json.MenuFailure);
         Add("populated", new InstanceRef(InstanceId), json.InstanceRef);
         Add("populated", new OpenScopeRequest(InstanceId, Guid.NewGuid(), new ScopeGrant("reeve.demo", "/plugins/demo.dll", "ab12", "replica", ["network"], false, ["Light"], 2, ["devices"], null)), json.OpenScopeRequest);
         Add("populated", new ScopeRef(InstanceId), json.ScopeRef);

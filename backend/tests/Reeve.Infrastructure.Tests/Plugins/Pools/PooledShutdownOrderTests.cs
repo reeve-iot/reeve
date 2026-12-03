@@ -83,7 +83,7 @@ public sealed class PooledShutdownOrderTests : PooledManagerTestBase, IAsyncLife
         var types = new PooledPluginTypes(
             StoredFixtureDescriptor(), supervisor, new PoolCalls(() => supervisor), instances, TimeProvider.System,
             Options.Create(new PluginPoolsOptions { Default = { Types = [PooledRig.FixtureTypeId] } }),
-            PooledEgressParts.WithoutGates);
+            PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, Options.Create(new Reeve.Infrastructure.Plugins.PluginsOptions()), PooledTestBudgets.Defaults);
         var manager = NewManager(pooledTypes: types);
         var spy = Substitute.For<IPluginInstanceManager>();
         spy.StopAllAsync(Arg.Any<CancellationToken>()).Returns(call => manager.StopAllAsync(call.Arg<CancellationToken>()));

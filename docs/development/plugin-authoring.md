@@ -306,7 +306,20 @@ A pooled plugin, one whose type is listed in `Plugins:Pools:Default:Types`, take
 - `IsStillOwnedAsync` is a check against a deadline your pool keeps, never a call. It answers false as soon as the loss is known and when the deadline has passed, which is at most the mutex's remaining validity after the last time the backend confirmed the lease. The pool learns of a renewal at its next check, up to 5 s later, and counts its deadline from the moment it asked, so a pooled lease tolerates fewer missed renewals than the same plugin in process. With the default mutex timing (`ClusterMutex:TimeToLive` 30 s, `RenewInterval` 10 s, `Cluster:SafetyMargin` 3 s as the Helm chart sets it) the mutex is still valid 17 s after a renewal interval, and the host refuses to start when a type is listed and that validity is under 12 s.
 - Close the connection when `Lost` fires, as in process. The pool runtime acknowledges the loss notice by itself, whatever your plugin does with `Lost`. A pool that is stuck or paused and cannot acknowledge it within 2 s is killed and restarted, and every instance in it restarts with it.
 
-The configuration and repair flows, blocks, triggers and alert subscribers of a pooled type load and run in the backend, not in the pool. The host services of a configuration or repair flow there hold an `IPluginConnectionOwnership`, as in process, and the instance action flows of a pooled type are not available. Keep long-lived connections in the instance.
+In a pool, a change of `Views`, `NavigationEntries` or `InstanceActionFlows` shows one page load late: the backend
+answers the last list it read and refreshes it in the background. A getter among them that throws leaves its list out
+until it answers again. `ProviderType`, `OnboardingKind` and `DisplayName` are read once when the instance is created,
+so a later change of them is not seen until the instance restarts.
+
+In a pool, `BuildViewAsync` of the views and of the diagnostics view, `CollectAsync` of `IPluginDiagnostics`,
+`DescribeSourceRemoval` and `OnSourcesRemovedAsync` run in your pool, called by the backend with the same bounds as in
+process. A value that `CollectAsync` returns crosses as JSON: a value JSON cannot write fails the collection with a message
+that names its key, and an answer that does not fit into one call (about a mebibyte) is discarded with the same too-large
+marker as in process, without its size. `DescribeSourceRemoval` is called from your pool, so it may read your own state,
+and it is abandoned after 2 s as in process. While the pool restarts a view is dropped, the diagnostics show the error
+marker and a removal shows no notice, and its delivery is logged as failed and never retried.
+
+A pooled instance offers no camera or WebRTC source, no adapter ingest or observation and no drain, so a type that needs one stays off the pool list. The blocks, triggers and alert subscribers of a pooled type load and run in the backend, not in the pool; its configuration flows, repair flows and instance action flows run in the pool, and a flow step there sees the same host services as in process except the ones that belong to an instance (see "Multi-step configuration"). Keep long-lived connections in the instance.
 
 ### Reporting plugin issues
 
@@ -407,6 +420,16 @@ Write a native plugin so that it does not depend on sharing a process with the h
 ### Limits of a pooled instance
 
 A pooled instance holds at most 64 handles in all (streams, listings and feed subscriptions), 4 uploads, 8 feed subscriptions and 256 connection leases. The call that would exceed one of them is refused with one failure whatever the resource: an `InvalidOperationException` whose message names the resource (`handles`, `uploads`, `subscriptions` or `leases`) and the limit. An object storage operation reports a reached limit as `IOException` with the `InvalidOperationException` as the inner exception. Release what you no longer use and retry. The instances of one pool replica together also hold at most 16 uploads, and an upload beyond that is refused the same way with the resource `replica-uploads` and the limit 16. That count is not your own, so releasing what you no longer use does not help: retry later. These limits are the only ones refused this way.
+
+In a pool, a discovery scan (`DiscoverAsync`) and an HTTP endpoint request (`HandleRequestAsync`) end after 30 s, and
+the backend cancels the token you were given, where in the backend neither has a bound of its own. A scan that ends so
+is audited as a failure of your provider and the next provider is scanned. The body of an HTTP endpoint request is at
+most 512 KiB (in UTF-8) and is answered 413 beyond that without reaching you; a body under that limit that does not fit
+one 1 MiB call once JSON has escaped it is answered 413 too. An answer you return must fit one 1 MiB call: a longer one
+is discarded and the route answers 500. The metadata of a discovered candidate crosses as JSON, so a value JSON cannot
+write fails the scan with a message that names its key. `GetContextAsync` and `CompleteOnboardingAsync` keep the bounds
+of `Onboarding:Service` (5 s and 2 min by default) plus 10 s, and the context the host hands to
+`CompleteOnboardingAsync` is the one `GetContextAsync` answered a moment before.
 
 ## Workflow blocks are actions
 
@@ -615,6 +638,8 @@ Rules that bite:
 - An options flow reconfigures an existing instance. On every submit, including after the operator goes back a step, `context.PriorStepAnswers[OptionsFlow.PriorAnswersKey]` holds the instance's current configuration keyed by field name. A sensitive field's value there is `OptionsFlow.RedactedValue`, and a field that your `Finish` returns with that value keeps its stored value.
 
 Every submit of a flow runs on the process that started it, whichever replica the request reaches, so a flow's work may live in memory between submits (a commissioning run, an open connection), keyed by the flow id. If that process stops, the next submit runs on another one that holds none of it, exactly as after a restart on one replica. Treat a submit for a flow you hold nothing for as a fresh start from the answers in the context.
+
+In a pooled type the steps of a flow run in the pool, each submit in a scope of its own. A step may be submitted again after the pool restarted, possibly after a first attempt that ran halfway: the operator sees "Submit this step again", so keep a step safe to run twice. What a factory kept in memory for a flow is lost at a restart of the pool and when the type is updated. A step that outlives its timeout loses its host services within 20 seconds, and a call it then makes through them throws `ObjectDisposedException`; a facade a step kept from an earlier submit stops working the same way, and no later step ever reaches it. A flow step cannot subscribe to a device state feed, take a connection lease or register an OAuth refresh context: those belong to an instance. A repair flow shares no memory with the running instance and runs the installed version of the plugin, also for an instance that still runs the version before an update. A repair step ends after 3 minutes and 10 seconds (in process it is unbounded). A final configuration value must be writable as JSON, and a `decimal` arrives as a number. The flow steps of one type share sixteen places of the backend's calls to the pool, and the host calls their steps make share the type's sixteen places with every other scope of the type.
 
 ### Choosing from a list: the `Select` field
 

@@ -1,0 +1,35 @@
+using Reeve.PluginAbstractions.Diagnostics;
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
+
+namespace Reeve.PluginHost.Instances;
+
+internal sealed class DiagnosticsEndpoints : IPoolInstanceEndpoints
+{
+    public void Register(PoolSession session, PoolInstanceHost instances)
+    {
+        var json = PoolPluginJson.Default;
+        session.Handle(
+            DiagnosticsTargets.Collect,
+            json.InstanceRef,
+            json.DiagnosticsData,
+            async (request, _, cancellationToken) =>
+            {
+                var diagnostics = instances.ContractOf<IPluginDiagnostics>(request.InstanceId);
+                return await instances.InvokePluginAsync(
+                    request.InstanceId,
+                    async token => new DiagnosticsData(CarriedValues.ToElements(await diagnostics.CollectAsync(token).ConfigureAwait(false), "diagnostics value")),
+                    cancellationToken).ConfigureAwait(false);
+            });
+        session.Handle(
+            DiagnosticsTargets.View,
+            json.InstanceRef,
+            json.DiagnosticsViewAnswer,
+            async (request, _, cancellationToken) =>
+            {
+                var diagnosticsView = instances.ContractOf<IPluginDiagnosticsView>(request.InstanceId);
+                var view = await instances.InvokePluginAsync(request.InstanceId, diagnosticsView.BuildViewAsync, cancellationToken).ConfigureAwait(false);
+                return new DiagnosticsViewAnswer(view);
+            });
+    }
+}

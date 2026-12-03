@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using AwesomeAssertions;
 using Reeve.PluginAbstractions;
@@ -30,7 +31,43 @@ public sealed class WireSecretsTests
         [typeof(OAuthClientTokenSet)] = () => new OAuthClientTokenSet(Secret, Secret + "-refresh", DateTimeOffset.UnixEpoch, "read"),
         [typeof(PushDeviceListResponse)] = () => new PushDeviceListResponse([new PushDeviceInfo { Id = Guid.NewGuid(), Platform = "android", Token = Secret }]),
         [typeof(OAuthTokensResponse)] = () => new OAuthTokensResponse(new OAuthClientTokenSet(Secret, Secret + "-refresh", DateTimeOffset.UnixEpoch, "read")),
+        [typeof(OAuth2Wire)] = () => FlowOAuth2(),
+        [typeof(FlowStep)] = () => FlowStepOf(FlowOAuth2()),
+        [typeof(FlowStepAnswer)] = () => new FlowStepAnswer(FlowStepOf(FlowOAuth2())),
+        [typeof(FlowResultWire)] = () => new FlowResultWire(FlowResultKind.Finish, FlowStepOf(FlowOAuth2()), new Dictionary<string, JsonElement> { ["password"] = JsonSerializer.SerializeToElement(Secret) }, Secret, null, null),
+        [typeof(OAuthWire)] = () => new OAuthWire(Secret, Secret + "-refresh", DateTimeOffset.UnixEpoch, "read"),
+        [typeof(ConfigFlowContextWire)] = () => FlowConfigContext(),
+        [typeof(RepairFlowContextWire)] = () => new RepairFlowContextWire("flow", Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), FlowPrior()),
+        [typeof(ActionContextWire)] = () => new ActionContextWire("flow", Guid.NewGuid(), FlowPrior()),
+        [typeof(ConfigSubmitRequest)] = () => new ConfigSubmitRequest("step", FlowAnswers(), FlowConfigContext()),
+        [typeof(RepairSubmitRequest)] = () => new RepairSubmitRequest("repair", "step", FlowAnswers(), new RepairFlowContextWire("flow", Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), FlowPrior())),
+        [typeof(ActionSubmitRequest)] = () => new ActionSubmitRequest(Guid.NewGuid(), "pair", "step", FlowAnswers(), new ActionContextWire("flow", Guid.NewGuid(), FlowPrior())),
+        [typeof(ThreadDatasetWire)] = () => new ThreadDatasetWire(Secret, "border-agent"),
+        [typeof(OnboardingContextWire)] = () => new OnboardingContextWire(new ThreadDatasetWire(Secret, "border-agent")),
+        [typeof(OnboardingResultWire)] = () => OnboardingResult(),
+        [typeof(OnboardingCompleteRequest)] = () => new OnboardingCompleteRequest(Guid.NewGuid(), OnboardingResult(), new OnboardingContextWire(new ThreadDatasetWire(Secret, null))),
+        [typeof(HttpRequestWire)] = () => new HttpRequestWire("POST", "/hook", Secret, new Dictionary<string, string> { ["x-token"] = Secret }, Secret),
+        [typeof(HttpHandleRequest)] = () => new HttpHandleRequest(Guid.NewGuid(), new HttpRequestWire("POST", "/hook", Secret, new Dictionary<string, string> { ["x-token"] = Secret }, Secret)),
+        [typeof(HttpResponseWire)] = () => new HttpResponseWire(200, new Dictionary<string, string> { ["x-token"] = Secret }, Secret),
     };
+
+    private static OnboardingResultWire OnboardingResult() =>
+        new(new NetworkLocationWire("192.0.2.10", 5540), Secret, new DeviceDescriptorWire(1, 2, 3));
+
+    private static OAuth2Wire FlowOAuth2() =>
+        new("https://login.example/authorize", "https://login.example/token", "client", Secret, ["read"], true, new Dictionary<string, string> { ["prompt"] = Secret });
+
+    private static FlowStep FlowStepOf(OAuth2Wire oauth2) =>
+        new("login", "Login", null, FlowStepMode.OAuth2, null, null, null, false, oauth2, null, null);
+
+    private static Dictionary<string, JsonElement> FlowAnswers() =>
+        new() { ["password"] = JsonSerializer.SerializeToElement(Secret), ["nested"] = JsonSerializer.SerializeToElement(new { value = Secret }) };
+
+    private static Dictionary<string, IReadOnlyDictionary<string, JsonElement>> FlowPrior() =>
+        new() { ["step"] = FlowAnswers() };
+
+    private static ConfigFlowContextWire FlowConfigContext() =>
+        new("flow", Guid.NewGuid(), FlowPrior(), new OAuthWire(Secret, Secret + "-refresh", DateTimeOffset.UnixEpoch, "read"), Guid.NewGuid());
 
     public static TheoryData<string> Names => new(Holders.Keys.Select(type => type.Name).OrderBy(name => name));
 

@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization.Metadata;
+using Microsoft.Extensions.Logging.Abstractions;
 using AwesomeAssertions;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
@@ -17,7 +18,9 @@ public sealed class PooledPeerTextTests
 
     private const string Source = "dev-1";
 
-    private static readonly InstanceCapabilities Everything = new(true, true, true, true, true, false);
+    private static readonly InstanceCapabilities Everything = new(
+        [InstanceContracts.Input, InstanceContracts.InputTypedCommands, InstanceContracts.InputRedescribe, InstanceContracts.Output, InstanceContracts.NotificationSink],
+        new InstanceFacts(null, null, null));
 
     [Fact]
     public async Task An_unknown_redescribe_kind_is_cut_in_the_failure_message()
@@ -110,7 +113,10 @@ public sealed class PooledPeerTextTests
                 new PoolCalls(() => replicas),
                 new PooledBindings(),
                 TimeProvider.System,
-                PooledEgressParts.WithoutGates);
+                PooledEgressParts.WithoutGates,
+                NullLoggerFactory.Instance,
+                TimeSpan.FromSeconds(3),
+                PooledTestBudgets.Defaults);
             await plugin.StartAsync(CancellationToken.None);
             return new Rig(
                 plugin,
@@ -151,7 +157,8 @@ public sealed class PooledPeerTextTests
             object answer = target switch
             {
                 LifecycleTargets.Create => new CreateInstanceResponse(Everything),
-                LifecycleTargets.Start or LifecycleTargets.Health => health,
+                LifecycleTargets.Start => new StartInstanceResponse(health, new InstanceMenu(null, null, null, [])),
+                LifecycleTargets.Health => health,
                 InputTargets.Redescribe => redescribe,
                 SinkTargets.TestNotify => notification,
                 _ => new PoolEmpty(),

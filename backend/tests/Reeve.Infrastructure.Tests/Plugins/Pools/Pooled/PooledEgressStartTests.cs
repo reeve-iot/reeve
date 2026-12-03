@@ -282,7 +282,7 @@ public sealed class PooledEgressStartTests
             var poolReplica = new PoolReplica(PoolIds.Default, ReplicaId, Environment.ProcessId, Caller, lost.Token);
             replica = new Replica(poolReplica);
             Replicas = replica;
-            Factory = new PooledPluginFactory(Descriptor(), "/plugins/fixture.dll", "sha", Replicas, new PoolCalls(() => Replicas), Bindings, TimeProvider.System, parts.Access);
+            Factory = new PooledPluginFactory(Descriptor(), "/plugins/fixture.dll", "sha", Replicas, new PoolCalls(() => Replicas), Bindings, TimeProvider.System, parts.Access, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3), PooledTestBudgets.Defaults);
         }
 
         public PooledEgressParts Parts { get; }
@@ -467,8 +467,9 @@ public sealed class PooledEgressStartTests
 
             object answer = target switch
             {
-                LifecycleTargets.Create => new CreateInstanceResponse(new InstanceCapabilities(false, false, false, false, false, false)),
-                LifecycleTargets.Start or LifecycleTargets.Health => new PluginHealthReport(PluginHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch),
+                LifecycleTargets.Create => new CreateInstanceResponse(new InstanceCapabilities([], new InstanceFacts(null, null, null))),
+                LifecycleTargets.Start => new StartInstanceResponse(new PluginHealthReport(PluginHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch), new InstanceMenu(null, null, null, [])),
+                LifecycleTargets.Health => new PluginHealthReport(PluginHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch),
                 _ => new PoolEmpty(),
             };
             return (TResponse)answer;

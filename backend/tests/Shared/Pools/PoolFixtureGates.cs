@@ -9,7 +9,7 @@ internal static class PoolFixtureGates
             .Where(pair => pair.Key is "create" or "start" or "stop" or "dispose")
             .Select(pair => Prefixes.FirstOrDefault(prefix => pair.Value.StartsWith(prefix, StringComparison.Ordinal)) is { } prefix ? pair.Value[prefix.Length..] : null)
             .OfType<string>()
-            .Concat(config.Where(pair => pair.Key is "facade-cancel-after" or "facade-gate" or "start-gate").Select(pair => pair.Value));
+            .Concat(config.Where(pair => pair.Key is "facade-cancel-after" or "facade-gate" or "start-gate" or "menu-gate").Select(pair => pair.Value));
 
     public static void ReleaseAll(IEnumerable<string> paths)
     {

@@ -8,4 +8,5 @@ public static class LifecycleTargets
     public const string Stop = "plugin.stop";
     public const string Dispose = "plugin.dispose";
     public const string Health = "plugin.health";
+    public const string Menu = "plugin.menu";
 }

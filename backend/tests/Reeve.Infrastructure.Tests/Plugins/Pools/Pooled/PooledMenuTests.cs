@@ -1,0 +1,361 @@
+using System.Text.Json.Serialization.Metadata;
+using AwesomeAssertions;
+using Microsoft.Extensions.Logging;
+using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Tests.Plugins.Pools;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.Views;
+using Reeve.PluginHost.Protocol.Messages;
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
+using Reeve.Tests.Shared;
+using Xunit;
+
+namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
+
+public sealed class PooledMenuTests
+{
+    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
+
+    private static readonly InstanceCapabilities WithMenu = new(
+        [InstanceContracts.Views, InstanceContracts.Navigation, InstanceContracts.Actions],
+        new InstanceFacts(null, null, null));
+
+    [Fact]
+    public async Task A_menu_read_returns_the_last_menu_and_refreshes_once()
+    {
+        var first = MenuOf("first");
+        var second = MenuOf("second");
+        await using var rig = await Rig.StartAsync(WithMenu, first);
+        rig.Caller.ParkMenu();
+
+        var read = rig.Plugin.Menu.Read();
+        var readAgain = rig.Plugin.Menu.Read();
+        await rig.Caller.MenuCallStarted.WaitAsync(HangGuard);
+
+        read.Should().BeSameAs(first);
+        readAgain.Should().BeSameAs(first);
+        rig.Caller.MenuCalls.Should().Be(1);
+
+        rig.Caller.AnswerMenu(second);
+        await rig.Plugin.Menu.Settled.WaitAsync(HangGuard);
+
+        rig.Plugin.Menu.Read().Should().BeSameAs(second);
+        await rig.Plugin.Menu.Settled.WaitAsync(HangGuard);
+    }
+
+    [Fact]
+    public async Task A_refresh_that_fails_keeps_the_last_menu()
+    {
+        var first = MenuOf("first");
+        await using var rig = await Rig.StartAsync(WithMenu, first);
+        rig.Caller.FailMenu();
+
+        var read = rig.Plugin.Menu.Read();
+        await rig.Plugin.Menu.Settled.WaitAsync(HangGuard);
+
+        read.Should().BeSameAs(first);
+        rig.Plugin.Menu.Current.Should().BeSameAs(first);
+        rig.Caller.MenuCalls.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task An_instance_without_a_menu_contract_is_never_asked_for_its_menu()
+    {
+        await using var rig = await Rig.StartAsync(new InstanceCapabilities([InstanceContracts.Input], new InstanceFacts(null, null, null)), new InstanceMenu(null, null, null, []));
+
+        var first = rig.Plugin.Menu.Read();
+        var second = rig.Plugin.Menu.Read();
+        await rig.Plugin.Menu.Settled.WaitAsync(HangGuard);
+
+        first.Views.Should().BeNull();
+        second.Failures.Should().BeEmpty();
+        rig.Caller.MenuCalls.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_restarted_copy_starts_from_its_own_start_answer()
+    {
+        var first = MenuOf("first");
+        var refreshed = MenuOf("refreshed");
+        var restarted = MenuOf("restarted");
+        await using var rig = await Rig.StartAsync(WithMenu, first);
+        rig.Caller.AnswerMenu(refreshed);
+        _ = rig.Plugin.Menu.Read();
+        await rig.Plugin.Menu.Settled.WaitAsync(HangGuard);
+        rig.Plugin.Menu.Current.Should().BeSameAs(refreshed);
+
+        await using var copy = await rig.StartCopyAsync(restarted);
+
+        copy.Plugin.Menu.Current.Should().BeSameAs(restarted);
+        rig.Plugin.Menu.Current.Should().BeSameAs(refreshed);
+    }
+
+    [Fact]
+    public async Task A_menu_failure_is_logged_with_the_member_and_the_exception_type()
+    {
+        var failing = new InstanceMenu(null, [new MenuNavEntry("Status", "status", null)], null, [new MenuFailure(MenuFailure.Views, nameof(InvalidOperationException))]);
+        await using var rig = await Rig.StartAsync(WithMenu, MenuOf("first"));
+        rig.Caller.AnswerMenu(failing);
+
+        _ = rig.Plugin.Menu.Read();
+        await rig.Plugin.Menu.Settled.WaitAsync(HangGuard);
+
+        var warning = rig.LogEntries.Should().ContainSingle(entry => entry.Level == LogLevel.Warning).Subject;
+        warning.Message.Should().Contain("views").And.Contain(nameof(InvalidOperationException)).And.Contain(rig.Plugin.InstanceId.ToString("N"));
+        rig.Plugin.Menu.Current.Views.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_create_answer_with_an_unknown_contract_name_is_refused()
+    {
+        await using var rig = await Rig.CreateAsync(new InstanceCapabilities([InstanceContracts.Input, "teleport"], new InstanceFacts(null, null, null)), MenuOf("first"));
+
+        var start = () => rig.Plugin.StartAsync(CancellationToken.None);
+
+        var failure = await start.Should().ThrowAsync<PooledPluginCallException>();
+        failure.Which.Code.Should().Be(PoolCallCodes.MalformedResponse);
+        failure.Which.Message.Should().NotContain("teleport");
+        rig.Plugin.Has(InstanceContracts.Input).Should().BeFalse();
+        rig.Caller.Targets.Should().Contain(LifecycleTargets.Dispose).And.NotContain(LifecycleTargets.Start);
+    }
+
+    [Fact]
+    public async Task A_create_answer_with_a_contract_name_twice_is_refused()
+    {
+        await using var rig = await Rig.CreateAsync(new InstanceCapabilities([InstanceContracts.Input, InstanceContracts.Input], new InstanceFacts(null, null, null)), MenuOf("first"));
+
+        var start = () => rig.Plugin.StartAsync(CancellationToken.None);
+
+        var failure = await start.Should().ThrowAsync<PooledPluginCallException>();
+        failure.Which.Code.Should().Be(PoolCallCodes.MalformedResponse);
+    }
+
+    [Fact]
+    public async Task The_facts_of_the_create_answer_are_kept_and_cut_to_the_limit()
+    {
+        var oversized = new string('k', 100_000);
+        await using var rig = await Rig.StartAsync(new InstanceCapabilities([InstanceContracts.Discovery], new InstanceFacts("mdns", oversized, "Matter")), new InstanceMenu(null, null, null, []));
+
+        rig.Plugin.Facts.DiscoveryProviderType.Should().Be("mdns");
+        rig.Plugin.Facts.OnboardingKind.Should().HaveLength(PoolCallLimits.MaxErrorMessageLength);
+        rig.Plugin.Facts.OnboardingDisplayName.Should().Be("Matter");
+        rig.Plugin.Has(InstanceContracts.Discovery).Should().BeTrue();
+        rig.Plugin.Has(InstanceContracts.Views).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(InstanceContracts.Discovery, null, "kind", "name")]
+    [InlineData(InstanceContracts.Onboarding, "mdns", null, "name")]
+    [InlineData(InstanceContracts.Onboarding, "mdns", "kind", null)]
+    public async Task A_create_answer_that_lists_a_contract_without_its_fact_is_refused(string contract, string? providerType, string? kind, string? displayName)
+    {
+        await using var rig = await Rig.CreateAsync(new InstanceCapabilities([contract], new InstanceFacts(providerType, kind, displayName)), MenuOf("first"));
+
+        var start = () => rig.Plugin.StartAsync(CancellationToken.None);
+
+        var failure = await start.Should().ThrowAsync<PooledPluginCallException>();
+        failure.Which.Code.Should().Be(PoolCallCodes.MalformedResponse);
+        rig.Plugin.Has(contract).Should().BeFalse();
+        rig.Caller.Targets.Should().Contain(LifecycleTargets.Dispose).And.NotContain(LifecycleTargets.Start);
+    }
+
+    [Fact]
+    public async Task A_fact_without_its_contract_is_not_an_error()
+    {
+        await using var rig = await Rig.StartAsync(new InstanceCapabilities([InstanceContracts.Views], new InstanceFacts(null, null, null)), MenuOf("first"));
+
+        rig.Plugin.Has(InstanceContracts.Views).Should().BeTrue();
+    }
+
+    private static InstanceMenu MenuOf(string label) =>
+        new([new PluginViewDescriptor("status", label)], [new MenuNavEntry(label, "status", null)], [new ActionFlowEntry("pair", label, null)], []);
+
+    private sealed class Rig : IAsyncDisposable
+    {
+        private readonly RecordingLoggerProvider logs;
+        private readonly ILoggerFactory loggerFactory;
+        private readonly FixedReplicas replicas;
+
+        private Rig(InstanceCapabilities capabilities, InstanceMenu startMenu)
+        {
+            Caller = new MenuCaller(capabilities, startMenu);
+            logs = new RecordingLoggerProvider();
+            loggerFactory = LoggerFactory.Create(builder => builder.AddProvider(logs));
+            replicas = new FixedReplicas(new PoolReplica(PoolIds.Default, PoolReplicaId.New(), Environment.ProcessId, Caller, CancellationToken.None));
+            Plugin = NewPlugin();
+        }
+
+        public MenuCaller Caller { get; }
+
+        public PooledPlugin Plugin { get; }
+
+        public IReadOnlyList<(LogLevel Level, string Message)> LogEntries => logs.Entries;
+
+        public static Task<Rig> CreateAsync(InstanceCapabilities capabilities, InstanceMenu startMenu) =>
+            Task.FromResult(new Rig(capabilities, startMenu));
+
+        public static async Task<Rig> StartAsync(InstanceCapabilities capabilities, InstanceMenu startMenu)
+        {
+            var rig = new Rig(capabilities, startMenu);
+            await rig.Plugin.StartAsync(CancellationToken.None);
+            return rig;
+        }
+
+        public async Task<Copy> StartCopyAsync(InstanceMenu startMenu)
+        {
+            Caller.StartMenu = startMenu;
+            var copy = NewPlugin();
+            await copy.StartAsync(CancellationToken.None);
+            return new Copy(copy);
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await Plugin.DisposeAsync();
+            loggerFactory.Dispose();
+        }
+
+        private PooledPlugin NewPlugin() =>
+            new(
+                Guid.NewGuid(),
+                "pool-fixture",
+                "/plugins/fixture.dll",
+                "sha",
+                new Dictionary<string, string>(),
+                PoolHostFakes.Create().Host,
+                replicas,
+                new PoolCalls(() => replicas),
+                new PooledBindings(),
+                TimeProvider.System,
+                PooledEgressParts.WithoutGates,
+                loggerFactory,
+                TimeSpan.FromSeconds(3),
+                PooledTestBudgets.Defaults);
+    }
+
+    private sealed class Copy(PooledPlugin plugin) : IAsyncDisposable
+    {
+        public PooledPlugin Plugin => plugin;
+
+        public ValueTask DisposeAsync() => plugin.DisposeAsync();
+    }
+
+    private sealed class MenuCaller(InstanceCapabilities capabilities, InstanceMenu startMenu) : IPoolCaller
+    {
+        private readonly object gate = new();
+        private readonly List<string> targets = [];
+        private readonly SemaphoreSlim menuCallStarted = new(0);
+        private TaskCompletionSource<InstanceMenu>? parked;
+        private InstanceMenu? answer;
+        private bool failing;
+        private int menuCalls;
+
+        public InstanceMenu StartMenu { get; set; } = startMenu;
+
+        public int MenuCalls => Volatile.Read(ref menuCalls);
+
+        public Task MenuCallStarted => menuCallStarted.WaitAsync(HangGuard);
+
+        public IReadOnlyList<string> Targets
+        {
+            get
+            {
+                lock (gate)
+                {
+                    return [.. targets];
+                }
+            }
+        }
+
+        public void ParkMenu()
+        {
+            lock (gate)
+            {
+                parked = new TaskCompletionSource<InstanceMenu>(TaskCreationOptions.RunContinuationsAsynchronously);
+            }
+        }
+
+        public void AnswerMenu(InstanceMenu menu)
+        {
+            TaskCompletionSource<InstanceMenu>? release;
+            lock (gate)
+            {
+                answer = menu;
+                release = parked;
+                parked = null;
+            }
+
+            release?.SetResult(menu);
+        }
+
+        public void FailMenu()
+        {
+            lock (gate)
+            {
+                failing = true;
+            }
+        }
+
+        public async Task<TResponse> CallAsync<TRequest, TResponse>(
+            string target,
+            TRequest request,
+            JsonTypeInfo<TRequest> requestInfo,
+            JsonTypeInfo<TResponse> responseInfo,
+            PoolCallOptions options,
+            CancellationToken cancellationToken)
+        {
+            lock (gate)
+            {
+                targets.Add(target);
+            }
+
+            object reply = target switch
+            {
+                LifecycleTargets.Create => new CreateInstanceResponse(capabilities),
+                LifecycleTargets.Start => new StartInstanceResponse(new PluginHealthReport(PluginHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch), StartMenu),
+                LifecycleTargets.Menu => await MenuAsync().ConfigureAwait(false),
+                _ => new PoolEmpty(),
+            };
+            return (TResponse)reply;
+        }
+
+        private async Task<InstanceMenu> MenuAsync()
+        {
+            Interlocked.Increment(ref menuCalls);
+            TaskCompletionSource<InstanceMenu>? wait;
+            InstanceMenu? ready;
+            bool fail;
+            lock (gate)
+            {
+                wait = parked;
+                ready = answer;
+                fail = failing;
+            }
+
+            menuCallStarted.Release();
+            if (fail)
+            {
+                throw new PoolCallException(PluginCallCodes.PluginFailed, "menu refused");
+            }
+
+            return wait is not null ? await wait.Task.ConfigureAwait(false) : ready ?? throw new InvalidOperationException("The scripted caller has no menu to answer.");
+        }
+    }
+
+    private sealed class FixedReplicas(PoolReplica replica) : IPoolReplicas
+    {
+        public void Abandon(PoolReplicaId replicaId, string reason)
+        {
+        }
+
+        public PoolReplica? TryGetLocal(string poolId) => replica;
+
+        public PoolReplica? Find(PoolReplicaId replicaId) =>
+            replica.ReplicaId == replicaId && !replica.Lost.IsCancellationRequested ? replica : null;
+
+        public Task<PoolReplica> WaitForLocalAsync(string poolId, CancellationToken cancellationToken) => Task.FromResult(replica);
+    }
+}

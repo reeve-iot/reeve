@@ -5,6 +5,7 @@ using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Discovery;
 using Reeve.PluginAbstractions.Repairs;
+using Reeve.PluginAbstractions.Views;
 using Reeve.PluginHost.Protocol.Plugins;
 using Xunit;
 
@@ -162,6 +163,41 @@ public sealed class PluginWireTests
 
         RoundTrip(report).Should().BeEquivalentTo(report);
         RoundTrip(results).Should().BeEquivalentTo(results, options => options.ComparingRecordsByMembers());
+    }
+
+    [Fact]
+    public void The_contract_names_and_facts_of_an_instance_round_trip()
+    {
+        var created = new CreateInstanceResponse(new InstanceCapabilities(
+            [InstanceContracts.Input, InstanceContracts.InputTypedCommands, InstanceContracts.Onboarding],
+            new InstanceFacts("mdns", "matter", "Matter")));
+        var bare = new CreateInstanceResponse(new InstanceCapabilities([], new InstanceFacts(null, null, null)));
+
+        RoundTrip(created).Should().BeEquivalentTo(created, options => options.ComparingRecordsByMembers());
+        RoundTrip(bare).Should().BeEquivalentTo(bare, options => options.ComparingRecordsByMembers());
+    }
+
+    [Fact]
+    public void A_start_answer_round_trips_with_the_menu_and_with_lists_that_could_not_be_read()
+    {
+        var health = new PluginHealthReport(PluginHealthStatus.Healthy, null, Observed);
+        var full = new StartInstanceResponse(
+            health,
+            new InstanceMenu(
+                [new PluginViewDescriptor("status", "Status")],
+                [new MenuNavEntry("Status", "status", null), new MenuNavEntry("Logs", "logs", "list")],
+                [new ActionFlowEntry("pair", "Pair", "camera")],
+                []));
+        var unread = new StartInstanceResponse(health, new InstanceMenu(null, null, [], [new MenuFailure(MenuFailure.Views, "TimeoutException")]));
+
+        var readFull = RoundTrip(full);
+        var readUnread = RoundTrip(unread);
+
+        readFull.Should().BeEquivalentTo(full, options => options.ComparingRecordsByMembers());
+        readFull.Menu.Navigation![0].Icon.Should().BeNull();
+        readUnread.Menu.Views.Should().BeNull();
+        readUnread.Menu.Actions.Should().BeEmpty();
+        readUnread.Menu.Failures.Should().Equal(unread.Menu.Failures);
     }
 
     [Fact]
