@@ -23,7 +23,24 @@ public sealed class PoolCallsTests
 
         var failure = await call.Should().ThrowAsync<PoolCallException>();
         failure.Which.Code.Should().Be(PoolCallCodes.SessionEnded);
-        calls.IsPublished(PoolReplicaId.New()).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Building_the_caller_does_not_resolve_the_replicas()
+    {
+        var resolved = 0;
+        var replicas = new PublishedReplicas();
+        var calls = new PoolCalls(() =>
+        {
+            Interlocked.Increment(ref resolved);
+            return replicas;
+        });
+
+        resolved.Should().Be(0);
+        var replica = replicas.Publish(new CountingCaller());
+        await CallAsync(calls, replica.ReplicaId).WaitAsync(HangGuard);
+
+        resolved.Should().Be(1);
     }
 
     [Fact]

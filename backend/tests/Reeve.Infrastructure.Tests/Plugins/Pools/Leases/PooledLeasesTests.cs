@@ -338,6 +338,26 @@ public sealed class PooledLeasesTests
     }
 
     [Fact]
+    public async Task A_replica_abandoned_while_a_loss_notice_is_being_sent_is_not_abandoned_again()
+    {
+        await using var rig = await LeaseRig.StartAsync();
+        var lease = Lease();
+        var binding = rig.NewBinding(ScriptedOwnership.Handing(lease));
+        await rig.AcquireAsync(binding);
+        var found = rig.Replicas.FindCalls;
+        rig.Replicas.UnpublishAfterNextFind();
+
+        lease.Lose();
+        await rig.Replicas.WhenFoundAsync(found + 2);
+        await rig.Replicas.LoseAsync();
+
+        await lease.Disposed;
+        rig.Replicas.Abandoned.Should().BeEmpty();
+        rig.Logger.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Error);
+        rig.Notices.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_loss_the_pool_does_not_acknowledge_while_the_host_is_stopping_abandons_nothing()
     {
         await using var rig = await LeaseRig.StartAsync();

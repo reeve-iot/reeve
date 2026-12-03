@@ -525,24 +525,6 @@ public sealed class FeedHostEndpointsTests
     }
 
     [Fact]
-    public async Task A_replica_lookup_that_fails_drops_the_update_and_the_next_one_arrives()
-    {
-        await using var rig = await FeedEndpointRig.StartAsync();
-        var bound = rig.Bind();
-        await rig.SubscribeAsync(bound);
-        rig.LookupsFail(true);
-
-        await bound.PublishStateAsync("0xabc", StateOf(1));
-        await rig.Lookups.WaitForAsync(1);
-        rig.LookupsFail(false);
-        await bound.PublishStateAsync("0xabc", StateOf(2));
-
-        var arrived = await rig.StateArrivals.WaitForAsync(1);
-        arrived.Select(NumberOf).Should().Equal(2);
-        rig.Logs.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Warning);
-    }
-
-    [Fact]
     public async Task A_pool_that_fails_the_handler_gets_a_rate_limited_warning_and_the_next_update_arrives()
     {
         await using var rig = await FeedEndpointRig.StartAsync();

@@ -225,8 +225,9 @@ public sealed class PooledEgressStartTests
         var start = () => second.Plugin.StartAsync(CancellationToken.None);
 
         await start.Should().ThrowAsync<InvalidOperationException>().WithMessage(ThrowingLogger.Message);
-        var replacing = rig.Instances.Find(first.Id, rig.ReplicaId)!;
-        rig.Parts.Grants.Invoking(grants => grants.Open(replacing)).Should().NotThrow();
+        rig.Instances.Find(first.Id, rig.ReplicaId).Should().BeNull();
+        var failedBinding = rig.Cleanup.Calls[^1];
+        rig.Parts.Grants.Invoking(grants => grants.Open(failedBinding)).Should().NotThrow();
     }
 
     [Fact]
@@ -272,9 +273,9 @@ public sealed class PooledEgressStartTests
         private Rig(PooledEgressParts parts, bool bindFailsWhenReplacing)
         {
             Parts = parts;
-            Cleanup = new RecordingCleanup();
+            Cleanup = new RecordingCleanup(throws: bindFailsWhenReplacing);
             Instances = bindFailsWhenReplacing
-                ? new PooledInstances([parts.Grants, new RecordingCleanup(throws: true)], new ThrowingLogger())
+                ? new PooledInstances([parts.Grants, Cleanup], new ThrowingLogger())
                 : new PooledInstances([parts.Grants, Cleanup], NullLogger<PooledInstances>.Instance);
             Caller = new ScriptedCaller();
             ReplicaId = PoolReplicaId.New();

@@ -558,6 +558,26 @@ public sealed class PooledPluginTests
         rig.Calls.Targets.Should().HaveCount(callsBefore);
     }
 
+    [Fact]
+    public async Task A_capability_obtained_while_the_replica_is_not_published_fails_its_call_as_pool_not_running()
+    {
+        await using var rig = await PooledRig.StartAsync();
+        var instance = rig.NewInstance();
+        await instance.Plugin.StartAsync(CancellationToken.None);
+        var callsBefore = rig.Calls.Targets.Count;
+        rig.Replicas.Abandon(rig.ReplicaId, "abandoned by the test while its process is still alive");
+
+        var input = instance.Plugin.TryGetCapability<IInputPlugin>();
+
+        input.Should().NotBeNull();
+        var command = () => input!.SendDeviceCommandAsync(Source, "echo", "{}", CancellationToken.None);
+        var failure = await command.Should().ThrowAsync<PooledPluginCallException>();
+        failure.Which.Code.Should().Be(PoolCallCodes.SessionEnded);
+        failure.Which.Message.Should().Be(PooledPlugin.PoolNotRunningMessage);
+        rig.Calls.Targets.Should().HaveCount(callsBefore);
+        await instance.Plugin.DisposeAsync();
+    }
+
     [Theory]
     [InlineData(PooledEnd.FailedStart)]
     [InlineData(PooledEnd.Dispose)]

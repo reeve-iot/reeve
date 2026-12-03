@@ -303,8 +303,8 @@ which looks the replica up with `IPoolReplicas.Find` at each call and fails the 
 replica is not published, or when its `Lost` token is cancelled, without touching the session. A replica that
 `IPoolReplicas.Abandon` unpublished is therefore never called, although its `Lost` token fires only after the process was
 killed. `PoolCalls` is registered once and resolves the replicas at its first call, which breaks the dependency cycle
-between the pool supervisor and the host endpoints that call back into a pool. Only `PoolCalls` and the supervisor hold a
-`PoolReplica` between calls; a new caller takes `PoolCalls` and never a replica or a wrapper of its own.
+between the pool supervisor and the host endpoints that call back into a pool. Only `PoolCalls` and the supervisor call through a
+`PoolReplica`; a new caller takes `PoolCalls` and never a replica or a wrapper of its own.
 
 ### A host endpoint resolves its instance within the calling replica
 

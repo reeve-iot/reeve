@@ -104,7 +104,6 @@ internal sealed class FeedEndpointRig : IAsyncDisposable
 
     public void PoolIsLost() => lost.Cancel();
 
-    public void LookupsFail(bool fail) => replicas.Fails = fail;
 
     public void PoolReturns() => replicas.Current = replica;
 
@@ -383,16 +382,9 @@ internal sealed class FeedEndpointRig : IAsyncDisposable
 
         public Arrivals<bool> Lookups { get; } = new();
 
-        public bool Fails { get; set; }
-
         public PoolReplica? Find(PoolReplicaId replicaId)
         {
             Lookups.Add(true);
-            if (Fails)
-            {
-                throw new InvalidOperationException("The replicas are gone.");
-            }
-
             if (Current is { } running && running.ReplicaId == replicaId)
             {
                 return running;

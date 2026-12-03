@@ -12,6 +12,7 @@ internal sealed class LeaseReplicas(IPoolCaller caller) : IPoolReplicas, IDispos
     private readonly List<(TaskCompletionSource Signal, int Count)> findWaiting = [];
     private int findCalls;
     private bool published = true;
+    private bool unpublishAfterNextFind;
 
     private PoolReplica? replica;
 
@@ -56,7 +57,22 @@ internal sealed class LeaseReplicas(IPoolCaller caller) : IPoolReplicas, IDispos
                 entry.Signal.TrySetResult();
             }
 
-            return published && replicaId == ReplicaId && !lost.IsCancellationRequested ? Current : null;
+            var found = published && replicaId == ReplicaId && !lost.IsCancellationRequested ? Current : null;
+            if (found is not null && unpublishAfterNextFind)
+            {
+                unpublishAfterNextFind = false;
+                published = false;
+            }
+
+            return found;
+        }
+    }
+
+    public void UnpublishAfterNextFind()
+    {
+        lock (gate)
+        {
+            unpublishAfterNextFind = true;
         }
     }
 

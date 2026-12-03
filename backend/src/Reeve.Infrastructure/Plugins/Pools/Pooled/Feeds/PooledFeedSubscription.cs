@@ -147,19 +147,6 @@ internal sealed partial class PooledFeedSubscription : IAsyncDisposable, IPooled
             return;
         }
 
-        try
-        {
-            if (!calls.IsPublished(binding.ReplicaId))
-            {
-                return;
-            }
-        }
-        catch (Exception exception)
-        {
-            LogDropped(logger, exception.GetType().Name, binding.InstanceId, sourceId);
-            return;
-        }
-
         FeedDeliveryResponse response;
         try
         {

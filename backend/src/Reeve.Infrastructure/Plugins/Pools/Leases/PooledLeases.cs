@@ -433,6 +433,10 @@ internal sealed partial class PooledLeases(
         {
             return Told.Acknowledged;
         }
+        catch (PoolCallException exception) when (exception.Code == PoolCallCodes.SessionEnded && !calls.IsPublished(replicaId))
+        {
+            return Told.NoPool;
+        }
         catch (Exception exception)
         {
             if (HostStopping(instanceId))
