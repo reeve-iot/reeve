@@ -16,6 +16,8 @@ namespace Reeve.PluginHost.Tests;
 
 public sealed class PoolHostRunnerTests
 {
+    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
+
     private const int HeartbeatSeconds = 5;
     private static readonly Guid ReplicaId = Guid.Parse("6f0c1d3e-2b4a-4c5d-8e7f-0a1b2c3d4e5f");
     private static readonly PoolHostArguments Arguments = new("default", ReplicaId, "7", "8");
@@ -36,7 +38,7 @@ public sealed class PoolHostRunnerTests
         result.Accepted.Should().BeTrue();
         received.Should().Be(new PoolHello(PoolBuild.Current, "default", ReplicaId, Environment.ProcessId));
         await rig.CloseHostAsync();
-        await run;
+        await run.WaitAsync(HangGuard);
     }
 
     [Fact]
@@ -51,7 +53,7 @@ public sealed class PoolHostRunnerTests
 
         response.Should().Be(new PoolPingResponse(Environment.ProcessId, PoolBuild.Current));
         await rig.CloseHostAsync();
-        await run;
+        await run.WaitAsync(HangGuard);
     }
 
     [Fact]
@@ -66,7 +68,7 @@ public sealed class PoolHostRunnerTests
         await rig.CloseHostAsync();
 
         response.Should().NotBeNull();
-        (await run).Should().Be(PoolHostExitCodes.Ok);
+        (await run.WaitAsync(HangGuard)).Should().Be(PoolHostExitCodes.Ok);
     }
 
     [Fact]
@@ -78,7 +80,7 @@ public sealed class PoolHostRunnerTests
         var result = await rig.AcceptAsync("another-build", _ => null);
 
         result.Refusal.Should().Be(PoolRefusals.BuildMismatch);
-        (await run).Should().Be(PoolHostExitCodes.HandshakeRefused);
+        (await run.WaitAsync(HangGuard)).Should().Be(PoolHostExitCodes.HandshakeRefused);
     }
 
     [Fact]
@@ -90,7 +92,7 @@ public sealed class PoolHostRunnerTests
 
         await rig.CloseHostAsync();
 
-        (await run).Should().Be(PoolHostExitCodes.SessionLost);
+        (await run.WaitAsync(HangGuard)).Should().Be(PoolHostExitCodes.SessionLost);
     }
 
     [Fact]
@@ -103,7 +105,7 @@ public sealed class PoolHostRunnerTests
         await rig.PoolTime.WhenTimerCreated(TimeSpan.FromSeconds(HeartbeatSeconds * 3));
         rig.PoolTime.Advance(TimeSpan.FromSeconds(HeartbeatSeconds * 3));
 
-        (await run).Should().Be(PoolHostExitCodes.SessionLost);
+        (await run.WaitAsync(HangGuard)).Should().Be(PoolHostExitCodes.SessionLost);
     }
 
     [Fact]
@@ -116,7 +118,7 @@ public sealed class PoolHostRunnerTests
 
         await cancellation.CancelAsync();
 
-        (await run).Should().Be(PoolHostExitCodes.Ok);
+        (await run.WaitAsync(HangGuard)).Should().Be(PoolHostExitCodes.Ok);
     }
 
     [Theory]
@@ -130,7 +132,7 @@ public sealed class PoolHostRunnerTests
 
         await rig.WriteAckAsync(new PoolHelloAck(true, PoolBuild.Current, null, heartbeatSeconds));
 
-        (await run).Should().Be(PoolHostExitCodes.SessionLost);
+        (await run.WaitAsync(HangGuard)).Should().Be(PoolHostExitCodes.SessionLost);
     }
 
     [Fact]
@@ -241,7 +243,7 @@ public sealed class PoolHostRunnerTests
         first.Instances.Should().BeSameAs(second.Instances);
         first.Session.Should().BeSameAs(second.Session);
         await rig.CloseHostAsync();
-        await run;
+        await run.WaitAsync(HangGuard);
     }
 
     private sealed class RecordingEndpoints(string target) : IPoolInstanceEndpoints
@@ -342,7 +344,7 @@ public sealed class PoolHostRunnerTests
             if (run is not null)
             {
                 await streams.BOutput.DisposeAsync();
-                await run;
+                await run.WaitAsync(HangGuard);
             }
 
             await streams.DisposeAsync();

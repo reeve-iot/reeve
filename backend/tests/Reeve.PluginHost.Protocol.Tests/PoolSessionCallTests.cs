@@ -10,6 +10,8 @@ namespace Reeve.PluginHost.Protocol.Tests;
 
 public sealed class PoolSessionCallTests
 {
+    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
+
     [Fact]
     public async Task A_call_returns_the_handlers_answer()
     {
@@ -112,11 +114,11 @@ public sealed class PoolSessionCallTests
         using var cancellation = new CancellationTokenSource();
 
         var call = pair.A.CallAsync("wait", Json("null"), cancellationToken: cancellation.Token);
-        await started.Task;
+        await started.Task.WaitAsync(HangGuard);
         await cancellation.CancelAsync();
-        await handlerCancelled.Task;
+        await handlerCancelled.Task.WaitAsync(HangGuard);
 
-        var awaiting = () => call;
+        var awaiting = () => call.WaitAsync(HangGuard);
         await awaiting.Should().ThrowAsync<OperationCanceledException>();
     }
 
@@ -136,11 +138,11 @@ public sealed class PoolSessionCallTests
         await pair.StartAsync();
 
         var call = pair.A.CallAsync("wait", Json("null"), deadline: TimeSpan.FromSeconds(2));
-        await started.Task;
+        await started.Task.WaitAsync(HangGuard);
         pair.TimeA.Advance(TimeSpan.FromSeconds(2));
-        await handlerCancelled.Task;
+        await handlerCancelled.Task.WaitAsync(HangGuard);
 
-        var awaiting = () => call;
+        var awaiting = () => call.WaitAsync(HangGuard);
         (await awaiting.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
     }
 
@@ -160,11 +162,11 @@ public sealed class PoolSessionCallTests
         await pair.StartAsync();
 
         var call = pair.A.CallAsync("wait", Json("null"), deadline: TimeSpan.FromSeconds(2));
-        await started.Task;
+        await started.Task.WaitAsync(HangGuard);
         pair.TimeB.Advance(TimeSpan.FromSeconds(2));
-        await handlerCancelled.Task;
+        await handlerCancelled.Task.WaitAsync(HangGuard);
 
-        var awaiting = () => call;
+        var awaiting = () => call.WaitAsync(HangGuard);
         (await awaiting.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
     }
 
@@ -189,13 +191,13 @@ public sealed class PoolSessionCallTests
 
         var first = pair.A.CallAsync("park", Json("1"));
         var second = pair.A.CallAsync("park", Json("2"));
-        await bothStarted.Task;
+        await bothStarted.Task.WaitAsync(HangGuard);
         var third = () => pair.A.CallAsync("park", Json("3"));
 
         (await third.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.Busy);
         release.SetResult();
-        (await first).GetInt32().Should().Be(1);
-        (await second).GetInt32().Should().Be(2);
+        (await first.WaitAsync(HangGuard)).GetInt32().Should().Be(1);
+        (await second.WaitAsync(HangGuard)).GetInt32().Should().Be(2);
     }
 
     [Fact]
@@ -272,15 +274,15 @@ public sealed class PoolSessionCallTests
         await pair.StartAsync();
         var held = pair.GateA.HoldNextWrite();
         var first = pair.A.CallAsync("echo", Json("1"));
-        await held;
+        await held.WaitAsync(HangGuard);
         var queued = pair.A.CallAsync("echo", Json("2"));
 
         await pair.StopAAsync();
 
-        var awaiting = () => queued;
+        var awaiting = () => queued.WaitAsync(HangGuard);
         (await awaiting.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
         pair.GateA.ReleaseHeldWrite();
-        var firstAwaiting = () => first;
+        var firstAwaiting = () => first.WaitAsync(HangGuard);
         (await firstAwaiting.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
     }
 
@@ -298,16 +300,16 @@ public sealed class PoolSessionCallTests
         await pair.StartAsync();
         var held = pair.GateA.HoldNextWrite();
         var first = pair.A.CallAsync("echo", Json("1"));
-        await held;
+        await held.WaitAsync(HangGuard);
         using var cancellation = new CancellationTokenSource();
         var queued = pair.A.CallAsync("never", Json("2"), cancellationToken: cancellation.Token);
 
         await cancellation.CancelAsync();
 
-        var awaiting = () => queued;
+        var awaiting = () => queued.WaitAsync(HangGuard);
         await awaiting.Should().ThrowAsync<OperationCanceledException>();
         pair.GateA.ReleaseHeldWrite();
-        (await first).GetInt32().Should().Be(1);
+        (await first.WaitAsync(HangGuard)).GetInt32().Should().Be(1);
         (await pair.A.CallAsync("echo", Json("3"))).GetInt32().Should().Be(3);
         neverInvoked.Should().BeTrue();
     }
@@ -320,15 +322,15 @@ public sealed class PoolSessionCallTests
         await pair.StartAsync();
         var held = pair.GateA.HoldNextWrite();
         var first = pair.A.CallAsync("echo", Json("1"));
-        await held;
+        await held.WaitAsync(HangGuard);
         var queued = pair.A.CallAsync("echo", Json("2"), deadline: TimeSpan.FromSeconds(2));
 
         pair.TimeA.Advance(TimeSpan.FromSeconds(2));
 
-        var awaiting = () => queued;
+        var awaiting = () => queued.WaitAsync(HangGuard);
         (await awaiting.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
         pair.GateA.ReleaseHeldWrite();
-        (await first).GetInt32().Should().Be(1);
+        (await first.WaitAsync(HangGuard)).GetInt32().Should().Be(1);
     }
 
     [Fact]
@@ -339,7 +341,7 @@ public sealed class PoolSessionCallTests
         pair.B.Handle("echo", (_, payload, _) => Task.FromResult(payload));
         await pair.StartAsync();
 
-        var large = () => pair.A.CallAsync("large", Json("null")).WaitAsync(TimeSpan.FromSeconds(60));
+        var large = () => pair.A.CallAsync("large", Json("null")).WaitAsync(HangGuard);
 
         (await large.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.ResponseTooLarge);
         (await pair.A.CallAsync("echo", Json("1"))).GetInt32().Should().Be(1);
@@ -387,7 +389,7 @@ public sealed class PoolSessionCallTests
         {
             try
             {
-                return await pair.A.CallAsync("log", Json(payload)).WaitAsync(TimeSpan.FromSeconds(60));
+                return await pair.A.CallAsync("log", Json(payload)).WaitAsync(HangGuard);
             }
             catch (TimeoutException)
             {
@@ -417,7 +419,7 @@ public sealed class PoolSessionCallTests
             Protocol.Plugins.PoolPluginJson.Default.CacheSetRequest,
             Protocol.Plugins.PoolPluginJson.Default.CacheSetRequest);
 
-        var thrown = (await call.Should().ThrowAsync<PoolCallException>().WaitAsync(TimeSpan.FromSeconds(60))).Which;
+        var thrown = (await call.Should().ThrowAsync<PoolCallException>().WaitAsync(HangGuard)).Which;
         thrown.Code.Should().Be(PoolCallCodes.MalformedResponse);
         thrown.Message.Should().Contain("CacheSetRequest").And.Contain("'key'").And.NotContain("recognisable-value");
     }
@@ -441,7 +443,7 @@ public sealed class PoolSessionCallTests
             Protocol.Plugins.PoolPluginJson.Default.CacheSetRequest,
             Protocol.Plugins.PoolPluginJson.Default.CacheSetRequest);
 
-        var thrown = (await call.Should().ThrowAsync<PoolCallException>().WaitAsync(TimeSpan.FromSeconds(60))).Which;
+        var thrown = (await call.Should().ThrowAsync<PoolCallException>().WaitAsync(HangGuard)).Which;
         thrown.Code.Should().Be(PoolCallCodes.MalformedRequest);
         thrown.Message.Should().Contain("CacheSetRequest").And.Contain("'key'").And.NotContain("recognisable-value");
         invoked.Should().Be(0);
@@ -605,7 +607,7 @@ public sealed class PoolSessionCallTests
         pair.B.Handle("echo", (_, payload, _) => Task.FromResult(payload));
         await pair.StartAsync();
 
-        var large = () => pair.A.CallAsync("echo", Json("\"" + new string('x', PoolFrameCodec.MaxFrameBytes) + "\"")).WaitAsync(TimeSpan.FromSeconds(60));
+        var large = () => pair.A.CallAsync("echo", Json("\"" + new string('x', PoolFrameCodec.MaxFrameBytes) + "\"")).WaitAsync(HangGuard);
 
         var thrown = (await large.Should().ThrowAsync<PoolCallException>()).Which;
         thrown.Code.Should().Be(PoolCallCodes.RequestTooLarge);
@@ -624,7 +626,7 @@ public sealed class PoolSessionCallTests
         var empty = PoolProtocolJson.ToFrame(PoolFrameKind.Request, new PoolRequest(1, "echo", Json("\"\""), null, null), PoolProtocolJson.Default.PoolRequest);
         var fill = PoolFrameCodec.MaxFrameBytes - (empty.Payload.Length + 1) + excess;
 
-        var call = () => pair.A.CallAsync("echo", Json("\"" + new string('x', fill) + "\"")).WaitAsync(TimeSpan.FromSeconds(60));
+        var call = () => pair.A.CallAsync("echo", Json("\"" + new string('x', fill) + "\"")).WaitAsync(HangGuard);
 
         if (fits)
         {

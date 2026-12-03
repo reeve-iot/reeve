@@ -2,7 +2,6 @@ using AwesomeAssertions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Configuration;
-using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Repositories;
 
 namespace Reeve.Infrastructure.Tests.Repositories;
@@ -93,16 +92,6 @@ public sealed class ManagedIndexesTests
         index.Token!.Value.Should().Be("glpat-secret-value");
         index.CredentialId.Should().NotBeNull().And.NotBe(index.Id);
         index.ToString().Should().NotContain("glpat-secret-value");
-    }
-
-    [Fact]
-    public void The_official_index_without_a_token_uses_the_official_credential_and_with_one_its_own()
-    {
-        var withoutToken = ManagedIndexes.Build(new ManagedIndexesOptions { Indexes = [Index("official", SeedIds.OfficialIndexUrl)] }).Indexes.Single();
-        var withToken = ManagedIndexes.Build(new ManagedIndexesOptions { Indexes = [Index("official", SeedIds.OfficialIndexUrl, "test-token")] }).Indexes.Single();
-
-        withoutToken.CredentialId.Should().Be(SeedIds.OfficialIndexCredentialId);
-        withToken.CredentialId.Should().NotBe(SeedIds.OfficialIndexCredentialId);
     }
 
     private static ManagedIndexOptions Declared(Action<ManagedIndexOptions> change)

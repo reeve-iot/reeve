@@ -81,8 +81,9 @@ plane and not an inter-replica bus. Adapters on the session plane need no broker
 any. The backend-terminated session means no broker user per workload and no externally exposed broker for manual
 deployments.
 
-The host has no broker settings and hands no broker or credentials to a plugin or a workload. `mqtt.outbound` is
-still accepted in a manifest and grants nothing. A plugin's broker connection is its own socket, so the plugin egress
+The host has no broker settings and hands no broker or credentials to a plugin or a workload. There is no MQTT
+permission code, and a manifest that requests `mqtt.outbound` is refused as an unknown code. A plugin's broker
+connection is its own socket, so the plugin egress
 host list and address check do not cover it ([only the vended HTTP client is gated](constraints.md#only-the-vended-http-client-is-gated)).
 A plugin build that still uses the removed `IMqttEgress` is refused at start with `preflight_host_type_missing`.
 

@@ -1153,6 +1153,19 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         return logicalDevice.Id;
     }
 
+    public async Task RaiseDeviceDependenciesBrokenAsync(Guid deviceId)
+    {
+        using var scope = Services.CreateScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        var now = scope.ServiceProvider.GetRequiredService<ISystemClock>().UtcNow;
+        dbContext.DeviceModelFindings.Add(new DeviceModelFinding(Guid.NewGuid(), deviceId, "automation", Guid.NewGuid(), "trigger:state",
+            "device.capability.missing", "The device no longer has the state capability.", FindingSeverity.Error, null, now));
+        await dbContext.SaveChangesAsync();
+        await scope.ServiceProvider.GetRequiredService<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>()
+            .SyncDevicesAsync([deviceId], CancellationToken.None);
+        await Services.GetRequiredService<Reeve.Infrastructure.Alerts.CoalescingAlertRegistry>().FlushAsync(CancellationToken.None);
+    }
+
     public async Task<Guid> CreateControllableDeviceAsync()
     {
         using var scope = Services.CreateScope();

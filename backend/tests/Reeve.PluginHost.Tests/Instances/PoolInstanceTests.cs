@@ -14,6 +14,8 @@ namespace Reeve.PluginHost.Tests.Instances;
 
 public sealed class PoolInstanceTests
 {
+    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
+
     [Fact]
     public async Task Dispose_unloads_the_load_context_when_the_host_services_fail_to_dispose()
     {
@@ -47,7 +49,7 @@ public sealed class PoolInstanceTests
         slot.Retire();
         var presenceWhileDraining = slot.Presence;
         running.Attach(Task.CompletedTask);
-        await running.Ended;
+        await running.Ended.WaitAsync(HangGuard);
 
         ticket.IsDeferred.Should().BeTrue();
         presenceBefore.Should().Be(PoolInstanceSlot.SlotPresence.Present);

@@ -137,16 +137,16 @@ public sealed class PluginHostServicesFactoryTests
     }
 
     [Fact]
-    public async Task A_granted_mqtt_outbound_is_kept_and_vends_no_facade()
+    public async Task A_stored_grant_that_still_lists_mqtt_outbound_grants_only_what_is_requested()
     {
         var (factory, store) = Build();
-        store.Codes = new[] { PluginPermissions.MqttOutbound };
+        store.Codes = new[] { "mqtt.outbound", PluginPermissions.DevicesRead };
         store.Hosts = new[] { "broker.local" };
-        var requested = RequestedHosts([PluginPermissions.MqttOutbound], "broker.local");
+        var requested = RequestedTypes(new[] { PluginPermissions.DevicesRead });
 
         var host = await factory.CreateAsync(Ctx(PluginHostServicesFlow.SteadyState, requested));
 
-        host.GrantedPermissions.Should().Equal(PluginPermissions.MqttOutbound);
+        host.GrantedPermissions.Should().Equal(PluginPermissions.DevicesRead);
         host.Has<IHttpEgress>().Should().BeFalse();
     }
 

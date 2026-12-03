@@ -229,7 +229,7 @@ public sealed class PooledPluginTests
         await rig.Calls.WaitForCallAsync(PluginTargets.Start);
         await cancellation.CancelAsync();
 
-        var failure = async () => await start;
+        var failure = async () => await start.WaitAsync(HangGuard);
         await failure.Should().ThrowAsync<OperationCanceledException>();
         instance.Binding.Should().BeNull();
         rig.Calls.CountOf(PluginTargets.Dispose).Should().Be(1);
@@ -406,7 +406,7 @@ public sealed class PooledPluginTests
         await sink.SendNotificationAsync("hello", "world", "info", null, CancellationToken.None);
         await sink.TestNotificationAsync("hello", "world", null, null, CancellationToken.None);
         instance.Plugin.GetHealth();
-        await instance.Plugin.HealthSettled;
+        await instance.Plugin.HealthSettled.WaitAsync(HangGuard);
         await instance.Plugin.DisposeAsync();
 
         foreach (var target in new[] { PluginTargets.Resync, PluginTargets.Command, PluginTargets.TypedCommand, PluginTargets.Redescribe, PluginTargets.Notify, PluginTargets.TestNotify })
@@ -436,7 +436,7 @@ public sealed class PooledPluginTests
         await sink.SendNotificationAsync("hello", "world", "info", null, CancellationToken.None);
         await sink.TestNotificationAsync("hello", "world", null, null, CancellationToken.None);
         instance.Plugin.GetHealth();
-        await instance.Plugin.HealthSettled;
+        await instance.Plugin.HealthSettled.WaitAsync(HangGuard);
         await instance.Plugin.StopAsync(CancellationToken.None);
         await instance.Plugin.DisposeAsync();
 

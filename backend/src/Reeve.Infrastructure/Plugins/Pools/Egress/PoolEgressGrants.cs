@@ -24,8 +24,10 @@ internal sealed partial class PoolEgressGrant
     private readonly byte[] usernameBytes;
     private readonly byte[] passwordBytes;
     private int inside;
+    private int dialing;
     private int closing;
     private int limitReported;
+    private int dialLimitReported;
 
     public PoolEgressGrant(Guid instanceId, PluginEgressGate gate, byte[] username, byte[] password, ILogger logger)
     {
@@ -75,6 +77,25 @@ internal sealed partial class PoolEgressGrant
                 return true;
             }
         }
+    }
+
+    public bool TryBeginDial()
+    {
+        if (Interlocked.Increment(ref dialing) <= PoolEgressLimits.MaxDialsPerInstance)
+        {
+            return true;
+        }
+
+        Interlocked.Decrement(ref dialing);
+        return false;
+    }
+
+    public bool TryMarkDialLimitReported() => Interlocked.Exchange(ref dialLimitReported, 1) == 0;
+
+    public void EndDial()
+    {
+        Interlocked.Decrement(ref dialing);
+        Volatile.Write(ref dialLimitReported, 0);
     }
 
     public bool TryMarkLimitReported() => Interlocked.Exchange(ref limitReported, 1) == 0;

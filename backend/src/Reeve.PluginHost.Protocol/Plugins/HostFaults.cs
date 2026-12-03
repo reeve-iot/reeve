@@ -55,6 +55,7 @@ public static class HostLimitResources
     public const string Uploads = "uploads";
     public const string Subscriptions = "subscriptions";
     public const string Leases = "leases";
+    public const string ReplicaUploads = "replica-uploads";
 }
 
 public static class HostLimitRefusal
@@ -62,9 +63,12 @@ public static class HostLimitRefusal
     public static PoolCallException Reached(string resource, int limit)
     {
         var number = limit.ToString(CultureInfo.InvariantCulture);
+        var message = resource == HostLimitResources.ReplicaUploads
+            ? $"The pool replica reached its limit of {number} uploads ({resource})."
+            : $"The instance reached its limit of {number} {resource}.";
         return new PoolCallException(
             HostFaultCodes.LimitReached,
-            $"The instance reached its limit of {number} {resource}.",
+            message,
             new Dictionary<string, string>
             {
                 [HostFaultData.Resource] = resource,

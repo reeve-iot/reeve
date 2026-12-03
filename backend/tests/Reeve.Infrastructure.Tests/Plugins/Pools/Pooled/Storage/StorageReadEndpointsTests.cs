@@ -358,7 +358,7 @@ public sealed class StorageReadEndpointsTests
             }
         }
 
-        (await first).Data.Should().HaveCount(StorageWireLimits.ChunkBytes);
+        (await first.WaitAsync(Guard)).Data.Should().HaveCount(StorageWireLimits.ChunkBytes);
     }
 
     [Fact]

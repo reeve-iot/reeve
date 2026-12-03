@@ -50,6 +50,19 @@ public sealed class PoolStorageFaultsTests
     }
 
     [Fact]
+    public async Task A_reached_replica_upload_limit_is_an_io_exception_naming_the_resource_and_the_limit()
+    {
+        var caller = new ScriptedStorageCaller();
+        caller.Script(StorageTargets.WriteOpen, HostLimitRefusal.Reached(HostLimitResources.ReplicaUploads, 16));
+
+        var failure = await Assert.ThrowsAsync<IOException>(() => StorageOver(caller).PutStreamAsync("k", new MemoryStream([1, 2, 3])));
+
+        failure.Message.Should().Contain(HostLimitResources.ReplicaUploads).And.Contain("16");
+        failure.InnerException.Should().BeAssignableTo<InvalidOperationException>()
+            .Which.Message.Should().Contain(HostLimitResources.ReplicaUploads).And.Contain("16");
+    }
+
+    [Fact]
     public async Task A_reached_handle_limit_is_an_io_exception_from_a_read()
     {
         var caller = new ScriptedStorageCaller();

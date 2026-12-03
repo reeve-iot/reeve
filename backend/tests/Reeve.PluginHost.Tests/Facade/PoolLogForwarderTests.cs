@@ -11,6 +11,8 @@ namespace Reeve.PluginHost.Tests.Facade;
 
 public sealed class PoolLogForwarderTests
 {
+    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
+
     [Fact]
     public async Task Entries_arrive_with_level_event_id_message_and_exception_text()
     {
@@ -70,7 +72,7 @@ public sealed class PoolLogForwarderTests
             services.Logger.LogInformation("entry {Number}", number);
         }
 
-        await hold.Entered;
+        await hold.Entered.WaitAsync(HangGuard);
         hold.Release();
         await rig.WaitUntilAsync(() => Accounted(rig) == Entries);
 
@@ -93,10 +95,10 @@ public sealed class PoolLogForwarderTests
             services.Logger.LogInformation("entry {Number}", number);
         }
 
-        await hold.Entered;
+        await hold.Entered.WaitAsync(HangGuard);
         var disposing = services.DisposeAsync().AsTask();
         hold.Release();
-        await disposing;
+        await disposing.WaitAsync(HangGuard);
 
         rig.LogMessages().Should().Equal("entry 1", "entry 2", "entry 3", "entry 4", "entry 5");
     }
@@ -137,7 +139,7 @@ public sealed class PoolLogForwarderTests
         var name = new string('n', 2 * 1024 * 1024);
 
         services.Logger.LogInformation("first");
-        await hold.Entered;
+        await hold.Entered.WaitAsync(HangGuard);
         for (var number = 0; number < 100; number++)
         {
             services.Logger.LogInformation(new EventId(number, name), "entry {Number}", number);
@@ -163,7 +165,7 @@ public sealed class PoolLogForwarderTests
         var text = new string('\u00e9', PoolLogForwarder.MaxTextLength);
 
         services.Logger.LogInformation("first");
-        await hold.Entered;
+        await hold.Entered.WaitAsync(HangGuard);
         for (var number = 0; number < 100; number++)
         {
             services.Logger.LogError(new InvalidOperationException(text), text);
@@ -186,7 +188,7 @@ public sealed class PoolLogForwarderTests
         await using var services = new PoolHostServices(rig.CreateRequest(Guid.NewGuid()), caller, rig.HostTime, rig.Logs);
 
         services.Logger.LogInformation("lost");
-        await caller.Failed;
+        await caller.Failed.WaitAsync(HangGuard);
         services.Logger.LogInformation("kept");
         await rig.WaitForLogAsync("kept");
 

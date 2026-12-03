@@ -16,7 +16,11 @@ internal sealed partial class Socks5Connection(
 {
     private readonly TaskCompletionSource completed = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+    private string? pendingName;
+
     public Task Completed => completed.Task;
+
+    public string? PendingName => Volatile.Read(ref pendingName);
 
     public async Task RunAsync()
     {
@@ -88,6 +92,7 @@ internal sealed partial class Socks5Connection(
             if (pendingHeld)
             {
                 pendingHeld = false;
+                Volatile.Write(ref pendingName, null);
                 releasePending();
             }
         }
@@ -138,6 +143,7 @@ internal sealed partial class Socks5Connection(
                     return null;
                 }
 
+                Volatile.Write(ref pendingName, session.Name);
                 await Socks5Wire.WriteAuthenticationAsync(stream, accepted: true, token);
                 request = await Socks5Wire.ReadRequestAsync(stream, token);
             }
@@ -155,6 +161,7 @@ internal sealed partial class Socks5Connection(
             }
 
             entered = true;
+            ReleasePending();
             if (!session.Admit(request.Host, request.Port))
             {
                 ReleaseEntry();
@@ -180,7 +187,6 @@ internal sealed partial class Socks5Connection(
             target.NoDelay = true;
             Socks5Keepalive.Apply(target);
             await WriteReplyAsync(stream, Socks5Reply.Succeeded);
-            ReleasePending();
             var startedAt = timeProvider.GetTimestamp();
             session.Connected(request.Host, request.Port);
             handedOver = true;

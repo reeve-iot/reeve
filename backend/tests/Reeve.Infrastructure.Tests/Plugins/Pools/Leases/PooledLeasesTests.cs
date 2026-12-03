@@ -14,6 +14,8 @@ namespace Reeve.Infrastructure.Tests.Plugins.Pools.Leases;
 
 public sealed class PooledLeasesTests
 {
+    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
+
     private static readonly TimeSpan Valid = TimeSpan.FromMilliseconds(27_000);
 
     private const string AcknowledgedLoss = "The pool acknowledged that a connection lease";
@@ -70,7 +72,7 @@ public sealed class PooledLeasesTests
         proceed.SetResult();
 
         await acquiring.Invoking(task => task.WaitAsync(LeaseRig.Guard)).Should().ThrowAsync<OperationCanceledException>();
-        await lease.Disposed;
+        await lease.Disposed.WaitAsync(HangGuard);
         rig.Leases.HeldBy(binding).Should().Be(0);
     }
 
@@ -96,7 +98,7 @@ public sealed class PooledLeasesTests
 
         var refused = await acquiring.Invoking(task => task.WaitAsync(LeaseRig.Guard)).Should().ThrowAsync<PoolCallException>();
         refused.Which.Code.Should().Be(PluginCallCodes.InstanceUnknown);
-        await lease.Disposed;
+        await lease.Disposed.WaitAsync(HangGuard);
         rig.Leases.HeldBy(binding).Should().Be(0);
     }
 
@@ -111,7 +113,7 @@ public sealed class PooledLeasesTests
         var answer = await rig.AcquireAsync(binding);
 
         answer.Should().Be(new LeaseAcquireResponse(null, 0));
-        await lease.Disposed;
+        await lease.Disposed.WaitAsync(HangGuard);
         rig.Leases.HeldBy(binding).Should().Be(0);
         rig.Calls.CountOf(LeaseTargets.Lost).Should().Be(0);
     }
@@ -129,7 +131,7 @@ public sealed class PooledLeasesTests
         var answer = await rig.AcquireAsync(binding);
 
         answer.Should().Be(new LeaseAcquireResponse(null, 0));
-        await lease.Disposed;
+        await lease.Disposed.WaitAsync(HangGuard);
         rig.Leases.HeldBy(binding).Should().Be(0);
     }
 
@@ -143,7 +145,7 @@ public sealed class PooledLeasesTests
         var acquire = () => rig.AcquireAsync(binding);
 
         (await acquire.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PluginCallCodes.InstanceUnknown);
-        await lease.Disposed;
+        await lease.Disposed.WaitAsync(HangGuard);
         rig.Leases.HeldBy(binding).Should().Be(0);
     }
 
@@ -157,7 +159,7 @@ public sealed class PooledLeasesTests
         var acquire = () => rig.AcquireAsync(binding);
 
         (await acquire.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HostFaultCodes.HostFailed);
-        await untimed.Disposed;
+        await untimed.Disposed.WaitAsync(HangGuard);
         rig.Leases.HeldBy(binding).Should().Be(0);
     }
 
@@ -245,7 +247,7 @@ public sealed class PooledLeasesTests
         rig.Leases.HeldBy(binding).Should().Be(1);
         rig.Time.Advance(TimeSpan.FromMilliseconds(1));
 
-        await lease.Disposed;
+        await lease.Disposed.WaitAsync(HangGuard);
         rig.Leases.HeldBy(binding).Should().Be(0);
         var warning = rig.Logger.Logged.Should().ContainSingle(entry => entry.Level == LogLevel.Warning).Subject;
         warning.Message.Should().Contain(binding.InstanceId.ToString("N"));
@@ -267,7 +269,7 @@ public sealed class PooledLeasesTests
         lease.Disposals.Should().Be(0);
         rig.Time.Advance(margin);
 
-        await lease.Disposed;
+        await lease.Disposed.WaitAsync(HangGuard);
         rig.Leases.HeldBy(binding).Should().Be(0);
     }
 
@@ -428,7 +430,7 @@ public sealed class PooledLeasesTests
         lease.Disposals.Should().Be(0);
         rig.Time.Advance(TimeSpan.FromMilliseconds(1));
 
-        await lease.Disposed;
+        await lease.Disposed.WaitAsync(HangGuard);
         rig.Leases.HeldBy(binding).Should().Be(0);
     }
 
@@ -449,7 +451,7 @@ public sealed class PooledLeasesTests
         rig.Replicas.Abandoned.Should().Equal((rig.Replicas.ReplicaId, "it did not acknowledge a lost connection lease"));
         lease.Disposals.Should().Be(0);
         await rig.Replicas.LoseAsync();
-        await lease.Disposed;
+        await lease.Disposed.WaitAsync(HangGuard);
     }
 
     [Fact]
@@ -522,7 +524,7 @@ public sealed class PooledLeasesTests
 
         rig.Leases.Unbound(binding);
 
-        await lease.Disposed;
+        await lease.Disposed.WaitAsync(HangGuard);
         await rig.WhenNoticedAsync();
         rig.Replicas.Abandoned.Should().BeEmpty();
     }
@@ -561,7 +563,7 @@ public sealed class PooledLeasesTests
         rig.Leases.HeldBy(binding).Should().Be(1);
         await rig.Replicas.LoseAsync();
 
-        await lease.Disposed;
+        await lease.Disposed.WaitAsync(HangGuard);
         rig.Calls.CountOf(LeaseTargets.Lost).Should().Be(0);
         rig.Replicas.Abandoned.Should().BeEmpty();
     }
@@ -591,8 +593,8 @@ public sealed class PooledLeasesTests
         first.Disposals.Should().Be(0);
         second.Disposals.Should().Be(0);
         acknowledge.SetResult();
-        await first.Disposed;
-        await second.Disposed;
+        await first.Disposed.WaitAsync(HangGuard);
+        await second.Disposed.WaitAsync(HangGuard);
         bystander.Disposals.Should().Be(0);
         rig.Leases.HeldBy(other).Should().Be(1);
         rig.Calls.ClassOf(LeaseTargets.Lost).Should().Equal(PoolCallClass.Reserved);
@@ -632,7 +634,7 @@ public sealed class PooledLeasesTests
 
         rig.Leases.Unbound(binding);
 
-        await lease.Disposed;
+        await lease.Disposed.WaitAsync(HangGuard);
         rig.Calls.CountOf(LeaseTargets.Lost).Should().Be(0);
         rig.Replicas.Abandoned.Should().BeEmpty();
     }
@@ -654,7 +656,7 @@ public sealed class PooledLeasesTests
         rig.Replicas.Abandoned.Should().Equal((rig.Replicas.ReplicaId, "it did not acknowledge a lost connection lease"));
         lease.Disposals.Should().Be(0);
         await rig.Replicas.LoseAsync();
-        await lease.Disposed;
+        await lease.Disposed.WaitAsync(HangGuard);
     }
 
     [Fact]
@@ -672,7 +674,7 @@ public sealed class PooledLeasesTests
         lease.Disposals.Should().Be(0);
         await rig.Replicas.LoseAsync();
 
-        await lease.Disposed;
+        await lease.Disposed.WaitAsync(HangGuard);
         rig.Calls.CountOf(LeaseTargets.Lost).Should().Be(0);
     }
 
@@ -747,8 +749,8 @@ public sealed class PooledLeasesTests
 
         rig.Leases.Unbound(binding);
 
-        await failing.Disposed;
-        await healthy.Disposed;
+        await failing.Disposed.WaitAsync(HangGuard);
+        await healthy.Disposed.WaitAsync(HangGuard);
         (await rig.Logger.WaitForAsync("could not be released", LeaseRig.Guard)).Should().NotBeNull();
         rig.Logger.Logged.Should().Contain(entry => entry.Level == LogLevel.Error && entry.Exception is InvalidOperationException);
     }

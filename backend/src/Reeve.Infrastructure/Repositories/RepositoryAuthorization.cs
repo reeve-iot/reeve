@@ -3,7 +3,6 @@ using Microsoft.EntityFrameworkCore;
 using Reeve.Domain.Entities;
 using Reeve.Egress;
 using Reeve.Infrastructure.Persistence;
-using Reeve.Infrastructure.Persistence.SeedData;
 
 namespace Reeve.Infrastructure.Repositories;
 
@@ -38,8 +37,7 @@ public static class RepositoryAuthorization
     public const string UnassignableCredentialDetail = "The credential does not exist or cannot be assigned to a repository.";
 
     public static async Task<bool> CredentialIsAssignableAsync(ReeveDbContext db, Guid credentialId, CancellationToken cancellationToken) =>
-        credentialId != SeedIds.OfficialIndexCredentialId
-        && await db.RepositoryCredentials.AnyAsync(c => c.Id == credentialId, cancellationToken);
+        await db.RepositoryCredentials.AnyAsync(c => c.Id == credentialId, cancellationToken);
 
     public const string UnscopedCredentialReason = Reeve.Application.Repositories.RepositoryCredentialScope.UnscopedReason;
 

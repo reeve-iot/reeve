@@ -11,6 +11,8 @@ namespace Reeve.PluginHost.Protocol.Tests;
 
 public sealed class PoolSessionLivenessTests
 {
+    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
+
     private const int HeartbeatFrameBytes = 5;
 
     [Fact]
@@ -21,7 +23,7 @@ public sealed class PoolSessionLivenessTests
 
         rig.TimeA.Advance(TimeSpan.FromSeconds(15));
 
-        (await run).Should().Be(PoolSessionEnd.LivenessLost);
+        (await run.WaitAsync(HangGuard)).Should().Be(PoolSessionEnd.LivenessLost);
     }
 
     [Fact]
@@ -52,7 +54,7 @@ public sealed class PoolSessionLivenessTests
 
         await rig.Streams.BOutput.DisposeAsync();
 
-        (await run).Should().Be(PoolSessionEnd.PeerClosed);
+        (await run.WaitAsync(HangGuard)).Should().Be(PoolSessionEnd.PeerClosed);
     }
 
     [Fact]
@@ -66,8 +68,8 @@ public sealed class PoolSessionLivenessTests
 
         input.Fail();
 
-        (await run).Should().Be(PoolSessionEnd.PeerClosed);
-        var awaiting = () => call;
+        (await run.WaitAsync(HangGuard)).Should().Be(PoolSessionEnd.PeerClosed);
+        var awaiting = () => call.WaitAsync(HangGuard);
         (await awaiting.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
     }
 
@@ -80,7 +82,7 @@ public sealed class PoolSessionLivenessTests
         await rig.Streams.BOutput.WriteAsync(new byte[] { 0xFF, 0xFF, 0xFF, 0xFF });
         await rig.Streams.BOutput.FlushAsync();
 
-        (await run).Should().Be(PoolSessionEnd.ProtocolError);
+        (await run.WaitAsync(HangGuard)).Should().Be(PoolSessionEnd.ProtocolError);
     }
 
     [Fact]
@@ -91,7 +93,7 @@ public sealed class PoolSessionLivenessTests
 
         await rig.WriteToA(PoolProtocolJson.ToFrame(PoolFrameKind.Hello, new PoolHello("build", "pool", Guid.NewGuid(), 1), PoolProtocolJson.Default.PoolHello));
 
-        (await run).Should().Be(PoolSessionEnd.ProtocolError);
+        (await run.WaitAsync(HangGuard)).Should().Be(PoolSessionEnd.ProtocolError);
     }
 
     [Fact]
@@ -102,7 +104,7 @@ public sealed class PoolSessionLivenessTests
 
         await rig.StopA.CancelAsync();
 
-        (await run).Should().Be(PoolSessionEnd.Closed);
+        (await run.WaitAsync(HangGuard)).Should().Be(PoolSessionEnd.Closed);
     }
 
     [Fact]
@@ -120,11 +122,11 @@ public sealed class PoolSessionLivenessTests
         _ = rig.RunA();
         _ = rig.RunB();
         var call = rig.A.CallAsync("park", Json("null"));
-        await started.Task;
+        await started.Task.WaitAsync(HangGuard);
 
         await rig.Streams.BOutput.DisposeAsync();
 
-        var awaiting = () => call;
+        var awaiting = () => call.WaitAsync(HangGuard);
         (await awaiting.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
         release.SetResult();
     }
@@ -145,12 +147,12 @@ public sealed class PoolSessionLivenessTests
         _ = rig.RunA();
         var runB = rig.RunB();
         _ = rig.A.CallAsync("park", Json("null"));
-        await started.Task;
+        await started.Task.WaitAsync(HangGuard);
 
         await rig.StopB.CancelAsync();
 
-        (await runB).Should().Be(PoolSessionEnd.Closed);
-        await handlerCancelled.Task.WaitAsync(TimeSpan.FromSeconds(60));
+        (await runB.WaitAsync(HangGuard)).Should().Be(PoolSessionEnd.Closed);
+        await handlerCancelled.Task.WaitAsync(HangGuard);
     }
 
     [Fact]
@@ -169,12 +171,12 @@ public sealed class PoolSessionLivenessTests
         var run = rig.RunA();
         var request = PoolProtocolJson.ToFrame(PoolFrameKind.Request, new PoolRequest(1, "park", Json("null"), null, null), PoolProtocolJson.Default.PoolRequest);
         await rig.WriteToA(request);
-        await started.Task;
+        await started.Task.WaitAsync(HangGuard);
 
         await rig.WriteToA(request);
 
-        (await run).Should().Be(PoolSessionEnd.ProtocolError);
-        await handlerCancelled.Task.WaitAsync(TimeSpan.FromSeconds(60));
+        (await run.WaitAsync(HangGuard)).Should().Be(PoolSessionEnd.ProtocolError);
+        await handlerCancelled.Task.WaitAsync(HangGuard);
     }
 
     [Theory]
@@ -193,7 +195,7 @@ public sealed class PoolSessionLivenessTests
 
         await rig.WriteToA(PoolProtocolJson.ToFrame(PoolFrameKind.Request, new PoolRequest(1, "echo", Json("null"), deadlineMilliseconds, null), PoolProtocolJson.Default.PoolRequest));
 
-        (await run).Should().Be(PoolSessionEnd.ProtocolError);
+        (await run.WaitAsync(HangGuard)).Should().Be(PoolSessionEnd.ProtocolError);
         invoked.Should().BeFalse();
     }
 
@@ -208,7 +210,7 @@ public sealed class PoolSessionLivenessTests
 
         await rig.WriteToA(new PoolFrame(PoolFrameKind.Response, System.Text.Encoding.UTF8.GetBytes(json)));
 
-        (await run).Should().Be(PoolSessionEnd.ProtocolError);
+        (await run.WaitAsync(HangGuard)).Should().Be(PoolSessionEnd.ProtocolError);
     }
 
     [Fact]
@@ -264,9 +266,9 @@ public sealed class PoolSessionLivenessTests
 
         await rig.StopB.CancelAsync();
 
-        (await runB).Should().Be(PoolSessionEnd.Closed);
-        await secondCancelled.Task.WaitAsync(TimeSpan.FromSeconds(60));
-        var awaiting = () => pendingToPeer;
+        (await runB.WaitAsync(HangGuard)).Should().Be(PoolSessionEnd.Closed);
+        await secondCancelled.Task.WaitAsync(HangGuard);
+        var awaiting = () => pendingToPeer.WaitAsync(HangGuard);
         (await awaiting.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
         release.SetResult();
     }
@@ -293,12 +295,12 @@ public sealed class PoolSessionLivenessTests
         var runB = rig.RunB();
         using var cancellation = new CancellationTokenSource();
         var cancelled = rig.A.CallAsync("park", Json("null"), cancellationToken: cancellation.Token);
-        await started.Task;
+        await started.Task.WaitAsync(HangGuard);
 
         await cancellation.CancelAsync();
-        await callbackRan.Task;
+        await callbackRan.Task.WaitAsync(HangGuard);
 
-        var awaiting = () => cancelled;
+        var awaiting = () => cancelled.WaitAsync(HangGuard);
         await awaiting.Should().ThrowAsync<OperationCanceledException>();
         (await rig.A.CallAsync("echo", Json("1"))).GetInt32().Should().Be(1);
         runB.IsCompleted.Should().BeFalse();
@@ -320,11 +322,11 @@ public sealed class PoolSessionLivenessTests
         _ = rig.RunA();
         _ = rig.RunB();
         var call = rig.A.CallAsync("park", Json("null"), deadline: TimeSpan.FromSeconds(2));
-        await started.Task;
+        await started.Task.WaitAsync(HangGuard);
 
         rig.TimeB.Advance(TimeSpan.FromSeconds(2));
 
-        var awaiting = () => call;
+        var awaiting = () => call.WaitAsync(HangGuard);
         (await awaiting.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
         (await rig.A.CallAsync("echo", Json("1"))).GetInt32().Should().Be(1);
     }
@@ -397,12 +399,12 @@ public sealed class PoolSessionLivenessTests
             await shutdown.CancelAsync();
             if (runA is not null)
             {
-                await runA;
+                await runA.WaitAsync(HangGuard);
             }
 
             if (runB is not null)
             {
-                await runB;
+                await runB.WaitAsync(HangGuard);
             }
 
             await A.DisposeAsync();

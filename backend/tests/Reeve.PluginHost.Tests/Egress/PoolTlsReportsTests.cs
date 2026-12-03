@@ -179,7 +179,9 @@ public sealed class PoolTlsReportsTests
 
         rig.Reports.Accepted("granted.test", 443);
         await rig.Backend.WaitForCallsAsync(EgressTargets.TlsAccepted, 1);
-        await Guarded.For(AcceptUntilSentTwiceAsync(rig), "the repeated acceptance");
+        await Guarded.For(rig.Logs.WaitForAsync(entry => entry.Level == LogLevel.Debug && entry.Message.StartsWith("A report about a certificate was dropped", StringComparison.Ordinal)), "the dropped report");
+        rig.Reports.Accepted("granted.test", 443);
+        await rig.Backend.WaitForCallsAsync(EgressTargets.TlsAccepted, 2);
 
         await rig.DisposeAsync();
         rig.Backend.Requests<TlsAcceptedRequest>(EgressTargets.TlsAccepted).Select(request => (request.Host, request.Port))
@@ -255,15 +257,6 @@ public sealed class PoolTlsReportsTests
 
     private static string Printable(string text) =>
         string.Concat(text.Select(character => char.IsSurrogate(character) ? $"<{(int)character:X4}>" : character.ToString()));
-
-    private static async Task AcceptUntilSentTwiceAsync(Rig rig)
-    {
-        while (rig.Backend.Requests<TlsAcceptedRequest>(EgressTargets.TlsAccepted).Count < 2)
-        {
-            rig.Reports.Accepted("granted.test", 443);
-            await Task.Yield();
-        }
-    }
 
     private sealed class Rig : IAsyncDisposable
     {

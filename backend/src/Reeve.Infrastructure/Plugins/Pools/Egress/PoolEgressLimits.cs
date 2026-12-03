@@ -7,4 +7,6 @@ internal static class PoolEgressLimits
     public const int MaxConnectionsPerInstance = 256;
 
     public const int MaxPendingHandshakes = 128;
+
+    public const int MaxDialsPerInstance = 32;
 }

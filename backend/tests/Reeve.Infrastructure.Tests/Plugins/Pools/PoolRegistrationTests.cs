@@ -5,11 +5,13 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Leases;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.PluginAbstractions;
 using Reeve.Tests.Shared;
 using StackExchange.Redis;
 using Xunit;
@@ -54,7 +56,21 @@ public sealed class PoolRegistrationTests
         provider.GetRequiredService<PooledInstances>().Should().NotBeNull();
     }
 
-    private static ServiceProvider BuildLeaseProvider()
+    [Fact]
+    public async Task A_pool_component_of_the_real_registration_runs_on_the_time_provider_of_the_container()
+    {
+        var clock = new FakeTimeProvider();
+        using var provider = BuildLeaseProvider(services => services.AddSingleton<TimeProvider>(clock));
+        var resource = new IdleResource();
+        var binding = new PooledBinding(Guid.NewGuid(), PoolReplicaId.New(), Substitute.For<IPluginHostServices>());
+
+        provider.GetRequiredService<PooledHandles>().Open(binding, resource, closeWhenIdle: true);
+        clock.Advance(PooledHandleLimits.IdleTimeout);
+
+        await resource.Disposed.WaitAsync(TimeSpan.FromSeconds(60));
+    }
+
+    private static ServiceProvider BuildLeaseProvider(Action<IServiceCollection>? configure = null)
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
@@ -73,7 +89,21 @@ public sealed class PoolRegistrationTests
         services.RemoveAll<IConnectionMultiplexer>();
         services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
         services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
+        configure?.Invoke(services);
         return services.BuildServiceProvider();
+    }
+
+    private sealed class IdleResource : IAsyncDisposable
+    {
+        private readonly TaskCompletionSource disposed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Disposed => disposed.Task;
+
+        public ValueTask DisposeAsync()
+        {
+            disposed.TrySetResult();
+            return ValueTask.CompletedTask;
+        }
     }
 
     private sealed class StubEnvironment : IWebHostEnvironment

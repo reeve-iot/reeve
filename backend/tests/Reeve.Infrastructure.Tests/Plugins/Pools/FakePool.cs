@@ -12,6 +12,8 @@ namespace Reeve.Infrastructure.Tests.Plugins.Pools;
 
 internal sealed class FakePool
 {
+    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
+
     private const int FakeProcessId = 4242;
 
     private readonly FakePoolProcess process;
@@ -132,7 +134,7 @@ internal sealed class FakePool
         await stop.CancelAsync();
         if (run is not null)
         {
-            await run;
+            await run.WaitAsync(HangGuard);
         }
 
         await session.DisposeAsync();

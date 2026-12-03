@@ -24,6 +24,7 @@ internal sealed class PoolRig : IAsyncDisposable
     private readonly List<ProbeFile> probes = [];
     private readonly List<string?> lanes = [];
     private readonly List<string> gates = [];
+    private readonly HashSet<Guid> hungInstances = [];
     private bool plugsHang;
     private Hold? heldDeviceEvents;
     private Hold? heldLogs;
@@ -72,8 +73,14 @@ internal sealed class PoolRig : IAsyncDisposable
 
     public CreateInstanceRequest CreateRequest(Guid instanceId, ProbeFile? probe = null, params (string Key, string Value)[] config)
     {
+        config = PoolFixtureGates.WithStartGate(config, () => Path.Combine(Path.GetDirectoryName((probe ?? NewProbe()).Path)!, $"start-{instanceId:N}.gate"));
         var values = config.ToDictionary(pair => pair.Key, pair => pair.Value);
-        plugsHang |= config.Any(PoolFixtureGates.Hangs);
+        if (config.Any(PoolFixtureGates.Hangs))
+        {
+            plugsHang = true;
+            hungInstances.Add(instanceId);
+        }
+
         gates.AddRange(PoolFixtureGates.PathsIn(config));
         if (probe is not null)
         {
@@ -227,6 +234,7 @@ internal sealed class PoolRig : IAsyncDisposable
     {
         PoolFixtureGates.ReleaseAll(gates);
         var timers = HostTime.TimersCreated;
+        var ending = Host.InstanceIds.Where(id => !hungInstances.Contains(id)).Select(Host.WhenCopyEnded).ToList();
         var stopping = Host.StopAllAsync(CancellationToken.None);
         using var guard = new CancellationTokenSource();
         var expired = Task.Delay(HangGuard, guard.Token);
@@ -248,6 +256,7 @@ internal sealed class PoolRig : IAsyncDisposable
 
         await guard.CancelAsync();
         await stopping;
+        await Task.WhenAll(ending).WaitAsync(HangGuard);
         Caller.Dispose();
         await Pair.DisposeAsync();
         foreach (var probe in probes)

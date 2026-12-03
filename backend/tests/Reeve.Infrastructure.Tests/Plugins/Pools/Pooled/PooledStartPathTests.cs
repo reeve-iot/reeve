@@ -163,7 +163,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         await rig.Calls.WaitForCallAsync(PluginTargets.Start);
         await AdvanceUntilCompletedAsync(clock, start);
 
-        (await start).Should().BeOfType<CallResult.Failed>();
+        (await start.WaitAsync(HangGuard)).Should().BeOfType<CallResult.Failed>();
         await probe.WaitForLineAsync("disposed");
         await rig.Host.WhenCopyEnded(_instanceId);
         rig.Calls.CountOf(PluginTargets.Dispose).Should().Be(1);
@@ -207,7 +207,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
             var start = manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
             await rig.Calls.WaitForCallAsync(PluginTargets.Start);
             await AdvanceUntilCompletedAsync(clock, start);
-            (await start).Should().BeOfType<CallResult.Failed>();
+            (await start.WaitAsync(HangGuard)).Should().BeOfType<CallResult.Failed>();
             await probe.WaitForLineAsync("disposing");
         }
         finally

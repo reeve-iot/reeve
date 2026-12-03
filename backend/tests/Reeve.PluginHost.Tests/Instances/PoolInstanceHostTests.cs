@@ -193,8 +193,8 @@ public sealed class PoolInstanceHostTests
         var dispose = rig.DisposeInstanceAsync(id);
         var second = await Assert.ThrowsAsync<PoolCallException>(() => rig.CreateAsync(held));
         await File.WriteAllTextAsync(releaseCreate, "go");
-        await create;
-        await dispose;
+        await create.WaitAsync(HangGuard);
+        await dispose.WaitAsync(HangGuard);
 
         second.Code.Should().Be(PluginCallCodes.InstanceExists);
         probe.Lines().Should().Contain("disposed").And.NotContain("started");
@@ -390,7 +390,7 @@ public sealed class PoolInstanceHostTests
 
         var failure = await Assert.ThrowsAsync<PoolCallException>(() => rig.StartInstanceAsync(id));
         await File.WriteAllTextAsync(releaseDispose, "go");
-        await dispose;
+        await dispose.WaitAsync(HangGuard);
 
         failure.Code.Should().Be(PluginCallCodes.InstanceUnknown);
         probe.Lines().Should().NotContain("starting").And.NotContain(line => line.StartsWith("started", StringComparison.Ordinal));
@@ -408,8 +408,8 @@ public sealed class PoolInstanceHostTests
 
         var stopping = rig.Host.StopAllAsync(CancellationToken.None);
         await File.WriteAllTextAsync(releaseCreate, "go");
-        await create;
-        await stopping;
+        await create.WaitAsync(HangGuard);
+        await stopping.WaitAsync(HangGuard);
 
         probe.Lines().Should().Contain(["stopped", "disposed"]);
         var failure = await Assert.ThrowsAsync<PoolCallException>(() => rig.HealthAsync(id));

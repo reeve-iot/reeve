@@ -107,6 +107,7 @@ internal sealed class PooledRig : IAsyncDisposable
     public RigInstance NewInstance(Guid instanceId, params (string Key, string Value)[] config)
     {
         var fakes = PoolHostFakes.Create();
+        config = PoolFixtureGates.WithStartGate(config, () => Path.Combine(Path.GetDirectoryName(NewProbe().Path)!, $"start-{instanceId:N}.gate"));
         plugsHang |= config.Any(PoolFixtureGates.Hangs);
         gates.AddRange(PoolFixtureGates.PathsIn(config));
         var plugin = (PooledPlugin)Factory.Create(instanceId, config.ToDictionary(pair => pair.Key, pair => pair.Value), fakes.Host);

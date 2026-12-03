@@ -52,7 +52,8 @@ Further consequences an operator should know:
 
 - The 128 handshakes that may be pending are one pool for every instance and are counted before authentication. Any
   local process that holds 128 silent connections to the proxy delays the new connections of every instance until
-  its connections time out (10 s each); established relays are unaffected. The backend warns once per saturation.
+  its connections time out (10 s each); established relays and dials in progress are unaffected. The backend warns once
+  per saturation and names the session when authenticated connections hold the places.
 - Nothing bounds the total number of relays across instances: each instance has at most 256, and every relay holds two
   sockets on the backend. An idle relay holds no buffer; a buffer is rented only while a chunk is being copied.
 - The host in a refused admission is whatever the pool names, checked for syntax only, so a pool process can create
@@ -419,6 +420,9 @@ These are not security boundaries, but an operator reading the figures they affe
   by default for the filesystem and S3 backends, and about 2 GiB, the most one in-memory buffer holds. An object above
   that cannot be read at all. The loads in progress are not bounded per instance below the pool session's limit of
   concurrent host calls. The pin is in the backend replica, not in the pool process.
+- **The last byte of a hinted S3 upload waits for the end of its source.** The S3 backend sends the last byte of a put
+  that carries a size hint only when the source has ended, so that an aborted upload stores nothing. A source that
+  pauses before its end for longer than the object store allows an open request to stay idle fails the put.
 - **A state handler of a pooled plugin has 30 seconds.** A handler of the device state feeds runs under that deadline
   in a pool and its token is cancelled when it passes, after which that update is dropped; in the backend a handler has
   no limit. A handler that ignores its token leaves one invocation running in the pool process for each update that

@@ -470,6 +470,32 @@ recovery sweep or the next generation. Starts are never awaited under the instan
 slow start would stall every later edit of the instance and every pass, and a newer edit could not cancel it. Boot waits a bounded time for each start
 ([constraints](constraints.md#boot-never-waits-unbounded-for-one-plugins-start)).
 
+### The host releases the JSON serializer's type caches when native plugin code ends
+
+`System.Text.Json` keeps the metadata it builds for a type by reflection in a cache per `JsonSerializerOptions`
+and the accessors it emits in a static cache. Both belong to the process, not to a load context. The
+`JsonSerializerOptions.Default` and `JsonSerializerOptions.Web` singletons live as long as the process, and
+options instances that compare equal share one cache. A plugin type in any of these caches keeps its
+collectible load context loaded, whoever serialized it: the host writing a plugin's audit or issue metadata,
+or the plugin storing its own state or calling `System.Net.Http.Json`.
+
+After a native instance stops, and after a start attempt that ends without a running instance, the host
+invokes the cache-clearing handler `System.Text.Json` registers for metadata updates. The handler clears the
+metadata cache of every live options instance in the process and the emitted-accessor cache, so the next
+garbage collection frees the unloaded context. The unload re-check invokes it again before each forced
+collection, which frees a context that a task the plugin left running serialized into after the stop. The
+next serialization of each type in the process rebuilds that type's metadata; that is what a stop costs.
+
+The host does not build the contract of plugin types with a resolver of its own. A resolver covers only what
+the host serializes, and a plugin's own use of the shared singletons pins its context all the same. Metadata
+from a source-generated `JsonSerializerContext` lives in the plugin's assembly and enters neither cache
+([JSON source generation](../development/json-source-generation.md)).
+
+Only `System.Text.Json` is released. A context that another process-wide cache holds stays loaded and counts
+towards `reeve_plugin_alc_retained_total` ([observability](../operations/observability.md)). On a runtime
+without the handler the host logs one warning, and plugin types stay cached until the framework prunes them
+([constraints](constraints.md#native-plugin-code-that-ended-is-followed-by-a-serializer-cache-release)).
+
 ### Instance health is the fleet's verdict
 
 An instance's `healthStatus` and `healthMessage` are composed by one host reader from shared state only, so
@@ -577,6 +603,10 @@ The backend starts one child process, `Reeve.PluginHost`, and keeps it running. 
 instances of a plugin type named in `Plugins:Pools:Default:Types` run in it; every other type loads into the backend and
 runs exactly as the rest of this page describes. Each replica starts its own pool process and none is shared between
 replicas.
+
+Every deadline, timer and lease validity the backend keeps for a pool uses only monotonic time from the `TimeProvider`
+of the backend's dependency-injection container, and the pool process uses the system's monotonic time, so moving the
+application clock moves neither.
 
 ### The backend talks to the pool over two anonymous pipes
 
@@ -1058,7 +1088,7 @@ exceptions of the facades, `HostCalls` consumes them.
 | `cryptography_failed` | `CryptographicException` and derived types | `CryptographicException` |
 | `host_cancelled` | an `OperationCanceledException` the facade threw while the call's own token was not cancelled | `OperationCanceledException` |
 | `deadline_exceeded` | the call missed its deadline | `TimeoutException` |
-| `limit_reached` | a per-instance limit of the backend was reached (data `resource`: `handles`, `uploads`, `subscriptions` or `leases`; `limit`: the number) | `InvalidOperationException` whose message names the resource and the limit; a storage operation wraps it in `IOException` |
+| `limit_reached` | a limit of the backend was reached (data `resource`: `handles`, `uploads`, `subscriptions`, `leases` or `replica-uploads`, the last being the limit of the pool replica; `limit`: the number) | `InvalidOperationException` whose message names the resource and the limit; a storage operation wraps it in `IOException` |
 | `request_too_large` | the request does not fit into a frame | `ArgumentException` that names the target and the limit |
 | `value_not_carried` | a value the plugin passed that the protocol cannot carry, or a stored value that does not bind to the type the plugin asked for | `ArgumentException` with the message |
 | `host_failed` (any other exception of a facade, with its type name and message), `busy`, `facade_not_granted`, `session_ended`, `instance_unknown`, `handler_failed`, `target_unknown`, `malformed_request`, `malformed_response`, `response_too_large` | the session or the host, not the facade's own exception; `malformed_response` also stands for an answer of the backend that the pool could not read | `HostCallFailedException`, on purpose: the list is one member beside the mapper, and a test fails for a code that is neither mapped to a public type nor on it |
@@ -1150,10 +1180,16 @@ keyed by the instance's binding, not by the instance id, so a replaced binding i
 a handle of another binding is refused `handle_unknown`. Three kinds of handle of the storage exist: a read of an
 object, an upload and a key listing, and a subscription to a device state feed is a handle too, with a
 [limit of its own](#a-pooled-instances-device-state-feeds). An instance holds at most 64 handles in all, of which at
-most 4 are uploads, and the one that would exceed either limit is refused `limit_reached`, naming the resource `handles` or `uploads`. An upload is capped on its own because it holds the storage
-gate's lease from its open until its end, and the lease is a database connection inside a transaction for every backend.
-The cap is per instance and nothing bounds the uploads of a replica, and a lease that is held delays the drain of a
-storage migration. A second call on a handle that another call is using is refused `handle_busy`.
+most 4 are uploads, and the one that would exceed either limit is refused `limit_reached`, naming the resource `handles` or
+`uploads`. An upload is capped on its own because it holds the storage gate's lease from its open until its end, and the
+lease is a database connection inside a transaction for every backend. A lease that is held delays the drain of a
+storage migration, so an upload is bounded twice more: the instances bound to one pool replica hold at most 16 uploads
+together (`MaxUploadsPerReplica`), and the seventeenth is refused `limit_reached` for the resource `replica-uploads`
+until one ends by commit, close, idle timeout, lifetime or unbinding; and an upload lives at most 15 minutes from its
+open (`UploadLifetime`), however steadily it is fed. A second call on a handle that another call is using is refused
+`handle_busy`. The backend logs at Information the closing of a handle for idleness and, with a different message, its
+closing at the lifetime, naming the instance, the handle and the limit. A replica's place of an upload returns when its
+disposal has ended, which is after its storage hold is released.
 
 A read, an upload or a listing that has not been in use for 2 minutes is closed, and the next call on it is
 `handle_unknown`. The 2 minutes count the time between the plugin's calls to the host for that handle, from the end of
@@ -1188,16 +1224,19 @@ cannot be read, in a pool or in process.
 
 An upload that ends before its last bytes were handed to the storage stores nothing. `write.open` opens the handle and
 then starts the storage's put over the reading end of the pipe, so a refused open takes nothing from the storage;
-`write.commit` ends the pipe and waits for the put, with a budget of 2 minutes, and answers its result or its failure. An
-upload that is closed, idle for 2 minutes, left open when its instance ends, or failed in a chunk is aborted: the put's
-token is cancelled and the put is awaited, so the storage sees an aborted stream and keeps no part of the object. The
-same holds when the plugin's call fails or is cancelled and when the pool is lost. Once the commit has handed the end of
-the stream to the storage, a commit that is cancelled or runs out of its budget is ambiguous, because a rename or a
-transaction commit that has begun cannot be cancelled: the object may or may not be stored. The S3 backend may store an
-upload earlier: when the upload carries a size hint within the cap and is not sensitive, the backend sends the object
-with a fixed content length equal to the hint, so the object can be stored as soon as its last byte has arrived, before
-the commit. An object over the storage's cap fails at the open when its size hint already exceeds the cap, and otherwise
-at a chunk or at the commit, as `argument_invalid`.
+`write.commit` ends the pipe and waits for the put, with a budget of 2 minutes, and answers its result or its failure.
+An upload that is closed, idle for 2 minutes, open for 15 minutes, left open when its instance ends, or failed in a
+chunk is aborted: the put's token is cancelled and the put is awaited, so the storage sees an aborted stream and keeps
+no part of the object. The same holds when the plugin's call fails or is cancelled and when the pool is lost. Once the
+commit has handed the end of the stream to the storage, a commit that is cancelled or runs out of its budget is
+ambiguous, because a rename or a transaction commit that has begun cannot be cancelled: the object may or may not be
+stored. Every backend stores a put only when its source has ended: the filesystem and database backends read to the
+end of the stream before they store, and the S3 backend holds back the last byte of a put that carries a size hint
+(the SDK would otherwise send the complete request as soon as it has read the hinted number of bytes) until the source
+has reported its end, so a source that fails or is aborted after its last byte replaces nothing. On the S3 backend a
+source that does not match a non-zero size hint fails the put and stores nothing, while the filesystem and database
+backends store the source at its real length. An object over the storage's cap fails at the open when its size hint
+already exceeds the cap, and otherwise at a chunk or at the commit, as `argument_invalid`.
 
 A storage failure keeps the exception type the plugin sees in process where that type is public: a migration in progress
 and an unavailable backend travel as their own codes, `storage_migration_in_progress` and `storage_unavailable`, and come

@@ -24,6 +24,8 @@ internal sealed partial class PoolEgressSession(
     TimeProvider timeProvider,
     ILogger logger) : ISocks5Session
 {
+    public string Name => grant.InstanceId.ToString("N");
+
     public CancellationToken Closed => grant.Closed;
 
     public Socks5Entry TryEnter()
@@ -83,6 +85,28 @@ internal sealed partial class PoolEgressSession(
             return Socks5Dial.Failed(Socks5Reply.NotAllowed);
         }
 
+        if (!grant.TryBeginDial())
+        {
+            if (grant.TryMarkDialLimitReported())
+            {
+                LogDialLimitReached(logger, grant.InstanceId, PoolEgressLimits.MaxDialsPerInstance);
+            }
+
+            return Socks5Dial.Failed(Socks5Reply.GeneralFailure);
+        }
+
+        try
+        {
+            return await DialGrantedAsync(host, port, cancellationToken);
+        }
+        finally
+        {
+            grant.EndDial();
+        }
+    }
+
+    private async Task<Socks5Dial> DialGrantedAsync(string host, int port, CancellationToken cancellationToken)
+    {
         using var timeout = new CancellationTokenSource(connectTimeout, timeProvider);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
         var connect = guard.ConnectCheckedAsync(host, port, grant.Gate.ConnectPolicy, linked.Token);
@@ -124,4 +148,7 @@ internal sealed partial class PoolEgressSession(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Plugin instance {InstanceId:N} reached its limit of {Limit} open egress connections; a connection was refused.")]
     private static partial void LogLimitReached(ILogger logger, Guid instanceId, int limit);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Plugin instance {InstanceId:N} reached its limit of {Limit} egress dials in progress; a request was refused.")]
+    private static partial void LogDialLimitReached(ILogger logger, Guid instanceId, int limit);
 }

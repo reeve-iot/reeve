@@ -77,8 +77,14 @@ public sealed class AlertsApiTests : IDisposable
         return await RaiseAsync("plugin.secret_unreadable", new() { ["pluginInstanceId"] = instance.ToString() });
     }
 
-    private async Task<Guid> RaiseDeviceAlertAsync(Guid deviceId) =>
-        await RaiseAsync("device.dependencies_broken", new() { ["deviceId"] = deviceId.ToString() });
+    private async Task<Guid> RaiseDeviceAlertAsync(Guid deviceId)
+    {
+        await factory.RaiseDeviceDependenciesBrokenAsync(deviceId);
+        var fingerprint = AlertFingerprint.Create(AlertKindCatalog.All["device.dependencies_broken"], new Dictionary<string, string?> { ["deviceId"] = deviceId.ToString() });
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        return db.AlertRows.Where(row => row.Fingerprint == fingerprint.Hash).Select(row => row.Id).Single();
+    }
 
     private async Task HideDeviceAsync(Guid userId, Guid deviceId)
     {

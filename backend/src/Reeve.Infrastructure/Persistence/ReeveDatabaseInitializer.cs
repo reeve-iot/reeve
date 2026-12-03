@@ -558,11 +558,11 @@ public sealed class ReeveDatabaseInitializer(
             SeedIds.OfficialIndexUrl,
             "main",
             priority: 100,
-            credentialId: SeedIds.OfficialIndexCredentialId,
+            credentialId: null,
             administratorId,
             systemClock.UtcNow);
 
-        officialIndex.UpdateSettings(officialIndex.Name, officialIndex.Priority, SeedIds.OfficialIndexCredentialId, enabled: true);
+        officialIndex.UpdateSettings(officialIndex.Name, officialIndex.Priority, credentialId: null, enabled: true);
 
         dbContext.ResourceIndexes.Add(officialIndex);
         await dbContext.SaveChangesAsync(cancellationToken);
