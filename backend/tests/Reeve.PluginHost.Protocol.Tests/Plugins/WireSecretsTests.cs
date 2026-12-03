@@ -21,6 +21,7 @@ public sealed class WireSecretsTests
             new PoolEgressSettings("127.0.0.1", 1080, "instance", Secret, 5000, 1048576)),
         [typeof(OAuthRefreshContext)] = () => new OAuthRefreshContext("https://t.example/token", "client", Secret),
         [typeof(OAuthRefreshContextSetRequest)] = () => new OAuthRefreshContextSetRequest(Guid.NewGuid(), new OAuthRefreshContext("https://t.example/token", "client", Secret)),
+        [typeof(OAuthClientTokenSet)] = () => new OAuthClientTokenSet(Secret, Secret + "-refresh", DateTimeOffset.UnixEpoch, "read"),
         [typeof(PushDeviceListResponse)] = () => new PushDeviceListResponse([new PushDeviceInfo { Id = Guid.NewGuid(), Platform = "android", Token = Secret }]),
         [typeof(OAuthTokensResponse)] = () => new OAuthTokensResponse(new OAuthClientTokenSet(Secret, Secret + "-refresh", DateTimeOffset.UnixEpoch, "read")),
     };
