@@ -138,6 +138,34 @@ public sealed class PoolInstanceHostTests
     }
 
     [Fact]
+    public async Task A_menu_getter_that_hangs_is_entered_once_whoever_asks()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        var probe = rig.NewProbe();
+        var gate = Path.Combine(Path.GetDirectoryName(probe.Path)!, "menu-once.gate");
+        await rig.CreateAsync(rig.CreateRequest(id, probe, ("views-mode", "hang"), ("menu-gate", gate)));
+        var starting = rig.StartWithMenuAsync(id);
+        await probe.WaitForLineAsync("views-entered");
+        await rig.HostTime.WhenTimerCreated(PoolDeadlines.Health).WaitAsync(HangGuard);
+        rig.HostTime.Advance(PoolDeadlines.Health);
+        await starting.WaitAsync(HangGuard);
+        using var first = new CancellationTokenSource();
+        using var second = new CancellationTokenSource();
+
+        var firstRead = rig.MenuAsync(id, first.Token);
+        var secondRead = rig.MenuAsync(id, second.Token);
+        await first.CancelAsync();
+        await second.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => firstRead).WaitAsync(HangGuard);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => secondRead).WaitAsync(HangGuard);
+        await File.WriteAllTextAsync(gate, "go");
+        await rig.DisposeInstanceAsync(id).WaitAsync(HangGuard);
+
+        probe.Lines().Count(line => line == "views-entered").Should().Be(1);
+    }
+
+    [Fact]
     public async Task A_plugin_without_a_menu_contract_answers_an_empty_menu_without_reading_anything()
     {
         await using var rig = await PoolRig.StartAsync();

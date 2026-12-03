@@ -976,7 +976,7 @@ and the backend's start fails at the 30 s lifecycle budget. The answer to `plugi
 created plugin and carries three facts. A name is one of the `InstanceContracts` constants: `input`,
 `input.typed-commands`, `input.redescribe`, `output`, `notification-sink`, `peer-calls`, `views`, `navigation`,
 `actions`, `diagnostics`, `diagnostics-view`, `discovery`, `onboarding`, `http-endpoint` and `source-removal`. The pool
-lists a name when the plugin object has the capability, by the rule each of the first six had before the names existed
+lists a name when the plugin object has the capability, by the rule for each of the first six
 (`input.typed-commands` needs `SupportsTypedCommands`, `input.redescribe` needs `SupportsRedescribe`, `peer-calls` needs
 `ExposesPeerCalls`) and by the implemented interface for the other nine. The facts are the `ProviderType` of the
 discovery provider and the `OnboardingKind` and `DisplayName` of the onboarding provider, each null when the plugin has
@@ -985,18 +985,21 @@ throws fails the create as `factory_failed`. The backend refuses a create answer
 `InstanceContracts.All` or the same name twice as `malformed_response` and disposes the created instance.
 
 `plugin.start` answers the plugin's health and its menu, each read once the start returned and each bounded by
-`PoolDeadlines.Health` (2 s, read through the pool's `TimeProvider`). The menu is the `Views`, `NavigationEntries` and
-`InstanceActionFlows` of the instance, read for the contracts `views`, `navigation` and `actions` it has. A getter that
-throws leaves its list null and adds one failure to the menu naming the member and the exception type, never a message;
-the other two lists are still answered. A read that misses the bound answers null for the three lists and one
-`TimeoutException` failure per contract the instance has. The menu read is not a lifecycle call of the slot either: a
-getter that never returns does not delay the start's answer or a dispose. `plugin.menu` answers the same menu for a
-running instance, inside one call into the plugin under `PoolDeadlines.Call`. A health getter that throws, or does not
-return within that time, makes the start answer an `Unhealthy` report whose description names the exception type and
-message or the missed deadline, and the start succeeds. The read is not a lifecycle call of the slot: a getter that
-never returns does not delay a dispose and does not keep a create of that id refused `previous_copy_running`; the pool
-runs the one hung getter per instance until the process ends. An exception the getter throws itself, a
-`TimeoutException` included, is reported as the getter's exception, not as a missed deadline.
+`PoolDeadlines.Health` (2 s, read through the pool's `TimeProvider`). A health getter that throws, or does not return
+within that time, makes the start answer an `Unhealthy` report whose description names the exception type and message
+or the missed deadline, and the start succeeds. The read is not a lifecycle call of the slot: a getter that never
+returns does not delay a dispose and does not keep a create of that id refused `previous_copy_running`; the pool runs
+the one hung getter per instance until the process ends. An exception the getter throws itself, a `TimeoutException`
+included, is reported as the getter's exception, not as a missed deadline.
+
+The menu is the `Views`, `NavigationEntries` and `InstanceActionFlows` of the instance, read for the contracts `views`,
+`navigation` and `actions` it has. A getter that throws leaves its list null and adds one failure to the menu naming the
+member and the exception type, never a message; the other two lists are still answered. A read that misses the bound
+answers null for the three lists and one `TimeoutException` failure per contract the instance has. The menu read is
+not a lifecycle call of the slot either: a getter that never returns does not delay the start's answer or a dispose.
+One menu read runs per instance at a time, and the start and every `plugin.menu` call await it, each with its own
+bound or token, so a getter that never returns is entered once and holds one pool thread until the process ends.
+`plugin.menu` answers the same menu for a running instance.
 
 A host call that waits on its binding's lane holds one of the backend's inbound slots; a session accepts 64 inbound
 calls at a time (`MaxConcurrentInbound`) and answers the 65th `busy`. A call that was cancelled, or whose deadline

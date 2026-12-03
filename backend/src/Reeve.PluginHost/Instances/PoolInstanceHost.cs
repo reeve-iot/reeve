@@ -38,7 +38,7 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
             (request, _, _) => Task.FromResult(describer.Describe(request)));
         session.Handle(LifecycleTargets.Create, PoolPluginJson.Default.CreateInstanceRequest, PoolPluginJson.Default.CreateInstanceResponse, (request, _, _) => CreateAsync(request));
         session.Handle(LifecycleTargets.Start, instance, PoolPluginJson.Default.StartInstanceResponse, (request, _, token) => Find(request.InstanceId).StartAsync(timeProvider, token));
-        session.Handle(LifecycleTargets.Menu, instance, PoolPluginJson.Default.InstanceMenu, (request, _, token) => MenuAsync(request.InstanceId, token));
+        session.Handle(LifecycleTargets.Menu, instance, PoolPluginJson.Default.InstanceMenu, (request, _, token) => Find(request.InstanceId).MenuAsync(token));
         session.Handle(LifecycleTargets.Stop, instance, empty, async (request, _, token) =>
         {
             await Find(request.InstanceId).StopAsync(token).ConfigureAwait(false);
@@ -204,12 +204,6 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
         {
             LogDisposeFailed(logger, exception, slot.InstanceId);
         }
-    }
-
-    private Task<InstanceMenu> MenuAsync(Guid instanceId, CancellationToken cancellationToken)
-    {
-        var instance = Find(instanceId);
-        return InvokePluginAsync(instanceId, _ => Task.FromResult(instance.ReadMenu()), cancellationToken);
     }
 
     private PoolInstance Find(Guid instanceId) =>

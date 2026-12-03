@@ -31,6 +31,7 @@ internal sealed partial class PoolInstance(
 
     private readonly object healthGate = new();
     private Task<PluginHealthReport>? healthRead;
+    private Task<InstanceMenu>? menuRead;
     private int lifecycle;
 
     public InstanceCapabilities Capabilities { get; } = capabilities;
@@ -72,7 +73,7 @@ internal sealed partial class PoolInstance(
         where T : class =>
         plugin as T ?? throw CapabilityMissing();
 
-    public InstanceMenu ReadMenu()
+    private InstanceMenu ReadMenu()
     {
         var failures = new List<MenuFailure>();
         var views = ReadMember(InstanceContracts.Views, MenuFailure.Views, failures, () => ((IPluginViewProvider)plugin).Views.ToList());
@@ -116,6 +117,31 @@ internal sealed partial class PoolInstance(
         }
     }
 
+    public async Task<InstanceMenu> MenuAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await CurrentMenuRead().WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw PluginFailures.ToCallException(exception);
+        }
+    }
+
+    private Task<InstanceMenu> CurrentMenuRead()
+    {
+        lock (healthGate)
+        {
+            if (menuRead is null || menuRead.IsCompleted)
+            {
+                menuRead = PluginCalls.Start(_ => Task.FromResult(ReadMenu()), CancellationToken.None);
+            }
+
+            return menuRead;
+        }
+    }
+
     private async Task<InstanceMenu> ReadMenuForStartAsync(TimeProvider time, CancellationToken cancellationToken)
     {
         if (!MenuContracts.Any(entry => Has(entry.Contract)))
@@ -127,7 +153,7 @@ internal sealed partial class PoolInstance(
         using var bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budget.Token);
         try
         {
-            return await PluginCalls.RunAsync(_ => Task.FromResult(ReadMenu()), bounded.Token).ConfigureAwait(false);
+            return await MenuAsync(bounded.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
