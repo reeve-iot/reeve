@@ -1,0 +1,273 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
+using NSubstitute;
+using Reeve.Infrastructure.Cluster.Mutex;
+using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Plugins.Pools.Egress;
+using Reeve.Infrastructure.Plugins.Pools.Leases;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Leases;
+using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Protocol.Messages;
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
+
+namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
+
+internal sealed class ScopeRig : IAsyncDisposable
+{
+    public const string TypeId = "scope.fixture";
+
+    public const string EchoTarget = "test.echo";
+
+    public const int SessionHeartbeatSeconds = 30;
+
+    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
+
+    private readonly ILoggerFactory loggers;
+    private readonly ObservedReplicas replicas;
+    private readonly TaskCompletionSource<PoolReplica> published = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly CountingSignals signals = new();
+    private readonly List<string> files = [];
+
+    private ScopeRig(PooledEgressParts parts, string[] listed)
+    {
+        Parts = parts;
+        Cleanup = new RecordingCleanup();
+        Bindings = new PooledBindings([parts.Grants, Cleanup], NullLogger<PooledBindings>.Instance);
+        loggers = LoggerFactory.Create(builder => builder.AddProvider(Logs).SetMinimumLevel(LogLevel.Trace));
+        replicas = new ObservedReplicas(() => Supervisor.Supervisor);
+        var calls = new PoolCalls(() => replicas);
+        var leases = new PooledLeases(calls, Options.Create(new ClusterMutexOptions()), new FakeTimeProvider(), NullLogger<PooledLeases>.Instance, new FakeHostLifetime());
+        Supervisor = new SupervisorRig(options => options.HeartbeatSeconds = SessionHeartbeatSeconds, new LeaseHostEndpoints(new HostEndpoints(Bindings, NullLogger<HostEndpoints>.Instance), leases));
+        Scopes = new PooledScopes(new ListedTypes(listed), replicas, calls, Bindings, parts.Access, loggers.CreateLogger<PooledScopes>());
+    }
+
+    public SupervisorRig Supervisor { get; }
+
+    public PooledEgressParts Parts { get; }
+
+    public RecordingCleanup Cleanup { get; }
+
+    public PooledBindings Bindings { get; }
+
+    public PooledScopes Scopes { get; }
+
+    public RecordingLoggerProvider Logs { get; } = new();
+
+    public ObservedTimeProvider Time => Supervisor.Time;
+
+    public FakePool Pool { get; private set; } = null!;
+
+    public FakePoolProcess Process { get; private set; } = null!;
+
+    public PoolReplica Replica { get; private set; } = null!;
+
+    public Func<OpenScopeRequest, CancellationToken, Task>? OnOpen { get; set; }
+
+    public bool FailOpen { get; set; }
+
+    public bool FailClose { get; set; }
+
+    public bool FailRelease { get; set; }
+
+    public ConcurrentQueue<(int Pool, string Target, string? Binding)> Reached { get; } = new();
+
+    public ConcurrentQueue<OpenScopeRequest> Opened { get; } = new();
+
+    public ConcurrentQueue<ScopeRef> Closed { get; } = new();
+
+    public ConcurrentQueue<TypeReleaseRequest> Released { get; } = new();
+
+    public RecordingPoolCaller CallerOf(PoolReplica replica) => replicas.CallerOf(replica.ReplicaId);
+
+    public RecordingPoolCaller Calls => CallerOf(Replica);
+
+    public static async Task<ScopeRig> StartAsync(params string[] listed)
+    {
+        var rig = new ScopeRig(await PooledEgressParts.StartAsync(), listed.Length == 0 ? [TypeId] : listed);
+        await rig.Supervisor.StartAsync();
+        await rig.PublishAsync(1);
+        return rig;
+    }
+
+    public async Task PublishAsync(int launchNumber)
+    {
+        var (process, pool, replica) = await Supervisor.PublishAsync(launchNumber, session => RegisterHandlers(session, launchNumber));
+        Process = process;
+        Pool = pool;
+        Replica = replicas.Find(replica.ReplicaId)!;
+    }
+
+    public async Task LoseReplicaAsync()
+    {
+        var lost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Replica.Lost.Register(() => lost.TrySetResult());
+        Process.ClosePoolSide();
+        await lost.Task.WaitAsync(HangGuard);
+    }
+
+    public async Task RelaunchAsync(int launchNumber)
+    {
+        await LoseReplicaAsync();
+        await Time.WaitForTimerAsync(TimeSpan.FromSeconds(1), 1);
+        Time.Advance(TimeSpan.FromSeconds(1));
+        await PublishAsync(launchNumber);
+    }
+
+    public PooledScopeRequest RequestFor(IPluginHostServices? host = null, string typeId = TypeId, string? assemblyPath = null, Guid? subjectId = null) =>
+        new(typeId, assemblyPath ?? NewAssembly([1, 2, 3]), subjectId ?? Guid.NewGuid(), host ?? PoolHostFakes.Create().Host);
+
+    public string NewAssembly(byte[] content)
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"scope-fixture-{Guid.NewGuid():N}.dll");
+        File.WriteAllBytes(path, content);
+        files.Add(path);
+        return path;
+    }
+
+    public async Task<PooledScope> OpenAsync(PooledScopeRequest? request = null) =>
+        await Scopes.OpenAsync(request ?? RequestFor(), CancellationToken.None).WaitAsync(HangGuard);
+
+    public Task<JsonElement> HostCallAsync<TRequest>(string target, TRequest request, JsonTypeInfo<TRequest> info, Guid bindingId) =>
+        Pool.CallHostAsync(target, JsonSerializer.SerializeToElement(request, info), BindingMeta.Of(bindingId)).WaitAsync(HangGuard);
+
+    public Task WaitForOpenedAsync(int count) => signals.WaitAsync("open", count);
+
+    public Task WaitForClosedAsync(int count) => signals.WaitAsync("close", count);
+
+    public async ValueTask DisposeAsync()
+    {
+        Pool.ReleaseParked(64);
+        await Supervisor.DisposeAsync();
+        await Parts.DisposeAsync();
+        loggers.Dispose();
+        foreach (var file in files)
+        {
+            File.Delete(file);
+        }
+    }
+
+    private void RegisterHandlers(PoolSession session, int poolNumber)
+    {
+        var empty = PoolProtocolJson.Default.PoolEmpty;
+        session.Handle(ScopeTargets.Open, PoolPluginJson.Default.OpenScopeRequest, empty, async (request, _, cancellationToken) =>
+        {
+            Opened.Enqueue(request);
+            signals.Raise("open");
+            if (OnOpen is { } hook)
+            {
+                await hook(request, cancellationToken);
+            }
+
+            return FailOpen ? throw new PoolCallException("plugin_failed", "The fixture refuses to open.") : new PoolEmpty();
+        });
+        session.Handle(ScopeTargets.Close, PoolPluginJson.Default.ScopeRef, empty, (request, _, _) =>
+        {
+            Closed.Enqueue(request);
+            signals.Raise("close");
+            return FailClose ? throw new PoolCallException("plugin_failed", "The fixture refuses to close.") : Task.FromResult(new PoolEmpty());
+        });
+        session.Handle(ScopeTargets.Release, PoolPluginJson.Default.TypeReleaseRequest, empty, (request, _, _) =>
+        {
+            Released.Enqueue(request);
+            return FailRelease ? throw new PoolCallException("plugin_failed", "The fixture refuses to release.") : Task.FromResult(new PoolEmpty());
+        });
+        session.Handle(EchoTarget, empty, empty, (_, context, _) =>
+        {
+            Reached.Enqueue((poolNumber, EchoTarget, context.Meta.GetValueOrDefault(PoolRequestMeta.Binding)));
+            return Task.FromResult(new PoolEmpty());
+        });
+    }
+
+    private sealed class ListedTypes(string[] listed) : IPooledPluginTypes
+    {
+        public bool RunsInPool(string pluginTypeId) => listed.Contains(pluginTypeId, StringComparer.OrdinalIgnoreCase);
+
+        public Task<IPluginFactory> ResolveAsync(string pluginTypeId, string assemblyPath, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+    }
+
+    private sealed class ObservedReplicas(Func<IPoolReplicas> inner) : IPoolReplicas
+    {
+        private readonly object gate = new();
+        private readonly Dictionary<PoolReplicaId, RecordingPoolCaller> callers = [];
+
+        public RecordingPoolCaller CallerOf(PoolReplicaId replicaId)
+        {
+            lock (gate)
+            {
+                return callers[replicaId];
+            }
+        }
+
+        public PoolReplica? TryGetLocal(string poolId) => Observe(inner().TryGetLocal(poolId));
+
+        public PoolReplica? Find(PoolReplicaId replicaId) => Observe(inner().Find(replicaId));
+
+        public async Task<PoolReplica> WaitForLocalAsync(string poolId, CancellationToken cancellationToken) =>
+            Observe(await inner().WaitForLocalAsync(poolId, cancellationToken))!;
+
+        public void Abandon(PoolReplicaId replicaId, string reason) => inner().Abandon(replicaId, reason);
+
+        private PoolReplica? Observe(PoolReplica? replica)
+        {
+            if (replica is null)
+            {
+                return null;
+            }
+
+            lock (gate)
+            {
+                if (!callers.TryGetValue(replica.ReplicaId, out var caller))
+                {
+                    callers[replica.ReplicaId] = caller = new RecordingPoolCaller(replica.Caller);
+                }
+
+                return replica with { Caller = caller };
+            }
+        }
+    }
+
+    private sealed class CountingSignals
+    {
+        private readonly object gate = new();
+        private readonly Dictionary<string, int> counts = [];
+        private readonly List<(string Name, int Count, TaskCompletionSource Signal)> waiters = [];
+
+        public void Raise(string name)
+        {
+            lock (gate)
+            {
+                counts[name] = counts.GetValueOrDefault(name) + 1;
+                foreach (var waiter in waiters.Where(waiter => waiter.Name == name && counts[name] >= waiter.Count).ToList())
+                {
+                    waiters.Remove(waiter);
+                    waiter.Signal.TrySetResult();
+                }
+            }
+        }
+
+        public Task WaitAsync(string name, int count)
+        {
+            lock (gate)
+            {
+                if (counts.GetValueOrDefault(name) >= count)
+                {
+                    return Task.CompletedTask;
+                }
+
+                var signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                waiters.Add((name, count, signal));
+                return signal.Task.WaitAsync(HangGuard);
+            }
+        }
+    }
+}

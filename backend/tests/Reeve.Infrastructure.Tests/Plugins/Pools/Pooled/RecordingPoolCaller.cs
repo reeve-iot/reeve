@@ -11,6 +11,7 @@ internal sealed class RecordingPoolCaller(IPoolCaller inner) : IPoolCaller
     private readonly List<string> targets = [];
     private readonly List<(string Target, string? Owner)> owners = [];
     private readonly List<(string Target, PoolCallClass Class)> classes = [];
+    private readonly List<(string Target, PoolCallOptions Options)> optionsSeen = [];
     private readonly List<(string Target, object Request)> requests = [];
     private readonly List<(string Target, int Count, TaskCompletionSource Signal)> waiting = [];
     private readonly Dictionary<string, Hold> holds = [];
@@ -38,6 +39,14 @@ internal sealed class RecordingPoolCaller(IPoolCaller inner) : IPoolCaller
 
     public IReadOnlyList<bool> UrgencyOf(string target) =>
         ClassOf(target).Select(callClass => callClass == PoolCallClass.Urgent).ToList();
+
+    public IReadOnlyList<PoolCallOptions> OptionsOf(string target)
+    {
+        lock (gate)
+        {
+            return optionsSeen.Where(entry => entry.Target == target).Select(entry => entry.Options).ToList();
+        }
+    }
 
     public IReadOnlyList<PoolCallClass> ClassOf(string target)
     {
@@ -119,6 +128,7 @@ internal sealed class RecordingPoolCaller(IPoolCaller inner) : IPoolCaller
             targets.Add(target);
             owners.Add((target, options.Owner));
             classes.Add((target, options.Class));
+            optionsSeen.Add((target, options));
             requests.Add((target, request!));
             var reached = targets.Count(candidate => candidate == target);
             foreach (var entry in waiting.Where(entry => entry.Target == target && reached >= entry.Count).ToList())

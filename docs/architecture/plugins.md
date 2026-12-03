@@ -867,6 +867,34 @@ table at that point, but it keeps its claim on its context until its last call h
 goes on in a context that stays loaded. Closing a binding that is not open answers success, and a second close of a
 scope that is closing awaits the first.
 
+The backend opens, calls and ends a scope through `IPooledScopes`, a singleton. `OpenAsync` takes the plugin type id,
+the assembly path, the subject id and the host services, refuses a type that is not listed in `Plugins:Pools:Default:Types`
+with `InvalidOperationException`, waits for the local replica of the default pool as an instance's start does, and
+hashes the assembly file at every open, so a file that changed gets another SHA-256 and another shared context; no hash
+is kept by path. It then binds a Type binding on that replica before the open call, so that a host call the plugin makes
+while it opens finds its binding, and requests an egress grant as an instance does: host services without an egress
+gate get no proxy settings. The grant names the facades the host services hold except connection ownership, which a
+type scope never receives, so every `host.lease.*` target refuses its binding `facade_not_granted`. The open call is a
+normal call, not an urgent one, with the owner `PoolOwners.Type` and the 30 s `PoolDeadlines.Call`. A failed open
+unbinds; an open cancelled by its caller unbinds and also sends a close, so that the pool keeps no scope. The returned
+`PooledScope` holds the binding id, the replica it was opened on, the SHA-256 it sent, and `Ended`, which is cancelled
+when the scope is unbound.
+
+`PooledScope.CallAsync` sends a normal call to the replica the scope was opened on, with the scope's binding in the
+meta and, as its owner, `PoolOwners.Type` of the plugin type unless the caller passes another. `PoolOwners.TypeWork`
+makes such an owner for one kind of long call of a type, `type:<id>/<work>` with a work name of lowercase letters and
+hyphens, which has the 16 places of an owner of its own, apart from the type's other calls. A deadline of `null` sends no
+deadline: the call ends with the caller's token, with the end of the scope or with the loss of the replica, and only a
+caller whose own bound the backend does not know passes it, such as a block execution that its node timeout bounds
+through the token. After the scope has ended, or when its replica is not published, the call fails with the
+pool-not-running failure of a lost instance, without a call on the wire. A scope is not restarted when its pool is lost:
+it ends, and the code that opened it opens another when it needs one. `DisposeAsync` runs once. It sends
+`plugin.scope.close` while the replica is published, and waits up to `PoolDeadlines.Call` for the answer because a close
+can take the 20 s close wait and the disposals after it; it then unbinds whatever the close answered, and a close that
+fails is logged at Warning and not thrown. `ReleaseTypeAsync` sends `plugin.type.release` to the published local replica
+and does nothing when there is none, because a pool that is not running holds no context; a failed release is logged and
+not thrown. No caller of it exists yet apart from the code that knows when a type is uninstalled or replaced.
+
 A context is retired with `PoolPluginLoadContext.Retire` when it has no scope that claims it and either it was
 superseded or its type was released; closing its last scope never retires it otherwise, so a scope opened later for the
 same assembly finds the statics and the registrations it left. An open of a pair makes that pair's context the current
@@ -952,7 +980,8 @@ peer calls and state feed deliveries, and 2 s for a health refresh and for the l
 
 The deadlines that both sides must agree on live in `PoolDeadlines` of the protocol library, and each side reads them
 from there: the 30 s call deadline, the 2 s health deadline, the 20 s scope close wait, and the lease check's 5 s
-interval and 5 s deadline with its 2 s margin. A deadline only one side uses stays beside the code that uses it.
+interval and 5 s deadline with its 2 s margin. The backend's close of a type scope has the 30 s call deadline, which
+covers the 20 s close wait. A deadline only one side uses stays beside the code that uses it.
 
 A failed answer carries a code, a message and optionally error data. The sender cuts the code to 128 characters, the
 message to 2048 and the data to at most 8 entries, with keys and values of at most 512 characters each; an entry

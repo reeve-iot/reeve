@@ -11,6 +11,7 @@ internal static class PluginPoolHostedServices
     {
         services.AddSingleton<PooledBindings>();
         services.AddSingleton<HostEndpoints>();
+        services.AddSingleton<IPooledScopes, PooledScopes>();
         return services;
     }
 

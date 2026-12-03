@@ -12,5 +12,19 @@ public static class PoolOwners
         return "type:" + pluginTypeId.ToLowerInvariant();
     }
 
+    public static string TypeWork(string pluginTypeId, string work)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(work);
+        foreach (var letter in work)
+        {
+            if (letter is not ((>= 'a' and <= 'z') or '-'))
+            {
+                throw new ArgumentException("A work name holds lowercase letters and hyphens only.", nameof(work));
+            }
+        }
+
+        return Type(pluginTypeId) + "/" + work;
+    }
+
     public static string Lane(Guid bindingId) => bindingId.ToString("N", CultureInfo.InvariantCulture);
 }

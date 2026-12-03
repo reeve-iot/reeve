@@ -1,0 +1,124 @@
+using Microsoft.Extensions.Logging;
+using Reeve.Infrastructure.Plugins.Pools.Egress;
+using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Protocol;
+using Reeve.PluginHost.Protocol.Messages;
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
+
+namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
+
+internal sealed record PooledScopeRequest(string PluginTypeId, string AssemblyPath, Guid SubjectId, IPluginHostServices HostServices);
+
+internal interface IPooledScopes
+{
+    Task<PooledScope> OpenAsync(PooledScopeRequest request, CancellationToken cancellationToken);
+
+    Task ReleaseTypeAsync(string pluginTypeId, CancellationToken cancellationToken);
+}
+
+internal sealed partial class PooledScopes(
+    IPooledPluginTypes types,
+    IPoolReplicas replicas,
+    PoolCalls calls,
+    PooledBindings bindings,
+    PoolEgressAccess egress,
+    ILogger<PooledScopes> logger) : IPooledScopes
+{
+    public async Task<PooledScope> OpenAsync(PooledScopeRequest request, CancellationToken cancellationToken)
+    {
+        if (!types.RunsInPool(request.PluginTypeId))
+        {
+            throw new InvalidOperationException($"The plugin type '{request.PluginTypeId}' does not run in a pool.");
+        }
+
+        var replica = await ReplicaFor(request.PluginTypeId, cancellationToken).ConfigureAwait(false);
+        var hash = await PluginAssemblyHash.ComputeAsync(request.AssemblyPath, cancellationToken).ConfigureAwait(false);
+        var bound = new PooledBinding(PooledBindingKind.Type, request.PluginTypeId, request.SubjectId, replica.ReplicaId, request.HostServices);
+        var settings = egress.Open(bound);
+        try
+        {
+            bindings.Bind(bound);
+        }
+        catch
+        {
+            try
+            {
+                egress.Close(bound);
+            }
+            finally
+            {
+                bindings.Unbind(bound);
+            }
+
+            throw;
+        }
+
+        var grant = ScopeGrants.From(
+            request.PluginTypeId,
+            request.AssemblyPath,
+            hash,
+            request.HostServices,
+            PooledFacades.NamesHeldBy(request.HostServices, PooledBindingKind.Type),
+            settings);
+        try
+        {
+            await calls.CallAsync(
+                replica.ReplicaId,
+                ScopeTargets.Open,
+                new OpenScopeRequest(bound.BindingId, request.SubjectId, grant),
+                PoolPluginJson.Default.OpenScopeRequest,
+                PoolProtocolJson.Default.PoolEmpty,
+                new PoolCallOptions(PoolDeadlines.Call, Owner: PoolOwners.Type(request.PluginTypeId), Class: PoolCallClass.Normal),
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            bindings.Unbind(bound);
+            await PooledScope.CloseRemoteAsync(calls, logger, bound.ReplicaId, bound.BindingId, request.PluginTypeId).ConfigureAwait(false);
+            throw;
+        }
+        catch (PoolCallException exception)
+        {
+            bindings.Unbind(bound);
+            throw PooledCallFailures.Map(exception);
+        }
+        catch
+        {
+            bindings.Unbind(bound);
+            throw;
+        }
+
+        return new PooledScope(bound, hash, calls, bindings, logger);
+    }
+
+    public async Task ReleaseTypeAsync(string pluginTypeId, CancellationToken cancellationToken)
+    {
+        if (replicas.TryGetLocal(PoolIds.Default) is not { } replica || !calls.IsPublished(replica.ReplicaId))
+        {
+            return;
+        }
+
+        try
+        {
+            await calls.CallAsync(
+                replica.ReplicaId,
+                ScopeTargets.Release,
+                new TypeReleaseRequest(pluginTypeId),
+                PoolPluginJson.Default.TypeReleaseRequest,
+                PoolProtocolJson.Default.PoolEmpty,
+                new PoolCallOptions(PoolDeadlines.Call, Owner: PoolOwners.Type(pluginTypeId), Class: PoolCallClass.Normal),
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (PoolCallException exception)
+        {
+            LogReleaseFailed(logger, pluginTypeId, exception.Code, PoolCallLimits.CutMessage(exception.Message));
+        }
+    }
+
+    private async Task<PoolReplica> ReplicaFor(string pluginTypeId, CancellationToken cancellationToken) =>
+        await replicas.WaitForLocalAsync(PoolIds.Default, cancellationToken).ConfigureAwait(false);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The pool did not release the plugin type {PluginTypeId}: {Code}: {Message}")]
+    private static partial void LogReleaseFailed(ILogger logger, string pluginTypeId, string code, string? message);
+}

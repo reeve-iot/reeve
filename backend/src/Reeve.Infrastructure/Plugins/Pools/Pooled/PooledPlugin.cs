@@ -311,7 +311,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
             InstanceId,
             bound.BindingId,
             config,
-            ScopeGrants.From(pluginTypeId, assemblyPath, assemblySha256, host, PooledFacades.NamesHeldBy(host), settings));
+            ScopeGrants.From(pluginTypeId, assemblyPath, assemblySha256, host, PooledFacades.NamesHeldBy(host, PooledBindingKind.Instance), settings));
 
     private Exposed Expose(InstanceCapabilities capabilities)
     {
