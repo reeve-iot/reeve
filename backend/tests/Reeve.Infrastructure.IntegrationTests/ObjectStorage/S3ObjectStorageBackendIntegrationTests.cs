@@ -3,6 +3,8 @@ using AwesomeAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Infrastructure.ObjectStorage;
+using Reeve.Infrastructure.Plugins.Pools.Pooled.Storage;
+using Reeve.PluginAbstractions.ObjectStorage;
 using Xunit;
 
 namespace Reeve.Infrastructure.IntegrationTests.ObjectStorage;
@@ -40,6 +42,92 @@ public sealed class S3ObjectStorageBackendIntegrationTests : IAsyncLifetime
             }
         }
         await _minio.DisposeAsync().ConfigureAwait(false);
+    }
+
+    [Fact]
+    public async Task An_upload_aborted_after_its_last_byte_and_before_commit_leaves_no_object()
+    {
+        _minio.SkipIfUnavailable();
+        var payload = Encoding.UTF8.GetBytes("the last byte is written, the commit never comes");
+        var storage = new BackendUploadStorage(_backend!, "pooled", payload.Length);
+        var upload = PooledUpload.Create(storage, "blob/aborted", payload.Length, new PutOptions());
+        upload.Start();
+
+        await upload.WriteAsync(payload, CancellationToken.None);
+        await storage.AllBytesRead.WaitAsync(TimeSpan.FromSeconds(30));
+        await upload.DisposeAsync();
+
+        var stored = await S3TestHelpers.ObjectExistsAsync(_minio.Endpoint, MinioContainerFixture.AccessKey, MinioContainerFixture.SecretKey, _bucket, S3ObjectStorageBackend.BuildObjectKey("reeve", "pooled", "blob/aborted"));
+        stored.Should().BeFalse("an upload that was never committed must not leave an object behind");
+    }
+
+    private sealed class BackendUploadStorage(S3ObjectStorageBackend backend, string ns, long expectedBytes) : IObjectStorage
+    {
+        private readonly TaskCompletionSource allBytesRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task AllBytesRead => allBytesRead.Task;
+
+        public ObjectStorageLimits Limits => throw new NotSupportedException();
+
+        public Task PutStreamAsync(string key, Stream source, long? sizeHint = null, PutOptions? options = null, CancellationToken ct = default) =>
+            backend.WriteAsync(ns, key, new CountingStream(source, expectedBytes, allBytesRead), sizeHint, options?.Sensitive ?? false, ct);
+
+        public Task<bool> ExistsAsync(string key, CancellationToken ct = default) => throw new NotSupportedException();
+
+        public Task<ObjectMetadata?> GetMetadataAsync(string key, CancellationToken ct = default) => throw new NotSupportedException();
+
+        public Task<byte[]?> GetBytesAsync(string key, CancellationToken ct = default) => throw new NotSupportedException();
+
+        public Task PutBytesAsync(string key, ReadOnlyMemory<byte> data, PutOptions? options = null, CancellationToken ct = default) => throw new NotSupportedException();
+
+        public Task<Stream?> OpenReadAsync(string key, CancellationToken ct = default) => throw new NotSupportedException();
+
+        public Task<bool> DeleteAsync(string key, CancellationToken ct = default) => throw new NotSupportedException();
+
+        public IAsyncEnumerable<string> ListKeysAsync(string? keyPrefix = null, CancellationToken ct = default) => throw new NotSupportedException();
+    }
+
+    private sealed class CountingStream(Stream inner, long expectedBytes, TaskCompletionSource reached) : Stream
+    {
+        private long total;
+
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            var read = await inner.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+            total += read;
+            if (total >= expectedBytes)
+            {
+                reached.TrySetResult();
+            }
+
+            return read;
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override void Flush()
+        {
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
     [Fact]
@@ -235,6 +323,24 @@ internal static class S3TestHelpers
         using var ms = new MemoryStream();
         await resp.ResponseStream.CopyToAsync(ms).ConfigureAwait(false);
         return ms.ToArray();
+    }
+
+    public static async Task<bool> ObjectExistsAsync(string endpoint, string accessKey, string secretKey, string bucket, string objectKey)
+    {
+        using var client = BuildRawClient(endpoint, accessKey, secretKey);
+        try
+        {
+            await client.GetObjectMetadataAsync(new Amazon.S3.Model.GetObjectMetadataRequest
+            {
+                BucketName = bucket,
+                Key = objectKey,
+            }).ConfigureAwait(false);
+            return true;
+        }
+        catch (Amazon.S3.AmazonS3Exception ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return false;
+        }
     }
 
     private static Amazon.S3.AmazonS3Client BuildRawClient(string endpoint, string accessKey, string secretKey)

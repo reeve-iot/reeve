@@ -1132,8 +1132,10 @@ object, an upload and a key listing, and a subscription to a device state feed i
 [limit of its own](#a-pooled-instances-device-state-feeds). An instance holds at most 64 handles in all, of which at
 most 4 are uploads, and the one that would exceed either limit is refused `handle_limit`. An upload is capped on its own because it holds the storage
 gate's lease from its open until its end, and the lease is a database connection inside a transaction for every backend.
-The cap is per instance and nothing bounds the uploads of a replica, and a lease that is held delays the drain of a
-storage migration. A second call on a handle that another call is using is refused `handle_busy`.
+A lease that is held delays the drain of a storage migration, so an upload is bounded twice more: the instances bound to one pool replica
+hold at most 16 uploads together (`MaxUploadsPerReplica`), and the seventeenth is refused `handle_limit` until one ends by commit, close,
+idle timeout, lifetime or unbinding; and an upload lives at most 15 minutes from its open (`UploadLifetime`), however steadily it is
+fed. A second call on a handle that another call is using is refused `handle_busy`.
 
 A read, an upload or a listing that has not been in use for 2 minutes is closed, and the next call on it is
 `handle_unknown`. The 2 minutes count the time between the plugin's calls to the host for that handle, from the end of
@@ -1169,7 +1171,7 @@ cannot be read, in a pool or in process.
 An upload that ends before its last bytes were handed to the storage stores nothing. `write.open` opens the handle and
 then starts the storage's put over the reading end of the pipe, so a refused open takes nothing from the storage;
 `write.commit` ends the pipe and waits for the put, with a budget of 2 minutes, and answers its result or its failure. An
-upload that is closed, idle for 2 minutes, left open when its instance ends, or failed in a chunk is aborted: the put's
+upload that is closed, idle for 2 minutes, open for 15 minutes, left open when its instance ends, or failed in a chunk is aborted: the put's
 token is cancelled and the put is awaited, so the storage sees an aborted stream and keeps no part of the object. The
 same holds when the plugin's call fails or is cancelled and when the pool is lost. Once the commit has handed the end of
 the stream to the storage, a commit that is cancelled or runs out of its budget is ambiguous, because a rename or a
