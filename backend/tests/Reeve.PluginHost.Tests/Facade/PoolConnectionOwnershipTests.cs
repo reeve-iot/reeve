@@ -29,7 +29,7 @@ public sealed class PoolConnectionOwnershipTests
     }
 
     [Fact]
-    public async Task An_acquire_carries_the_lease_owner_and_no_lane()
+    public async Task An_acquire_carries_the_instance_as_owner_and_no_lane()
     {
         await using var rig = new Rig();
         rig.AnswerAcquire("lease-1", 27_000);

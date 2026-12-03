@@ -460,7 +460,7 @@ internal sealed partial class PooledLeases(
                 new LeaseLostNotice(instanceId, leaseIds),
                 PoolLeaseJson.Default.LeaseLostNotice,
                 PoolProtocolJson.Default.PoolEmpty,
-                new PoolCallOptions(PooledLeaseLimits.LossDeliveryDeadline, Owner: instanceId.ToString("N"), Class: PoolCallClass.Reserved),
+                new PoolCallOptions(PooledLeaseLimits.LossDeliveryDeadline, Class: PoolCallClass.Reserved),
                 CancellationToken.None).ConfigureAwait(false);
             return Told.Acknowledged;
         }

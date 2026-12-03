@@ -289,7 +289,6 @@ public sealed class PooledLeasesTests
         notice.InstanceId.Should().Be(binding.InstanceId);
         notice.LeaseIds.Should().Equal(id);
         rig.Calls.ClassOf(LeaseTargets.Lost).Should().Equal(PoolCallClass.Reserved);
-        rig.Calls.OwnersOf(LeaseTargets.Lost).Should().Equal(binding.InstanceId.ToString("N"));
         lease.Disposals.Should().Be(0);
         rig.Leases.HeldBy(binding).Should().Be(1);
         rig.Replicas.Abandoned.Should().BeEmpty();

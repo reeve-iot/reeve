@@ -795,7 +795,7 @@ the order they were made and a deep backlog of one owner never delays another ow
 its owner's queue and counts neither toward the 48 nor toward the 16 of its owner; an urgent call beyond the 8 waits in
 one queue in arrival order that is served before any other. A reserved call takes one of 4 places of its own: it counts
 toward neither the 48, nor the 16 of its owner, nor the 8 urgent places, and beyond the 4 it waits in a queue of its own
-in arrival order, so it is never behind an urgent or an ordinary call. Exactly three calls are reserved, the ones whose
+in arrival order, so it is never behind an urgent or an ordinary call; a reserved call takes no owner place, whatever owner it carries. Exactly three calls are reserved, the ones whose
 delay costs a lease or a shutdown: `plugin.lease.lost` and `pool.shutdown` from the backend and `host.lease.check` from
 the pool. On the backend's side the urgent lane holds the create, start, stop, dispose, health and describe calls, and
 the reserved lane the loss notice and the supervisor's shutdown call, which is sent through the gate with the shutdown
@@ -819,8 +819,8 @@ written, and the session carries on; an answer that does not fit fails with `res
 
 The baseline host services call the backend through `host.log`, `host.audit`, `host.device-event`, `host.issue.raise`,
 `host.issue.clear`, `host.protect` and `host.unprotect`; each of these calls carries a 30 s deadline and the instance as
-its owner. The `host.lease.*` calls carry the instance's lease owner, with 30 s for acquire and release and 5 s for the
-check, and the `host.holder.*` calls carry 45 s and the instance's holder owner. The ordered calls (log, audit,
+its owner. The `host.lease.*` calls carry the instance as owner, with 30 s for acquire and release, and `host.lease.check` is
+a reserved call with 5 s; the `host.holder.*` calls carry 45 s and the instance as owner. The ordered calls (log, audit,
 device event and issues) also carry the instance's lane, so the backend handles one instance's ordered calls in the
 order they were sent; `host.protect` and `host.unprotect` carry no lane. Calls from the backend to the pool carry no
 lane: the manager's instance lane orders an instance's lifecycle calls, and the other calls to the pool are not ordered
@@ -1300,7 +1300,7 @@ between.
 Whenever the backend's mutex for a lease fires `Lost`, the backend tells the pool with `plugin.lease.lost`, a reserved
 call with a 2 s deadline (`PooledLeaseLimits.LossDeliveryDeadline`) that counts toward neither the 48 nor the 16 of the
 instance and waits behind no urgent call. Leases of one instance that are lost within 50 ms
-(`PooledLeaseLimits.LossBatchWindow`) of each other travel in one notice, which lists them all; the 2 s count from the
+(`PooledLeaseLimits.LossBatchWindow`) of the first loss that opens the window travel in one notice, which lists them all; the 2 s count from the
 moment the notice is sent. The
 backend does not dispose the lease: the pool releases it once the plugin has closed the connection, as an in-process
 plugin does. An answer, or the failure `instance_unknown`, is an acknowledgement. Anything else, no answer within 2 s

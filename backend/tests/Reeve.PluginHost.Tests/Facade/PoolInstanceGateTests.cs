@@ -59,7 +59,7 @@ public sealed class PoolInstanceGateTests
             await peer.EnteredAsync(instance.Id, PoolCallLimits.MaxOutstandingPerOwner).WaitAsync(Guard);
             caller.Queued.Should().Be(0);
 
-            for (var interval = 1; interval <= 3; interval++)
+            for (var interval = 1; interval <= 6; interval++)
             {
                 time.Advance(PoolLeaseLimits.CheckInterval);
                 await peer.ChecksAsync(interval).WaitAsync(Guard);

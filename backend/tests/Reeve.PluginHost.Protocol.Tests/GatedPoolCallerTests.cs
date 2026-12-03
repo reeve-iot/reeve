@@ -786,6 +786,109 @@ public sealed class GatedPoolCallerTests
     }
 
     [Fact]
+    public async Task A_queued_reserved_call_whose_deadline_passes_fails_and_frees_its_place()
+    {
+        await using var pair = new SessionPair();
+        var reserved = PoolCallLimits.MaxReservedOutstanding;
+        var peer = new GatedPeer(reserved + 2);
+        peer.Register(pair.B);
+        await pair.StartAsync();
+        using var caller = new GatedPoolCaller(pair.A, pair.TimeA);
+        var deadline = TimeSpan.FromSeconds(5);
+
+        var calls = Enumerable.Range(1, reserved).Select(number => Call(caller, number, new PoolCallOptions(Class: PoolCallClass.Reserved))).ToList();
+        for (var number = 1; number <= reserved; number++)
+        {
+            await peer.Entered(number).WaitAsync(HangGuard);
+        }
+
+        var waiting = Call(caller, reserved + 1, new PoolCallOptions(deadline, Class: PoolCallClass.Reserved));
+        var behind = Call(caller, reserved + 2, new PoolCallOptions(Class: PoolCallClass.Reserved));
+        caller.Queued.Should().Be(2);
+        pair.TimeA.Advance(deadline);
+
+        (await waiting.Invoking(task => task).Should().ThrowAsync<PoolCallException>().WaitAsync(HangGuard)).Which.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
+        caller.Queued.Should().Be(1);
+        peer.Release(1);
+        await peer.Entered(reserved + 2).WaitAsync(HangGuard);
+        peer.Seen.Should().NotContain(reserved + 1);
+        for (var number = 2; number <= reserved; number++)
+        {
+            peer.Release(number);
+        }
+
+        peer.Release(reserved + 2);
+        await Task.WhenAll(calls.Append(behind)).WaitAsync(HangGuard);
+    }
+
+    [Fact]
+    public async Task A_queued_reserved_call_that_is_cancelled_fails_and_frees_its_place()
+    {
+        await using var pair = new SessionPair();
+        var reserved = PoolCallLimits.MaxReservedOutstanding;
+        var peer = new GatedPeer(reserved + 2);
+        peer.Register(pair.B);
+        await pair.StartAsync();
+        using var caller = new GatedPoolCaller(pair.A, pair.TimeA);
+        using var cancellation = new CancellationTokenSource();
+
+        var calls = Enumerable.Range(1, reserved).Select(number => Call(caller, number, new PoolCallOptions(Class: PoolCallClass.Reserved))).ToList();
+        for (var number = 1; number <= reserved; number++)
+        {
+            await peer.Entered(number).WaitAsync(HangGuard);
+        }
+
+        var waiting = Call(caller, reserved + 1, new PoolCallOptions(Class: PoolCallClass.Reserved), cancellation.Token);
+        var behind = Call(caller, reserved + 2, new PoolCallOptions(Class: PoolCallClass.Reserved));
+        caller.Queued.Should().Be(2);
+        await cancellation.CancelAsync();
+
+        await waiting.Invoking(task => task).Should().ThrowAsync<OperationCanceledException>().WaitAsync(HangGuard);
+        caller.Queued.Should().Be(1);
+        peer.Release(1);
+        await peer.Entered(reserved + 2).WaitAsync(HangGuard);
+        peer.Seen.Should().NotContain(reserved + 1);
+        for (var number = 2; number <= reserved; number++)
+        {
+            peer.Release(number);
+        }
+
+        peer.Release(reserved + 2);
+        await Task.WhenAll(calls.Append(behind)).WaitAsync(HangGuard);
+    }
+
+    [Fact]
+    public async Task A_queued_reserved_call_fails_as_session_ended_when_the_session_ends()
+    {
+        await using var pair = new SessionPair();
+        var reserved = PoolCallLimits.MaxReservedOutstanding;
+        var peer = new GatedPeer(reserved + 1);
+        peer.Register(pair.B);
+        await pair.StartAsync();
+        using var caller = new GatedPoolCaller(pair.A, pair.TimeA);
+
+        var calls = Enumerable.Range(1, reserved).Select(number => Call(caller, number, new PoolCallOptions(Class: PoolCallClass.Reserved))).ToList();
+        for (var number = 1; number <= reserved; number++)
+        {
+            await peer.Entered(number).WaitAsync(HangGuard);
+        }
+
+        var waiting = Call(caller, reserved + 1, new PoolCallOptions(Class: PoolCallClass.Reserved));
+        caller.Queued.Should().Be(1);
+        await pair.StopAAsync();
+
+        (await waiting.Invoking(task => task).Should().ThrowAsync<PoolCallException>().WaitAsync(HangGuard)).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
+        caller.Queued.Should().Be(0);
+        peer.Seen.Should().NotContain(reserved + 1);
+        for (var number = 1; number <= reserved; number++)
+        {
+            peer.Release(number);
+        }
+
+        await Task.WhenAll(calls.Select(call => call.ContinueWith(_ => { }))).WaitAsync(HangGuard);
+    }
+
+    [Fact]
     public async Task A_queued_call_of_an_owner_whose_deadline_passes_fails_and_leaves_no_trace_of_the_owner()
     {
         await using var pair = new SessionPair();
