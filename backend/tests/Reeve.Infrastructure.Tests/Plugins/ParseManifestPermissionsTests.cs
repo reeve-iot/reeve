@@ -44,7 +44,7 @@ public sealed class ParseManifestPermissionsTests
     [Fact]
     public void All_valid_codes_parse_verbatim()
     {
-        var json = """, "permissions": ["devices.read","devices.control","scenes.control","settings","oauth.client","http.outbound","mqtt.outbound","cache","storage","plugins.invoke","users.push","http.endpoints","workloads.deploy","workloads.command","devices.events.write"], "hosts": ["*"]""";
+        var json = """, "permissions": ["devices.read","devices.control","scenes.control","settings","oauth.client","http.outbound","cache","storage","plugins.invoke","users.push","http.endpoints","workloads.deploy","workloads.command","devices.events.write"], "hosts": ["*"]""";
         Parse(json).Permissions.Codes.Should().BeEquivalentTo(Reeve.PluginAbstractions.PluginPermissions.All);
     }
 
@@ -212,24 +212,6 @@ public sealed class ParseManifestPermissionsTests
             .Permissions.DeviceTypeNames.Should().ContainSingle().Which.Should().Be("Climate");
     }
 
-    [Fact]
-    public void mqtt_outbound_satisfies_the_hosts_requirement_on_its_own()
-    {
-        var parsed = Parse(""", "permissions": ["mqtt.outbound"], "hosts": ["broker.example.test"]""");
-
-        parsed.Permissions.Codes.Should().Contain("mqtt.outbound");
-        parsed.Permissions.Hosts.Should().ContainSingle().Which.Should().Be("broker.example.test");
-    }
-
-    [Fact]
-    public void mqtt_outbound_without_hosts_is_rejected_rather_than_installed_deny_all()
-    {
-        var act = () => Parse(""", "permissions": ["mqtt.outbound"]""");
-
-        act.Should().Throw<PluginInstallFailedException>()
-            .Which.Message.Should().Contain("mqtt.outbound");
-    }
-
     [Theory]
     [InlineData(""", "permissions": ["mqtt"]""")]
     [InlineData(""", "permissions": [{"code":"mqtt","required":true}]""")]
@@ -244,12 +226,16 @@ public sealed class ParseManifestPermissionsTests
         refused.Message.Should().Contain("unknown code 'mqtt'");
     }
 
-    [Fact]
-    public void A_manifest_that_requests_mqtt_outbound_for_a_broker_the_owner_types_parses()
+    [Theory]
+    [InlineData(""", "permissions": ["mqtt.outbound"], "hosts": ["config:Host:host"]""")]
+    [InlineData(""", "permissions": [{"code":"mqtt.outbound","required":true}], "hosts": ["broker.example.test"]""")]
+    [InlineData(""", "permissions": ["devices.read","mqtt.outbound"], "hosts": ["*"]""")]
+    public void A_manifest_that_requests_mqtt_outbound_is_refused_as_an_unknown_code(string permissions)
     {
-        var parsed = Parse(""", "minBackendVersion": "8.10.0", "permissions": ["mqtt.outbound"], "hosts": ["config:Host:host"]""");
+        var act = () => Parse(permissions);
 
-        parsed.Permissions.Codes.Should().Equal("mqtt.outbound");
-        parsed.Permissions.Hosts.Should().Equal("config:Host:host");
+        var refused = act.Should().Throw<PluginInstallFailedException>().Which;
+        refused.Reason.Should().Be("invalid_manifest");
+        refused.Message.Should().Contain("unknown code 'mqtt.outbound'");
     }
 }

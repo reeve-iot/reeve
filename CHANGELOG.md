@@ -41,11 +41,22 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   `ClusterMutex` timing leaves less than 10 s of validity after a renewal interval. See
   [a pooled plugin's connection lease](docs/architecture/plugins.md#a-pooled-plugin-holds-its-connection-lease-through-the-backend).
 
+### Removed
+
+- The `mqtt.outbound` plugin permission code. `PluginPermissions.MqttOutbound` is gone from the plugin SDK, and an
+  install or update whose manifest requests `mqtt.outbound` is refused with `invalid_manifest` as an unknown code. A
+  release installed earlier still loads, and the code in its manifest and stored grant wires nothing, as it already
+  did since 1.2.0. The official Zigbee2MQTT, Home Assistant MQTT discovery and Frigate detections releases from 1.2.0
+  request no MQTT code.
+
 ### Fixed
 
 - An observation that completes just as an idle session writer starts waiting is appended to the stream at once. Before,
   the writer could miss the wake-up and hold the observation until its next heartbeat, up to one heartbeat interval
   (1 s by default) later.
+- A native plugin instance whose start fails no longer stays in memory when the plugin, or the host on its behalf,
+  serialized one of the plugin's types with `System.Text.Json` before the failure. Before, every failed attempt of an
+  instance that kept failing to start stayed loaded until a native plugin instance next stopped.
 
 ## [1.2.0] - 2026-12-01
 

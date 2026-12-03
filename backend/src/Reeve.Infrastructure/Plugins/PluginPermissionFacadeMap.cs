@@ -25,7 +25,6 @@ internal static class PluginPermissionFacadeMap
     {
         PluginPermissions.HttpEndpoints,
         PluginPermissions.WorkloadsDeploy,
-        PluginPermissions.MqttOutbound,
     };
 
     public static readonly IReadOnlySet<string> BaselineRootMembers = new HashSet<string>(StringComparer.Ordinal)

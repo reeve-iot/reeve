@@ -12,11 +12,6 @@ public static class PluginPermissions
     public const string OAuthClient    = "oauth.client";
     public const string HttpOutbound   = "http.outbound";
 
-    /// <summary>Grants nothing. The host has no MQTT client; a plugin that talks to a broker opens its own connection.
-    /// The code is still accepted in a manifest, with its host list, so plugin releases that declare it keep
-    /// installing and their grants keep reading.</summary>
-    public const string MqttOutbound   = "mqtt.outbound";
-
     public const string Cache          = "cache";
     public const string Storage        = "storage";
     public const string PluginsInvoke  = "plugins.invoke";
@@ -43,13 +38,13 @@ public static class PluginPermissions
     public static readonly IReadOnlyList<string> All = new[]
     {
         DevicesRead, DevicesControl, ScenesControl, Settings, OAuthClient,
-        HttpOutbound, MqttOutbound, Cache, Storage, PluginsInvoke, UsersPush, HttpEndpoints,
+        HttpOutbound, Cache, Storage, PluginsInvoke, UsersPush, HttpEndpoints,
         WorkloadsDeploy, WorkloadsCommand, DevicesEventsWrite,
     };
 
     /// <summary>The codes the <c>hosts</c> axis serves: every code that opens a socket AS the plugin, on a
     /// transport where the operator picks the peer. Declaring one REQUIRES hosts, and hosts requires one.</summary>
-    public static readonly IReadOnlyList<string> HostScopedCodes = new[] { HttpOutbound, MqttOutbound };
+    public static readonly IReadOnlyList<string> HostScopedCodes = new[] { HttpOutbound };
 
     /// <summary>The codes the <c>deviceTypes</c> axis serves — every code whose reach over ANOTHER plugin's
     /// devices that scope narrows. A list, not a pair, so a fourth such code cannot be forgotten here.</summary>

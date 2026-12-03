@@ -35,7 +35,7 @@ reference (`X_REF`):
 
 `Database:Password`, `Redis:Password`, `Authentication:Jwt:SigningKey`, `Authentication:Oidc:StateSigningKey`,
 `BootstrapAdmin:InitialPassword`, `Metrics:BearerToken`,
-`Plugins:GitHubToken`, `Plugins:OfficialIndexToken`, `MatterBridge:WorkloadToken`, `Cameras:MediaPlane:Password`, `Cameras:MediaPlane:IngestSecret`,
+`Plugins:GitHubToken`, `MatterBridge:WorkloadToken`, `Cameras:MediaPlane:Password`, `Cameras:MediaPlane:IngestSecret`,
 `DataProtection:Kek` and `DataProtection:KekPrevious`, the `Token` of every index in `Managed:Indexes:Indexes`, the
 `ClientSecret` of every provider in `Managed:Oidc:Providers` and the `SecretKey` of every provider in
 `Managed:ObjectStorage:Providers`.
@@ -48,7 +48,7 @@ reference (`X_REF`):
 | Names exempt from that warning | The whole `SecretProviders__*` tree and any name ending in `__File` or `__Ref` (double underscore). A mistyped `X__File` is therefore not warned about: the secret-source convention uses a single underscore |
 | A file source | Waited for under one shared start-up deadline, `REEVE_SECRET_FILE_TIMEOUT_SECONDS` (default 120, clamped to 1-3600). It must become non-empty after dropping at most one trailing LF or CRLF. Files are checked for changes once a second |
 | A reference source | Resolved before the host listens. Transient provider outages are retried for at most `REEVE_SECRET_REF_TIMEOUT_SECONDS` (default 240, clamped to 1-3600); then the process exits naming the setting, the provider and the failure kind. A bad reference, an access denial or a TLS certificate failure stops at once. Retry logs name the setting and provider, never the value. Keep the start-up probe budget longer than this timeout; the chart refuses values that break that relationship |
-| Picking up a change | A setting read only at start (the database and Redis connection strings, the JWT and metrics setup) keeps its first value until a restart. Monitor-backed settings reload in place: a changed `_FILE` source of `Plugins:OfficialIndexToken` applies live. A changed `_REF` source always needs a restart, because start-up-resolved settings are not part of the periodic reference refresh |
+| Picking up a change | A setting read only at start (the database and Redis connection strings, the JWT and metrics setup) keeps its first value until a restart. Monitor-backed settings reload in place: a changed `_FILE` source of `Plugins:GitHubToken` applies live. A changed `_REF` source always needs a restart, because start-up-resolved settings are not part of the periodic reference refresh |
 
 Reference syntax and provider setup are in [external secret providers](#external-secret-providers) below.
 
@@ -651,7 +651,6 @@ it; on the Manual provider, render the artifacts again and deploy them.
 | `Plugins:PluginsDirectory` | `plugins` | The bundled plugin directory inside the image, relative to the application |
 | `Plugins:CustomPluginsDirectory` | unset; `/var/lib/reeve/plugins` in Compose and the chart | Persistent install root. Installs go here when it is set, otherwise to the bundled directory; types load from the bundled directory first, then this one. Per-repository directories are made private to the backend user where the file system supports it. A type whose directories sit here with no installation record is refused at boot and its directories deleted; this does not apply when the install root is the image's own directory |
 | `Plugins:GitHubToken` | unset | Token for the GitHub API, lifting the anonymous limit of 60 requests an hour. A GitHub plugin repository's own credential is used in its place for that repository. Any [secret source](#secret-settings-and-their-sources); never logged or stored |
-| `Plugins:OfficialIndexToken` | unset | A GitHub token sent with the requests that fetch the official plugin index and with requests to the plugin repositories and image registries the index lists. The index is public, so the token is only needed to lift GitHub's anonymous rate limit when the index is fetched often. Any [secret source](#secret-settings-and-their-sources); a changed `_FILE` source applies live |
 | `Plugins:TypeCatchUpTimeout` | `00:00:20` | How long a request for an installed type this replica has not loaded yet waits for it to load before answering a retryable 503. It covers fetching the artifact, and must stay under the ingress read timeout. A config-flow submit may spend it on top of the step's own timeout. A replica that keeps answering 503 for a type needs a restart; a replica in safe mode loads no plugin types |
 | `Plugins:TypeCatchUpRetryDelay`, `Plugins:TypeCatchUpRetryMaxDelay` | `00:00:15`, `00:05:00` | Backoff of a plugin-type or instance generation whose work failed: the wait doubles from the first value up to the second, until a pass finds nothing left to fix |
 | `Plugins:RuntimePublishWindow` | `00:00:00.250` | How long the runtime coalesces instance state changes before publishing them |
@@ -1377,10 +1376,6 @@ Prometheus scraper) must read the same value and does not resolve provider refer
 `redis.builtin.passwordSource` (which also refuses `file`),
 `adapters.matterBridge.workloadTokenSource`, `adapters.matterBridge.dacKeySource`,
 `cameras.mediaPlane.auth.passwordSource`, `cameras.mediaPlane.ingest.secretSource` and `metrics.bearerTokenSource`.
-
-The optional GitHub token for the official plugin index (`Plugins:OfficialIndexToken`) has no chart value; set it through
-`backend.extraEnv` as `Plugins__OfficialIndexToken_REF` (for example `home:plugins/index#token`) or
-`Plugins__OfficialIndexToken_FILE`.
 
 Startup secret references are resolved before the backend listens. Transient provider outages are retried for
 `backend.secretReferenceTimeoutSeconds`; past it the process exits and the pod restarts into `CrashLoopBackOff`

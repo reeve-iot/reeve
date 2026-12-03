@@ -1805,9 +1805,6 @@ public sealed partial class PluginRepositoryService(
 
         if (request.CredentialId is Guid credentialId)
         {
-            if (credentialId == Reeve.Infrastructure.Persistence.SeedData.SeedIds.OfficialIndexCredentialId)
-                throw new ArgumentException("The official-index credential cannot be assigned to a repository.");
-
             if (!await db.RepositoryCredentials.AnyAsync(c => c.Id == credentialId, cancellationToken))
                 throw new ArgumentException($"Repository credential '{credentialId}' does not exist.");
         }
