@@ -3,10 +3,10 @@ using AwesomeAssertions;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Egress;
 using Reeve.PluginHost.Facade;
+using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Xunit;
-using Reeve.PluginHost.Protocol;
 
 namespace Reeve.PluginHost.Tests.Egress;
 

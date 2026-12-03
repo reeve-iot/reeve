@@ -2,10 +2,10 @@ using System.Text.Json.Serialization.Metadata;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Infrastructure.Plugins.Cluster.HolderCalls;
 using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
-using Reeve.PluginHost.Protocol;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 

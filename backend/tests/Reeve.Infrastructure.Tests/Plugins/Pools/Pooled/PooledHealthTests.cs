@@ -2,11 +2,11 @@ using AwesomeAssertions;
 using Microsoft.Extensions.Time.Testing;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Xunit;
-using Reeve.PluginHost.Protocol;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 

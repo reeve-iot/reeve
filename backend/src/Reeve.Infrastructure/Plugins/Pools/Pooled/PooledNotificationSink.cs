@@ -1,8 +1,8 @@
 using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
-using Reeve.PluginHost.Protocol;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 

@@ -1,8 +1,8 @@
 using AwesomeAssertions;
 using Reeve.PluginHost.Instances;
+using Reeve.PluginHost.Protocol;
 using Reeve.Tests.Shared;
 using Xunit;
-using Reeve.PluginHost.Protocol;
 
 namespace Reeve.PluginHost.Tests;
 

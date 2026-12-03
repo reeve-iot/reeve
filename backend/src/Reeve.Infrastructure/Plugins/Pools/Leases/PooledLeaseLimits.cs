@@ -1,4 +1,3 @@
-using Reeve.PluginHost.Protocol;
 namespace Reeve.Infrastructure.Plugins.Pools.Leases;
 
 internal static class PooledLeaseLimits

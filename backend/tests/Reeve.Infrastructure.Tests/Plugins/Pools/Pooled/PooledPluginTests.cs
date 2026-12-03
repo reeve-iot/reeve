@@ -7,6 +7,7 @@ using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Discovery;
 using Reeve.PluginAbstractions.Reload;
 using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
@@ -24,7 +25,6 @@ using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Tests.Shared;
 using Xunit;
-using Reeve.PluginHost.Protocol;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 

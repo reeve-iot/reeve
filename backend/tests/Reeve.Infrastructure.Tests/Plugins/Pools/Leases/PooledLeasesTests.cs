@@ -5,11 +5,11 @@ using Reeve.Infrastructure.Plugins.Pools.Leases;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
 using Reeve.PluginHost.Facade;
+using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Xunit;
-using Reeve.PluginHost.Protocol;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Leases;
 

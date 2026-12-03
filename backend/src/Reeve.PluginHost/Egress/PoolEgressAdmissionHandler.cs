@@ -1,7 +1,7 @@
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Facade;
-using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol;
+using Reeve.PluginHost.Protocol.Plugins;
 
 namespace Reeve.PluginHost.Egress;
 
