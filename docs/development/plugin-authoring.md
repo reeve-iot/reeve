@@ -449,7 +449,9 @@ its token is live fails the node as any other exception. The log lines of a bloc
 logger you get, without the workflow execution and node properties. The executions of one plugin type's blocks hold at
 most 16 of the pool's 48 call places per replica; the blocks of up to two pooled types can hold their 16 without
 delaying any instance, and the blocks of three types that all run long executions at once fill the 48 and make instance
-calls of that replica wait.
+calls of that replica wait. The executions of one run that belong to one pooled plugin's blocks share one binding with
+at most 64 open reveal handles, so a run with more than 64 concurrent executions of that plugin's blocks that each hold
+a sensitive input fails the extra ones with a non-retryable failure.
 
 ## Adapter frames on every replica
 

@@ -34,6 +34,8 @@ internal sealed partial class PooledScope : IAsyncDisposable
 
     public string AssemblySha256 { get; }
 
+    public bool IsRunning => !Ended.IsCancellationRequested && calls.IsPublished(ReplicaId);
+
     public async Task<TResponse> CallAsync<TRequest, TResponse>(
         string target,
         TRequest request,
@@ -43,7 +45,7 @@ internal sealed partial class PooledScope : IAsyncDisposable
         CancellationToken cancellationToken,
         string? owner = null)
     {
-        if (Ended.IsCancellationRequested || !calls.IsPublished(ReplicaId))
+        if (!IsRunning)
         {
             throw PooledCallFailures.PoolNotRunning();
         }

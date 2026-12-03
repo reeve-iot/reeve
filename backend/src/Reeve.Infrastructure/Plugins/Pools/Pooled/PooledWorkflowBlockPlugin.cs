@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Reeve.Contracts.Serialization;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using ReeveWorkflow.Abstractions;
@@ -7,8 +8,6 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 internal sealed class PooledWorkflowBlockPlugin(PooledBlockOwner owner, string blockTypeId, IReadOnlySet<string> sensitiveInputs) : IWorkflowBlockPlugin
 {
-    private static readonly JsonSerializerOptions ConfigurationJson = new(JsonSerializerDefaults.Web);
-
     public async Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
         IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken)
     {
@@ -78,7 +77,7 @@ internal sealed class PooledWorkflowBlockPlugin(PooledBlockOwner owner, string b
 
             return value is null
                 ? JsonSerializer.SerializeToElement<object?>(null)
-                : JsonSerializer.SerializeToElement(value, value.GetType(), ConfigurationJson);
+                : JsonSerializer.SerializeToElement(value, value.GetType(), JsonSerializerOptionsDefaults.CanonicalWire);
         }
         catch (Exception exception) when (exception is InvalidOperationException or NotSupportedException or JsonException)
         {

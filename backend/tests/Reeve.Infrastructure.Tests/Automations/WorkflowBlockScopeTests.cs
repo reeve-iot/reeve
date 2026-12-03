@@ -31,8 +31,18 @@ public sealed class WorkflowBlockScopeTests : IDisposable
     private readonly IWorkflowExecutionNotifier _notifier = Substitute.For<IWorkflowExecutionNotifier>();
     private readonly IServiceScope _scope = Substitute.For<IServiceScope>();
     private readonly IServiceProvider _serviceProvider = Substitute.For<IServiceProvider>();
-    private readonly WorkflowBlockFacadeScope _facadeScope = new();
+    private readonly WorkflowBlockFacadeScope _facadeScope = NewFacadeScope();
     private readonly ReeveDbContext _db;
+
+    private static Reeve.Infrastructure.Plugins.Pools.Pooled.PooledBlockRuntime NoPoolRuntime() => new(
+        Substitute.For<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledScopes>(),
+        new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledBindings([], Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledBindings>.Instance),
+        new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledHandles(
+            new Microsoft.Extensions.Time.Testing.FakeTimeProvider(),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledHandles>.Instance));
+
+    private static WorkflowBlockFacadeScope NewFacadeScope() =>
+        new(NoPoolRuntime(), Microsoft.Extensions.Logging.Abstractions.NullLogger<WorkflowBlockFacadeScope>.Instance);
 
     public WorkflowBlockScopeTests()
     {
@@ -263,6 +273,7 @@ public sealed class WorkflowBlockScopeTests : IDisposable
         services.AddSingleton(hostFactory);
         services.AddSingleton(sysResolver);
         services.AddSingleton<ReeveWorkflowBlockSandbox>();
+        services.AddSingleton(NoPoolRuntime());
         services.AddWorkflowBlockFacadeScope();
         await using var provider = services.BuildServiceProvider();
         var factory = new PluginScopedWorkflowBlockFactory(
@@ -305,6 +316,7 @@ public sealed class WorkflowBlockScopeTests : IDisposable
         services.AddSingleton(hostFactory);
         services.AddSingleton(sysResolver);
         services.AddSingleton<ReeveWorkflowBlockSandbox>();
+        services.AddSingleton(NoPoolRuntime());
         services.AddWorkflowBlockFacadeScope();
         await using var provider = services.BuildServiceProvider();
         var acme = new PluginScopedWorkflowBlockFactory(
@@ -336,7 +348,7 @@ public sealed class WorkflowBlockScopeTests : IDisposable
     [Fact]
     public async Task Disposing_the_facade_scope_again_disposes_no_facade_twice()
     {
-        var scope = new WorkflowBlockFacadeScope();
+        var scope = NewFacadeScope();
         var first = AsyncOnlyFacade();
         var second = AsyncOnlyFacade();
         scope.Own(first);
@@ -353,7 +365,7 @@ public sealed class WorkflowBlockScopeTests : IDisposable
     [Fact]
     public void A_facade_that_fails_to_dispose_does_not_leave_the_rest_open_on_the_sync_path()
     {
-        var scope = new WorkflowBlockFacadeScope();
+        var scope = NewFacadeScope();
         var broken = AsyncOnlyFacade();
         ((IAsyncDisposable)broken).DisposeAsync().Returns(_ => ValueTask.FromException(new InvalidOperationException("boom")));
         var healthy = AsyncOnlyFacade();
@@ -370,7 +382,7 @@ public sealed class WorkflowBlockScopeTests : IDisposable
     [Fact]
     public async Task A_facade_that_fails_to_dispose_does_not_leave_the_rest_open_on_the_async_path()
     {
-        var scope = new WorkflowBlockFacadeScope();
+        var scope = NewFacadeScope();
         var broken = AsyncOnlyFacade();
         ((IAsyncDisposable)broken).DisposeAsync().Returns(_ => ValueTask.FromException(new InvalidOperationException("boom")));
         var healthy = AsyncOnlyFacade();

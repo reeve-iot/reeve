@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
+using Reeve.Infrastructure.Automations.Seams;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Messages;
@@ -216,6 +217,58 @@ public sealed class PooledWorkflowBlockPluginTests
     }
 
     [Fact]
+    public async Task A_scope_whose_replica_is_no_longer_published_is_replaced_at_the_next_execution()
+    {
+        await using var rig = await PooledBlockRig.StartAsync();
+        var factory = rig.Factory();
+        await using var run = rig.NewRun();
+        await ExecuteAsync(rig, factory, run);
+
+        await rig.Scopes.RelaunchAsync(2);
+        await ExecuteAsync(rig, factory, run);
+
+        rig.Scopes.Opened.Should().HaveCount(2);
+        rig.Scopes.Executed.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task A_waiter_cancelled_while_the_open_succeeds_leaves_the_scope_in_place_and_it_closes_with_the_run()
+    {
+        await using var rig = await PooledBlockRig.StartAsync();
+        var release = Gate<bool>();
+        rig.Scopes.OnOpen = async (_, _) => await release.Task;
+        var factory = rig.Factory();
+        var run = rig.NewRun();
+        using var cancel = new CancellationTokenSource();
+
+        var cancelled = ExecuteAsync(rig, factory, run, cancellationToken: cancel.Token);
+        await rig.Scopes.WaitForOpenedAsync(1);
+        await cancel.CancelAsync();
+        (await FailureAsync(() => cancelled)).Should().BeAssignableTo<OperationCanceledException>();
+        release.SetResult(true);
+        await ExecuteAsync(rig, factory, run);
+        await run.DisposeAsync().AsTask().WaitAsync(HangGuard);
+
+        await rig.Scopes.WaitForClosedAsync(1);
+        rig.Scopes.Opened.Should().ContainSingle();
+        rig.Scopes.Executed.Should().ContainSingle();
+    }
+
+    [Fact]
+    public void Only_an_open_that_did_not_succeed_is_forgotten_after_a_failed_wait()
+    {
+        var succeeded = Task.FromResult(1);
+        var faulted = Task.FromException<int>(new InvalidOperationException("open failed"));
+        var cancelled = Task.FromCanceled<int>(new CancellationToken(true));
+        var running = new TaskCompletionSource<int>().Task;
+
+        WorkflowBlockFacadeScope.OpenFailed(succeeded).Should().BeFalse();
+        WorkflowBlockFacadeScope.OpenFailed(faulted).Should().BeTrue();
+        WorkflowBlockFacadeScope.OpenFailed(cancelled).Should().BeTrue();
+        WorkflowBlockFacadeScope.OpenFailed(running).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task The_scope_carries_the_block_facade_s_host_services_and_the_described_assembly()
     {
         await using var rig = await PooledBlockRig.StartAsync();
@@ -255,7 +308,7 @@ public sealed class PooledWorkflowBlockPluginTests
     {
         await using var rig = await PooledBlockRig.StartAsync();
         var factory = rig.Factory();
-        var types = PooledBlockRig.TypesOf(factory);
+        var types = await PooledBlockRig.TypesOf(factory);
         await using var run = rig.NewRun();
         var when = new DateTimeOffset(2026, 6, 4, 10, 0, 0, TimeSpan.Zero);
 
@@ -279,7 +332,7 @@ public sealed class PooledWorkflowBlockPluginTests
     {
         await using var rig = await PooledBlockRig.StartAsync();
         var factory = rig.Factory();
-        var types = PooledBlockRig.TypesOf(factory);
+        var types = await PooledBlockRig.TypesOf(factory);
         rig.Scopes.OnExecute = (_, _, _) => Task.FromResult(Outputs(("Result", "done"), ("Count", 3), ("Stamp", "2026-06-04T10:00:00+00:00"), ("Gone", null), ("Extra", new { a = 1 })));
         await using var run = rig.NewRun();
 
@@ -297,7 +350,7 @@ public sealed class PooledWorkflowBlockPluginTests
     {
         await using var rig = await PooledBlockRig.StartAsync();
         var factory = rig.Factory();
-        var types = PooledBlockRig.TypesOf(factory);
+        var types = await PooledBlockRig.TypesOf(factory);
         rig.Scopes.OnExecute = (_, _, _) => Task.FromResult(Outputs(("Count", "not a number")));
         await using var run = rig.NewRun();
 
@@ -314,7 +367,7 @@ public sealed class PooledWorkflowBlockPluginTests
         var descriptor = PooledBlockRig.Block(inputs: [PooledBlockRig.Port("Handle", "Opaque")], outputs: [PooledBlockRig.Port("Result", "String")]);
         var factory = rig.Factory(descriptor);
         var registry = new WorkflowTypeRegistry([new WorkflowTypeRecord("Opaque", typeof(OpaqueValue))]);
-        var types = PooledBlockRig.TypesOf(factory, registry: registry);
+        var types = await PooledBlockRig.TypesOf(factory, registry: registry);
         await using var run = rig.NewRun();
 
         var failure = await FailureAsync(() => ExecuteAsync(rig, factory, run, Inputs(("Handle", new OpaqueValue())), types: types));

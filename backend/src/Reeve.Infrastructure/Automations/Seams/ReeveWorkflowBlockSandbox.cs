@@ -1,5 +1,4 @@
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
@@ -44,7 +43,7 @@ internal sealed class ReeveWorkflowBlockSandbox(ILoggerFactory loggerFactory) : 
 
 internal sealed partial class WorkflowBlockFacadeScope : IDisposable, IAsyncDisposable
 {
-    private readonly PooledBlockRuntime? pooled;
+    private readonly PooledBlockRuntime pooled;
     private readonly ILogger logger;
     private readonly CancellationTokenSource lifetime = new();
     private readonly Lock poolGate = new();
@@ -54,14 +53,13 @@ internal sealed partial class WorkflowBlockFacadeScope : IDisposable, IAsyncDisp
     private readonly SemaphoreSlim buildGate = new(1, 1);
     private bool disposed;
 
-    public WorkflowBlockFacadeScope(PooledBlockRuntime? pooled = null, ILogger<WorkflowBlockFacadeScope>? logger = null)
+    public WorkflowBlockFacadeScope(PooledBlockRuntime pooled, ILogger<WorkflowBlockFacadeScope> logger)
     {
         this.pooled = pooled;
-        this.logger = logger ?? NullLogger<WorkflowBlockFacadeScope>.Instance;
+        this.logger = logger;
     }
 
-    public PooledBlockRuntime Runtime =>
-        pooled ?? throw new InvalidOperationException("The workflow engine runs without plugin pools.");
+    public PooledBlockRuntime Runtime => pooled;
 
     public async Task<PooledScope> PoolScopeAsync(PooledBlockOwner owner, IPluginHostServices facade, CancellationToken engineToken)
     {
@@ -89,13 +87,13 @@ internal sealed partial class WorkflowBlockFacadeScope : IDisposable, IAsyncDisp
                 Forget(owner.PluginTypeId, open);
                 continue;
             }
-            catch (Exception) when (open.Value.IsCompleted)
+            catch (Exception) when (OpenFailed(open.Value))
             {
                 Forget(owner.PluginTypeId, open);
                 throw;
             }
 
-            if (scope.Ended.IsCancellationRequested && retries == 0)
+            if (!scope.IsRunning && retries == 0)
             {
                 Forget(owner.PluginTypeId, open);
                 StartClose(scope);
@@ -105,6 +103,8 @@ internal sealed partial class WorkflowBlockFacadeScope : IDisposable, IAsyncDisp
             return scope;
         }
     }
+
+    internal static bool OpenFailed(Task open) => open.IsFaulted || open.IsCanceled;
 
     private Task<PooledScope> OpenPoolScopeAsync(PooledBlockRuntime runtime, PooledBlockOwner owner, IPluginHostServices facade) =>
         Task.Run(() => runtime.Scopes.OpenAsync(

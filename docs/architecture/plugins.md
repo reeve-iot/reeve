@@ -1355,8 +1355,8 @@ be retried. Every attempt opens the run's scope for the plugin type, or reuses i
   under a token of the run's facade scope, so an execution that is cancelled while it waits leaves the open to the
   others, and an open that failed is not kept: the next execution opens again. An execution waits for the open under
   its own token, and for the replica as the open does, so an attempt that meets a pool still relaunching waits for it
-  inside the node's timeout instead of spending its attempts. A scope that has ended is closed in the background and
-  replaced at the next execution.
+  inside the node's timeout instead of spending its attempts. A scope that has ended, or whose replica is no longer
+  published, is closed in the background and replaced at the next execution.
 - The open is made from the assembly the loader chose for the plugin type. The proxy does not choose a path.
 - The call is `plugin.block.execute` under the owner `type:<id>/blocks`, with the engine's token and no deadline.
 - The end of the run scope starts the close of its pool scopes and does not wait for them, because the backend never
@@ -1365,13 +1365,13 @@ be retried. Every attempt opens the run's scope for the plugin type, or reuses i
   run by up to 30 s, and a host call a late block makes in that time meets disposed host services and is refused.
 
 The proxy writes every input with the writer of its port type, `ClosedPortType.ToJson` of the node's `context.Types`; an
-input with no entry there, such as a configuration key, is written with the backend's serializer, and a null crosses as
+input with no entry there, such as a configuration key, is written with the backend's canonical wire serializer (web defaults), and a null crosses as
 JSON null. A port type that cannot be written as JSON fails the attempt with the code `plugin-block-input-not-carried`
 and names the port. It reads each declared output back with `ClosedPortType.FromJson`, a JSON null as null and an output
 without a port type as its `JsonElement`; an output that does not read as its port type fails with
 `block-output-type-mismatch` and names the output.
 
-A node that holds a stored secret for an input the block declares sensitive gets a reveal handle: the proxy opens one
+A node whose inputs hold an input the block declares sensitive gets a reveal handle: the proxy opens one
 handle on the scope's binding for the length of the call, holding the context's `Secrets` and the inputs it sent. The
 `host.block.secret.reveal` call finds the handle under the binding it arrived on, reveals the value the backend sent for
 the input through the context's `Secrets.RevealAsync` and never reads a value from the pool; an input the backend did
@@ -1391,7 +1391,8 @@ relaunch. The failures of a call map as follows:
 | `block_failed`, kind `coded` | an exception with the code the block's exception carried |
 | `block_failed`, kind `http` | an `HttpRequestException` |
 | `block_failed`, kind `task_cancelled` | a `TaskCanceledException` |
-| `block_failed`, kind `other`, `block_unknown` and `plugin_failed` (including an `OperationCanceledException` the block threw while its call was live) | a plain failure whose message starts with the block exception's type name |
+| `block_failed`, kind `other`, and `plugin_failed` (including an `OperationCanceledException` the block threw while its call was live) | a plain failure whose message starts with the block exception's type name |
+| `block_unknown` | a plain failure naming the block type |
 | `block_output_not_carried` | the code `block-output-type-mismatch`, naming the output |
 | `session_ended` or a scope that ended | the code `plugin-pool-lost` |
 | `request_too_large` | the code `plugin-block-input-too-large`, naming the one-call limit of 1048576 bytes |
@@ -1450,13 +1451,15 @@ exception's message cut with `PoolCallLimits.CutMessage`:
 `TaskCanceledException` of the block into the `task_cancelled` failure while its token is not cancelled; a cancelled
 token ends the call as a cancelled call.
 
-A secret input is revealed in the backend only. The request carries a reveal handle when the node holds a stored
-secret, and the block's `Secrets.RevealAsync(input, value, token)` then calls `host.block.secret.reveal` with a
-`BlockSecretRevealRequest` of the scope's subject id, the handle and the input name, under the type's owner and with the
+A secret input is revealed in the backend only. The request carries a reveal handle when the node's inputs hold an
+input the block declares sensitive, and the block's `Secrets.RevealAsync(input, value, token)` then calls
+`host.block.secret.reveal` with a `BlockSecretRevealRequest` of the scope's subject id, the handle and the input name, under the type's owner and with the
 default deadline of a host call, so the reveals of a type share the type's sixteen host-call places with every other
 host call of its scopes. The answer is a `BlockSecretRevealResponse` of the plaintext entries, or null Values for an
 input that holds no stored secret, and the block then gets its value unchanged, as it does without a handle. One reveal
-of an execution runs at a time. A refused reveal whose fault data holds `workflowCode` reaches the block as a pool-side
+of an execution runs at a time. The executions of one run for one type share one binding, which holds at most 64 open
+handles (`PooledHandleLimits.MaxPerInstance`): the execution that would open the 65th handle at the same time fails
+with a non-retryable `PooledBlockException`. A refused reveal whose fault data holds `workflowCode` reaches the block as a pool-side
 exception that implements `IWorkflowCodedException` with that code, so a library refusal such as `secret-unresolved`
 keeps its code and ends the call as `block_failed` of kind `coded`; any other fault reaches it as a
 `HostCallFailedException`.

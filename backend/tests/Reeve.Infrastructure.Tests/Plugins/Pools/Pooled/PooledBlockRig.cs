@@ -144,7 +144,7 @@ internal sealed class PooledBlockRig : IAsyncDisposable
             };
     }
 
-    public static IReadOnlyDictionary<string, ClosedPortType> TypesOf(
+    public static async Task<IReadOnlyDictionary<string, ClosedPortType>> TypesOf(
         PooledWorkflowBlockFactory factory, IReadOnlyDictionary<string, object?>? literals = null, IWorkflowTypeRegistry? registry = null)
     {
         var mappings = new Dictionary<string, object?>();
@@ -166,11 +166,11 @@ internal sealed class PooledBlockRig : IAsyncDisposable
             ],
         };
         var typeRegistry = registry ?? TestTypeRegistry.Create();
-        var result = WorkflowCompiler.CompileAsync(
+        var result = await WorkflowCompiler.CompileAsync(
             definition,
             new OneBlock(BlockShape.FromPlugin(factory, typeRegistry)),
             CanvasSignature.Empty,
-            new CompilationOptions { TypeRegistry = typeRegistry }).GetAwaiter().GetResult();
+            new CompilationOptions { TypeRegistry = typeRegistry }).WaitAsync(HangGuard);
         Assert.True(result.Diagnostics.Count == 0 && result.Fault is null, "The fixture workflow must compile.");
         return result.Program!.Canvases.Single().Nodes.Single(node => node.NodeId == "n").Types;
     }
