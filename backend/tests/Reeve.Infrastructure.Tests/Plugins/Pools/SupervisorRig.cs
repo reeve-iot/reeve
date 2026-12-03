@@ -2,6 +2,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools;
 
@@ -34,17 +35,17 @@ internal sealed class SupervisorRig : IAsyncDisposable
 
     public Task StopAsync() => Supervisor.StopAsync(CancellationToken.None).WaitAsync(HangGuard);
 
-    public async Task<(FakePoolProcess Process, FakePool Pool, PoolReplica Replica)> PublishAsync(int launchNumber)
+    public async Task<(FakePoolProcess Process, FakePool Pool, PoolReplica Replica)> PublishAsync(int launchNumber, Action<PoolSession>? register = null)
     {
         var process = await Launcher.LaunchNumberAsync(launchNumber).WaitAsync(HangGuard);
-        var pool = await ConnectAsync(process);
+        var pool = await ConnectAsync(process, register: register);
         var replica = await Supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
         return (process, pool, replica);
     }
 
-    public async Task<FakePool> ConnectAsync(FakePoolProcess process, Guid? replicaId = null, string poolId = PoolIds.Default, bool answersShutdown = true, Action? onShutdown = null)
+    public async Task<FakePool> ConnectAsync(FakePoolProcess process, Guid? replicaId = null, string poolId = PoolIds.Default, bool answersShutdown = true, Action? onShutdown = null, Action<PoolSession>? register = null)
     {
-        var pool = await FakePool.ConnectAsync(process, replicaId, poolId, answersShutdown, onShutdown);
+        var pool = await FakePool.ConnectAsync(process, replicaId, poolId, answersShutdown, onShutdown, register);
         pools.Add(pool);
         return pool;
     }

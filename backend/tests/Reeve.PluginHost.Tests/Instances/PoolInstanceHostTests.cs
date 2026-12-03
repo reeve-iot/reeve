@@ -33,7 +33,7 @@ public sealed class PoolInstanceHostTests
 
         var descriptor = await rig.CallAsync(
             LifecycleTargets.Describe,
-            new DescribeTypeRequest(rig.CreateRequest(Guid.NewGuid()).AssemblyPath, "pool-fixture"),
+            new DescribeTypeRequest(rig.CreateRequest(Guid.NewGuid()).Grant.AssemblyPath, "pool-fixture"),
             PoolPluginJson.Default.DescribeTypeRequest,
             PoolPluginJson.Default.PluginTypeDescriptor,
             null,
@@ -817,7 +817,7 @@ public sealed class PoolInstanceHostTests
         await using var rig = await PoolRig.StartAsync();
         var id = Guid.NewGuid();
         var probe = rig.NewProbe();
-        await rig.CreateAsync(rig.CreateRequest(id, probe, ("holder", "record")) with { Facades = [HostFacades.ConnectionOwnership] }).WaitAsync(HangGuard);
+        await rig.CreateAsync(rig.CreateRequest(id, probe, ("holder", "record")).With(grant => grant with { Facades = [HostFacades.ConnectionOwnership] })).WaitAsync(HangGuard);
 
         await SendAsync(rig, id, call, forwarded: true);
 
@@ -834,7 +834,7 @@ public sealed class PoolInstanceHostTests
         await using var rig = await PoolRig.StartAsync();
         var id = Guid.NewGuid();
         var probe = rig.NewProbe();
-        await rig.CreateAsync(rig.CreateRequest(id, probe, ("holder", "record")) with { Facades = [HostFacades.ConnectionOwnership] }).WaitAsync(HangGuard);
+        await rig.CreateAsync(rig.CreateRequest(id, probe, ("holder", "record")).With(grant => grant with { Facades = [HostFacades.ConnectionOwnership] })).WaitAsync(HangGuard);
 
         await SendAsync(rig, id, call, forwarded: false);
         await SendAsync(rig, id, call, forwarded: true);
@@ -853,8 +853,8 @@ public sealed class PoolInstanceHostTests
         await using var rig = await PoolRig.StartAsync();
         var invalid = Guid.NewGuid();
         var again = Guid.NewGuid();
-        await rig.CreateAsync(rig.CreateRequest(invalid, null, ("holder", "rethrow"), ("holder-resource", "")) with { Facades = [HostFacades.ConnectionOwnership] }).WaitAsync(HangGuard);
-        await rig.CreateAsync(rig.CreateRequest(again, null, ("holder", "rethrow")) with { Facades = [HostFacades.ConnectionOwnership] }).WaitAsync(HangGuard);
+        await rig.CreateAsync(rig.CreateRequest(invalid, null, ("holder", "rethrow"), ("holder-resource", "")).With(grant => grant with { Facades = [HostFacades.ConnectionOwnership] })).WaitAsync(HangGuard);
+        await rig.CreateAsync(rig.CreateRequest(again, null, ("holder", "rethrow")).With(grant => grant with { Facades = [HostFacades.ConnectionOwnership] })).WaitAsync(HangGuard);
 
         var argument = await Assert.ThrowsAsync<PoolCallException>(() => rig.ResyncAsync(invalid).WaitAsync(HangGuard));
         var secondHop = await Assert.ThrowsAsync<PoolCallException>(() => rig.ResyncForwardedAsync(again, true).WaitAsync(HangGuard));
@@ -874,7 +874,7 @@ public sealed class PoolInstanceHostTests
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static async Task<string> FailedCreateCodeAsync(PoolRig rig)
     {
-        var request = rig.CreateRequest(Guid.NewGuid()) with { PluginTypeId = "pool-fixture-json" };
+        var request = rig.CreateRequest(Guid.NewGuid()).With(grant => grant with { PluginTypeId = "pool-fixture-json" });
         try
         {
             await rig.CreateAsync(request);

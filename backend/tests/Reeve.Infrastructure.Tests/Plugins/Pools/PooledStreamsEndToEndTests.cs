@@ -120,7 +120,7 @@ public sealed class PooledStreamsEndToEndTests : PooledManagerTestBase, IAsyncLi
         var replica = await container.Supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
         RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard));
         await probe.WaitForLineAsync($"started {replica.ProcessId}");
-        var binding = container.Instances.Find(_instanceId, replica.ReplicaId)
+        var binding = container.Bindings.FindInstance(_instanceId, replica.ReplicaId)
             ?? throw new InvalidOperationException("The started instance is not bound to the pool replica.");
         var input = manager.GetInputPlugin(_instanceId)
             ?? throw new InvalidOperationException("The started instance exposes no input plugin.");

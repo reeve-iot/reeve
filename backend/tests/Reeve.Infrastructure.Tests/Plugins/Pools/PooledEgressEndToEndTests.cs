@@ -156,7 +156,7 @@ public sealed class PooledEgressEndToEndTests : PooledManagerTestBase, IAsyncLif
 
         probe.Lines().Should().Contain("no-http-egress").And.NotContain(line => line.StartsWith("fetch "));
         container.Creates.Created.Count.Should().Be(1);
-        (container.Creates.Created[0].Egress is null).Should().BeTrue("the instance is created without egress settings");
+        (container.Creates.Created[0].Grant.Egress is null).Should().BeTrue("the instance is created without egress settings");
         target.Accepted.Should().Be(0);
     }
 
@@ -170,7 +170,7 @@ public sealed class PooledEgressEndToEndTests : PooledManagerTestBase, IAsyncLif
         RequireOk(await Guarded(manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None), "the instance to start"));
         await FetchAsync();
         container.Creates.Created.Count.Should().Be(1);
-        var firstSettings = container.Creates.Created[0].Egress!;
+        var firstSettings = container.Creates.Created[0].Grant.Egress!;
         container.Grants.Authenticate(Encoding.UTF8.GetBytes(firstSettings.Username), Encoding.UTF8.GetBytes(firstSettings.Password))
             .Should().NotBeNull("the running instance's credentials authenticate");
         var restarted = new TaskCompletionSource<CallResult>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -199,7 +199,7 @@ public sealed class PooledEgressEndToEndTests : PooledManagerTestBase, IAsyncLif
         second.ProcessId.Should().NotBe(first.ProcessId);
         probe.Lines().Count(line => line == "fetch 200").Should().Be(2);
         container.Creates.Created.Count.Should().Be(2);
-        var secondSettings = container.Creates.Created[^1].Egress!;
+        var secondSettings = container.Creates.Created[^1].Grant.Egress!;
         secondSettings.Username.Should().Be(firstSettings.Username);
         (secondSettings.Password == firstSettings.Password).Should().BeFalse("a restart draws a new password");
         container.Grants.Authenticate(Encoding.UTF8.GetBytes(firstSettings.Username), Encoding.UTF8.GetBytes(firstSettings.Password))

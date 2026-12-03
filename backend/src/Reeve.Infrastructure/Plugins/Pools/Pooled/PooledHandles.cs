@@ -49,11 +49,11 @@ internal sealed class PooledHandleUse<T>(T resource, Action release) : IDisposab
 }
 
 internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<PooledHandles> logger)
-    : IPooledInstanceCleanup, IAsyncDisposable, IDisposable
+    : IPooledBindingCleanup, IAsyncDisposable, IDisposable
 {
     private readonly object gate = new();
 
-    [SingleNodeState("The handles the instances of this process opened in this replica. A peer replica holds its own, a restarted process starts with none, and the pool that held the other end of a handle is gone with the process.")]
+    [SingleNodeState("The handles the bindings of this process opened in this replica. A peer replica holds its own, a restarted process starts with none, and the pool that held the other end of a handle is gone with the process.")]
     private readonly Dictionary<PooledBinding, Dictionary<Guid, Entry>> table = [];
 
     private readonly HashSet<Entry> closing = [];
@@ -77,7 +77,7 @@ internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<P
         {
             if (disposed || unbound.TryGetValue(binding, out _))
             {
-                refusal = new PoolCallException(PluginCallCodes.InstanceUnknown, "The instance is no longer bound to this pool replica.");
+                refusal = new PoolCallException(PluginCallCodes.InstanceUnknown, "The binding is no longer bound to this pool replica.");
             }
             else
             {
@@ -101,7 +101,7 @@ internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<P
                 }
                 else if (handles.ContainsKey(handleId))
                 {
-                    refusal = new PoolCallException(HostFaultCodes.ArgumentInvalid, "The instance already holds a handle with that id.");
+                    refusal = new PoolCallException(HostFaultCodes.ArgumentInvalid, "The binding already holds a handle with that id.");
                 }
                 else
                 {
@@ -138,7 +138,7 @@ internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<P
                 || !handles.TryGetValue(handleId, out entry!)
                 || entry.Resource is not T)
             {
-                throw new PoolCallException(HandleCodes.Unknown, "The instance holds no such handle.");
+                throw new PoolCallException(HandleCodes.Unknown, "The binding holds no such handle.");
             }
 
             if (entry.InUse)
@@ -308,7 +308,7 @@ internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<P
         }
         catch (Exception exception)
         {
-            LogCloseFailed(logger, exception, entry.Binding.InstanceId, entry.HandleId);
+            LogCloseFailed(logger, exception, entry.Binding.SubjectId, entry.HandleId);
         }
     }
 
@@ -325,7 +325,7 @@ internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<P
         }
         catch (Exception exception)
         {
-            LogCloseFailed(logger, exception, entry.Binding.InstanceId, entry.HandleId);
+            LogCloseFailed(logger, exception, entry.Binding.SubjectId, entry.HandleId);
         }
     }
 
@@ -390,7 +390,7 @@ internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<P
             Detach(entry);
         }
 
-        LogClosedIdle(logger, entry.Binding.InstanceId, entry.HandleId, PooledHandleLimits.IdleTimeout);
+        LogClosedIdle(logger, entry.Binding.SubjectId, entry.HandleId, PooledHandleLimits.IdleTimeout);
         await DisposeEntryAsync(entry).ConfigureAwait(false);
     }
 
@@ -412,7 +412,7 @@ internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<P
             disposeNow = Detach(entry);
         }
 
-        LogClosedAtLifetime(logger, entry.Binding.InstanceId, entry.HandleId, entry.Lifetime);
+        LogClosedAtLifetime(logger, entry.Binding.SubjectId, entry.HandleId, entry.Lifetime);
         if (disposeNow)
         {
             await DisposeEntryAsync(entry).ConfigureAwait(false);
@@ -433,7 +433,7 @@ internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<P
         }
         catch (Exception exception)
         {
-            LogCloseFailed(logger, exception, entry.Binding.InstanceId, entry.HandleId);
+            LogCloseFailed(logger, exception, entry.Binding.SubjectId, entry.HandleId);
         }
         finally
         {
@@ -444,14 +444,14 @@ internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<P
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "The handle {HandleId:N} of the plugin instance {InstanceId:N} was closed after {IdleTimeout} without use.")]
-    private static partial void LogClosedIdle(ILogger logger, Guid instanceId, Guid handleId, TimeSpan idleTimeout);
+    [LoggerMessage(Level = LogLevel.Information, Message = "The handle {HandleId:N} of the binding subject {SubjectId:N} was closed after {IdleTimeout} without use.")]
+    private static partial void LogClosedIdle(ILogger logger, Guid subjectId, Guid handleId, TimeSpan idleTimeout);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "The handle {HandleId:N} of the plugin instance {InstanceId:N} was closed at its lifetime of {Lifetime}.")]
-    private static partial void LogClosedAtLifetime(ILogger logger, Guid instanceId, Guid handleId, TimeSpan lifetime);
+    [LoggerMessage(Level = LogLevel.Information, Message = "The handle {HandleId:N} of the binding subject {SubjectId:N} was closed at its lifetime of {Lifetime}.")]
+    private static partial void LogClosedAtLifetime(ILogger logger, Guid subjectId, Guid handleId, TimeSpan lifetime);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "A handle {HandleId:N} of the plugin instance {InstanceId:N} failed to close.")]
-    private static partial void LogCloseFailed(ILogger logger, Exception exception, Guid instanceId, Guid handleId);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A handle {HandleId:N} of the binding subject {SubjectId:N} failed to close.")]
+    private static partial void LogCloseFailed(ILogger logger, Exception exception, Guid subjectId, Guid handleId);
 
     private sealed class Entry(PooledBinding binding, Guid handleId, IAsyncDisposable resource)
     {

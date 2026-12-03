@@ -53,6 +53,17 @@ public sealed class PoolFactoryScanTests
         refusal.Code.Should().Be(PluginCallCodes.FactoryFailed);
     }
 
+    [Fact]
+    public void A_registration_whose_factories_throw_when_enumerated_is_refused_as_factory_failed()
+    {
+        var assembly = Load("PluginWithLazyFactories");
+
+        var refusal = Assert.Throws<PoolCallException>(() => PoolFactoryScan.Find(assembly, "anything"));
+
+        refusal.Code.Should().Be(PluginCallCodes.FactoryFailed);
+        refusal.Message.Should().Contain("enumerating the factories throws");
+    }
+
     private static System.Reflection.Assembly Load(string fixtureName)
     {
         var path = PoolFixtureAssemblies.PathOf(fixtureName);

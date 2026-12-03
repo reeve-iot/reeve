@@ -124,8 +124,8 @@ public sealed class StorageReadEndpointsTests
         var other = rig.BindInstance(rig.Storage);
         var handleId = (await rig.ReadOpenAsync("large")).HandleId!.Value;
 
-        var foreignRead = () => rig.ReadNextAsync(handleId, other.InstanceId);
-        var foreignClose = await rig.CloseAsync(handleId, other.InstanceId);
+        var foreignRead = () => rig.ReadNextAsync(handleId, other.SubjectId);
+        var foreignClose = await rig.CloseAsync(handleId, other.SubjectId);
 
         (await foreignRead.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HandleCodes.Unknown);
         foreignClose.Should().NotBeNull();
@@ -217,9 +217,9 @@ public sealed class StorageReadEndpointsTests
         await using var rig = await StorageEndpointRig.StartAsync();
         var without = rig.BindInstance(null);
 
-        var exists = () => rig.ExistsAsync("k", without.InstanceId);
-        var read = () => rig.ReadOpenAsync("k", without.InstanceId);
-        var list = () => rig.ListOpenAsync(null, without.InstanceId);
+        var exists = () => rig.ExistsAsync("k", without.SubjectId);
+        var read = () => rig.ReadOpenAsync("k", without.SubjectId);
+        var list = () => rig.ListOpenAsync(null, without.SubjectId);
 
         (await exists.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HostFaultCodes.FacadeNotGranted);
         (await read.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HostFaultCodes.FacadeNotGranted);

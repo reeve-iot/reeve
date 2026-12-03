@@ -16,9 +16,15 @@ public sealed class WireSecretsTests
     private static readonly Dictionary<Type, Func<object>> Holders = new()
     {
         [typeof(PoolEgressSettings)] = () => new PoolEgressSettings("127.0.0.1", 1080, "instance", Secret, 5000, 1048576),
-        [typeof(CreateInstanceRequest)] = () => new CreateInstanceRequest(
-            Guid.NewGuid(), Guid.NewGuid(), "reeve.demo", "/plugins/demo.dll", new Dictionary<string, string>(), "replica", [], true, [], 2, [],
+        [typeof(ScopeGrant)] = () => new ScopeGrant(
+            "reeve.demo", "/plugins/demo.dll", "ab12", "replica", [], true, [], 2, [],
             new PoolEgressSettings("127.0.0.1", 1080, "instance", Secret, 5000, 1048576)),
+        [typeof(CreateInstanceRequest)] = () => new CreateInstanceRequest(
+            Guid.NewGuid(), Guid.NewGuid(), new Dictionary<string, string>(),
+            new ScopeGrant("reeve.demo", "/plugins/demo.dll", "ab12", "replica", [], true, [], 2, [], new PoolEgressSettings("127.0.0.1", 1080, "instance", Secret, 5000, 1048576))),
+        [typeof(OpenScopeRequest)] = () => new OpenScopeRequest(
+            Guid.NewGuid(), Guid.NewGuid(),
+            new ScopeGrant("reeve.demo", "/plugins/demo.dll", "ab12", "replica", [], true, [], 2, [], new PoolEgressSettings("127.0.0.1", 1080, "instance", Secret, 5000, 1048576))),
         [typeof(OAuthRefreshContext)] = () => new OAuthRefreshContext("https://t.example/token", "client", Secret),
         [typeof(OAuthRefreshContextSetRequest)] = () => new OAuthRefreshContextSetRequest(Guid.NewGuid(), new OAuthRefreshContext("https://t.example/token", "client", Secret)),
         [typeof(OAuthClientTokenSet)] = () => new OAuthClientTokenSet(Secret, Secret + "-refresh", DateTimeOffset.UnixEpoch, "read"),

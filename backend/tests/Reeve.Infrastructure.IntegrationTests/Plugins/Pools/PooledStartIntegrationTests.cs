@@ -34,7 +34,7 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
     private readonly CapturingPoolLauncher launcher = new();
-    private readonly PooledInstances instances = new();
+    private readonly PooledBindings instances = new();
     private readonly PoolHostFakes fakes = PoolHostFakes.Create();
     private readonly List<ProbeFile> probes = [];
     private DefaultPoolSupervisor? supervisor;
@@ -141,7 +141,7 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
         await secondProbe.WaitForLineAsync(StoredSecret);
         firstProbe.Lines().Should().ContainInOrder("creating", "stopped", "disposed");
         first.IsInstanceRunning(instance).Should().BeTrue();
-        instances.BoundTo((await supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard)).ReplicaId).Should().Equal(instance);
+        instances.InstancesBoundTo((await supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard)).ReplicaId).Should().Equal(instance);
     }
 
     private static async Task Guarded(Task waited, string waitedFor)

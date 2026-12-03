@@ -53,7 +53,7 @@ internal sealed class PoolHostContainer : IAsyncDisposable
 
     public DefaultPoolSupervisor Supervisor => provider.GetRequiredService<DefaultPoolSupervisor>();
 
-    public PooledInstances Instances => provider.GetRequiredService<PooledInstances>();
+    public PooledBindings Bindings => provider.GetRequiredService<PooledBindings>();
 
     public PooledHandles Handles => provider.GetRequiredService<PooledHandles>();
 
@@ -146,7 +146,7 @@ internal sealed class PoolHostContainer : IAsyncDisposable
     public PoolLossRecovery NewLossRecovery(IPluginInstanceManager manager, IPoolReplicas? replicas = null)
     {
         var recovery = new PoolLossRecovery(
-            replicas ?? Replicas, Instances, manager, provider.GetRequiredService<ILogger<PoolLossRecovery>>());
+            replicas ?? Replicas, Bindings, manager, provider.GetRequiredService<ILogger<PoolLossRecovery>>());
         recoveries.Add(recovery);
         return recovery;
     }

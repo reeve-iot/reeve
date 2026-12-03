@@ -29,7 +29,7 @@ public sealed class HolderHostEndpointsTests
     {
         var ownership = new RecordingOwnership();
         await using var rig = await EndpointRig.StartAsync(ownership);
-        var id = rig.Binding.InstanceId;
+        var id = rig.Binding.SubjectId;
 
         await rig.CallAsync(LeaseTargets.HolderTypedCommand, new HolderTypedCommandRequest(id, Resource, Source, Command), PoolLeaseJson.Default.HolderTypedCommandRequest);
         await rig.CallAsync(LeaseTargets.HolderCommand, new HolderRawCommandRequest(id, Resource, Source, "toggle", "{\"on\":true}"), PoolLeaseJson.Default.HolderRawCommandRequest);
@@ -59,7 +59,7 @@ public sealed class HolderHostEndpointsTests
     {
         var ownership = new RecordingOwnership { Failure = failure };
         await using var rig = await EndpointRig.StartAsync(ownership);
-        var id = rig.Binding.InstanceId;
+        var id = rig.Binding.SubjectId;
 
         var calls = new Func<Task>[]
         {
@@ -88,7 +88,7 @@ public sealed class HolderHostEndpointsTests
         var ownership = new RecordingOwnership();
         await using var rig = await EndpointRig.StartAsync(ownership, bindToAnotherReplica: true);
 
-        var call = () => rig.CallAsync(LeaseTargets.HolderResync, new HolderResyncRequest(rig.Binding.InstanceId, Resource), PoolLeaseJson.Default.HolderResyncRequest);
+        var call = () => rig.CallAsync(LeaseTargets.HolderResync, new HolderResyncRequest(rig.Binding.SubjectId, Resource), PoolLeaseJson.Default.HolderResyncRequest);
 
         (await call.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PluginCallCodes.InstanceUnknown);
         ownership.Resyncs.Should().BeEmpty();
@@ -155,15 +155,15 @@ public sealed class HolderHostEndpointsTests
     {
         private readonly SessionPair pair = new();
         private readonly PoolReplica replica;
-        private readonly PooledInstances instances;
+        private readonly PooledBindings instances;
 
         private EndpointRig(IPluginConnectionOwnership ownership, bool bindToAnotherReplica)
         {
             replica = new PoolReplica(PoolIds.Default, PoolReplicaId.New(), Environment.ProcessId, Substitute.For<IPoolCaller>(), CancellationToken.None);
             var host = Substitute.For<IPluginHostServices>();
             host.TryGet<IPluginConnectionOwnership>().Returns(ownership);
-            Binding = new PooledBinding(Guid.NewGuid(), bindToAnotherReplica ? PoolReplicaId.New() : replica.ReplicaId, host);
-            instances = new PooledInstances();
+            Binding = new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", Guid.NewGuid(), bindToAnotherReplica ? PoolReplicaId.New() : replica.ReplicaId, host);
+            instances = new PooledBindings();
             instances.Bind(Binding);
             new HolderHostEndpoints(new HostEndpoints(instances, NullLogger<HostEndpoints>.Instance)).Register(pair.A, replica.ReplicaId);
         }

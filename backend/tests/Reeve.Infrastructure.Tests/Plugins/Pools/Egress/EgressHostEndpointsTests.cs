@@ -37,7 +37,7 @@ public sealed class EgressHostEndpointsTests
         await using var rig = await EndpointRig.StartAsync();
         var instance = rig.BindWithGate("*.example.test");
 
-        var answer = await rig.AdmitAsync(instance.InstanceId, "api.example.test", 443);
+        var answer = await rig.AdmitAsync(instance.SubjectId, "api.example.test", 443);
 
         answer.Admitted.Should().BeTrue();
         rig.Blocked.Signals.Should().BeEmpty();
@@ -49,14 +49,14 @@ public sealed class EgressHostEndpointsTests
         await using var rig = await EndpointRig.StartAsync();
         var instance = rig.BindWithGate("*.example.test");
 
-        var answer = await rig.AdmitAsync(instance.InstanceId, "other.invalid", 8443);
+        var answer = await rig.AdmitAsync(instance.SubjectId, "other.invalid", 8443);
 
         answer.Admitted.Should().BeFalse();
         var signal = rig.Blocked.Signals.Should().ContainSingle().Which;
         signal.Reason.Should().Be(PluginHttpCallSink.PluginHostNotAllowlistedReason);
         signal.Host.Should().Be("other.invalid");
         signal.Port.Should().Be(8443);
-        signal.PluginInstanceId.Should().Be(instance.InstanceId);
+        signal.PluginInstanceId.Should().Be(instance.SubjectId);
         signal.PluginTypeId.Should().Be(EndpointRig.PluginType);
     }
 
@@ -71,7 +71,7 @@ public sealed class EgressHostEndpointsTests
         await using var rig = await EndpointRig.StartAsync();
         var instance = rig.BindWithGate("*.example.test");
 
-        var act = () => rig.AdmitAsync(instance.InstanceId, host, port);
+        var act = () => rig.AdmitAsync(instance.SubjectId, host, port);
 
         (await act.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HostFaultCodes.ArgumentInvalid);
         rig.Blocked.Signals.Should().BeEmpty();
@@ -105,7 +105,7 @@ public sealed class EgressHostEndpointsTests
         await using var rig = await EndpointRig.StartAsync();
         var instance = rig.BindWithGate("*");
 
-        var act = () => rig.AdmitAsync(instance.InstanceId, host, 443);
+        var act = () => rig.AdmitAsync(instance.SubjectId, host, 443);
 
         (await act.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HostFaultCodes.ArgumentInvalid);
         rig.Blocked.Signals.Should().BeEmpty();
@@ -120,8 +120,8 @@ public sealed class EgressHostEndpointsTests
         var instance = rig.BindWithGate("*");
         rig.Sink.HasOpenRejections = true;
 
-        var rejected = () => rig.RejectedAsync(Rejection(instance.InstanceId) with { Host = host });
-        var accepted = () => rig.AcceptedAsync(instance.InstanceId, host);
+        var rejected = () => rig.RejectedAsync(Rejection(instance.SubjectId) with { Host = host });
+        var accepted = () => rig.AcceptedAsync(instance.SubjectId, host);
 
         (await rejected.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HostFaultCodes.ArgumentInvalid);
         (await accepted.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HostFaultCodes.ArgumentInvalid);
@@ -142,7 +142,7 @@ public sealed class EgressHostEndpointsTests
         await using var rig = await EndpointRig.StartAsync();
         var instance = rig.BindWithGate("*");
 
-        var answer = await rig.AdmitAsync(instance.InstanceId, host, 443);
+        var answer = await rig.AdmitAsync(instance.SubjectId, host, 443);
 
         answer.Admitted.Should().BeTrue();
     }
@@ -160,8 +160,8 @@ public sealed class EgressHostEndpointsTests
         var instance = rig.BindWithGate("*.example.test:443");
         rig.Sink.HasOpenRejections = true;
 
-        var rejected = () => rig.RejectedAsync(Rejection(instance.InstanceId) with { Host = host, Port = port });
-        var accepted = () => rig.AcceptedAsync(instance.InstanceId, host, port);
+        var rejected = () => rig.RejectedAsync(Rejection(instance.SubjectId) with { Host = host, Port = port });
+        var accepted = () => rig.AcceptedAsync(instance.SubjectId, host, port);
 
         (await rejected.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HostFaultCodes.ArgumentInvalid);
         (await accepted.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HostFaultCodes.ArgumentInvalid);
@@ -204,9 +204,9 @@ public sealed class EgressHostEndpointsTests
         await using var rig = await EndpointRig.StartAsync();
         var instance = rig.BindWithoutGate();
 
-        var admit = () => rig.AdmitAsync(instance.InstanceId, "api.example.test", 443);
-        var rejected = () => rig.RejectedAsync(Rejection(instance.InstanceId));
-        var accepted = () => rig.AcceptedAsync(instance.InstanceId, "api.example.test");
+        var admit = () => rig.AdmitAsync(instance.SubjectId, "api.example.test", 443);
+        var rejected = () => rig.RejectedAsync(Rejection(instance.SubjectId));
+        var accepted = () => rig.AcceptedAsync(instance.SubjectId, "api.example.test");
 
         (await admit.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HostFaultCodes.FacadeNotGranted);
         (await rejected.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HostFaultCodes.FacadeNotGranted);
@@ -224,10 +224,10 @@ public sealed class EgressHostEndpointsTests
 
         var calls = new Func<Task>[]
         {
-            () => rig.AdmitAsync(instance.InstanceId, "api.example.test", 443),
-            () => rig.RootsAsync(instance.InstanceId),
-            () => rig.RejectedAsync(Rejection(instance.InstanceId)),
-            () => rig.AcceptedAsync(instance.InstanceId, "api.example.test"),
+            () => rig.AdmitAsync(instance.SubjectId, "api.example.test", 443),
+            () => rig.RootsAsync(instance.SubjectId),
+            () => rig.RejectedAsync(Rejection(instance.SubjectId)),
+            () => rig.AcceptedAsync(instance.SubjectId, "api.example.test"),
             () => rig.AdmitAsync(unbound, "api.example.test", 443),
             () => rig.RootsAsync(unbound),
         };
@@ -250,7 +250,7 @@ public sealed class EgressHostEndpointsTests
         await using var rig = await EndpointRig.StartAsync(listed);
         var instance = rig.BindWithoutGate();
 
-        var answer = await rig.RootsAsync(instance.InstanceId);
+        var answer = await rig.RootsAsync(instance.SubjectId);
 
         var roots = new X509Certificate2Collection();
         roots.ImportFromPem(answer.CertificatesPem);
@@ -263,7 +263,7 @@ public sealed class EgressHostEndpointsTests
         await using var rig = await EndpointRig.StartAsync();
         var instance = rig.BindWithGate("*.example.test");
 
-        var answer = await rig.RootsAsync(instance.InstanceId);
+        var answer = await rig.RootsAsync(instance.SubjectId);
 
         answer.CertificatesPem.Should().BeEmpty();
     }
@@ -273,12 +273,12 @@ public sealed class EgressHostEndpointsTests
     {
         await using var rig = await EndpointRig.StartAsync();
         var instance = rig.BindWithGate("*.example.test");
-        var request = Rejection(instance.InstanceId) with { Host = "API.Example.TEST." };
+        var request = Rejection(instance.SubjectId) with { Host = "API.Example.TEST." };
 
         await rig.RejectedAsync(request);
 
         var report = rig.Sink.Reports.Should().ContainSingle().Which;
-        report.Subsystem.Should().Be($"plugin:{EndpointRig.PluginType}:{instance.InstanceId:N}:pool");
+        report.Subsystem.Should().Be($"plugin:{EndpointRig.PluginType}:{instance.SubjectId:N}:pool");
         report.Host.Should().Be("api.example.test");
         report.Rejection.Should().BeEquivalentTo(
             new TlsRejection(
@@ -293,7 +293,7 @@ public sealed class EgressHostEndpointsTests
         await using var rig = await EndpointRig.StartAsync();
         var instance = rig.BindWithGate("*.example.test");
 
-        await rig.RejectedAsync(Rejection(instance.InstanceId) with { PolicyErrors = 0, ChainStatus = [] });
+        await rig.RejectedAsync(Rejection(instance.SubjectId) with { PolicyErrors = 0, ChainStatus = [] });
 
         rig.Sink.Reports.Should().ContainSingle().Which.Rejection.PolicyErrors.Should().Be(SslPolicyErrors.None);
     }
@@ -305,9 +305,9 @@ public sealed class EgressHostEndpointsTests
         await using var rig = await EndpointRig.StartAsync(sink: AlertSink(open));
         var instance = rig.BindWithGate("*.example.test");
         var gate = instance.HostServices.TryGet<PluginEgressGate>()!;
-        rig.RealSink!.Report(PluginEgressGate.TlsSubsystemOf(EndpointRig.PluginType, instance.InstanceId), "api.example.test", Backend);
+        rig.RealSink!.Report(PluginEgressGate.TlsSubsystemOf(EndpointRig.PluginType, instance.SubjectId), "api.example.test", Backend);
 
-        await rig.AcceptedAsync(instance.InstanceId, "api.example.test");
+        await rig.AcceptedAsync(instance.SubjectId, "api.example.test");
 
         open.Clears.TryRead(out _).Should().BeFalse();
         open.Any.Should().BeTrue();
@@ -320,9 +320,9 @@ public sealed class EgressHostEndpointsTests
         await using var rig = await EndpointRig.StartAsync(sink: AlertSink(open));
         var instance = rig.BindWithGate("*.example.test");
         var gate = instance.HostServices.TryGet<PluginEgressGate>()!;
-        await rig.RejectedAsync(Rejection(instance.InstanceId));
+        await rig.RejectedAsync(Rejection(instance.SubjectId));
 
-        await rig.AcceptedAsync(instance.InstanceId, "api.example.test");
+        await rig.AcceptedAsync(instance.SubjectId, "api.example.test");
 
         open.Clears.TryRead(out var clear).Should().BeTrue();
         clear.Key.Should().Be(new OpenTlsRejections.TlsKey(gate.PoolTlsSubsystem, "api.example.test"));
@@ -334,13 +334,13 @@ public sealed class EgressHostEndpointsTests
         await using var rig = await EndpointRig.StartAsync();
         var instance = rig.BindWithGate("*.example.test");
 
-        await rig.AcceptedAsync(instance.InstanceId, "API.example.test");
+        await rig.AcceptedAsync(instance.SubjectId, "API.example.test");
         rig.Sink.AcceptedHosts.Should().BeEmpty();
 
         rig.Sink.HasOpenRejections = true;
-        await rig.AcceptedAsync(instance.InstanceId, "API.example.test");
+        await rig.AcceptedAsync(instance.SubjectId, "API.example.test");
 
-        rig.Sink.AcceptedHosts.Should().ContainSingle().Which.Should().Be(($"plugin:{EndpointRig.PluginType}:{instance.InstanceId:N}:pool", "api.example.test"));
+        rig.Sink.AcceptedHosts.Should().ContainSingle().Which.Should().Be(($"plugin:{EndpointRig.PluginType}:{instance.SubjectId:N}:pool", "api.example.test"));
     }
 
     [Fact]
@@ -350,7 +350,7 @@ public sealed class EgressHostEndpointsTests
         var instance = rig.BindWithGate("*.example.test");
         rig.Sink.HasOpenRejections = true;
 
-        var act = () => rig.AcceptedAsync(instance.InstanceId, "");
+        var act = () => rig.AcceptedAsync(instance.SubjectId, "");
 
         (await act.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HostFaultCodes.ArgumentInvalid);
         rig.Sink.AcceptedHosts.Should().BeEmpty();
@@ -375,7 +375,7 @@ public sealed class EgressHostEndpointsTests
         await using var rig = await EndpointRig.StartAsync();
         var instance = rig.BindWithGate("*.example.test");
 
-        var act = () => rig.RejectedAsync(change(Rejection(instance.InstanceId)));
+        var act = () => rig.RejectedAsync(change(Rejection(instance.SubjectId)));
 
         (await act.Should().ThrowAsync<PoolCallException>($"the {member} is out of bounds")).Which.Code.Should().Be(HostFaultCodes.ArgumentInvalid);
         rig.Sink.Reports.Should().BeEmpty();
@@ -386,7 +386,7 @@ public sealed class EgressHostEndpointsTests
     {
         await using var rig = await EndpointRig.StartAsync();
         var instance = rig.BindWithGate("*.example.test");
-        var request = Rejection(instance.InstanceId) with
+        var request = Rejection(instance.SubjectId) with
         {
             Host = new string('h', TlsReportLimits.HostLength - ".example.test".Length) + ".example.test",
             Issuer = new string('i', TlsReportLimits.CertificateTextLength),
@@ -427,7 +427,7 @@ public sealed class EgressHostEndpointsTests
 
         private readonly SessionPair pair = new();
         private readonly PoolReplicaId replicaId = PoolReplicaId.New();
-        private readonly PooledInstances instances = new();
+        private readonly PooledBindings instances = new();
 
         private EndpointRig(string? listedRoots, ITlsRejectionSink? sink)
         {
@@ -461,11 +461,11 @@ public sealed class EgressHostEndpointsTests
                 PluginType, id, new CountingLogger<PluginEgressGate>(Logger), new OpenEgressAlerts(), Blocked, 1024);
             var services = Substitute.For<IPluginHostServices>();
             services.TryGet<PluginEgressGate>().Returns(gate);
-            return Bind(new PooledBinding(id, replica ?? replicaId, services));
+            return Bind(new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", id, replica ?? replicaId, services));
         }
 
         public PooledBinding BindWithoutGate() =>
-            Bind(new PooledBinding(Guid.NewGuid(), replicaId, Substitute.For<IPluginHostServices>()));
+            Bind(new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", Guid.NewGuid(), replicaId, Substitute.For<IPluginHostServices>()));
 
         public Task<EgressAdmitResponse> AdmitAsync(Guid instanceId, string host, int port) =>
             CallAsync(EgressTargets.Admit, new EgressAdmitRequest(instanceId, host, port), PoolEgressJson.Default.EgressAdmitRequest, PoolEgressJson.Default.EgressAdmitResponse);

@@ -30,7 +30,7 @@ public sealed class PoolStateFeedsTests
     {
         public Fixture()
         {
-            Feeds = new PoolStateFeeds(InstanceId, new HostCalls(InstanceId, Guid.NewGuid(), Caller), Logs.CreateLogger("feeds"));
+            Feeds = new PoolStateFeeds(InstanceId, new HostCalls(TestIdentity.Of(InstanceId, Guid.NewGuid()), Caller), Logs.CreateLogger("feeds"));
         }
 
         public Guid InstanceId { get; } = Guid.NewGuid();

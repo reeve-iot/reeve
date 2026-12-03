@@ -259,10 +259,10 @@ public sealed class Socks5ServerTests
         rig.Time.Advance(TimeSpan.FromSeconds(1));
         await rig.WrongAttemptAsync();
 
-        inside.Should().Equal("A SOCKS5 client presented credentials that match no running instance; 1 since the previous line.");
+        inside.Should().Equal("A SOCKS5 client presented credentials that match no running binding; 1 since the previous line.");
         warnings().Should().Equal(
-            "A SOCKS5 client presented credentials that match no running instance; 1 since the previous line.",
-            "A SOCKS5 client presented credentials that match no running instance; 4 since the previous line.");
+            "A SOCKS5 client presented credentials that match no running binding; 1 since the previous line.",
+            "A SOCKS5 client presented credentials that match no running binding; 4 since the previous line.");
     }
 
     [Fact]

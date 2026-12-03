@@ -150,7 +150,7 @@ internal sealed class WasmHotInstallHarness : IDisposable
             Substitute.For<ICompatibilityEnforcer>(),
             instanceRows: new TablePluginInstanceRowStore(scopeFactory),
             TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), generationGuard: PermissivePluginGenerationGuard.Instance, runtimeRecords: runtimeRecords,
-            hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current);
+            assemblyPaths: new InstalledAssemblyPaths(pluginsOptions, scopeFactory, Reeve.Application.Versioning.HostRuntimeVersion.Current, NullLogger<InstalledAssemblyPaths>.Instance));
 
 
         var registrar = new WasmRegistrar(

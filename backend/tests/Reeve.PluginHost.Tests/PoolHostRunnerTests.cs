@@ -9,6 +9,8 @@ using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginHost.Protocol.Tests;
+using Reeve.PluginHost.Tests.Types;
+using Reeve.PluginHost.Types;
 using Reeve.Tests.Shared;
 using Xunit;
 
@@ -171,17 +173,7 @@ public sealed class PoolHostRunnerTests
     private static async Task StartFixtureInstanceAsync(PoolSession host, ProbeFile probe)
     {
         var id = Guid.NewGuid();
-        var request = new CreateInstanceRequest(
-            id, Guid.NewGuid(),
-            "pool-fixture",
-            PoolFixtureAssemblies.PathOf("PluginForPool"),
-            new Dictionary<string, string> { ["probe"] = probe.Path },
-            "replica-1",
-            [],
-            true,
-            [],
-            0,
-            Facades: [], Egress: null);
+        var request = new CreateInstanceRequest(id, Guid.NewGuid(), new Dictionary<string, string> { ["probe"] = probe.Path }, new ScopeGrant("pool-fixture", PoolFixtureAssemblies.PathOf("PluginForPool"), "sha", "replica-1", [], true, [], 0, [], null));
         await host.CallAsync(LifecycleTargets.Create, request, PoolPluginJson.Default.CreateInstanceRequest, PoolPluginJson.Default.CreateInstanceResponse);
         await host.CallAsync(LifecycleTargets.Start, new InstanceRef(id), PoolPluginJson.Default.InstanceRef, PoolPluginJson.Default.PluginHealthReport);
     }
@@ -278,6 +270,38 @@ public sealed class PoolHostRunnerTests
     }
 
     [Fact]
+    public async Task The_runner_registers_the_type_host_and_gives_type_endpoint_sets_its_own_instance_host()
+    {
+        await using var rig = new Rig();
+        var run = rig.Start(CancellationToken.None, typeEndpointSets: [new TypeProbeEndpoints()]);
+        await rig.AcceptAsync(PoolBuild.Current, _ => null);
+        await using var host = rig.StartHostSession(CancellationToken.None);
+        var grant = new ScopeGrant("pool-fixture", PoolFixtureAssemblies.PathOf("PluginForPool"), "sha", "replica-1", [], true, [], 0, [], null);
+        var instanceId = Guid.NewGuid();
+        var bindingId = Guid.NewGuid();
+        var meta = new Dictionary<string, string> { [PoolRequestMeta.Binding] = bindingId.ToString("N") };
+        var empty = PoolProtocolJson.Default.PoolEmpty;
+        await host.CallAsync(
+            LifecycleTargets.Create,
+            new CreateInstanceRequest(instanceId, Guid.NewGuid(), new Dictionary<string, string>(), grant),
+            PoolPluginJson.Default.CreateInstanceRequest,
+            PoolPluginJson.Default.CreateInstanceResponse);
+
+        await host.CallAsync(ScopeTargets.Open, new OpenScopeRequest(bindingId, Guid.NewGuid(), grant), PoolPluginJson.Default.OpenScopeRequest, empty);
+        var known = await host.CallAsync(
+            TypeProbeEndpoints.KnowsInstance, new InstanceRef(instanceId), PoolPluginJson.Default.InstanceRef, TypeProbeJson.Default.ProbeAnswer, null, meta);
+        var unknown = await host.CallAsync(
+            TypeProbeEndpoints.KnowsInstance, new InstanceRef(Guid.NewGuid()), PoolPluginJson.Default.InstanceRef, TypeProbeJson.Default.ProbeAnswer, null, meta);
+        await host.CallAsync(ScopeTargets.Release, new TypeReleaseRequest("pool-fixture"), PoolPluginJson.Default.TypeReleaseRequest, empty);
+        await host.CallAsync(ScopeTargets.Close, new ScopeRef(bindingId), PoolPluginJson.Default.ScopeRef, empty);
+
+        known.Text.Should().Be("True");
+        unknown.Text.Should().Be("False");
+        await rig.CloseHostAsync();
+        await run.WaitAsync(HangGuard);
+    }
+
+    [Fact]
     public async Task A_broken_pipe_after_the_handshake_ends_as_session_lost()
     {
         await using var streams = new DuplexStreams();
@@ -312,9 +336,9 @@ public sealed class PoolHostRunnerTests
             return probe;
         }
 
-        public Task<int> Start(CancellationToken cancellationToken, IReadOnlyList<IPoolInstanceEndpoints>? endpointSets = null)
+        public Task<int> Start(CancellationToken cancellationToken, IReadOnlyList<IPoolInstanceEndpoints>? endpointSets = null, IReadOnlyList<IPoolTypeEndpoints>? typeEndpointSets = null)
         {
-            var runner = new PoolHostRunner(PoolTime, NullLoggerFactory.Instance, endpointSets);
+            var runner = new PoolHostRunner(PoolTime, NullLoggerFactory.Instance, endpointSets, typeEndpointSets);
             run = runner.RunAsync(streams.AInput, streams.AOutput, Arguments, cancellationToken);
             return run;
         }

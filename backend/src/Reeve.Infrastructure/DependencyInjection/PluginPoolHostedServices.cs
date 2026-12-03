@@ -9,8 +9,9 @@ internal static class PluginPoolHostedServices
 {
     internal static IServiceCollection AddPooledInstances(this IServiceCollection services)
     {
-        services.AddSingleton<PooledInstances>();
+        services.AddSingleton<PooledBindings>();
         services.AddSingleton<HostEndpoints>();
+        services.AddSingleton<IPooledScopes, PooledScopes>();
         return services;
     }
 

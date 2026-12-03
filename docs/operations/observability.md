@@ -450,7 +450,8 @@ Two application-level logs are read through the interface rather than through lo
   automation it belongs to; it turns "the integration silently does nothing" into a diagnosable event. `egress.view`
   reads it.
 - **The plugin call log** summarises every outbound call through the vended client: method, host, path, status and
-  duration. A plugin in the default pool has no entries there: its calls are lines in the instance's log that end with
+  duration. A plugin in the default pool has no entries there: its calls are lines in the binding's log
+  (the instance's or the scope's) that end with
   "(reported by the plugin process)". Bodies, headers and the query string are never captured, nor is the path's text, since plugins carry
   credentials there (a webhook token, a bridge key): the log shows the route template the plugin names for the request,
   or `/<redacted:1a2b3c4d>`, a fingerprint that is equal for equal paths within one backend process and shows nothing

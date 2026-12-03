@@ -9,6 +9,7 @@ internal static class PluginFailures
     public static PoolCallException ToCallException(Exception exception) =>
         exception switch
         {
+            PoolCallException call => call,
             NotSupportedException => new PoolCallException(PluginCallCodes.PluginNotSupported, exception.Message),
             PluginHolderUnavailableException => new PoolCallException(PluginCallCodes.PluginForwardedAgain, exception.Message),
             ArgumentException => new PoolCallException(PluginCallCodes.PluginArgumentInvalid, $"{exception.GetType().Name}: {exception.Message}"),

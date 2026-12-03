@@ -33,5 +33,5 @@ internal static class PluginInstanceManagerTestHarness
         TimeProvider.System,
         new Reeve.Infrastructure.Cluster.ReplicaEligibility(),
         Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
-        hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current);
+        assemblyPaths: new InstalledAssemblyPaths(Options.Create(new PluginsOptions()), Substitute.For<IServiceScopeFactory>(), Reeve.Application.Versioning.HostRuntimeVersion.Current, NullLogger<InstalledAssemblyPaths>.Instance));
 }

@@ -8,9 +8,10 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 internal sealed class PooledPluginFactory(
     PluginTypeDescriptor descriptor,
     string assemblyPath,
+    string assemblySha256,
     IPoolReplicas replicas,
     PoolCalls calls,
-    PooledInstances instances,
+    PooledBindings bindings,
     TimeProvider timeProvider,
     PoolEgressAccess egress) : IPluginFactory, IPluginCapabilitySource
 {
@@ -37,7 +38,7 @@ internal sealed class PooledPluginFactory(
     public bool IsSystem => descriptor.IsSystem;
 
     public IReevePlugin Create(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host) =>
-        new PooledPlugin(instanceId, descriptor.PluginTypeId, assemblyPath, config, host, replicas, calls, instances, timeProvider, egress);
+        new PooledPlugin(instanceId, descriptor.PluginTypeId, assemblyPath, assemblySha256, config, host, replicas, calls, bindings, timeProvider, egress);
 
     public T? TryGetCapability<T>()
         where T : class => null;

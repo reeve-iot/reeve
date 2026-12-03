@@ -28,7 +28,7 @@ internal sealed class FakePool
     private volatile TaskCompletionSource shutdownAnswer = Completed();
     private Task<PoolSessionEnd>? run;
 
-    private FakePool(FakePoolProcess process, PoolHelloAck ack, bool answersShutdown, Action? onShutdown)
+    private FakePool(FakePoolProcess process, PoolHelloAck ack, bool answersShutdown, Action? onShutdown, Action<PoolSession>? register)
     {
         exitsWithSession = answersShutdown;
         this.process = process;
@@ -73,6 +73,7 @@ internal sealed class FakePool
 
                 return new PoolEmpty();
             });
+        register?.Invoke(session);
     }
 
     public const string ParkTarget = "test.park";
@@ -114,13 +115,16 @@ internal sealed class FakePool
 
     public Task<JsonElement> CallHostAsync(string target, JsonElement payload) => session.CallAsync(target, payload);
 
+    public Task<JsonElement> CallHostAsync(string target, JsonElement payload, IReadOnlyDictionary<string, string> meta) =>
+        session.CallAsync(target, payload, meta: meta);
+
     public Task ShutdownRequested => shutdownRequested.Task;
 
-    public static async Task<FakePool> ConnectAsync(FakePoolProcess process, Guid? replicaId = null, string poolId = PoolIds.Default, bool answersShutdown = true, Action? onShutdown = null)
+    public static async Task<FakePool> ConnectAsync(FakePoolProcess process, Guid? replicaId = null, string poolId = PoolIds.Default, bool answersShutdown = true, Action? onShutdown = null, Action<PoolSession>? register = null)
     {
         var hello = new PoolHello(PoolBuild.Current, poolId, replicaId ?? process.Request.ReplicaId.Value, FakeProcessId);
         var ack = await PoolHandshake.SendHelloAsync(process.PoolInput, process.PoolOutput, hello, new FakeTimeProvider(), CancellationToken.None);
-        var pool = new FakePool(process, ack, answersShutdown, onShutdown);
+        var pool = new FakePool(process, ack, answersShutdown, onShutdown, register);
         if (ack.Accepted)
         {
             pool.run = pool.RunAsync();

@@ -1270,7 +1270,7 @@ The operator can add CA certificates as a PEM bundle in `Tls__TrustedCaCertifica
 
 ### Egress and certificate alerts
 
-A blocked outbound call raises one `egress.denied` alert per subject (a core client, workflow or plugin instance), host and port. The subject's next allowed call to that host and port clears it. A server certificate the host refuses raises `tls.certificate_rejected`, naming the client or secret provider, host, issuer and reason, and the next accepted handshake clears it. It covers HTTP clients and Vault, not S3, MQTT or the inside of a workload. An allowed call never waits on either alert. See [alerts](alerts.md).
+A blocked outbound call raises one `egress.denied` alert per subject (a core client, workflow, plugin instance or type scope), host and port. The subject's next allowed call to that host and port clears it. A server certificate the host refuses raises `tls.certificate_rejected`, naming the client or secret provider, host, issuer and reason, and the next accepted handshake clears it. It covers HTTP clients and Vault, not S3, MQTT or the inside of a workload. An allowed call never waits on either alert. See [alerts](alerts.md).
 
 ### Object storage
 

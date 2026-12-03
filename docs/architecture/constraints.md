@@ -286,9 +286,13 @@ compatibility shim, because the two sides are never different builds.
 ### A pool retires a load context, it never only unloads it
 
 Pool code ends a `PoolPluginLoadContext` through `Retire`, which unloads the context and releases `System.Text.Json`'s
-type caches, never through `Unload` alone. A plugin type the serializer cached, for the pool or for the plugin, keeps
-its context loaded until the next retire of any context releases the caches, and a pool restarts instances far more
-often than it exits ([the pool runs plugin instances](plugins.md#the-pool-runs-plugin-instances)).
+type caches, never through `Unload` alone. This holds for the context of an instance and for a type context that the
+scopes of one plugin type and assembly share, which, while the session runs, is retired when it holds no claim (a
+scope's or a running construction's) and a newer assembly or a release has made it obsolete. A plugin type the
+serializer cached, for the pool or for the plugin, keeps its context loaded until the next retire of any context
+releases the caches, and a pool restarts instances far more often than it exits ([the pool runs plugin
+instances](plugins.md#the-pool-runs-plugin-instances), [type
+scopes](plugins.md#a-type-scope-is-the-pools-home-of-code-that-is-not-an-instance)).
 
 ### A pool process ends with its session
 
@@ -318,42 +322,47 @@ was killed. `PoolCalls` is registered once and resolves the replicas at its firs
 cycle between the pool supervisor and the host endpoints that call back into a pool. Only `PoolCalls` and the
 supervisor call through a `PoolReplica`; a new caller takes `PoolCalls` and never a replica or a wrapper of its own.
 
-### A host endpoint resolves its instance within the calling replica
+### A host endpoint resolves its binding within the calling replica
 
-A pool performs no authorization. A `host.*` call names an instance id, and the backend resolves it only among the
-instances bound to the replica the call arrived from; any other id is refused `instance_unknown`, so a pool cannot act
-for an instance its own process does not run. The backend runs one pool, so the only other process that can hold an
-instance of the same id is the pool process of another backend replica. Within one pool the backend cannot tell which
-instance made a call: an instance can name any instance its pool hosts, so the unit of isolation is the pool process and
-never the instance ([the pool process is the unit of isolation](plugins.md#the-pool-process-is-the-unit-of-isolation)). The
-instance id names the instance, not the copy of it: every `PooledBinding` has a `BindingId` that the backend issues and
-sends in `plugin.create`, the pool sends it in the request meta (`binding`) of every host call, and
-`HostEndpoints.Handle` refuses with `instance_unknown` a call whose binding is absent, is not a `Guid` in `N` format or
-is not the bound one. A copy that outlives its replacement therefore acts on nothing of the new copy. That check is the
-only one an endpoint makes of the binding meta: an endpoint set never makes its own (the refresh-context registry alone
-re-checks the binding under its lock, so that a set that raced a replacement does not land), and a new host call reaches
-the backend through `HostCalls` in the pool and `HostEndpoints.Handle` in the backend.
+A pool performs no authorization. A `host.*` call names the subject it acts for, an instance id or the subject id of a
+type scope, and carries the id of its binding in the request meta (`binding`, a `Guid` in `N` format).
+`HostEndpoints.Handle` resolves that binding only among the bindings of the replica the call arrived from, checks that
+the subject the request names is the binding's subject, and checks that the binding's kind (Instance or Type) is one the
+target accepts; the first two failures are refused `instance_unknown` and the third `facade_not_granted`, each before
+any handler runs. The lease, holder, OAuth refresh context and feed targets accept Instance bindings only, because a
+type scope holds no connection ownership, refresh context or state feed, and a new target that serves something only an
+instance owns says so with `BindingKinds.Instance`. The backend runs one pool, so the only other process that can hold a
+binding of the same subject is the pool process of another backend replica. Within one pool the backend cannot tell
+which binding's code made a call: plugin code can name any binding its pool hosts, so the unit of isolation is the pool
+process and never the instance or the scope ([the pool process is the unit of
+isolation](plugins.md#the-pool-process-is-the-unit-of-isolation)). The subject id names the instance or the scope, not
+the copy of it: every `PooledBinding` has a `BindingId` that the backend issues and sends in `plugin.create` or
+`plugin.scope.open`, and a copy that outlives its replacement therefore acts on nothing of the new copy. That check is
+the only one an endpoint makes of the binding meta: an endpoint set never makes its own (the refresh-context registry
+alone re-checks the binding under its lock, so that a set that raced a replacement does not land), and a new host call
+reaches the backend through `HostCalls` in the pool and `HostEndpoints.Handle` in the backend.
 
-### What a pooled instance has open in the backend is a handle keyed by its binding
+### What a pooled binding has open in the backend is a handle keyed by the binding
 
-A read stream, an upload, a key listing or anything else a pooled instance opens in the backend and uses over several
-calls lives in `PooledHandles`, keyed by the `PooledBinding` object, never by the instance id, and a call that names a
-handle looks it up under the binding it arrived with. A resource passed to `PooledHandles.Open` belongs to the registry
-from that call on, even when `Open` refuses it, and the registry disposes it; the caller disposes it no second time. The
-registry closes everything of a binding when the instance is unbound, so a handle outlives neither its instance nor
-its pool ([a pooled instance's handles and object
-storage](plugins.md#a-pooled-instances-handles-and-object-storage)).
+A read stream, an upload, a key listing or anything else a binding opens in the backend and uses over several calls
+lives in `PooledHandles`, keyed by the `PooledBinding` object of either kind, never by the subject id, and a call that
+names a handle looks it up under the binding it arrived with. The handle and upload caps and the subscription cap count
+per binding. A resource passed to `PooledHandles.Open` belongs to the registry from that call on, even when `Open`
+refuses it, and the registry disposes it; the caller disposes it no second time. The registry closes everything of a
+binding when the binding is unbound, so a handle outlives neither its binding nor its pool ([a pooled instance's handles
+and object storage](plugins.md#a-pooled-instances-handles-and-object-storage)).
 
-### One instance's calls from the pool are ordered by its lane
+### The ordered calls of one binding from the pool are ordered by the binding's lane
 
-Baseline calls from a pool to the backend that belong to one instance, the log, audit, device event and issue calls,
-carry its lane, and the backend handles them in the order they were sent. Calls of different instances run
-concurrently. Calls from the backend to a pool carry no lane: the manager's instance lane orders an instance's
+Baseline calls from a pool to the backend that belong to one binding, the log, audit, device event and issue calls,
+carry the binding id as their lane (`PoolOwners.Lane`), and the backend handles them in the order they were sent.
+Calls of different bindings run concurrently, so a copy of an instance that outlived its restart does not queue
+behind its replacement. Calls from the backend to a pool carry no lane: the manager's instance lane orders an instance's
 lifecycle calls, and every other call to the pool is not ordered with respect to the others.
 
-### A host endpoint asks the instance's own host services for its facade
+### A host endpoint asks the binding's own host services for its facade
 
-A `host.*` endpoint that serves a gated facade gets the facade from the host services bound to the instance with
+A `host.*` endpoint that serves a gated facade gets the facade from the host services bound to the binding with
 `TryGet<T>()` and calls it. It never builds a facade, a store or a scope of its own, so the grant, the device type
 scope, the ownership checks and the audit of a pooled plugin are the ones of a plugin in the backend, and a facade the
 host services do not hold is refused `facade_not_granted`. The pool performs no authorization or ownership check of its
@@ -365,20 +374,21 @@ A facade that throws fails its call with a code, a message and at most 8 named s
 `HostFaultMapping`; a serialized exception, a stack trace or an inner exception never crosses. The pool re-creates the
 SDK or BCL exception the code stands for, and every other code becomes an internal `HostCallFailedException`; the codes
 that do so are one list beside the mapper, and a test fails for a code that is neither mapped nor on it. A reached
-per-instance limit is one code, `limit_reached`, whatever the resource. A
-secret, such as an OAuth token, a client secret, a push token, a cache or settings value or a password, never enters an
-error message or error data on either side; an error about a value names its type or its key, never the value.
+per-binding limit is one code, `limit_reached`, whatever the resource. A secret, such as an OAuth token, a client
+secret, a push token, a cache or settings value or a password, never enters an error message or error data on either
+side; an error about a value names its type or its key, never the value.
 
 ### A pool-to-host call that can run long carries no lane
 
 A call from a pool that a plugin awaits and that can run long, such as a peer call, an awaited workload command or a
-catch-up, carries the owner and no lane, so it neither waits behind the instance's log entries and device events nor
+catch-up, carries the owner and no lane, so it neither waits behind the binding's log entries and device events nor
 holds them up, and two pooled plugins that call each other never wait on each other's lanes. A call that carries a
 timeout of its own has a deadline of that timeout plus 10 s, and every other call has 30 s, except the lease check with
-5 s and the holder calls with 45 s. Each instance has at most 16 outstanding calls in each direction, lease and holder
-calls included, so a long call cannot take the places of other instances. A call has one of three classes: ordinary,
-urgent (8 places) or reserved (4 places), and only `plugin.lease.lost`, `pool.shutdown` and `host.lease.check` are
-reserved, so the lease check and the loss notice never wait behind other traffic.
+5 s and the holder calls with 45 s. Each owner, an instance or the code of one plugin type (`PoolOwners`), has at most
+16 outstanding calls in each direction, lease and holder calls included, so a long call cannot take the places of other
+owners. A call has one of three classes: ordinary, urgent (8 places) or reserved (4 places), and only
+`plugin.lease.lost`, `pool.shutdown` and `host.lease.check` are reserved, so the lease check and the loss notice never
+wait behind other traffic.
 
 ### The pool never resolves a name it sends to the proxy
 
@@ -391,19 +401,21 @@ protocol error.
 ### The proxy never accepts a connection without credentials
 
 The pool egress proxy offers username and password authentication and no other method, even when a client offers only
-"no authentication". Credentials are per instance and per start, held in memory, and refused once the instance is
-disposed, its start fails or is cancelled, its binding is replaced or the replica's `Lost` is signalled, which on a lost
+"no authentication". Credentials are per binding, an instance's or a type scope's, and per start or open, held in
+memory, and refused once the binding is unbound: its instance is disposed, its start fails or is cancelled, its scope is
+closed or its open fails or is cancelled, its binding is replaced or the replica's `Lost` is signalled, which on a lost
 session or an abandoned replica is after the pool process has exited or the 5 s exit wait has passed, and the
-connections opened with them end at that moment. Credentials isolate an instance only from other local processes:
-another instance of the same pool can read them. A connection is judged against the grant of the instance its
-credentials name, never against anything the client sends. The proxy listens on loopback.
+connections opened with them end at that moment. Credentials isolate a binding only from other local processes: another
+binding of the same pool can read them. A connection is judged against the grant of the binding its credentials name,
+never against anything the client sends. The proxy listens on loopback.
 
 ### A report from a pool is never trusted to clear what the backend observed itself
 
-A pool reports certificate rejections and acceptances for its instances, and the backend takes a report only for a
-host and port the instance's grant admits. It files the report under a subsystem of its own
-(`plugin:{type}:{instance}:pool`), apart from the subsystem the backend's own clients use for the instance, so what a pool
-says can neither raise nor clear an alert the backend raised from its own observation.
+A pool reports certificate rejections and acceptances for its bindings, and the backend takes a report only for a host
+and port the binding's grant admits. It files the report under a subsystem of its own (`plugin:{type}:{id}:pool`,
+the id being the one the binding's host services were built for), apart from the subsystem the backend's own
+clients use for it, so what a pool says can neither raise nor clear an alert the backend raised from its own
+observation.
 
 ### Capability interfaces are read through `PluginCapabilities`
 

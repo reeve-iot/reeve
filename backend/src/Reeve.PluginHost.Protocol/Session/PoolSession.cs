@@ -207,9 +207,9 @@ public sealed partial class PoolSession : IAsyncDisposable
             {
                 if (pending.TryRemove(call.Id, out var removed))
                 {
-                    removed.TrySetCanceled(cancellationToken);
                     call.Abandoned.Cancel();
                     _ = SendCancelAsync(call);
+                    removed.TrySetCanceled(cancellationToken);
                 }
             });
 
@@ -220,9 +220,9 @@ public sealed partial class PoolSession : IAsyncDisposable
                     {
                         if (pending.TryRemove(call.Id, out var removed))
                         {
-                            removed.TrySetException(new PoolCallException(PoolCallCodes.DeadlineExceeded, "The call exceeded its deadline."));
                             call.Abandoned.Cancel();
                             _ = SendCancelAsync(call);
+                            removed.TrySetException(new PoolCallException(PoolCallCodes.DeadlineExceeded, "The call exceeded its deadline."));
                         }
                     },
                     null,
@@ -646,7 +646,7 @@ public sealed partial class PoolSession : IAsyncDisposable
             }
 
             using var wait = CancellationTokenSource.CreateLinkedTokenSource(sessionCancellation.Token, call.Abandoned.Token);
-            await WriteFrameAsync(frame, () => !call.Completion.Task.IsCompleted, () => call.Written = true, wait.Token).ConfigureAwait(false);
+            await WriteFrameAsync(frame, () => !call.Abandoned.IsCancellationRequested, () => call.Written = true, wait.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (call.Abandoned.IsCancellationRequested)
         {

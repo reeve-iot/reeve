@@ -15,11 +15,12 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
 
     private readonly string pluginTypeId;
     private readonly string assemblyPath;
+    private readonly string assemblySha256;
     private readonly IReadOnlyDictionary<string, string> config;
     private readonly IPluginHostServices host;
     private readonly IPoolReplicas replicas;
     private readonly PoolCalls calls;
-    private readonly PooledInstances instances;
+    private readonly PooledBindings bindings;
     private readonly TimeProvider timeProvider;
     private readonly PoolEgressAccess egress;
     private readonly PooledHealth health;
@@ -31,22 +32,24 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
         Guid instanceId,
         string pluginTypeId,
         string assemblyPath,
+        string assemblySha256,
         IReadOnlyDictionary<string, string> config,
         IPluginHostServices host,
         IPoolReplicas replicas,
         PoolCalls calls,
-        PooledInstances instances,
+        PooledBindings bindings,
         TimeProvider timeProvider,
         PoolEgressAccess egress)
     {
         InstanceId = instanceId;
         this.pluginTypeId = pluginTypeId;
         this.assemblyPath = assemblyPath;
+        this.assemblySha256 = assemblySha256;
         this.config = config;
         this.host = host;
         this.replicas = replicas;
         this.calls = calls;
-        this.instances = instances;
+        this.bindings = bindings;
         this.timeProvider = timeProvider;
         this.egress = egress;
         health = new PooledHealth(ReadHealthAsync, timeProvider);
@@ -60,13 +63,13 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
     {
         var running = await replicas.WaitForLocalAsync(PoolIds.Default, cancellationToken).ConfigureAwait(false);
         var replicaId = running.ReplicaId;
-        var bound = new PooledBinding(InstanceId, replicaId, host);
+        var bound = new PooledBinding(PooledBindingKind.Instance, pluginTypeId, InstanceId, replicaId, host);
         binding = bound;
         bound.BeginStart(cancellationToken);
         var settings = egress.Open(bound);
         try
         {
-            instances.Bind(bound);
+            bindings.Bind(bound);
         }
         catch
         {
@@ -76,7 +79,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
             }
             finally
             {
-                instances.Unbind(bound);
+                bindings.Unbind(bound);
             }
 
             throw;
@@ -113,7 +116,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
             exposed = null;
             if (cancellationToken.IsCancellationRequested)
             {
-                instances.Unbind(bound);
+                bindings.Unbind(bound);
                 await TryDisposeRemoteAsync(replicaId).ConfigureAwait(false);
             }
             else
@@ -124,7 +127,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
                 }
                 finally
                 {
-                    instances.Unbind(bound);
+                    bindings.Unbind(bound);
                 }
             }
 
@@ -172,7 +175,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
         {
             if (binding is { } current)
             {
-                instances.Unbind(current);
+                bindings.Unbind(current);
             }
         }
     }
@@ -237,7 +240,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
             responseInfo,
             deadline,
             cancellationToken,
-            InstanceId.ToString("N")).ConfigureAwait(false);
+            PoolOwners.Instance(InstanceId)).ConfigureAwait(false);
 
     private async Task<TResponse> InvokeAsync<TRequest, TResponse>(
         PoolReplicaId replicaId,
@@ -307,29 +310,8 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
         new(
             InstanceId,
             bound.BindingId,
-            pluginTypeId,
-            assemblyPath,
             config,
-            host.ReplicaId,
-            host.GrantedPermissions.ToList(),
-            host.GrantedDeviceTypes.IsAllTypes,
-            host.GrantedDeviceTypes.ToNames().ToList(),
-            (int)LowestEnabledLevel(),
-            Facades: PooledFacades.NamesHeldBy(host),
-            Egress: settings);
-
-    private LogLevel LowestEnabledLevel()
-    {
-        foreach (var level in Enum.GetValues<LogLevel>().Where(level => level != LogLevel.None).Order())
-        {
-            if (host.Logger.IsEnabled(level))
-            {
-                return level;
-            }
-        }
-
-        return LogLevel.None;
-    }
+            ScopeGrants.From(pluginTypeId, assemblyPath, assemblySha256, host, PooledFacades.NamesHeldBy(host, PooledBindingKind.Instance), settings));
 
     private Exposed Expose(InstanceCapabilities capabilities)
     {

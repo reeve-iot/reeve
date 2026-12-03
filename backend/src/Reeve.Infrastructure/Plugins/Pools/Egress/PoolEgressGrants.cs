@@ -29,9 +29,9 @@ internal sealed partial class PoolEgressGrant
     private int limitReported;
     private int dialLimitReported;
 
-    public PoolEgressGrant(Guid instanceId, PluginEgressGate gate, byte[] username, byte[] password, ILogger logger)
+    public PoolEgressGrant(Guid subjectId, PluginEgressGate gate, byte[] username, byte[] password, ILogger logger)
     {
-        InstanceId = instanceId;
+        SubjectId = subjectId;
         Gate = gate;
         usernameBytes = username;
         passwordBytes = password;
@@ -39,7 +39,7 @@ internal sealed partial class PoolEgressGrant
         Closed = closedSource.Token;
     }
 
-    public Guid InstanceId { get; }
+    public Guid SubjectId { get; }
 
     public PluginEgressGate Gate { get; }
 
@@ -128,20 +128,22 @@ internal sealed partial class PoolEgressGrant
         }
         catch (AggregateException exception)
         {
-            LogCancellationFailed(logger, exception, InstanceId);
+            LogCancellationFailed(logger, exception, SubjectId);
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "A callback on the closed egress grant of plugin instance {InstanceId:N} failed.")]
-    private static partial void LogCancellationFailed(ILogger logger, Exception exception, Guid instanceId);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A callback on the closed egress grant of the binding subject {SubjectId:N} failed.")]
+    private static partial void LogCancellationFailed(ILogger logger, Exception exception, Guid subjectId);
 }
 
-internal sealed class PoolEgressGrants(ILogger<PoolEgressGrants> logger) : IPooledInstanceCleanup
+internal sealed class PoolEgressGrants(ILogger<PoolEgressGrants> logger) : IPooledBindingCleanup
 {
     private const int PasswordBytesLength = 32;
 
-    [SingleNodeState("The credentials of the pooled instances this process supervises, keyed by their binding. Another replica serves its own instances, and a restarted process starts with none because every start of an instance makes new ones.")]
+    [SingleNodeState("The credentials of the pooled bindings this process supervises, keyed by binding. Another replica serves its own bindings, and a restarted process starts with none because every start of an instance and every open of a scope makes new ones.")]
     private readonly ConcurrentDictionary<PooledBinding, PoolEgressGrant> grants = new();
+
+    internal int Count => grants.Count;
 
     public PoolEgressCredentials? Open(PooledBinding binding)
     {
@@ -151,10 +153,10 @@ internal sealed class PoolEgressGrants(ILogger<PoolEgressGrants> logger) : IPool
             return null;
         }
 
-        var username = binding.InstanceId.ToString("N");
+        var username = binding.SubjectId.ToString("N");
         var password = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(PasswordBytesLength));
         var grant = new PoolEgressGrant(
-            binding.InstanceId, gate, Encoding.UTF8.GetBytes(username), Encoding.UTF8.GetBytes(password), logger);
+            binding.SubjectId, gate, Encoding.UTF8.GetBytes(username), Encoding.UTF8.GetBytes(password), logger);
 
         if (!grants.TryAdd(binding, grant))
         {

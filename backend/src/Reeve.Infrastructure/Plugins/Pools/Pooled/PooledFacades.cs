@@ -26,6 +26,9 @@ internal static class PooledFacades
         (HostFacades.ConnectionOwnership, host => host.Has<IPluginConnectionOwnership>()),
     ];
 
-    public static IReadOnlyList<string> NamesHeldBy(IPluginHostServices host) =>
-        Carried.Where(facade => facade.IsHeld(host)).Select(facade => facade.Name).ToList();
+    public static IReadOnlyList<string> NamesHeldBy(IPluginHostServices host, PooledBindingKind kind) =>
+        Carried
+            .Where(facade => facade.IsHeld(host) && (kind == PooledBindingKind.Instance || facade.Name != HostFacades.ConnectionOwnership))
+            .Select(facade => facade.Name)
+            .ToList();
 }

@@ -215,9 +215,9 @@ public sealed class PooledWholeSystemEndToEndTests : IAsyncLifetime
         await connections.WaitAsync().GuardedAsync("the pinned connection to reach its target");
         await feeds.PublishStateAsync("fixture-1", "{\"on\":true}");
         await probe.WaitForAsync("feed:fixture-1:{\"on\":true}", "the plugin to receive the state it subscribed to");
-        var binding = backend.Instances.Find(instanceId, replica.ReplicaId)
+        var binding = backend.Bindings.FindInstance(instanceId, replica.ReplicaId)
             ?? throw new InvalidOperationException("The started instance is not bound to the pool replica.");
-        var settings = backend.Container.Creates.Created.Last(request => request.InstanceId == instanceId).Egress
+        var settings = backend.Container.Creates.Created.Last(request => request.InstanceId == instanceId).Grant.Egress
             ?? throw new InvalidOperationException("The instance was created without egress settings.");
         return new HeldInstance(
             plugin, replica, binding, probe, PluginHolderCalls.LeaseKey(FixtureTypeId, instanceId, Resource), settings, storage.Puts[puts], storage.OpenedStreams[opened]);
@@ -255,7 +255,7 @@ public sealed class PooledWholeSystemEndToEndTests : IAsyncLifetime
             Authenticates(held).Should().BeFalse("the proxy refuses the old credential");
             held.Put.Token.IsCancellationRequested.Should().BeTrue("the open upload was aborted");
             storage.Peek(UploadKey).Should().BeNull("the aborted upload stored nothing");
-            backend.Container.ErrorsOf<PooledInstances>().Should().BeEmpty("no cleanup threw");
+            backend.Container.ErrorsOf<PooledBindings>().Should().BeEmpty("no cleanup threw");
             var peerLease = acquired!;
             acquired = null;
             await peerLease.DisposeAsync().AsTask().GuardedAsync("replica b to release the lease");

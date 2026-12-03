@@ -61,7 +61,8 @@ public sealed class ReloadGuardBracketTests
             Substitute.For<Reeve.Application.Plugins.Validation.IPluginPreflightValidator>(), new AllowAllCompatibilityEnforcer(),
             new TablePluginInstanceRowStore(services.GetRequiredService<IServiceScopeFactory>()), TimeProvider.System,
             new Reeve.Infrastructure.Cluster.ReplicaEligibility(),
-            PermissivePluginGenerationGuard.Instance, runtimeRecords, new HostRuntimeVersion(runtimeMajor));
+            PermissivePluginGenerationGuard.Instance, runtimeRecords,
+            new InstalledAssemblyPaths(Options.Create(new PluginsOptions { PluginsDirectory = root }), services.GetRequiredService<IServiceScopeFactory>(), new HostRuntimeVersion(runtimeMajor), NullLogger<InstalledAssemblyPaths>.Instance));
         var instanceId = Guid.NewGuid();
         var plugin = new TrivialPlugin(log);
         var factory = new TrivialFactory(log);
@@ -179,7 +180,7 @@ public sealed class ReloadGuardBracketTests
             instanceRows: new TablePluginInstanceRowStore(Substitute.For<IServiceScopeFactory>()),
             timeProvider: TimeProvider.System
         , eligibility: new Reeve.Infrastructure.Cluster.ReplicaEligibility(), generationGuard: PermissivePluginGenerationGuard.Instance, runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(registry),
-        hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current);
+        assemblyPaths: new InstalledAssemblyPaths(Options.Create(new PluginsOptions()), Substitute.For<IServiceScopeFactory>(), Reeve.Application.Versioning.HostRuntimeVersion.Current, NullLogger<InstalledAssemblyPaths>.Instance));
     }
 
     private sealed class RecordingGuard(List<string> log) : IPluginReloadGuard

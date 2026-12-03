@@ -2,7 +2,6 @@ using System.Collections.Concurrent;
 using AwesomeAssertions;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
-using Reeve.PluginHost.Instances;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
@@ -136,7 +135,7 @@ public sealed class LeaseInstanceEndpointsTests
         await using var rig = await StartAsync(released);
         var id = Guid.NewGuid();
         var probe = rig.NewProbe();
-        await rig.CreateAsync(rig.CreateRequest(id, probe, ("hold-lease", "resource-1"), ("release", "lease")) with { Facades = [HostFacades.ConnectionOwnership] }).WaitAsync(Guard);
+        await rig.CreateAsync(rig.CreateRequest(id, probe, ("hold-lease", "resource-1"), ("release", "lease")).With(grant => grant with { Facades = [HostFacades.ConnectionOwnership] })).WaitAsync(Guard);
         await rig.StartInstanceAsync(id).WaitAsync(Guard);
 
         await rig.StopInstanceAsync(id).WaitAsync(Guard);
@@ -152,7 +151,7 @@ public sealed class LeaseInstanceEndpointsTests
         await using var rig = await StartAsync(released);
         var id = Guid.NewGuid();
         var probe = rig.NewProbe();
-        await rig.CreateAsync(rig.CreateRequest(id, probe, ("hold-lease", "resource-1")) with { Facades = [HostFacades.ConnectionOwnership] }).WaitAsync(Guard);
+        await rig.CreateAsync(rig.CreateRequest(id, probe, ("hold-lease", "resource-1")).With(grant => grant with { Facades = [HostFacades.ConnectionOwnership] })).WaitAsync(Guard);
         await rig.StartInstanceAsync(id).WaitAsync(Guard);
 
         await rig.StopInstanceAsync(id).WaitAsync(Guard);
@@ -165,7 +164,6 @@ public sealed class LeaseInstanceEndpointsTests
     private static Task<PoolRig> StartAsync(ConcurrentQueue<string>? released = null) =>
         PoolRig.StartAsync(beforeStart: rig =>
         {
-            new LeaseInstanceEndpoints().Register(rig.Pair.B, rig.Host);
             rig.Pair.A.Handle(
                 LeaseTargets.Acquire,
                 PoolLeaseJson.Default.LeaseAcquireRequest,
@@ -187,7 +185,7 @@ public sealed class LeaseInstanceEndpointsTests
 
     private static async Task<IPluginConnectionLease> AcquireAsync(PoolRig rig, CreateInstanceRequest request, string resourceId)
     {
-        await rig.CreateAsync(request with { Facades = [HostFacades.ConnectionOwnership] }).WaitAsync(Guard);
+        await rig.CreateAsync(request.With(grant => grant with { Facades = [HostFacades.ConnectionOwnership] })).WaitAsync(Guard);
         var ownership = ((IPluginHostServices)rig.Host.HostServicesOf(request.InstanceId)!).TryGet<IPluginConnectionOwnership>()!;
         return (await ownership.TryAcquireAsync(resourceId).WaitAsync(Guard))!;
     }

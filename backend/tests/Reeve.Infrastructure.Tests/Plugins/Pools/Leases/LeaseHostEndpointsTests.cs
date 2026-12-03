@@ -26,9 +26,9 @@ public sealed class LeaseHostEndpointsTests
         var lease = new FakeTimedLease("bridge-1", TimeSpan.FromSeconds(27));
         await using var rig = await EndpointRig.StartAsync(ScriptedOwnership.Handing(lease));
 
-        var acquired = await rig.CallAsync(LeaseTargets.Acquire, new LeaseAcquireRequest(rig.Binding.InstanceId, "bridge-1"), PoolLeaseJson.Default.LeaseAcquireRequest, PoolLeaseJson.Default.LeaseAcquireResponse);
-        var checkedLeases = await rig.CallAsync(LeaseTargets.Check, new LeaseCheckRequest(rig.Binding.InstanceId, [acquired.LeaseId!]), PoolLeaseJson.Default.LeaseCheckRequest, PoolLeaseJson.Default.LeaseCheckResponse);
-        await rig.CallAsync(LeaseTargets.Release, new LeaseReleaseRequest(rig.Binding.InstanceId, acquired.LeaseId!), PoolLeaseJson.Default.LeaseReleaseRequest, PoolProtocolJson.Default.PoolEmpty);
+        var acquired = await rig.CallAsync(LeaseTargets.Acquire, new LeaseAcquireRequest(rig.Binding.SubjectId, "bridge-1"), PoolLeaseJson.Default.LeaseAcquireRequest, PoolLeaseJson.Default.LeaseAcquireResponse);
+        var checkedLeases = await rig.CallAsync(LeaseTargets.Check, new LeaseCheckRequest(rig.Binding.SubjectId, [acquired.LeaseId!]), PoolLeaseJson.Default.LeaseCheckRequest, PoolLeaseJson.Default.LeaseCheckResponse);
+        await rig.CallAsync(LeaseTargets.Release, new LeaseReleaseRequest(rig.Binding.SubjectId, acquired.LeaseId!), PoolLeaseJson.Default.LeaseReleaseRequest, PoolProtocolJson.Default.PoolEmpty);
 
         acquired.ValidForMs.Should().Be(27_000);
         checkedLeases.Held.Should().Equal(new LeaseValidity(acquired.LeaseId!, 27_000));
@@ -41,7 +41,7 @@ public sealed class LeaseHostEndpointsTests
     {
         var lease = new FakeTimedLease("bridge-1", TimeSpan.FromSeconds(27));
         await using var rig = await EndpointRig.StartAsync(ScriptedOwnership.Handing(lease), bindToAnotherReplica: true);
-        var instanceId = rig.Binding.InstanceId;
+        var instanceId = rig.Binding.SubjectId;
 
         var acquire = () => rig.CallAsync(LeaseTargets.Acquire, new LeaseAcquireRequest(instanceId, "bridge-1"), PoolLeaseJson.Default.LeaseAcquireRequest, PoolLeaseJson.Default.LeaseAcquireResponse);
         var check = () => rig.CallAsync(LeaseTargets.Check, new LeaseCheckRequest(instanceId, ["a"]), PoolLeaseJson.Default.LeaseCheckRequest, PoolLeaseJson.Default.LeaseCheckResponse);
@@ -59,7 +59,7 @@ public sealed class LeaseHostEndpointsTests
         var ownership = new ScriptedOwnership((_, _) => throw new IOException("the database is gone"));
         await using var rig = await EndpointRig.StartAsync(ownership);
 
-        var acquire = () => rig.CallAsync(LeaseTargets.Acquire, new LeaseAcquireRequest(rig.Binding.InstanceId, "bridge-1"), PoolLeaseJson.Default.LeaseAcquireRequest, PoolLeaseJson.Default.LeaseAcquireResponse);
+        var acquire = () => rig.CallAsync(LeaseTargets.Acquire, new LeaseAcquireRequest(rig.Binding.SubjectId, "bridge-1"), PoolLeaseJson.Default.LeaseAcquireRequest, PoolLeaseJson.Default.LeaseAcquireResponse);
 
         var failed = await acquire.Should().ThrowAsync<PoolCallException>();
         failed.Which.Code.Should().Be(HostFaultCodes.HostFailed);
@@ -73,7 +73,7 @@ public sealed class LeaseHostEndpointsTests
         await using var rig = await EndpointRig.StartAsync(ScriptedOwnership.Handing());
         var ids = Enumerable.Range(0, LeaseWireLimits.MaxLeasesPerInstance + 1).Select(index => $"id-{index}").ToList();
 
-        var check = () => rig.CallAsync(LeaseTargets.Check, new LeaseCheckRequest(rig.Binding.InstanceId, ids), PoolLeaseJson.Default.LeaseCheckRequest, PoolLeaseJson.Default.LeaseCheckResponse);
+        var check = () => rig.CallAsync(LeaseTargets.Check, new LeaseCheckRequest(rig.Binding.SubjectId, ids), PoolLeaseJson.Default.LeaseCheckRequest, PoolLeaseJson.Default.LeaseCheckResponse);
 
         (await check.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.MalformedRequest);
     }
@@ -82,7 +82,7 @@ public sealed class LeaseHostEndpointsTests
     {
         private readonly SessionPair pair = new();
         private readonly PoolReplica replica;
-        private readonly PooledInstances instances;
+        private readonly PooledBindings instances;
 
         private EndpointRig(IPluginConnectionOwnership ownership, bool bindToAnotherReplica)
         {
@@ -91,8 +91,8 @@ public sealed class LeaseHostEndpointsTests
             replicas.Find(replica.ReplicaId).Returns(replica);
             var host = Substitute.For<IPluginHostServices>();
             host.TryGet<IPluginConnectionOwnership>().Returns(ownership);
-            Binding = new PooledBinding(Guid.NewGuid(), bindToAnotherReplica ? PoolReplicaId.New() : replica.ReplicaId, host);
-            instances = new PooledInstances();
+            Binding = new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", Guid.NewGuid(), bindToAnotherReplica ? PoolReplicaId.New() : replica.ReplicaId, host);
+            instances = new PooledBindings();
             instances.Bind(Binding);
             Leases = new PooledLeases(new PoolCalls(() => replicas), Options.Create(new ClusterMutexOptions()), new FakeTimeProvider(), NullLogger<PooledLeases>.Instance, new FakeHostLifetime());
             new LeaseHostEndpoints(new HostEndpoints(instances, NullLogger<HostEndpoints>.Instance), Leases).Register(pair.A, replica.ReplicaId);

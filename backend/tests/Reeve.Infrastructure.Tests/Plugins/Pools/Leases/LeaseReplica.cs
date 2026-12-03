@@ -86,7 +86,7 @@ internal sealed class LeaseReplica : IAsyncDisposable
         recovery = Container.NewLossRecovery(Manager);
         var assemblyPath = PoolFixtureAssemblies.PathOf("PoolLeasePlugin");
         var descriptor = new PluginTypeDescriber().Describe(new DescribeTypeRequest(assemblyPath, LeaseCluster.PluginTypeId));
-        factory = new PooledPluginFactory(descriptor, assemblyPath, Container.Replicas, Container.Calls, Container.Instances, cluster.Time, Container.Egress);
+        factory = new PooledPluginFactory(descriptor, assemblyPath, "sha", Container.Replicas, Container.Calls, Container.Bindings, cluster.Time, Container.Egress);
     }
 
     public static TimeSpan RestartDelay { get; } = TimeSpan.FromMilliseconds(100);
@@ -115,7 +115,7 @@ internal sealed class LeaseReplica : IAsyncDisposable
 
     public PooledLeases PooledLeases => Container.Leases;
 
-    public PooledInstances Instances => Container.Instances;
+    public PooledBindings Bindings => Container.Bindings;
 
     public CapturingPoolLauncher Launcher => Container.Launcher;
 
@@ -177,7 +177,7 @@ internal sealed class LeaseReplica : IAsyncDisposable
     {
         var path = PoolFixtureAssemblies.PathOf(assemblyName);
         var descriptor = new PluginTypeDescriber().Describe(new DescribeTypeRequest(path, pluginTypeId));
-        return new PooledPluginFactory(descriptor, path, Container.Replicas, Container.Calls, Container.Instances, cluster.Time, Container.Egress);
+        return new PooledPluginFactory(descriptor, path, "sha", Container.Replicas, Container.Calls, Container.Bindings, cluster.Time, Container.Egress);
     }
 
     public async Task EndPluginAsync(Guid instanceId, PooledPlugin plugin)
@@ -196,7 +196,7 @@ internal sealed class LeaseReplica : IAsyncDisposable
 
     public PooledBinding BindingOf(LeaseInstance instance, PoolReplica replica)
     {
-        var binding = Instances.Find(instance.InstanceId, replica.ReplicaId);
+        var binding = Bindings.FindInstance(instance.InstanceId, replica.ReplicaId);
         binding.Should().NotBeNull("the instance is bound to the replica that runs it");
         return binding!;
     }

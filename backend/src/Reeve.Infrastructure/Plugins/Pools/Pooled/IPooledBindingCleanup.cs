@@ -1,6 +1,6 @@
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
-internal interface IPooledInstanceCleanup
+internal interface IPooledBindingCleanup
 {
     void Unbound(PooledBinding binding);
 }

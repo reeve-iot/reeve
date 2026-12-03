@@ -68,8 +68,7 @@ public sealed class PluginTypeDescriber
                 factory.RequestedDeviceTypes.ToList(),
                 factory.RequestedHosts.ToList(),
                 factory.DeploymentManifestJson,
-                factory.IsSystem,
-                []);
+                factory.IsSystem);
         }
         catch (Exception exception)
         {

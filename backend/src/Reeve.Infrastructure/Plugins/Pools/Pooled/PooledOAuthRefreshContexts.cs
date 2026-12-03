@@ -11,21 +11,21 @@ internal static class PooledOAuthRefreshContexts
 
     private static readonly Dictionary<Guid, Guid> Owners = [];
 
-    public static void Set(PooledInstances instances, PooledBinding binding, OAuthRefreshContext context)
+    public static void Set(PooledBindings bindings, PooledBinding binding, OAuthRefreshContext context)
     {
         lock (Gate)
         {
-            if (!ReferenceEquals(instances.Find(binding.InstanceId, binding.ReplicaId), binding))
+            if (!ReferenceEquals(bindings.Find(binding.BindingId, binding.ReplicaId), binding))
             {
-                throw new PoolCallException(PluginCallCodes.InstanceUnknown, $"The instance {binding.InstanceId:N} is not bound to this pool replica.");
+                throw new PoolCallException(PluginCallCodes.InstanceUnknown, $"The instance {binding.SubjectId:N} is not bound to this pool replica.");
             }
 
-            using (PluginOAuthRefreshContexts.EnterOwnerScope(binding.InstanceId))
+            using (PluginOAuthRefreshContexts.EnterOwnerScope(binding.SubjectId))
             {
-                OAuthRefreshContextRegistry.Register(binding.InstanceId, context);
+                OAuthRefreshContextRegistry.Register(binding.SubjectId, context);
             }
 
-            Owners[binding.InstanceId] = binding.BindingId;
+            Owners[binding.SubjectId] = binding.BindingId;
         }
     }
 
@@ -33,21 +33,27 @@ internal static class PooledOAuthRefreshContexts
     {
         lock (Gate)
         {
-            if (!Owners.TryGetValue(binding.InstanceId, out var owner) || owner != binding.BindingId)
+            if (!Owners.TryGetValue(binding.SubjectId, out var owner) || owner != binding.BindingId)
             {
                 return;
             }
 
-            Owners.Remove(binding.InstanceId);
-            using (PluginOAuthRefreshContexts.EnterOwnerScope(binding.InstanceId))
+            Owners.Remove(binding.SubjectId);
+            using (PluginOAuthRefreshContexts.EnterOwnerScope(binding.SubjectId))
             {
-                OAuthRefreshContextRegistry.Remove(binding.InstanceId);
+                OAuthRefreshContextRegistry.Remove(binding.SubjectId);
             }
         }
     }
 }
 
-internal sealed class OAuthRefreshContextCleanup : IPooledInstanceCleanup
+internal sealed class OAuthRefreshContextCleanup : IPooledBindingCleanup
 {
-    public void Unbound(PooledBinding binding) => PooledOAuthRefreshContexts.Clear(binding);
+    public void Unbound(PooledBinding binding)
+    {
+        if (binding.Kind == PooledBindingKind.Instance)
+        {
+            PooledOAuthRefreshContexts.Clear(binding);
+        }
+    }
 }

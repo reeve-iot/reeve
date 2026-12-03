@@ -22,7 +22,7 @@ public sealed class PoolRemoteReadStreamTests
         caller.Script(StorageTargets.ReadOpen, open);
         caller.Script(StorageTargets.ReadNext, next);
         caller.Script(StorageTargets.Close, new PoolEmpty(), new PoolEmpty());
-        var storage = new PoolObjectStorage(Guid.NewGuid(), new HostCalls(Guid.NewGuid(), Guid.NewGuid(), caller), TimeProvider.System);
+        var storage = new PoolObjectStorage(Guid.NewGuid(), new HostCalls(TestIdentity.Of(Guid.NewGuid(), Guid.NewGuid()), caller), TimeProvider.System);
         var stream = await storage.OpenReadAsync("key");
         return (stream!, caller);
     }
@@ -275,14 +275,14 @@ public sealed class PoolRemoteReadStreamTests
     {
         var (stream, caller) = await OpenAsync(
             new StorageReadOpenResponse(true, Handle, 10, Pattern(4), false),
-            new PoolCallException(HandleCodes.Unknown, "The instance holds no such handle."));
+            new PoolCallException(HandleCodes.Unknown, "The binding holds no such handle."));
         var buffer = new byte[4];
         (await stream.ReadAsync(buffer)).Should().Be(4);
 
         var first = async () => await stream.ReadAsync(buffer);
         var second = async () => await stream.ReadAsync(buffer);
 
-        (await first.Should().ThrowAsync<IOException>()).Which.Message.Should().Be("The host closed this storage stream: it was unused for too long or the instance was restarted.");
+        (await first.Should().ThrowAsync<IOException>()).Which.Message.Should().Be("The host closed this storage stream: it was unused for too long or its binding ended.");
         await second.Should().ThrowAsync<IOException>();
         await stream.DisposeAsync();
         caller.CountOf(StorageTargets.Close).Should().Be(0);

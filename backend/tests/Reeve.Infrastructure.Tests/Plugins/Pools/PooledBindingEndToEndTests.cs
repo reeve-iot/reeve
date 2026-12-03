@@ -74,7 +74,7 @@ public sealed class PooledBindingEndToEndTests : PooledManagerTestBase, IAsyncLi
         var replica = await container.Supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
         RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard));
         await probe.WaitForLineAsync($"started {replica.ProcessId}");
-        var older = container.Instances.Find(_instanceId, replica.ReplicaId)!;
+        var older = container.Bindings.FindInstance(_instanceId, replica.ReplicaId)!;
         SetConfig(("probe", probe.Path), ("hold-lease", "held-resource"), ("feed", "state"));
 
         try
@@ -82,7 +82,7 @@ public sealed class PooledBindingEndToEndTests : PooledManagerTestBase, IAsyncLi
             RequireOk(await manager.RestartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard));
             await probe.WaitForLineAsync($"started {replica.ProcessId}", 2);
             await probe.WaitForLineAsync("lease-held");
-            var newer = container.Instances.Find(_instanceId, replica.ReplicaId)!;
+            var newer = container.Bindings.FindInstance(_instanceId, replica.ReplicaId)!;
             newer.BindingId.Should().NotBe(older.BindingId);
             File.WriteAllText(gate, "go");
             await probe.WaitForLineAsync("leak-done");

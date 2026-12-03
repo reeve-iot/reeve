@@ -40,7 +40,7 @@ public sealed class PluginInstanceManagerPinnedVersionLookupTests
         TimeProvider.System,
         new Reeve.Infrastructure.Cluster.ReplicaEligibility(),
         Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
-        hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current);
+        assemblyPaths: new InstalledAssemblyPaths(Options.Create(new PluginsOptions()), scopeFactory, Reeve.Application.Versioning.HostRuntimeVersion.Current, NullLogger<InstalledAssemblyPaths>.Instance));
 
     [Fact]
     public async Task Returns_the_version_recorded_by_the_installation()

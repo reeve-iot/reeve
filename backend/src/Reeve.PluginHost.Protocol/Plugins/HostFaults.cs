@@ -65,7 +65,7 @@ public static class HostLimitRefusal
         var number = limit.ToString(CultureInfo.InvariantCulture);
         var message = resource == HostLimitResources.ReplicaUploads
             ? $"The pool replica reached its limit of {number} uploads ({resource})."
-            : $"The instance reached its limit of {number} {resource}.";
+            : $"The binding reached its limit of {number} {resource}.";
         return new PoolCallException(
             HostFaultCodes.LimitReached,
             message,

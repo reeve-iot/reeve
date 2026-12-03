@@ -27,7 +27,7 @@ public sealed class PoolEgressGrantsTests
         var id = instanceId ?? Guid.NewGuid();
         var host = Substitute.For<IPluginHostServices>();
         host.TryGet<PluginEgressGate>().Returns(NewGate(id));
-        return new PooledBinding(id, Replica, host);
+        return new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", id, Replica, host);
     }
 
     private static PoolEgressGrants NewGrants() => new(NullLogger<PoolEgressGrants>.Instance);
@@ -56,7 +56,7 @@ public sealed class PoolEgressGrantsTests
     [Fact]
     public void An_instance_without_the_gate_gets_no_credentials()
     {
-        var binding = new PooledBinding(Guid.NewGuid(), Replica, Substitute.For<IPluginHostServices>());
+        var binding = new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", Guid.NewGuid(), Replica, Substitute.For<IPluginHostServices>());
 
         NewGrants().Open(binding).Should().BeNull();
     }
@@ -69,10 +69,10 @@ public sealed class PoolEgressGrantsTests
 
         var credentials = grants.Open(binding)!;
 
-        credentials.Username.Should().Be(binding.InstanceId.ToString("N"));
+        credentials.Username.Should().Be(binding.SubjectId.ToString("N"));
         Convert.FromBase64String(credentials.Password.Replace('-', '+').Replace('_', '/') + "=").Should().HaveCount(32);
         credentials.Password.Contains('=').Should().BeFalse("the password is unpadded base64url");
-        Authenticate(grants, credentials).Should().NotBeNull().And.Match<PoolEgressGrant>(grant => grant.InstanceId == binding.InstanceId);
+        Authenticate(grants, credentials).Should().NotBeNull().And.Match<PoolEgressGrant>(grant => grant.SubjectId == binding.SubjectId);
         Authenticate(grants, credentials with { Password = credentials.Password + "x" }).Should().BeNull();
         Authenticate(grants, credentials with { Password = SwapCharacter(credentials.Password, credentials.Password.Length - 1) }).Should().BeNull();
         Authenticate(grants, credentials with { Password = SwapCharacter(credentials.Password, 0) }).Should().BeNull();

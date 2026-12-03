@@ -78,7 +78,7 @@ public sealed class PooledPluginTests
         await input!.SendDeviceCommandAsync(Source, "echo", "{\"on\":true}", CancellationToken.None);
 
         instance.Binding.Should().NotBeNull();
-        rig.Instances.BoundTo(rig.ReplicaId).Should().Equal(instance.InstanceId);
+        rig.Bindings.InstancesBoundTo(rig.ReplicaId).Should().Equal(instance.InstanceId);
         await instance.Events.Received(1).DeviceStateChangedAsync(Source, "{\"on\":true}", Arg.Any<CancellationToken>());
     }
 
@@ -301,9 +301,7 @@ public sealed class PooledPluginTests
     {
         await using var rig = await PooledRig.StartAsync();
         var instance = rig.NewInstance();
-        var request = new CreateInstanceRequest(
-            instance.InstanceId, Guid.NewGuid(), PooledRig.FixtureTypeId, PoolFixtureAssemblies.PathOf("PluginForPool"),
-            new Dictionary<string, string>(), rig.ReplicaId.Value.ToString("D"), [], true, [], 0, Facades: [], Egress: null);
+        var request = new CreateInstanceRequest(instance.InstanceId, Guid.NewGuid(), new Dictionary<string, string>(), new ScopeGrant(PooledRig.FixtureTypeId, PoolFixtureAssemblies.PathOf("PluginForPool"), "sha", rig.ReplicaId.Value.ToString("D"), [], true, [], 0, [], null));
         await rig.Calls.CallAsync(
             LifecycleTargets.Create, request, PoolPluginJson.Default.CreateInstanceRequest,
             PoolPluginJson.Default.CreateInstanceResponse, new PoolCallOptions(), CancellationToken.None);
@@ -395,7 +393,7 @@ public sealed class PooledPluginTests
     {
         await using var rig = await PooledRig.StartAsync();
         var instance = rig.NewInstance(("redescribe", "described"));
-        var owner = instance.InstanceId.ToString("N");
+        var owner = PoolOwners.Instance(instance.InstanceId);
         await instance.Plugin.StartAsync(CancellationToken.None);
         var input = instance.Plugin.TryGetCapability<IInputPlugin>()!;
         var sink = instance.Plugin.TryGetCapability<INotificationSink>()!;
@@ -590,7 +588,7 @@ public sealed class PooledPluginTests
         var manager = Substitute.For<IPluginInstanceManager>();
         manager.RestartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<CallResult>(new CallResult.Ok("1.0.0")));
-        var recovery = new PoolLossRecovery(new ServesOnce(rig.Replicas), rig.Instances, manager, NullLogger<PoolLossRecovery>.Instance);
+        var recovery = new PoolLossRecovery(new ServesOnce(rig.Replicas), rig.Bindings, manager, NullLogger<PoolLossRecovery>.Instance);
         await recovery.StartAsync(CancellationToken.None);
         try
         {
@@ -619,7 +617,7 @@ public sealed class PooledPluginTests
             }
 
             var unbound = cleanup.Calls.Should().ContainSingle().Subject;
-            unbound.InstanceId.Should().Be(instance.InstanceId);
+            unbound.SubjectId.Should().Be(instance.InstanceId);
             unbound.ReplicaId.Should().Be(rig.ReplicaId);
             unbound.HostServices.Should().BeSameAs(instance.Host);
         }
@@ -652,7 +650,7 @@ public sealed class PooledPluginTests
         }
     }
 
-    private sealed class ObservingCleanup(Func<bool> observe) : IPooledInstanceCleanup
+    private sealed class ObservingCleanup(Func<bool> observe) : IPooledBindingCleanup
     {
         private readonly List<bool> observed = [];
 
@@ -743,7 +741,7 @@ public sealed class PooledPluginTests
             eligibility: new ReplicaEligibility(),
             generationGuard: PermissivePluginGenerationGuard.Instance,
             runtimeRecords: TestPluginRuntimeRecords.Create(),
-            hostRuntime: HostRuntimeVersion.Current);
+            assemblyPaths: new InstalledAssemblyPaths(Options.Create(new PluginsOptions()), scopeFactory, HostRuntimeVersion.Current, NullLogger<InstalledAssemblyPaths>.Instance));
     }
 
     private sealed class MeterFactory : IMeterFactory

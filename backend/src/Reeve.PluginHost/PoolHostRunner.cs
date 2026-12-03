@@ -4,6 +4,7 @@ using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Handshake;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginHost.Types;
 
 namespace Reeve.PluginHost;
 
@@ -16,6 +17,7 @@ public sealed partial class PoolHostRunner
     private readonly TimeProvider timeProvider;
     private readonly ILoggerFactory loggerFactory;
     private readonly IReadOnlyList<IPoolInstanceEndpoints> endpointSets;
+    private readonly IReadOnlyList<IPoolTypeEndpoints> typeEndpointSets;
     private readonly ILogger logger;
 
     public PoolHostRunner(TimeProvider timeProvider, ILoggerFactory loggerFactory)
@@ -23,11 +25,12 @@ public sealed partial class PoolHostRunner
     {
     }
 
-    internal PoolHostRunner(TimeProvider timeProvider, ILoggerFactory loggerFactory, IReadOnlyList<IPoolInstanceEndpoints>? endpointSets)
+    internal PoolHostRunner(TimeProvider timeProvider, ILoggerFactory loggerFactory, IReadOnlyList<IPoolInstanceEndpoints>? endpointSets, IReadOnlyList<IPoolTypeEndpoints>? typeEndpointSets = null)
     {
         this.timeProvider = timeProvider;
         this.loggerFactory = loggerFactory;
         this.endpointSets = endpointSets ?? PoolEndpointSets.All;
+        this.typeEndpointSets = typeEndpointSets ?? PoolEndpointSets.Types;
         logger = loggerFactory.CreateLogger<PoolHostRunner>();
     }
 
@@ -82,13 +85,21 @@ public sealed partial class PoolHostRunner
 
         using var caller = new GatedPoolCaller(session, timeProvider);
         await using var instances = new PoolInstanceHost(caller, timeProvider, loggerFactory);
+        await using var types = new PoolTypeHost(caller, timeProvider, loggerFactory);
         instances.Register(session);
         foreach (var endpoints in endpointSets)
         {
             endpoints.Register(session, instances);
         }
 
+        types.Register(session);
+        foreach (var endpoints in typeEndpointSets)
+        {
+            endpoints.Register(session, types, instances);
+        }
+
         var end = await session.RunAsync(cancellationToken).ConfigureAwait(false);
+        await types.CloseAllAsync(CancellationToken.None).ConfigureAwait(false);
         await instances.StopAllAsync(CancellationToken.None).ConfigureAwait(false);
         if (end == PoolSessionEnd.Closed || Volatile.Read(ref shutdownRequested))
         {

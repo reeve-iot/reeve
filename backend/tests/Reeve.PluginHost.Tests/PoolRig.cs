@@ -7,6 +7,8 @@ using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Tests;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginHost.Tests.Types;
+using Reeve.PluginHost.Types;
 using Reeve.Tests.Shared;
 using Xunit;
 
@@ -29,13 +31,26 @@ internal sealed class PoolRig : IAsyncDisposable
     private Hold? heldDeviceEvents;
     private Hold? heldLogs;
 
-    private PoolRig(Action<PoolPluginLoadContext>? contextCreated, PoolSessionOptions? sessionOptions)
+    private PoolRig(Action<PoolPluginLoadContext>? contextCreated, PoolSessionOptions? sessionOptions, Action<PoolPluginLoadContext>? typeContextCreated, Action<string, string>? typeContextRetired)
     {
         Pair = new SessionPair(sessionOptions);
         HostTime = new ObservedTimeProvider();
         Caller = new GatedPoolCaller(Pair.B, Pair.TimeB);
         Host = new PoolInstanceHost(Caller, HostTime, Logs) { ContextCreated = contextCreated };
         Host.Register(Pair.B);
+        Types = new PoolTypeHost(Caller, HostTime, Logs) { ContextCreated = typeContextCreated, ContextRetired = typeContextRetired };
+        Types.Register(Pair.B);
+        foreach (var endpoints in PoolEndpointSets.All)
+        {
+            endpoints.Register(Pair.B, Host);
+        }
+
+        foreach (var endpoints in PoolEndpointSets.Types)
+        {
+            endpoints.Register(Pair.B, Types, Host);
+        }
+
+        TypeProbe.Register(Pair.B, Types, Host);
         RegisterBackend();
     }
 
@@ -44,13 +59,17 @@ internal sealed class PoolRig : IAsyncDisposable
     public ObservedTimeProvider HostTime { get; }
     public GatedPoolCaller Caller { get; }
     public PoolInstanceHost Host { get; }
+    public PoolTypeHost Types { get; }
+    public TypeProbeEndpoints TypeProbe { get; } = new();
 
     public static async Task<PoolRig> StartAsync(
         Action<PoolPluginLoadContext>? contextCreated = null,
         PoolSessionOptions? sessionOptions = null,
-        Action<PoolRig>? beforeStart = null)
+        Action<PoolRig>? beforeStart = null,
+        Action<PoolPluginLoadContext>? typeContextCreated = null,
+        Action<string, string>? typeContextRetired = null)
     {
-        var rig = new PoolRig(contextCreated, sessionOptions);
+        var rig = new PoolRig(contextCreated, sessionOptions, typeContextCreated, typeContextRetired);
         beforeStart?.Invoke(rig);
         await rig.Pair.StartAsync();
         return rig;
@@ -79,17 +98,7 @@ internal sealed class PoolRig : IAsyncDisposable
             values["probe"] = probe.Path;
         }
 
-        return new CreateInstanceRequest(
-            instanceId, Guid.NewGuid(),
-            "pool-fixture",
-            PoolFixtureAssemblies.PathOf("PluginForPool"),
-            values,
-            ReplicaId,
-            [],
-            true,
-            [],
-            0,
-            Facades: [], Egress: null);
+        return new CreateInstanceRequest(instanceId, Guid.NewGuid(), values, new ScopeGrant("pool-fixture", PoolFixtureAssemblies.PathOf("PluginForPool"), "sha", ReplicaId, [], true, [], 0, [], null));
     }
 
     public Task<CreateInstanceResponse> CreateAsync(CreateInstanceRequest request, CancellationToken cancellationToken = default) =>
@@ -182,6 +191,71 @@ internal sealed class PoolRig : IAsyncDisposable
             null,
             cancellationToken);
 
+    public ScopeGrant ScopeGrantOf(string assemblySha256, string pluginTypeId = "pool-fixture", string? assemblyPath = null) =>
+        new(pluginTypeId, assemblyPath ?? PoolFixtureAssemblies.PathOf("PluginForPool"), assemblySha256, ReplicaId, [], true, [], 0, [], null);
+
+    public Task<PoolEmpty> OpenScopeAsync(Guid bindingId, string assemblySha256 = "sha-1", string pluginTypeId = "pool-fixture", string? assemblyPath = null, CancellationToken cancellationToken = default) =>
+        CallAsync(
+            ScopeTargets.Open,
+            new OpenScopeRequest(bindingId, Guid.NewGuid(), ScopeGrantOf(assemblySha256, pluginTypeId, assemblyPath)),
+            PoolPluginJson.Default.OpenScopeRequest,
+            PoolProtocolJson.Default.PoolEmpty,
+            null,
+            cancellationToken);
+
+    public Task<PoolEmpty> CloseScopeAsync(Guid bindingId) =>
+        CallAsync(ScopeTargets.Close, new ScopeRef(bindingId), PoolPluginJson.Default.ScopeRef, PoolProtocolJson.Default.PoolEmpty, null, CancellationToken.None);
+
+    public Task<PoolEmpty> ReleaseTypeAsync(string pluginTypeId) =>
+        CallAsync(ScopeTargets.Release, new TypeReleaseRequest(pluginTypeId), PoolPluginJson.Default.TypeReleaseRequest, PoolProtocolJson.Default.PoolEmpty, null, CancellationToken.None);
+
+    public async Task<(int Count, string ObjectId)> ProbeAsync(Guid? bindingId)
+    {
+        var answer = await Pair.A.CallAsync(
+            TypeProbeEndpoints.Probe,
+            new PoolEmpty(),
+            PoolProtocolJson.Default.PoolEmpty,
+            TypeProbeJson.Default.ProbeAnswer,
+            null,
+            BindingMeta(bindingId),
+            CancellationToken.None);
+        var parts = answer.Text.Split(':');
+        return (int.Parse(parts[0], System.Globalization.CultureInfo.InvariantCulture), parts[1]);
+    }
+
+    public Task<ProbeAnswer> RefusingAsync(Guid bindingId) =>
+        Pair.A.CallAsync(TypeProbeEndpoints.Refusing, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, TypeProbeJson.Default.ProbeAnswer, null, BindingMeta(bindingId), CancellationToken.None);
+
+    public async Task<string> KnowsInstanceAsync(Guid bindingId, Guid instanceId) =>
+        (await Pair.A.CallAsync(TypeProbeEndpoints.KnowsInstance, new InstanceRef(instanceId), PoolPluginJson.Default.InstanceRef, TypeProbeJson.Default.ProbeAnswer, null, BindingMeta(bindingId), CancellationToken.None)).Text;
+
+    public async Task<string> FactoryAsync(Guid bindingId) =>
+        (await Pair.A.CallAsync(TypeProbeEndpoints.Factory, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, TypeProbeJson.Default.ProbeAnswer, null, BindingMeta(bindingId), CancellationToken.None)).Text;
+
+    public async Task<string> ParkingRegistrationAsync(Guid bindingId, CancellationToken cancellationToken = default) =>
+        (await Pair.A.CallAsync(TypeProbeEndpoints.ParkingRegistration, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, TypeProbeJson.Default.ProbeAnswer, null, BindingMeta(bindingId), cancellationToken)).Text;
+
+    public async Task<string> FlakyRegistrationAsync(Guid bindingId) =>
+        (await Pair.A.CallAsync(TypeProbeEndpoints.FlakyRegistration, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, TypeProbeJson.Default.ProbeAnswer, null, BindingMeta(bindingId), CancellationToken.None)).Text;
+
+    public Task<PoolEmpty> FaultAsync(Guid? bindingId) =>
+        Pair.A.CallAsync(TypeProbeEndpoints.Fault, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty, null, BindingMeta(bindingId), CancellationToken.None);
+
+    public Task<PoolEmpty> OwnAsync(Guid bindingId, string name) =>
+        Pair.A.CallAsync(TypeProbeEndpoints.Own, new ProbeAnswer(name), TypeProbeJson.Default.ProbeAnswer, PoolProtocolJson.Default.PoolEmpty, null, BindingMeta(bindingId), CancellationToken.None);
+
+    public Task<ProbeAnswer> OwnLateAsync(Guid bindingId) =>
+        Pair.A.CallAsync(TypeProbeEndpoints.OwnLate, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, TypeProbeJson.Default.ProbeAnswer, null, BindingMeta(bindingId), CancellationToken.None);
+
+    public Task<ProbeAnswer> ParkedRegistrationAsync(Guid bindingId) =>
+        Pair.A.CallAsync(TypeProbeEndpoints.ParkedRegistration, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, TypeProbeJson.Default.ProbeAnswer, null, BindingMeta(bindingId), CancellationToken.None);
+
+    public Task<PoolEmpty> ParkAsync(Guid bindingId) =>
+        Pair.A.CallAsync(TypeProbeEndpoints.Park, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty, null, BindingMeta(bindingId), CancellationToken.None);
+
+    private static Dictionary<string, string>? BindingMeta(Guid? bindingId) =>
+        bindingId is { } id ? new Dictionary<string, string> { [PoolRequestMeta.Binding] = id.ToString("N") } : null;
+
     public Task<TResponse> CallAsync<TRequest, TResponse>(
         string target,
         TRequest request,
@@ -248,6 +322,7 @@ internal sealed class PoolRig : IAsyncDisposable
 
         await guard.CancelAsync();
         await stopping;
+        await Types.CloseAllAsync(CancellationToken.None).WaitAsync(HangGuard);
         await Task.WhenAll(ending).WaitAsync(HangGuard);
         Caller.Dispose();
         await Pair.DisposeAsync();

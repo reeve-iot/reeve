@@ -18,8 +18,8 @@ internal sealed class FeedHostEndpoints(
         var json = PoolFeedJson.Default;
         var empty = PoolProtocolJson.Default.PoolEmpty;
 
-        endpoints.Handle(session, replicaId, FeedTargets.Subscribe, json.FeedSubscribeRequest, empty, request => request.InstanceId, SubscribeAsync);
-        endpoints.Handle(session, replicaId, FeedTargets.Unsubscribe, json.FeedUnsubscribeRequest, empty, request => request.InstanceId, UnsubscribeAsync);
+        endpoints.Handle(session, replicaId, FeedTargets.Subscribe, json.FeedSubscribeRequest, empty, request => request.InstanceId, SubscribeAsync, BindingKinds.Instance);
+        endpoints.Handle(session, replicaId, FeedTargets.Unsubscribe, json.FeedUnsubscribeRequest, empty, request => request.InstanceId, UnsubscribeAsync, BindingKinds.Instance);
     }
 
     private async Task<PoolEmpty> SubscribeAsync(PooledBinding binding, FeedSubscribeRequest request, CancellationToken cancellationToken)

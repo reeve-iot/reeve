@@ -49,7 +49,7 @@ public sealed class PoolEgressRegistrationTests
         await using var _ = provider;
 
         var grants = provider.GetRequiredService<PoolEgressGrants>();
-        provider.GetServices<IPooledInstanceCleanup>().Count(cleanup => ReferenceEquals(cleanup, grants)).Should().Be(1);
+        provider.GetServices<IPooledBindingCleanup>().Count(cleanup => ReferenceEquals(cleanup, grants)).Should().Be(1);
         provider.GetServices<IPoolHostEndpoints>().Should().Contain(provider.GetRequiredService<EgressHostEndpoints>());
         provider.GetRequiredService<PoolEgressAccess>().Should().NotBeNull();
     }
@@ -60,13 +60,13 @@ public sealed class PoolEgressRegistrationTests
         var (_, provider) = Build();
         await using var _ = provider;
         var grants = provider.GetRequiredService<PoolEgressGrants>();
-        var instances = provider.GetRequiredService<PooledInstances>();
+        var instances = provider.GetRequiredService<PooledBindings>();
         var id = Guid.NewGuid();
         var host = Substitute.For<IPluginHostServices>();
         host.TryGet<PluginEgressGate>().Returns(new PluginEgressGate(
             new PluginConnectPolicy(PluginEgressScope.FromGrant(PluginHostScope.FromTokens(["*.example.test"])), LanOnlyThroughOwnerAddresses: false),
             "p.type", id, NullLogger.Instance, new OpenEgressAlerts(), null, 1024));
-        var binding = new PooledBinding(id, PoolReplicaId.New(), host);
+        var binding = new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", id, PoolReplicaId.New(), host);
         var credentials = grants.Open(binding)!;
         instances.Bind(binding);
         var username = Encoding.UTF8.GetBytes(credentials.Username);

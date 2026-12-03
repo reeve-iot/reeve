@@ -18,6 +18,9 @@ public sealed class EgressWireTests
 
     internal static PoolEgressSettings Settings() => new("127.0.0.1", 1080, "instance", Secret, 5000, 1048576);
 
+    internal static ScopeGrant Grant(string[] permissions, bool allDeviceTypes, string[] deviceTypes, string[] facades, PoolEgressSettings? egress) =>
+        new("reeve.demo", "/plugins/demo.dll", "ab12", "replica", permissions, allDeviceTypes, deviceTypes, 2, facades, egress);
+
     internal static Dictionary<string, (object Value, JsonTypeInfo Info)> Entries()
     {
         var entries = new Dictionary<string, (object, JsonTypeInfo)>();
@@ -32,7 +35,7 @@ public sealed class EgressWireTests
         Add("populated", new TlsRejectedRequest(InstanceId, "api.example.test", 443, "CN=Issuer", 6, ["PartialChain", "UntrustedRoot"], "CN=Leaf", At, At.AddDays(90), "AB12"), json.TlsRejectedRequest);
         Add("minimal", new TlsRejectedRequest(InstanceId, "api.example.test", 443, "unknown", 2, [], null, null, null, null), json.TlsRejectedRequest);
         Add("populated", new TlsAcceptedRequest(InstanceId, "api.example.test", 443), json.TlsAcceptedRequest);
-        Add("with egress", new CreateInstanceRequest(InstanceId, Guid.NewGuid(), "reeve.demo", "/plugins/demo.dll", new Dictionary<string, string>(), "replica", ["network"], false, ["Light"], 2, ["http.egress"], Settings()), PoolPluginJson.Default.CreateInstanceRequest);
+        Add("with egress", new CreateInstanceRequest(InstanceId, Guid.NewGuid(), new Dictionary<string, string>(), Grant(["network"], false, ["Light"], ["http.egress"], Settings())), PoolPluginJson.Default.CreateInstanceRequest);
         return entries;
     }
 
@@ -58,18 +61,19 @@ public sealed class EgressWireTests
         var json = JsonSerializer.Serialize(request, PoolPluginJson.Default.CreateInstanceRequest);
         var read = JsonSerializer.Deserialize(json, PoolPluginJson.Default.CreateInstanceRequest)!;
 
-        read.Egress.Should().Be(Settings());
-        read.Facades.Should().Equal("http.egress");
+        read.Grant.Egress.Should().Be(Settings());
+        read.Grant.Facades.Should().Equal("http.egress");
     }
 
     [Fact]
     public void A_create_request_that_says_null_for_egress_reads_as_null_and_one_without_the_member_is_refused()
     {
-        var request = new CreateInstanceRequest(InstanceId, Guid.NewGuid(), "reeve.demo", "/plugins/demo.dll", new Dictionary<string, string>(), "replica", [], true, [], 2, [], null);
+        var request = new CreateInstanceRequest(InstanceId, Guid.NewGuid(), new Dictionary<string, string>(), Grant([], true, [], [], null));
         var node = JsonNode.Parse(JsonSerializer.Serialize(request, PoolPluginJson.Default.CreateInstanceRequest))!.AsObject();
+        var grant = node["grant"]!.AsObject();
 
-        JsonSerializer.Deserialize(node.ToJsonString(), PoolPluginJson.Default.CreateInstanceRequest)!.Egress.Should().BeNull();
-        node.Remove("egress").Should().BeTrue();
+        JsonSerializer.Deserialize(node.ToJsonString(), PoolPluginJson.Default.CreateInstanceRequest)!.Grant.Egress.Should().BeNull();
+        grant.Remove("egress").Should().BeTrue();
         var withoutMember = () => JsonSerializer.Deserialize(node.ToJsonString(), PoolPluginJson.Default.CreateInstanceRequest);
 
         withoutMember.Should().Throw<JsonException>();
@@ -84,6 +88,17 @@ public sealed class EgressWireTests
         settings.ToString().Contains(Secret).Should().BeFalse("the settings print no password");
         settings.ToString().Should().Contain("Password = ***").And.Contain("127.0.0.1").And.Contain("instance");
         request.ToString().Contains(Secret).Should().BeFalse("the request prints no password");
+    }
+
+    [Fact]
+    public void A_grant_does_not_print_its_proxy_credentials()
+    {
+        var grant = Grant(["network"], false, ["Light"], ["http.egress"], Settings());
+
+        var text = grant.ToString();
+
+        text.Contains(Secret).Should().BeFalse("the grant prints no password");
+        text.Should().Contain("Password = ***").And.Contain("reeve.demo");
     }
 
     [Fact]

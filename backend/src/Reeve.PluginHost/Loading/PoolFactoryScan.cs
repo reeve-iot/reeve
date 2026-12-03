@@ -27,33 +27,16 @@ public static class PoolFactoryScan
             $"The assembly {assembly.GetName().Name} exports no plugin type '{pluginTypeId}'. Exported types: {names}.");
     }
 
-    private static List<IPluginFactory> Factories(Assembly assembly)
-    {
-        var registrations = new List<IPluginFactory>();
-        foreach (var type in RegistrationTypes(assembly))
-        {
-            try
-            {
-                var registration = (IPluginRegistration)Activator.CreateInstance(type)!;
-                registrations.AddRange(registration.GetPluginFactories());
-            }
-            catch (Exception exception)
-            {
-                throw new PoolCallException(
-                    PluginCallCodes.FactoryFailed,
-                    $"The registration {type.FullName} failed: {exception.GetBaseException().Message}");
-            }
-        }
+    internal static T Construct<T>(Type type)
+        where T : class =>
+        Run(type, () => (T)Activator.CreateInstance(type)!);
 
-        return registrations;
-    }
-
-    private static Type[] RegistrationTypes(Assembly assembly)
+    internal static Type[] TypesAssignableTo(Assembly assembly, Type contract)
     {
         try
         {
             return assembly.GetTypes()
-                .Where(type => type is { IsAbstract: false, IsInterface: false } && typeof(IPluginRegistration).IsAssignableFrom(type))
+                .Where(type => type is { IsAbstract: false, IsInterface: false } && contract.IsAssignableFrom(type))
                 .ToArray();
         }
         catch (ReflectionTypeLoadException exception)
@@ -61,6 +44,31 @@ public static class PoolFactoryScan
             throw new PoolCallException(
                 PluginCallCodes.AssemblyNotLoadable,
                 $"The assembly {assembly.GetName().Name} has types that cannot be loaded: {exception.LoaderExceptions.FirstOrDefault()?.Message}");
+        }
+    }
+
+    private static List<IPluginFactory> Factories(Assembly assembly)
+    {
+        var registrations = new List<IPluginFactory>();
+        foreach (var type in TypesAssignableTo(assembly, typeof(IPluginRegistration)))
+        {
+            registrations.AddRange(Run(type, () => ((IPluginRegistration)Activator.CreateInstance(type)!).GetPluginFactories().ToArray()));
+        }
+
+        return registrations;
+    }
+
+    private static TResult Run<TResult>(Type type, Func<TResult> work)
+    {
+        try
+        {
+            return work();
+        }
+        catch (Exception exception)
+        {
+            throw new PoolCallException(
+                PluginCallCodes.FactoryFailed,
+                $"The registration {type.FullName} failed: {exception.GetBaseException().Message}");
         }
     }
 

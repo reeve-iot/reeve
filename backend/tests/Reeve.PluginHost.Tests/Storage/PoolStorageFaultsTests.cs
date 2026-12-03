@@ -12,7 +12,7 @@ namespace Reeve.PluginHost.Tests.Storage;
 public sealed class PoolStorageFaultsTests
 {
     private static PoolObjectStorage StorageOver(ScriptedStorageCaller caller) =>
-        new(Guid.NewGuid(), new HostCalls(Guid.NewGuid(), Guid.NewGuid(), caller), TimeProvider.System);
+        new(Guid.NewGuid(), new HostCalls(TestIdentity.Of(Guid.NewGuid(), Guid.NewGuid()), caller), TimeProvider.System);
 
     [Fact]
     public async Task A_migration_in_progress_keeps_its_message_and_type()
@@ -95,7 +95,7 @@ public sealed class PoolStorageFaultsTests
         var caller = new ScriptedStorageCaller();
         var handle = Guid.NewGuid();
         caller.Script(StorageTargets.ListOpen, new StorageListResponse(handle, ["a"], false));
-        caller.Script(StorageTargets.ListNext, new PoolCallException(HandleCodes.Unknown, "The instance holds no such handle."));
+        caller.Script(StorageTargets.ListNext, new PoolCallException(HandleCodes.Unknown, "The binding holds no such handle."));
 
         var keys = new List<string>();
         var enumerate = async () =>

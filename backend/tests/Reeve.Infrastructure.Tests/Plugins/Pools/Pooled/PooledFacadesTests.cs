@@ -27,7 +27,7 @@ public sealed class PooledFacadesTests
         host.Has<IDeviceReadAccess>().Returns(true);
         host.Has<IPeerPluginInvoke>().Returns(true);
 
-        var names = PooledFacades.NamesHeldBy(host);
+        var names = PooledFacades.NamesHeldBy(host, PooledBindingKind.Instance);
 
         names.Should().Equal(HostFacades.DevicesRead, HostFacades.Peers);
     }
@@ -38,7 +38,17 @@ public sealed class PooledFacadesTests
         var host = Substitute.For<IPluginHostServices>();
         host.Has<IPluginConnectionOwnership>().Returns(true);
 
-        PooledFacades.NamesHeldBy(host).Should().Equal(HostFacades.ConnectionOwnership);
+        PooledFacades.NamesHeldBy(host, PooledBindingKind.Instance).Should().Equal(HostFacades.ConnectionOwnership);
+    }
+
+    [Fact]
+    public void A_type_binding_never_names_the_connection_ownership_and_keeps_the_other_facades()
+    {
+        var host = Substitute.For<IPluginHostServices>();
+        host.Has<IPluginConnectionOwnership>().Returns(true);
+        host.Has<IDeviceReadAccess>().Returns(true);
+
+        PooledFacades.NamesHeldBy(host, PooledBindingKind.Type).Should().Equal(HostFacades.DevicesRead);
     }
 
     [Fact]
@@ -47,13 +57,13 @@ public sealed class PooledFacadesTests
         var host = Substitute.For<IPluginHostServices>();
         host.Has<IObjectStorageAccess>().Returns(true);
 
-        PooledFacades.NamesHeldBy(host).Should().Equal(HostFacades.Storage);
+        PooledFacades.NamesHeldBy(host, PooledBindingKind.Instance).Should().Equal(HostFacades.Storage);
     }
 
     [Fact]
     public void Host_services_that_hold_no_facade_have_no_names()
     {
-        PooledFacades.NamesHeldBy(Substitute.For<IPluginHostServices>()).Should().BeEmpty();
+        PooledFacades.NamesHeldBy(Substitute.For<IPluginHostServices>(), PooledBindingKind.Instance).Should().BeEmpty();
     }
 
     [Fact]
@@ -67,7 +77,7 @@ public sealed class PooledFacadesTests
 
         var refused = await call.Should().ThrowAsync<PoolCallException>();
         refused.Which.Code.Should().Be(HostFaultCodes.FacadeNotGranted);
-        refused.Which.Message.Should().Be("The instance's host services hold no IDeviceReadAccess.");
+        refused.Which.Message.Should().Be("The binding's host services hold no IDeviceReadAccess.");
     }
 
     [Fact]
@@ -241,7 +251,7 @@ public sealed class PooledFacadesTests
         where T : class
     {
         private readonly SessionPair pair = new();
-        private PooledInstances? instances;
+        private PooledBindings? instances;
         private PoolReplicaId replicaId;
 
         public Guid InstanceId { get; } = Guid.NewGuid();
@@ -253,13 +263,13 @@ public sealed class PooledFacadesTests
         public static async Task<FacadeEndpoint<T>> StartAsync(IPluginHostServices? host, Func<PooledBinding, CancellationToken, Task>? behaviour = null)
         {
             var endpoint = new FacadeEndpoint<T>();
-            var instances = new PooledInstances();
+            var instances = new PooledBindings();
             var replicaId = PoolReplicaId.New();
             endpoint.instances = instances;
             endpoint.replicaId = replicaId;
             if (host is not null)
             {
-                instances.Bind(new PooledBinding(endpoint.InstanceId, replicaId, host));
+                instances.Bind(new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", endpoint.InstanceId, replicaId, host));
             }
 
             new HostEndpoints(instances, endpoint.Logger).Handle(

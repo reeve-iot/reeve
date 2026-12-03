@@ -24,7 +24,7 @@ internal sealed partial class PoolEgressSession(
     TimeProvider timeProvider,
     ILogger logger) : ISocks5Session
 {
-    public string Name => grant.InstanceId.ToString("N");
+    public string Name => grant.SubjectId.ToString("N");
 
     public CancellationToken Closed => grant.Closed;
 
@@ -42,7 +42,7 @@ internal sealed partial class PoolEgressSession(
 
         if (grant.TryMarkLimitReported())
         {
-            LogLimitReached(logger, grant.InstanceId, PoolEgressLimits.MaxConnectionsPerInstance);
+            LogLimitReached(logger, grant.SubjectId, PoolEgressLimits.MaxConnectionsPerInstance);
         }
 
         return Socks5Entry.Full;
@@ -89,7 +89,7 @@ internal sealed partial class PoolEgressSession(
         {
             if (grant.TryMarkDialLimitReported())
             {
-                LogDialLimitReached(logger, grant.InstanceId, PoolEgressLimits.MaxDialsPerInstance);
+                LogDialLimitReached(logger, grant.SubjectId, PoolEgressLimits.MaxDialsPerInstance);
             }
 
             return Socks5Dial.Failed(Socks5Reply.GeneralFailure);
@@ -146,9 +146,9 @@ internal sealed partial class PoolEgressSession(
     public void Ended(string host, int port, TimeSpan duration, long bytesSent, long bytesReceived) =>
         grant.Gate.ConnectionClosed(host, port, duration, bytesSent, bytesReceived);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Plugin instance {InstanceId:N} reached its limit of {Limit} open egress connections; a connection was refused.")]
-    private static partial void LogLimitReached(ILogger logger, Guid instanceId, int limit);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The binding subject {SubjectId:N} reached its limit of {Limit} open egress connections; a connection was refused.")]
+    private static partial void LogLimitReached(ILogger logger, Guid subjectId, int limit);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Plugin instance {InstanceId:N} reached its limit of {Limit} egress dials in progress; a request was refused.")]
-    private static partial void LogDialLimitReached(ILogger logger, Guid instanceId, int limit);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The binding subject {SubjectId:N} reached its limit of {Limit} egress dials in progress; a request was refused.")]
+    private static partial void LogDialLimitReached(ILogger logger, Guid subjectId, int limit);
 }

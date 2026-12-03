@@ -39,7 +39,7 @@ public sealed class FeedHostEndpointsTests
         await bound.PublishStateAsync("0xabc", StateOf(1), canonical, observed);
 
         var arrived = (await rig.StateArrivals.WaitForAsync(1)).Single();
-        arrived.InstanceId.Should().Be(bound.Binding.InstanceId);
+        arrived.InstanceId.Should().Be(bound.Binding.SubjectId);
         arrived.SubscriptionId.Should().Be(subscriptionId);
         arrived.Snapshot.LogicalDeviceId.Should().Be(FeedEndpointRig.DeviceId);
         arrived.Snapshot.SourceId.Should().Be("0xabc");
@@ -47,7 +47,7 @@ public sealed class FeedHostEndpointsTests
         arrived.Snapshot.CapturedAtUtc.Should().Be(new DateTimeOffset(2026, 12, 2, 9, 15, 0, TimeSpan.Zero));
         arrived.Snapshot.SourceTimestampUtc.Should().Be(observed);
         arrived.Snapshot.CanonicalState.Should().BeEquivalentTo(canonical);
-        rig.Calls.OwnersOf(FeedTargets.State).Should().Equal(bound.Binding.InstanceId.ToString("N"));
+        rig.Calls.OwnersOf(FeedTargets.State).Should().Equal(PoolOwners.Instance(bound.Binding.SubjectId));
         rig.Calls.UrgencyOf(FeedTargets.State).Should().Equal(false);
     }
 
@@ -63,7 +63,7 @@ public sealed class FeedHostEndpointsTests
         await bound.PublishTypedAsync("0xlock", "lock", true, properties);
 
         var arrived = (await rig.TypedArrivals.WaitForAsync(1)).Single();
-        arrived.InstanceId.Should().Be(bound.Binding.InstanceId);
+        arrived.InstanceId.Should().Be(bound.Binding.SubjectId);
         arrived.SubscriptionId.Should().Be(subscriptionId);
         arrived.Snapshot.LogicalDeviceId.Should().Be(FeedEndpointRig.DeviceId);
         arrived.Snapshot.SourceId.Should().Be("0xlock");
@@ -75,7 +75,7 @@ public sealed class FeedHostEndpointsTests
             arrived.Snapshot.Properties[key].GetRawText().Should().Be(value.GetRawText());
         }
 
-        rig.Calls.OwnersOf(FeedTargets.Typed).Should().Equal(bound.Binding.InstanceId.ToString("N"));
+        rig.Calls.OwnersOf(FeedTargets.Typed).Should().Equal(PoolOwners.Instance(bound.Binding.SubjectId));
         rig.Calls.UrgencyOf(FeedTargets.Typed).Should().Equal(false);
         rig.StateArrivals.Items.Should().BeEmpty();
     }
@@ -185,7 +185,7 @@ public sealed class FeedHostEndpointsTests
         NumberOf(arrived[1]).Should().Be(2);
         var warnings = rig.Logs.Entries.Where(entry => entry.Level == LogLevel.Warning).ToList();
         warnings.Should().ContainSingle();
-        warnings[0].Message.Should().Contain(bound.Binding.InstanceId.ToString("N")).And.Contain("0xabc");
+        warnings[0].Message.Should().Contain(bound.Binding.SubjectId.ToString("N")).And.Contain("0xabc");
         warnings[0].Message.Should().NotContain(StateOf(1));
     }
 
@@ -251,7 +251,7 @@ public sealed class FeedHostEndpointsTests
         NumberOf(arrived[0]).Should().Be(2);
         var warnings = rig.Logs.Entries.Where(entry => entry.Level == LogLevel.Warning).ToList();
         warnings.Should().ContainSingle();
-        warnings[0].Message.Should().Contain(bound.Binding.InstanceId.ToString("N")).And.Contain("0xabc");
+        warnings[0].Message.Should().Contain(bound.Binding.SubjectId.ToString("N")).And.Contain("0xabc");
         warnings[0].Message.Should().NotContain("xxxxxxxx");
     }
 
@@ -404,7 +404,7 @@ public sealed class FeedHostEndpointsTests
         bound.State.Held.Should().Be(1);
         bound.Typed.Held.Should().Be(1);
 
-        rig.Instances.Unbind(bound.Binding);
+        rig.Bindings.Unbind(bound.Binding);
 
         await bound.State.Unsubscribed.WaitAsync(Guard);
         await bound.Typed.Unsubscribed.WaitAsync(Guard);
@@ -422,7 +422,7 @@ public sealed class FeedHostEndpointsTests
         await rig.SubscribeAsync(bound);
         await rig.SubscribeAsync(bound, FeedKind.Typed);
 
-        rig.Instances.Unbind(bound.Binding);
+        rig.Bindings.Unbind(bound.Binding);
 
         bound.State.Held.Should().Be(0);
         bound.Typed.Held.Should().Be(0);
@@ -449,7 +449,7 @@ public sealed class FeedHostEndpointsTests
             new Dictionary<Type, object>(),
             bound.ScopedFeeds);
 
-        rig.Instances.Unbind(bound.Binding);
+        rig.Bindings.Unbind(bound.Binding);
         await services.DisposeAsync();
 
         logger.Entries.Should().NotContain(entry => entry.Level == LogLevel.Warning);
@@ -500,7 +500,7 @@ public sealed class FeedHostEndpointsTests
                 new PoolEmpty(),
                 PoolProtocolJson.Default.PoolEmpty,
                 PoolProtocolJson.Default.PoolEmpty,
-                new PoolCallOptions(Owner: bound.Binding.InstanceId.ToString("N")),
+                new PoolCallOptions(Owner: PoolOwners.Instance(bound.Binding.SubjectId)),
                 CancellationToken.None);
 
             await ping.WaitAsync(Guard);
@@ -534,7 +534,7 @@ public sealed class FeedHostEndpointsTests
     {
         await using var rig = await FeedEndpointRig.StartAsync();
         var bound = rig.Bind();
-        var payload = $$"""{"instanceId":"{{bound.Binding.InstanceId}}","subscriptionId":"{{Guid.NewGuid()}}","kind":{{kind}}}""";
+        var payload = $$"""{"instanceId":"{{bound.Binding.SubjectId}}","subscriptionId":"{{Guid.NewGuid()}}","kind":{{kind}}}""";
 
         var code = await CodeOfAsync(() => rig.SubscribeRawAsync(bound, payload));
 
@@ -560,7 +560,7 @@ public sealed class FeedHostEndpointsTests
         NumberOf(arrived[1]).Should().Be(2);
         var warnings = rig.Logs.Entries.Where(entry => entry.Level == LogLevel.Warning).ToList();
         warnings.Should().ContainSingle();
-        warnings[0].Message.Should().Contain(PoolCallCodes.HandlerFailed).And.Contain(bound.Binding.InstanceId.ToString("N"));
+        warnings[0].Message.Should().Contain(PoolCallCodes.HandlerFailed).And.Contain(bound.Binding.SubjectId.ToString("N"));
     }
 
     [Fact]
@@ -613,7 +613,7 @@ public sealed class FeedHostEndpointsTests
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         rig.OnState = async (request, cancellationToken) =>
         {
-            if (request.InstanceId != bound.Binding.InstanceId)
+            if (request.InstanceId != bound.Binding.SubjectId)
             {
                 return new FeedDeliveryResponse(true);
             }
@@ -635,13 +635,13 @@ public sealed class FeedHostEndpointsTests
         await bound.PublishStateAsync("0xabc", StateOf(1));
         await entered.Task.WaitAsync(Guard);
 
-        rig.Instances.Unbind(bound.Binding);
+        rig.Bindings.Unbind(bound.Binding);
 
         await cancelled.Task.WaitAsync(Guard);
         await rig.SubscribeAsync(other);
         await other.PublishStateAsync("0xabc", StateOf(2));
         var arrived = await rig.StateArrivals.WaitForAsync(2);
-        arrived[1].InstanceId.Should().Be(other.Binding.InstanceId);
+        arrived[1].InstanceId.Should().Be(other.Binding.SubjectId);
     }
 
     [Fact]

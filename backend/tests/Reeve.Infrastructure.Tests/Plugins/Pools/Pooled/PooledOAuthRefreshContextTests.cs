@@ -117,7 +117,7 @@ public sealed class PooledOAuthRefreshContextTests
         var manager = Substitute.For<IPluginInstanceManager>();
         manager.RestartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<CallResult>(new CallResult.Ok("1.0.0")));
-        var recovery = new PoolLossRecovery(new ServesOnce(rig.Replicas), rig.Instances, manager, NullLogger<PoolLossRecovery>.Instance);
+        var recovery = new PoolLossRecovery(new ServesOnce(rig.Replicas), rig.Bindings, manager, NullLogger<PoolLossRecovery>.Instance);
         await recovery.StartAsync(CancellationToken.None);
         try
         {
@@ -153,7 +153,7 @@ public sealed class PooledOAuthRefreshContextTests
     {
         rig.PoolCalls.CountOf(OAuthTargets.RefreshContextSet).Should().Be(sets);
         rig.PoolCalls.CountOf(OAuthTargets.RefreshContextClear).Should().Be(clears);
-        var owner = instanceId.ToString("N");
+        var owner = PoolOwners.Instance(instanceId);
         rig.PoolCalls.OwnersOf(OAuthTargets.RefreshContextSet).Should().OnlyContain(candidate => candidate == owner);
         rig.PoolCalls.OwnersOf(OAuthTargets.RefreshContextClear).Should().OnlyContain(candidate => candidate == owner);
         rig.PoolCalls.UrgencyOf(OAuthTargets.RefreshContextSet).Should().OnlyContain(urgent => urgent);
@@ -186,7 +186,7 @@ public sealed class PooledOAuthRefreshContextTests
         }
     }
 
-    private sealed class SignallingCleanup(IPooledInstanceCleanup inner) : IPooledInstanceCleanup
+    private sealed class SignallingCleanup(IPooledBindingCleanup inner) : IPooledBindingCleanup
     {
         private readonly TaskCompletionSource called = new(TaskCreationOptions.RunContinuationsAsynchronously);
 

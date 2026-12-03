@@ -25,7 +25,7 @@ public sealed class PooledShutdownOrderTests : PooledManagerTestBase, IAsyncLife
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
     private readonly CapturingPoolLauncher launcher = new();
-    private readonly PooledInstances instances = new();
+    private readonly PooledBindings instances = new();
     private readonly PoolHostFakes fakes = PoolHostFakes.Create();
     private readonly List<ProbeFile> probes = [];
     private DefaultPoolSupervisor? supervisor;
@@ -91,7 +91,7 @@ public sealed class PooledShutdownOrderTests : PooledManagerTestBase, IAsyncLife
         await host.StartAsync();
         var replica = await supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
         RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard));
-        instances.Bind(new PooledBinding(Guid.NewGuid(), replica.ReplicaId, fakes.Host));
+        instances.Bind(new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", Guid.NewGuid(), replica.ReplicaId, fakes.Host));
         var runningWhenLost = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var registration = replica.Lost.Register(() => runningWhenLost.TrySetResult(manager.IsInstanceRunning(_instanceId)));
         var pool = launcher.Launched.Should().ContainSingle().Subject;

@@ -2,7 +2,7 @@ using Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 
-internal sealed class RecordingCleanup(string name = "cleanup", List<string>? order = null, bool throws = false) : IPooledInstanceCleanup
+internal sealed class RecordingCleanup(string name = "cleanup", List<string>? order = null, bool throws = false) : IPooledBindingCleanup
 {
     private readonly object gate = new();
     private readonly List<PooledBinding> calls = [];

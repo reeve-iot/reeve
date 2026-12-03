@@ -1,0 +1,161 @@
+using System.Globalization;
+using System.Text.Json.Serialization;
+using Reeve.PluginHost.Facade;
+using Reeve.PluginHost.Instances;
+using Reeve.PluginHost.Protocol.Messages;
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginHost.Types;
+
+namespace Reeve.PluginHost.Tests.Types;
+
+internal sealed class TypeProbeEndpoints : IPoolTypeEndpoints
+{
+    public const string Probe = "test.type.probe";
+    public const string Refusing = "test.type.refusing";
+    public const string Park = "test.type.park";
+    public const string KnowsInstance = "test.type.knows-instance";
+    public const string Factory = "test.type.factory";
+    public const string ParkingRegistration = "test.type.parking-registration";
+    public const string FlakyRegistration = "test.type.flaky-registration";
+    public const string Fault = "test.type.fault";
+    public const string Own = "test.type.own";
+    public const string OwnLate = "test.type.own-late";
+    public const string ParkedRegistration = "test.type.parked-registration";
+
+    private readonly List<object> factories = [];
+    private readonly List<string> disposed = [];
+    private int faultMappings;
+
+    public PoolRig.Hold? Parking { get; set; }
+
+    public PoolRig.Hold? OwnDispose { get; set; }
+
+    public SemaphoreSlim ParkingReadsStarted { get; } = new(0);
+
+    public TaskCompletionSource ParkingReadEnded { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public int FaultMappings => Volatile.Read(ref faultMappings);
+
+    public IReadOnlyList<string> Disposed
+    {
+        get
+        {
+            lock (disposed)
+            {
+                return [.. disposed];
+            }
+        }
+    }
+
+    public void Register(PoolSession session, PoolTypeHost types, PoolInstanceHost instances)
+    {
+        var empty = PoolProtocolJson.Default.PoolEmpty;
+        var answer = TypeProbeJson.Default.ProbeAnswer;
+        types.Handle(session, Probe, empty, answer, async (scope, _, token) =>
+            new ProbeAnswer((string)(await scope.Type.RegistrationsAsync<IServiceProvider>(token)).Single().GetService(typeof(string))!));
+        types.Handle(session, Refusing, empty, answer, async (scope, _, token) =>
+            new ProbeAnswer((await scope.Type.RegistrationsAsync<IComparable>(token)).Count.ToString(CultureInfo.InvariantCulture)));
+        types.Handle(session, ParkingRegistration, empty, answer, async (scope, _, token) =>
+        {
+            ParkingReadsStarted.Release();
+            try
+            {
+                return new ProbeAnswer((await scope.Type.RegistrationsAsync<IFormatProvider>(token)).Count.ToString(CultureInfo.InvariantCulture));
+            }
+            finally
+            {
+                ParkingReadEnded.TrySetResult();
+            }
+        });
+        types.Handle(session, FlakyRegistration, empty, answer, async (scope, _, token) =>
+            new ProbeAnswer((await scope.Type.RegistrationsAsync<ICustomFormatter>(token)).Count.ToString(CultureInfo.InvariantCulture)));
+        types.Handle(session, KnowsInstance, PoolPluginJson.Default.InstanceRef, answer, (_, request, _) =>
+            Task.FromResult(new ProbeAnswer(instances.InstanceIds.Contains(request.InstanceId).ToString())));
+        types.Handle(session, Factory, empty, answer, async (scope, _, token) =>
+        {
+            var factory = await scope.Type.FactoryAsync(token);
+            lock (factories)
+            {
+                var index = factories.FindIndex(known => ReferenceEquals(known, factory));
+                if (index < 0)
+                {
+                    factories.Add(factory);
+                    index = factories.Count - 1;
+                }
+
+                return new ProbeAnswer(index.ToString(CultureInfo.InvariantCulture));
+            }
+        });
+        types.Handle(session, Park, empty, empty, async (_, _, _) =>
+        {
+            await Parking!.PassAsync();
+            return new PoolEmpty();
+        });
+        types.Handle(
+            session,
+            Fault,
+            empty,
+            empty,
+            (_, _, _) => throw new InvalidOperationException("boom"),
+            exception =>
+            {
+                Interlocked.Increment(ref faultMappings);
+                return exception is InvalidOperationException ? new PoolCallException("mapped_code", "mapped " + exception.Message) : null;
+            });
+        types.Handle(session, Own, answer, empty, async (scope, request, _) =>
+        {
+            await scope.OwnAsync(new OwnedProbe(request.Text, scope.HostServices, disposed));
+            return new PoolEmpty();
+        });
+        types.Handle(session, OwnLate, empty, answer, async (scope, _, _) =>
+        {
+            await Parking!.PassAsync();
+            try
+            {
+                await scope.OwnAsync(new GatedOwned(OwnDispose!));
+                return new ProbeAnswer("owned");
+            }
+            catch (ObjectDisposedException)
+            {
+                return new ProbeAnswer("refused");
+            }
+        });
+        types.Handle(session, ParkedRegistration, empty, answer, async (scope, _, token) =>
+        {
+            await Parking!.PassAsync();
+            return new ProbeAnswer((await scope.Type.RegistrationsAsync<IFormatProvider>(token)).Count.ToString(CultureInfo.InvariantCulture));
+        });
+    }
+
+    private sealed class GatedOwned(PoolRig.Hold gate) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync() => await gate.PassAsync();
+    }
+
+    private sealed class OwnedProbe(string name, PoolHostServices services, List<string> disposed) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync()
+        {
+            lock (disposed)
+            {
+                disposed.Add(name);
+            }
+
+            if (name.StartsWith("host", StringComparison.Ordinal))
+            {
+                await services.AuditSink.WriteAsync("owned-" + name, "type");
+            }
+
+            if (name.StartsWith("throw", StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("dispose refused");
+            }
+        }
+    }
+}
+
+internal sealed record ProbeAnswer(string Text);
+
+[JsonSerializable(typeof(ProbeAnswer))]
+internal sealed partial class TypeProbeJson : JsonSerializerContext;

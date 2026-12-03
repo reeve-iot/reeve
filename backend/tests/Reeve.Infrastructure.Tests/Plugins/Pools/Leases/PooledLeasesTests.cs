@@ -251,7 +251,7 @@ public sealed class PooledLeasesTests
         await lease.Disposed.WaitAsync(HangGuard);
         rig.Leases.HeldBy(binding).Should().Be(0);
         var warning = rig.Logger.Logged.Should().ContainSingle(entry => entry.Level == LogLevel.Warning).Subject;
-        warning.Message.Should().Contain(binding.InstanceId.ToString("N"));
+        warning.Message.Should().Contain(binding.SubjectId.ToString("N"));
     }
 
     [Fact]
@@ -290,7 +290,7 @@ public sealed class PooledLeasesTests
         await answered.Task.WaitAsync(LeaseRig.Guard);
         (await rig.Logger.WaitForAsync(AcknowledgedLoss, LeaseRig.Guard)).Should().NotBeNull();
         var notice = rig.Notices.Should().ContainSingle().Subject;
-        notice.InstanceId.Should().Be(binding.InstanceId);
+        notice.InstanceId.Should().Be(binding.SubjectId);
         notice.LeaseIds.Should().Equal(id);
         rig.Calls.ClassOf(LeaseTargets.Lost).Should().Equal(PoolCallClass.Reserved);
         lease.Disposals.Should().Be(0);
@@ -392,7 +392,7 @@ public sealed class PooledLeasesTests
         await rig.WhenNoticedAsync(2);
 
         rig.Notices.Select(notice => (notice.InstanceId, notice.LeaseIds.Count)).Should().BeEquivalentTo(
-            [(firstBinding.InstanceId, 2), (secondBinding.InstanceId, 2)]);
+            [(firstBinding.SubjectId, 2), (secondBinding.SubjectId, 2)]);
     }
 
     [Fact]
@@ -589,7 +589,7 @@ public sealed class PooledLeasesTests
         rig.Leases.HeldBy(binding).Should().Be(0);
         await rig.WhenNoticedAsync();
         var notice = rig.Notices.Should().ContainSingle().Subject;
-        notice.InstanceId.Should().Be(binding.InstanceId);
+        notice.InstanceId.Should().Be(binding.SubjectId);
         notice.LeaseIds.Should().BeEquivalentTo([firstId, secondId]);
         first.Disposals.Should().Be(0);
         second.Disposals.Should().Be(0);

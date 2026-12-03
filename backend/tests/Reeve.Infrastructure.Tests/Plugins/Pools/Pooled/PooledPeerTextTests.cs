@@ -103,11 +103,12 @@ public sealed class PooledPeerTextTests
                 Guid.NewGuid(),
                 "pool-fixture",
                 "/plugins/fixture.dll",
+                "sha",
                 new Dictionary<string, string>(),
                 PoolHostFakes.Create().Host,
                 replicas,
                 new PoolCalls(() => replicas),
-                new PooledInstances(),
+                new PooledBindings(),
                 TimeProvider.System,
                 PooledEgressParts.WithoutGates);
             await plugin.StartAsync(CancellationToken.None);

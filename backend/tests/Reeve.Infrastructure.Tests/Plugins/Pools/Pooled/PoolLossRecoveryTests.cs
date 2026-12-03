@@ -17,7 +17,7 @@ public sealed class PoolLossRecoveryTests : IAsyncDisposable
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
     private readonly ControllableReplicas replicas = new();
-    private readonly PooledInstances instances = new();
+    private readonly PooledBindings instances = new();
     private readonly IPluginInstanceManager manager = Substitute.For<IPluginInstanceManager>();
     private readonly List<Guid> restarted = [];
     private readonly object gate = new();
@@ -49,11 +49,11 @@ public sealed class PoolLossRecoveryTests : IAsyncDisposable
     public async Task The_bindings_of_a_lost_replica_are_unbound_when_the_loss_is_observed_not_when_the_restart_runs()
     {
         var cleanup = new RecordingCleanup();
-        var bindings = new PooledInstances([cleanup], NullLogger<PooledInstances>.Instance);
+        var bindings = new PooledBindings([cleanup], NullLogger<PooledBindings>.Instance);
         var replica = replicas.Publish();
         var host = Substitute.For<IPluginHostServices>();
-        var lost = Enumerable.Range(0, 3).Select(_ => new PooledBinding(Guid.NewGuid(), replica.ReplicaId, host)).ToList();
-        var elsewhere = new PooledBinding(Guid.NewGuid(), PoolReplicaId.New(), host);
+        var lost = Enumerable.Range(0, 3).Select(_ => new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", Guid.NewGuid(), replica.ReplicaId, host)).ToList();
+        var elsewhere = new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", Guid.NewGuid(), PoolReplicaId.New(), host);
         foreach (var binding in lost.Append(elsewhere))
         {
             bindings.Bind(binding);
@@ -77,11 +77,38 @@ public sealed class PoolLossRecoveryTests : IAsyncDisposable
 
         RestartedIds().Should().BeEmpty();
         cleanup.Calls.Should().BeEquivalentTo(lost);
-        bindings.Find(elsewhere.InstanceId, elsewhere.ReplicaId).Should().BeSameAs(elsewhere);
+        bindings.FindInstance(elsewhere.SubjectId, elsewhere.ReplicaId).Should().BeSameAs(elsewhere);
         release.SetResult();
         await restartCount.Task.WaitAsync(HangGuard);
-        RestartedIds().Should().BeEquivalentTo(lost.Select(binding => binding.InstanceId));
+        RestartedIds().Should().BeEquivalentTo(lost.Select(binding => binding.SubjectId));
         cleanup.Calls.Should().HaveCount(3);
+    }
+
+    [Fact]
+    public async Task Unbinding_a_replica_ends_type_bindings_and_restarts_only_instances()
+    {
+        var replica = replicas.Publish();
+        var host = Substitute.For<IPluginHostServices>();
+        var instance = new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", Guid.NewGuid(), replica.ReplicaId, host);
+        var types = Enumerable.Range(0, 2).Select(_ => new PooledBinding(PooledBindingKind.Type, "fixture.plugin", Guid.NewGuid(), replica.ReplicaId, host)).ToList();
+        instances.Bind(instance);
+        foreach (var type in types)
+        {
+            instances.Bind(type);
+        }
+
+        var recovery = await StartedAsync();
+        Expect(1);
+        await replicas.ServedAsync(replica).WaitAsync(HangGuard);
+
+        await replicas.LoseAsync(replica);
+        await restartCount.Task.WaitAsync(HangGuard);
+        await recovery.StopAsync(CancellationToken.None);
+
+        RestartedIds().Should().Equal(instance.SubjectId);
+        instance.Ended.IsCancellationRequested.Should().BeTrue();
+        types.Should().OnlyContain(type => type.Ended.IsCancellationRequested);
+        instances.Find(types[0].BindingId, replica.ReplicaId).Should().BeNull();
     }
 
     [Fact]
@@ -257,7 +284,7 @@ public sealed class PoolLossRecoveryTests : IAsyncDisposable
         var ids = Enumerable.Range(0, count).Select(_ => Guid.NewGuid()).ToList();
         foreach (var id in ids)
         {
-            instances.Bind(new PooledBinding(id, replicaId, host));
+            instances.Bind(new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", id, replicaId, host));
         }
 
         return ids;

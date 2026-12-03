@@ -7,19 +7,19 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.PluginHost.Facade;
 
-internal sealed class PoolDeviceReadAccess(Guid instanceId, HostCalls calls, Func<PoolStateFeeds?> feeds) : IDeviceReadAccess
+internal sealed class PoolDeviceReadAccess(HostCallIdentity identity, HostCalls calls, Func<PoolStateFeeds?> feeds) : IDeviceReadAccess
 {
-    public IDeviceStateFeed StateFeed => Feeds().State;
+    public IDeviceStateFeed StateFeed => identity.ForInstance ? Feeds().State : RefusedFeed.Instance;
 
-    public ITypedDeviceStateFeed TypedStateFeed => Feeds().Typed;
+    public ITypedDeviceStateFeed TypedStateFeed => identity.ForInstance ? Feeds().Typed : RefusedFeed.Instance;
 
-    public IPluginDeviceMetadata DeviceMetadata { get; } = new PoolDeviceMetadata(instanceId, calls);
+    public IPluginDeviceMetadata DeviceMetadata { get; } = new PoolDeviceMetadata(identity.SubjectId, calls);
 
     public async Task<IReadOnlyCollection<TypedDeviceSummaryResponse>> GetVisibleDevicesAsync(CancellationToken ct)
     {
         var answer = await calls.CallAsync(
             DeviceTargets.Visible,
-            new DevicesVisibleRequest(instanceId, null),
+            new DevicesVisibleRequest(identity.SubjectId, null),
             PoolPluginJson.Default.DevicesVisibleRequest,
             PoolPluginJson.Default.DeviceListResponse,
             ct).ConfigureAwait(false);
@@ -30,7 +30,7 @@ internal sealed class PoolDeviceReadAccess(Guid instanceId, HostCalls calls, Fun
     {
         var answer = await calls.CallAsync(
             DeviceTargets.Visible,
-            new DevicesVisibleRequest(instanceId, userId),
+            new DevicesVisibleRequest(identity.SubjectId, userId),
             PoolPluginJson.Default.DevicesVisibleRequest,
             PoolPluginJson.Default.DeviceListResponse,
             ct).ConfigureAwait(false);
@@ -42,7 +42,7 @@ internal sealed class PoolDeviceReadAccess(Guid instanceId, HostCalls calls, Fun
         ArgumentNullException.ThrowIfNull(deviceIds);
         var answer = await calls.CallAsync(
             DeviceTargets.Details,
-            new DevicesDetailsRequest(instanceId, userId, deviceIds.ToList()),
+            new DevicesDetailsRequest(identity.SubjectId, userId, deviceIds.ToList()),
             PoolPluginJson.Default.DevicesDetailsRequest,
             PoolPluginJson.Default.DeviceListResponse,
             ct).ConfigureAwait(false);
@@ -54,7 +54,7 @@ internal sealed class PoolDeviceReadAccess(Guid instanceId, HostCalls calls, Fun
     {
         var answer = await calls.CallAsync(
             DeviceTargets.Get,
-            new DevicesGetRequest(instanceId, deviceId),
+            new DevicesGetRequest(identity.SubjectId, deviceId),
             PoolPluginJson.Default.DevicesGetRequest,
             PoolPluginJson.Default.DeviceResponse,
             ct).ConfigureAwait(false);
@@ -79,4 +79,23 @@ internal sealed class PoolDeviceReadAccess(Guid instanceId, HostCalls calls, Fun
         properties
             .Select(property => property.CurrentValue is JsonElement value ? property with { CurrentValue = PoolJsonValues.ToClr(value) } : property)
             .ToList();
+
+    private sealed class RefusedFeed : IDeviceStateFeed, ITypedDeviceStateFeed
+    {
+        public static readonly RefusedFeed Instance = new();
+
+        public void Subscribe(Func<DeviceStateSnapshot, CancellationToken, Task> handler) => throw Refusal();
+
+        public void Subscribe(Func<TypedDeviceSnapshot, CancellationToken, Task> handler) => throw Refusal();
+
+        public void Unsubscribe(Func<DeviceStateSnapshot, CancellationToken, Task> handler)
+        {
+        }
+
+        public void Unsubscribe(Func<TypedDeviceSnapshot, CancellationToken, Task> handler)
+        {
+        }
+
+        private static NotSupportedException Refusal() => new("A state feed belongs to a plugin instance.");
+    }
 }

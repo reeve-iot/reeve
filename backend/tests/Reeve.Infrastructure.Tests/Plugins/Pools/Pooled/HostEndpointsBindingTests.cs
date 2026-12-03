@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -5,6 +6,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Reeve.Infrastructure.Cluster.Mutex;
+using Reeve.Contracts.Devices.Canonical;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.OAuth;
 using Reeve.Infrastructure.Plugins.Pools;
@@ -30,6 +32,126 @@ public sealed class HostEndpointsBindingTests
 
     private static readonly OAuthRefreshContext FirstContext = new("https://first.example/token", "first-client", "first-secret");
     private static readonly OAuthRefreshContext SecondContext = new("https://second.example/token", "second-client", "second-secret");
+
+    private const string Probe = "test.binding.probe";
+
+    private const string ProbeInstancesOnly = "test.binding.probe-instances-only";
+
+    public static TheoryData<string> InstanceOnlyTargets =>
+    [
+        LeaseTargets.Acquire,
+        LeaseTargets.Check,
+        LeaseTargets.Release,
+        LeaseTargets.HolderCommand,
+        LeaseTargets.HolderTypedCommand,
+        LeaseTargets.HolderResync,
+        OAuthTargets.RefreshContextSet,
+        OAuthTargets.RefreshContextClear,
+        FeedTargets.Subscribe,
+        FeedTargets.Unsubscribe,
+    ];
+
+    [Fact]
+    public async Task A_host_call_is_resolved_by_the_binding_in_its_meta()
+    {
+        await using var rig = await Rig.StartAsync();
+        var first = rig.Bind(Guid.NewGuid());
+        var second = rig.Bind(Guid.NewGuid());
+
+        await rig.CallAsync(first, Probe, new InstanceRef(first.Binding.SubjectId), PoolPluginJson.Default.InstanceRef);
+
+        rig.Probed.Should().ContainSingle().Which.Should().BeSameAs(first.Binding);
+        second.Binding.Should().NotBeSameAs(first.Binding);
+    }
+
+    [Fact]
+    public async Task A_call_whose_request_names_another_subject_than_its_binding_is_refused()
+    {
+        await using var rig = await Rig.StartAsync();
+        var first = rig.Bind(Guid.NewGuid());
+        var second = rig.Bind(Guid.NewGuid());
+
+        var call = () => rig.CallAsync(first, Probe, new InstanceRef(second.Binding.SubjectId), PoolPluginJson.Default.InstanceRef);
+
+        (await call.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PluginCallCodes.InstanceUnknown);
+        rig.Probed.Should().BeEmpty();
+    }
+
+    [Theory]
+    [MemberData(nameof(InstanceOnlyTargets))]
+    public async Task A_type_binding_is_refused_by_the_lease_holder_refresh_context_and_feed_targets(string target)
+    {
+        await using var rig = await Rig.StartAsync();
+        var subject = Guid.NewGuid();
+        var type = rig.BindType(subject);
+
+        var call = () => rig.CallJsonAsync(type.Binding, target, PayloadFor(target, subject));
+
+        (await call.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HostFaultCodes.FacadeNotGranted);
+        rig.Leases.HeldBy(type.Binding).Should().Be(0);
+        rig.Handles.Count<PooledFeedSubscription>(type.Binding).Should().Be(0);
+        PluginOAuthRefreshContexts.TryGet(subject, out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_type_binding_reaches_a_target_that_accepts_any_kind()
+    {
+        await using var rig = await Rig.StartAsync();
+        var subject = Guid.NewGuid();
+        var type = rig.BindType(subject);
+
+        await rig.CallJsonAsync(type.Binding, BaselineTargets.Log, JsonSerializer.SerializeToElement(new LogBatch(subject, [], 0), PoolPluginJson.Default.LogBatch));
+        await rig.CallAsync(type, Probe, new InstanceRef(subject), PoolPluginJson.Default.InstanceRef);
+
+        rig.Probed.Should().ContainSingle().Which.Should().BeSameAs(type.Binding);
+    }
+
+    [Fact]
+    public async Task An_instance_binding_reaches_a_target_that_accepts_only_instances()
+    {
+        await using var rig = await Rig.StartAsync();
+        var subject = Guid.NewGuid();
+        var instance = rig.Bind(subject);
+
+        await rig.CallAsync(instance, ProbeInstancesOnly, new InstanceRef(subject), PoolPluginJson.Default.InstanceRef);
+
+        rig.Probed.Should().ContainSingle().Which.Should().BeSameAs(instance.Binding);
+    }
+
+    [Fact]
+    public async Task Two_bindings_with_one_subject_hold_separate_handles()
+    {
+        await using var rig = await Rig.StartAsync();
+        var subject = Guid.NewGuid();
+        var instance = rig.Bind(subject);
+        var type = rig.BindType(subject);
+        var opened = await rig.CallAsync(instance, StorageTargets.WriteOpen, new StorageWriteOpenRequest(subject, "key", null, false), PoolStorageJson.Default.StorageWriteOpenRequest, PoolStorageJson.Default.StorageWriteOpenResponse);
+
+        var underType = () => rig.CallAsync(type, StorageTargets.WriteChunk, new StorageWriteChunkRequest(subject, opened.HandleId, [1, 2, 3]), PoolStorageJson.Default.StorageWriteChunkRequest);
+
+        (await underType.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HandleCodes.Unknown);
+        rig.Handles.Count<object>(instance.Binding).Should().Be(1);
+        rig.Bindings.Unbind(type.Binding);
+        rig.Handles.Count<object>(instance.Binding).Should().Be(1);
+        await rig.CallAsync(instance, StorageTargets.WriteChunk, new StorageWriteChunkRequest(subject, opened.HandleId, [1, 2, 3]), PoolStorageJson.Default.StorageWriteChunkRequest);
+    }
+
+    private static JsonElement PayloadFor(string target, Guid subject) => target switch
+    {
+        LeaseTargets.Acquire => JsonSerializer.SerializeToElement(new LeaseAcquireRequest(subject, "bridge-1"), PoolLeaseJson.Default.LeaseAcquireRequest),
+        LeaseTargets.Check => JsonSerializer.SerializeToElement(new LeaseCheckRequest(subject, ["lease-1"]), PoolLeaseJson.Default.LeaseCheckRequest),
+        LeaseTargets.Release => JsonSerializer.SerializeToElement(new LeaseReleaseRequest(subject, "lease-1"), PoolLeaseJson.Default.LeaseReleaseRequest),
+        LeaseTargets.HolderCommand => JsonSerializer.SerializeToElement(new HolderRawCommandRequest(subject, "bridge-1", "0xabc", "toggle", "{}"), PoolLeaseJson.Default.HolderRawCommandRequest),
+        LeaseTargets.HolderTypedCommand => JsonSerializer.SerializeToElement(
+            new HolderTypedCommandRequest(subject, "bridge-1", "0xabc", DeviceCommand.Single(DeviceType.Light, DeviceCommandValue.Toggle("light.on", true))),
+            PoolLeaseJson.Default.HolderTypedCommandRequest),
+        LeaseTargets.HolderResync => JsonSerializer.SerializeToElement(new HolderResyncRequest(subject, "bridge-1"), PoolLeaseJson.Default.HolderResyncRequest),
+        OAuthTargets.RefreshContextSet => JsonSerializer.SerializeToElement(new OAuthRefreshContextSetRequest(subject, FirstContext), PoolPluginJson.Default.OAuthRefreshContextSetRequest),
+        OAuthTargets.RefreshContextClear => JsonSerializer.SerializeToElement(new InstanceRef(subject), PoolPluginJson.Default.InstanceRef),
+        FeedTargets.Subscribe => JsonSerializer.SerializeToElement(new FeedSubscribeRequest(subject, Guid.NewGuid(), FeedKind.State), PoolFeedJson.Default.FeedSubscribeRequest),
+        FeedTargets.Unsubscribe => JsonSerializer.SerializeToElement(new FeedUnsubscribeRequest(subject, Guid.NewGuid()), PoolFeedJson.Default.FeedUnsubscribeRequest),
+        _ => throw new ArgumentOutOfRangeException(nameof(target), target, null),
+    };
 
     [Fact]
     public async Task A_call_with_the_binding_of_a_replaced_copy_is_refused()
@@ -116,7 +238,7 @@ public sealed class HostEndpointsBindingTests
         var second = rig.Bind(instanceId);
         await rig.CallAsync(second, OAuthTargets.RefreshContextSet, new OAuthRefreshContextSetRequest(instanceId, SecondContext), PoolPluginJson.Default.OAuthRefreshContextSetRequest);
 
-        var late = () => PooledOAuthRefreshContexts.Set(rig.Instances, first.Binding, FirstContext);
+        var late = () => PooledOAuthRefreshContexts.Set(rig.Bindings, first.Binding, FirstContext);
 
         late.Should().Throw<PoolCallException>().Which.Code.Should().Be(PluginCallCodes.InstanceUnknown);
         PluginOAuthRefreshContexts.TryGet(instanceId, out var kept).Should().BeTrue();
@@ -148,11 +270,11 @@ public sealed class HostEndpointsBindingTests
         hold.Arm();
         var replacing = Task.Run(() => rig.Bind(instanceId));
         await hold.Entered.WaitAsync(Guard);
-        var second = rig.Instances.Find(instanceId, rig.ReplicaId)!;
+        var second = rig.Bindings.FindInstance(instanceId, rig.ReplicaId)!;
         second.Should().NotBeSameAs(first.Binding);
 
-        PooledOAuthRefreshContexts.Set(rig.Instances, second, SecondContext);
-        var lateFromFirst = () => PooledOAuthRefreshContexts.Set(rig.Instances, first.Binding, FirstContext);
+        PooledOAuthRefreshContexts.Set(rig.Bindings, second, SecondContext);
+        var lateFromFirst = () => PooledOAuthRefreshContexts.Set(rig.Bindings, first.Binding, FirstContext);
         lateFromFirst.Should().Throw<PoolCallException>().Which.Code.Should().Be(PluginCallCodes.InstanceUnknown);
         hold.Release();
         await replacing.WaitAsync(Guard);
@@ -178,7 +300,7 @@ public sealed class HostEndpointsBindingTests
         PluginOAuthRefreshContexts.TryGet(instanceId, out _).Should().BeFalse();
     }
 
-    private sealed class HoldingCleanup : IPooledInstanceCleanup
+    private sealed class HoldingCleanup : IPooledBindingCleanup
     {
         private readonly TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly ManualResetEventSlim release = new(false);
@@ -221,39 +343,69 @@ public sealed class HostEndpointsBindingTests
         private readonly PoolReplicaId replicaId = PoolReplicaId.New();
         private readonly FakeHostLifetime lifetime = new();
         private readonly List<PooledBinding> bound = [];
+        private readonly List<PooledBinding> probed = [];
 
-        private Rig(IPooledInstanceCleanup? extraCleanup)
+        private Rig(IPooledBindingCleanup? extraCleanup)
         {
             var replica = new PoolReplica(PoolIds.Default, replicaId, Environment.ProcessId, Substitute.For<IPoolCaller>(), CancellationToken.None);
             var replicas = Substitute.For<IPoolReplicas>();
             replicas.Find(replicaId).Returns(replica);
             Handles = new PooledHandles(clock, NullLogger<PooledHandles>.Instance);
-            Instances = new PooledInstances(extraCleanup is null ? [Handles, new OAuthRefreshContextCleanup()] : [extraCleanup, Handles, new OAuthRefreshContextCleanup()], NullLogger<PooledInstances>.Instance);
+            Bindings = new PooledBindings(extraCleanup is null ? [Handles, new OAuthRefreshContextCleanup()] : [extraCleanup, Handles, new OAuthRefreshContextCleanup()], NullLogger<PooledBindings>.Instance);
             var calls = new PoolCalls(() => replicas);
             Leases = new PooledLeases(calls, Options.Create(new ClusterMutexOptions()), clock, NullLogger<PooledLeases>.Instance, lifetime);
-            var endpoints = new HostEndpoints(Instances, NullLogger<HostEndpoints>.Instance);
+            var endpoints = new HostEndpoints(Bindings, NullLogger<HostEndpoints>.Instance);
             new LeaseHostEndpoints(endpoints, Leases).Register(pair.A, replicaId);
             new StorageHostEndpoints(endpoints, Handles).Register(pair.A, replicaId);
             new FeedHostEndpoints(endpoints, Handles, calls, clock, NullLogger<FeedHostEndpoints>.Instance).Register(pair.A, replicaId);
-            new DataHostEndpoints(endpoints, Instances).Register(pair.A, replicaId);
+            new DataHostEndpoints(endpoints, Bindings).Register(pair.A, replicaId);
+            new HolderHostEndpoints(endpoints).Register(pair.A, replicaId);
+            new BaselineHostEndpoints(endpoints).Register(pair.A, replicaId);
+            endpoints.Handle(pair.A, replicaId, Probe, PoolPluginJson.Default.InstanceRef, PoolProtocolJson.Default.PoolEmpty, request => request.InstanceId, RecordProbe);
+            endpoints.Handle(pair.A, replicaId, ProbeInstancesOnly, PoolPluginJson.Default.InstanceRef, PoolProtocolJson.Default.PoolEmpty, request => request.InstanceId, RecordProbe, BindingKinds.Instance);
         }
 
         public PooledHandles Handles { get; }
 
-        public PooledInstances Instances { get; }
+        public IReadOnlyList<PooledBinding> Probed
+        {
+            get
+            {
+                lock (probed)
+                {
+                    return [.. probed];
+                }
+            }
+        }
+
+        public PooledBindings Bindings { get; }
 
         public PooledLeases Leases { get; }
 
         public PoolReplicaId ReplicaId => replicaId;
 
-        public static async Task<Rig> StartAsync(IPooledInstanceCleanup? extraCleanup = null)
+        public static async Task<Rig> StartAsync(IPooledBindingCleanup? extraCleanup = null)
         {
             var rig = new Rig(extraCleanup);
             await rig.pair.StartAsync();
             return rig;
         }
 
-        public Copy Bind(Guid instanceId)
+        public Copy Bind(Guid instanceId) => Bind(PooledBindingKind.Instance, instanceId);
+
+        public Copy BindType(Guid subjectId) => Bind(PooledBindingKind.Type, subjectId);
+
+        private Task<PoolEmpty> RecordProbe(PooledBinding binding, InstanceRef request, CancellationToken cancellationToken)
+        {
+            lock (probed)
+            {
+                probed.Add(binding);
+            }
+
+            return Task.FromResult(new PoolEmpty());
+        }
+
+        private Copy Bind(PooledBindingKind kind, Guid instanceId)
         {
             var storage = new InMemoryObjectStorage(timeProvider: clock);
             var storageAccess = Substitute.For<IObjectStorageAccess>();
@@ -264,8 +416,8 @@ public sealed class HostEndpointsBindingTests
             host.TryGet<IObjectStorageAccess>().Returns(storageAccess);
             host.TryGet<IDeviceReadAccess>().Returns(Substitute.For<IDeviceReadAccess>());
             host.TryGet<Reeve.PluginAbstractions.IPluginDistributedCache>().Returns(cache);
-            var binding = new PooledBinding(instanceId, replicaId, host);
-            Instances.Bind(binding);
+            var binding = new PooledBinding(kind, "fixture.plugin", instanceId, replicaId, host);
+            Bindings.Bind(binding);
             bound.Add(binding);
             return new Copy(binding, storage, cache);
         }
@@ -281,6 +433,9 @@ public sealed class HostEndpointsBindingTests
         public Task CallAsync<TRequest>(Copy copy, string target, TRequest request, JsonTypeInfo<TRequest> requestInfo) =>
             CallWithMetaAsync(BindingMeta.Of(copy.Binding), target, request, requestInfo, PoolProtocolJson.Default.PoolEmpty);
 
+        public Task CallJsonAsync(PooledBinding binding, string target, JsonElement payload) =>
+            pair.B.CallAsync(target, payload, null, BindingMeta.Of(binding), CancellationToken.None).WaitAsync(Guard);
+
         public Task<TResponse> CallWithMetaAsync<TRequest, TResponse>(
             IReadOnlyDictionary<string, string>? meta,
             string target,
@@ -294,7 +449,7 @@ public sealed class HostEndpointsBindingTests
             await pair.DisposeAsync();
             foreach (var binding in bound)
             {
-                Instances.Unbind(binding);
+                Bindings.Unbind(binding);
             }
 
             await Handles.DisposeAsync();

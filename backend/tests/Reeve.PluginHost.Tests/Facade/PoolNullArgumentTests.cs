@@ -19,7 +19,7 @@ public sealed class PoolNullArgumentTests
     public async Task A_null_key_or_value_of_the_cache_is_refused_before_any_call()
     {
         var caller = new CountingCaller();
-        var cache = new PoolDistributedCache(InstanceId, new HostCalls(InstanceId, Guid.NewGuid(), caller));
+        var cache = new PoolDistributedCache(InstanceId, new HostCalls(TestIdentity.Of(InstanceId, Guid.NewGuid()), caller));
 
         await Refused(() => cache.GetAsync(null!, CancellationToken.None));
         await Refused(() => cache.GetDeleteAsync(null!, CancellationToken.None));
@@ -36,7 +36,7 @@ public sealed class PoolNullArgumentTests
     public async Task A_null_key_or_config_of_the_settings_store_is_refused_before_any_call()
     {
         var caller = new CountingCaller();
-        var store = new PoolSettingsStore(InstanceId, new HostCalls(InstanceId, Guid.NewGuid(), caller));
+        var store = new PoolSettingsStore(InstanceId, new HostCalls(TestIdentity.Of(InstanceId, Guid.NewGuid()), caller));
 
         await Refused(() => store.SaveInstanceConfigAsync(Guid.NewGuid(), null!, null, DateTimeOffset.UnixEpoch));
         await Refused(() => store.SaveValueAsync(null!, "setting", 1, DateTimeOffset.UnixEpoch, CancellationToken.None));
@@ -51,9 +51,9 @@ public sealed class PoolNullArgumentTests
     public async Task A_null_argument_of_the_device_facades_is_refused_before_any_call()
     {
         var caller = new CountingCaller();
-        var calls = new HostCalls(InstanceId, Guid.NewGuid(), caller);
+        var calls = new HostCalls(TestIdentity.Of(InstanceId, Guid.NewGuid()), caller);
         var control = new PoolDeviceControlAccess(InstanceId, calls);
-        var read = new PoolDeviceReadAccess(InstanceId, calls, () => null);
+        var read = new PoolDeviceReadAccess(TestIdentity.Of(InstanceId), calls, () => null);
         var contribution = new PoolDeviceEventContribution(InstanceId, calls);
 
         await Refused(() => control.SendCanonicalCommandAsync(Guid.NewGuid(), null!, CancellationToken.None));
@@ -69,7 +69,7 @@ public sealed class PoolNullArgumentTests
     public async Task A_null_action_of_the_scene_and_settings_facades_is_refused_before_any_call()
     {
         var caller = new CountingCaller();
-        var calls = new HostCalls(InstanceId, Guid.NewGuid(), caller);
+        var calls = new HostCalls(TestIdentity.Of(InstanceId, Guid.NewGuid()), caller);
         var scenes = new PoolSceneControlAccess(InstanceId, calls);
         var settings = new PoolSettingsStoreAccess(InstanceId, calls);
 

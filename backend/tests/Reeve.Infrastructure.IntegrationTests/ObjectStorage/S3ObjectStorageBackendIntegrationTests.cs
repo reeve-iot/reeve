@@ -75,7 +75,7 @@ public sealed class S3ObjectStorageBackendIntegrationTests : IAsyncLifetime
         var storage = new BackendUploadStorage(_backend!, Namespace, payload.Length);
         var clock = new FakeTimeProvider();
         await using var handles = new PooledHandles(clock, NullLogger<PooledHandles>.Instance);
-        var binding = new PooledBinding(Guid.NewGuid(), PoolReplicaId.New(), Substitute.For<IPluginHostServices>());
+        var binding = new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", Guid.NewGuid(), PoolReplicaId.New(), Substitute.For<IPluginHostServices>());
         var upload = PooledUpload.Create(storage, "blob/expired", payload.Length, new PutOptions());
         var handleId = handles.Open(binding, upload, closeWhenIdle: false, lifetime: PooledHandleLimits.UploadLifetime);
         upload.Start();

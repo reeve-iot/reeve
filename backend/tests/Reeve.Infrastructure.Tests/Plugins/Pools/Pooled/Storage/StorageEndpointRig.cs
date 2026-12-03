@@ -21,9 +21,9 @@ internal sealed class StorageEndpointRig : IAsyncDisposable
     {
         Storage = new InMemoryObjectStorage(maxObjectSizeBytes, maxBytesPerRead, Clock);
         Handles = new PooledHandles(Clock, NullLogger<PooledHandles>.Instance);
-        Instances = new PooledInstances([Handles], NullLogger<PooledInstances>.Instance);
+        Bindings = new PooledBindings([Handles], NullLogger<PooledBindings>.Instance);
         Pair = new SessionPair();
-        new StorageHostEndpoints(new HostEndpoints(Instances, NullLogger<HostEndpoints>.Instance), Handles).Register(Pair.A, ReplicaId);
+        new StorageHostEndpoints(new HostEndpoints(Bindings, NullLogger<HostEndpoints>.Instance), Handles).Register(Pair.A, ReplicaId);
         Binding = BindInstance(Storage);
     }
 
@@ -35,13 +35,13 @@ internal sealed class StorageEndpointRig : IAsyncDisposable
 
     public PooledHandles Handles { get; }
 
-    public PooledInstances Instances { get; }
+    public PooledBindings Bindings { get; }
 
     public SessionPair Pair { get; }
 
     public PooledBinding Binding { get; }
 
-    public Guid InstanceId => Binding.InstanceId;
+    public Guid InstanceId => Binding.SubjectId;
 
     public static async Task<StorageEndpointRig> StartAsync(long maxObjectSizeBytes = 50L * 1024 * 1024, int maxBytesPerRead = int.MaxValue, Action<SessionPair>? beforeStart = null)
     {
@@ -58,8 +58,8 @@ internal sealed class StorageEndpointRig : IAsyncDisposable
         access.Storage.Returns(storage!);
         host.TryGet<IObjectStorageAccess>().Returns(storage is null ? null : access);
 
-        var binding = new PooledBinding(Guid.NewGuid(), ReplicaId, host);
-        Instances.Bind(binding);
+        var binding = new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", Guid.NewGuid(), ReplicaId, host);
+        Bindings.Bind(binding);
         return binding;
     }
 
@@ -69,7 +69,7 @@ internal sealed class StorageEndpointRig : IAsyncDisposable
         JsonTypeInfo<TRequest> requestInfo,
         JsonTypeInfo<TResponse> responseInfo,
         CancellationToken cancellationToken = default) =>
-        Pair.B.CallAsync(target, request, requestInfo, responseInfo, null, BindingMeta.For(Instances, ReplicaId, request, requestInfo), cancellationToken);
+        Pair.B.CallAsync(target, request, requestInfo, responseInfo, null, BindingMeta.For(Bindings, ReplicaId, request, requestInfo), cancellationToken);
 
     public Task<StorageFlagResponse> ExistsAsync(string key, Guid? instanceId = null) =>
         CallAsync(StorageTargets.Exists, new StorageKeyRequest(instanceId ?? InstanceId, key), PoolStorageJson.Default.StorageKeyRequest, PoolStorageJson.Default.StorageFlagResponse);

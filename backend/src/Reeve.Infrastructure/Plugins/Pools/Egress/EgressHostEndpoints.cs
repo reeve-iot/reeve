@@ -132,7 +132,7 @@ internal sealed class EgressHostEndpoints(
         RequireHost(host, port);
         if (!gate.Admits(host, port))
         {
-            throw new ArgumentException("The report names a host the instance may not reach.");
+            throw new ArgumentException("The report names a host the binding may not reach.");
         }
     }
 

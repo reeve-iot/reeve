@@ -52,7 +52,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         RequireOk(result);
         manager.IsInstanceRunning(_instanceId).Should().BeTrue();
         manager.GetInputPlugin(_instanceId).Should().NotBeNull();
-        rig.Instances.BoundTo(rig.ReplicaId).Should().Equal(_instanceId);
+        rig.Bindings.InstancesBoundTo(rig.ReplicaId).Should().Equal(_instanceId);
         rig.Calls.CountOf(LifecycleTargets.Create).Should().Be(1);
         PluginContextsOf(_instanceId).Should().BeEmpty();
     }
@@ -63,7 +63,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         InstallPoolFixture();
         SetConfig();
         var types = new PooledPluginTypes(
-            Substitute.For<IPluginTypeDescriptorStore>(), rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Instances, rig.Time,
+            Substitute.For<IPluginTypeDescriptorStore>(), rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time,
             Options.Create(new PluginPoolsOptions { Default = { Types = [FixtureTypeId] } }),
             PooledEgressParts.WithoutGates);
         manager = NewManager(pooledTypes: types);
@@ -100,7 +100,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         RequireOk(result);
         manager.IsInstanceRunning(_instanceId).Should().BeTrue();
         rig.Calls.CountOf(LifecycleTargets.Create).Should().Be(0);
-        rig.Instances.BoundTo(rig.ReplicaId).Should().BeEmpty();
+        rig.Bindings.InstancesBoundTo(rig.ReplicaId).Should().BeEmpty();
         PluginContextsOf(_instanceId, TypeId).Should().ContainSingle();
     }
 
@@ -176,7 +176,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
 
         RequireOk(again);
         manager.IsInstanceRunning(_instanceId).Should().BeTrue();
-        rig.Instances.BoundTo(rig.ReplicaId).Should().Equal(_instanceId);
+        rig.Bindings.InstancesBoundTo(rig.ReplicaId).Should().Equal(_instanceId);
     }
 
     [Fact]
@@ -222,7 +222,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
             "the host services of the abandoned start were never disposed");
         rig.Calls.CountOf(LifecycleTargets.Dispose).Should().Be(1);
         servedAfterDispose.Should().Be(0);
-        rig.Instances.BoundTo(rig.ReplicaId).Should().BeEmpty();
+        rig.Bindings.InstancesBoundTo(rig.ReplicaId).Should().BeEmpty();
     }
 
     [Fact]
@@ -297,7 +297,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         rig.Calls.CountOf(LifecycleTargets.Stop).Should().Be(1);
         rig.Calls.CountOf(LifecycleTargets.Dispose).Should().Be(1);
         probe.Lines().Should().ContainInOrder("stopped", "disposed");
-        rig.Instances.BoundTo(rig.ReplicaId).Should().BeEmpty();
+        rig.Bindings.InstancesBoundTo(rig.ReplicaId).Should().BeEmpty();
     }
 
     [Fact]
@@ -316,14 +316,14 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         rig.Calls.CountOf(LifecycleTargets.Create).Should().Be(2);
         rig.Calls.CountOf(LifecycleTargets.Dispose).Should().Be(1);
         probe.Lines().Count(line => line == "creating").Should().Be(2);
-        rig.Instances.BoundTo(rig.ReplicaId).Should().Equal(_instanceId);
+        rig.Bindings.InstancesBoundTo(rig.ReplicaId).Should().Equal(_instanceId);
         PluginContextsOf(_instanceId).Should().BeEmpty();
     }
 
     private PluginInstanceManager ManagerListing(string listed, Microsoft.Extensions.Logging.ILogger<PluginInstanceManager>? logger = null)
     {
         var types = new PooledPluginTypes(
-            StoredFixtureDescriptor(), rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Instances, rig.Time,
+            StoredFixtureDescriptor(), rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time,
             Options.Create(new PluginPoolsOptions { Default = { Types = [listed] } }),
             PooledEgressParts.WithoutGates);
         return NewManager(logger: logger, pooledTypes: types);

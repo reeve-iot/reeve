@@ -36,7 +36,6 @@ public sealed class PluginTypeDescriberTests : IDisposable
         descriptor.RequestedHosts.Should().Equal("example.org");
         descriptor.DeploymentManifestJson.Should().BeNull();
         descriptor.IsSystem.Should().BeFalse();
-        descriptor.FactoryCapabilities.Should().BeEmpty();
     }
 
     [Fact]

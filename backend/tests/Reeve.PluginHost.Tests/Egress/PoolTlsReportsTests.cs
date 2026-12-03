@@ -31,7 +31,7 @@ public sealed class PoolTlsReportsTests
         call.Request.Should().BeEquivalentTo(new TlsRejectedRequest(
             rig.InstanceId, "granted.test", 8443, "CN=Some CA", (int)SslPolicyErrors.RemoteCertificateChainErrors, ["UntrustedRoot"],
             "CN=granted.test", NotBefore, NotAfter, "ABCDEF"));
-        (call.Options with { Binding = null }).Should().Be(new PoolCallOptions(PoolDeadlines.Call, null, rig.InstanceId.ToString("N")));
+        (call.Options with { Binding = null }).Should().Be(new PoolCallOptions(PoolDeadlines.Call, null, PoolOwners.Instance(rig.InstanceId)));
     }
 
     [Fact]
@@ -263,7 +263,7 @@ public sealed class PoolTlsReportsTests
     {
         private int disposed;
 
-        public Rig() => Reports = new PoolTlsReports(InstanceId, new HostCalls(InstanceId, Guid.NewGuid(), Backend), Time, Logs.CreateLogger("reports"));
+        public Rig() => Reports = new PoolTlsReports(InstanceId, new HostCalls(TestIdentity.Of(InstanceId, Guid.NewGuid()), Backend), Time, Logs.CreateLogger("reports"));
 
         public Guid InstanceId { get; } = Guid.NewGuid();
 

@@ -2,7 +2,6 @@ using System.Text.Json;
 using AwesomeAssertions;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Feeds;
-using Reeve.PluginHost.Instances;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -19,7 +18,6 @@ public sealed class FeedInstanceEndpointsTests
             contextCreated,
             beforeStart: rig =>
             {
-                new FeedInstanceEndpoints().Register(rig.Pair.B, rig.Host);
                 rig.Pair.A.Handle(
                     FeedTargets.Subscribe,
                     PoolFeedJson.Default.FeedSubscribeRequest,
@@ -34,7 +32,7 @@ public sealed class FeedInstanceEndpointsTests
     private static async Task<Guid> CreateInstanceAsync(PoolRig rig, params string[] facades)
     {
         var id = Guid.NewGuid();
-        await rig.CreateAsync(rig.CreateRequest(id) with { Facades = facades });
+        await rig.CreateAsync(rig.CreateRequest(id).With(grant => grant with { Facades = facades }));
         return id;
     }
 
@@ -213,7 +211,7 @@ public sealed class FeedInstanceEndpointsTests
             gate.Wait(Guard);
         });
         var id = Guid.NewGuid();
-        Task creating = rig.CreateAsync(rig.CreateRequest(id) with { Facades = [HostFacades.DevicesRead] });
+        Task creating = rig.CreateAsync(rig.CreateRequest(id).With(grant => grant with { Facades = [HostFacades.DevicesRead] }));
 
         try
         {
