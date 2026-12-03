@@ -381,8 +381,8 @@ The backend registers the blocks of a pooled plugin from that description when i
 every such plugin's blocks are registered, or the 30 s budget of that pass has ended, a new run is skipped and a parked
 run that is due waits: nothing starts, resumes or recovers, so a run is never abandoned for a block that is not
 registered yet. A run that a trigger would have started in that window is skipped, not queued, and a parked run resumes
-when the window ends. Nothing is held when the descriptions of all pooled plugins are stored, which is every start of an
-unchanged build, or when no plugin is pooled.
+after the window ends. Nothing is held when the descriptions of all pooled plugins are stored, which is every start of
+an unchanged build, or when no plugin is pooled.
 
 The engine merges node configuration into any input a wire did not fill. So an input port is authorable only when the
 factory also declares a config field of the same name, and that field must be `Required: false`. Ports with no
@@ -650,7 +650,7 @@ peer has reclaimed. The error object exposed downstream is normalized. Raw excep
 downstream handler or a plugin:
 
 ```json
-{ "type": "…", "message": "…", "blockTypeId": "HttpRequest", "nodeId": "…",
+{ "type": "…", "exceptionType": "…", "code": "…", "message": "…", "blockTypeId": "HttpRequest", "nodeId": "…",
   "caughtBy": "TryCatch | errorPolicy | null", "policy": "EmitError | FailWorkflow | …", "timestampUtc": "…" }
 ```
 
