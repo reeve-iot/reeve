@@ -820,23 +820,41 @@ type's metadata.
 
 Plugin code that is not an instance, such as a configuration flow or a workflow block of a plugin type, runs in a type
 scope. The backend opens and closes a scope with three targets, each answered `PoolEmpty`: `plugin.scope.open` carries
-an `OpenScopeRequest` of the binding id, the subject id and a `ScopeGrant`, `plugin.scope.close` carries a `ScopeRef`
-of the binding id, and `plugin.type.release` carries a `TypeReleaseRequest` of the plugin type id. A scope is addressed
-by its binding id, as an instance is, and its host services are built from the grant for the owner `PoolOwners.Type`
-of the plugin type, with an identity that is not an instance's: they register no state feeds and refuse a state feed
-subscription. No target that runs plugin code through a scope exists yet, so `PoolEndpointSets.Types`, the list of
-endpoint sets that may call into scopes, is empty. An endpoint set registers its targets through
-`PoolTypeHost.Handle` and is given the session's instance host beside the type host, so that a handler of a later
-target can find the running instance whose id a scope has as its subject. `Handle` takes an optional function that maps
-an exception of the handler to the failure the caller gets; it never sees the refusals made before the handler runs. A
-scope can own objects (`PoolTypeScope.OwnAsync`, for something that lives as long as the scope, such as a subscriber):
-at close they are disposed in reverse order, each once, after the running calls ended or the wait elapsed and before the
-host services are disposed, and one that fails is logged and stops no other. `OwnAsync` on a closed scope awaits the
-object's dispose, logs a failure of it, and then throws `ObjectDisposedException`, once; the handler that calls it is a
-counted call, so the scope's claim covers the dispose.
+an `OpenScopeRequest` of the binding id, the subject id and a `ScopeGrant`, `plugin.scope.close` carries a `ScopeRef` of
+the binding id, and `plugin.type.release` carries a `TypeReleaseRequest` of the plugin type id. A scope is addressed by
+its binding id, as an instance is, and its host services are built from the grant for the owner `PoolOwners.Type` of the
+plugin type, with an identity that is not an instance's (`HostCallIdentity.ForInstance` is false). The pool answers no
+target that runs plugin code through a scope, so `PoolEndpointSets.Types`, the list of endpoint sets that may call into
+scopes, is empty. An endpoint set registers its targets through `PoolTypeHost.Handle` and is given the session's
+instance host beside the type host, so that a handler can find the running instance whose id a scope has as its subject.
+`Handle` takes an optional function that maps an exception of the handler to the failure the caller gets; it never sees
+the refusals made before the handler runs. A scope can own objects (`PoolTypeScope.OwnAsync`, for something that lives
+as long as the scope, such as a subscriber): at close they are disposed in reverse order, each once, after the running
+calls ended or the wait elapsed and before the host services are disposed, and one that fails is logged and stops no
+other. `OwnAsync` on a closed scope awaits the object's dispose, logs a failure of it, and then throws
+`ObjectDisposedException`, once; the handler that calls it is a counted call, so the scope's claim covers the dispose.
 
-A type-level caller resolves the assembly of a plugin type through `IPluginAssemblyPaths`, the lookup an instance start
-uses: the pinned installed version, else the newest. It answers `Resolved`, `Refused` or `Missing` and never guesses.
+The binding of a scope has the kind Type, and its subject is the subject id of the open request: the id that its host
+calls and its log entries name, as those of an instance name the instance id. [The backend's answers to host
+calls](#the-backend-answers-the-pools-host-calls-and-stands-in-for-the-plugin) describe the kinds and the checks every
+host call meets. The host services of a scope differ from an instance's in three members, which belong to an instance
+only:
+
+- Connection ownership. A scope's grant never names `connection.ownership`, so `TryGet<IPluginConnectionOwnership>()`
+  answers `null`, and every `host.lease.*` and `host.holder.*` target refuses a Type binding `facade_not_granted`.
+- Device state feeds. `Subscribe` of `StateFeed` and of `TypedStateFeed` throws `NotSupportedException` ("A state feed
+  belongs to a plugin instance.") without a call, `Unsubscribe` does nothing, and the `host.feed.*` targets refuse a
+  Type binding `facade_not_granted`. Every other member of `IDeviceReadAccess` works as for an instance.
+- The OAuth refresh context. The pool forwards a refresh context only for an instance, and
+  `host.oauth.refresh-context.set` and `.clear` refuse a Type binding `facade_not_granted`.
+
+Every other facade the grant names works for a scope as it does for an instance: the backend answers it from the host
+services the scope was bound with, so the grant, the device type scope and the audit hold as for a plugin in the
+backend.
+
+`IPluginAssemblyPaths` gives the assembly of a plugin type through the lookup an instance start uses: the pinned
+installed version, else the newest. It answers `Resolved`, `Refused` or `Missing` and never guesses. `IPooledScopes`
+takes the path from its caller and does not resolve it.
 
 A call into a scope names it in the request meta `binding`, like every call from the pool. `PoolTypeHost.Handle`
 resolves the scope from that meta before any plugin code runs and refuses the call `instance_unknown` when the meta
@@ -885,15 +903,17 @@ names the facades the host services hold except connection ownership, which a ty
 `host.lease.*` target refuses its binding `facade_not_granted`. When the grant cannot be built, the egress grant is
 closed, nothing is bound and nothing is sent.
 
-The open call is a normal call, not an urgent one, with the owner `PoolOwners.Type` and the 30 s
-`PoolDeadlines.Call`. An open the pool refused unbinds and sends no close. An open that ends without the pool's answer,
-because its caller cancelled it or its deadline passed, unbinds at once and sends a close for the binding in the
-background while the replica is published, so that the pool keeps no scope; the caller gets its exception without
-waiting for the pool, and a failure of that close is logged. The pool admits no scope for an open whose call was
-cancelled: the open handler checks its token under the host's lock immediately before it admits the scope, and the
-session cancels the handler's token when the backend cancels the call or its deadline passes, before it reads the close
-that follows. The returned `PooledScope` holds the binding id, the replica it was opened on, the SHA-256 it sent, and
-`Ended`, which is cancelled when the scope is unbound.
+The open call is a normal call, not an urgent one, with the owner `PoolOwners.Type` and the 30 s `PoolDeadlines.Call`.
+An open the pool refused unbinds and sends no close. An open that ends without the pool's answer, because its caller
+cancelled it or its deadline passed, unbinds at once and sends a close for the binding in the background while the
+replica is published, so that the pool keeps no scope; the caller gets its exception without waiting for the pool, and a
+failure of that close is logged. The pool admits no scope for an open whose call was cancelled: the open handler checks
+its token under the host's lock immediately before it admits the scope, and the session cancels the handler's token when
+the backend cancels the call or its deadline passes, before it reads the close that follows, because a call that ends
+cancelled or timed out has its request either never written or followed by its cancel before any later frame of its
+caller ([a lost session](#a-lost-session-ends-the-process-and-the-backend-restarts-it)). The returned `PooledScope`
+holds the binding id, the replica it was opened on, the SHA-256 it sent, and `Ended`, which is cancelled when the scope
+is unbound.
 
 `PooledScope.CallAsync` sends a normal call to the replica the scope was opened on, with the scope's binding in the
 meta and, as its owner, `PoolOwners.Type` of the plugin type unless the caller passes another. `PoolOwners.TypeWork`
@@ -909,15 +929,21 @@ lost: it ends, and the code that opened it opens another when it needs one.
 `PoolDeadlines.Call` for the answer because a close can take the 20 s close wait and the disposals after it; it then
 unbinds whatever the close answered. Any failure of the close is logged at Warning and never thrown. `ReleaseTypeAsync`
 sends `plugin.type.release` to the published local replica and does nothing when there is none, because a pool that is
-not running holds no context; a failed release is logged and not thrown. The backend has no caller of it yet.
+not running holds no context; a failed release is logged and not thrown. The pool takes the contexts of the type out of
+its table, so that the next open of the type loads its assembly again; an open of another hash retires a context
+without claims in the same way, so a release matters for an assembly whose file did not change.
 
-A context is retired with `PoolPluginLoadContext.Retire` when it has no scope that claims it and either it was
-superseded or its type was released; closing its last scope never retires it otherwise, so a scope opened later for the
-same assembly finds the statics and the registrations it left. An open of a pair makes that pair's context the current
-one of its type: every other context of the type is marked superseded and retired at once when no scope claims it, or
-when the last claim ends. A superseded context that an open reaches again is current again. `plugin.type.release` takes
-the contexts of the type out of the table, so that no later open reaches them, and retires those that no scope claims;
-the others are retired when their last claim ends. When the session ends the pool closes every scope, waits for them
+A context is retired with `PoolPluginLoadContext.Retire` only when it holds no claim and either it was superseded or
+its type was released. A claim is held by each scope from its open until its close has ended and its calls have ended,
+and by each construction until the constructor returns, through the same two members of the type host
+(`IPoolTypeClaims`). A context with claims is retired where its last claim ends, and a claim on a context that is no
+longer live, because a newer hash, a release or the session end retired it, is refused: a construction asked for in such
+a context starts no constructor and answers `instance_unknown`, as a call on a closed scope does. Closing the last scope
+of a context never retires it otherwise, so a scope opened later for the same assembly finds the statics and the
+registrations it left. An open of a pair makes that pair's context the current one of its type: every other context of
+the type is marked superseded and retired at once when it holds no claim. A superseded context that an open reaches
+again is current again. `plugin.type.release` takes the contexts of the type out of the table, so that no later open
+reaches them, and retires those that hold no claim. When the session ends the pool closes every scope, waits for them
 at most `PoolInstanceHost.ShutdownBudget` (5 s), then retires every context whatever still runs, because the process
 ends with its session, and opens no further scope, all before it stops the instances.
 
@@ -926,13 +952,9 @@ flags. The load of an assembly and the `ContextCreated` callback of the test sea
 plugin code, so a slow load delays other opens, closes and releases; no plugin code, plugin call, wait or pool call runs
 under it. A scope has a lock of its own for its running calls and its closed flag, and a context has one for its table
 of constructions; neither is held while plugin code runs. A call that starts and a close that begins are ordered by the
-scope's lock, the call either counted, so that the close waits for it, or refused. A scope claims its context until its
-close has ended and its calls have ended, and a construction claims it until the constructor returns, through the same
-two members, and a context with claims is retired only where its last claim ends. A claim on a context that is no longer
-live, because a newer hash, a release or the session end retired it, is refused: a construction asked for in such a
-context starts no constructor and answers `instance_unknown`, as a call on a closed scope does. A context is neither
-retired under a call nor a construction that still runs, nor missed by an open that arrives meanwhile, and a release
-that arrives before an open leaves the open a new context, one that arrives after leaves the open's context alone.
+scope's lock, the call either counted, so that the close waits for it, or refused. A context is neither retired under a
+call nor a construction that still runs, nor missed by an open that arrives meanwhile, and a release that arrives before
+an open leaves the open a new context, one that arrives after leaves the open's context alone.
 
 The backend reads the refusals of a slot as follows. `instance_exists` and `previous_copy_running` mean the previous
 copy of the instance has not left the pool yet, so a replacement for the same id is not started before the old object
@@ -965,34 +987,35 @@ the reserved limit would reach the other side's 64. At most 16 of the 48 are for
 many slow calls cannot take every slot from the others. There is one owner per unit of plugin code, and every owner
 string comes from `PoolOwners` in the protocol library: `PoolOwners.Instance` makes `instance:` and the instance id in
 `N` format, and `PoolOwners.Type` makes `type:` and the lower-cased plugin type id for the code of a plugin type that is
-not an instance, the owner of every host call of a type scope, so that all code of one type shares the 16 places and the
-two kinds of owner never collide, whatever a type id is spelled like. The owner of an instance is `PoolOwners.Instance`:
-every host service call of an instance, and the backend's command, resync, redescribe, notification and peer calls and
-state feed deliveries to it, carry it as owner, while the backend's create, start, stop and dispose calls, its health
-read and its describe call carry none and are urgent, and the loss notice `plugin.lease.lost` is reserved. The lease
-calls and the holder calls of a pooled plugin have the instance as owner like its other host calls, so an instance that
-fills its 16 places with calls of any kind delays only its own calls. The owner is a key of the sending gate only: it
-never crosses the session. A call beyond a limit waits in a queue of its owner, calls without an owner sharing one, and
-a queue holds at most 1024 calls (`MaxQueuedPerOwner`): the call after that is refused at once with `busy`, so one
-instance's backlog costs neither unbounded memory nor the calls of other instances. A freed slot goes to the owners that
-have a call waiting and room to run in turn, one call each, the owner after the one served last first, so one owner's
-calls start in the order they were made and a deep backlog of one owner never delays another owner's call. A call marked
-urgent skips its owner's queue and counts neither toward the 48 nor toward the 16 of its owner; an urgent call beyond
-the 8 waits in one queue in arrival order that is served before any other. A reserved call takes one of 4 places of its
-own: it counts toward neither the 48, nor the 16 of its owner, nor the 8 urgent places, and beyond the 4 it waits in a
-queue of its own in arrival order, so it is never behind an urgent or an ordinary call; a reserved call takes no owner
-place, whatever owner it carries. Exactly three calls are reserved, the ones whose delay costs a lease or a shutdown:
-`plugin.lease.lost` and `pool.shutdown` from the backend and `host.lease.check` from the pool. On the backend's side the
-urgent lane holds the create, start, stop, dispose, health and describe calls, and the reserved lane the loss notice and
-the supervisor's shutdown call, which is sent through the gate with the shutdown timeout as its deadline; nothing else
-the backend sends is urgent or reserved. On the pool's side the host calls a plugin blocks a thread on are urgent.
-Admitting a call and releasing a slot cost the same however many calls other owners have waiting, because they touch
-only the queue of one owner and the list of owners that are ready. A call's deadline starts when the call is made and
-covers the time in the queue: a call that is still queued when its deadline passes leaves the queue at once and fails as
-a call that missed its deadline does, a call that starts after waiting is given the rest of its deadline, and a call
-that is cancelled or abandoned leaves the queue at once; an owner with no call queued or outstanding is not tracked. The
-backend gives every call a deadline: 30 s for lifecycle calls, dispose, commands, resync, redescribe, notifications,
-peer calls and state feed deliveries, and 2 s for a health refresh and for the loss notice.
+not an instance, the owner of every host call of a type scope and of the backend's calls into one, so that all code of
+one type shares the 16 places and the two kinds of owner never collide, whatever a type id is spelled like. The owner of
+an instance is `PoolOwners.Instance`: every host service call of an instance, and the backend's command, resync,
+redescribe, notification and peer calls and state feed deliveries to it, carry it as owner, while the backend's create,
+start, stop and dispose calls, its health read and its describe call carry none and are urgent, and the loss notice
+`plugin.lease.lost` is reserved. The lease calls and the holder calls of a pooled plugin have the instance as owner like
+its other host calls, so an instance that fills its 16 places with calls of any kind delays only its own calls. The
+owner is a key of the sending gate only: it never crosses the session. A call beyond a limit waits in a queue of its
+owner, calls without an owner sharing one, and a queue holds at most 1024 calls (`MaxQueuedPerOwner`): the call after
+that is refused at once with `busy`, so one instance's backlog costs neither unbounded memory nor the calls of other
+instances. A freed slot goes to the owners that have a call waiting and room to run in turn, one call each, the owner
+after the one served last first, so one owner's calls start in the order they were made and a deep backlog of one owner
+never delays another owner's call. A call marked urgent skips its owner's queue and counts neither toward the 48 nor
+toward the 16 of its owner; an urgent call beyond the 8 waits in one queue in arrival order that is served before any
+other. A reserved call takes one of 4 places of its own: it counts toward neither the 48, nor the 16 of its owner, nor
+the 8 urgent places, and beyond the 4 it waits in a queue of its own in arrival order, so it is never behind an urgent
+or an ordinary call; a reserved call takes no owner place, whatever owner it carries. Exactly three calls are reserved,
+the ones whose delay costs a lease or a shutdown: `plugin.lease.lost` and `pool.shutdown` from the backend and
+`host.lease.check` from the pool. On the backend's side the urgent lane holds the create, start, stop, dispose, health
+and describe calls, and the reserved lane the loss notice and the supervisor's shutdown call, which is sent through the
+gate with the shutdown timeout as its deadline; nothing else the backend sends is urgent or reserved. On the pool's side
+the host calls a plugin blocks a thread on are urgent. Admitting a call and releasing a slot cost the same however many
+calls other owners have waiting, because they touch only the queue of one owner and the list of owners that are ready. A
+call's deadline starts when the call is made and covers the time in the queue: a call that is still queued when its
+deadline passes leaves the queue at once and fails as a call that missed its deadline does, a call that starts after
+waiting is given the rest of its deadline, and a call that is cancelled or abandoned leaves the queue at once; an owner
+with no call queued or outstanding is not tracked. The backend gives every call a deadline: 30 s for lifecycle calls,
+dispose, commands, resync, redescribe, notifications, peer calls and state feed deliveries, and 2 s for a health refresh
+and for the loss notice.
 
 The deadlines that both sides must agree on live in `PoolDeadlines` of the protocol library, and each side reads them
 from there: the 30 s call deadline, the 2 s health deadline, the 20 s scope close wait, and the lease check's 5 s
@@ -1009,79 +1032,81 @@ request that does not fit into a frame of 1048576 bytes fails that call with `re
 written, and the session carries on; an answer that does not fit fails with `response_too_large`.
 
 The baseline host services call the backend through `host.log`, `host.audit`, `host.device-event`, `host.issue.raise`,
-`host.issue.clear`, `host.protect` and `host.unprotect`; each of these calls carries a 30 s deadline and the instance as
-its owner. The `host.lease.*` calls carry the instance as owner, with 30 s for acquire and release, and
-`host.lease.check` is a reserved call with 5 s; the `host.holder.*` calls carry 45 s and the instance as owner. The
-ordered calls (log, audit, device event and issues) also carry a lane, which is the binding id (`PoolOwners.Lane`), so
-the backend handles the ordered calls of one binding in the order they were sent, and the calls of a copy that outlived
-its restart do not queue behind those of its replacement; `host.protect` and `host.unprotect` carry no lane. Calls from
-the backend to the pool carry no lane: the manager's instance lane orders an instance's lifecycle calls, and the other
-calls to the pool are not ordered with respect to each other. Log entries are queued per instance (1024 at most, the
-oldest dropped and counted) and sent in batches of at most 100; a message or exception text is cut at 4096 characters
-and an event name at 256 per entry (`LogWireLimits`), and a batch is closed early so that it fits in a frame. The
-backend cuts each entry to the same limits again and refuses a batch with a level that `LogLevel` does not define as
-`malformed_request`, before it writes any entry. It writes the rendered message at the level the entry carries. The pool
-gives the plugin's logger the lowest level the backend's logger for the instance had enabled when the instance was
-created, and does not follow a later change. That logger is not enabled for `LogLevel.None` or for a level `LogLevel`
-does not define, so such an entry is never queued. A batch that cannot be sent is counted as dropped, and the next batch
-reports the count. When an instance is disposed its pending entries are flushed for at most the 30 s facade call
-deadline. Data protection blocks the calling thread, because the plugin contract is synchronous. When the session ends
-the pool waits at most 5 s for its instances to stop and dispose before it exits.
+`host.issue.clear`, `host.protect` and `host.unprotect`; each of these calls carries a 30 s deadline and the owner of
+its binding, the instance or, for a type scope, the plugin type. The `host.lease.*` calls carry the instance as owner,
+with 30 s for acquire and release, and `host.lease.check` is a reserved call with 5 s; the `host.holder.*` calls carry
+45 s and the instance as owner. The ordered calls (log, audit, device event and issues) also carry a lane, which is the
+binding id (`PoolOwners.Lane`), so the backend handles the ordered calls of one binding in the order they were sent, and
+the calls of a copy that outlived its restart do not queue behind those of its replacement; `host.protect` and
+`host.unprotect` carry no lane. Calls from the backend to the pool carry no lane: the manager's instance lane orders an
+instance's lifecycle calls, and the other calls to the pool are not ordered with respect to each other. Log entries are
+queued per host services, so one queue for each instance and one for each type scope (1024 at most, the oldest dropped
+and counted) and sent in batches of at most 100; a message or exception text is cut at 4096 characters and an event name
+at 256 per entry (`LogWireLimits`), and a batch is closed early so that it fits in a frame. The backend cuts each entry
+to the same limits again and refuses a batch with a level that `LogLevel` does not define as `malformed_request`, before
+it writes any entry. It writes the rendered message at the level the entry carries. The pool gives the plugin's logger
+the lowest level the backend's logger for the instance had enabled when the instance was created, and does not follow a
+later change. That logger is not enabled for `LogLevel.None` or for a level `LogLevel` does not define, so such an entry
+is never queued. A batch that cannot be sent is counted as dropped, and the next batch reports the count. When an
+instance is disposed its pending entries are flushed for at most the 30 s facade call deadline. Data protection blocks
+the calling thread, because the plugin contract is synchronous. When the session ends the pool waits at most 5 s for its
+instances to stop and dispose before it exits.
 
 ### The backend answers the pool's host calls and stands in for the plugin
 
-The backend answers the 68 `host.*` targets: the seven baseline targets by calling the instance's own host services:
-`host.log` writes to the instance's logger at the entry's level with its exception text appended (a non-zero dropped
+The backend answers the 68 `host.*` targets: the seven baseline targets by calling the binding's own host services:
+`host.log` writes to the binding's logger at the entry's level with its exception text appended (a non-zero dropped
 count becomes one warning), `host.audit` passes the metadata on as JSON, `host.device-event` calls the sink member its
 kind names, `host.issue.raise` and `host.issue.clear` call the issue registry, and `host.protect` and `host.unprotect`
-call the instance's data protector. The gated targets are listed in [a pooled plugin's host
+call the binding's data protector. The gated targets are listed in [a pooled plugin's host
 services](#a-pooled-plugins-host-services), the four egress targets are described in [a pooled plugin's HTTP
 egress](#a-pooled-plugins-http-egress), the storage and feed targets in [handles and object
 storage](#a-pooled-instances-handles-and-object-storage) and [device state
 feeds](#a-pooled-instances-device-state-feeds), and the six lease and holder targets in [the connection
 lease](#a-pooled-plugin-holds-its-connection-lease-through-the-backend); `host.tls.roots` answers from the backend's TLS
-options to any instance bound to the calling replica, with no grant, because the roots are public certificates. A call
-resolves its binding among the bindings of the replica it arrived from. The backend gives every binding a binding id,
-`plugin.create` carries it, and the pool sends it as the request meta `binding` (the id in `N` format) of every host
-call, the log batches included. `HostEndpoints.Handle` checks, in this order and before any handler runs, that the meta
-holds a binding id of this replica, that the id the request names (the instance id) is the subject of that binding, and
-that the kind of the binding is one the target accepts. A call whose meta holds no binding, a value that is not a `Guid`
-in that format, the id of a binding that is gone, such as a previous copy that is still running in the pool, or the id
-of a binding whose subject is not the one the request names is refused `instance_unknown`; the message names no
-instance. A binding has a kind, Instance or Type. An Instance binding belongs to a plugin instance, and its subject is
-the instance id; a new Instance binding replaces the bound one of the same subject, which is ended and cleaned up, while
-a Type binding never replaces anything and is ended when it is unbound or its replica is lost. Every target accepts both
-kinds except the `host.lease.*` and `host.holder.*` targets, `host.oauth.refresh-context.set` and `.clear`, and the
-`host.feed.*` targets, which accept Instance bindings only and refuse a Type binding `facade_not_granted`. A copy that
-outlives its replacement therefore reaches none of the new copy's leases, handles, subscriptions or refresh context. The
-OAuth refresh context registered through `host.oauth.refresh-context.set` belongs to the binding that registered it: the
-clear of another binding, or the unbind of a replaced one, leaves it in place. In the pool, the host services of an
-instance are closed once the plugin's dispose has returned or thrown: every host call made through them afterwards
-throws `ObjectDisposedException` without reaching the backend. Abandoning the dispose call closes nothing: a dispose
-that never returns leaves the host services open for as long as the plugin's dispose runs, until it returns or the pool
-process ends, and the backend's binding check alone stops such a copy. A facade that throws fails only that call, so the
-session carries on, and the failure travels as a code with string data. `HostFaultMapping` maps
-`PluginPermissionDeniedException` to `permission_denied` (data `permission`), `PeerPluginNotAvailableException` to
-`peer_not_available` (data `pluginTypeId` and, when its message has one, `detail`), `PeerPluginAmbiguousException` to
-`peer_ambiguous` (data `pluginTypeId` and `matchCount`), `PeerInvokeException` to `peer_failed`, a
-`CryptographicException` or a type derived from it, such as an unprotect of data protected under a lost key ring, to
-`cryptography_failed` with its message and no data, an `ArgumentException` or a type derived from it to
-`argument_invalid`, and `NotSupportedException` and `InvalidOperationException` themselves, never a derived type, to
-`not_supported` and `invalid_operation`. A `PoolCallException` keeps its code and data. An `OperationCanceledException`
-that a facade throws while the call itself is not cancelled means the host cancelled the work, for example on its own
-timeout: it is answered `host_cancelled` with the exception's message and no data. Once the call itself is cancelled, by
-the caller or by the deadline, nothing a facade throws is mapped or logged, because nobody waits for the answer. With
-the call live, anything else is `host_failed` with the exception's type name and message and no stack trace, inner
-exception or other text. Only `host_failed` is logged on the backend, at Error with the exception, the target and the
-subject id and never the request; the mapped faults are expected outcomes and are not logged. A call refused
-`instance_unknown` or `facade_not_granted` for the kind of a binding writes one Debug entry with the target and the
-subject id. In the pool, `HostCalls` turns the code back into the SDK exception of the same type, with the message, and
-the type id and match count for the peer exceptions: `host_cancelled` becomes an `OperationCanceledException`,
+options to any binding of the calling replica, with no grant, because the roots are public certificates. A call resolves
+its binding among the bindings of the replica it arrived from. The backend gives every binding a binding id,
+`plugin.create` carries it for an instance and `plugin.scope.open` for a scope, and the pool sends it as the request
+meta `binding` (the id in `N` format) of every host call, the log batches included. `HostEndpoints.Handle` checks, in
+this order and before any handler runs, that the meta holds a binding id of this replica, that the id the request names
+(the instance id, or the subject id of a scope) is the subject of that binding, and that the kind of the binding is one
+the target accepts. A call whose meta holds no binding, a value that is not a `Guid` in that format, the id of a binding
+that is gone, such as a previous copy that is still running in the pool, or the id of a binding whose subject is not the
+one the request names is refused `instance_unknown`; the message names no instance. A binding has a kind, Instance or
+Type. An Instance binding belongs to a plugin instance, and its subject is the instance id; a Type binding belongs to a
+type scope, and its subject is the subject id the scope was opened with; a new Instance binding replaces the bound one
+of the same subject, which is ended and cleaned up, while a Type binding never replaces anything and is ended when it is
+unbound or its replica is lost. Every target accepts both kinds except the `host.lease.*` and `host.holder.*` targets,
+`host.oauth.refresh-context.set` and `.clear`, and the `host.feed.*` targets, which accept Instance bindings only and
+refuse a Type binding `facade_not_granted`. A copy that outlives its replacement therefore reaches none of the new
+copy's leases, handles, subscriptions or refresh context. The OAuth refresh context registered through
+`host.oauth.refresh-context.set` belongs to the binding that registered it: the clear of another binding, or the unbind
+of a replaced one, leaves it in place. In the pool, the host services of an instance are closed once the plugin's
+dispose has returned or thrown: every host call made through them afterwards throws `ObjectDisposedException` without
+reaching the backend. Abandoning the dispose call closes nothing: a dispose that never returns leaves the host services
+open for as long as the plugin's dispose runs, until it returns or the pool process ends, and the backend's binding
+check alone stops such a copy. A facade that throws fails only that call, so the session carries on, and the failure
+travels as a code with string data. `HostFaultMapping` maps `PluginPermissionDeniedException` to `permission_denied`
+(data `permission`), `PeerPluginNotAvailableException` to `peer_not_available` (data `pluginTypeId` and, when its
+message has one, `detail`), `PeerPluginAmbiguousException` to `peer_ambiguous` (data `pluginTypeId` and `matchCount`),
+`PeerInvokeException` to `peer_failed`, a `CryptographicException` or a type derived from it, such as an unprotect of
+data protected under a lost key ring, to `cryptography_failed` with its message and no data, an `ArgumentException` or a
+type derived from it to `argument_invalid`, and `NotSupportedException` and `InvalidOperationException` themselves,
+never a derived type, to `not_supported` and `invalid_operation`. A `PoolCallException` keeps its code and data. An
+`OperationCanceledException` that a facade throws while the call itself is not cancelled means the host cancelled the
+work, for example on its own timeout: it is answered `host_cancelled` with the exception's message and no data. Once the
+call itself is cancelled, by the caller or by the deadline, nothing a facade throws is mapped or logged, because nobody
+waits for the answer. With the call live, anything else is `host_failed` with the exception's type name and message and
+no stack trace, inner exception or other text. Only `host_failed` is logged on the backend, at Error with the exception,
+the target and the subject id and never the request; the mapped faults are expected outcomes and are not logged. A call
+refused `instance_unknown` or `facade_not_granted` for the kind of a binding writes one Debug entry with the target and
+the subject id. In the pool, `HostCalls` turns the code back into the SDK exception of the same type, with the message,
+and the type id and match count for the peer exceptions: `host_cancelled` becomes an `OperationCanceledException`,
 `cryptography_failed` a `CryptographicException`, `deadline_exceeded` a `TimeoutException`, `request_too_large` an
 `ArgumentException` that names the target and the frame limit, and any other code, or a code whose data lacks a member
 it needs, a `HostCallFailedException` that names the target and carries the code and the data. The detail of a
 `PeerPluginNotAvailableException` travels in the error data and is cut to the data limit (512 characters), so a longer
-detail does not come back whole. A call for a gated facade the instance's host services do not hold is refused
+detail does not come back whole. A call for a gated facade the binding's host services do not hold is refused
 `facade_not_granted`. The baseline calls (audit, device event, issue, log) wait on the binding's lane; the data
 protector blocks its calling thread and carries the owner but no lane. A canonical state whose JSON does not fit its
 device type is refused `value_not_carried` with the device type in the message, and the sink is not called. The same
@@ -1190,19 +1215,19 @@ discovery, onboarding, HTTP endpoints, views, flows, drain and camera sources ar
 `ScopeGrant`. The grant holds what the instance is allowed, apart from who it is: the plugin type id, the assembly path
 and its SHA-256, the replica id, the granted permissions, the granted device types (a flag for all of them, or the
 names), the lowest log level the backend's logger enables, the gated facades and the egress settings. One function of
-the backend (`ScopeGrants.From`) derives it from the instance's host services. The pool loads an instance from the
+the backend (`ScopeGrants.From`) derives it from the host services of the binding. The pool loads an instance from the
 grant's assembly path and does not use the SHA-256 for an instance; for a type scope it keys the shared load context on
-it. The backend names the gated facades the instance's host services hold in `ScopeGrant.Facades` when it creates the
-instance. `TryGet<T>()` in the pool answers the stub registered for `T` when its facade name is among them and `null`
-when it is not, so a facade the grant does not hold reads the same in the pool as in the backend. The pool creates a
-stub at the first call, answers the same object afterwards and disposes it with the host services. The interface
-`IOutputPluginLocator` is not carried: `TryGet<T>()` answers `null` for it whatever the grant, and a type that needs it
-is not listed. `IHttpEgress` and `IHostTlsTrust` are carried when the grant holds `http.outbound`, as [a pooled plugin's
-HTTP egress](#a-pooled-plugins-http-egress) describes; their four `host.*` targets are not in the table below.
-`IObjectStorageAccess` is carried when the grant holds `storage`, as [handles and object
+it. The backend names the gated facades the host services of the binding hold in `ScopeGrant.Facades` when it creates
+the instance or opens the scope. `TryGet<T>()` in the pool answers the stub registered for `T` when its facade name is
+among them and `null` when it is not, so a facade the grant does not hold reads the same in the pool as in the backend.
+The pool creates a stub at the first call, answers the same object afterwards and disposes it with the host services.
+The interface `IOutputPluginLocator` is not carried: `TryGet<T>()` answers `null` for it whatever the grant, and a type
+that needs it is not listed. `IHttpEgress` and `IHostTlsTrust` are carried when the grant holds `http.outbound`, as [a
+pooled plugin's HTTP egress](#a-pooled-plugins-http-egress) describes; their four `host.*` targets are not in the table
+below. `IObjectStorageAccess` is carried when the grant holds `storage`, as [handles and object
 storage](#a-pooled-instances-handles-and-object-storage), and the device state feeds of `IDeviceReadAccess` are carried,
 as [subscriptions held in the backend](#a-pooled-instances-device-state-feeds). `IPluginConnectionOwnership` is carried
-without a grant, as [a pooled plugin holds its connection lease through the
+for an instance without a grant and never for a type scope, as [a pooled plugin holds its connection lease through the
 backend](#a-pooled-plugin-holds-its-connection-lease-through-the-backend) describes.
 
 | Facade | Interface | `host.*` targets |
@@ -1223,19 +1248,20 @@ backend](#a-pooled-plugin-holds-its-connection-lease-through-the-backend) descri
 | `connection.ownership` | `IPluginConnectionOwnership` | `lease.acquire`, `lease.check`, `lease.release`, `holder.command`, `holder.typed-command`, `holder.resync` |
 
 Every instance holds `workloads.endpoints`; the other facades follow the grant, and `connection.ownership` needs no
-permission. The scene service and the settings
-store reach the plugin through the facade's own lambda: the lambda runs in the pool and the service or store it
+permission and belongs to an instance only: the grant of a [type
+scope](#a-type-scope-is-the-pools-home-of-code-that-is-not-an-instance) never names it. The scene service and the
+settings store reach the plugin through the facade's own lambda: the lambda runs in the pool and the service or store it
 receives is a stub whose members are the targets above. The registration of an OAuth refresh context uses
 `host.oauth.refresh-context.set` and `host.oauth.refresh-context.clear`, which no facade gates.
 
-The backend answers each target by asking the instance's own host services for the facade and calling it, the object
-`DefaultSubFacadeWiring` built for the instance, so the grant, the device type scope, the ownership checks and the
-audit run in the backend exactly as for a plugin that runs there. The pool performs no authorization or ownership
-check. A target whose facade the host services do not hold is refused `facade_not_granted`. A call can name only a
-subject that a binding of its own pool replica serves: the binding in the request meta is resolved among the bindings of
-the replica the call came from, and a request that names another subject than the binding's is refused
-`instance_unknown`. The backend cannot tell which instance in the process
-made a call, so the pool process is the boundary.
+The backend answers each target by asking the host services of the binding for the facade and calling it, which for an
+instance is the object `DefaultSubFacadeWiring` built for it, so the grant, the device type scope, the ownership checks
+and the audit run in the backend exactly as for a plugin that runs there. The pool performs no authorization or
+ownership check. A target whose facade the host services do not hold is refused `facade_not_granted`. A call can name
+only a subject that a binding of its own pool replica serves: the binding in the request meta is resolved among the
+bindings of the replica the call came from, and a request that names another subject than the binding's is refused
+`instance_unknown`. The backend cannot tell which instance in the process made a call, so the pool process is the
+boundary.
 
 The baseline calls that carry the binding's lane are the log, audit, device event and issue calls. A gated call carries
 the owner and no lane: the plugin awaits it and orders its own calls, and a long call, such as a peer call or an awaited
@@ -1350,7 +1376,7 @@ handler and every hop is a new request that passes the same admission, and a hos
 HTTP/3 is never negotiated, and the pool logs each call. The proxy, the checks it makes and what the backend and the
 pool each vouch for are described in [egress of a pooled plugin](security/network-egress.md#egress-of-a-pooled-plugin).
 
-The backend answers four targets for it, each resolved among the instances bound to the calling replica:
+The backend answers four targets for it, each resolved among the bindings of the calling replica:
 
 | Target | Answers | Faults |
 |---|---|---|
@@ -1365,8 +1391,9 @@ The pool asks `host.egress.admit` only to choose the exception: a refused host t
 ### A pooled instance's handles and object storage
 
 A pooled instance that holds `storage` gets an `IObjectStorageAccess` whose `IObjectStorage` has every member of the
-in-process one. The pool performs no authorization here either: each `host.storage.*` call resolves the instance's own
-storage facade on the backend, so the namespace stays the one of the plugin type.
+in-process one. The pool performs no authorization here either: each `host.storage.*` call resolves the binding's own
+storage facade on the backend, so the namespace stays the one of the plugin type. A type scope whose grant holds
+`storage` gets the same facade.
 
 Something a pooled instance has open in the backend and uses over several calls is a handle: an entry in
 `PooledHandles`, keyed by the binding of either kind, not by the subject id, so a replaced binding is a different key
@@ -1381,8 +1408,9 @@ storage migration, so an upload is bounded twice more: the bindings of one pool 
 ends by commit, close, idle timeout, lifetime or unbinding; and an upload lives at most 15 minutes from its open
 (`UploadLifetime`), however steadily it is fed. A second call on a handle that another call is using is refused
 `handle_busy`. The backend logs at Information the closing of a handle for idleness and, with a different message, its
-closing at the lifetime, naming the instance, the handle and the limit. A replica's place of an upload returns when its
-disposal has ended, which is after its storage hold is released.
+closing at the lifetime, naming the subject of the binding (an instance id, or the subject id of a scope), the handle
+and the limit. A replica's place of an upload returns when its disposal has ended, which is after its storage hold is
+released.
 
 A read, an upload or a listing that has not been in use for 2 minutes is closed, and the next call on it is
 `handle_unknown`. The 2 minutes count the time between the plugin's calls to the host for that handle, from the end of
@@ -1394,12 +1422,12 @@ for idleness; a source whose single read blocks for longer than about 90 s can s
 the interval only when a read returns.
 
 Every handle of a binding is closed at once when the binding is unbound: when the instance is disposed, when a newer
-binding replaces it, when the pool is lost and when a Type binding is unbound, which the backend observes when the
-replica's `Lost` token is signalled, after the process has exited or the 5 s exit wait has passed; the backend starts
-the disposal of each and does not wait for it. Closing a handle that a call is using aborts an upload at once, unless
-its commit has started, and disposes any other resource when the call ends. A resource handed to the registry belongs to
-it from that call on, including when the registry refuses it. A handle whose open call timed out before its answer
-reached the pool is not known to the plugin and stays until the idle close.
+binding replaces it, when the scope of a Type binding is closed or its open fails, and when the pool is lost, which the
+backend observes when the replica's `Lost` token is signalled, after the process has exited or the 5 s exit wait has
+passed; the backend starts the disposal of each and does not wait for it. Closing a handle that a call is using aborts
+an upload at once, unless its commit has started, and disposes any other resource when the call ends. A resource handed
+to the registry belongs to it from that call on, including when the registry refuses it. A handle whose open call timed
+out before its answer reached the pool is not known to the plugin and stays until the idle close.
 
 A stream crosses the boundary as calls, not as a new kind of frame. An object is read in chunks of at most 256 KiB, one
 `host.storage.read.next` call per chunk, so the reader sets the pace: the backend hands out the next chunk only when the
@@ -1452,9 +1480,9 @@ the backend. The pool keeps one `PoolStateFeeds` per instance, the stub the host
 either feed and dispose with the instance, and the table of handlers lives in it. The feeds themselves, the filter by
 the instance's device types and the ownership check stay in the backend: `host.feed.subscribe` subscribes a relay to the
 instance's own feed, so a pooled plugin sees the devices a plugin in the backend would. Host services that are not an
-instance's (`HostCallIdentity.ForInstance` is false) build no `PoolStateFeeds`: `Subscribe` of either feed throws
-`NotSupportedException` ("A state feed belongs to a plugin instance.") without a call, and every other member of
-`IDeviceReadAccess` works as for an instance.
+instance's (`HostCallIdentity.ForInstance` is false), those of a type scope, build no `PoolStateFeeds`: `Subscribe` of
+either feed throws `NotSupportedException` ("A state feed belongs to a plugin instance.") without a call, `Unsubscribe`
+does nothing, and every other member of `IDeviceReadAccess` works as for an instance.
 
 A subscription is a handle in `PooledHandles`, keyed by the binding, that is never closed for being idle, and a binding
 holds at most 8. The feed targets accept Instance bindings only, so a Type binding holds no subscription. The one beyond
@@ -1507,13 +1535,15 @@ again from its own start, so a handler is called once per update after a relaunc
 
 ### A pooled plugin holds its connection lease through the backend
 
-A pooled instance gets `IPluginConnectionOwnership` as an in-process plugin does, without a permission. The backend
+A pooled instance gets `IPluginConnectionOwnership` as an in-process plugin does, without a permission. A type scope
+gets none: its grant does not name the facade, and the lease and holder targets refuse its Type binding
+`facade_not_granted`. The backend
 replica that runs the pool, its guardian, holds the real lease for the instance: a mutex on the key
 `plugin-conn:<type>:<instance>:<resource>` held in the slot of that backend replica, so nothing in the cluster tells a
 pooled lease from an in-process one. The pool's copy of a lease and the backend's mutex are tied together by deadlines,
 never by the heartbeat of the session.
 
-`host.lease.acquire` makes the backend acquire through the instance's own ownership facade. It answers a lease id and
+`host.lease.acquire` makes the backend acquire through the binding's own ownership facade. It answers a lease id and
 the mutex's remaining validity in whole milliseconds, rounded down. A resource a peer holds, a lease that is already
 lost and a lease with no validity left answer no lease and release what was acquired. The backend keeps the leases in a
 table keyed by the instance's binding, not its id, at most 256 per instance (`LeaseWireLimits.MaxLeasesPerInstance`).
@@ -1602,20 +1632,21 @@ and `invalid-argument`, the codes an in-process holder gives.
 When the session with the pool process ends, whether it was lost or the replica was abandoned, every call into the
 replica fails at once. The instances bound to the replica report `Faulted` with "The pool process that ran this plugin
 is not running." and are restarted once the replica's `Lost` token is signalled, which on a lost session or an abandoned
-replica is after the process has exited or the 5 s exit wait has passed. Stopping or disposing such an
-instance completes without a call. A recovery service waits for the local replica and for its loss, then restarts each
-instance that was bound to it, four at a time. The recovery service removes the bindings of the lost replica when it
-observes the loss, before any restart, and everything bound to a binding is released then: each binding of either kind
-is removed once, its `Ended` token is cancelled before its cleanups run, and the cleanups registered for an unbound
-binding run once for it, outside any lock and in registration order, with a cleanup that throws logged and not stopping
-the others. Only the subjects of the Instance bindings are restarted; the lease and OAuth refresh context cleanups do
-nothing for a Type binding. A start that fails, a dispose and the loss of the pool
-each end in that removal; a binding that a restart's new copy replaces is cleaned up when the new copy binds, and the
-dispose of the old copy afterwards removes nothing. Bindings still held when the host shuts down are released when
-each instance is disposed. A restart waits for the next replica of the pool, so the instances come back when the
-supervisor has relaunched it. The wait is part of the 30 s start bound: when the relaunch outlasts it, the restart
-fails with the start bound's message and the manager's recovery sweep starts the instance again with its backoff. The
-service stops before the instances do and requests no restart once the host is stopping.
+replica is after the process has exited or the 5 s exit wait has passed. Stopping or disposing such an instance
+completes without a call. A recovery service waits for the local replica and for its loss, then restarts each instance
+that was bound to it, four at a time. The recovery service removes the bindings of the lost replica when it observes the
+loss, before any restart, and everything bound to a binding is released then: each binding of either kind is removed
+once, its `Ended` token is cancelled before its cleanups run, and the cleanups registered for an unbound binding run
+once for it, outside any lock and in registration order, with a cleanup that throws logged and not stopping the others.
+Only the subjects of the Instance bindings are restarted: a Type binding ends with its replica and nothing restarts its
+scope, so the code that opened it opens another when it needs one. The lease and OAuth refresh context cleanups do
+nothing for a Type binding. A start that fails, a dispose and the loss of the pool each end in that removal; a binding
+that a restart's new copy replaces is cleaned up when the new copy binds, and the dispose of the old copy afterwards
+removes nothing. Bindings still held when the host shuts down are released when each instance is disposed. A restart
+waits for the next replica of the pool, so the instances come back when the supervisor has relaunched it. The wait is
+part of the 30 s start bound: when the relaunch outlasts it, the restart fails with the start bound's message and the
+manager's recovery sweep starts the instance again with its backoff. The service stops before the instances do and
+requests no restart once the host is stopping.
 
 ### The pool process reports why it ended in its exit code
 
