@@ -1379,11 +1379,11 @@ not send answers null values. An unknown handle, a handle of another binding, a 
 call of an instance binding are refused. A library refusal keeps its workflow code in the fault data under
 `workflowCode`.
 
-The proxy tells cancellation and pool loss apart in a fixed order: when the engine's token is cancelled, the
-cancellation is rethrown, even if the scope ended too, because the engine reads a node timeout from it; otherwise a
-scope that ended or a call that failed because the pool was lost fails with `PooledBlockPoolLostException`, an
-`HttpRequestException` with the code `plugin-pool-lost`. It is never an `OperationCanceledException`, which would end
-the whole run as cancelled. The node's retry and error policy then apply, and a retry runs in a fresh scope after the
+The proxy tells cancellation and pool loss apart in a fixed order: when the engine's token is cancelled, an
+`OperationCanceledException` of that token is thrown, even if the scope ended too and whichever exception the pool call
+ended with, because the engine reads a node timeout from it; otherwise a scope that ended or a call that failed
+because the pool was lost fails with `PooledBlockPoolLostException`, an `HttpRequestException` with the code
+`plugin-pool-lost`. It is never an `OperationCanceledException`, which would end the whole run as cancelled. The node's retry and error policy then apply, and a retry runs in a fresh scope after the
 relaunch. The failures of a call map as follows:
 
 | The pool answers | The node fails with |
@@ -1463,6 +1463,40 @@ with a non-retryable `PooledBlockException`. A refused reveal whose fault data h
 exception that implements `IWorkflowCodedException` with that code, so a library refusal such as `secret-unresolved`
 keeps its code and ends the call as `block_failed` of kind `coded`; any other fault reaches it as a
 `HostCallFailedException`.
+
+### What proves the workflow blocks of a pooled type
+
+A contract that crosses the process boundary is proven with the real pool process, the real registrar, the real sandbox
+and the workflow engine of the suites under `Automations/`, in `PooledBlockEndToEndTests` (the unit test project, which
+needs no Docker) and `PooledBlockResumeTests` (the integration project, which needs Docker and runs in CI):
+
+| Contract | Test |
+|---|---|
+| The registrar registers the blocks from the pool's description, a run executes them in the pool, inputs are converted by their port types and outputs pass the engine's own gate | `A_workflow_run_executes_the_fixture_block_in_the_pool` |
+| A plugin without a plugin factory is described and its blocks run | `A_block_only_type_runs_its_block` |
+| A block gets the run's granted facades and null for an ungranted one | `A_block_calls_a_granted_facade_and_gets_null_for_an_ungranted_one` |
+| A facade a block kept after its run ended is refused and a later run's scope is untouched | `A_facade_a_block_kept_after_its_run_fails_without_touching_a_later_run_s_scope` |
+| Blocks of two runs share the statics of one type context, and an instance of the assembly does not | `Blocks_of_two_runs_share_a_static_and_an_instance_of_the_same_assembly_does_not` |
+| A pool lost mid-execution fails the node at once and a retrying node runs again in a fresh scope after the relaunch | `Killing_the_pool_mid_execution_fails_the_node_at_once_and_a_retrying_node_runs_again_after_the_relaunch` |
+| A node without retry goes through its error policy with the code `plugin-pool-lost` | `Killing_the_pool_mid_execution_sends_a_node_without_retry_through_its_error_policy` |
+| An output over one call fails the node with `block-output-too-large`, the pool serves on and no log line holds the value | `A_block_that_returns_five_megabytes_fails_the_node_and_leaves_the_pool_serving` |
+| A secret input is revealed in the backend, and only when the block asks | `A_secret_input_is_revealed_only_when_the_block_asks` |
+| A new run uses the updated assembly while a running execution finishes on the old one | `An_updated_assembly_serves_new_runs_while_a_running_execution_finishes_on_the_old_code` |
+| A parked run that is due at a process start resumes after the blocks are registered and is not abandoned | `A_parked_run_due_at_start_is_resumed_after_the_blocks_are_registered` |
+
+The remaining contracts are proven on one side of the boundary, with the other side stood in for:
+
+| Contract | Test |
+|---|---|
+| The pool answers every block member, and a block that throws while it is described fails the assembly's description | `PluginTypeDescriberBlockTests`, `PooledBlockDescribeFaultTests` |
+| The backend constructs no block registration of a pooled owner, at boot, at a hot install or in the install gate | `PooledPartsLoaderTests` |
+| The registrar's refusals (shape, shared port name, over-long text, installed-assembly outcome) and its boot and late passes | `PooledPartsRegistrarTests`, `PooledBlockTextBoundTests` |
+| A hot install or update swaps the blocks without a restart, and an assembly without registrations removes them | `PooledPartsHotInstallTests` |
+| An uninstall releases the type's context in the pool | `PooledTypeReleaseTests` |
+| Execution holds no more than sixteen places per type, opens one scope per run and type, and is not cut by a deadline | `PooledWorkflowBlockPluginTests` |
+| The pool converts inputs by their port types and writes outputs as JSON | `PoolBlockValuesTests` |
+| The failure kinds, the secret reveal and the block's context are the ones in this section | `BlockTypeEndpointsTests`, `BlockHostEndpointsTests` |
+| No workflow starts, resumes or recovers while the boot pass holds | `ReeveWorkflowExecutionGateTests`, `BootHeldRecoveryStoreTests` |
 
 ### A pooled plugin's host services
 

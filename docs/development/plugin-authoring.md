@@ -306,7 +306,7 @@ A pooled plugin, one whose type is listed in `Plugins:Pools:Default:Types`, take
 - `IsStillOwnedAsync` is a check against a deadline your pool keeps, never a call. It answers false as soon as the loss is known and when the deadline has passed, which is at most the mutex's remaining validity after the last time the backend confirmed the lease. The pool learns of a renewal at its next check, up to 5 s later, and counts its deadline from the moment it asked, so a pooled lease tolerates fewer missed renewals than the same plugin in process. With the default mutex timing (`ClusterMutex:TimeToLive` 30 s, `RenewInterval` 10 s, `Cluster:SafetyMargin` 3 s as the Helm chart sets it) the mutex is still valid 17 s after a renewal interval, and the host refuses to start when a type is listed and that validity is under 12 s.
 - Close the connection when `Lost` fires, as in process. The pool runtime acknowledges the loss notice by itself, whatever your plugin does with `Lost`. A pool that is stuck or paused and cannot acknowledge it within 2 s is killed and restarted, and every instance in it restarts with it.
 
-The configuration and repair flows, triggers and alert subscribers of a pooled type load and run in the backend, not in the pool. The workflow blocks of a pooled type are read by the pool, registered by the backend from that description and executed in the pool: they always follow the installed version, and a changed shape takes effect at once, without the restart a plugin in the backend needs. One block whose shape is invalid (a port type the platform does not know, an alias or a reserved name) keeps all blocks of the plugin out, as it does in the backend; a block the block registry refuses, such as one that controls flow, is refused alone. The backend reads no block of such a plugin when it installs it, so an invalid block does not refuse the install: the plugin is installed without blocks and the replica log and the plugin's state name the block. A block's input and output ports must not share a name. The host services of a configuration or repair flow there hold an `IPluginConnectionOwnership`, as in process, and the instance action flows of a pooled type are not available. Keep long-lived connections in the instance.
+The configuration and repair flows, triggers and alert subscribers of a pooled type load and run in the backend, not in the pool. The workflow blocks of a pooled type run in the pool (see [blocks of a pooled type](#blocks-of-a-pooled-type)). The host services of a configuration or repair flow there hold an `IPluginConnectionOwnership`, as in process, and the instance action flows of a pooled type are not available. Keep long-lived connections in the instance.
 
 ### Reporting plugin issues
 
@@ -438,20 +438,48 @@ the plugin's grant, as for an instance. `context.Services` resolves nothing, `co
 `context.Expressions.Evaluate` throws. A block cannot park the run: the suspension types live in `ReeveWorkflow.Core`,
 which a plugin does not reference (see [what a plugin may reference](../reference/plugins.md#what-a-plugin-may-reference)).
 
-**A block of a pooled plugin runs in the pool.** Each attempt of a node is one call to the pool, and the pool calls
-`Create()` of your factory for it, so the attempts of one node execution do not share a block object: a block that keeps
-state between retries in its own fields loses it. The call has no deadline of its own, and the node's timeout cancels
-the token you are given. Your inputs and your outputs each have to fit into one pool call of 1048576 bytes as JSON; a
-node whose block exceeds it fails with `plugin-block-input-too-large` or `block-output-too-large` and nothing else is
-affected. A pool that is lost while a block runs fails the node with the retryable code `plugin-pool-lost`, and a node
-that retries runs again in a fresh scope once the pool is back. A block that throws `OperationCanceledException` while
-its token is live fails the node as any other exception. The log lines of a block reach the replica log through the
-logger you get, without the workflow execution and node properties. The executions of one plugin type's blocks hold at
-most 16 of the pool's 48 call places per replica; the blocks of up to two pooled types can hold their 16 without
-delaying any instance, and the blocks of three types that all run long executions at once fill the 48 and make instance
-calls of that replica wait. The executions of one run that belong to one pooled plugin's blocks share one binding with
-at most 64 open reveal handles, so a run with more than 64 concurrent executions of that plugin's blocks that each hold
-a sensitive input fails the extra ones with a non-retryable failure.
+### Blocks of a pooled type
+
+The blocks of a plugin listed in `Plugins:Pools:Default:Types` run in the pool, and the backend registers them from the
+description the pool reads, so they differ from the same blocks in the backend in these ways.
+
+- The pool reads your block factories from the installed assembly, so the blocks always follow the installed version
+  and a changed shape takes effect at once, without the restart a plugin in the backend needs.
+- `context.Types` is empty, so return plain values of the port's CLR shape: a `string`, a `double`, a `long`, a `bool`,
+  a `DateTimeOffset`, or a list or a dictionary of them.
+- A port of a host type, a device for example, arrives as its JSON form: a scalar, or a `JsonElement` for an object or
+  an array.
+- A whole number returned on a `Number` port is accepted.
+- Inputs and outputs each fit into one call of 1 MiB of JSON (16 MiB in process), and a node whose block exceeds it
+  fails with `plugin-block-input-too-large` or `block-output-too-large` while nothing else is affected.
+- At most 16 executions of one plugin's blocks run at once per replica and the wait counts toward the node's timeout,
+  and long executions of the blocks of three or more pooled plugins at once can make the instance calls of that replica
+  wait, because all calls of a replica share 48 places.
+- The call has no deadline of its own, and the node's timeout cancels the token you are given, so a block that throws
+  `OperationCanceledException` while its token is live fails the node as any other exception.
+- A failure that is not coded, an `HttpRequestException` or a `TaskCanceledException` reaches the workflow as
+  `PooledBlockException` with the original type name at the start of its message, so `_error.exceptionType` and the
+  node-error metric name `PooledBlockException` and not your exception's type.
+- A pool restart while a block runs fails the node with the retryable code `plugin-pool-lost`, and a node that retries
+  runs again in a fresh scope once the pool is back.
+- Each attempt gets a new block object, because each attempt is one call and the pool calls `Create()` of your factory
+  for it, so a block that keeps state between retries in its own fields loses it.
+- A plugin block cannot suspend a run, in the pool as in the backend, so a suspend exception it throws is an ordinary
+  failure.
+- A block's log lines reach the replica log through the logger it gets and carry no workflow execution or node scope
+  property.
+- A host call a block makes after its run ended is refused, because the run's host services end with the run and its
+  binding can outlive it by up to 30 s.
+- The executions of one run that belong to one pooled plugin's blocks share one binding with at most 64 open reveal
+  handles, so a run with more than 64 concurrent executions of that plugin's blocks that each hold a sensitive input
+  fails the extra ones with a non-retryable failure.
+- A block that throws while its description is read keeps the whole plugin from starting, its instances included,
+  because the pool describes the whole assembly at once.
+- An install is not refused for a defective block of a pooled plugin: the plugin is installed, its blocks are refused
+  when they are registered, and the replica log and the plugin's state name the block.
+- One block whose shape is invalid, with a port type the platform does not know, an alias or a reserved name, keeps all
+  blocks of the plugin out, as it does in the backend, while a block the block registry refuses, such as one that
+  controls flow, or one whose input and output ports share a name, is refused alone.
 
 ## Adapter frames on every replica
 

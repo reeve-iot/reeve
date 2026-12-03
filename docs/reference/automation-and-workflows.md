@@ -378,8 +378,11 @@ the pool reads it fails the description of the whole assembly, so none of the pl
 pooled type of that assembly fails to start with `factory_failed` naming the block factory class.
 
 The backend registers the blocks of a pooled plugin from that description when it starts, after the pool is up. Until
-every such plugin's blocks are registered, at most 30 s, no workflow starts, resumes or recovers; a run that a trigger
-would have started in that window is skipped, not queued.
+every such plugin's blocks are registered, or the 30 s budget of that pass has ended, a new run is skipped and a parked
+run that is due waits: nothing starts, resumes or recovers, so a run is never abandoned for a block that is not
+registered yet. A run that a trigger would have started in that window is skipped, not queued, and a parked run resumes
+when the window ends. Nothing is held when the descriptions of all pooled plugins are stored, which is every start of an
+unchanged build, or when no plugin is pooled.
 
 The engine merges node configuration into any input a wire did not fill. So an input port is authorable only when the
 factory also declares a config field of the same name, and that field must be `Required: false`. Ports with no
@@ -635,7 +638,11 @@ the run itself did not cause. Anything else fails on the first attempt. `HttpReq
 is sent again wherever that node's retry is on. A retry repeats the block three times after the first attempt unless
 the node stores another count. The backoff starts from `retryBackoffSeconds` (one second when unset) and grows
 exponentially with jitter. A workflow's own `retryPolicy` is separate: it re-runs the whole graph on an ordinary
-failure, blocks that said `false` included.
+failure, blocks that said `false` included. A block of a pooled plugin whose pool is lost while it runs fails with the
+code `plugin-pool-lost`, an `HttpRequestException`, so a node that retries runs it again in a fresh pool scope once the
+pool is back, and a node that does not goes through its error policy. The codes `plugin-block-input-too-large` and
+`plugin-block-input-not-carried` are not retried: the first means the inputs do not fit into one pool call of 1 MiB,
+the second that an input holds a value that cannot be written as JSON.
 
 Retries are exhausted **first**. The node's error policy applies only afterwards. Three failures escape the policy and
 fail the run whatever it says: a definition the engine cannot read, a wait below the root canvas, and a state row a
@@ -646,6 +653,14 @@ downstream handler or a plugin:
 { "type": "…", "message": "…", "blockTypeId": "HttpRequest", "nodeId": "…",
   "caughtBy": "TryCatch | errorPolicy | null", "policy": "EmitError | FailWorkflow | …", "timestampUtc": "…" }
 ```
+
+`type` and `exceptionType` are the short name of the exception, and `code` is the code the exception carries, or
+`block-failed` when it carries none. A block of a pooled plugin adds these codes: `plugin-pool-lost` when its pool was
+lost while it ran, `plugin-block-input-too-large` and `plugin-block-input-not-carried` when its inputs cannot cross to
+the pool, and `block-output-too-large` and `block-output-type-mismatch` when its outputs cannot cross back or do not
+read as the port type. A failure of such a block that carries no code, is not an `HttpRequestException` and is not a
+`TaskCanceledException` has the type `PooledBlockException`, and its message starts with the type name of the
+exception the block threw.
 
 Execution status is one of `Running`, `Succeeded`, `Failed`, `Cancelled`, `TimedOut`. "Skipped" is not an execution
 status (a single-mode skip is an audit event), but steps use `Succeeded`, `Failed` or `Skipped`. `Cancelled` covers
