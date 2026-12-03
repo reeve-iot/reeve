@@ -9,6 +9,7 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins.OAuth;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Alerts;
@@ -26,8 +27,13 @@ public sealed class PluginLoader(
     IOptions<PluginOAuthOptions> pluginOAuthOptions,
     IWorkflowTypeRegistry typeRegistry,
     IHostRuntimeVersion hostRuntime,
-    ITrustedKeysSource trustedKeysSource)
+    ITrustedKeysSource trustedKeysSource,
+    IPooledPluginTypes? pooledTypes = null)
 {
+    private volatile IReadOnlyList<PooledBlockOwner> _pooledBlockOwners = [];
+
+    internal IReadOnlyList<PooledBlockOwner> PooledBlockOwners => _pooledBlockOwners;
+
     private readonly PluginsOptions _options = pluginsOptions.Value;
     private readonly PluginOAuthOptions _oauthOptions = pluginOAuthOptions.Value;
 
@@ -84,6 +90,8 @@ public sealed class PluginLoader(
         var systemAlertSubscriberTypes = new List<PluginAlertSubscriberType>();
         var triggerPluginRegistrations = new List<ITriggerPluginRegistration>();
         var registrationOwnerTypeIds = new List<string>();
+        var pooledBlockOwners = new Dictionary<string, PooledBlockOwner>(StringComparer.OrdinalIgnoreCase);
+        _pooledBlockOwners = [];
 
         var roots = ExistingRoots(pluginRoots);
 
@@ -343,6 +351,8 @@ public sealed class PluginLoader(
                 }
 
                 var bootOnlyKinds = PluginFactoryDiscovery.BootOnlyPartKindsOf(loadedTypes);
+                if (OwnerRunsInPool(ownerTypeId))
+                    bootOnlyKinds &= ~BootOnlyPartKinds.WorkflowBlocks;
                 if (bootOnlyKinds != BootOnlyPartKinds.None)
                     ledger?.RecordBootOnlyParts(ownerTypeId, bootOnlyKinds, pin, loadContext);
 
@@ -350,11 +360,22 @@ public sealed class PluginLoader(
 
                 foreach (var wbrType in workflowBlockRegTypes)
                 {
-                    var wbr = (IWorkflowBlockRegistration)Activator.CreateInstance(wbrType)!;
-
                     var owner = manifestByEntryDll.GetValueOrDefault(assemblyPath);
                     var ownerPluginTypeId = owner?.PluginTypeId ?? Path.GetFileNameWithoutExtension(assemblyPath);
                     var requestedFallback = owner?.Permissions ?? PluginManifestPermissions.Empty;
+                    if (OwnerRunsInPool(ownerPluginTypeId))
+                    {
+                        pooledBlockOwners.TryAdd(
+                            ownerPluginTypeId,
+                            new PooledBlockOwner(ownerPluginTypeId, Path.GetFullPath(assemblyPath), owner?.Version, requestedFallback));
+                        registrationOwnerTypeIds.Add(ownerPluginTypeId);
+                        logger.LogInformation(
+                            "The workflow-block registration '{Type}' of '{Assembly}' is not loaded in the backend: its owner plugin '{Owner}' runs in a pool.",
+                            wbrType.Name, assemblyPath, ownerPluginTypeId);
+                        continue;
+                    }
+
+                    var wbr = (IWorkflowBlockRegistration)Activator.CreateInstance(wbrType)!;
                     workflowBlockRegistrations.Add(
                         new PluginScopedWorkflowBlockRegistration(
                             loadContext.KeepAliveWith(wbr), ownerPluginTypeId, requestedFallback,
@@ -404,6 +425,7 @@ public sealed class PluginLoader(
             .Where(id => !factories.ContainsKey(id))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
+        _pooledBlockOwners = pooledBlockOwners.Values.ToArray();
         var matcherIndex = new DiscoveryMatcherIndex(allMatchers);
         return (factories, matcherIndex,
             workflowBlockRegistrations, systemAlertSubscriberTypes, triggerPluginRegistrations,
@@ -422,7 +444,8 @@ public sealed class PluginLoader(
         if (scan.Census.DeclaresFactoriesWithoutRegistration)
             rejections?.Add("factories declared without a registration");
 
-        if (ReadBlockDeclarations(scan.Census.Types, assemblyPath, blocks) is { } declined)
+        var ownerTypeId = installed?.PluginTypeId ?? Path.GetFileNameWithoutExtension(assemblyPath);
+        if (ReadBlockDeclarations(scan.Census.Types, assemblyPath, ownerTypeId, blocks) is { } declined)
         {
             rejections?.Add(declined);
             return discovered;
@@ -494,9 +517,14 @@ public sealed class PluginLoader(
     private static string? DeclineReason(IReadOnlyList<string> rejections) =>
         rejections.FirstOrDefault(r => r.StartsWith(DeclinedPrefix, StringComparison.Ordinal));
 
+    private bool OwnerRunsInPool(string ownerPluginTypeId) => pooledTypes?.RunsInPool(ownerPluginTypeId) == true;
+
     private string? ReadBlockDeclarations(
-        IReadOnlyList<Type> loadedTypes, string assemblyPath, List<IWorkflowBlockFactory>? blocks = null)
+        IReadOnlyList<Type> loadedTypes, string assemblyPath, string ownerPluginTypeId, List<IWorkflowBlockFactory>? blocks = null)
     {
+        if (OwnerRunsInPool(ownerPluginTypeId))
+            return null;
+
         foreach (var registrationType in PluginFactoryDiscovery.PartTypes<IWorkflowBlockRegistration>(loadedTypes))
         {
             try
@@ -576,6 +604,8 @@ public sealed class PluginLoader(
 
         public IReadOnlyList<IWorkflowBlockFactory> Blocks { get; init; } = [];
 
+        internal PooledBlockOwner? PooledBlocks { get; init; }
+
         public IReadOnlyList<PluginAlertSubscriberType> AlertSubscribers { get; init; } = [];
     }
 
@@ -605,7 +635,8 @@ public sealed class PluginLoader(
                 census.DeclaresFactoriesWithoutRegistration,
                 census.FactoryTypeNames)
             {
-                DeclinedReason = ReadBlockDeclarations(census.Types, assemblyPath),
+                DeclinedReason = ReadBlockDeclarations(
+                    census.Types, assemblyPath, pluginTypeId ?? Path.GetFileNameWithoutExtension(assemblyPath)),
                 HostFaults = checksHosts ? ConfigHostFaults(assembly, assemblyPath, pluginTypeId!, manifestHosts!, logger) : [],
             };
         }
@@ -731,6 +762,9 @@ public sealed class PluginLoader(
             var candidates = DiscoverValidatedFactories(assembly, assemblyPath, manifest, rejections, censuses, blocks);
             partialLoad = censuses[0].PartialLoad;
             var declaredParts = PluginFactoryDiscovery.BootOnlyPartKindsOf(censuses[0].Types);
+            var pooledBlocks = PooledBlocksOf(manifest, assemblyPath, censuses[0].Types);
+            if (pooledBlocks is not null)
+                declaredParts &= ~BootOnlyPartKinds.WorkflowBlocks;
 
             if (candidates.Count == 0 && rejections.Count > 0)
             {
@@ -748,6 +782,7 @@ public sealed class PluginLoader(
                     PartialLoad = partialLoad,
                     BootOnlyParts = declaredParts,
                     Blocks = KeptBlocks(blocks, manifest, loadContext),
+                    PooledBlocks = pooledBlocks,
                     AlertSubscribers = KeptAlertSubscribers(censuses[0].Types, manifest, loadContext),
                 };
             }
@@ -768,6 +803,7 @@ public sealed class PluginLoader(
                 Matchers = match.Matchers,
                 PartialLoad = partialLoad,
                 Blocks = KeptBlocks(blocks, manifest, loadContext),
+                PooledBlocks = pooledBlocks,
                 AlertSubscribers = KeptAlertSubscribers(censuses[0].Types, manifest, loadContext),
             };
         }
@@ -783,6 +819,13 @@ public sealed class PluginLoader(
             };
         }
     }
+
+    private PooledBlockOwner? PooledBlocksOf(
+        InstalledPluginManifest manifest, string assemblyPath, IReadOnlyList<Type> loadedTypes) =>
+        OwnerRunsInPool(manifest.PluginTypeId)
+        && PluginFactoryDiscovery.PartTypes<IWorkflowBlockRegistration>(loadedTypes).Any()
+            ? new PooledBlockOwner(manifest.PluginTypeId, Path.GetFullPath(assemblyPath), manifest.Version, manifest.Permissions)
+            : null;
 
     private static IReadOnlyList<IWorkflowBlockFactory> KeptBlocks(
         IEnumerable<IWorkflowBlockFactory> blocks, InstalledPluginManifest manifest, PluginLoadContext loadContext) =>

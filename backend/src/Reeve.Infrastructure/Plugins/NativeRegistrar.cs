@@ -75,7 +75,8 @@ internal sealed class NativeRegistrar(
     NativeBootLedger bootLedger,
     Reeve.Infrastructure.Automations.WorkflowBlockRegistry blockRegistry,
     Reeve.Infrastructure.Plugins.Repairs.IAlertSubscriberSlots alertSubscribers,
-    NativeBlockRetirements? blockRetirements = null) : INativePluginTypeRegistrar
+    NativeBlockRetirements? blockRetirements = null,
+    Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsRegistrar? pooledParts = null) : INativePluginTypeRegistrar
 {
     public Task<NativeRegisterOutcome> RegisterFromDirectoryAsync(string installDir, string? version, CancellationToken cancellationToken) =>
         RegisterFromDirectoryAsync(installDir, version, RegistryCommits.Immediate, cancellationToken);
@@ -144,7 +145,7 @@ internal sealed class NativeRegistrar(
                     ? new NativeRegisterOutcome(false, manifest.PluginTypeId, reason)
                     {
                         Instanceless = true,
-                        Blocks = PrepareBlocks(manifest.PluginTypeId, version, load),
+                        Blocks = await PrepareBlocksAsync(manifest.PluginTypeId, version, load, cancellationToken).ConfigureAwait(false),
                         AlertSubscribers = PrepareAlertSubscribers(manifest.PluginTypeId, version, load),
                     }
                     : Superseded(manifest.PluginTypeId);
@@ -182,13 +183,20 @@ internal sealed class NativeRegistrar(
             Result = new CallResult.Ok(version),
             BootOnlyPartsPending = bootOnlyParts.Pending,
             PendingBootOnlyPartKinds = bootOnlyParts.NamedKinds,
-            Blocks = PrepareBlocks(manifest.PluginTypeId, version, load),
+            Blocks = await PrepareBlocksAsync(manifest.PluginTypeId, version, load, cancellationToken).ConfigureAwait(false),
             AlertSubscribers = PrepareAlertSubscribers(manifest.PluginTypeId, version, load),
         };
     }
 
-    private NativeBlockSwap? PrepareBlocks(string pluginTypeId, string? version, PluginLoader.NativeFactoryLoadResult load) =>
-        NativeBlockSwap.Prepare(pluginTypeId, version, load, blockRegistry, bootLedger, runtimeRecords, logger);
+    private Task<NativeBlockSwap?> PrepareBlocksAsync(
+        string pluginTypeId, string? version, PluginLoader.NativeFactoryLoadResult load, CancellationToken cancellationToken)
+    {
+        if (load.PooledBlocks is not { } pooledOwner)
+            return Task.FromResult(NativeBlockSwap.Prepare(pluginTypeId, version, load, blockRegistry, bootLedger, runtimeRecords, logger));
+
+        var registrar = pooledParts ?? throw new InvalidOperationException("The pooled blocks of a plugin type need the pooled parts registrar.");
+        return registrar.PrepareAsync(pooledOwner, version, load.BootOnlyParts, cancellationToken);
+    }
 
     private NativeAlertSubscriberSwap? PrepareAlertSubscribers(
         string pluginTypeId, string? version, PluginLoader.NativeFactoryLoadResult load) =>

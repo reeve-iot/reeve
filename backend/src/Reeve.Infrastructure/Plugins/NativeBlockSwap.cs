@@ -13,6 +13,8 @@ public sealed class NativeBlockSwap
     private readonly NativeBootLedger _ledger;
     private readonly PluginRuntimeRecords _records;
     private readonly ILogger _logger;
+    private readonly string? _refusal;
+    private readonly IReadOnlyCollection<string> _refused;
 
     internal NativeBlockSwap(
         string pluginTypeId,
@@ -22,7 +24,10 @@ public sealed class NativeBlockSwap
         WorkflowBlockRegistry registry,
         NativeBootLedger ledger,
         PluginRuntimeRecords records,
-        ILogger logger)
+        ILogger logger,
+        bool pooled = false,
+        string? refusal = null,
+        IReadOnlyCollection<string>? refused = null)
     {
         PluginTypeId = pluginTypeId;
         Version = version;
@@ -32,7 +37,9 @@ public sealed class NativeBlockSwap
         _ledger = ledger;
         _records = records;
         _logger = logger;
-        CriterionFailure = BlockSwapCriterion.FirstDifference(registry.OwnedBy(pluginTypeId), blocks);
+        _refusal = refusal;
+        _refused = refused ?? [];
+        CriterionFailure = pooled ? null : BlockSwapCriterion.FirstDifference(registry.OwnedBy(pluginTypeId), blocks);
     }
 
     public string PluginTypeId { get; }
@@ -53,8 +60,35 @@ public sealed class NativeBlockSwap
             ? null
             : new NativeBlockSwap(pluginTypeId, version, load.Blocks, load.BootOnlyParts, registry, ledger, records, logger);
 
+    internal static NativeBlockSwap? PreparePooled(
+        string pluginTypeId,
+        string? version,
+        IReadOnlyList<IWorkflowBlockFactory> blocks,
+        IReadOnlyCollection<string> refused,
+        BootOnlyPartKinds declared,
+        WorkflowBlockRegistry registry,
+        NativeBootLedger ledger,
+        PluginRuntimeRecords records,
+        ILogger logger) =>
+        blocks.Count == 0 && refused.Count == 0 && registry.OwnedBy(pluginTypeId).Count == 0
+            ? null
+            : new NativeBlockSwap(pluginTypeId, version, blocks, declared, registry, ledger, records, logger, pooled: true, refused: refused);
+
+    internal static NativeBlockSwap PooledRefusal(
+        string pluginTypeId,
+        string? version,
+        string reason,
+        BootOnlyPartKinds declared,
+        WorkflowBlockRegistry registry,
+        NativeBootLedger ledger,
+        PluginRuntimeRecords records,
+        ILogger logger) =>
+        new(pluginTypeId, version, [], declared, registry, ledger, records, logger, pooled: true, refusal: reason);
+
     internal BlockSwapOutcome? Complete(IReadOnlyList<ActivationCall> calls, string? hostFailure, RegistryCommit commit)
     {
+        if (_refusal is { } refusal)
+            return Record(BlockSwapOutcome.NotSwapped(Version, refusal));
         if (CriterionFailure is { } changed)
             return Record(BlockSwapOutcome.AfterRestart(Version, changed));
         if (ActivationShortfall.Of(calls, hostFailure, Version) is { } shortfall)
@@ -70,7 +104,7 @@ public sealed class NativeBlockSwap
         }
 
         _ledger.RecordPartsLoaded(PluginTypeId, BootOnlyPartKinds.WorkflowBlocks, Version);
-        return Record(BlockSwapOutcome.Live(Version, replaced?.Refused));
+        return Record(BlockSwapOutcome.Live(Version, (replaced?.Refused ?? Enumerable.Empty<string>()).Concat(_refused).ToArray()));
     }
 
     internal BootOnlyPartsVerdict Verdict() =>

@@ -820,9 +820,11 @@ type's metadata.
 ### A type scope is the pool's home of code that is not an instance
 
 A type scope is where the pool runs plugin code of a listed type that is not an instance. The configuration and repair
-flows, workflow blocks, triggers and alert subscribers of a listed type run in the backend, and the pool answers no
-target that runs plugin code through a scope, so `PoolEndpointSets.Types`, the list of endpoint sets that may call into
-scopes, is empty. The backend opens and closes a scope with three targets, each answered `PoolEmpty`:
+flows, triggers and alert subscribers of a listed type run in the backend, and the pool answers no target that runs
+plugin code through a scope, so `PoolEndpointSets.Types`, the list of endpoint sets that may call into scopes, is empty.
+The workflow blocks of a listed type are registered in the backend from the pool's description and execute in the pool
+([registration](#the-workflow-blocks-of-a-pooled-type-are-registered-from-the-description)). The backend opens and
+closes a scope with three targets, each answered `PoolEmpty`:
 `plugin.scope.open` carries an `OpenScopeRequest` of the binding id, the subject id and a `ScopeGrant`,
 `plugin.scope.close` carries a `ScopeRef` of the binding id, and `plugin.type.release` carries a `TypeReleaseRequest` of
 the plugin type id. A scope is addressed by its binding id, as an instance is, and its host services are built from the
@@ -1228,14 +1230,82 @@ instance without capturing or restoring state.
 
 The backend reads the capabilities of a plugin object through `PluginCapabilities`, which asks the proxy and never casts
 it. The proxy answers `IInputPlugin`, `INotificationSink`, `IOutputPlugin` and `IPeerCallHandler` from what
-`plugin.create` reported. The configuration and repair flows, blocks, triggers and alert subscribers of a pooled type
-load and run in the backend.
+`plugin.create` reported. The configuration and repair flows, triggers and alert subscribers of a pooled type load and
+run in the backend. Its workflow blocks do not load there: the pool describes them and the backend registers them from
+the description ([the workflow blocks of a pooled
+type](#the-workflow-blocks-of-a-pooled-type-are-registered-from-the-description)).
 
 A pooled plugin has the baseline host services (logger, audit sink, device events, issue registry, data protector, a
 cache local to the pool process, the replica id and the granted permissions and device types) and the gated facades its
 grant holds, described in [a pooled plugin's host services](#a-pooled-plugins-host-services). Of the capabilities of a
 plugin the driver, the output, the notification and the peer call capabilities are carried for a listed type: its
 discovery, onboarding, HTTP endpoints, views, instance action flows, drain and camera sources are not available.
+
+### The workflow blocks of a pooled type are registered from the description
+
+The backend builds no block registration of a pooled owner from the assembly it loaded. A block belongs to the owner
+the loader names today: the plugin type id of the installed manifest whose entry assembly holds the registration, or
+the assembly's file name when there is no manifest. An owner is pooled when `IPooledPluginTypes.RunsInPool` says so for
+that id. For a pooled owner the loader constructs no `IWorkflowBlockRegistration` and reads no block declaration, at
+boot, at a hot install and in the install gate, so a block of such a plugin never runs a constructor or a getter in the
+backend. It records a `PooledBlockOwner` (the owner id, the full path of the assembly it chose, the manifest version and
+the permissions the manifest requests) and still marks a type without a plugin factory instanceless. The block kind is
+left out of the boot-only parts it records and of the parts a hot install declares, so a pooled type's blocks are never
+named as waiting for a restart.
+
+The install gate therefore does not refuse an install whose block cannot be described. The defect shows when the blocks
+are registered: it is logged at Error and recorded as the type's block outcome (`blocks not swapped`), and the plugin
+has no blocks until a version that describes them is installed. In process the same install is refused.
+
+`PooledPartsRegistrar` registers the blocks of a pooled owner from the description:
+
+1. It resolves the owner's assembly with `IPluginAssemblyPaths.Resolve`, the lookup an instance start and a type scope
+   use. The blocks are described and executed from that path only when it answers `Resolved` with the path of the
+   assembly the loader chose. `Refused`, `Missing` or another path refuses all blocks of the owner, with an Error log
+   that names the owner and the outcome and no pool call: an open with another hash retires the type's current context
+   in the pool, so two callers with two paths would retire each other's context at every call. Only an install root
+   edited by hand, or a loader and a resolver that disagree about the pinned version, reach this.
+2. It asks `ResolvePartsAsync` for the description, which reads the stored descriptor of the assembly hash and asks the
+   pool only on a miss, and builds one block factory per described block. The factory answers every member of
+   `IWorkflowBlockFactory` from the descriptor, a port type through the parser a declaration in process goes through;
+   its `Source` is the descriptor's, else the owner id and the manifest version.
+3. It checks each block with the shape check the loader runs in process. A port type that is not registered, an alias, a
+   reserved name or a port type text that does not parse refuses all blocks of the owner, as the loader declines the
+   whole plugin for one defective block. A block whose input and output share a name is refused alone, naming the port,
+   because the engine keeps one type for a name.
+4. It hands the factories to the block swap a native hot install uses. The block registry applies its own rules to each
+   block (no control flow, no reserved script id, no shadowing of another owner's block) and refuses a block alone, so
+   the commit, the activation shortfall, the ledger entry (`WorkflowBlocks` at the installed version) and the recorded
+   block outcome are the ones of a hot-installed native type. The swap skips the shape criterion that sends a changed
+   native shape to the next restart: no load context in the backend holds the old code, so a changed shape takes effect
+   at once. A pooled type that has no plugin factory answers `Ok` for its registration once its blocks are swapped.
+
+At boot the pass `PooledPartsBootPass` registers the owners of the boot load after the pool supervisor starts. It does
+nothing in safe mode. An owner whose description is stored registers without the pool; the others wait for the local
+replica, all within one `PooledPluginTypes.DescribeBudget` (30 s) from the start of the pass. An owner not registered
+when the budget ends is logged as an error with its id and registers late. A hot install whose describe fails, or whose
+blocks are refused, records `blocks not swapped` with the reason and also registers late. The late pass waits for the
+local replica, tries the owners on the late list, and when owners remain waits for that replica to be lost before it
+waits for the next one.
+
+Workflow execution waits for the boot pass. The engine starts before plugins register, and a run that resumes at a
+block that is not registered yet is abandoned for good, so `IWorkflowBootHold` holds the execution gate
+(`ReeveWorkflowExecutionGate.IsExecutionSuspended`) while the pass has not ended, as safe mode does: a resume of a
+parked run and the recovery of a run are deferred, and a new run is refused. The recovery sweep decides what to do
+with an abandoned run from the live block registry before it reads the gate, and an unregistered block reads as not
+idempotent, so `BootHeldRecoveryStore` decorates the engine's recovery store and claims no run while the hold holds.
+The hold lasts until every owner is registered or refused or the budget ended, at most `DescribeBudget`; a boot whose
+descriptions are all stored holds nothing, and a boot without pooled owners holds nothing. A run refused in that window
+is skipped, not queued, so a trigger that fires in it is lost, as in safe mode.
+
+An update registers the new description through the swap above. The pool retires the old context when its last scope
+closes and the backend sends no release. An uninstall retires the blocks through the retirement of native blocks
+([an uninstall retires a native plugin's
+blocks](#an-uninstall-retires-a-native-plugins-blocks-once-no-live-run-uses-them)), which starts only for a type with
+registered blocks, and releases the type's context in the pool for every pooled type, whether or not it has blocks:
+`IPooledTypeRelease` starts `plugin.type.release` and does not wait for it, and a release that fails is logged as a
+warning naming the type, so the context then stays loaded until the pool's session ends. The pool retires a released
+context when its last scope closes, so an execution still running ends on it.
 
 ### A pooled plugin's host services
 

@@ -377,6 +377,10 @@ against a compatible SDK. For a plugin that runs in a pool the pool reads the de
 the pool reads it fails the description of the whole assembly, so none of the plugin's blocks is described and every
 pooled type of that assembly fails to start with `factory_failed` naming the block factory class.
 
+The backend registers the blocks of a pooled plugin from that description when it starts, after the pool is up. Until
+every such plugin's blocks are registered, at most 30 s, no workflow starts, resumes or recovers; a run that a trigger
+would have started in that window is skipped, not queued.
+
 The engine merges node configuration into any input a wire did not fill. So an input port is authorable only when the
 factory also declares a config field of the same name, and that field must be `Required: false`. Ports with no
 literal form (pickers) have no such field.

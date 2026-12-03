@@ -126,6 +126,9 @@ public sealed class PooledShutdownOrderTests : PooledManagerTestBase, IAsyncLife
         services.AddSingleton(new PluginStartupState());
         services.AddSingleton<IReplicaPhase>(new FakePhase(ReplicaPhase.Loading));
         services.AddSingleton(TimeProvider.System);
+        services.AddSingleton(new PluginLoadResult(
+            PluginBootFactories.None, new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]), [], [], [], new HashSet<string>()));
+        services.AddSingleton(new Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.PooledPartsRig().Registrar());
         services.AddPluginPoolHostedServices();
     }
 }

@@ -75,7 +75,8 @@ public sealed class PluginManagementService(
     Repairs.IAlertSubscriberWithdrawal? alertSubscribers = null,
     NativeBlockRetirements? blockRetirements = null,
     PluginInstanceCacheJanitor? cacheJanitor = null,
-    IPluginInstanceLifecycleWriter? lifecycleWriter = null)
+    IPluginInstanceLifecycleWriter? lifecycleWriter = null,
+    Pools.Pooled.IPooledTypeRelease? pooledTypeRelease = null)
     : IPluginManagementService
 {
     private readonly ILogger<PluginManagementService> logger = logger ?? NullLogger<PluginManagementService>.Instance;
@@ -1130,6 +1131,7 @@ public sealed class PluginManagementService(
                 pluginRegistry.Unregister(trimmedTypeId);
                 pluginRegistry.ClearInstanceless(trimmedTypeId);
                 retirement = blockRetirements?.Begin(trimmedTypeId);
+                pooledTypeRelease?.Release(trimmedTypeId);
             }
 
             runtimeRecords.ForgetPartSwaps(trimmedTypeId);

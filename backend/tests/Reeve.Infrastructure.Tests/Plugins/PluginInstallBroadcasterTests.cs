@@ -44,7 +44,8 @@ public sealed class PluginInstallBroadcasterTests
         InstalledPluginManifestCache? manifestCache = null,
         PluginTypeActivationGate? activationGate = null,
         Reeve.Infrastructure.Plugins.Repairs.IAlertSubscriberWithdrawal? alertSubscribers = null,
-        NativeBlockRetirements? blockRetirements = null)
+        NativeBlockRetirements? blockRetirements = null,
+        Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledTypeRelease? pooledTypeRelease = null)
     {
         var replica = identity ?? Substitute.For<IReplicaIdentity>();
         if (identity is null) replica.ReplicaId.Returns("this-replica");
@@ -64,7 +65,8 @@ public sealed class PluginInstallBroadcasterTests
             manifestCache: manifestCache,
             pluginsOptions: pluginsOptions is null ? null : Options.Create(pluginsOptions),
             alertSubscribers: alertSubscribers,
-            blockRetirements: blockRetirements);
+            blockRetirements: blockRetirements,
+            pooledTypeRelease: pooledTypeRelease);
     }
 
     private static PluginRuntimeRecords UnbootedRecords()
@@ -480,6 +482,37 @@ public sealed class PluginInstallBroadcasterTests
         liveRuns.Gate.SetResult();
         await removed.Task.WaitAsync(TimeSpan.FromSeconds(10));
         blocks.Find("orphan.block").Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_uninstall_sweep_releases_a_pooled_type_whether_or_not_it_has_blocks(bool withBlocks)
+    {
+        using var root = new InstallRootFixture("orphan-driver");
+        var state = new TestTombstoneReader("orphan-driver");
+        var wasm = Substitute.For<IWasmRegistryReconciler>();
+        wasm.IsRegisteredFromDirectory("orphan-driver", root.TypeDirectory).Returns(true);
+        var deleter = Substitute.For<IPluginInstalledArtifactDeleter>();
+        deleter.TryDeleteInstalledArtifactsBefore("orphan-driver", Arg.Any<DateTimeOffset>()).Returns(1);
+        var records = Reeve.Tests.Shared.TestPluginRuntimeRecords.Create();
+        var activationGate = new PluginTypeActivationGate();
+        var retirements = withBlocks
+            ? Reeve.Tests.Shared.TestBlockRetirements.Create(
+                Reeve.Tests.Shared.TestBlockRetirements.RegistryOwning("orphan-driver", "orphan.block"), records,
+                new Reeve.Tests.Shared.TestBlockRetirements.ScriptedLiveRuns([]), gate: activationGate)
+            : null;
+        var scopes = new Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.RecordingScopes();
+        var release = new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeRelease(
+            new Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.FakePooledTypes("orphan-driver"), scopes,
+            NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeRelease>.Instance);
+        var broadcaster = Build(reconciler: wasm, scopeFactory: ScopeFactoryWithTombstoneReader(state),
+            lockProvider: GrantingLockProvider(), artifactDeleter: deleter, pluginsOptions: root.Options, runtimeRecords: records,
+            activationGate: activationGate, blockRetirements: retirements, pooledTypeRelease: release);
+
+        await Sweep(broadcaster, state);
+
+        (await scopes.Released.WaitAsync(TimeSpan.FromSeconds(60))).Should().Be("orphan-driver");
     }
 
     [Fact]
