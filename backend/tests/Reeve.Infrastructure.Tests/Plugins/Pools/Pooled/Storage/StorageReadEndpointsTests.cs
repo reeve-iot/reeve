@@ -280,7 +280,7 @@ public sealed class StorageReadEndpointsTests
 
         var open = () => rig.ReadOpenAsync("large");
 
-        (await open.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HandleCodes.Limit);
+        (await open.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HostFaultCodes.LimitReached);
         var stream = rig.Storage.OpenedStreams.Single();
         await stream.DisposedSignal.WaitAsync(Guard);
         stream.DisposeCalls.Should().Be(1);
@@ -299,7 +299,7 @@ public sealed class StorageReadEndpointsTests
 
         var open = () => rig.ListOpenAsync();
 
-        (await open.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HandleCodes.Limit);
+        (await open.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HostFaultCodes.LimitReached);
         await WaitUntilAsync(() => rig.Storage.ListingDisposals >= 1);
         rig.Storage.ListingDisposals.Should().Be(1);
         rig.Storage.SecondListingDisposal.IsCompleted.Should().BeFalse();

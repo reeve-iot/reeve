@@ -199,7 +199,7 @@ public sealed class PooledPluginTypesTests
 
         var act = async () => await resolve.WaitAsync(TimeSpan.FromSeconds(60));
         var failure = (await act.Should().ThrowAsync<PooledPluginCallException>()).Which;
-        failure.Code.Should().Be(PooledCallFailures.PoolNotRunningCode);
+        failure.Code.Should().Be(PluginCallCodes.PoolNotRunning);
         rig.Calls.CountOf(PluginTargets.Describe).Should().Be(0);
     }
 
@@ -212,7 +212,7 @@ public sealed class PooledPluginTypesTests
 
         var act = () => types.ResolveAsync(PooledRig.FixtureTypeId, FixturePath, CancellationToken.None);
 
-        (await act.Should().ThrowAsync<PooledPluginCallException>()).Which.Code.Should().Be(PooledCallFailures.PoolNotRunningCode);
+        (await act.Should().ThrowAsync<PooledPluginCallException>()).Which.Code.Should().Be(PluginCallCodes.PoolNotRunning);
     }
 
     [Fact]
@@ -222,7 +222,7 @@ public sealed class PooledPluginTypesTests
 
         var act = () => types.ResolveAsync(PooledRig.FixtureTypeId, FixturePath, CancellationToken.None);
 
-        (await act.Should().ThrowAsync<PooledPluginCallException>()).Which.Code.Should().Be(PooledCallFailures.PoolNotRunningCode);
+        (await act.Should().ThrowAsync<PooledPluginCallException>()).Which.Code.Should().Be(PluginCallCodes.PoolNotRunning);
     }
 
     [Fact]
@@ -232,7 +232,7 @@ public sealed class PooledPluginTypesTests
 
         var act = () => types.ResolveAsync(PooledRig.FixtureTypeId, FixturePath, CancellationToken.None);
 
-        (await act.Should().ThrowAsync<PooledPluginCallException>()).Which.Code.Should().Be(PooledCallFailures.PoolNotRunningCode);
+        (await act.Should().ThrowAsync<PooledPluginCallException>()).Which.Code.Should().Be(PluginCallCodes.PoolNotRunning);
     }
 
     [Fact]

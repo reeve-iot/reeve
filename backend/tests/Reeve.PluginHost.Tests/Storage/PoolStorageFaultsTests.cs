@@ -38,14 +38,26 @@ public sealed class PoolStorageFaultsTests
     }
 
     [Fact]
-    public async Task Too_many_handles_is_an_io_exception_with_the_hosts_message()
+    public async Task A_reached_upload_limit_is_an_io_exception_from_storage()
     {
         var caller = new ScriptedStorageCaller();
-        caller.Script(StorageTargets.ReadOpen, new PoolCallException(HandleCodes.Limit, "The instance has too many uploads open."));
+        caller.Script(StorageTargets.WriteOpen, HostLimitRefusal.Reached(HostLimitResources.Uploads, 4));
+
+        var failure = await Assert.ThrowsAsync<IOException>(() => StorageOver(caller).PutStreamAsync("k", new MemoryStream([1, 2, 3])));
+
+        failure.Message.Should().Contain(HostLimitResources.Uploads).And.Contain("4");
+        failure.InnerException.Should().BeAssignableTo<InvalidOperationException>();
+    }
+
+    [Fact]
+    public async Task A_reached_handle_limit_is_an_io_exception_from_a_read()
+    {
+        var caller = new ScriptedStorageCaller();
+        caller.Script(StorageTargets.ReadOpen, HostLimitRefusal.Reached(HostLimitResources.Handles, 64));
 
         var failure = await Assert.ThrowsAsync<IOException>(() => StorageOver(caller).GetBytesAsync("k"));
 
-        failure.Message.Should().Be("The instance has too many uploads open.");
+        failure.Message.Should().Contain(HostLimitResources.Handles).And.Contain("64");
     }
 
     [Fact]

@@ -15,7 +15,6 @@ public static class LeaseTargets
 
 public static class LeaseFaultCodes
 {
-    public const string LeaseLimit = "lease_limit";
     public const string HolderUnavailable = "holder_unavailable";
     public const string HolderUnconfirmed = "holder_unconfirmed";
     public const string HolderFailed = "holder_failed";

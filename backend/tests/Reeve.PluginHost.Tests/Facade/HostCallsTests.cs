@@ -1,10 +1,12 @@
 using System.Text.Json.Serialization.Metadata;
 using AwesomeAssertions;
 using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.Cluster;
 using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginHost.Storage;
 using Xunit;
 
 namespace Reeve.PluginHost.Tests.Facade;
@@ -345,6 +347,84 @@ public sealed class HostCallsTests
         await built.Should().ThrowAsync<ObjectDisposedException>();
         blocking.Should().Throw<ObjectDisposedException>();
         caller.Options.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Every_fault_code_the_backend_can_send_has_a_decision()
+    {
+        var data = new Dictionary<string, string>
+        {
+            [HostFaultData.Permission] = "devices.read",
+            [HostFaultData.PluginTypeId] = "acme.peer",
+            [HostFaultData.Detail] = "detail",
+            [HostFaultData.MatchCount] = "2",
+            [HostFaultData.Resource] = HostLimitResources.Handles,
+            [HostFaultData.Limit] = "4",
+            [LeaseFaultData.Reason] = Enum.GetNames<PluginHolderUnavailableReason>()[0],
+            [LeaseFaultData.ReasonCode] = "reason",
+        };
+        var undecided = new List<string>();
+
+        foreach (var (owner, code) in FaultCodes())
+        {
+            var mapped = HostCalls.ToPluginException(new PoolCallException(code, "failed", data), Target);
+            mapped = PoolStorageFaults.ToPluginException(mapped);
+            mapped = PoolHolderFaults.ToPluginException(mapped, "resource");
+            var deliberate = HostCalls.InternalFailureCodes.Contains(code);
+            if (mapped is HostCallFailedException != deliberate)
+            {
+                undecided.Add($"{owner}.{code}");
+            }
+        }
+
+        undecided.Should().BeEmpty("a code reaches a plugin as a public exception type or is on the deliberate list, never both and never neither");
+    }
+
+    [Fact]
+    public void The_deliberate_list_holds_exactly_the_codes_that_reach_a_plugin_as_the_internal_failure()
+    {
+        HostCalls.InternalFailureCodes.Should().BeEquivalentTo(
+        [
+            PoolCallCodes.Busy,
+            HostFaultCodes.FacadeNotGranted,
+            HostFaultCodes.HostFailed,
+            PoolCallCodes.SessionEnded,
+            PluginCallCodes.InstanceUnknown,
+            PoolCallCodes.HandlerFailed,
+            PoolCallCodes.TargetUnknown,
+            PoolCallCodes.MalformedRequest,
+            PoolCallCodes.MalformedResponse,
+            PoolCallCodes.ResponseTooLarge,
+        ]);
+    }
+
+    [Theory]
+    [InlineData(HostLimitResources.Handles, 64)]
+    [InlineData(HostLimitResources.Subscriptions, 8)]
+    [InlineData(HostLimitResources.Leases, 256)]
+    public async Task A_reached_limit_is_an_invalid_operation_naming_the_resource(string resource, int limit)
+    {
+        var calls = new HostCalls(InstanceId, BindingId, new ScriptedCaller(HostLimitRefusal.Reached(resource, limit)));
+
+        var failure = await Assert.ThrowsAnyAsync<InvalidOperationException>(() => calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None));
+
+        failure.Message.Should().Contain(resource).And.Contain(limit.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        failure.Should().NotBeOfType<HostCallFailedException>();
+    }
+
+    private static IEnumerable<(string Owner, string Code)> FaultCodes()
+    {
+        var classes = typeof(HostFaultCodes).Assembly.GetTypes()
+            .Where(type => type.IsAbstract && type.IsSealed && type.IsPublic && type.Name.EndsWith("Codes", StringComparison.Ordinal) && type != typeof(PluginCallCodes));
+        foreach (var type in classes)
+        {
+            foreach (var field in type.GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static).Where(field => field.IsLiteral))
+            {
+                yield return (type.Name, (string)field.GetRawConstantValue()!);
+            }
+        }
+
+        yield return (nameof(PluginCallCodes), PluginCallCodes.InstanceUnknown);
     }
 
     private static JsonTypeInfo<PoolEmpty> Empty => PoolProtocolJson.Default.PoolEmpty;

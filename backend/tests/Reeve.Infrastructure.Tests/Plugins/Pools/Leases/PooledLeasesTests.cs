@@ -162,7 +162,7 @@ public sealed class PooledLeasesTests
     }
 
     [Fact]
-    public async Task The_lease_after_the_limit_is_refused_lease_limit()
+    public async Task The_lease_after_the_limit_is_refused_as_a_reached_limit()
     {
         await using var rig = await LeaseRig.StartAsync();
         var ownership = ScriptedOwnership.Generating(resourceId => Lease(resourceId));
@@ -175,8 +175,9 @@ public sealed class PooledLeasesTests
         var acquire = () => rig.AcquireAsync(binding, "one-too-many");
 
         var refused = await acquire.Should().ThrowAsync<PoolCallException>();
-        refused.Which.Code.Should().Be(LeaseFaultCodes.LeaseLimit);
-        refused.Which.Message.Should().Be("The instance holds 256 connection leases, the most one instance may hold.");
+        refused.Which.Code.Should().Be(HostFaultCodes.LimitReached);
+        refused.Which.Data[HostFaultData.Resource].Should().Be(HostLimitResources.Leases);
+        refused.Which.Data[HostFaultData.Limit].Should().Be("256");
         ownership.Calls.Should().Be(LeaseWireLimits.MaxLeasesPerInstance);
         rig.Leases.HeldBy(binding).Should().Be(LeaseWireLimits.MaxLeasesPerInstance);
     }

@@ -27,7 +27,7 @@ internal sealed class PoolObjectStorage(Guid instanceId, HostCalls calls, TimePr
                 var response = calls.Blocking(StorageTargets.Limits, new InstanceRef(instanceId), PoolPluginJson.Default.InstanceRef, Json.StorageLimitsResponse);
                 return new ObjectStorageLimits(response.MaxObjectSizeBytes);
             }
-            catch (HostCallFailedException exception)
+            catch (Exception exception) when (PoolStorageFaults.IsHostFailure(exception))
             {
                 throw PoolStorageFaults.ToPluginException(exception);
             }
@@ -264,9 +264,9 @@ internal sealed class PoolObjectStorage(Guid instanceId, HostCalls calls, TimePr
         catch (Exception exception)
         {
             CloseInBackground(handleId);
-            if (exception is HostCallFailedException failure)
+            if (PoolStorageFaults.IsHostFailure(exception))
             {
-                throw PoolStorageFaults.ToPluginException(failure);
+                throw PoolStorageFaults.ToPluginException(exception);
             }
 
             throw;
@@ -306,7 +306,7 @@ internal sealed class PoolObjectStorage(Guid instanceId, HostCalls calls, TimePr
         {
             return await calls.CallAsync(target, request, requestInfo, responseInfo, cancellationToken, deadline).ConfigureAwait(false);
         }
-        catch (HostCallFailedException exception)
+        catch (Exception exception) when (PoolStorageFaults.IsHostFailure(exception))
         {
             throw PoolStorageFaults.ToPluginException(exception);
         }

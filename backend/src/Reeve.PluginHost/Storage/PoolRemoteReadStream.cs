@@ -121,11 +121,27 @@ internal sealed class PoolRemoteReadStream : Stream
             {
                 next = await storage.ReadNextAsync(open, cancellationToken).ConfigureAwait(false);
             }
-            catch (Exception exception) when (exception is not StorageHandleBusyException)
+            catch (OperationCanceledException exception) when (cancellationToken.IsCancellationRequested)
             {
                 failure = exception;
                 handleId = null;
                 throw;
+            }
+            catch (StorageHandleBusyException busy)
+            {
+                throw new IOException(busy.Message, busy);
+            }
+            catch (Exception exception)
+            {
+                var read = exception as IOException ?? new IOException(exception.Message, exception);
+                failure = read;
+                handleId = null;
+                if (ReferenceEquals(read, exception))
+                {
+                    throw;
+                }
+
+                throw read;
             }
 
             chunk = next.Data;

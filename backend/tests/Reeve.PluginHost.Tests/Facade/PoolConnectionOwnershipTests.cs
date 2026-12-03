@@ -97,13 +97,12 @@ public sealed class PoolConnectionOwnershipTests
         await using var rig = new Rig();
         rig.Caller.Script(
             LeaseTargets.Acquire,
-            _ => throw new PoolCallException(LeaseFaultCodes.LeaseLimit, "The instance holds 256 connection leases, the most one instance may hold."));
+            _ => throw HostLimitRefusal.Reached(HostLimitResources.Leases, 256));
 
         var acquire = () => rig.Ownership.TryAcquireAsync("resource-1");
 
-        var failure = (await acquire.Should().ThrowAsync<HostCallFailedException>()).Which;
-        failure.Code.Should().Be(LeaseFaultCodes.LeaseLimit);
-        failure.Message.Should().Contain("256 connection leases");
+        var failure = (await acquire.Should().ThrowAsync<InvalidOperationException>()).Which;
+        failure.Message.Should().Contain(HostLimitResources.Leases).And.Contain("256");
     }
 
     [Fact]

@@ -1,3 +1,6 @@
+using System.Globalization;
+using Reeve.PluginHost.Protocol.Session;
+
 namespace Reeve.PluginHost.Protocol.Plugins;
 
 public static class HostFacades
@@ -33,6 +36,7 @@ public static class HostFaultCodes
     public const string HostFailed = "host_failed";
     public const string HostCancelled = "host_cancelled";
     public const string CryptographyFailed = "cryptography_failed";
+    public const string LimitReached = "limit_reached";
 }
 
 public static class HostFaultData
@@ -41,4 +45,30 @@ public static class HostFaultData
     public const string PluginTypeId = "pluginTypeId";
     public const string Detail = "detail";
     public const string MatchCount = "matchCount";
+    public const string Resource = "resource";
+    public const string Limit = "limit";
+}
+
+public static class HostLimitResources
+{
+    public const string Handles = "handles";
+    public const string Uploads = "uploads";
+    public const string Subscriptions = "subscriptions";
+    public const string Leases = "leases";
+}
+
+public static class HostLimitRefusal
+{
+    public static PoolCallException Reached(string resource, int limit)
+    {
+        var number = limit.ToString(CultureInfo.InvariantCulture);
+        return new PoolCallException(
+            HostFaultCodes.LimitReached,
+            $"The instance reached its limit of {number} {resource}.",
+            new Dictionary<string, string>
+            {
+                [HostFaultData.Resource] = resource,
+                [HostFaultData.Limit] = number,
+            });
+    }
 }

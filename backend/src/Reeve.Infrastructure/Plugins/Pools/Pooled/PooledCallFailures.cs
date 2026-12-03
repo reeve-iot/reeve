@@ -5,8 +5,6 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 internal static class PooledCallFailures
 {
-    public const string PoolNotRunningCode = "pool_not_running";
-
     public static Exception Map(PoolCallException exception) => exception.Code switch
     {
         PluginCallCodes.PluginNotSupported => new NotSupportedException(exception.Message),
@@ -15,7 +13,7 @@ internal static class PooledCallFailures
         _ => new PooledPluginCallException(exception.Code, exception.Message),
     };
 
-    public static PooledPluginCallException PoolNotRunningForResolve(string message) => new(PoolNotRunningCode, message);
+    public static PooledPluginCallException PoolNotRunningForResolve(string message) => new(PluginCallCodes.PoolNotRunning, message);
 
     public static PooledPluginCallException PoolNotRunning() =>
         new(PoolCallCodes.SessionEnded, PooledPlugin.PoolNotRunningMessage);

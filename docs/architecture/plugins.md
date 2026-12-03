@@ -943,7 +943,7 @@ The backend resolves the installed assembly and checks its compatibility as for 
 and looks the type descriptor up by that hash. On a miss it asks its local pool to describe the type and stores the
 answer. Waiting for the local replica and the describe call share one 30 s budget. A pool that has not come up within
 it, a replica that is lost meanwhile and a describe call that misses the rest of the budget all fail the start with the
-one code `pool_not_running`, each with a message that says which of them happened, and the caller's cancellation still
+one code `pool_not_running` (`PluginCallCodes.PoolNotRunning`), each with a message that says which of them happened, and the caller's cancellation still
 ends the wait. A failure of that step fails the start with the pool's code and message, for instance
 `assembly_not_loadable`, and does not fall back to loading the plugin in the backend. The rest of the start is the same
 as for a plugin in the backend: the identity check against the descriptor, the sensitive fields and configuration, the
@@ -1058,9 +1058,11 @@ exceptions of the facades, `HostCalls` consumes them.
 | `cryptography_failed` | `CryptographicException` and derived types | `CryptographicException` |
 | `host_cancelled` | an `OperationCanceledException` the facade threw while the call's own token was not cancelled | `OperationCanceledException` |
 | `deadline_exceeded` | the call missed its deadline | `TimeoutException` |
+| `limit_reached` | a per-instance limit of the backend was reached (data `resource`: `handles`, `uploads`, `subscriptions` or `leases`; `limit`: the number) | `InvalidOperationException` whose message names the resource and the limit; a storage operation wraps it in `IOException` |
 | `request_too_large` | the request does not fit into a frame | `ArgumentException` that names the target and the limit |
 | `host_failed` | any other exception, with its type name and message | `HostCallFailedException` |
-| any other code, such as `facade_not_granted`, `value_not_carried`, `instance_unknown`, `malformed_request`, `response_too_large`, `busy`, `session_ended` | | `HostCallFailedException` |
+| `busy`, `facade_not_granted`, `host_failed`, `session_ended`, `instance_unknown`, `handler_failed`, `target_unknown`, `malformed_request`, `malformed_response`, `response_too_large` | the session or the host, not the facade's own exception | `HostCallFailedException`, on purpose: the list is one member beside the mapper, and a test fails for a code that is neither mapped to a public type nor on it |
+| any other code | | `HostCallFailedException` |
 
 A code whose data lacks a member the exception needs also becomes a `HostCallFailedException`. A facade's own
 cancellation reaches the plugin as an `OperationCanceledException`. A value or an answer larger than one frame (1 MiB)
@@ -1082,9 +1084,9 @@ A pooled plugin differs from one in the backend as follows.
   than `int.MaxValue` milliseconds (about 24.8 days). `CatchUpAsync` takes what the view in the backend takes: a timeout
   of zero, a negative timeout and `Timeout.InfiniteTimeSpan` mean no wait, and a timeout longer than `int.MaxValue`
   milliseconds, about 24.8 days, is carried as that maximum.
-- `GetPeers()`, the registration and removal of an OAuth refresh context, `Subscribe` of the device state feeds and
-  `Limits` of the object storage block the calling thread, because their members are synchronous, as the data protector
-  does.
+- `GetPeers()`, the registration and removal of an OAuth refresh context, `Subscribe` of the device state feeds,
+  `Limits` of the object storage and the synchronous `Read` of a storage read stream block the calling thread, because
+  their members are synchronous, as the data protector does. The blocked `Read` ends at the deadline of the call.
 - A state handler runs under a deadline of 30 s and an instance holds at most 8 feed subscriptions, as described in
   [the device state feeds](#a-pooled-instances-device-state-feeds).
 
@@ -1148,7 +1150,7 @@ keyed by the instance's binding, not by the instance id, so a replaced binding i
 a handle of another binding is refused `handle_unknown`. Three kinds of handle of the storage exist: a read of an
 object, an upload and a key listing, and a subscription to a device state feed is a handle too, with a
 [limit of its own](#a-pooled-instances-device-state-feeds). An instance holds at most 64 handles in all, of which at
-most 4 are uploads, and the one that would exceed either limit is refused `handle_limit`. An upload is capped on its own because it holds the storage
+most 4 are uploads, and the one that would exceed either limit is refused `limit_reached`, naming the resource `handles` or `uploads`. An upload is capped on its own because it holds the storage
 gate's lease from its open until its end, and the lease is a database connection inside a transaction for every backend.
 The cap is per instance and nothing bounds the uploads of a replica, and a lease that is held delays the drain of a
 storage migration. A second call on a handle that another call is using is refused `handle_busy`.
@@ -1201,8 +1203,10 @@ A storage failure keeps the exception type the plugin sees in process where that
 and an unavailable backend travel as their own codes, `storage_migration_in_progress` and `storage_unavailable`, and come
 back as `ObjectStorageMigrationInProgressException` and `ObjectStorageUnavailableException`. An `ArgumentException`
 of the storage, such as an invalid key or an object over the cap, comes back as `ArgumentException`. Any other failure of
-the storage backend comes back as a host call failure, an exception of a type the plugin cannot name. A read stream of a
-pooled instance is forward-only: it reports its length and cannot seek. Its storage calls carry the instance as owner and
+the storage backend comes back as a host call failure, an exception of a type the plugin cannot name. A reached limit is `limit_reached` and
+comes back as `IOException` from a storage operation. A read stream of a
+pooled instance is forward-only: it reports its length and cannot seek, and every read of it, the first failing one
+included, fails only with `IOException` (the failure as its inner exception) or with the caller's cancellation. Its storage calls carry the instance as owner and
 no lane, so a transfer does not hold back the instance's ordered calls; `Limits` is the exception, a blocking, urgent
 call.
 
@@ -1274,8 +1278,8 @@ by the heartbeat of the session.
 the mutex's remaining validity in whole milliseconds, rounded down. A resource a peer holds, a lease that is already
 lost and a lease with no validity left answer no lease and release what was acquired. The backend keeps the leases in a
 table keyed by the instance's binding, not its id, at most 256 per instance (`LeaseWireLimits.MaxLeasesPerInstance`).
-The next acquire fails with the code `lease_limit` and a message that names the limit, which the plugin sees as a failed
-host call, and a check that lists more than 256 ids is `malformed_request`. An acquire that returns after its instance
+The next acquire fails with the code `limit_reached` for the resource `leases`, which the plugin sees as an
+`InvalidOperationException` that names the limit, and a check that lists more than 256 ids is `malformed_request`. An acquire that returns after its instance
 was unbound is refused `instance_unknown` and its lease is released.
 
 The pool keeps a local copy of each lease with its own deadline: the moment it sent the question the backend answered,

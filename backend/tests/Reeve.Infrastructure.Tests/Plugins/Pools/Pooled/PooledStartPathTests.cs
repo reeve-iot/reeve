@@ -72,7 +72,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
 
         var reason = result.Should().BeOfType<CallResult.Failed>().Which.Reason;
-        reason.Should().Contain(PooledCallFailures.PoolNotRunningCode).And.NotContain("cannot run in the pool");
+        reason.Should().Contain(PluginCallCodes.PoolNotRunning).And.NotContain("cannot run in the pool");
     }
 
     [Fact]

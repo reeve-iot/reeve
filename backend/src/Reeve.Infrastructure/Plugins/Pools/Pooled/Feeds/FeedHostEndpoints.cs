@@ -36,10 +36,7 @@ internal sealed class FeedHostEndpoints(
             request.SubscriptionId,
             subscription,
             closeWhenIdle: false,
-            new PooledHandleCap(
-                PooledFeedLimits.MaxSubscriptionsPerInstance,
-                FeedCodes.SubscriptionLimit,
-                $"The instance holds {PooledFeedLimits.MaxSubscriptionsPerInstance} feed subscriptions, the most it may."));
+            new PooledHandleCap(HostLimitResources.Subscriptions, PooledFeedLimits.MaxSubscriptionsPerInstance));
         try
         {
             subscription.Start();

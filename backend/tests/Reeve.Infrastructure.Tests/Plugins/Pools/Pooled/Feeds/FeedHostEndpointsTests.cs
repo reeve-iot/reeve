@@ -360,8 +360,8 @@ public sealed class FeedHostEndpointsTests
         var stateCode = await CodeOfAsync(() => rig.SubscribeAsync(bound));
         var typedCode = await CodeOfAsync(() => rig.SubscribeAsync(bound, FeedKind.Typed));
 
-        stateCode.Should().Be(FeedCodes.SubscriptionLimit);
-        typedCode.Should().Be(FeedCodes.SubscriptionLimit);
+        stateCode.Should().Be(HostFaultCodes.LimitReached);
+        typedCode.Should().Be(HostFaultCodes.LimitReached);
         (bound.State.Subscriptions + bound.Typed.Subscriptions).Should().Be(PooledFeedLimits.MaxSubscriptionsPerInstance);
         rig.Handles.Count<PooledFeedSubscription>(bound.Binding).Should().Be(PooledFeedLimits.MaxSubscriptionsPerInstance);
         await rig.SubscribeAsync(other);

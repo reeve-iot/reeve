@@ -291,10 +291,11 @@ Every call into a pool is awaited with a deadline and a cancellation token, and 
 waits for a free place at the gate: lifecycle, dispose, driver, notification, peer and state feed delivery calls carry
 30 s and a health refresh and the loss notice of a connection lease 2 s. No `.Result`, `.Wait()` or
 `GetAwaiter().GetResult()` in the backend waits for one, and no lock is held across a pool call or across a plugin's
-`StartAsync` and `StopAsync`. The pool blocks in seven places, the data protector, `IPeerPluginInvoke.GetPeers()`,
+`StartAsync` and `StopAsync`. The pool blocks in eight places, the data protector, `IPeerPluginInvoke.GetPeers()`,
 `OAuthRefreshContextRegistry.Register` and `Remove`, `Subscribe` of the two device state feeds, `Limits` of the object
-storage and the fetch of the operator's trusted CA roots by `IHostTlsTrust`, because the plugin contract is synchronous
-there.
+storage, the synchronous `Read` of a storage read stream, which waits for the next chunk under the deadline of a call and
+fails with `IOException`, and the fetch of the operator's trusted CA roots by `IHostTlsTrust`, because the plugin contract
+is synchronous there.
 
 ### The backend reaches a pool through one caller
 
@@ -346,7 +347,9 @@ own: a stub turns a call into a request and the answer back into the SDK's resul
 
 A facade that throws fails its call with a code, a message and at most 8 named string values, mapped by
 `HostFaultMapping`; a serialized exception, a stack trace or an inner exception never crosses. The pool re-creates the
-SDK or BCL exception the code stands for, and every other code becomes an internal `HostCallFailedException`. A
+SDK or BCL exception the code stands for, and every other code becomes an internal `HostCallFailedException`; the codes
+that do so are one list beside the mapper, and a test fails for a code that is neither mapped nor on it. A reached
+per-instance limit is one code, `limit_reached`, whatever the resource. A
 secret, such as an OAuth token, a client secret, a push token, a cache or settings value or a password, never enters an
 error message or error data on either side; an error about a value names its type or its key, never the value.
 

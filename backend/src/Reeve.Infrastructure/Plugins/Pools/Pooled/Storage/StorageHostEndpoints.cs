@@ -87,7 +87,7 @@ internal sealed class StorageHostEndpoints(HostEndpoints endpoints, PooledHandle
                 binding,
                 upload,
                 closeWhenIdle: true,
-                new PooledHandleCap(PooledHandleLimits.MaxUploadsPerInstance, HandleCodes.Limit, "The instance has too many uploads open."));
+                new PooledHandleCap(HostLimitResources.Uploads, PooledHandleLimits.MaxUploadsPerInstance));
             upload.Start();
             return Task.FromResult(new StorageWriteOpenResponse(handleId));
         });

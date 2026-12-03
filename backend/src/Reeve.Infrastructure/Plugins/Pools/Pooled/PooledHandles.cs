@@ -16,7 +16,7 @@ internal static class PooledHandleLimits
     public static readonly TimeSpan IdleTimeout = TimeSpan.FromMinutes(2);
 }
 
-internal sealed record PooledHandleCap(int Max, string Code, string Message);
+internal sealed record PooledHandleCap(string Resource, int Max);
 
 internal interface IPooledHandleAbort
 {
@@ -83,11 +83,11 @@ internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<P
 
                 if (handles.Count >= PooledHandleLimits.MaxPerInstance)
                 {
-                    refusal = new PoolCallException(HandleCodes.Limit, $"The instance holds {PooledHandleLimits.MaxPerInstance} open handles, the most it may.");
+                    refusal = HostLimitRefusal.Reached(HostLimitResources.Handles, PooledHandleLimits.MaxPerInstance);
                 }
                 else if (cap is not null && handles.Values.Count(held => held.Resource.GetType() == resource.GetType()) >= cap.Max)
                 {
-                    refusal = new PoolCallException(cap.Code, cap.Message);
+                    refusal = HostLimitRefusal.Reached(cap.Resource, cap.Max);
                 }
                 else if (handles.ContainsKey(handleId))
                 {

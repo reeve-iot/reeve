@@ -185,7 +185,7 @@ internal sealed partial class PooledLeases(
         validity <= TimeSpan.Zero ? 0 : (int)Math.Min(int.MaxValue, validity.Ticks / TimeSpan.TicksPerMillisecond);
 
     private static PoolCallException LimitReached() =>
-        new(LeaseFaultCodes.LeaseLimit, $"The instance holds {LeaseWireLimits.MaxLeasesPerInstance} connection leases, the most one instance may hold.");
+        HostLimitRefusal.Reached(HostLimitResources.Leases, LeaseWireLimits.MaxLeasesPerInstance);
 
     private static async Task WhenCancelledAsync(CancellationToken token, Task? alsoEnds = null)
     {

@@ -9,6 +9,20 @@ namespace Reeve.PluginHost.Facade;
 
 internal sealed class HostCalls(Guid instanceId, Guid bindingId, IPoolCaller host)
 {
+    public static readonly IReadOnlySet<string> InternalFailureCodes = new HashSet<string>
+    {
+        PoolCallCodes.Busy,
+        HostFaultCodes.FacadeNotGranted,
+        HostFaultCodes.HostFailed,
+        PoolCallCodes.SessionEnded,
+        PluginCallCodes.InstanceUnknown,
+        PoolCallCodes.HandlerFailed,
+        PoolCallCodes.TargetUnknown,
+        PoolCallCodes.MalformedRequest,
+        PoolCallCodes.MalformedResponse,
+        PoolCallCodes.ResponseTooLarge,
+    };
+
     private int closed;
 
     public Task<TResponse> OrderedAsync<TRequest, TResponse>(
@@ -92,6 +106,7 @@ internal sealed class HostCalls(Guid instanceId, Guid bindingId, IPoolCaller hos
             HostFaultCodes.InvalidOperation => new InvalidOperationException(exception.Message),
             HostFaultCodes.NotSupported => new NotSupportedException(exception.Message),
             HostFaultCodes.CryptographyFailed => new System.Security.Cryptography.CryptographicException(exception.Message),
+            HostFaultCodes.LimitReached => new HostLimitReachedException(exception.Message, data),
             PoolCallCodes.DeadlineExceeded => new TimeoutException(exception.Message),
             PoolCallCodes.RequestTooLarge => new ArgumentException($"The value passed to {target} does not fit into one call of {PoolFrameCodec.MaxFrameBytes} bytes."),
             _ => new HostCallFailedException(target, exception.Code, exception.Message, data),

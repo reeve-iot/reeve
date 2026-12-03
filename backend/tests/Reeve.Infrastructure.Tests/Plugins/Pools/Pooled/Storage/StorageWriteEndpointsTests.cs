@@ -264,7 +264,7 @@ public sealed class StorageWriteEndpointsTests
 
         var fifth = () => rig.WriteOpenAsync("u-fifth");
 
-        (await fifth.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HandleCodes.Limit);
+        (await fifth.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HostFaultCodes.LimitReached);
         rig.Storage.Puts.Should().NotContain(put => put.Key == "u-fifth");
         rig.Storage.Puts.Should().HaveCount(PooledHandleLimits.MaxUploadsPerInstance);
         rig.Storage.Keys.Should().BeEmpty();
@@ -420,7 +420,7 @@ public sealed class StorageWriteEndpointsTests
 
             var open = () => rig.WriteOpenAsync("refused");
 
-            (await open.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HandleCodes.Limit);
+            (await open.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HostFaultCodes.LimitReached);
             rig.Storage.Puts.Should().BeEmpty();
             rig.Storage.Keys.Should().BeEmpty();
         }
