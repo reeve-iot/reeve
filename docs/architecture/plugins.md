@@ -1090,9 +1090,10 @@ covers the time in the queue: a call that is still queued when its deadline pass
 a call that missed its deadline does, a call that starts after waiting is given the rest of its deadline, and a call
 that is cancelled or abandoned leaves the queue at once; an owner with no call queued or outstanding is not tracked. The
 backend gives every call a deadline: 30 s for lifecycle calls, dispose, commands, resync, redescribe, notifications,
-peer calls, state feed deliveries, discovery scans and HTTP endpoint requests, and 2 s for a health refresh and for the
-loss notice. The calls made for a caller with a bound of its own (views, diagnostics, source removal, onboarding) carry
-that bound plus 10 s, at least 30 s, as the sections on the proxies say.
+peer calls, state feed deliveries, the open of a scope, the start and ended calls of a flow, discovery scans and HTTP
+endpoint requests, and 2 s for a health refresh and for the loss notice. The calls made for a caller with a bound of
+its own (flow submits, views, diagnostics, source removal, onboarding) carry that bound plus 10 s, at least 30 s, as the
+sections on the flows and on the proxies say.
 
 The deadlines that both sides must agree on live in `PoolDeadlines` of the protocol library, and each side reads them
 from there: the 30 s call deadline, the 2 s health deadline, the 20 s scope close wait, and the lease check's 5 s
@@ -1302,9 +1303,33 @@ grant holds, described in [a pooled plugin's host services](#a-pooled-plugins-ho
 plugin the driver, the output, the notification, the peer call, the view, the navigation, the diagnostics, the source
 removal, the discovery, the onboarding and the HTTP endpoint capabilities are carried for a listed type
 ([views, diagnostics and source removal](#a-pooled-instances-views-diagnostics-and-source-removal),
-[discovery, onboarding and HTTP endpoints](#a-pooled-instances-discovery-onboarding-and-http-endpoint)). Its drain and
-camera sources are not available. Its action list is the one its menu carries, and its action flows run through the
-flows of a pooled type, not through a proxy.
+[discovery, onboarding and HTTP endpoints](#a-pooled-instances-discovery-onboarding-and-http-endpoint)). Its action list
+is the one its menu carries, and its action flows run through the flows of a pooled type, not through a proxy.
+
+For a pooled type the backend still loads the assembly to list the type and validate its manifest, and to read the
+configuration schema and the discovery matchers; the blocks, triggers and alert subscribers of the type run there too.
+The flows of the type and every instance capability above run in the pool. A pooled instance has no contract for a
+WebRTC or camera source, for adapter ingest and observation, or for drain: the proxy answers null for them, so a plugin
+that offers one of these keeps it in the backend until the pool carries it.
+
+Each contract that crosses the process boundary is proved by a test that runs the fixture plugin in a real pool process
+(`PooledInstanceContractsEndToEndTests` for the instance contracts, `PooledFlowsEndToEndTests` for the flows):
+
+| Contract | Target | Test |
+| --- | --- | --- |
+| Menu (views, navigation, actions) | `plugin.menu` | `The_menu_lists_views_navigation_and_actions_and_a_read_returns_the_copy_before_the_refresh` |
+| Menu of a restarted instance | `plugin.start` | `The_menu_of_a_restarted_instance_is_the_new_copy_s` |
+| View build | `plugin.view.build` | `A_view_is_built_in_the_pool_and_may_opt_out_and_a_plugin_failure_surfaces_as_the_plugin_s` |
+| Diagnostics | `plugin.diagnostics.collect` | `Diagnostics_are_collected_in_the_pool_and_a_nested_secret_is_redacted_as_in_process` and `A_diagnostics_answer_over_the_frame_is_refused_and_a_value_json_cannot_write_names_its_key` |
+| Diagnostics view | `plugin.diagnostics.view` | `The_diagnostics_view_is_built_in_the_pool_and_may_opt_out` |
+| Source removal | `plugin.source.describe-removal`, `plugin.source.removed` | `A_source_removal_is_described_and_delivered_in_the_pool` |
+| Discovery | `plugin.discovery.discover` | `A_discovery_returns_candidates_with_plain_metadata_and_the_provider_type_comes_from_the_facts` |
+| Onboarding | `plugin.onboarding.context`, `plugin.onboarding.complete` | `An_onboarding_reads_its_context_and_commissions_with_the_result_and_the_context_that_went_out` and `A_commission_that_fails_in_the_plugin_throws_a_failure_without_the_passcode` |
+| HTTP endpoint | `plugin.http.handle` | `An_http_request_goes_through_the_pool_and_its_answer_comes_back_whole_and_an_oversized_body_is_answered_413` |
+| Every contract after a pool kill | all of the above | `After_the_pool_is_killed_each_contract_fails_as_its_caller_expects_and_works_again_after_the_relaunch` |
+| Configuration flow | `plugin.config.*` | `A_config_flow_runs_from_start_to_finish_in_the_pool` and `A_flow_continues_after_the_pool_is_killed_between_two_steps` |
+| Repair flow | `plugin.repair.*` | `A_repair_flow_runs_for_an_instance_that_is_not_running` |
+| Action flow | `plugin.action.*` | `An_action_flow_writes_an_audit_entry_attributed_to_its_instance` |
 
 ### A pooled instance's views, diagnostics and source removal
 
