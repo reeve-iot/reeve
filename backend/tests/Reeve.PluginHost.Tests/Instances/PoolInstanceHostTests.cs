@@ -7,6 +7,7 @@ using Reeve.PluginHost.Instances;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginHost.Tests.Types;
 using Reeve.Tests.Shared;
 using Xunit;
 
@@ -17,14 +18,193 @@ public sealed class PoolInstanceHostTests
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
     [Fact]
-    public async Task Create_answers_the_capabilities_of_the_created_plugin()
+    public async Task A_create_answers_the_contract_names_of_the_created_plugin()
     {
         await using var rig = await PoolRig.StartAsync();
 
-        var answer = await rig.CreateAsync(rig.CreateRequest(Guid.NewGuid()));
+        var full = await rig.CreateAsync(rig.CreateRequest(Guid.NewGuid()));
+        var bare = await rig.CreateAsync(rig.BareCreateRequest(Guid.NewGuid()));
 
-        answer.Capabilities.Should().Be(new InstanceCapabilities(true, true, true, true, true, PeerCalls: false));
+        full.Capabilities.Contracts.Should().BeEquivalentTo(
+            InstanceContracts.All.Where(name => name != InstanceContracts.PeerCalls));
+        full.Capabilities.Facts.Should().Be(new InstanceFacts("fixture-mdns", "fixture-kind", "Fixture onboarding"));
+        bare.Capabilities.Contracts.Should().BeEmpty();
+        bare.Capabilities.Facts.Should().Be(new InstanceFacts(null, null, null));
     }
+
+    [Fact]
+    public async Task A_plugin_that_exposes_peer_calls_lists_the_name()
+    {
+        await using var rig = await PoolRig.StartAsync();
+
+        var created = await rig.CreateAsync(rig.CreateRequest(Guid.NewGuid(), null, ("peer", "echo")));
+
+        created.Capabilities.Contracts.Should().Contain(InstanceContracts.PeerCalls);
+    }
+
+    [Fact]
+    public async Task Facts_are_read_once_at_create()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        var probe = rig.NewProbe();
+
+        await rig.CreateAsync(rig.CreateRequest(id, probe, ("facts", "probe")));
+        var readAtCreate = probe.Lines().Count(line => line == "fact-read");
+        await rig.StartInstanceAsync(id);
+        await rig.MenuAsync(id);
+        await rig.MenuAsync(id);
+
+        readAtCreate.Should().Be(3);
+        probe.Lines().Count(line => line == "fact-read").Should().Be(readAtCreate);
+    }
+
+    [Theory]
+    [InlineData("facts")]
+    [InlineData("capability")]
+    public async Task A_fact_or_capability_getter_that_throws_fails_the_create_as_factory_failed(string setting)
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+
+        var failure = await Assert.ThrowsAsync<PoolCallException>(() => rig.CreateAsync(rig.CreateRequest(id, null, (setting, "throw"))));
+
+        failure.Code.Should().Be(PluginCallCodes.FactoryFailed);
+        await rig.CreateAsync(rig.CreateRequest(id));
+    }
+
+    [Fact]
+    public async Task Start_answers_the_menu_with_the_health()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        await rig.CreateAsync(rig.CreateRequest(id, null, ("health", "Degraded")));
+
+        var answer = await rig.StartWithMenuAsync(id);
+
+        answer.Health.Status.Should().Be(PluginHealthStatus.Degraded);
+        answer.Menu.Failures.Should().BeEmpty();
+        answer.Menu.Views.Should().ContainSingle().Which.ViewId.Should().Be("status");
+        answer.Menu.Navigation.Should().ContainSingle().Which.ViewId.Should().Be("status");
+        answer.Menu.Actions.Should().ContainSingle().Which.Should().Match<ActionFlowEntry>(entry => entry.ActionId == "pair" && entry.RequiredClientCapability == "camera");
+    }
+
+    [Fact]
+    public async Task A_menu_getter_that_throws_gives_a_null_list_and_names_the_exception_type()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        await rig.CreateAsync(rig.CreateRequest(id, null, ("navigation-mode", "throw")));
+
+        var started = await rig.StartWithMenuAsync(id);
+        var read = await rig.MenuAsync(id);
+
+        foreach (var menu in new[] { started.Menu, read })
+        {
+            menu.Navigation.Should().BeNull();
+            menu.Views.Should().NotBeNull();
+            menu.Actions.Should().NotBeNull();
+            menu.Failures.Should().Equal(new MenuFailure(MenuFailure.Navigation, nameof(InvalidOperationException)));
+        }
+    }
+
+    [Fact]
+    public async Task A_menu_getter_that_hangs_does_not_hold_the_start()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        var probe = rig.NewProbe();
+        var gate = Path.Combine(Path.GetDirectoryName(probe.Path)!, "menu.gate");
+        await rig.CreateAsync(rig.CreateRequest(id, probe, ("views-mode", "hang"), ("menu-gate", gate)));
+
+        var starting = rig.StartWithMenuAsync(id);
+        await probe.WaitForLineAsync("views-entered");
+        await rig.HostTime.WhenTimerCreated(PoolDeadlines.Health).WaitAsync(HangGuard);
+        rig.HostTime.Advance(PoolDeadlines.Health);
+        var answer = await starting.WaitAsync(HangGuard);
+        await rig.DisposeInstanceAsync(id).WaitAsync(HangGuard);
+
+        answer.Health.Status.Should().Be(PluginHealthStatus.Healthy);
+        answer.Menu.Views.Should().BeNull();
+        answer.Menu.Navigation.Should().BeNull();
+        answer.Menu.Actions.Should().BeNull();
+        answer.Menu.Failures.Should().BeEquivalentTo(
+            [
+                new MenuFailure(MenuFailure.Views, nameof(TimeoutException)),
+                new MenuFailure(MenuFailure.Navigation, nameof(TimeoutException)),
+                new MenuFailure(MenuFailure.Actions, nameof(TimeoutException)),
+            ]);
+        await File.WriteAllTextAsync(gate, "go");
+    }
+
+    [Fact]
+    public async Task A_plugin_without_a_menu_contract_answers_an_empty_menu_without_reading_anything()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        await rig.CreateAsync(rig.BareCreateRequest(id));
+
+        var started = await rig.StartWithMenuAsync(id);
+        var read = await rig.MenuAsync(id);
+
+        foreach (var menu in new[] { started.Menu, read })
+        {
+            menu.Should().BeEquivalentTo(new InstanceMenu(null, null, null, []));
+        }
+    }
+
+    [Fact]
+    public async Task The_menu_follows_the_plugin_between_two_reads()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        await rig.CreateAsync(rig.CreateRequest(id));
+        await rig.StartInstanceAsync(id);
+
+        var first = await rig.MenuAsync(id);
+        var second = await rig.MenuAsync(id);
+
+        second.Views!.Single().Label.Should().NotBe(first.Views!.Single().Label);
+        second.Navigation!.Single().Label.Should().NotBe(first.Navigation!.Single().Label);
+        second.Actions!.Single().Label.Should().NotBe(first.Actions!.Single().Label);
+    }
+
+    [Fact]
+    public async Task A_menu_read_of_an_instance_that_is_not_running_is_instance_unknown()
+    {
+        await using var rig = await PoolRig.StartAsync();
+
+        var failure = await Assert.ThrowsAsync<PoolCallException>(() => rig.MenuAsync(Guid.NewGuid()));
+
+        failure.Code.Should().Be(PluginCallCodes.InstanceUnknown);
+    }
+
+    [Fact]
+    public async Task A_contract_the_plugin_lacks_is_capability_missing_and_an_unknown_instance_is_instance_unknown()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var full = Guid.NewGuid();
+        var bare = Guid.NewGuid();
+        await rig.CreateAsync(rig.CreateRequest(full));
+        await rig.CreateAsync(rig.BareCreateRequest(bare));
+
+        var found = await ViewContractAsync(rig, full);
+        var missing = await Assert.ThrowsAsync<PoolCallException>(() => ViewContractAsync(rig, bare));
+        var unknown = await Assert.ThrowsAsync<PoolCallException>(() => ViewContractAsync(rig, Guid.NewGuid()));
+
+        found.Text.Should().Be("PoolFixturePlugin");
+        missing.Code.Should().Be(PluginCallCodes.CapabilityMissing);
+        unknown.Code.Should().Be(PluginCallCodes.InstanceUnknown);
+    }
+
+    private static Task<ProbeAnswer> ViewContractAsync(PoolRig rig, Guid instanceId) =>
+        rig.CallAsync(
+            TypeProbeEndpoints.ViewContract,
+            new InstanceRef(instanceId),
+            PoolPluginJson.Default.InstanceRef,
+            TypeProbeJson.Default.ProbeAnswer,
+            null,
+            CancellationToken.None);
 
     [Fact]
     public async Task Describe_answers_the_descriptor_of_the_type()
@@ -207,7 +387,7 @@ public sealed class PoolInstanceHostTests
 
         tracked!.IsAlive.Should().BeFalse();
         var recreated = await rig.CreateAsync(rig.CreateRequest(id));
-        recreated.Capabilities.Input.Should().BeTrue();
+        recreated.Capabilities.Contracts.Should().Contain(InstanceContracts.Input);
     }
 
     [Fact]
@@ -231,7 +411,7 @@ public sealed class PoolInstanceHostTests
 
         failure.Code.Should().Be(PluginCallCodes.PreviousCopyRunning);
         late.Code.Should().Be(PluginCallCodes.InstanceUnknown);
-        recreated.Capabilities.Input.Should().BeTrue();
+        recreated.Capabilities.Contracts.Should().Contain(InstanceContracts.Input);
     }
 
     [Fact]
@@ -305,7 +485,7 @@ public sealed class PoolInstanceHostTests
         whileStarting.Code.Should().Be(PluginCallCodes.PreviousCopyRunning);
         whileDisposing.Code.Should().Be(PluginCallCodes.PreviousCopyRunning);
         health.Code.Should().Be(PluginCallCodes.InstanceUnknown);
-        recreated.Capabilities.Input.Should().BeTrue();
+        recreated.Capabilities.Contracts.Should().Contain(InstanceContracts.Input);
     }
 
     [Fact]
@@ -460,7 +640,7 @@ public sealed class PoolInstanceHostTests
         await rig.DisposeInstanceAsync(id);
         var created = await rig.CreateAsync(rig.CreateRequest(id));
 
-        created.Capabilities.Input.Should().BeTrue();
+        created.Capabilities.Contracts.Should().Contain(InstanceContracts.Input);
     }
 
     [Fact]
@@ -576,7 +756,7 @@ public sealed class PoolInstanceHostTests
         var recreated = await rig.CreateAsync(request);
 
         refused.Code.Should().Be(PluginCallCodes.PreviousCopyRunning);
-        recreated.Capabilities.Input.Should().BeTrue();
+        recreated.Capabilities.Contracts.Should().Contain(InstanceContracts.Input);
     }
 
     [Fact]
@@ -773,7 +953,7 @@ public sealed class PoolInstanceHostTests
         var recreated = await rig.CreateAsync(request).WaitAsync(HangGuard);
 
         report.Status.Should().Be(PluginHealthStatus.Unhealthy);
-        recreated.Capabilities.Input.Should().BeTrue();
+        recreated.Capabilities.Contracts.Should().Contain(InstanceContracts.Input);
     }
 
     [Fact]

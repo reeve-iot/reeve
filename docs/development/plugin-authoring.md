@@ -306,6 +306,11 @@ A pooled plugin, one whose type is listed in `Plugins:Pools:Default:Types`, take
 - `IsStillOwnedAsync` is a check against a deadline your pool keeps, never a call. It answers false as soon as the loss is known and when the deadline has passed, which is at most the mutex's remaining validity after the last time the backend confirmed the lease. The pool learns of a renewal at its next check, up to 5 s later, and counts its deadline from the moment it asked, so a pooled lease tolerates fewer missed renewals than the same plugin in process. With the default mutex timing (`ClusterMutex:TimeToLive` 30 s, `RenewInterval` 10 s, `Cluster:SafetyMargin` 3 s as the Helm chart sets it) the mutex is still valid 17 s after a renewal interval, and the host refuses to start when a type is listed and that validity is under 12 s.
 - Close the connection when `Lost` fires, as in process. The pool runtime acknowledges the loss notice by itself, whatever your plugin does with `Lost`. A pool that is stuck or paused and cannot acknowledge it within 2 s is killed and restarted, and every instance in it restarts with it.
 
+In a pool, a change of `Views`, `NavigationEntries` or `InstanceActionFlows` shows one page load late: the backend
+answers the last list it read and refreshes it in the background. A getter among them that throws leaves its list out
+until it answers again. `ProviderType`, `OnboardingKind` and `DisplayName` are read once when the instance is created,
+so a later change of them is not seen until the instance restarts.
+
 The configuration and repair flows, blocks, triggers and alert subscribers of a pooled type load and run in the backend, not in the pool. The host services of a configuration or repair flow there hold an `IPluginConnectionOwnership`, as in process, and the instance action flows of a pooled type are not available. Keep long-lived connections in the instance.
 
 ### Reporting plugin issues

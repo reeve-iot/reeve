@@ -1,4 +1,5 @@
 using System.Runtime.Loader;
+using Microsoft.Extensions.Logging.Abstractions;
 using AwesomeAssertions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -65,7 +66,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         var types = new PooledPluginTypes(
             Substitute.For<IPluginTypeDescriptorStore>(), rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time,
             Options.Create(new PluginPoolsOptions { Default = { Types = [FixtureTypeId] } }),
-            PooledEgressParts.WithoutGates);
+            PooledEgressParts.WithoutGates, NullLoggerFactory.Instance);
         manager = NewManager(pooledTypes: types);
         await rig.LoseReplica();
 
@@ -325,7 +326,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         var types = new PooledPluginTypes(
             StoredFixtureDescriptor(), rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time,
             Options.Create(new PluginPoolsOptions { Default = { Types = [listed] } }),
-            PooledEgressParts.WithoutGates);
+            PooledEgressParts.WithoutGates, NullLoggerFactory.Instance);
         return NewManager(logger: logger, pooledTypes: types);
     }
 

@@ -175,7 +175,7 @@ public sealed class PoolHostRunnerTests
         var id = Guid.NewGuid();
         var request = new CreateInstanceRequest(id, Guid.NewGuid(), new Dictionary<string, string> { ["probe"] = probe.Path }, new ScopeGrant("pool-fixture", PoolFixtureAssemblies.PathOf("PluginForPool"), "sha", "replica-1", [], true, [], 0, [], null));
         await host.CallAsync(LifecycleTargets.Create, request, PoolPluginJson.Default.CreateInstanceRequest, PoolPluginJson.Default.CreateInstanceResponse);
-        await host.CallAsync(LifecycleTargets.Start, new InstanceRef(id), PoolPluginJson.Default.InstanceRef, PoolPluginJson.Default.PluginHealthReport);
+        await host.CallAsync(LifecycleTargets.Start, new InstanceRef(id), PoolPluginJson.Default.InstanceRef, PoolPluginJson.Default.StartInstanceResponse);
     }
 
     private sealed class ObservedTimeProvider : FakeTimeProvider

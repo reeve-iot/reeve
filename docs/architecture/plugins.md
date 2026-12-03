@@ -742,28 +742,29 @@ when the process is released.
 
 ### The pool runs plugin instances
 
-A handler never runs plugin code itself, except that `plugin.create` runs the factory and reads the capability getters
-in its own handler, and `plugin.describe` scans the assembly for its factory and reads the factory's getters in its own
-handler. A getter that hangs in either holds the handler's inbound slot and its pool thread until it returns, so a type
-whose getter hangs costs one of the session's 64 slots for every describe or create that reaches it. Every call into a
-created instance, a start, stop, dispose, resync, command, typed command, redescribe, notification, test notification
-and the health getter, starts on the thread pool and the handler awaits it with its own cancellation token. A handler
-therefore returns when its call is cancelled, whatever the plugin does: the plugin's task goes on and its later failure
-is observed, never left unobserved. A plugin that blocks a thread in a call holds that thread and nothing else, so it
-cannot take one of the session's 64 inbound slots for good. The same entry point is available to the endpoint sets,
-which call it through `PoolInstanceHost.InvokePluginAsync` with an instance id; it refuses an unknown id as
-`instance_unknown` and answers a failure of the plugin as `plugin_failed`, with `plugin_not_supported` for a
+A handler never runs plugin code itself, except that `plugin.create` runs the factory and reads the contract names and
+the facts in its own handler, and `plugin.describe` scans the assembly for its factory and reads the factory's getters
+in its own handler. A getter that hangs in either holds the handler's inbound slot and its pool thread until it returns,
+so a type whose getter hangs costs one of the session's 64 slots for every describe or create that reaches it. Every
+call into a created instance, a start, stop, dispose, resync, command, typed command, redescribe, notification, test
+notification and the health getter, starts on the thread pool and the handler awaits it with its own cancellation token.
+A handler therefore returns when its call is cancelled, whatever the plugin does: the plugin's task goes on and its
+later failure is observed, never left unobserved. A plugin that blocks a thread in a call holds that thread and nothing
+else, so it cannot take one of the session's 64 inbound slots for good. The same entry point is available to the
+endpoint sets, which call it through `PoolInstanceHost.InvokePluginAsync` with an instance id; it refuses an unknown id
+as `instance_unknown` and answers a failure of the plugin as `plugin_failed`, with `plugin_not_supported` for a
 `NotSupportedException`, `plugin_forwarded_again` for a `PluginHolderUnavailableException` and `plugin_argument_invalid`
 for an `ArgumentException`; a `PoolCallException` that the pool itself raises inside such a call, which a plugin built
 only against the SDK cannot raise, keeps its code. What the slot tracks for start, stop and dispose is the plugin's
 task, not the handler's, so an abandoned call keeps its slot ending until the plugin returns. A dispose whose call was
 cancelled logs a later failure of the plugin's dispose at Warning with the instance id.
 
-The pool answers `plugin.create`, `plugin.start`, `plugin.stop`, `plugin.dispose`, `plugin.health`, the driver targets
-and the notification sink targets, then registers every endpoint set the pool process lists on the same session. It also
-answers the three targets of [type scopes](#a-type-scope-is-the-pools-home-of-code-that-is-not-an-instance), which have
-an endpoint list of their own. The host services of an instance are available from the moment its create succeeded until
-its dispose has ended, except for the dispose of a copy whose start was cancelled or ran out of time, which gets none
+The pool answers `plugin.create`, `plugin.start`, `plugin.stop`, `plugin.dispose`, `plugin.health`, `plugin.menu`, the
+driver targets and the notification sink targets, then registers every endpoint set the pool process lists on the same
+session. It also answers the three targets of
+[type scopes](#a-type-scope-is-the-pools-home-of-code-that-is-not-an-instance), which have an endpoint list of their
+own. The host services of an instance are available from the moment its create succeeded until its dispose has ended,
+except for the dispose of a copy whose start was cancelled or ran out of time, which gets none
 ([the start path](#a-listed-type-starts-through-the-pool)). Each instance loads into its own collectible load context
 named `Plugin.<type>.<instance>`, so two instances of one type share no statics.
 
@@ -971,14 +972,31 @@ was stopped and disposed; the second one also means that a call of the old copy 
 session meets.
 
 `plugin.create` runs the plugin factory synchronously in its handler. A constructor that hangs holds one pool thread,
-and the backend's start fails at the 30 s lifecycle budget. `plugin.start` answers the plugin's health, read once the
-start returned and bounded by `PoolDeadlines.Health` (2 s, read through the pool's `TimeProvider`). A
-health getter that throws, or does not return within that time, makes the start answer an `Unhealthy` report whose
-description names the exception type and message or the missed deadline, and the start succeeds. The read is
-not a lifecycle call of the slot: a getter that never returns does not delay a dispose and does not keep a create of
-that id refused `previous_copy_running`; the pool runs the one hung getter per instance until the process ends. An
-exception the getter throws itself, a `TimeoutException` included, is reported as the getter's exception, not as a
-missed deadline.
+and the backend's start fails at the 30 s lifecycle budget. The answer to `plugin.create` names the contracts of the
+created plugin and carries three facts. A name is one of the `InstanceContracts` constants: `input`,
+`input.typed-commands`, `input.redescribe`, `output`, `notification-sink`, `peer-calls`, `views`, `navigation`,
+`actions`, `diagnostics`, `diagnostics-view`, `discovery`, `onboarding`, `http-endpoint` and `source-removal`. The pool
+lists a name when the plugin object has the capability, by the rule each of the first six had before the names existed
+(`input.typed-commands` needs `SupportsTypedCommands`, `input.redescribe` needs `SupportsRedescribe`, `peer-calls` needs
+`ExposesPeerCalls`) and by the implemented interface for the other nine. The facts are the `ProviderType` of the
+discovery provider and the `OnboardingKind` and `DisplayName` of the onboarding provider, each null when the plugin has
+no such provider. The names and the facts are read once, right after the factory returned, and a getter among them that
+throws fails the create as `factory_failed`. The backend refuses a create answer that holds a name outside
+`InstanceContracts.All` or the same name twice as `malformed_response` and disposes the created instance.
+
+`plugin.start` answers the plugin's health and its menu, each read once the start returned and each bounded by
+`PoolDeadlines.Health` (2 s, read through the pool's `TimeProvider`). The menu is the `Views`, `NavigationEntries` and
+`InstanceActionFlows` of the instance, read for the contracts `views`, `navigation` and `actions` it has. A getter that
+throws leaves its list null and adds one failure to the menu naming the member and the exception type, never a message;
+the other two lists are still answered. A read that misses the bound answers null for the three lists and one
+`TimeoutException` failure per contract the instance has. The menu read is not a lifecycle call of the slot either: a
+getter that never returns does not delay the start's answer or a dispose. `plugin.menu` answers the same menu for a
+running instance, inside one call into the plugin under `PoolDeadlines.Call`. A health getter that throws, or does not
+return within that time, makes the start answer an `Unhealthy` report whose description names the exception type and
+message or the missed deadline, and the start succeeds. The read is not a lifecycle call of the slot: a getter that
+never returns does not delay a dispose and does not keep a create of that id refused `previous_copy_running`; the pool
+runs the one hung getter per instance until the process ends. An exception the getter throws itself, a
+`TimeoutException` included, is reported as the getter's exception, not as a missed deadline.
 
 A host call that waits on its binding's lane holds one of the backend's inbound slots; a session accepts 64 inbound
 calls at a time (`MaxConcurrentInbound`) and answers the 65th `busy`. A call that was cancelled, or whose deadline
@@ -1153,7 +1171,7 @@ the plugin manager disposes the host services as soon as it stops waiting, so th
 arrives after the start's token is cancelled, and the dispose of that copy gets no host services. A start whose pool
 answer arrives after its token was cancelled ends cancelled the same way, and a start that finished inside its bound
 keeps accepting host calls whatever happens to the token later. The input, notification sink, output and peer call
-capabilities the pool reports are exposed as proxies that call the matching `plugin.*` targets. A pool call that fails
+contracts the pool names are exposed as proxies that call the matching `plugin.*` targets. A pool call that fails
 maps to `NotSupportedException` for `plugin_not_supported`, `TimeoutException` for `deadline_exceeded`, and otherwise to
 `PooledPluginCallException` carrying the code. The plugin keeps the id of the replica it started on and calls through
 `PoolCalls`, which looks the replica up for every call, the lifecycle calls and the health refresh included: a call
@@ -1167,6 +1185,15 @@ refresh before it: the health the backend shows lags the plugin by one read. The
 answered. A refresh that misses its deadline stores `Unhealthy` ("The plugin's health getter did not answer within
 2 s."), and one that fails in the plugin stores `Unhealthy` with the plugin's message. After the replica is lost or
 abandoned the report is `Faulted`.
+
+The menu follows the same rule. `PooledPlugin.Menu` returns the last menu without waiting and, when no refresh is
+running and the instance has one of the three contracts, starts one `plugin.menu` call under `PoolDeadlines.Call`; a
+read sees the answer of the refresh before it, so a change of `Views`, `NavigationEntries` or `InstanceActionFlows`
+shows one read late. The first menu is the one `plugin.start` answered, and a restarted instance starts from its own
+start answer. A refresh that fails keeps the last menu. Each failure of a refreshed menu is logged at Warning with the
+instance id, the member and the exception type, cut to `PoolCallLimits.MaxErrorMessageLength`. An instance with none of
+the three contracts is never asked for its menu. The backend keeps the facts of the create answer, cut to the same
+limit, and a change of them is not seen until the instance is created again.
 
 ### The pool process is the unit of isolation
 
@@ -1211,14 +1238,15 @@ instance does not drain state across a reload: the proxy exposes no drain capabi
 instance without capturing or restoring state.
 
 The backend reads the capabilities of a plugin object through `PluginCapabilities`, which asks the proxy and never casts
-it. The proxy answers `IInputPlugin`, `INotificationSink`, `IOutputPlugin` and `IPeerCallHandler` from what
-`plugin.create` reported. The configuration and repair flows, blocks, triggers and alert subscribers of a pooled type
-load and run in the backend.
+it. The proxy answers `IInputPlugin`, `INotificationSink`, `IOutputPlugin` and `IPeerCallHandler` from the contract
+names `plugin.create` reported, and answers null for every other interface. The configuration and repair flows, blocks,
+triggers and alert subscribers of a pooled type load and run in the backend.
 
 A pooled plugin has the baseline host services (logger, audit sink, device events, issue registry, data protector, a
 cache local to the pool process, the replica id and the granted permissions and device types) and the gated facades its
 grant holds, described in [a pooled plugin's host services](#a-pooled-plugins-host-services). Of the capabilities of a
-plugin the driver, the output, the notification and the peer call capabilities are carried for a listed type: its
+plugin the driver, the output, the notification and the peer call capabilities are carried for a listed type. The pool
+names its other contracts and the backend holds their names, the facts and the menu, but exposes no proxy for them: its
 discovery, onboarding, HTTP endpoints, views, instance action flows, drain and camera sources are not available.
 
 ### A pooled plugin's host services
@@ -1352,17 +1380,17 @@ A pooled plugin differs from one in the backend as follows.
 - A state handler runs under a deadline of 30 s and an instance holds at most 8 feed subscriptions, as described in
   [the device state feeds](#a-pooled-instances-device-state-feeds).
 
-A peer call needs the capability of the target: the pool reports `ExposesPeerCalls` of the plugin once, in the answer to
-`plugin.create`, and a later change of it is not seen until the instance is created again. `host.peers.invoke` carries
-the depth of the peer calls that led to the call, `plugin.peer.call` carries it back, and the pool keeps it in an
-`AsyncLocal` as the backend does, so the limit of 8 holds across processes. The depth a pool sends is taken as given
-within 0 to 8: `host.peers.invoke` refuses another depth, and a plugin type id that is empty, blank or longer than 512
-characters, with `malformed_request`. The limit stops an accidental loop; a deliberate loop is bounded by the 16
-outstanding calls of an owner and the 30 s deadline. A handler in the pool that throws `PeerInvokeException` reaches the
-caller as a `PeerInvokeException` with its message, cut to the error message limit; any other failure of the handler is
-the backend's "failed to handle the call", and a handler that answers `null` fails the call with "The peer handler
-answered nothing." A handler that throws `OperationCanceledException` while its token is not cancelled fails the call. A
-plugin in the backend sees the cancellation instead.
+A peer call needs the capability of the target: the pool lists the `peer-calls` contract, from `ExposesPeerCalls` of the
+plugin, once, in the answer to `plugin.create`, and a later change of it is not seen until the instance is created
+again. `host.peers.invoke` carries the depth of the peer calls that led to the call, `plugin.peer.call` carries it back,
+and the pool keeps it in an `AsyncLocal` as the backend does, so the limit of 8 holds across processes. The depth a pool
+sends is taken as given within 0 to 8: `host.peers.invoke` refuses another depth, and a plugin type id that is empty,
+blank or longer than 512 characters, with `malformed_request`. The limit stops an accidental loop; a deliberate loop is
+bounded by the 16 outstanding calls of an owner and the 30 s deadline. A handler in the pool that throws
+`PeerInvokeException` reaches the caller as a `PeerInvokeException` with its message, cut to the error message limit;
+any other failure of the handler is the backend's "failed to handle the call", and a handler that answers `null` fails
+the call with "The peer handler answered nothing." A handler that throws `OperationCanceledException` while its token is
+not cancelled fails the call. A plugin in the backend sees the cancellation instead.
 
 A plugin registers its OAuth refresh context with `OAuthRefreshContextRegistry.Register`, from `StartAsync` or from a
 task it started there. In the pool the registration is a blocking call to the backend, which sets the context in the

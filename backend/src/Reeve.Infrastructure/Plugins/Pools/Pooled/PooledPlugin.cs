@@ -28,6 +28,8 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
     private volatile PooledBinding? binding;
     private volatile Exposed? exposed;
 
+    private static readonly InstanceFacts NoFacts = new(null, null, null);
+
     public PooledPlugin(
         Guid instanceId,
         string pluginTypeId,
@@ -39,7 +41,8 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
         PoolCalls calls,
         PooledBindings bindings,
         TimeProvider timeProvider,
-        PoolEgressAccess egress)
+        PoolEgressAccess egress,
+        ILoggerFactory loggerFactory)
     {
         InstanceId = instanceId;
         this.pluginTypeId = pluginTypeId;
@@ -53,11 +56,18 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
         this.timeProvider = timeProvider;
         this.egress = egress;
         health = new PooledHealth(ReadHealthAsync, timeProvider);
+        Menu = new PooledMenu(ReadMenuAsync, loggerFactory.CreateLogger<PooledMenu>(), instanceId);
     }
 
     public Guid InstanceId { get; }
 
     internal Task HealthSettled => health.Settled;
+
+    internal PooledMenu Menu { get; }
+
+    internal InstanceFacts Facts => exposed?.Facts ?? NoFacts;
+
+    internal bool Has(string contract) => exposed?.Contracts.Contains(contract) ?? false;
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
@@ -96,19 +106,21 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
                 PluginLifecycleCall.Budget,
                 cancellationToken,
                 callClass: PoolCallClass.Urgent).ConfigureAwait(false);
+            var contracts = ContractsOf(created.Capabilities);
             started = true;
-            var report = await InvokeAsync(
+            var answer = await InvokeAsync(
                 replicaId,
                 LifecycleTargets.Start,
                 new InstanceRef(InstanceId),
                 PoolPluginJson.Default.InstanceRef,
-                PoolPluginJson.Default.PluginHealthReport,
+                PoolPluginJson.Default.StartInstanceResponse,
                 PluginLifecycleCall.Budget,
                 cancellationToken,
                 callClass: PoolCallClass.Urgent).ConfigureAwait(false);
             bound.EndStart();
-            health.Prime(report);
-            exposed = Expose(created.Capabilities);
+            health.Prime(answer.Health);
+            Menu.Prime(answer.Menu);
+            exposed = Expose(created.Capabilities, contracts);
         }
         catch
         {
@@ -313,14 +325,52 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
             config,
             ScopeGrants.From(pluginTypeId, assemblyPath, assemblySha256, host, PooledFacades.NamesHeldBy(host, PooledBindingKind.Instance), settings));
 
-    private Exposed Expose(InstanceCapabilities capabilities)
+    private static HashSet<string> ContractsOf(InstanceCapabilities capabilities)
     {
-        PooledNotificationSink? sink = capabilities.NotificationSink ? new PooledNotificationSink(this) : null;
-        PooledOutputPlugin? output = capabilities.Output && sink is null ? new PooledOutputPlugin(this) : null;
-        PooledInputPlugin? input = capabilities.Input ? new PooledInputPlugin(this, capabilities) : null;
-        PooledPeerCallHandler? peer = capabilities.PeerCalls ? new PooledPeerCallHandler(this) : null;
-        return new Exposed(input, sink, output, peer);
+        var contracts = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var name in capabilities.Contracts)
+        {
+            if (!InstanceContracts.All.Contains(name))
+            {
+                throw PooledCallFailures.Malformed("The create answer's contract names hold a name this build does not know.");
+            }
+
+            if (!contracts.Add(name))
+            {
+                throw PooledCallFailures.Malformed("The create answer's contract names hold a name twice.");
+            }
+        }
+
+        return contracts;
     }
 
-    private sealed record Exposed(PooledInputPlugin? Input, PooledNotificationSink? Sink, PooledOutputPlugin? Output, PooledPeerCallHandler? Peer);
+    private Task<InstanceMenu> ReadMenuAsync(CancellationToken cancellationToken) =>
+        CallAsync(
+            LifecycleTargets.Menu,
+            new InstanceRef(InstanceId),
+            PoolPluginJson.Default.InstanceRef,
+            PoolPluginJson.Default.InstanceMenu,
+            PoolDeadlines.Call,
+            cancellationToken);
+
+    private Exposed Expose(InstanceCapabilities capabilities, HashSet<string> contracts)
+    {
+        PooledNotificationSink? sink = contracts.Contains(InstanceContracts.NotificationSink) ? new PooledNotificationSink(this) : null;
+        PooledOutputPlugin? output = contracts.Contains(InstanceContracts.Output) && sink is null ? new PooledOutputPlugin(this) : null;
+        PooledInputPlugin? input = contracts.Contains(InstanceContracts.Input) ? new PooledInputPlugin(this, contracts) : null;
+        PooledPeerCallHandler? peer = contracts.Contains(InstanceContracts.PeerCalls) ? new PooledPeerCallHandler(this) : null;
+        var facts = new InstanceFacts(
+            PoolCallLimits.CutMessage(capabilities.Facts.DiscoveryProviderType),
+            PoolCallLimits.CutMessage(capabilities.Facts.OnboardingKind),
+            PoolCallLimits.CutMessage(capabilities.Facts.OnboardingDisplayName));
+        return new Exposed(input, sink, output, peer, contracts, facts);
+    }
+
+    private sealed record Exposed(
+        PooledInputPlugin? Input,
+        PooledNotificationSink? Sink,
+        PooledOutputPlugin? Output,
+        PooledPeerCallHandler? Peer,
+        IReadOnlySet<string> Contracts,
+        InstanceFacts Facts);
 }

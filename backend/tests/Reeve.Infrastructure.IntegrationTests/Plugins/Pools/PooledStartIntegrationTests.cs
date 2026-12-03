@@ -241,7 +241,8 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
             instances,
             TimeProvider.System,
             Options.Create(new PluginPoolsOptions { Default = { Types = [FixtureTypeId] } }),
-            NoGates);
+            NoGates,
+            NullLoggerFactory.Instance);
     }
 
     private static void RequireOk(CallResult result) => result.Should().BeOfType<CallResult.Ok>();

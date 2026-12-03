@@ -62,7 +62,7 @@ internal sealed class PooledRig : IAsyncDisposable
         Replicas = new FixedReplicas(new PoolReplica(PoolIds.Default, ReplicaId, Environment.ProcessId, Calls, lost.Token));
         var assemblyPath = PoolFixtureAssemblies.PathOf("PluginForPool");
         Descriptor = new PluginTypeDescriber().Describe(new DescribeTypeRequest(assemblyPath, FixtureTypeId));
-        Factory = new PooledPluginFactory(Descriptor, assemblyPath, "sha", Replicas, new PoolCalls(() => Replicas), Bindings, Time, PooledEgressParts.WithoutGates);
+        Factory = new PooledPluginFactory(Descriptor, assemblyPath, "sha", Replicas, new PoolCalls(() => Replicas), Bindings, Time, PooledEgressParts.WithoutGates, NullLoggerFactory.Instance);
     }
 
     public bool CopiesEndedBeforeTeardown => Volatile.Read(ref copiesEndedBeforeTeardown);
@@ -109,7 +109,17 @@ internal sealed class PooledRig : IAsyncDisposable
 
     public RigInstance NewInstance(params (string Key, string Value)[] config) => NewInstance(Guid.NewGuid(), config);
 
-    public RigInstance NewInstance(Guid instanceId, params (string Key, string Value)[] config)
+    public RigInstance NewBareInstance()
+    {
+        var assemblyPath = PoolFixtureAssemblies.PathOf("PluginForPool");
+        var descriptor = new PluginTypeDescriber().Describe(new DescribeTypeRequest(assemblyPath, "pool-fixture-bare"));
+        var bare = new PooledPluginFactory(descriptor, assemblyPath, "sha", Replicas, new PoolCalls(() => Replicas), Bindings, Time, PooledEgressParts.WithoutGates, NullLoggerFactory.Instance);
+        return NewInstance(bare, Guid.NewGuid());
+    }
+
+    public RigInstance NewInstance(Guid instanceId, params (string Key, string Value)[] config) => NewInstance(Factory, instanceId, config);
+
+    private RigInstance NewInstance(PooledPluginFactory factory, Guid instanceId, params (string Key, string Value)[] config)
     {
         var fakes = PoolHostFakes.Create();
         config = PoolFixtureGates.WithStartGate(config, () => Path.Combine(Path.GetDirectoryName(NewProbe().Path)!, $"start-{instanceId:N}.gate"));
@@ -120,7 +130,7 @@ internal sealed class PooledRig : IAsyncDisposable
         }
 
         gates.AddRange(PoolFixtureGates.PathsIn(config));
-        var plugin = (PooledPlugin)Factory.Create(instanceId, config.ToDictionary(pair => pair.Key, pair => pair.Value), fakes.Host);
+        var plugin = (PooledPlugin)factory.Create(instanceId, config.ToDictionary(pair => pair.Key, pair => pair.Value), fakes.Host);
         return new RigInstance(instanceId, fakes.Host, fakes.Logger, fakes.Events, fakes.Audit, fakes.Issues, fakes.Protector, plugin, Bindings, ReplicaId);
     }
 

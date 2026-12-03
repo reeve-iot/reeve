@@ -1,0 +1,39 @@
+namespace Reeve.PluginHost.Protocol.Plugins;
+
+public static class InstanceContracts
+{
+    public const string Input = "input";
+    public const string InputTypedCommands = "input.typed-commands";
+    public const string InputRedescribe = "input.redescribe";
+    public const string Output = "output";
+    public const string NotificationSink = "notification-sink";
+    public const string PeerCalls = "peer-calls";
+    public const string Views = "views";
+    public const string Navigation = "navigation";
+    public const string Actions = "actions";
+    public const string Diagnostics = "diagnostics";
+    public const string DiagnosticsView = "diagnostics-view";
+    public const string Discovery = "discovery";
+    public const string Onboarding = "onboarding";
+    public const string HttpEndpoint = "http-endpoint";
+    public const string SourceRemoval = "source-removal";
+
+    public static IReadOnlySet<string> All { get; } = new HashSet<string>(StringComparer.Ordinal)
+    {
+        Input,
+        InputTypedCommands,
+        InputRedescribe,
+        Output,
+        NotificationSink,
+        PeerCalls,
+        Views,
+        Navigation,
+        Actions,
+        Diagnostics,
+        DiagnosticsView,
+        Discovery,
+        Onboarding,
+        HttpEndpoint,
+        SourceRemoval,
+    };
+}
