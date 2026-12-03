@@ -90,7 +90,7 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
         var refused = new List<string>();
         foreach (var descriptor in parts.Blocks)
         {
-            var blockTypeId = Cut(descriptor.BlockTypeId);
+            var blockTypeId = Cut(descriptor.BlockTypeId ?? "(no id)");
             if (SharedPortName(descriptor) is { } shared)
             {
                 logger.LogError(
@@ -100,11 +100,11 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
                 continue;
             }
 
-            if (OverLongText(descriptor) is { } overLong)
+            if (TextRefusal(descriptor) is { } textRefusal)
             {
                 logger.LogError(
-                    "Refusing the pooled block '{BlockTypeId}' of '{PluginTypeId}': the text '{Text}' is longer than {Limit} characters. The plugin's other blocks load.",
-                    blockTypeId, owner.PluginTypeId, Cut(overLong), PoolCallLimits.MaxErrorMessageLength);
+                    "Refusing the pooled block '{BlockTypeId}' of '{PluginTypeId}': {Refusal}. The plugin's other blocks load.",
+                    blockTypeId, owner.PluginTypeId, textRefusal);
                 refused.Add(blockTypeId);
                 continue;
             }
@@ -189,6 +189,14 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
         {
             described = await DescribeAsync(owner, cancellationToken).ConfigureAwait(false);
         }
+        catch (PooledPluginCallException exception) when (exception.Code is PluginCallCodes.FactoryFailed or PluginCallCodes.TypeNotFound)
+        {
+            var poolRefusal = $"the pool refused to describe the blocks: {Cut(exception.Message)}";
+            logger.LogError(
+                "The workflow blocks of the pooled plugin type '{PluginTypeId}' are not registered: {Refusal}.",
+                owner.PluginTypeId, poolRefusal);
+            return (NativeBlockSwap.PooledRefusal(owner.PluginTypeId, version, poolRefusal, declared, blockRegistry, ledger, records, logger, retiresOwnedBlocks: true), false);
+        }
         catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             var reason = exception is OperationCanceledException
@@ -198,12 +206,12 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
                 "The workflow blocks of the pooled plugin type '{PluginTypeId}' are not registered yet: {Reason}. They are registered when a pool replica is published.",
                 owner.PluginTypeId, reason);
             AddLateIfCurrent(owner);
-            return (NativeBlockSwap.PooledRefusal(owner.PluginTypeId, version, reason, declared, blockRegistry, ledger, records, logger), true);
+            return (NativeBlockSwap.PooledRefusal(owner.PluginTypeId, version, reason, declared, blockRegistry, ledger, records, logger, retiresOwnedBlocks: false), true);
         }
 
         if (described.Refusal is { } refusal)
         {
-            return (NativeBlockSwap.PooledRefusal(owner.PluginTypeId, version, refusal, declared, blockRegistry, ledger, records, logger), false);
+            return (NativeBlockSwap.PooledRefusal(owner.PluginTypeId, version, refusal, declared, blockRegistry, ledger, records, logger, retiresOwnedBlocks: true), false);
         }
 
         return (NativeBlockSwap.PreparePooled(
@@ -333,10 +341,25 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
     private static bool SamePath(string left, string right) =>
         string.Equals(Path.GetFullPath(left), Path.GetFullPath(right), OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
 
-    private static string? OverLongText(BlockTypeDescriptor descriptor) =>
-        TextsOf(descriptor).FirstOrDefault(text => text.Length > PoolCallLimits.MaxErrorMessageLength);
+    private static string? TextRefusal(BlockTypeDescriptor descriptor)
+    {
+        foreach (var text in TextsOf(descriptor))
+        {
+            if (text is null)
+            {
+                return "a text of the description is missing";
+            }
 
-    private static IEnumerable<string> TextsOf(BlockTypeDescriptor descriptor)
+            if (text.Length > PoolCallLimits.MaxErrorMessageLength)
+            {
+                return $"the text '{Cut(text)}' is longer than {PoolCallLimits.MaxErrorMessageLength} characters";
+            }
+        }
+
+        return null;
+    }
+
+    private static IEnumerable<string?> TextsOf(BlockTypeDescriptor descriptor)
     {
         yield return descriptor.BlockTypeId;
         yield return descriptor.DisplayName;
@@ -396,7 +419,7 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
         }
     }
 
-    private static IEnumerable<string> TextsOf(BlockPortDescriptor port)
+    private static IEnumerable<string?> TextsOf(BlockPortDescriptor port)
     {
         yield return port.Name;
         yield return port.DisplayName;

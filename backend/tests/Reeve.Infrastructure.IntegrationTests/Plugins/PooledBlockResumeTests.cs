@@ -115,8 +115,7 @@ public sealed class PooledBlockResumeTests : IAsyncLifetime
         var held = await resumer.ResumeFromSuspensionAsync(resume, CancellationToken.None).WaitAsync(Guard);
         db.ClearBoth();
 
-        held.Should().NotBe(WorkflowResumeOutcome.Abandoned, "a resume that meets the gate before the blocks are registered is deferred, never abandoned");
-        held.Should().NotBe(WorkflowResumeOutcome.Resumed);
+        held.Should().Be(WorkflowResumeOutcome.Deferred, "a resume that meets the gate before the blocks are registered is deferred, never abandoned");
         (await db.WorkflowStore().WorkflowExecutionLogs.AsNoTracking().SingleAsync(row => row.Id == suspension.ExecutionLogId))
             .Status.Should().Be(WorkflowExecutionStatus.Running);
 

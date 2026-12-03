@@ -13,10 +13,19 @@ internal static class PoolBlockValues
         var ports = new Dictionary<string, PortTerm>(StringComparer.Ordinal);
         foreach (var port in factory.Inputs)
         {
-            if (!port.Type.IsDefault && PortTerm.TryParse(port.Type.Name, PortTermGrammar.Declaration, out var term, out _))
+            if (port.Type.IsDefault)
             {
-                ports.TryAdd(port.Name, term);
+                continue;
             }
+
+            if (!PortTerm.TryParse(port.Type.Name, PortTermGrammar.Declaration, out var term, out _))
+            {
+                throw new PoolCallException(
+                    PluginCallCodes.PluginArgumentInvalid,
+                    $"The input '{port.Name}' declares the type '{port.Type.Name}', which cannot be read.");
+            }
+
+            ports.TryAdd(port.Name, term);
         }
 
         var read = new Dictionary<string, object?>(inputs.Count, StringComparer.Ordinal);

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using AwesomeAssertions;
 using NSubstitute;
 using Reeve.Infrastructure.Plugins;
@@ -8,6 +9,7 @@ using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Frames;
 using Reeve.Tests.Shared;
 using ReeveWorkflow.Abstractions;
+using ReeveWorkflow.Core.Compilation;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools;
@@ -265,6 +267,57 @@ public sealed class PooledBlockEndToEndTests
     }
 
     [Fact]
+    public async Task A_run_compiled_before_an_update_that_removes_a_port_still_reads_the_port_it_was_compiled_against()
+    {
+        using var builds = new FixtureBuilds();
+        await using var rig = await PooledBlockEngineRig.StartAsync((FixtureTypeId, builds.Copy("PluginForPool", appended: null)));
+        var newer = rig.Owner(FixtureTypeId, builds.Copy("PluginForPool", appended: [0]), "2.0.0");
+        var probe = rig.NewProbe();
+        var gate = rig.NewGate();
+        var running = await rig.StartRunAsync(rig.Flow()
+            .Block("park", "pool-fixture.parking", Literals(("Probe", probe.Path), ("Gate", gate)))
+            .Block("echo", "pool-fixture.echo", Literals(("Text", "hello"), ("Case", "Upper")), EchoConfiguration, EmitError, after: "park")
+            .Capture("echoed", "echo", new Take("Echoed", "Echoed"), new Take("Code", "_error", "$.code"), new Take("Message", "_error", "$.message")));
+        await probe.WaitForLineAsync("entered");
+        rig.Described = parts => parts with
+        {
+            Blocks = [.. parts.Blocks.Select(block => block.BlockTypeId == "pool-fixture.echo"
+                ? block with { Inputs = [.. block.Inputs.Where(input => input.Name != "Case")] }
+                : block)],
+        };
+
+        await rig.InstallAsync(newer);
+        PooledBlockEngineRig.Open(gate);
+        await running.WaitAsync(Guard);
+
+        rig.Registry.Find("pool-fixture.echo")!.Inputs.Select(input => input.Name).Should().NotContain("Case");
+        rig.Capture.Of("echoed")["Echoed"].Should().Be("hello", "the run finished on the code and the ports it was compiled against");
+        rig.Capture.Of("echoed").GetValueOrDefault("Code").Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_run_started_after_an_update_that_removes_a_port_does_not_compile_when_a_node_maps_it()
+    {
+        using var builds = new FixtureBuilds();
+        await using var rig = await PooledBlockEngineRig.StartAsync((FixtureTypeId, builds.Copy("PluginForPool", appended: null)));
+        var newer = rig.Owner(FixtureTypeId, builds.Copy("PluginForPool", appended: [0]), "2.0.0");
+        rig.Described = parts => parts with
+        {
+            Blocks = [.. parts.Blocks.Select(block => block.BlockTypeId == "pool-fixture.echo"
+                ? block with { Inputs = [.. block.Inputs.Where(input => input.Name != "Case")] }
+                : block)],
+        };
+        await rig.InstallAsync(newer);
+
+        var run = () => rig.RunAsync(rig.Flow()
+            .Block("echo", "pool-fixture.echo", Literals(("Text", "hello"), ("Case", "Upper")), EchoConfiguration, EmitError)
+            .Capture("echoed", "echo", new Take("Echoed", "Echoed")));
+
+        (await run.Should().ThrowAsync<WorkflowDoesNotCompileException>()).Which.Message.Should().Contain("Case");
+        rig.Capture.Calls.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_block_only_type_runs_its_block()
     {
         await using var rig = await PooledBlockEngineRig.StartAsync((PooledBlockEngineRig.BlocksOnlyTypeId, PooledBlockEngineRig.BlocksOnlyPath));
@@ -310,9 +363,9 @@ public sealed class PooledBlockEndToEndTests
         }
 
         return fakes.Events.ReceivedCalls()
-            .Where(call => call.GetMethodInfo().Name == nameof(IDeviceEventSink.DeviceStateChangedAsync))
+            .Where(call => call.GetMethodInfo().Name == nameof(IDeviceEventSink.DeviceStateChangedAsync) && (string?)call.GetArguments()[0] == "fixture-1")
             .Select(call => (string)call.GetArguments()[1]!)
-            .Single(payload => payload.Contains(':'));
+            .Single(payload => Regex.IsMatch(payload, "^\"\\d+:\\d+\"$"));
     }
 
     private sealed class FixtureBuilds : IDisposable

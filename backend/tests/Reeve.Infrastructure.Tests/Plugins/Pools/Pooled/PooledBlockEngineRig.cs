@@ -21,6 +21,7 @@ using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.Tests.Shared;
 using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Execution;
@@ -99,6 +100,8 @@ internal sealed class PooledBlockEngineRig : IAsyncDisposable
     public FakeAssemblyPaths Paths { get; } = new();
 
     public PooledPartsRegistrar Registrar { get; }
+
+    public Func<PluginPartsDescriptor, PluginPartsDescriptor> Described { get; set; } = parts => parts;
 
     public WorkflowEngine Engine { get; }
 
@@ -227,7 +230,7 @@ internal sealed class PooledBlockEngineRig : IAsyncDisposable
 
     private PooledPartsRegistrar NewRegistrar(IReadOnlyList<PooledBlockOwner> owners) =>
         new(
-            Container.Types, Paths, TestTypeRegistry.Create(), Registry, new NativeBootLedger(), TestPluginRuntimeRecords.Create(),
+            new DescribedTypes(Container.Types, parts => Described(parts)), Paths, TestTypeRegistry.Create(), Registry, new NativeBootLedger(), TestPluginRuntimeRecords.Create(),
             Container.Replicas, new SafeModeState(false, null), TimeProvider.System, new PluginTypeActivationGate(),
             NullLogger<PooledPartsRegistrar>.Instance, owners);
 
@@ -250,6 +253,17 @@ internal sealed class PooledBlockEngineRig : IAsyncDisposable
         await db.SaveBothAsync();
         return workflow;
     }
+}
+
+internal sealed class DescribedTypes(IPooledPluginTypes inner, Func<PluginPartsDescriptor, PluginPartsDescriptor> describe) : IPooledPluginTypes
+{
+    public bool RunsInPool(string pluginTypeId) => inner.RunsInPool(pluginTypeId);
+
+    public Task<IPluginFactory> ResolveAsync(string pluginTypeId, string assemblyPath, CancellationToken cancellationToken) =>
+        inner.ResolveAsync(pluginTypeId, assemblyPath, cancellationToken);
+
+    public async Task<PluginPartsDescriptor> ResolvePartsAsync(string pluginTypeId, string assemblyPath, CancellationToken cancellationToken) =>
+        describe(await inner.ResolvePartsAsync(pluginTypeId, assemblyPath, cancellationToken).ConfigureAwait(false));
 }
 
 internal sealed record Take(string Input, string Output, string? Path = null);

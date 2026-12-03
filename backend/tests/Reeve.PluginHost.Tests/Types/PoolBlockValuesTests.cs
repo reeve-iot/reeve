@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.Json;
 using AwesomeAssertions;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -203,6 +204,24 @@ public sealed class PoolBlockValuesTests
 
         act.Should().Throw<PoolCallException>().Which.Should().Match<PoolCallException>(failure =>
             failure.Code == PluginCallCodes.PluginArgumentInvalid && failure.Message.Contains("Payload", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_port_whose_declared_type_does_not_parse_is_refused_naming_the_port()
+    {
+        var factory = new InputOnlyFactory(new BlockPortDefinition("Payload", "Payload", UnreadableType("List<"), false));
+
+        var act = () => PoolBlockValues.ReadInputs(factory, new Dictionary<string, JsonElement> { ["Payload"] = Json("1") });
+
+        act.Should().Throw<PoolCallException>().Which.Should().Match<PoolCallException>(failure =>
+            failure.Code == PluginCallCodes.PluginArgumentInvalid && failure.Message.Contains("Payload", StringComparison.Ordinal));
+    }
+
+    private static PortValueType UnreadableType(string name)
+    {
+        object boxed = PortValueType.Json;
+        typeof(PortValueType).GetField("name", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(boxed, name);
+        return (PortValueType)boxed;
     }
 
     private sealed class InputOnlyFactory(params BlockPortDefinition[] inputs) : IWorkflowBlockFactory

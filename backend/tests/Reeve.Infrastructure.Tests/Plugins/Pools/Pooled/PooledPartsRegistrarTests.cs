@@ -246,7 +246,7 @@ public sealed class PooledPartsRegistrarTests : IDisposable
         var owner = rig.Owner();
         var registrar = rig.Registrar([owner], safeMode: true);
         using var pass = new PooledPartsBootPass(
-            registrar, new SafeModeState(true, "test"), new RecordingLog<PooledPartsBootPass>());
+            registrar, new SafeModeState(true, "test"), rig.Time, new RecordingLog<PooledPartsBootPass>());
 
         await pass.StartAsync(CancellationToken.None);
         await pass.ExecuteTask!.WaitAsync(HangGuard);
@@ -263,7 +263,7 @@ public sealed class PooledPartsRegistrarTests : IDisposable
         rig.Types.Parts = (_, _, _) => Task.FromResult(PooledPartsRig.Parts(PooledPartsRig.FixtureBlock(EchoId)));
         var registrar = rig.Registrar([owner]);
         using var pass = new PooledPartsBootPass(
-            registrar, new SafeModeState(false, null), new RecordingLog<PooledPartsBootPass>());
+            registrar, new SafeModeState(false, null), rig.Time, new RecordingLog<PooledPartsBootPass>());
 
         var recorded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         rig.Records.Changed += typeId =>
@@ -276,9 +276,74 @@ public sealed class PooledPartsRegistrarTests : IDisposable
 
         await pass.StartAsync(CancellationToken.None);
         await recorded.Task.WaitAsync(HangGuard);
+        await WhenHoldEndsAsync(registrar).WaitAsync(HangGuard);
 
         registrar.IsHolding.Should().BeFalse();
         rig.Blocks.Find(EchoId).Should().NotBeNull();
+        await pass.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task The_boot_pass_logs_an_unexpected_failure_of_the_late_pass_and_registers_the_late_owner_afterwards()
+    {
+        var owner = rig.Owner();
+        var echo = PooledPartsRig.Parts(PooledPartsRig.FixtureBlock(EchoId));
+        rig.Types.Parts = (_, _, _) => Task.FromException<PluginPartsDescriptor>(PooledCallFailures.PoolNotRunning());
+        var registrar = rig.Registrar([owner]);
+        var log = new RecordingLog<PooledPartsBootPass>();
+        using var pass = new PooledPartsBootPass(registrar, new SafeModeState(false, null), rig.Time, log);
+        var notSwapped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var live = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var failOnce = true;
+        rig.Records.Changed += typeId =>
+        {
+            if (typeId != PooledPartsRig.FixtureTypeId || rig.Records.Read(typeId).Blocks is not { } outcome)
+            {
+                return;
+            }
+
+            if (!outcome.Swapped)
+            {
+                notSwapped.TrySetResult();
+                return;
+            }
+
+            if (failOnce)
+            {
+                failOnce = false;
+                throw new InvalidOperationException("a subscriber failed");
+            }
+
+            live.TrySetResult();
+        };
+
+        await pass.StartAsync(CancellationToken.None);
+        await notSwapped.Task.WaitAsync(HangGuard);
+        rig.Types.Parts = (_, _, _) => Task.FromResult(echo);
+        rig.Replicas.Publish();
+        await log.WhenLoggedAsync(LogLevel.Error).WaitAsync(HangGuard);
+        using var stopAdvancing = new CancellationTokenSource();
+        var advancing = Task.Run(async () =>
+        {
+            while (!stopAdvancing.IsCancellationRequested && !live.Task.IsCompleted)
+            {
+                rig.Time.Advance(PooledPartsBootPass.FailureBackoff);
+                await Task.Yield();
+            }
+        });
+        try
+        {
+            await live.Task.WaitAsync(HangGuard);
+        }
+        finally
+        {
+            await stopAdvancing.CancelAsync();
+            await advancing;
+        }
+
+        rig.Blocks.Find(EchoId).Should().NotBeNull();
+        registrar.IsLate(PooledPartsRig.FixtureTypeId).Should().BeFalse();
+        log.At(LogLevel.Error).Should().ContainSingle();
         await pass.StopAsync(CancellationToken.None);
     }
 
@@ -423,6 +488,24 @@ public sealed class PooledPartsRegistrarTests : IDisposable
     }
 
     [Fact]
+    public async Task A_block_with_a_missing_text_in_a_description_list_is_refused_alone_and_the_others_register()
+    {
+        var owner = rig.Owner();
+        var echo = PooledPartsRig.FixtureBlock(EchoId);
+        var gappy = echo with { BlockTypeId = "gappy", Inputs = [echo.Inputs[0] with { AllowedValues = ["a", null!] }] };
+        rig.Types.Parts = (_, _, _) => Task.FromResult(PooledPartsRig.Parts(echo, gappy));
+        var registrar = rig.Registrar([owner]);
+
+        await registrar.RegisterAtBootAsync(CancellationToken.None);
+
+        rig.Blocks.Find(EchoId).Should().NotBeNull();
+        rig.Blocks.Find("gappy").Should().BeNull();
+        registrar.IsLate(PooledPartsRig.FixtureTypeId).Should().BeFalse();
+        rig.Log.At(LogLevel.Error).Should().ContainSingle().Which.Should().Contain("missing");
+        rig.Records.Read(PooledPartsRig.FixtureTypeId).Blocks.Should().Be(BlockSwapOutcome.Live(PooledPartsRig.Version, ["gappy"]));
+    }
+
+    [Fact]
     public async Task A_block_with_an_over_long_port_name_is_refused_alone_and_no_uncut_name_is_logged_or_stored()
     {
         var owner = rig.Owner();
@@ -471,5 +554,13 @@ public sealed class PooledPartsRegistrarTests : IDisposable
     {
         await Task.Delay(Timeout.Infinite, cancellationToken);
         throw new InvalidOperationException("unreachable");
+    }
+
+    private static async Task WhenHoldEndsAsync(PooledPartsRegistrar registrar)
+    {
+        while (registrar.IsHolding)
+        {
+            await Task.Yield();
+        }
     }
 }

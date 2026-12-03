@@ -76,6 +76,48 @@ public sealed class PooledPartsHotInstallTests : IDisposable
     }
 
     [Fact]
+    public async Task A_refused_update_removes_the_previous_blocks_and_records_the_refusal()
+    {
+        var directory = Stage(BlocksOnlyId);
+        var native = rig.NativeRegistrar(rig.Loader(BlocksOnlyId), rig.Registrar());
+        await (await native.RegisterFromDirectoryAsync(directory, Target, CancellationToken.None)).AfterInstanceCallsAsync([], RegistryCommits.Immediate);
+        rig.Blocks.OwnedBy(BlocksOnlyId).Should().NotBeEmpty();
+        var parts = await DescribeAsync(directory, BlocksOnlyId);
+        var counting = parts.Blocks.Single(block => block.BlockTypeId == Counting);
+        var unreadable = counting with { Inputs = [counting.Inputs[0] with { Type = "NotAType" }] };
+        rig.Types.Parts = (_, _, _) => Task.FromResult(new PluginPartsDescriptor([unreadable, .. parts.Blocks.Where(block => block != counting)]));
+
+        var outcome = await native.RegisterFromDirectoryAsync(directory, "2.1.0", CancellationToken.None);
+        var completed = await outcome.AfterInstanceCallsAsync([], RegistryCommits.Immediate);
+
+        completed.BlocksOutcome!.Result.Should().Be(PartSwapResult.NotSwapped);
+        completed.BlocksOutcome.Version.Should().Be("2.1.0");
+        completed.BlocksOutcome.Reason.Should().Contain(Counting);
+        rig.Blocks.OwnedBy(BlocksOnlyId).Should().BeEmpty();
+        rig.Blocks.Find(Counting).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(PluginCallCodes.FactoryFailed)]
+    [InlineData(PluginCallCodes.TypeNotFound)]
+    public async Task An_update_the_pool_refuses_to_describe_removes_the_previous_blocks_and_does_not_go_late(string code)
+    {
+        var directory = Stage(BlocksOnlyId);
+        var registrar = rig.Registrar();
+        var native = rig.NativeRegistrar(rig.Loader(BlocksOnlyId), registrar);
+        await (await native.RegisterFromDirectoryAsync(directory, Target, CancellationToken.None)).AfterInstanceCallsAsync([], RegistryCommits.Immediate);
+        rig.Types.Parts = (_, _, _) => Task.FromException<PluginPartsDescriptor>(new PooledPluginCallException(code, "the pool refused"));
+
+        var outcome = await native.RegisterFromDirectoryAsync(directory, "2.1.0", CancellationToken.None);
+        var completed = await outcome.AfterInstanceCallsAsync([], RegistryCommits.Immediate);
+
+        completed.BlocksOutcome!.Result.Should().Be(PartSwapResult.NotSwapped);
+        completed.BlocksOutcome.Reason.Should().Contain("the pool refused");
+        rig.Blocks.OwnedBy(BlocksOnlyId).Should().BeEmpty();
+        registrar.IsLate(BlocksOnlyId).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task The_hot_install_verdict_names_no_block_kind_for_a_pooled_owner()
     {
         var directory = Stage("lazy-dependency", "PluginWithLazyDependency", "PluginWithLazyDependency.dll");

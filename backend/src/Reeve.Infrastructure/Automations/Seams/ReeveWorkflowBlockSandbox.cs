@@ -67,6 +67,7 @@ internal sealed partial class WorkflowBlockFacadeScope : IDisposable, IAsyncDisp
         for (var retries = 0; ; retries++)
         {
             Lazy<Task<PooledScope>> open;
+            Task<PooledScope> opening;
             lock (poolGate)
             {
                 ObjectDisposedException.ThrowIf(disposed, this);
@@ -75,19 +76,21 @@ internal sealed partial class WorkflowBlockFacadeScope : IDisposable, IAsyncDisp
                     open = new Lazy<Task<PooledScope>>(() => OpenPoolScopeAsync(runtime, owner, facade), LazyThreadSafetyMode.ExecutionAndPublication);
                     poolScopes[owner.PluginTypeId] = open;
                 }
+
+                opening = open.Value;
             }
 
             PooledScope scope;
             try
             {
-                scope = await open.Value.WaitAsync(engineToken).ConfigureAwait(false);
+                scope = await opening.WaitAsync(engineToken).ConfigureAwait(false);
             }
-            catch (OperationCanceledException) when (open.Value.IsCompleted && retries == 0 && !engineToken.IsCancellationRequested && !lifetime.IsCancellationRequested)
+            catch (OperationCanceledException) when (opening.IsCompleted && retries == 0 && !engineToken.IsCancellationRequested && !lifetime.IsCancellationRequested)
             {
                 Forget(owner.PluginTypeId, open);
                 continue;
             }
-            catch (Exception) when (OpenFailed(open.Value))
+            catch (Exception) when (OpenFailed(opening))
             {
                 Forget(owner.PluginTypeId, open);
                 throw;
@@ -106,10 +109,13 @@ internal sealed partial class WorkflowBlockFacadeScope : IDisposable, IAsyncDisp
 
     internal static bool OpenFailed(Task open) => open.IsFaulted || open.IsCanceled;
 
-    private Task<PooledScope> OpenPoolScopeAsync(PooledBlockRuntime runtime, PooledBlockOwner owner, IPluginHostServices facade) =>
-        Task.Run(() => runtime.Scopes.OpenAsync(
+    private Task<PooledScope> OpenPoolScopeAsync(PooledBlockRuntime runtime, PooledBlockOwner owner, IPluginHostServices facade)
+    {
+        var token = lifetime.Token;
+        return Task.Run(() => runtime.Scopes.OpenAsync(
             new PooledScopeRequest(owner.PluginTypeId, owner.AssemblyPath, PluginExtensionGrantScope.DeriveInstanceId(owner.PluginTypeId), facade),
-            lifetime.Token));
+            token));
+    }
 
     private void Forget(string pluginTypeId, Lazy<Task<PooledScope>> open)
     {
@@ -146,13 +152,9 @@ internal sealed partial class WorkflowBlockFacadeScope : IDisposable, IAsyncDisp
         }
 
         lifetime.Cancel();
+        lifetime.Dispose();
         foreach (var open in opens)
         {
-            if (!open.IsValueCreated)
-            {
-                continue;
-            }
-
             var task = open.Value;
             if (task.IsCompletedSuccessfully)
             {
