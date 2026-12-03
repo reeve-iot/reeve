@@ -13,7 +13,11 @@ internal static class PooledHandleLimits
 
     public const int MaxUploadsPerInstance = 4;
 
+    public const int MaxUploadsPerReplica = 16;
+
     public static readonly TimeSpan IdleTimeout = TimeSpan.FromMinutes(2);
+
+    public static readonly TimeSpan UploadLifetime = TimeSpan.FromMinutes(15);
 }
 
 internal sealed record PooledHandleCap(int Max, string Code, string Message);
@@ -52,18 +56,20 @@ internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<P
     [SingleNodeState("The handles the instances of this process opened in this replica. A peer replica holds its own, a restarted process starts with none, and the pool that held the other end of a handle is gone with the process.")]
     private readonly Dictionary<PooledBinding, Dictionary<Guid, Entry>> table = [];
 
+    private readonly HashSet<Entry> closing = [];
+
     private readonly ConditionalWeakTable<PooledBinding, object> unbound = [];
 
     private bool disposed;
 
-    public Guid Open(PooledBinding binding, IAsyncDisposable resource, bool closeWhenIdle, PooledHandleCap? cap = null)
+    public Guid Open(PooledBinding binding, IAsyncDisposable resource, bool closeWhenIdle, PooledHandleCap? cap = null, PooledHandleCap? replicaCap = null, TimeSpan? lifetime = null)
     {
         var handleId = Guid.NewGuid();
-        Open(binding, handleId, resource, closeWhenIdle, cap);
+        Open(binding, handleId, resource, closeWhenIdle, cap, replicaCap, lifetime);
         return handleId;
     }
 
-    public void Open(PooledBinding binding, Guid handleId, IAsyncDisposable resource, bool closeWhenIdle, PooledHandleCap? cap = null)
+    public void Open(PooledBinding binding, Guid handleId, IAsyncDisposable resource, bool closeWhenIdle, PooledHandleCap? cap = null, PooledHandleCap? replicaCap = null, TimeSpan? lifetime = null)
     {
         var entry = new Entry(binding, handleId, resource);
         Exception? refusal = null;
@@ -89,6 +95,10 @@ internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<P
                 {
                     refusal = new PoolCallException(cap.Code, cap.Message);
                 }
+                else if (replicaCap is not null && CountInReplica(binding.ReplicaId, resource.GetType()) >= replicaCap.Max)
+                {
+                    refusal = new PoolCallException(replicaCap.Code, replicaCap.Message);
+                }
                 else if (handles.ContainsKey(handleId))
                 {
                     refusal = new PoolCallException(HostFaultCodes.ArgumentInvalid, "The instance already holds a handle with that id.");
@@ -100,6 +110,12 @@ internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<P
                     {
                         entry.LastActivity = timeProvider.GetTimestamp();
                         entry.Timer = timeProvider.CreateTimer(_ => _ = CloseIdleAsync(entry), null, PooledHandleLimits.IdleTimeout, Timeout.InfiniteTimeSpan);
+                    }
+
+                    if (lifetime is { } span)
+                    {
+                        entry.Lifetime = span;
+                        entry.LifetimeTimer = timeProvider.CreateTimer(_ => _ = CloseExpiredAsync(entry), null, span, Timeout.InfiniteTimeSpan);
                     }
                 }
             }
@@ -220,6 +236,11 @@ internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<P
         }
     }
 
+    private int CountInReplica(PoolReplicaId replicaId, Type resourceType) =>
+        table.Where(pair => pair.Key.ReplicaId == replicaId)
+            .Sum(pair => pair.Value.Values.Count(held => held.Resource.GetType() == resourceType))
+        + closing.Count(held => held.Binding.ReplicaId == replicaId && held.Resource.GetType() == resourceType);
+
     private (List<Entry> ToDispose, List<Entry> ToAbort) DetachEverything()
     {
         List<Entry> toDispose = [];
@@ -308,10 +329,12 @@ internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<P
         }
     }
 
-    private static bool Detach(Entry entry)
+    private bool Detach(Entry entry)
     {
         entry.Removed = true;
+        closing.Add(entry);
         entry.Timer?.Dispose();
+        entry.LifetimeTimer?.Dispose();
         return !entry.InUse;
     }
 
@@ -367,7 +390,37 @@ internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<P
             Detach(entry);
         }
 
+        LogClosedIdle(logger, entry.Binding.InstanceId, entry.HandleId, PooledHandleLimits.IdleTimeout);
         await DisposeEntryAsync(entry).ConfigureAwait(false);
+    }
+
+    private async Task CloseExpiredAsync(Entry entry)
+    {
+        bool disposeNow;
+        lock (gate)
+        {
+            if (entry.Removed || !table.TryGetValue(entry.Binding, out var handles) || !handles.Remove(entry.HandleId))
+            {
+                return;
+            }
+
+            if (handles.Count == 0)
+            {
+                table.Remove(entry.Binding);
+            }
+
+            disposeNow = Detach(entry);
+        }
+
+        LogClosedAtLifetime(logger, entry.Binding.InstanceId, entry.HandleId, entry.Lifetime);
+        if (disposeNow)
+        {
+            await DisposeEntryAsync(entry).ConfigureAwait(false);
+        }
+        else
+        {
+            AbortInUse(entry);
+        }
     }
 
     private void StartDisposal(Entry entry) => _ = Task.Run(() => DisposeEntryAsync(entry));
@@ -382,7 +435,20 @@ internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<P
         {
             LogCloseFailed(logger, exception, entry.Binding.InstanceId, entry.HandleId);
         }
+        finally
+        {
+            lock (gate)
+            {
+                closing.Remove(entry);
+            }
+        }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The handle {HandleId:N} of the plugin instance {InstanceId:N} was closed after {IdleTimeout} without use.")]
+    private static partial void LogClosedIdle(ILogger logger, Guid instanceId, Guid handleId, TimeSpan idleTimeout);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The handle {HandleId:N} of the plugin instance {InstanceId:N} was closed at its lifetime of {Lifetime}.")]
+    private static partial void LogClosedAtLifetime(ILogger logger, Guid instanceId, Guid handleId, TimeSpan lifetime);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "A handle {HandleId:N} of the plugin instance {InstanceId:N} failed to close.")]
     private static partial void LogCloseFailed(ILogger logger, Exception exception, Guid instanceId, Guid handleId);
@@ -396,6 +462,10 @@ internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<P
         public IAsyncDisposable Resource { get; } = resource;
 
         public ITimer? Timer { get; set; }
+
+        public ITimer? LifetimeTimer { get; set; }
+
+        public TimeSpan Lifetime { get; set; }
 
         public long LastActivity { get; set; }
 

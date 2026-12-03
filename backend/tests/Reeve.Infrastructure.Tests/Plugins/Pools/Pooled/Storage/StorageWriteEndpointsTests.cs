@@ -279,6 +279,101 @@ public sealed class StorageWriteEndpointsTests
     }
 
     [Fact]
+    public async Task An_upload_fed_one_chunk_before_each_idle_timeout_ends_at_its_lifetime()
+    {
+        await using var rig = await StorageEndpointRig.StartAsync();
+        var handleId = (await rig.WriteOpenAsync("lifetime")).HandleId;
+        var put = rig.Storage.Puts.Single();
+        var feedInterval = PooledHandleLimits.IdleTimeout / 2;
+        var chunksBeforeTheEnd = (int)(PooledHandleLimits.UploadLifetime / feedInterval) - 1;
+
+        for (var index = 0; index < chunksBeforeTheEnd; index++)
+        {
+            rig.Clock.Advance(feedInterval);
+            await rig.WriteChunkAsync(handleId, Pattern(10, index)).WaitAsync(Guard);
+        }
+
+        put.Token.IsCancellationRequested.Should().BeFalse();
+        rig.Clock.Advance(feedInterval);
+
+        await put.Ended.WaitAsync(Guard);
+        put.Token.IsCancellationRequested.Should().BeTrue();
+        var late = () => rig.WriteChunkAsync(handleId, Pattern(10));
+        (await late.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HandleCodes.Unknown);
+        rig.Storage.Keys.Should().BeEmpty();
+        rig.Handles.Count<PooledUpload>(rig.Binding).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task The_seventeenth_upload_of_a_replica_is_refused_and_one_closing_frees_a_place()
+    {
+        await using var rig = await StorageEndpointRig.StartAsync();
+        var instances = new List<PooledBinding> { rig.Binding };
+        while (instances.Count < PooledHandleLimits.MaxUploadsPerReplica / PooledHandleLimits.MaxUploadsPerInstance)
+        {
+            instances.Add(rig.BindInstance(rig.Storage));
+        }
+
+        var opened = new List<(Guid InstanceId, Guid HandleId)>();
+        foreach (var instance in instances)
+        {
+            for (var index = 0; index < PooledHandleLimits.MaxUploadsPerInstance; index++)
+            {
+                opened.Add((instance.InstanceId, (await rig.WriteOpenAsync($"u{opened.Count}", instanceId: instance.InstanceId)).HandleId));
+            }
+        }
+
+        var other = rig.BindInstance(rig.Storage);
+        var seventeenth = () => rig.WriteOpenAsync("u-surplus", instanceId: other.InstanceId);
+
+        (await seventeenth.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HandleCodes.Limit);
+        rig.Storage.Puts.Should().NotContain(put => put.Key == "u-surplus");
+        rig.Storage.Puts.Should().HaveCount(PooledHandleLimits.MaxUploadsPerReplica);
+
+        await rig.CloseAsync(opened[0].HandleId, opened[0].InstanceId);
+        var later = await rig.WriteOpenAsync("u-later", instanceId: other.InstanceId);
+        await rig.WriteCommitAsync(later.HandleId, other.InstanceId);
+
+        rig.Storage.Keys.Should().BeEquivalentTo(["u-later"]);
+    }
+
+    [Fact]
+    public async Task Unbinding_an_instance_returns_its_uploads_to_the_replica_budget()
+    {
+        await using var rig = await StorageEndpointRig.StartAsync();
+        var instances = new List<PooledBinding> { rig.Binding };
+        while (instances.Count < PooledHandleLimits.MaxUploadsPerReplica / PooledHandleLimits.MaxUploadsPerInstance)
+        {
+            instances.Add(rig.BindInstance(rig.Storage));
+        }
+
+        var count = 0;
+        foreach (var instance in instances)
+        {
+            for (var index = 0; index < PooledHandleLimits.MaxUploadsPerInstance; index++)
+            {
+                await rig.WriteOpenAsync($"u{count++}", instanceId: instance.InstanceId);
+            }
+        }
+
+        rig.Instances.Unbind(instances[0]);
+        var other = rig.BindInstance(rig.Storage);
+        var unboundKeys = Enumerable.Range(0, PooledHandleLimits.MaxUploadsPerInstance).Select(index => $"u{index}").ToList();
+        var unboundPuts = rig.Storage.Puts.Where(put => unboundKeys.Contains(put.Key)).ToList();
+        unboundPuts.Should().HaveCount(unboundKeys.Count);
+        await Task.WhenAll(unboundPuts.Select(put => put.Ended)).WaitAsync(Guard);
+
+        for (var index = 0; index < PooledHandleLimits.MaxUploadsPerInstance; index++)
+        {
+            await OpenWhenAPlaceIsFreeAsync(rig, $"r{index}", other.InstanceId);
+        }
+
+        var another = rig.BindInstance(rig.Storage);
+        var surplus = () => rig.WriteOpenAsync("r-surplus", instanceId: another.InstanceId);
+        (await surplus.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HandleCodes.Limit);
+    }
+
+    [Fact]
     public async Task A_size_hint_over_the_cap_is_refused_before_a_put_is_started()
     {
         await using var rig = await StorageEndpointRig.StartAsync(maxObjectSizeBytes: 100);
@@ -484,6 +579,24 @@ public sealed class StorageWriteEndpointsTests
         await WaitUntilInUseAsync(rig, handleId);
         blocked.IsCompleted.Should().BeFalse();
         return (handleId, blocked);
+    }
+
+    private static async Task OpenWhenAPlaceIsFreeAsync(StorageEndpointRig rig, string key, Guid instanceId)
+    {
+        using var expiry = new CancellationTokenSource(Guard);
+        while (true)
+        {
+            try
+            {
+                await rig.WriteOpenAsync(key, instanceId: instanceId);
+                return;
+            }
+            catch (PoolCallException exception) when (exception.Code == HandleCodes.Limit)
+            {
+                await Task.Yield();
+                expiry.Token.ThrowIfCancellationRequested();
+            }
+        }
     }
 
     private static async Task WaitUntilInUseAsync(StorageEndpointRig rig, Guid handleId)

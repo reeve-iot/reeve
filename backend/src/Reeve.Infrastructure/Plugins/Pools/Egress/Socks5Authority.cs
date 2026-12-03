@@ -26,6 +26,8 @@ internal interface ISocks5Authority
 
 internal interface ISocks5Session
 {
+    string Name { get; }
+
     CancellationToken Closed { get; }
 
     Socks5Entry TryEnter();

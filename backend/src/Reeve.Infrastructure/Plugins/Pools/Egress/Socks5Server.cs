@@ -170,11 +170,33 @@ internal sealed partial class Socks5Server(
     {
         try
         {
-            LogRefusing(logger, maxPendingHandshakes);
+            var holder = LargestAuthenticatedHolder();
+            if (holder is { } named)
+            {
+                LogRefusingHeld(logger, maxPendingHandshakes, named.Name, named.Held);
+            }
+            else
+            {
+                LogRefusing(logger, maxPendingHandshakes);
+            }
         }
         catch (Exception)
         {
             return;
+        }
+    }
+
+    private (string Name, int Held)? LargestAuthenticatedHolder()
+    {
+        lock (gate)
+        {
+            var largest = open
+                .Select(connection => connection.PendingName)
+                .OfType<string>()
+                .GroupBy(name => name)
+                .OrderByDescending(group => group.Count())
+                .FirstOrDefault();
+            return largest is null ? null : (largest.Key, largest.Count());
         }
     }
 
@@ -279,6 +301,9 @@ internal sealed partial class Socks5Server(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The egress proxy is refusing connections: {Limit} handshakes are pending")]
     private static partial void LogRefusing(ILogger logger, int limit);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The egress proxy is refusing connections: {Limit} handshakes are pending, {Held} of them held by authenticated connections of session {Session}")]
+    private static partial void LogRefusingHeld(ILogger logger, int limit, string session, int held);
 
     [LoggerMessage(Level = LogLevel.Critical, Message = "The egress proxy stopped accepting connections")]
     private static partial void LogAcceptStopped(ILogger logger, Exception exception);

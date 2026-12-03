@@ -9,14 +9,14 @@ namespace Reeve.Infrastructure.Tests.Workloads.HostBootstrap;
 public sealed class ClientWebSocketGatewayUpgradeProbeTests
 {
     private static readonly ClientWebSocketGatewayUpgradeProbe Probe =
-        new(NullLogger<ClientWebSocketGatewayUpgradeProbe>.Instance, TimeSpan.FromSeconds(5), Reeve.Infrastructure.Security.HostTlsTrust.None);
+        new(NullLogger<ClientWebSocketGatewayUpgradeProbe>.Instance, TimeSpan.FromSeconds(5), Reeve.Infrastructure.Security.HostTlsTrust.None, new FakeTimeProvider());
 
     [Fact]
     public async Task A_status_at_the_base_url_leaves_the_upgrade_unchecked()
     {
         await using var gateway = FakeGateway.Start("404 Not Found");
 
-        var outcome = await Probe.TryUpgradeAsync(Address(gateway.Port), CancellationToken.None);
+        var outcome = await Probe.TryUpgradeAsync(Address(gateway.Port), CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
 
         outcome.Reachable.Should().BeTrue();
         outcome.UpgradeSupported.Should().BeNull("the probe never dialled the workload's WebSocket route");
@@ -28,7 +28,7 @@ public sealed class ClientWebSocketGatewayUpgradeProbeTests
     {
         await using var gateway = FakeGateway.Start(FakeGateway.UpgradeBadAccept);
 
-        var outcome = await Probe.TryUpgradeAsync(Address(gateway.Port), CancellationToken.None);
+        var outcome = await Probe.TryUpgradeAsync(Address(gateway.Port), CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
 
         outcome.Reachable.Should().BeTrue();
         outcome.UpgradeSupported.Should().BeFalse();

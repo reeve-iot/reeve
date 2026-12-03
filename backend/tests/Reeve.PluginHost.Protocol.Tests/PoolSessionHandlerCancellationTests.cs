@@ -46,7 +46,7 @@ public sealed class PoolSessionHandlerCancellationTests
             var echoed = await pair.A.CallAsync("echo", Json("1")).WaitAsync(HangGuard);
 
             echoed.GetInt32().Should().Be(1, "the second request is answered while the first callback is still blocked");
-            var awaiting = () => parked;
+            var awaiting = () => parked.WaitAsync(HangGuard);
             await awaiting.Should().ThrowAsync<OperationCanceledException>();
         }
         finally
@@ -89,7 +89,7 @@ public sealed class PoolSessionHandlerCancellationTests
 
             echoed.GetInt32().Should().Be(1, "the second request is answered while the first callback is still blocked");
             releaseHandler.TrySetResult();
-            var awaiting = () => parked;
+            var awaiting = () => parked.WaitAsync(HangGuard);
             (await awaiting.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
         }
         finally
@@ -136,7 +136,7 @@ public sealed class PoolSessionHandlerCancellationTests
             await pair.StopAAsync().WaitAsync(HangGuard);
 
             await entered.Task.WaitAsync(HangGuard);
-            var awaiting = () => outbound;
+            var awaiting = () => outbound.WaitAsync(HangGuard);
             (await awaiting.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
         }
         finally
@@ -226,7 +226,7 @@ public sealed class PoolSessionHandlerCancellationTests
         await peer.SendRawAsync(PoolFrameKind.Response, $$"""{"id":{{nextId}},"ok":true,"payload":2}""");
 
         (await next.WaitAsync(HangGuard)).GetInt32().Should().Be(2);
-        var awaiting = () => cancelled;
+        var awaiting = () => cancelled.WaitAsync(HangGuard);
         await awaiting.Should().ThrowAsync<OperationCanceledException>();
         run.IsCompleted.Should().BeFalse();
     }

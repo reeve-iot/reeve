@@ -16,7 +16,7 @@ internal static class PoolEgressRegistration
             sp.GetRequiredService<PoolEgressGrants>(),
             sp.GetRequiredService<SsrfGuard>(),
             sp.GetRequiredService<IOptions<SsrfGuardOptions>>(),
-            TimeProvider.System,
+            sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILogger<PoolEgressProxy>>()));
         services.AddHostedService(sp => sp.GetRequiredService<PoolEgressProxy>());
         services.AddSingleton<PoolEgressAccess>();

@@ -31,14 +31,7 @@ public sealed class PoolSessionDisposeTests
         pair.TimeA.Advance(TimeSpan.FromSeconds(5));
         await dispose.WaitAsync(HangGuard);
         release.SetResult();
-        var teardown = pair.DisposeAsync().AsTask();
-        while (!teardown.IsCompleted)
-        {
-            pair.TimeA.Advance(TimeSpan.FromSeconds(5));
-            await Task.Yield();
-        }
-
-        await teardown;
+        await pair.DisposeAsync().AsTask().WaitAsync(HangGuard);
     }
 
     [Fact]

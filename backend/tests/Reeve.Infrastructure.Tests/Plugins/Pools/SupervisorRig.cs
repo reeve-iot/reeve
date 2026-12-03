@@ -7,6 +7,8 @@ namespace Reeve.Infrastructure.Tests.Plugins.Pools;
 
 internal sealed class SupervisorRig : IAsyncDisposable
 {
+    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
+
     private readonly ILoggerFactory loggerFactory;
     private readonly List<FakePool> pools = [];
 
@@ -30,13 +32,13 @@ internal sealed class SupervisorRig : IAsyncDisposable
 
     public Task StartAsync() => Supervisor.StartAsync(CancellationToken.None);
 
-    public Task StopAsync() => Supervisor.StopAsync(CancellationToken.None);
+    public Task StopAsync() => Supervisor.StopAsync(CancellationToken.None).WaitAsync(HangGuard);
 
     public async Task<(FakePoolProcess Process, FakePool Pool, PoolReplica Replica)> PublishAsync(int launchNumber)
     {
-        var process = await Launcher.LaunchNumberAsync(launchNumber);
+        var process = await Launcher.LaunchNumberAsync(launchNumber).WaitAsync(HangGuard);
         var pool = await ConnectAsync(process);
-        var replica = await Supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None);
+        var replica = await Supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
         return (process, pool, replica);
     }
 
@@ -54,7 +56,7 @@ internal sealed class SupervisorRig : IAsyncDisposable
             pool.AnswerShutdown();
         }
 
-        await Supervisor.StopAsync(CancellationToken.None);
+        await Supervisor.StopAsync(CancellationToken.None).WaitAsync(HangGuard);
         foreach (var pool in pools)
         {
             await pool.StopAsync();

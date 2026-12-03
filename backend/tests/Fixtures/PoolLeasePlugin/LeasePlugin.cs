@@ -11,16 +11,17 @@ public sealed class LeasePlugin : IInputPlugin
     private readonly IPluginConnectionOwnership ownership;
     private readonly string resource;
     private readonly string probe;
-    private readonly TimeSpan retry;
+    private readonly string retryGate;
     private readonly string? holdRelease;
     private Task? holding;
+    private long retriesSeen;
 
     public LeasePlugin(IReadOnlyDictionary<string, string> config, IPluginHostServices host)
     {
         ownership = host.TryGet<IPluginConnectionOwnership>() ?? throw new InvalidOperationException("The host offers no connection ownership.");
         resource = config["resource"];
         probe = config["probe"];
-        retry = TimeSpan.FromMilliseconds(config.TryGetValue("retry-ms", out var value) ? int.Parse(value) : 50);
+        retryGate = config["retry-gate"];
         holdRelease = config.GetValueOrDefault("hold-release");
     }
 
@@ -97,7 +98,7 @@ public sealed class LeasePlugin : IInputPlugin
                 var lease = await ownership.TryAcquireAsync(resource, stop);
                 if (lease is null)
                 {
-                    await Task.Delay(retry, stop);
+                    await NextRetryAsync(stop);
                     continue;
                 }
 
@@ -113,14 +114,14 @@ public sealed class LeasePlugin : IInputPlugin
                 }
 
                 Write("lost");
-                while (holdRelease is not null && !File.Exists(holdRelease))
+                if (holdRelease is not null)
                 {
-                    await Task.Delay(retry, stop);
+                    await FileSignals.WaitForFileAsync(holdRelease, stop);
                 }
 
                 await lease.DisposeAsync();
                 Write("released");
-                await Task.Delay(retry, stop);
+                await NextRetryAsync(stop);
             }
             catch (OperationCanceledException) when (stop.IsCancellationRequested)
             {
@@ -131,7 +132,7 @@ public sealed class LeasePlugin : IInputPlugin
                 Write($"failed:{exception.GetType().Name}");
                 try
                 {
-                    await Task.Delay(retry, stop);
+                    await NextRetryAsync(stop);
                 }
                 catch (OperationCanceledException)
                 {
@@ -140,6 +141,9 @@ public sealed class LeasePlugin : IInputPlugin
             }
         }
     }
+
+    private async Task NextRetryAsync(CancellationToken stop) =>
+        retriesSeen = await FileSignals.WaitForCounterAboveAsync(retryGate, retriesSeen, stop);
 
     private void Write(string line)
     {

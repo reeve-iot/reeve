@@ -59,7 +59,8 @@ jobs:
           mapfile -t projects < <(find backend/tests tools examples -name '*.Tests.csproj' ! -name '*IntegrationTests*' | sort)
           dotnet new sln -n unit-tests --format slnx
           dotnet sln unit-tests.slnx add --in-root --include-references false "${projects[@]}"
-          dotnet test unit-tests.slnx --verbosity=minimal
+          dotnet test unit-tests.slnx --verbosity=minimal \
+            --blame-hang-timeout 300s --blame-hang-dump-type none
 
   mobile-unit:
     name: Mobile unit tests

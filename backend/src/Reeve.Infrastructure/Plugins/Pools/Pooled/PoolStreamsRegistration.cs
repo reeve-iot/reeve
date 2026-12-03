@@ -9,7 +9,7 @@ internal static class PoolStreamsRegistration
 {
     internal static IServiceCollection AddPoolStreams(this IServiceCollection services)
     {
-        services.AddSingleton(sp => new PooledHandles(TimeProvider.System, sp.GetRequiredService<ILogger<PooledHandles>>()));
+        services.AddSingleton(sp => new PooledHandles(sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<PooledHandles>>()));
         services.AddSingleton<IPooledInstanceCleanup>(sp => sp.GetRequiredService<PooledHandles>());
         services.AddSingleton<StorageHostEndpoints>();
         services.AddSingleton<IPoolHostEndpoints>(sp => sp.GetRequiredService<StorageHostEndpoints>());
@@ -17,7 +17,7 @@ internal static class PoolStreamsRegistration
             sp.GetRequiredService<HostEndpoints>(),
             sp.GetRequiredService<PooledHandles>(),
             new LazyPoolReplicas(sp.GetRequiredService<IPoolReplicas>),
-            TimeProvider.System,
+            sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILogger<FeedHostEndpoints>>()));
         services.AddSingleton<IPoolHostEndpoints>(sp => sp.GetRequiredService<FeedHostEndpoints>());
         return services;

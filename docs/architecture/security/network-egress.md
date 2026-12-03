@@ -182,7 +182,8 @@ The credentials are valid on the replica that supervises the instance: another r
 
 A connection is judged in this order, and the first failure ends it:
 
-1. The pending-handshake limit: past it the connection is closed at once.
+1. The pending-handshake limit: past it the connection is closed at once. A connection holds its place until its
+   request has been read and the instance's connection limit has admitted it.
 2. The method: a client that offers no username and password method is answered "no acceptable method" and closed.
 3. The credentials: wrong ones are answered with a failure, closed, and logged as a warning that names no instance and
    no secret.
@@ -190,8 +191,9 @@ A connection is judged in this order, and the first failure ends it:
 5. The instance's connection limit.
 6. The grant: the host and port of the request against the instance's granted hosts. A host outside it is
    `NotAllowed` and is recorded as blocked egress with the reason `PluginHostNotAllowlisted`.
-7. The address check and the dial, by the shared guard: the name is resolved once, in the backend, and the guard
-   dials the addresses it checked. An address literal is never resolved. A closed address is `NotAllowed` and is
+7. The instance's dial limit and then the address check and the dial, by the shared guard: the name is resolved once, in the backend, and the guard
+   dials the addresses it checked. A request that finds the instance with 32 dials in progress is answered
+   `GeneralFailure` without a dial. An address literal is never resolved. A closed address is `NotAllowed` and is
    recorded with the guard's reason, such as `BlockedPrivateIp`. The address rule is the one in
    [plugin egress to the LAN](#plugin-egress-to-the-lan).
 8. The relay, in both directions.
@@ -204,15 +206,19 @@ closed without a reply, as for any other protocol error.
 ### Limits
 
 - 256 open connections per instance. The connection past it is answered `GeneralFailure`.
+- 32 dials in progress per instance (`PoolEgressLimits.MaxDialsPerInstance`). The request past it is answered
+  `GeneralFailure` without a dial, and the place returns when a dial ends, whatever its outcome. The backend warns
+  once per saturation.
 - 128 handshakes in progress, counted for all instances together and before authentication. The connection past it
-  is closed at once.
+  is closed at once. A place is held until the client's request has been read and the instance's connection limit has
+  admitted it; the dial and the reply hold none.
 - A handshake has 10 s until the client's request has been read. The dial then has the connect timeout
-  (`SsrfGuard:ConnectTimeout`, 10 s by default) and the reply 10 s more, so a connection can stay pending for 30 s
-  by default. The connect timeout of the client in the pool is the same value and starts first. A target that does not
-  answer in time therefore reaches the plugin as an `HttpRequestException`, whichever timeout ends first. When the
-  client gives up first, the proxy's dial may still complete: the backend then writes the success reply to a client
-  that has gone, logs the closed connection with 0 bytes sent and 0 bytes received, and clears an open `egress.denied`
-  alert for that host and port.
+  (`SsrfGuard:ConnectTimeout`, 10 s by default) and the reply 10 s more, so a connection can take 30 s from accept to
+  relay by default. The connect timeout of the client in the pool is the same value and starts first. A target that
+  does not answer in time therefore reaches the plugin as an `HttpRequestException`, whichever timeout ends first.
+  When the client gives up first, the proxy's dial may still complete: the backend then writes the success reply to a
+  client that has gone, logs the closed connection with 0 bytes sent and 0 bytes received, and clears an open
+  `egress.denied` alert for that host and port.
 - A relay has TCP keepalive on both sockets (60 s idle, a probe every 10 s, 6 probes) and no idle timeout. It ends when
   both sides have closed (a close by one side is passed on as a half-close), when either side resets, when the instance
   stops, and when the host stops.
@@ -236,6 +242,8 @@ category, not by the message. The lines are these:
 | Warning | `[SSRF guard] Blocked egress to {Host} ({Address}).` | The guard closes an address. Under the guard's category. |
 | Warning | `A SOCKS5 client presented credentials that match no running instance; {Count} since the previous line.` | The credentials are wrong. At most one line per 60 s, and the first attempt writes at once; `{Count}` is the number of such attempts since the previous line. It names no instance and no secret. |
 | Warning | `The egress proxy is refusing connections: {Limit} handshakes are pending` | The pending-handshake limit refuses connections, once per saturation. |
+| Warning | `Plugin instance {InstanceId} reached its limit of {Limit} egress dials in progress; a request was refused.` | An instance has 32 dials in progress and a further request was refused. Once per saturation: the line is written again after a dial ends and the limit is reached again. |
+| Warning | `The egress proxy is refusing connections: {Limit} handshakes are pending, {Held} of them held by authenticated connections of session {Session}` | The same, when authenticated connections that sent no request hold places; it names the session that holds most, which for a pooled plugin is the instance id. |
 | Warning | `Plugin instance {InstanceId:N} reached its limit of {Limit} open egress connections; a connection was refused.` | An instance reaches its connection limit, once per saturation. |
 | Warning | `The SOCKS5 server failed to accept a connection and tries again.` | An accept fails and the proxy accepts again. |
 | Critical | `The egress proxy stopped accepting connections` | Accepting failed for good. Pooled egress is dead until the replica restarts. |
