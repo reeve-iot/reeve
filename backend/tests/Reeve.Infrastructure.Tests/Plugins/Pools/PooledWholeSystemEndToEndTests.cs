@@ -241,19 +241,37 @@ public sealed class PooledWholeSystemEndToEndTests : IAsyncLifetime
         await cluster.Observed.WhenReleasedAsync(held.LeaseKey).GuardedAsync("the lease slot to be released");
         await held.Put.Ended.GuardedAsync("the open upload to end");
         await backend.Container.Proxy.WhenIdleAsync().GuardedAsync("the proxy to close the pinned connection");
-        await using var acquired = await peer.OwnershipOf(FixtureTypeId, instanceId).TryAcquireAsync(Resource).GuardedAsync("replica b to try the released lease");
-        acquired.Should().NotBeNull("a second replica can take the lease");
-        backend.PooledLeases.HeldBy(held.Binding).Should().Be(0);
-        backend.Container.Handles.Count<object>(held.Binding).Should().Be(0);
-        held.Read.DisposeCalls.Should().Be(1, "the open read was released once");
-        feeds.State.Held.Should().Be(0);
-        feeds.State.Unsubscriptions.Should().Be(1, "the feed subscription was released once");
-        cluster.Observed.Events.Count(slot => slot.Kind == "release" && slot.Key == held.LeaseKey).Should().Be(1, "the connection lease was released once");
-        PluginOAuthRefreshContexts.TryGet(instanceId, out _).Should().BeFalse("the refresh context was removed with the instance");
-        Authenticates(held).Should().BeFalse("the proxy refuses the old credential");
-        held.Put.Token.IsCancellationRequested.Should().BeTrue("the open upload was aborted");
-        storage.Peek(UploadKey).Should().BeNull("the aborted upload stored nothing");
-        backend.Container.ErrorsOf<PooledInstances>().Should().BeEmpty("no cleanup threw");
+        var acquired = await peer.OwnershipOf(FixtureTypeId, instanceId).TryAcquireAsync(Resource).GuardedAsync("replica b to try the released lease");
+        try
+        {
+            acquired.Should().NotBeNull("a second replica can take the lease");
+            backend.PooledLeases.HeldBy(held.Binding).Should().Be(0);
+            backend.Container.Handles.Count<object>(held.Binding).Should().Be(0);
+            await held.Read.DisposedSignal.GuardedAsync("the open read to be disposed");
+            held.Read.DisposeCalls.Should().Be(1, "the open read was released once");
+            feeds.State.Held.Should().Be(0);
+            feeds.State.Unsubscriptions.Should().Be(1, "the feed subscription was released once");
+            PluginOAuthRefreshContexts.TryGet(instanceId, out _).Should().BeFalse("the refresh context was removed with the instance");
+            Authenticates(held).Should().BeFalse("the proxy refuses the old credential");
+            held.Put.Token.IsCancellationRequested.Should().BeTrue("the open upload was aborted");
+            storage.Peek(UploadKey).Should().BeNull("the aborted upload stored nothing");
+            backend.Container.ErrorsOf<PooledInstances>().Should().BeEmpty("no cleanup threw");
+            var peerLease = acquired!;
+            acquired = null;
+            await peerLease.DisposeAsync();
+            await cluster.Observed.WhenReleasedAsync(held.LeaseKey, 2);
+            var events = cluster.Observed.Events.Where(slot => slot.Key == held.LeaseKey).ToList();
+            var releases = events.Where(slot => slot.Kind == "release").ToList();
+            releases.Should().HaveCount(2, "the instance's release and the peer's own release, nothing else");
+            releases[0].Sequence.Should().BeLessThan(events.Last(slot => slot.Kind == "acquire").Sequence, "the instance's release happened before the peer took the lease");
+        }
+        finally
+        {
+            if (acquired is not null)
+            {
+                await acquired.DisposeAsync();
+            }
+        }
     }
 
     private bool Authenticates(HeldInstance held) =>

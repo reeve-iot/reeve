@@ -30,6 +30,7 @@ internal sealed class PooledRig : IAsyncDisposable
     private readonly List<ProbeFile> probes = [];
     private readonly List<string> gates = [];
     private readonly HashSet<Guid> hungInstances = [];
+    private readonly TaskCompletionSource copiesAwaited = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private bool plugsHang;
 
     private PooledRig(PoolSessionOptions? sessionOptions, IPooledInstanceCleanup? cleanup)
@@ -62,6 +63,8 @@ internal sealed class PooledRig : IAsyncDisposable
         Descriptor = new PluginTypeDescriber().Describe(new DescribeTypeRequest(assemblyPath, FixtureTypeId));
         Factory = new PooledPluginFactory(Descriptor, assemblyPath, Replicas, new PoolCalls(() => Replicas), Instances, Time, PooledEgressParts.WithoutGates);
     }
+
+    public Task AwaitingCopies => copiesAwaited.Task;
 
     public ConcurrentQueue<FeedSubscribeRequest> FeedSubscribes { get; } = new();
 
@@ -162,7 +165,7 @@ internal sealed class PooledRig : IAsyncDisposable
 
         await guard.CancelAsync();
         await stopping;
-        await Task.WhenAll(ending).WaitAsync(HangGuard);
+        await AwaitCopiesAsync(ending);
         poolCaller.Dispose();
         backendCaller.Dispose();
         await Pair.DisposeAsync();
@@ -171,6 +174,12 @@ internal sealed class PooledRig : IAsyncDisposable
         {
             probe.Dispose();
         }
+    }
+
+    private async Task AwaitCopiesAsync(IReadOnlyCollection<Task> ending)
+    {
+        copiesAwaited.TrySetResult();
+        await Task.WhenAll(ending).WaitAsync(HangGuard);
     }
 
     internal sealed record RigInstance(
