@@ -102,22 +102,23 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
     }
 
     [Fact]
-    public async Task The_descriptor_is_stored_before_the_instance_is_created_in_the_pool()
+    public async Task The_descriptor_row_is_committed_before_the_instance_is_created_in_the_pool()
     {
         var probe = NewProbe();
         var instance = AddPoolInstance(probe);
         _hostServices.CreateAsync(Arg.Any<PluginHostServicesContext>(), Arg.Any<CancellationToken>()).Returns(fakes.Host);
         supervisor = NewSupervisor();
         await supervisor.StartAsync(CancellationToken.None);
-        var saves = new List<bool>();
-        first = NewManager(pooledTypes: NewTypes(store => new CreatedBeforeSaveRecorder(store, probe, saves)));
+        var creates = new CapturedCreates { Replicas = supervisor };
+        var rowsAtCreate = new List<PluginTypeDescriptorRecord>();
+        creates.BeforeCreate = async _ => rowsAtCreate.AddRange(await DescriptorRowsAsync());
+        first = NewManager(pooledTypes: NewTypes(replicas: creates));
 
         var started = await first.StartInstanceWithResultAsync(instance, CancellationToken.None).WaitAsync(HangGuard);
         await probe.WaitForLineAsync(StoredSecret);
 
         started.Should().BeOfType<CallResult.Ok>();
-        saves.Should().Equal(false);
-        (await DescriptorRowsAsync()).Should().ContainSingle();
+        rowsAtCreate.Should().ContainSingle(row => row.PluginTypeId == FixtureTypeId, "a separate context reads the committed row when the create reaches the pool");
     }
 
     [Fact]
@@ -225,7 +226,7 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
         await db.SaveChangesAsync();
     }
 
-    private PooledPluginTypes NewTypes(Func<IPluginTypeDescriptorStore, IPluginTypeDescriptorStore>? wrapStore = null)
+    private PooledPluginTypes NewTypes(IPoolReplicas? replicas = null)
     {
         var services = new ServiceCollection();
         services.AddDbContext<ReeveDbContext>(options => options
@@ -234,9 +235,9 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
         var scopes = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
         IPluginTypeDescriptorStore store = new PluginTypeDescriptorStore(scopes, TimeProvider.System, NullLogger<PluginTypeDescriptorStore>.Instance);
         return new PooledPluginTypes(
-            wrapStore is null ? store : wrapStore(store),
-            supervisor!,
-            new PoolCalls(() => supervisor!),
+            store,
+            replicas ?? supervisor!,
+            new PoolCalls(() => replicas ?? supervisor!),
             instances,
             TimeProvider.System,
             Options.Create(new PluginPoolsOptions { Default = { Types = [FixtureTypeId] } }),
@@ -249,17 +250,5 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
     {
         await using var db = TestDbContextFactory.Create(_databaseName, ensureFresh: false);
         return await db.PluginTypeDescriptorRecords.AsNoTracking().ToListAsync();
-    }
-
-    private sealed class CreatedBeforeSaveRecorder(IPluginTypeDescriptorStore inner, ProbeFile probe, List<bool> saves) : IPluginTypeDescriptorStore
-    {
-        public Task<PluginTypeDescriptor?> FindAsync(string poolId, string pluginTypeId, string assemblySha256, CancellationToken cancellationToken) =>
-            inner.FindAsync(poolId, pluginTypeId, assemblySha256, cancellationToken);
-
-        public Task SaveAsync(string poolId, PluginTypeDescriptor descriptor, string assemblySha256, CancellationToken cancellationToken)
-        {
-            saves.Add(probe.Lines().Contains("creating"));
-            return inner.SaveAsync(poolId, descriptor, assemblySha256, cancellationToken);
-        }
     }
 }

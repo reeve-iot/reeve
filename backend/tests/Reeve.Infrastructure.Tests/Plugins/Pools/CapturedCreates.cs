@@ -14,6 +14,8 @@ internal sealed class CapturedCreates : IPoolReplicas
 
     public IPoolReplicas Replicas { get; set; } = null!;
 
+    public Func<CreateInstanceRequest, Task>? BeforeCreate { get; set; }
+
     public IReadOnlyList<CreateInstanceRequest> Created
     {
         get
@@ -52,6 +54,8 @@ internal sealed class CapturedCreates : IPoolReplicas
         }
     }
 
+    private Task BeforeAsync(CreateInstanceRequest request) => BeforeCreate?.Invoke(request) ?? Task.CompletedTask;
+
     private void Record(CreateInstanceRequest request)
     {
         lock (gate)
@@ -62,7 +66,7 @@ internal sealed class CapturedCreates : IPoolReplicas
 
     private sealed class Recording(IPoolCaller inner, CapturedCreates owner) : IPoolCaller
     {
-        public Task<TResponse> CallAsync<TRequest, TResponse>(
+        public async Task<TResponse> CallAsync<TRequest, TResponse>(
             string target,
             TRequest request,
             JsonTypeInfo<TRequest> requestInfo,
@@ -72,10 +76,11 @@ internal sealed class CapturedCreates : IPoolReplicas
         {
             if (request is CreateInstanceRequest create)
             {
+                await owner.BeforeAsync(create).ConfigureAwait(false);
                 owner.Record(create);
             }
 
-            return inner.CallAsync(target, request, requestInfo, responseInfo, options, cancellationToken);
+            return await inner.CallAsync(target, request, requestInfo, responseInfo, options, cancellationToken).ConfigureAwait(false);
         }
     }
 }

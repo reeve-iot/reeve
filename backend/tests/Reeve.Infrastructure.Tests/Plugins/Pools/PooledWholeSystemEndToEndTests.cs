@@ -144,6 +144,7 @@ public sealed class PooledWholeSystemEndToEndTests : IAsyncLifetime
         await backend.Launcher.KillRequested.GuardedAsync("the supervisor to kill the abandoned pool");
         backend.Launcher.Launched.Single(process => process.ProcessId == held.Replica.ProcessId).Exited.IsCompleted
             .Should().BeFalse("the process runs until the kill is carried out");
+        held.Replica.Lost.IsCancellationRequested.Should().BeFalse("Lost is raised only after the process is gone");
         await AssertHeldAsync(held);
         restarted.IsCompleted.Should().BeFalse("the instances stay bound while the process runs");
 
@@ -225,7 +226,7 @@ public sealed class PooledWholeSystemEndToEndTests : IAsyncLifetime
         Authenticates(held).Should().BeTrue("the running instance's credential is accepted");
         backend.Container.Proxy.OpenConnections.Should().Be(1);
         held.Put.Ended.IsCompleted.Should().BeFalse();
-        (await peer.OwnershipOf(FixtureTypeId, instanceId).TryAcquireAsync(Resource)).Should().BeNull("the lease is held");
+        (await peer.OwnershipOf(FixtureTypeId, instanceId).TryAcquireAsync(Resource).GuardedAsync("replica b to try the held lease")).Should().BeNull("the lease is held");
     }
 
     private async Task AssertReleasedAsync(HeldInstance held)
@@ -233,7 +234,7 @@ public sealed class PooledWholeSystemEndToEndTests : IAsyncLifetime
         await cluster.Observed.WhenReleasedAsync(held.LeaseKey).GuardedAsync("the lease slot to be released");
         await held.Put.Ended.GuardedAsync("the open upload to end");
         await backend.Container.Proxy.WhenIdleAsync().GuardedAsync("the proxy to close the pinned connection");
-        await using var acquired = await peer.OwnershipOf(FixtureTypeId, instanceId).TryAcquireAsync(Resource);
+        await using var acquired = await peer.OwnershipOf(FixtureTypeId, instanceId).TryAcquireAsync(Resource).GuardedAsync("replica b to try the released lease");
         acquired.Should().NotBeNull("a second replica can take the lease");
         backend.PooledLeases.HeldBy(held.Binding).Should().Be(0);
         backend.Container.Handles.Count<object>(held.Binding).Should().Be(0);
