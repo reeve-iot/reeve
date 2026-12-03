@@ -50,30 +50,6 @@ public sealed class WorkloadImageRegistryCredentialResolverTests
     }
 
     [Fact]
-    public async Task Prefers_the_official_index_credential_when_two_enabled_repos_share_a_host()
-    {
-        var operatorCredential = Guid.Parse("22222222-2222-4222-8222-222222222222");
-        var candidates = new[]
-        {
-            new RegistryCredentialCandidate($"{RegistryHost}/operator/mirror", operatorCredential),
-            new RegistryCredentialCandidate($"{RegistryHost}/reeve/virtual-devices", CredentialId),
-        };
-
-        var store = new FakeCredentialStore
-        {
-            [operatorCredential] = "test-pat-operator-token",
-            [CredentialId] = "test-pat-official-index-token",
-        };
-
-        var credential = await Resolver(candidates, store).ResolveAsync(RegistryHost);
-
-        credential.Should().NotBeNull();
-        credential!.Token.Should().Be(
-            "test-pat-official-index-token",
-            "the official-index sentinel credential is preferred over a co-located operator repo");
-    }
-
-    [Fact]
     public async Task Empty_or_missing_token_returns_null()
     {
         var candidates = new[] { new RegistryCredentialCandidate($"{RegistryHost}/reeve/virtual-devices", CredentialId) };

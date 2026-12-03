@@ -20,6 +20,7 @@ These mistakes compile and fail silently or break the protocol.
 | Throwing on a missing capability | An existing installation does not gain a newly requested permission on upgrade. | Check for the capability and degrade to an actionable unhealthy state. |
 | A device credential in a fixture | Tests assert on shape, so a real secret produces a green suite and no signal. | Keep credentials out of source, test constants, example configuration, published artifacts and diagnostics exports. |
 | A static reference to a socket or native handle | It blocks the load context from unloading, and an unload can orphan a live connection. | Dispose in the unloading handler. |
+| Serializing your own types after `DisposeAsync` returned | The type is cached in the host process again after the host released it, and your load context stays loaded until a later re-check. | End background work in `StopAsync`, and prefer a source-generated context. See [serializing your own types](#serializing-your-own-types). |
 | Parsing an operator-supplied address with the framework parser | It accepts historical shorthand, so a three-part or zero-padded address resolves to a different host than the operator typed. | Parse strictly. |
 
 ## Project setup
@@ -150,8 +151,8 @@ Every client that `IHttpEgress.CreateHttpClient` vends runs the same guarded, al
 
 The host has no MQTT client and Reeve ships no broker. A plugin that talks to an MQTT broker ships its own client
 library, such as MQTTnet, and connects to the broker the owner types into its config. It needs no permission for
-that connection: like any raw socket it passes neither the host list nor the address check. `mqtt.outbound` is still
-accepted in a manifest and grants nothing. The WASM lane has no MQTT, so such a plugin is a native plugin.
+that connection: like any raw socket it passes neither the host list nor the address check. A manifest that requests
+`mqtt.outbound` is refused as an unknown code. The WASM lane has no MQTT, so such a plugin is a native plugin.
 
 The client carries what the host does not: a client id unique per replica (build it from `IPluginHostServices.ReplicaId`,
 the instance id and the connection's role), reconnects and resubscription, and TLS checked with `IHostTlsTrust`. A
@@ -239,6 +240,15 @@ Implement start, stop, health and async disposal. **`StartAsync` must observe it
 | `Unknown` | Registered but not running. |
 | `Faulted` | Host-set only. Threw during start. |
 
+### Serializing your own types
+
+Every reflection-based `System.Text.Json` call on one of your types caches that type in the host process, outside your load context. That covers `JsonSerializer.Serialize(value)` and `Deserialize<T>`, the `System.Net.Http.Json` helpers (`GetFromJsonAsync`, `PostAsJsonAsync`, `ReadFromJsonAsync`), options you create yourself, and the host serializing an object of your type that you handed it as audit or issue metadata. A cached type keeps your load context, and every assembly in it, loaded. The host clears these caches when your instance stops and when a start fails, so a stop, a reload and an update unload your code ([the plugin host](../architecture/plugins.md#the-host-releases-the-json-serializers-type-caches-when-native-plugin-code-ends)). Two habits keep that working:
+
+- **Prefer a source-generated `JsonSerializerContext` for your own types.** Generated metadata lives in your assembly and never enters the process caches, so there is nothing to release. Pass `MyJson.Default.MyRecord` to `JsonSerializer`, to the `System.Net.Http.Json` overloads that take a `JsonTypeInfo<T>`, and to the host seams that accept one ([JSON source generation](json-source-generation.md)).
+- **Serialize nothing after `DisposeAsync` returns.** A task that outlives the instance and serializes one of your types caches it again after the host's release. Your context then stays loaded until the host checks the unloaded context again, one minute, ten minutes and one hour after the stop.
+
+The host releases `System.Text.Json` only. A library that caches your types in static state outside your load context, in the framework or in an assembly the host shares with you, keeps your context loaded until the backend restarts. One hour after the stop the host logs a warning that names the plugin and counts the context in `reeve_plugin_alc_retained_total`. A library you ship in your own artifact loads into your context and unloads with it.
+
 ### HTTP endpoints
 
 A plugin serves HTTP by implementing `IHttpEndpointPlugin` on the plugin instance and requesting the `http.endpoints` permission. The host serves `api/plugins/{pluginTypeId}/{**rest}` for `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD` and `OPTIONS`, to callers that hold `integrations.manage`, and passes each request to `HandleRequestAsync` as an `HttpEndpointRequest`:
@@ -257,7 +267,7 @@ Fetch a gated capability from the bag and degrade when it is absent. Never catch
 
 `IOutputPluginLocator` is present in every facade and returns only the running output instances of your own plugin type: the instance's type, or the type your manifest declares for a type-level part such as an alert subscriber. A second plugin type exported from the same assembly is another type and is not returned, and the parts of an assembly installed without a manifest belong to its file name, so their locator returns nothing. To reach another plugin type, use `IPeerPluginInvoke`, which the `plugins.invoke` grant gates.
 
-`IHostTlsTrust` is also baseline. A plugin that opens its own TLS connection passes its `ValidationCallback` (or `IsTrusted`, for a client that takes a predicate), so the connection trusts the system roots and then the operator's `Tls__TrustedCaCertificates` list. A wrong host name is never rescued by the list. The `http.outbound` and `mqtt.outbound` clients already apply it.
+`IHostTlsTrust` is also baseline. A plugin that opens its own TLS connection passes its `ValidationCallback` (or `IsTrusted`, for a client that takes a predicate), so the connection trusts the system roots and then the operator's `Tls__TrustedCaCertificates` list. A wrong host name is never rescued by the list. The `http.outbound` client already applies it.
 
 ### Connection ownership
 

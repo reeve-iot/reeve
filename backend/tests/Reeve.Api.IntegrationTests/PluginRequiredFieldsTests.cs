@@ -219,7 +219,7 @@ public sealed class PluginRequiredFieldsTests
     }
 
     [Fact]
-    public async Task CreateInstance_zigbee2mqtt_empty_config_names_only_the_broker_host_as_missing()
+    public async Task CreateInstance_zigbee2mqtt_empty_config_fills_every_required_field_with_its_default()
     {
         await ArrangeAdminAsync("required-fields-z2m-missing-admin");
 
@@ -229,11 +229,13 @@ public sealed class PluginRequiredFieldsTests
             false,
             new Dictionary<string, string>()));
 
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest,
-            "the broker host feeds the instance's egress grant, so its declared default is never filled in for the user");
-        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        doc.RootElement.GetProperty("missingFields").EnumerateArray().Select(e => e.GetString())
-            .Should().Equal("Host");
+        response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
+        var created = await response.Content.ReadFromJsonAsync<PluginInstanceResponse>();
+        created!.Config.Should().Contain(new Dictionary<string, string>
+        {
+            ["Host"] = "localhost",
+            ["Port"] = "1883",
+        });
     }
 
     [Fact]

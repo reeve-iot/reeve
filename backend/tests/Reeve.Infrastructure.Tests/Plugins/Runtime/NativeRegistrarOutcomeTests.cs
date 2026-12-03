@@ -143,7 +143,7 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
     }
 
     [Fact]
-    public async Task An_installed_manifest_that_requests_mqtt_outbound_registers()
+    public async Task An_installed_manifest_that_still_lists_mqtt_outbound_registers()
     {
         var dir = StageFixture("PluginWithLazyDependency", FixtureDll, FixtureTypeId,
             """, "permissions": ["mqtt.outbound"], "hosts": ["broker.local"]""");
