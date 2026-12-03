@@ -89,7 +89,9 @@ public sealed class PluginTypeDescriberBlockTests
 
         descriptor.Factory!.DisplayName.Should().Be("Pool fixture");
         descriptor.Parts.Blocks.Select(block => block.BlockTypeId).Should().BeEquivalentTo(
-            "pool-fixture.echo", "pool-fixture.described-only", "pool-fixture.suspending", "pool-fixture.flaky-metadata");
+            "pool-fixture.echo", "pool-fixture.described-only", "pool-fixture.suspending", "pool-fixture.flaky-metadata",
+            "pool-fixture.probe", "pool-fixture.outputs", "pool-fixture.throwing", "pool-fixture.parking", "pool-fixture.reveal",
+            "pool-fixture.context", "pool-fixture.counting");
     }
 
     [Fact]

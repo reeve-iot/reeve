@@ -111,4 +111,8 @@ namespace Reeve.PluginHost.Protocol.Plugins;
 [JsonSerializable(typeof(BlockScopeVariableDescriptor))]
 [JsonSerializable(typeof(BlockConfigFieldDescriptor))]
 [JsonSerializable(typeof(BlockTypeParameterDescriptor))]
+[JsonSerializable(typeof(BlockExecuteRequest))]
+[JsonSerializable(typeof(BlockExecuteResponse))]
+[JsonSerializable(typeof(BlockSecretRevealRequest))]
+[JsonSerializable(typeof(BlockSecretRevealResponse))]
 public sealed partial class PoolPluginJson : JsonSerializerContext;

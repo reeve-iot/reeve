@@ -763,10 +763,11 @@ cancelled logs a later failure of the plugin's dispose at Warning with the insta
 The pool answers `plugin.create`, `plugin.start`, `plugin.stop`, `plugin.dispose`, `plugin.health`, the driver targets
 and the notification sink targets, then registers every endpoint set the pool process lists on the same session. It also
 answers the three targets of [type scopes](#a-type-scope-is-the-pools-home-of-code-that-is-not-an-instance), which have
-an endpoint list of their own. The host services of an instance are available from the moment its create succeeded until
-its dispose has ended, except for the dispose of a copy whose start was cancelled or ran out of time, which gets none
-([the start path](#a-listed-type-starts-through-the-pool)). Each instance loads into its own collectible load context
-named `Plugin.<type>.<instance>`, so two instances of one type share no statics.
+an endpoint list of their own, and `plugin.block.execute` through it. The host services of an instance are available
+from the moment its create succeeded until its dispose has ended, except for the dispose of a copy whose start was
+cancelled or ran out of time, which gets none ([the start path](#a-listed-type-starts-through-the-pool)). Each instance
+loads into its own collectible load context named `Plugin.<type>.<instance>`, so two instances of one type share no
+statics.
 
 System.Text.Json caches the metadata of reflection-based serialization per `Type`. With `JsonSerializerOptions.Web`,
 `JsonSerializerOptions.Default` or an options object equal to one of them, such as one built with
@@ -819,12 +820,13 @@ type's metadata.
 
 ### A type scope is the pool's home of code that is not an instance
 
-A type scope is where the pool runs plugin code of a listed type that is not an instance. The configuration and repair
-flows, triggers and alert subscribers of a listed type run in the backend, and the pool answers no target that runs
-plugin code through a scope, so `PoolEndpointSets.Types`, the list of endpoint sets that may call into scopes, is empty.
-The workflow blocks of a listed type are registered in the backend from the pool's description and execute in the pool
-([registration](#the-workflow-blocks-of-a-pooled-type-are-registered-from-the-description)). The backend opens and
-closes a scope with three targets, each answered `PoolEmpty`:
+A type scope is where the pool runs plugin code of a listed type that is not an instance. The workflow blocks of a
+listed type are registered in the backend from the pool's description
+([registration](#the-workflow-blocks-of-a-pooled-type-are-registered-from-the-description)) and execute in a type scope
+([execution](#a-workflow-block-executes-in-a-type-scope)), so `PoolEndpointSets.Types`, the list of endpoint sets that
+may call into scopes, holds the block endpoints. The configuration and repair flows, triggers and alert subscribers of a
+listed type run in the backend, and the pool answers no target that runs their code through a scope. The backend opens
+and closes a scope with three targets, each answered `PoolEmpty`:
 `plugin.scope.open` carries an `OpenScopeRequest` of the binding id, the subject id and a `ScopeGrant`,
 `plugin.scope.close` carries a `ScopeRef` of the binding id, and `plugin.type.release` carries a `TypeReleaseRequest` of
 the plugin type id. A scope is addressed by its binding id, as an instance is, and its host services are built from the
@@ -1323,6 +1325,77 @@ registered blocks, and releases the type's context in the pool for every pooled 
 that fails is logged as a warning naming the type, so the context then stays loaded until the pool's session ends. The
 pool retires a released context when its last scope closes, so an execution still running ends on it.
 
+### A workflow block executes in a type scope
+
+`plugin.block.execute` runs one execution of one block in a type scope and is answered by the block endpoints of
+`PoolEndpointSets.Types`. It carries a `BlockExecuteRequest`: the block type id, the inputs as JSON, the node id, the
+execution id, the user id, the outputs the node declares, and an optional reveal handle. It is answered with a
+`BlockExecuteResponse` of the outputs as JSON. Both print the names of their members and never a value. The call runs
+under the scope's binding and counts as one call of the scope, so a close waits for it. A cancelled call cancels the
+block's token and ends as any cancelled call does.
+
+The pool reads the block factories of a context once: `BlockTypeEndpoints` keeps them in a
+`ConditionalWeakTable` keyed by the context, read from every `IWorkflowBlockRegistration` of the assembly through the
+context's registrations, so the same factory objects serve every later execution and nothing the pool keeps holds a
+retired context loaded. A registration that throws while it lists its blocks fails the call `factory_failed`, naming the
+registration class, and stores nothing, so the next call reads again. A block type id none of the factories has is
+answered `block_unknown`. Every execution calls `Create()` of the factory and runs the block once: the attempts of one
+node execution do not share a block object, because each attempt is one call.
+
+Inputs are converted by the declared type of their port, because the backend wrote them as JSON through the port
+type's own writer and the pool has no engine to read them back:
+
+| Port type | CLR value the block gets |
+|---|---|
+| `String`, `Number`, `Int`, `Boolean` | `string`, `double`, `long`, `bool` |
+| `DateTime` | `DateTimeOffset`, read from a text that names an offset (`Z` or `+hh:mm`); text without one is refused |
+| `Json` | a cloned `JsonElement` (the engine allows `Json` only as an output type, so only a hand-built description reaches it) |
+| `T?` | `null` or the value of `T` |
+| `Collection<T>` | a `List<T'>` of the element's CLR type |
+| `Map<String,V>` | a `Dictionary<string, V'>` |
+| any other port type, such as a device, and a key without a port, such as a configuration key | the shape `PoolJsonValues.ToClr` gives: a scalar, or a `JsonElement` for an object or an array |
+
+A JSON null on a port whose type is not nullable, or a value that does not fit the declared type, fails the call
+`plugin_argument_invalid` and names the port, never the value.
+
+The pool builds the block's context by hand. `ExecutionId`, `UserId`, `NodeId` and `DeclaredOutputs` come from the
+request. `Logger` is the scope's logger, so a line reaches the backend as any line of the scope's host services and
+carries the category the backend binding logs with, `WorkflowBlock.<plugin type id>`; the two scope properties the
+engine adds in process (`WorkflowExecutionId` and `WorkflowNodeId`) are absent, and the engine records no block log
+line with a run. `HostServices` answers the grant of the scope: `GrantedPermissions`, and `TryGet<T>()` is non-null
+only for a facade the grant names. `Services` answers null for every service, `Types` is empty, and `Expressions` and
+`SubCanvasExecutor` refuse with the messages a plugin block gets in process. `Secrets` is described below.
+
+Outputs are written with `PluginValues.ToElement`: a date crosses as its ISO text with its offset and a null as JSON
+null. A value that cannot be carried fails the call `block_output_not_carried` with the data `output` and
+`exceptionType`, and the message names the output and the CLR type, never the value. An output the block did not declare
+crosses as its JSON too. The backend reads each declared output back through the engine's port type.
+
+A failure of the block is answered `block_failed` with the data `kind`, `exceptionType` (the short CLR name) and the
+exception's message cut with `PoolCallLimits.CutMessage`:
+
+| `kind` | Raised for | Further data |
+|---|---|---|
+| `coded` | an exception that implements `IWorkflowCodedException` with a readable, non-blank `Code` | `workflowCode` |
+| `http` | an `HttpRequestException` that carries no code | |
+| `task_cancelled` | a `TaskCanceledException` thrown while the call's own token is not cancelled | |
+| `other` | everything else, including an `ArgumentException`, an exception whose code is blank or throws, and a suspend request, which a plugin block cannot make | |
+
+`PoolTypeHost.Handle` passes no `OperationCanceledException` to the mapper, so the handler itself turns a
+`TaskCanceledException` of the block into the `task_cancelled` failure while its token is not cancelled; a cancelled
+token ends the call as a cancelled call.
+
+A secret input is revealed in the backend only. The request carries a reveal handle when the node holds a stored
+secret, and the block's `Secrets.RevealAsync(input, value, token)` then calls `host.block.secret.reveal` with a
+`BlockSecretRevealRequest` of the scope's subject id, the handle and the input name, under the type's owner and with the
+default deadline of a host call, so the reveals of a type share the type's sixteen host-call places with every other
+host call of its scopes. The answer is a `BlockSecretRevealResponse` of the plaintext entries, or null Values for an
+input that holds no stored secret, and the block then gets its value unchanged, as it does without a handle. One reveal
+of an execution runs at a time. A refused reveal whose fault data holds `workflowCode` reaches the block as a pool-side
+exception that implements `IWorkflowCodedException` with that code, so a library refusal such as `secret-unresolved`
+keeps its code and ends the call as `block_failed` of kind `coded`; any other fault reaches it as a
+`HostCallFailedException`.
+
 ### A pooled plugin's host services
 
 `plugin.create` carries a `CreateInstanceRequest` of the instance id, the binding id, the instance's configuration and a
@@ -1426,6 +1499,7 @@ exceptions of the facades, `HostCalls` consumes them.
 | `request_too_large` | the request does not fit into a frame | `ArgumentException` that names the target and the limit |
 | `value_not_carried` | a value the plugin passed that the protocol cannot carry, or a stored value that does not bind to the type the plugin asked for | `ArgumentException` with the message |
 | `host_failed` (any other exception of a facade, with its type name and message), `busy`, `facade_not_granted`, `session_ended`, `instance_unknown`, `handler_failed`, `target_unknown`, `malformed_request`, `malformed_response`, `response_too_large` | the session or the host, not the facade's own exception; `malformed_response` also stands for an answer of the backend that the pool could not read | `HostCallFailedException`, on purpose: the list is one member beside the mapper, and a test fails for a code that is neither mapped to a public type nor on it |
+| any code of `host.block.secret.reveal` whose data holds `workflowCode` | the library refused to reveal a secret of a block's input | an exception that implements `IWorkflowCodedException` with that code, which ends the block's call as `block_failed` of kind `coded` |
 | any other code | | `HostCallFailedException` |
 
 A code whose data lacks a member the exception needs also becomes a `HostCallFailedException`. A facade's own

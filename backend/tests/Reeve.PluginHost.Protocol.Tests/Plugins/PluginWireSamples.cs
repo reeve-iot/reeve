@@ -71,6 +71,14 @@ internal static class PluginWireSamples
         Add("populated", new ClearIssueRequest(InstanceId, "code", "subject"), json.ClearIssueRequest);
         Add("populated", new ProtectRequest(InstanceId, [1, 2, 3]), json.ProtectRequest);
         Add("populated", new ProtectResponse([1, 2, 3]), json.ProtectResponse);
+        var blockInputs = new Dictionary<string, JsonElement> { ["Text"] = JsonDocument.Parse("\"a\"").RootElement.Clone(), ["Count"] = JsonDocument.Parse("3").RootElement.Clone() };
+        Add("populated", new BlockExecuteRequest("reeve.demo.block", blockInputs, "node-1", InstanceId, InstanceId, ["Out"], InstanceId), json.BlockExecuteRequest);
+        Add("unaddressed", new BlockExecuteRequest("reeve.demo.block", new Dictionary<string, JsonElement>(), null, InstanceId, InstanceId, [], null), json.BlockExecuteRequest);
+        Add("populated", new BlockExecuteResponse(blockInputs), json.BlockExecuteResponse);
+        Add("empty", new BlockExecuteResponse(new Dictionary<string, JsonElement>()), json.BlockExecuteResponse);
+        Add("populated", new BlockSecretRevealRequest(InstanceId, InstanceId, "Headers"), json.BlockSecretRevealRequest);
+        Add("populated", new BlockSecretRevealResponse(new Dictionary<string, string> { ["Authorization"] = "plain" }), json.BlockSecretRevealResponse);
+        Add("unchanged", new BlockSecretRevealResponse(null), json.BlockSecretRevealResponse);
         return entries;
     }
 }
