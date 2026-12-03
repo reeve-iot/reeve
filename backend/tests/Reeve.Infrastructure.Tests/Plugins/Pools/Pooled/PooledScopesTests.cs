@@ -30,7 +30,7 @@ public sealed class PooledScopesTests
             PoolProtocolJson.Default.PoolEmpty,
             deadline ?? TimeSpan.FromSeconds(5),
             cancellationToken,
-            owner);
+            owner).WaitAsync(HangGuard);
 
     private static Task<PoolEmpty> ParkAsync(PooledScope scope, CancellationToken cancellationToken = default, string? owner = null) =>
         scope.CallAsync(
@@ -41,6 +41,8 @@ public sealed class PooledScopesTests
             null,
             cancellationToken,
             owner);
+
+    private static IReadOnlyCollection<string> ThrowingPermissions() => throw new InvalidOperationException("The host services are gone.");
 
     private static PluginEgressGate NewGate(Guid subjectId) =>
         new(
@@ -95,7 +97,7 @@ public sealed class PooledScopesTests
 
         await cancel.CancelAsync();
 
-        await opening.Awaiting(task => task).Should().ThrowAsync<OperationCanceledException>();
+        await opening.Awaiting(task => task.WaitAsync(HangGuard)).Should().ThrowAsync<OperationCanceledException>();
         await rig.WaitForClosedAsync(1);
         var opened = rig.Opened.Single();
         rig.Closed.Single().BindingId.Should().Be(opened.BindingId);
@@ -147,10 +149,10 @@ public sealed class PooledScopesTests
         await using var rig = await ScopeRig.StartAsync();
         var path = rig.NewAssembly([1, 2, 3]);
 
-        await using var first = await rig.OpenAsync(rig.RequestFor(assemblyPath: path));
-        await using var second = await rig.OpenAsync(rig.RequestFor(assemblyPath: path));
+        var first = await rig.OpenAsync(rig.RequestFor(assemblyPath: path));
+        var second = await rig.OpenAsync(rig.RequestFor(assemblyPath: path));
         await File.WriteAllBytesAsync(path, [9, 8, 7, 6], TestContext.Current.CancellationToken);
-        await using var third = await rig.OpenAsync(rig.RequestFor(assemblyPath: path));
+        var third = await rig.OpenAsync(rig.RequestFor(assemblyPath: path));
 
         var hashes = rig.Calls.RequestsTo<OpenScopeRequest>(ScopeTargets.Open).Select(request => request.Grant.AssemblySha256).ToList();
         hashes.Should().HaveCount(3);
@@ -162,7 +164,7 @@ public sealed class PooledScopesTests
     public async Task A_scope_is_served_by_the_replica_it_was_opened_on()
     {
         await using var rig = await ScopeRig.StartAsync();
-        await using var scope = await rig.OpenAsync();
+        var scope = await rig.OpenAsync();
         var first = rig.Replica;
 
         await rig.RelaunchAsync(2);
@@ -179,7 +181,7 @@ public sealed class PooledScopesTests
     public async Task A_scope_call_after_its_replica_is_lost_fails_as_pool_not_running_without_reaching_a_session()
     {
         await using var rig = await ScopeRig.StartAsync();
-        await using var scope = await rig.OpenAsync();
+        var scope = await rig.OpenAsync();
         await rig.LoseReplicaAsync();
 
         var call = () => EchoAsync(scope);
@@ -194,7 +196,7 @@ public sealed class PooledScopesTests
     public async Task A_scope_call_carries_the_type_owner_and_its_binding()
     {
         await using var rig = await ScopeRig.StartAsync();
-        await using var scope = await rig.OpenAsync();
+        var scope = await rig.OpenAsync();
         var work = PoolOwners.TypeWork(scope.PluginTypeId, "blocks");
 
         await EchoAsync(scope).WaitAsync(HangGuard);
@@ -210,13 +212,13 @@ public sealed class PooledScopesTests
     public async Task Calls_under_a_work_owner_do_not_take_the_places_of_the_type_s_other_calls()
     {
         await using var rig = await ScopeRig.StartAsync();
-        await using var scope = await rig.OpenAsync();
+        var scope = await rig.OpenAsync();
         var work = PoolOwners.TypeWork(scope.PluginTypeId, "blocks");
         var parked = Enumerable.Range(0, PoolCallLimits.MaxOutstandingPerOwner).Select(_ => ParkAsync(scope, owner: work)).ToList();
         await rig.Pool.WaitForParkedAsync(PoolCallLimits.MaxOutstandingPerOwner).WaitAsync(HangGuard);
 
         await EchoAsync(scope).WaitAsync(HangGuard);
-        await using var another = await rig.OpenAsync();
+        var another = await rig.OpenAsync();
 
         another.BindingId.Should().NotBe(scope.BindingId);
         rig.Pool.ReleaseParked(PoolCallLimits.MaxOutstandingPerOwner);
@@ -230,7 +232,7 @@ public sealed class PooledScopesTests
         var fakes = PoolHostFakes.Create();
         fakes.Host.GrantedPermissions.Returns(new List<string>());
 
-        await using var scope = await rig.OpenAsync(rig.RequestFor(fakes.Host));
+        var scope = await rig.OpenAsync(rig.RequestFor(fakes.Host));
 
         var grant = rig.Calls.RequestsTo<OpenScopeRequest>(ScopeTargets.Open).Single().Grant;
         grant.Facades.Should().BeEmpty();
@@ -243,7 +245,7 @@ public sealed class PooledScopesTests
     {
         await using var rig = await ScopeRig.StartAsync();
 
-        await using var scope = await rig.OpenAsync();
+        var scope = await rig.OpenAsync();
 
         var sent = rig.Calls.RequestsTo<OpenScopeRequest>(ScopeTargets.Open).Single();
         scope.AssemblySha256.Should().Be(sent.Grant.AssemblySha256).And.NotBeEmpty();
@@ -256,7 +258,7 @@ public sealed class PooledScopesTests
     public async Task A_call_without_a_deadline_ends_only_with_its_token_or_with_the_scope()
     {
         await using var rig = await ScopeRig.StartAsync();
-        await using var scope = await rig.OpenAsync();
+        var scope = await rig.OpenAsync();
         using var cancel = new CancellationTokenSource();
         var cancelled = ParkAsync(scope, cancel.Token);
         var lost = ParkAsync(scope);
@@ -269,7 +271,7 @@ public sealed class PooledScopesTests
         rig.Calls.OptionsOf(FakePool.ParkTarget).Should().OnlyContain(options => options.Deadline == null);
 
         await cancel.CancelAsync();
-        await cancelled.Awaiting(task => task).Should().ThrowAsync<OperationCanceledException>();
+        await cancelled.Awaiting(task => task.WaitAsync(HangGuard)).Should().ThrowAsync<OperationCanceledException>();
         lost.IsCompleted.Should().BeFalse();
 
         await rig.LoseReplicaAsync();
@@ -286,7 +288,7 @@ public sealed class PooledScopesTests
         fakes.Host.Has<IDeviceReadAccess>().Returns(true);
         var request = rig.RequestFor(fakes.Host);
 
-        await using var scope = await rig.OpenAsync(request);
+        var scope = await rig.OpenAsync(request);
 
         var grant = rig.Calls.RequestsTo<OpenScopeRequest>(ScopeTargets.Open).Single().Grant;
         grant.Facades.Should().Equal(HostFacades.DevicesRead);
@@ -300,7 +302,7 @@ public sealed class PooledScopesTests
     {
         await using var rig = await ScopeRig.StartAsync();
 
-        await using var scope = await rig.OpenAsync();
+        var scope = await rig.OpenAsync();
 
         (rig.Calls.RequestsTo<OpenScopeRequest>(ScopeTargets.Open).Single().Grant.Egress is null).Should().BeTrue();
     }
@@ -315,12 +317,63 @@ public sealed class PooledScopesTests
         var scope = await rig.OpenAsync(rig.RequestFor(fakes.Host, subjectId: subjectId));
         var settings = rig.Calls.RequestsTo<OpenScopeRequest>(ScopeTargets.Open).Single().Grant.Egress!;
         PoolEgressGrant? Authenticate() => rig.Parts.Grants.Authenticate(Encoding.UTF8.GetBytes(settings.Username), Encoding.UTF8.GetBytes(settings.Password));
-        Authenticate().Should().NotBeNull();
-        settings.Username.Should().Be(subjectId.ToString("N"));
-
-        await scope.DisposeAsync();
+        try
+        {
+            Authenticate().Should().NotBeNull();
+            settings.Username.Should().Be(subjectId.ToString("N"));
+        }
+        finally
+        {
+            await rig.CloseAsync(scope);
+        }
 
         Authenticate().Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Host_services_that_throw_while_the_grant_is_built_leave_no_binding_and_no_egress_grant()
+    {
+        await using var rig = await ScopeRig.StartAsync();
+        var subjectId = Guid.NewGuid();
+        var fakes = PoolHostFakes.Create();
+        fakes.Host.TryGet<PluginEgressGate>().Returns(NewGate(subjectId));
+        fakes.Host.GrantedPermissions.Returns(_ => ThrowingPermissions());
+
+        var open = () => rig.OpenAsync(rig.RequestFor(fakes.Host, subjectId: subjectId));
+
+        await open.Should().ThrowAsync<InvalidOperationException>();
+        rig.Parts.Grants.Count.Should().Be(0);
+        rig.Opened.Should().BeEmpty();
+        rig.Closed.Should().BeEmpty();
+        rig.Calls.CountOf(ScopeTargets.Open).Should().Be(0);
+        rig.Calls.CountOf(ScopeTargets.Close).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_cancelled_open_does_not_wait_for_the_close()
+    {
+        await using var rig = await ScopeRig.StartAsync();
+        var opening = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var closeParked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.OnOpen = async (_, cancellationToken) =>
+        {
+            opening.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+        };
+        rig.OnClose = async (_, cancellationToken) =>
+        {
+            closeParked.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+        };
+        using var cancel = new CancellationTokenSource();
+        var open = rig.Scopes.OpenAsync(rig.RequestFor(), cancel.Token);
+        await opening.Task.WaitAsync(HangGuard);
+
+        await cancel.CancelAsync();
+
+        await open.Awaiting(task => task.WaitAsync(HangGuard)).Should().ThrowAsync<OperationCanceledException>();
+        await closeParked.Task.WaitAsync(HangGuard);
+        rig.Bindings.Find(rig.Opened.Single().BindingId, rig.Replica.ReplicaId).Should().BeNull();
     }
 
     [Fact]
@@ -329,8 +382,8 @@ public sealed class PooledScopesTests
         await using var rig = await ScopeRig.StartAsync();
         var scope = await rig.OpenAsync();
 
-        await scope.DisposeAsync();
-        await scope.DisposeAsync();
+        await rig.CloseAsync(scope);
+        await rig.CloseAsync(scope);
 
         rig.Closed.Should().ContainSingle(closed => closed.BindingId == scope.BindingId);
         rig.Cleanup.Calls.Should().ContainSingle(binding => binding.BindingId == scope.BindingId);
@@ -347,12 +400,26 @@ public sealed class PooledScopesTests
         var scope = await rig.OpenAsync();
         rig.FailClose = true;
 
-        var dispose = async () => await scope.DisposeAsync();
+        var dispose = () => rig.CloseAsync(scope);
 
         await dispose.Should().NotThrowAsync();
         rig.Bindings.Find(scope.BindingId, rig.Replica.ReplicaId).Should().BeNull();
         rig.Cleanup.Calls.Should().ContainSingle(binding => binding.BindingId == scope.BindingId);
         rig.Logs.Entries.Should().Contain(entry => entry.Level == LogLevel.Warning && entry.Message.Contains(scope.BindingId.ToString("N")));
+    }
+
+    [Fact]
+    public async Task A_close_that_fails_with_an_exception_that_is_not_a_pool_failure_is_logged_and_not_thrown()
+    {
+        await using var rig = await ScopeRig.StartAsync();
+        var scope = await rig.OpenAsync();
+        rig.CallFault = target => target == ScopeTargets.Close ? new InvalidOperationException("the caller broke") : null;
+
+        var dispose = () => rig.CloseAsync(scope);
+
+        await dispose.Should().NotThrowAsync();
+        rig.Bindings.Find(scope.BindingId, rig.Replica.ReplicaId).Should().BeNull();
+        rig.Logs.Entries.Should().Contain(entry => entry.Level == LogLevel.Warning && entry.Message.Contains(nameof(InvalidOperationException)));
     }
 
     [Fact]
@@ -371,7 +438,7 @@ public sealed class PooledScopesTests
         await rig.Pool.WaitForParkedAsync(PoolCallLimits.MaxUrgentOutstanding).WaitAsync(HangGuard);
 
         var scope = await rig.OpenAsync();
-        await scope.DisposeAsync().AsTask().WaitAsync(HangGuard);
+        await rig.CloseAsync(scope);
 
         rig.Calls.ClassOf(ScopeTargets.Open).Should().Equal(PoolCallClass.Normal);
         rig.Calls.ClassOf(ScopeTargets.Close).Should().Equal(PoolCallClass.Normal);
@@ -413,7 +480,7 @@ public sealed class PooledScopesTests
         await using var rig = await ScopeRig.StartAsync();
         rig.FailRelease = true;
 
-        var release = () => rig.Scopes.ReleaseTypeAsync(ScopeRig.TypeId, CancellationToken.None);
+        var release = () => rig.Scopes.ReleaseTypeAsync(ScopeRig.TypeId, CancellationToken.None).WaitAsync(HangGuard);
 
         await release.Should().NotThrowAsync();
         rig.Logs.Entries.Should().Contain(entry => entry.Level == LogLevel.Warning && entry.Message.Contains(ScopeRig.TypeId));

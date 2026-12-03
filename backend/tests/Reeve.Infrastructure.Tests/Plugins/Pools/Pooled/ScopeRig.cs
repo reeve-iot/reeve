@@ -36,6 +36,7 @@ internal sealed class ScopeRig : IAsyncDisposable
     private readonly TaskCompletionSource<PoolReplica> published = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly CountingSignals signals = new();
     private readonly List<string> files = [];
+    private readonly List<PooledScope> opened = [];
 
     private ScopeRig(PooledEgressParts parts, string[] listed)
     {
@@ -43,7 +44,7 @@ internal sealed class ScopeRig : IAsyncDisposable
         Cleanup = new RecordingCleanup();
         Bindings = new PooledBindings([parts.Grants, Cleanup], NullLogger<PooledBindings>.Instance);
         loggers = LoggerFactory.Create(builder => builder.AddProvider(Logs).SetMinimumLevel(LogLevel.Trace));
-        replicas = new ObservedReplicas(() => Supervisor.Supervisor);
+        replicas = new ObservedReplicas(() => Supervisor.Supervisor, target => CallFault?.Invoke(target));
         var calls = new PoolCalls(() => replicas);
         var leases = new PooledLeases(calls, Options.Create(new ClusterMutexOptions()), new FakeTimeProvider(), NullLogger<PooledLeases>.Instance, new FakeHostLifetime());
         Supervisor = new SupervisorRig(options => options.HeartbeatSeconds = SessionHeartbeatSeconds, new LeaseHostEndpoints(new HostEndpoints(Bindings, NullLogger<HostEndpoints>.Instance), leases));
@@ -71,6 +72,10 @@ internal sealed class ScopeRig : IAsyncDisposable
     public PoolReplica Replica { get; private set; } = null!;
 
     public Func<OpenScopeRequest, CancellationToken, Task>? OnOpen { get; set; }
+
+    public Func<ScopeRef, CancellationToken, Task>? OnClose { get; set; }
+
+    public Func<string, Exception?>? CallFault { get; set; }
 
     public bool FailOpen { get; set; }
 
@@ -133,8 +138,18 @@ internal sealed class ScopeRig : IAsyncDisposable
         return path;
     }
 
-    public async Task<PooledScope> OpenAsync(PooledScopeRequest? request = null) =>
-        await Scopes.OpenAsync(request ?? RequestFor(), CancellationToken.None).WaitAsync(HangGuard);
+    public async Task<PooledScope> OpenAsync(PooledScopeRequest? request = null)
+    {
+        var scope = await Scopes.OpenAsync(request ?? RequestFor(), CancellationToken.None).WaitAsync(HangGuard);
+        lock (opened)
+        {
+            opened.Add(scope);
+        }
+
+        return scope;
+    }
+
+    public Task CloseAsync(PooledScope scope) => scope.DisposeAsync().AsTask().WaitAsync(HangGuard);
 
     public Task<JsonElement> HostCallAsync<TRequest>(string target, TRequest request, JsonTypeInfo<TRequest> info, Guid bindingId) =>
         Pool.CallHostAsync(target, JsonSerializer.SerializeToElement(request, info), BindingMeta.Of(bindingId)).WaitAsync(HangGuard);
@@ -146,6 +161,17 @@ internal sealed class ScopeRig : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         Pool.ReleaseParked(64);
+        PooledScope[] scopes;
+        lock (opened)
+        {
+            scopes = [.. opened];
+        }
+
+        foreach (var scope in scopes)
+        {
+            await CloseAsync(scope);
+        }
+
         await Supervisor.DisposeAsync();
         await Parts.DisposeAsync();
         loggers.Dispose();
@@ -169,11 +195,16 @@ internal sealed class ScopeRig : IAsyncDisposable
 
             return FailOpen ? throw new PoolCallException("plugin_failed", "The fixture refuses to open.") : new PoolEmpty();
         });
-        session.Handle(ScopeTargets.Close, PoolPluginJson.Default.ScopeRef, empty, (request, _, _) =>
+        session.Handle(ScopeTargets.Close, PoolPluginJson.Default.ScopeRef, empty, async (request, _, cancellationToken) =>
         {
             Closed.Enqueue(request);
             signals.Raise("close");
-            return FailClose ? throw new PoolCallException("plugin_failed", "The fixture refuses to close.") : Task.FromResult(new PoolEmpty());
+            if (OnClose is { } hook)
+            {
+                await hook(request, cancellationToken);
+            }
+
+            return FailClose ? throw new PoolCallException("plugin_failed", "The fixture refuses to close.") : new PoolEmpty();
         });
         session.Handle(ScopeTargets.Release, PoolPluginJson.Default.TypeReleaseRequest, empty, (request, _, _) =>
         {
@@ -195,7 +226,7 @@ internal sealed class ScopeRig : IAsyncDisposable
             throw new NotSupportedException();
     }
 
-    private sealed class ObservedReplicas(Func<IPoolReplicas> inner) : IPoolReplicas
+    private sealed class ObservedReplicas(Func<IPoolReplicas> inner, Func<string, Exception?> fault) : IPoolReplicas
     {
         private readonly object gate = new();
         private readonly Dictionary<PoolReplicaId, RecordingPoolCaller> callers = [];
@@ -228,12 +259,26 @@ internal sealed class ScopeRig : IAsyncDisposable
             {
                 if (!callers.TryGetValue(replica.ReplicaId, out var caller))
                 {
-                    callers[replica.ReplicaId] = caller = new RecordingPoolCaller(replica.Caller);
+                    callers[replica.ReplicaId] = caller = new RecordingPoolCaller(new FaultingCaller(replica.Caller, fault));
                 }
 
                 return replica with { Caller = caller };
             }
         }
+    }
+
+    private sealed class FaultingCaller(IPoolCaller inner, Func<string, Exception?> fault) : IPoolCaller
+    {
+        public Task<TResponse> CallAsync<TRequest, TResponse>(
+            string target,
+            TRequest request,
+            JsonTypeInfo<TRequest> requestInfo,
+            JsonTypeInfo<TResponse> responseInfo,
+            PoolCallOptions options,
+            CancellationToken cancellationToken) =>
+            fault(target) is { } exception
+                ? Task.FromException<TResponse>(exception)
+                : inner.CallAsync(target, request, requestInfo, responseInfo, options, cancellationToken);
     }
 
     private sealed class CountingSignals

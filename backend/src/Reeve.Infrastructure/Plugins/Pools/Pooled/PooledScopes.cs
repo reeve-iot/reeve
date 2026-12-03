@@ -36,8 +36,16 @@ internal sealed partial class PooledScopes(
         var hash = await PluginAssemblyHash.ComputeAsync(request.AssemblyPath, cancellationToken).ConfigureAwait(false);
         var bound = new PooledBinding(PooledBindingKind.Type, request.PluginTypeId, request.SubjectId, replica.ReplicaId, request.HostServices);
         var settings = egress.Open(bound);
+        ScopeGrant grant;
         try
         {
+            grant = ScopeGrants.From(
+                request.PluginTypeId,
+                request.AssemblyPath,
+                hash,
+                request.HostServices,
+                PooledFacades.NamesHeldBy(request.HostServices, PooledBindingKind.Type),
+                settings);
             bindings.Bind(bound);
         }
         catch
@@ -54,13 +62,6 @@ internal sealed partial class PooledScopes(
             throw;
         }
 
-        var grant = ScopeGrants.From(
-            request.PluginTypeId,
-            request.AssemblyPath,
-            hash,
-            request.HostServices,
-            PooledFacades.NamesHeldBy(request.HostServices, PooledBindingKind.Type),
-            settings);
         try
         {
             await calls.CallAsync(
@@ -80,7 +81,7 @@ internal sealed partial class PooledScopes(
         catch (Exception exception)
         {
             bindings.Unbind(bound);
-            await PooledScope.CloseRemoteAsync(calls, logger, bound.ReplicaId, bound.BindingId, request.PluginTypeId).ConfigureAwait(false);
+            _ = PooledScope.CloseRemoteAsync(calls, logger, bound.ReplicaId, bound.BindingId, request.PluginTypeId);
             if (exception is PoolCallException unanswered)
             {
                 throw PooledCallFailures.Map(unanswered);

@@ -105,6 +105,35 @@ public sealed class PoolTypeHostTests
     }
 
     [Fact]
+    public async Task An_open_whose_call_was_cancelled_before_it_was_admitted_opens_no_scope()
+    {
+        var guard = TimeSpan.FromSeconds(60);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var proceed = new ManualResetEventSlim();
+        await using var rig = await PoolRig.StartAsync(typeContextCreated: _ =>
+        {
+            entered.TrySetResult();
+            proceed.Wait(guard).Should().BeTrue("the open was released");
+        });
+        var binding = Guid.NewGuid();
+        using var cancel = new CancellationTokenSource();
+        var opening = rig.OpenScopeAsync(binding, cancellationToken: cancel.Token);
+        await entered.Task.WaitAsync(guard);
+
+        await cancel.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => opening.WaitAsync(guard));
+        var processed = await Assert.ThrowsAsync<PoolCallException>(() => rig.HealthAsync(Guid.NewGuid()).WaitAsync(guard));
+        processed.Code.Should().Be(PluginCallCodes.InstanceUnknown);
+        proceed.Set();
+
+        var late = await Assert.ThrowsAsync<PoolCallException>(() => rig.ProbeAsync(binding).WaitAsync(guard));
+        late.Code.Should().Be(PluginCallCodes.InstanceUnknown);
+        rig.Types.ScopeCount.Should().Be(0);
+        await rig.ReleaseTypeAsync("pool-fixture").WaitAsync(guard);
+        rig.Types.ContextCount.Should().Be(0);
+    }
+
+    [Fact]
     public async Task A_call_for_a_closed_scope_is_refused_without_running_plugin_code()
     {
         await using var rig = await PoolRig.StartAsync();

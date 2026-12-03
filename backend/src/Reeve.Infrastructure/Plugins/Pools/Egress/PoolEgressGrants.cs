@@ -143,6 +143,8 @@ internal sealed class PoolEgressGrants(ILogger<PoolEgressGrants> logger) : IPool
     [SingleNodeState("The credentials of the pooled instances this process supervises, keyed by their binding. Another replica serves its own instances, and a restarted process starts with none because every start of an instance makes new ones.")]
     private readonly ConcurrentDictionary<PooledBinding, PoolEgressGrant> grants = new();
 
+    internal int Count => grants.Count;
+
     public PoolEgressCredentials? Open(PooledBinding binding)
     {
         var gate = binding.HostServices.TryGet<PluginEgressGate>();

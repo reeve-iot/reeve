@@ -49,9 +49,9 @@ public sealed partial class PoolTypeHost(IPoolCaller host, TimeProvider timeProv
     public void Register(PoolSession session)
     {
         var empty = PoolProtocolJson.Default.PoolEmpty;
-        session.Handle(ScopeTargets.Open, PoolPluginJson.Default.OpenScopeRequest, empty, async (request, _, _) =>
+        session.Handle(ScopeTargets.Open, PoolPluginJson.Default.OpenScopeRequest, empty, async (request, _, cancellationToken) =>
         {
-            await OpenAsync(request).ConfigureAwait(false);
+            await OpenAsync(request, cancellationToken).ConfigureAwait(false);
             return new PoolEmpty();
         });
         session.Handle(ScopeTargets.Close, PoolPluginJson.Default.ScopeRef, empty, async (request, _, token) =>
@@ -159,7 +159,7 @@ public sealed partial class PoolTypeHost(IPoolCaller host, TimeProvider timeProv
             : throw new PoolCallException(PluginCallCodes.InstanceUnknown, $"The binding {bindingId:N} is not open in this pool.");
     }
 
-    private async Task OpenAsync(OpenScopeRequest request)
+    private async Task OpenAsync(OpenScopeRequest request, CancellationToken cancellationToken)
     {
         var grant = request.Grant;
         if (string.IsNullOrEmpty(grant.PluginTypeId))
@@ -174,7 +174,7 @@ public sealed partial class PoolTypeHost(IPoolCaller host, TimeProvider timeProv
         {
             lock (gate)
             {
-                Admit(request, services, retired);
+                Admit(request, services, retired, cancellationToken);
             }
         }
         catch
@@ -188,7 +188,7 @@ public sealed partial class PoolTypeHost(IPoolCaller host, TimeProvider timeProv
         }
     }
 
-    private void Admit(OpenScopeRequest request, PoolHostServices services, List<PoolTypeContext> retired)
+    private void Admit(OpenScopeRequest request, PoolHostServices services, List<PoolTypeContext> retired, CancellationToken cancellationToken)
     {
         var grant = request.Grant;
         if (stopping)
@@ -204,6 +204,7 @@ public sealed partial class PoolTypeHost(IPoolCaller host, TimeProvider timeProv
         }
 
         var context = FindOrLoad(grant);
+        cancellationToken.ThrowIfCancellationRequested();
         foreach (var other in contexts[grant.PluginTypeId].Where(other => other != context).ToList())
         {
             other.Superseded = true;
