@@ -13,6 +13,8 @@ namespace Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
 
 public sealed class PoolEgressProxyTests
 {
+    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
+
     private const string TargetHost = "target.example.test";
 
     [Fact]
@@ -477,7 +479,7 @@ public sealed class PoolEgressProxyTests
 
             held.EndOneDial();
             var ended = await Awaited.For(Task.WhenAny(dialing.Select(client => client.ReplyTask())), "a dial to end");
-            (await ended).Should().Be(Socks5Reply.HostUnreachable);
+            (await ended.WaitAsync(HangGuard)).Should().Be(Socks5Reply.HostUnreachable);
             dialing.Add(await held.StartAsync(instance));
             await held.WaitForDialsAsync(PoolEgressLimits.MaxDialsPerInstance + 1);
         }

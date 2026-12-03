@@ -274,7 +274,7 @@ public sealed class PoolSessionCallTests
         await pair.StartAsync();
         var held = pair.GateA.HoldNextWrite();
         var first = pair.A.CallAsync("echo", Json("1"));
-        await held;
+        await held.WaitAsync(HangGuard);
         var queued = pair.A.CallAsync("echo", Json("2"));
 
         await pair.StopAAsync();
@@ -300,7 +300,7 @@ public sealed class PoolSessionCallTests
         await pair.StartAsync();
         var held = pair.GateA.HoldNextWrite();
         var first = pair.A.CallAsync("echo", Json("1"));
-        await held;
+        await held.WaitAsync(HangGuard);
         using var cancellation = new CancellationTokenSource();
         var queued = pair.A.CallAsync("never", Json("2"), cancellationToken: cancellation.Token);
 
@@ -322,7 +322,7 @@ public sealed class PoolSessionCallTests
         await pair.StartAsync();
         var held = pair.GateA.HoldNextWrite();
         var first = pair.A.CallAsync("echo", Json("1"));
-        await held;
+        await held.WaitAsync(HangGuard);
         var queued = pair.A.CallAsync("echo", Json("2"), deadline: TimeSpan.FromSeconds(2));
 
         pair.TimeA.Advance(TimeSpan.FromSeconds(2));
@@ -341,7 +341,7 @@ public sealed class PoolSessionCallTests
         pair.B.Handle("echo", (_, payload, _) => Task.FromResult(payload));
         await pair.StartAsync();
 
-        var large = () => pair.A.CallAsync("large", Json("null")).WaitAsync(TimeSpan.FromSeconds(60));
+        var large = () => pair.A.CallAsync("large", Json("null")).WaitAsync(HangGuard);
 
         (await large.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.ResponseTooLarge);
         (await pair.A.CallAsync("echo", Json("1"))).GetInt32().Should().Be(1);
@@ -389,7 +389,7 @@ public sealed class PoolSessionCallTests
         {
             try
             {
-                return await pair.A.CallAsync("log", Json(payload)).WaitAsync(TimeSpan.FromSeconds(60));
+                return await pair.A.CallAsync("log", Json(payload)).WaitAsync(HangGuard);
             }
             catch (TimeoutException)
             {
@@ -419,7 +419,7 @@ public sealed class PoolSessionCallTests
             Protocol.Plugins.PoolPluginJson.Default.CacheSetRequest,
             Protocol.Plugins.PoolPluginJson.Default.CacheSetRequest);
 
-        var thrown = (await call.Should().ThrowAsync<PoolCallException>().WaitAsync(TimeSpan.FromSeconds(60))).Which;
+        var thrown = (await call.Should().ThrowAsync<PoolCallException>().WaitAsync(HangGuard)).Which;
         thrown.Code.Should().Be(PoolCallCodes.MalformedResponse);
         thrown.Message.Should().Contain("CacheSetRequest").And.Contain("'key'").And.NotContain("recognisable-value");
     }
@@ -443,7 +443,7 @@ public sealed class PoolSessionCallTests
             Protocol.Plugins.PoolPluginJson.Default.CacheSetRequest,
             Protocol.Plugins.PoolPluginJson.Default.CacheSetRequest);
 
-        var thrown = (await call.Should().ThrowAsync<PoolCallException>().WaitAsync(TimeSpan.FromSeconds(60))).Which;
+        var thrown = (await call.Should().ThrowAsync<PoolCallException>().WaitAsync(HangGuard)).Which;
         thrown.Code.Should().Be(PoolCallCodes.MalformedRequest);
         thrown.Message.Should().Contain("CacheSetRequest").And.Contain("'key'").And.NotContain("recognisable-value");
         invoked.Should().Be(0);
@@ -607,7 +607,7 @@ public sealed class PoolSessionCallTests
         pair.B.Handle("echo", (_, payload, _) => Task.FromResult(payload));
         await pair.StartAsync();
 
-        var large = () => pair.A.CallAsync("echo", Json("\"" + new string('x', PoolFrameCodec.MaxFrameBytes) + "\"")).WaitAsync(TimeSpan.FromSeconds(60));
+        var large = () => pair.A.CallAsync("echo", Json("\"" + new string('x', PoolFrameCodec.MaxFrameBytes) + "\"")).WaitAsync(HangGuard);
 
         var thrown = (await large.Should().ThrowAsync<PoolCallException>()).Which;
         thrown.Code.Should().Be(PoolCallCodes.RequestTooLarge);
@@ -626,7 +626,7 @@ public sealed class PoolSessionCallTests
         var empty = PoolProtocolJson.ToFrame(PoolFrameKind.Request, new PoolRequest(1, "echo", Json("\"\""), null, null), PoolProtocolJson.Default.PoolRequest);
         var fill = PoolFrameCodec.MaxFrameBytes - (empty.Payload.Length + 1) + excess;
 
-        var call = () => pair.A.CallAsync("echo", Json("\"" + new string('x', fill) + "\"")).WaitAsync(TimeSpan.FromSeconds(60));
+        var call = () => pair.A.CallAsync("echo", Json("\"" + new string('x', fill) + "\"")).WaitAsync(HangGuard);
 
         if (fits)
         {

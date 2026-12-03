@@ -10,6 +10,8 @@ namespace Reeve.PluginHost.Protocol.Tests;
 
 public sealed class PoolHandshakeTests
 {
+    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
+
     private static readonly Guid ReplicaId = Guid.Parse("6f0c1d3e-2b4a-4c5d-8e7f-0a1b2c3d4e5f");
 
     private static PoolHello HelloFor(string build) => new(build, "default", ReplicaId, 4242);
@@ -59,7 +61,7 @@ public sealed class PoolHandshakeTests
         var result = await PoolHandshake.AcceptAsync(streams.BInput, streams.BOutput, PoolBuild.Current, 5, _ => null, time, CancellationToken.None);
 
         result.Accepted.Should().BeTrue();
-        (await ack).Accepted.Should().BeTrue();
+        (await ack.WaitAsync(HangGuard)).Accepted.Should().BeTrue();
     }
 
     [Fact]
@@ -76,7 +78,7 @@ public sealed class PoolHandshakeTests
         var result = await PoolHandshake.AcceptAsync(streams.BInput, streams.BOutput, PoolBuild.Current, 5, _ => null, time, CancellationToken.None);
 
         result.Refusal.Should().Be("build_mismatch");
-        (await ack).Refusal.Should().Be("build_mismatch");
+        (await ack.WaitAsync(HangGuard)).Refusal.Should().Be("build_mismatch");
     }
 
     [Theory]
@@ -100,7 +102,7 @@ public sealed class PoolHandshakeTests
         var result = await PoolHandshake.AcceptAsync(streams.BInput, streams.BOutput, "1.2.0+abc", 5, _ => null, time, CancellationToken.None);
 
         result.Refusal.Should().Be("build_mismatch");
-        (await ack).Refusal.Should().Be("build_mismatch");
+        (await ack.WaitAsync(HangGuard)).Refusal.Should().Be("build_mismatch");
     }
 
     [Fact]

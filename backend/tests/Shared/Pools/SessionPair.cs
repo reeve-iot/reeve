@@ -6,6 +6,8 @@ namespace Reeve.PluginHost.Protocol.Tests;
 
 public sealed class SessionPair : IAsyncDisposable
 {
+    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
+
     private readonly DuplexStreams streams = new();
     private readonly CancellationTokenSource shutdown = new();
     private readonly CancellationTokenSource stopA = new();
@@ -46,12 +48,12 @@ public sealed class SessionPair : IAsyncDisposable
         await shutdown.CancelAsync();
         if (runA is not null)
         {
-            await runA;
+            await runA.WaitAsync(HangGuard);
         }
 
         if (runB is not null)
         {
-            await runB;
+            await runB.WaitAsync(HangGuard);
         }
 
         await A.DisposeAsync();

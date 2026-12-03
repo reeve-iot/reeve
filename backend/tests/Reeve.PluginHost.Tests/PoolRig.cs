@@ -73,6 +73,7 @@ internal sealed class PoolRig : IAsyncDisposable
 
     public CreateInstanceRequest CreateRequest(Guid instanceId, ProbeFile? probe = null, params (string Key, string Value)[] config)
     {
+        config = PoolFixtureGates.WithStartGate(config, () => Path.Combine(Path.GetDirectoryName((probe ?? NewProbe()).Path)!, $"start-{instanceId:N}.gate"));
         var values = config.ToDictionary(pair => pair.Key, pair => pair.Value);
         if (config.Any(PoolFixtureGates.Hangs))
         {

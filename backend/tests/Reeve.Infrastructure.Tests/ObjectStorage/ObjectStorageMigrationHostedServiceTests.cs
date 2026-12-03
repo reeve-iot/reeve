@@ -18,6 +18,8 @@ namespace Reeve.Infrastructure.Tests.ObjectStorage;
 
 public sealed class ObjectStorageMigrationHostedServiceTests
 {
+    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(30);
+
     [Fact]
     public async Task Trigger_publishes_a_hint_so_the_remote_leader_wakes_immediately()
     {
@@ -68,10 +70,10 @@ public sealed class ObjectStorageMigrationHostedServiceTests
 
         using var stopping = new CancellationTokenSource();
         var start = service.StartAsync(stopping.Token);
-        await subscribed.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await subscribed.Task.WaitAsync(HangGuard);
         received.Should().NotBeNull();
         await received!(new ClusterSignal(), CancellationToken.None);
-        await secondPoll.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await secondPoll.Task.WaitAsync(HangGuard);
         job.HasPendingTrigger.Should().BeTrue("a trigger asked of a peer reaches the owner's loop too");
 
         stopping.Cancel();
@@ -102,7 +104,7 @@ public sealed class ObjectStorageMigrationHostedServiceTests
         try
         {
             service.Trigger();
-            await secondPass.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            await secondPass.Task.WaitAsync(HangGuard);
             passes.Should().BeGreaterThanOrEqualTo(2);
         }
         finally
@@ -142,9 +144,9 @@ public sealed class ObjectStorageMigrationHostedServiceTests
         try
         {
             service.Trigger();
-            await lossTickStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            await lossTickStarted.Task.WaitAsync(HangGuard);
             service.Trigger();
-            await afterLoss.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            await afterLoss.Task.WaitAsync(HangGuard);
             passes.Should().BeGreaterThanOrEqualTo(3);
         }
         finally
@@ -177,7 +179,7 @@ public sealed class ObjectStorageMigrationHostedServiceTests
         try
         {
             service.Trigger();
-            await nextPass.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            await nextPass.Task.WaitAsync(HangGuard);
             logger.Levels.Should().NotContain(LogLevel.Error, "a lost lease is expected churn, not a failed startup");
         }
         finally

@@ -36,9 +36,9 @@ internal sealed class SupervisorRig : IAsyncDisposable
 
     public async Task<(FakePoolProcess Process, FakePool Pool, PoolReplica Replica)> PublishAsync(int launchNumber)
     {
-        var process = await Launcher.LaunchNumberAsync(launchNumber);
+        var process = await Launcher.LaunchNumberAsync(launchNumber).WaitAsync(HangGuard);
         var pool = await ConnectAsync(process);
-        var replica = await Supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None);
+        var replica = await Supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
         return (process, pool, replica);
     }
 

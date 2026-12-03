@@ -176,7 +176,7 @@ public sealed class PoolEgressGrantsTests
 
             await FluentActions.Awaiting(() => closing.WaitAsync(HangGuard)).Should().NotThrowAsync<TimeoutException>("closing must not wait for callbacks on the closed token");
             await FluentActions.Awaiting(() => entered.Task.WaitAsync(HangGuard)).Should().NotThrowAsync<TimeoutException>("the callback must run after the close");
-            var seen = await observed.Task;
+            var seen = await observed.Task.WaitAsync(HangGuard);
             seen.Authenticated.Should().BeFalse("the credentials are refused before the cancel is requested");
             seen.Entered.Should().BeFalse("no connection is let in before the cancel is requested");
         }

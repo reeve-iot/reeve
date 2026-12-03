@@ -9,7 +9,7 @@ internal static class PoolFixtureGates
             .Where(pair => pair.Key is "create" or "start" or "stop" or "dispose")
             .Select(pair => Prefixes.FirstOrDefault(prefix => pair.Value.StartsWith(prefix, StringComparison.Ordinal)) is { } prefix ? pair.Value[prefix.Length..] : null)
             .OfType<string>()
-            .Concat(config.Where(pair => pair.Key is "facade-cancel-after" or "facade-gate").Select(pair => pair.Value));
+            .Concat(config.Where(pair => pair.Key is "facade-cancel-after" or "facade-gate" or "start-gate").Select(pair => pair.Value));
 
     public static void ReleaseAll(IEnumerable<string> paths)
     {
@@ -23,5 +23,8 @@ internal static class PoolFixtureGates
     }
 
     public static bool Hangs((string Key, string Value) pair) =>
-        (pair.Key is "start" or "stop") && pair.Value == "hang";
+        pair.Key == "stop" && pair.Value == "hang";
+
+    public static (string Key, string Value)[] WithStartGate((string Key, string Value)[] config, Func<string> gatePath) =>
+        config.Any(pair => pair is { Key: "start", Value: "hang" }) ? [.. config, ("start-gate", gatePath())] : config;
 }

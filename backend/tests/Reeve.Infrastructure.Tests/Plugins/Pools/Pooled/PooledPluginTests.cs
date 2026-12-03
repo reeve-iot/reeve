@@ -229,7 +229,7 @@ public sealed class PooledPluginTests
         await rig.Calls.WaitForCallAsync(PluginTargets.Start);
         await cancellation.CancelAsync();
 
-        var failure = async () => await start;
+        var failure = async () => await start.WaitAsync(HangGuard);
         await failure.Should().ThrowAsync<OperationCanceledException>();
         instance.Binding.Should().BeNull();
         rig.Calls.CountOf(PluginTargets.Dispose).Should().Be(1);

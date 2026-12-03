@@ -29,7 +29,7 @@ public sealed class DotnetPoolProcessLauncherTests
         await using var session = StartSession(process, out var run, out var stop);
         var response = await session.CallAsync(PoolTargets.Ping, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolPingResponse);
         await stop.CancelAsync();
-        await run;
+        await run.WaitAsync(HangGuard);
 
         result.Accepted.Should().BeTrue();
         result.Hello!.PoolId.Should().Be("default");
@@ -77,7 +77,7 @@ public sealed class DotnetPoolProcessLauncherTests
 
         var response = await session.CallAsync(PoolTargets.Shutdown, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty);
         await stop.CancelAsync();
-        await run;
+        await run.WaitAsync(HangGuard);
         await process.ToPool.DisposeAsync();
         await process.FromPool.DisposeAsync();
 
@@ -93,7 +93,7 @@ public sealed class DotnetPoolProcessLauncherTests
         await using var session = StartSession(process, out var run, out var stop);
         await StartForegroundThreadPluginAsync(session);
         await stop.CancelAsync();
-        await run;
+        await run.WaitAsync(HangGuard);
 
         await process.ToPool.DisposeAsync();
         await process.FromPool.DisposeAsync();
@@ -111,7 +111,7 @@ public sealed class DotnetPoolProcessLauncherTests
 
         await session.CallAsync(PoolTargets.Shutdown, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty);
         await stop.CancelAsync();
-        await run;
+        await run.WaitAsync(HangGuard);
         await process.ToPool.DisposeAsync();
         await process.FromPool.DisposeAsync();
 

@@ -408,8 +408,8 @@ public sealed class PoolInstanceHostTests
 
         var stopping = rig.Host.StopAllAsync(CancellationToken.None);
         await File.WriteAllTextAsync(releaseCreate, "go");
-        await create;
-        await stopping;
+        await create.WaitAsync(HangGuard);
+        await stopping.WaitAsync(HangGuard);
 
         probe.Lines().Should().Contain(["stopped", "disposed"]);
         var failure = await Assert.ThrowsAsync<PoolCallException>(() => rig.HealthAsync(id));

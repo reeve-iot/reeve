@@ -138,8 +138,7 @@ public sealed class PooledLeaseEndToEndTests
             child.Kill();
         }
 
-        await cluster.Observed.WhenReleasedAsync(held.LeaseKey);
-        waiting.AllowRetry();
+        await AllowRetriesUntilTheSlotIsGrantedAsync(cluster, held.LeaseKey, waiting, attemptsBeforeTheKill: 2);
         await waiting.Probe.WaitForAsync("acquired", "the peer's plugin to acquire the lease the holder's pool left");
         var events = cluster.Observed.Events;
         var released = events.First(slot => slot.Kind == "release" && slot.Key == held.LeaseKey);
@@ -180,6 +179,25 @@ public sealed class PooledLeaseEndToEndTests
 
         await probe.WaitForAsync("acquired", "the restarted run to acquire its connection lease", 2);
         cluster.Slots.ValidRows(first.LeaseKey).Should().Be(1);
+    }
+
+    private static async Task AllowRetriesUntilTheSlotIsGrantedAsync(LeaseCluster cluster, string key, LeaseInstance waiting, int attemptsBeforeTheKill)
+    {
+        using var expiry = new CancellationTokenSource(LeaseCluster.Guard);
+        var attempts = attemptsBeforeTheKill;
+        while (true)
+        {
+            waiting.AllowRetry();
+            attempts++;
+            await cluster.Observed.WhenAttemptedAsync(key, attempts);
+            var outcome = cluster.Observed.Events.Where(slot => slot.Kind == "acquire" && slot.Key == key).ElementAt(attempts - 1).Outcome;
+            if (outcome == "Acquired")
+            {
+                return;
+            }
+
+            expiry.Token.ThrowIfCancellationRequested();
+        }
     }
 
     private static void Stop(int processId)

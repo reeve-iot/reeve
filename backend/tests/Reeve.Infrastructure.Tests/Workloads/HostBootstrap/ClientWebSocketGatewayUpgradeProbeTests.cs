@@ -16,7 +16,7 @@ public sealed class ClientWebSocketGatewayUpgradeProbeTests
     {
         await using var gateway = FakeGateway.Start("404 Not Found");
 
-        var outcome = await Probe.TryUpgradeAsync(Address(gateway.Port), CancellationToken.None);
+        var outcome = await Probe.TryUpgradeAsync(Address(gateway.Port), CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
 
         outcome.Reachable.Should().BeTrue();
         outcome.UpgradeSupported.Should().BeNull("the probe never dialled the workload's WebSocket route");
@@ -28,7 +28,7 @@ public sealed class ClientWebSocketGatewayUpgradeProbeTests
     {
         await using var gateway = FakeGateway.Start(FakeGateway.UpgradeBadAccept);
 
-        var outcome = await Probe.TryUpgradeAsync(Address(gateway.Port), CancellationToken.None);
+        var outcome = await Probe.TryUpgradeAsync(Address(gateway.Port), CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
 
         outcome.Reachable.Should().BeTrue();
         outcome.UpgradeSupported.Should().BeFalse();
