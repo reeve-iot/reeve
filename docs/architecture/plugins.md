@@ -604,8 +604,9 @@ instances of a plugin type named in `Plugins:Pools:Default:Types` run in it; eve
 runs exactly as the rest of this page describes. Each replica starts its own pool process and none is shared between
 replicas.
 
-Every deadline, timer and lease validity of the pool uses only monotonic time from the `TimeProvider` of the backend's
-dependency-injection container, so moving the application clock does not move them.
+Every deadline, timer and lease validity the backend keeps for a pool uses only monotonic time from the `TimeProvider`
+of the backend's dependency-injection container, and the pool process uses the system's monotonic time, so moving the
+application clock moves neither.
 
 ### The backend talks to the pool over two anonymous pipes
 
@@ -1159,12 +1160,16 @@ keyed by the instance's binding, not by the instance id, so a replaced binding i
 a handle of another binding is refused `handle_unknown`. Three kinds of handle of the storage exist: a read of an
 object, an upload and a key listing, and a subscription to a device state feed is a handle too, with a
 [limit of its own](#a-pooled-instances-device-state-feeds). An instance holds at most 64 handles in all, of which at
-most 4 are uploads, and the one that would exceed either limit is refused `handle_limit`. An upload is capped on its own because it holds the storage
-gate's lease from its open until its end, and the lease is a database connection inside a transaction for every backend.
-A lease that is held delays the drain of a storage migration, so an upload is bounded twice more: the instances bound to one pool replica
-hold at most 16 uploads together (`MaxUploadsPerReplica`), and the seventeenth is refused `handle_limit` until one ends by commit, close,
-idle timeout, lifetime or unbinding; and an upload lives at most 15 minutes from its open (`UploadLifetime`), however steadily it is
-fed. A second call on a handle that another call is using is refused `handle_busy`. The backend logs at Information the closing of a handle for idleness and, with a different message, its closing at the lifetime, naming the instance, the handle and the limit. A replica's place of an upload returns when its disposal has ended, which is after its storage hold is released.
+most 4 are uploads, and the one that would exceed either limit is refused `handle_limit`. An upload is capped on its
+own because it holds the storage gate's lease from its open until its end, and the lease is a database connection
+inside a transaction for every backend. A lease that is held delays the drain of a storage migration, so an upload is
+bounded twice more: the instances bound to one pool replica hold at most 16 uploads together (`MaxUploadsPerReplica`),
+and the seventeenth is refused `handle_limit` until one ends by commit, close, idle timeout, lifetime or unbinding;
+and an upload lives at most 15 minutes from its open (`UploadLifetime`), however steadily it is fed. A second call on
+a handle that another call is using is refused `handle_busy`. The backend logs at Information the closing of a handle
+for idleness and, with a different message, its closing at the lifetime, naming the instance, the handle and the
+limit. A replica's place of an upload returns when its disposal has ended, which is after its storage hold is
+released.
 
 A read, an upload or a listing that has not been in use for 2 minutes is closed, and the next call on it is
 `handle_unknown`. The 2 minutes count the time between the plugin's calls to the host for that handle, from the end of
@@ -1199,16 +1204,19 @@ cannot be read, in a pool or in process.
 
 An upload that ends before its last bytes were handed to the storage stores nothing. `write.open` opens the handle and
 then starts the storage's put over the reading end of the pipe, so a refused open takes nothing from the storage;
-`write.commit` ends the pipe and waits for the put, with a budget of 2 minutes, and answers its result or its failure. An
-upload that is closed, idle for 2 minutes, open for 15 minutes, left open when its instance ends, or failed in a chunk is aborted: the put's
-token is cancelled and the put is awaited, so the storage sees an aborted stream and keeps no part of the object. The
-same holds when the plugin's call fails or is cancelled and when the pool is lost. Once the commit has handed the end of
-the stream to the storage, a commit that is cancelled or runs out of its budget is ambiguous, because a rename or a
-transaction commit that has begun cannot be cancelled: the object may or may not be stored. Every backend stores a put only when its source has ended: the filesystem and database backends read to the end of the
-stream before they store, and the S3 backend holds back the last byte of a put that carries a size hint (the SDK would
-otherwise send the complete request as soon as it has read the hinted number of bytes) until the source has reported its end,
-so a source that fails or is aborted after its last byte replaces nothing. An object over the storage's cap fails at the open when its size hint already exceeds the cap, and otherwise
-at a chunk or at the commit, as `argument_invalid`.
+`write.commit` ends the pipe and waits for the put, with a budget of 2 minutes, and answers its result or its failure.
+An upload that is closed, idle for 2 minutes, open for 15 minutes, left open when its instance ends, or failed in a
+chunk is aborted: the put's token is cancelled and the put is awaited, so the storage sees an aborted stream and keeps
+no part of the object. The same holds when the plugin's call fails or is cancelled and when the pool is lost. Once the
+commit has handed the end of the stream to the storage, a commit that is cancelled or runs out of its budget is
+ambiguous, because a rename or a transaction commit that has begun cannot be cancelled: the object may or may not be
+stored. Every backend stores a put only when its source has ended: the filesystem and database backends read to the
+end of the stream before they store, and the S3 backend holds back the last byte of a put that carries a size hint
+(the SDK would otherwise send the complete request as soon as it has read the hinted number of bytes) until the source
+has reported its end, so a source that fails or is aborted after its last byte replaces nothing. On the S3 backend a
+source that does not match a non-zero size hint fails the put and stores nothing, while the filesystem and database
+backends store the source at its real length. An object over the storage's cap fails at the open when its size hint
+already exceeds the cap, and otherwise at a chunk or at the commit, as `argument_invalid`.
 
 A storage failure keeps the exception type the plugin sees in process where that type is public: a migration in progress
 and an unavailable backend travel as their own codes, `storage_migration_in_progress` and `storage_unavailable`, and come

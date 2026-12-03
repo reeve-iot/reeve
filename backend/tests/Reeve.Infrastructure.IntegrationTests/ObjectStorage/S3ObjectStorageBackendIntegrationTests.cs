@@ -92,6 +92,32 @@ public sealed class S3ObjectStorageBackendIntegrationTests : IAsyncLifetime
         await AssertUnchangedAsync("blob/expired", old);
     }
 
+    [Fact]
+    public async Task A_zero_hint_stores_the_source_at_its_real_length_after_it_ended()
+    {
+        _minio.SkipIfUnavailable();
+        var payload = Encoding.UTF8.GetBytes("longer than its zero hint");
+        await using (var source = new MemoryStream(payload, writable: false))
+        {
+            await _backend!.WriteAsync(Namespace, "blob/zero-hint", source, 0, sensitive: false, CancellationToken.None).WaitAsync(Guard);
+        }
+
+        await AssertUnchangedAsync("blob/zero-hint", payload);
+    }
+
+    [Fact]
+    public async Task A_source_that_does_not_match_its_hint_fails_the_put_and_stores_nothing()
+    {
+        _minio.SkipIfUnavailable();
+        var old = await SeedAsync("blob/mismatch");
+        await using var source = new MemoryStream(Encoding.UTF8.GetBytes("short"), writable: false);
+
+        var write = async () => await _backend!.WriteAsync(Namespace, "blob/mismatch", source, 50, sensitive: false, CancellationToken.None).WaitAsync(Guard);
+
+        await write.Should().ThrowAsync<Exception>();
+        await AssertUnchangedAsync("blob/mismatch", old);
+    }
+
     private const string Namespace = "pooled";
 
     private static readonly TimeSpan Guard = TimeSpan.FromSeconds(30);
@@ -391,24 +417,6 @@ internal static class S3TestHelpers
         using var ms = new MemoryStream();
         await resp.ResponseStream.CopyToAsync(ms).ConfigureAwait(false);
         return ms.ToArray();
-    }
-
-    public static async Task<bool> ObjectExistsAsync(string endpoint, string accessKey, string secretKey, string bucket, string objectKey)
-    {
-        using var client = BuildRawClient(endpoint, accessKey, secretKey);
-        try
-        {
-            await client.GetObjectMetadataAsync(new Amazon.S3.Model.GetObjectMetadataRequest
-            {
-                BucketName = bucket,
-                Key = objectKey,
-            }).ConfigureAwait(false);
-            return true;
-        }
-        catch (Amazon.S3.AmazonS3Exception ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
-        {
-            return false;
-        }
     }
 
     private static Amazon.S3.AmazonS3Client BuildRawClient(string endpoint, string accessKey, string secretKey)

@@ -213,57 +213,12 @@ internal sealed class S3ObjectStorageBackend : IObjectStorageBackend, IDisposabl
             }
 
             await client.PutObjectAsync(putRequest, ct).ConfigureAwait(false);
-
-            if (streamingUpload is not null && streamingUpload.TotalRead != writtenSize)
-            {
-                _logger.LogWarning(
-                    "S3 write ({Bucket}/{Key}): caller size hint {Hint} diverged from the {Observed} bytes actually streamed; correcting stored size metadata.",
-                    cfg.Bucket, LogValue.Safe(objectKey), writtenSize, streamingUpload.TotalRead);
-
-                writtenSize = streamingUpload.TotalRead;
-                await UpdateSizeMetadataAsync(client, cfg.Bucket, objectKey, writtenSize, ct).ConfigureAwait(false);
-            }
         }
         finally
         {
             if (ownUploadStream)
             {
             }
-        }
-    }
-
-    private async Task UpdateSizeMetadataAsync(IAmazonS3 client, string bucket, string objectKey, long observedSize, CancellationToken ct)
-    {
-        try
-        {
-            var head = await client.GetObjectMetadataAsync(new GetObjectMetadataRequest
-            {
-                BucketName = bucket,
-                Key = objectKey,
-            }, ct).ConfigureAwait(false);
-
-            var copy = new CopyObjectRequest
-            {
-                SourceBucket = bucket,
-                SourceKey = objectKey,
-                DestinationBucket = bucket,
-                DestinationKey = objectKey,
-                MetadataDirective = S3MetadataDirective.REPLACE,
-            };
-
-            foreach (var metaKey in head.Metadata.Keys)
-            {
-                copy.Metadata[metaKey] = head.Metadata[metaKey];
-            }
-            copy.Metadata[ShortKeySizeBytes] = observedSize.ToString(CultureInfo.InvariantCulture);
-
-            await client.CopyObjectAsync(copy, ct).ConfigureAwait(false);
-        }
-        catch (AmazonS3Exception ex)
-        {
-            _logger.LogWarning(ex,
-                "S3 write ({Bucket}/{Key}): failed to correct stored size metadata to {Observed} bytes; body is intact but the size header remains the caller's hint.",
-                bucket, LogValue.Safe(objectKey), observedSize);
         }
     }
 
@@ -567,7 +522,7 @@ internal sealed class S3ObjectStorageBackend : IObjectStorageBackend, IDisposabl
         public override long Length => inner.CanSeek ? inner.Length : throw new NotSupportedException();
         public override long Position
         {
-            get => _total;
+            get => _total - (_holding ? 1 : 0);
             set => throw new NotSupportedException();
         }
         public override void Flush() => inner.Flush();
@@ -587,6 +542,11 @@ internal sealed class S3ObjectStorageBackend : IObjectStorageBackend, IDisposabl
                 var read = await inner.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
                 if (read == 0)
                 {
+                    if (_total < hint)
+                    {
+                        throw new ArgumentException($"The object payload ended at {_total} bytes, before its size hint of {hint} bytes.");
+                    }
+
                     _ended = true;
                     break;
                 }

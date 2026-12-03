@@ -420,6 +420,9 @@ These are not security boundaries, but an operator reading the figures they affe
   by default for the filesystem and S3 backends, and about 2 GiB, the most one in-memory buffer holds. An object above
   that cannot be read at all. The loads in progress are not bounded per instance below the pool session's limit of
   concurrent host calls. The pin is in the backend replica, not in the pool process.
+- **The last byte of a hinted S3 upload waits for the end of its source.** The S3 backend sends the last byte of a put
+  that carries a size hint only when the source has ended, so that an aborted upload stores nothing. A source that
+  pauses before its end for longer than the object store allows an open request to stay idle fails the put.
 - **A state handler of a pooled plugin has 30 seconds.** A handler of the device state feeds runs under that deadline
   in a pool and its token is cancelled when it passes, after which that update is dropped; in the backend a handler has
   no limit. A handler that ignores its token leaves one invocation running in the pool process for each update that

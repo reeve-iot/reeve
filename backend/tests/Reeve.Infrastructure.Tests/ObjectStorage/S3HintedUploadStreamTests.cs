@@ -23,6 +23,7 @@ public sealed class S3HintedUploadStreamTests
         var last = upload.ReadAsync(buffer).AsTask();
 
         first.Should().Be(4);
+        upload.Position.Should().Be(4);
         last.IsCompleted.Should().BeFalse();
         await source.Writer.CompleteAsync();
         (await last.WaitAsync(Guard)).Should().Be(1);
@@ -64,16 +65,23 @@ public sealed class S3HintedUploadStreamTests
     }
 
     [Fact]
-    public async Task An_empty_hinted_source_reports_its_end_only_after_the_source_ended()
+    public async Task A_source_shorter_than_its_hint_is_refused()
     {
         var source = new Pipe();
-        await using var upload = new S3ObjectStorageBackend.HintedUploadStream(source.Reader.AsStream(), Cap, 0);
-
-        var read = upload.ReadAsync(new byte[16]).AsTask();
-
-        read.IsCompleted.Should().BeFalse();
+        await source.Writer.WriteAsync(new byte[] { 1, 2, 3 });
         await source.Writer.CompleteAsync();
-        (await read.WaitAsync(Guard)).Should().Be(0);
+        await using var upload = new S3ObjectStorageBackend.HintedUploadStream(source.Reader.AsStream(), Cap, 5);
+
+        var read = async () =>
+        {
+            var buffer = new byte[16];
+            while (await upload.ReadAsync(buffer).AsTask().WaitAsync(Guard) > 0)
+            {
+            }
+        };
+
+        var refusal = (await read.Should().ThrowAsync<ArgumentException>()).Which;
+        refusal.Message.Should().Contain("5").And.Contain("3");
     }
 
     [Fact]
@@ -90,5 +98,6 @@ public sealed class S3HintedUploadStreamTests
 
         copy.ToArray().Should().Equal(content);
         upload.TotalRead.Should().Be(content.Length);
+        upload.Position.Should().Be(content.Length);
     }
 }
