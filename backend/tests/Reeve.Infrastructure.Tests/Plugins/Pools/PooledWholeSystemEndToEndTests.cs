@@ -215,7 +215,7 @@ public sealed class PooledWholeSystemEndToEndTests : IAsyncLifetime
         await connections.WaitAsync().GuardedAsync("the pinned connection to reach its target");
         await feeds.PublishStateAsync("fixture-1", "{\"on\":true}");
         await probe.WaitForAsync("feed:fixture-1:{\"on\":true}", "the plugin to receive the state it subscribed to");
-        var binding = backend.Bindings.Find(instanceId, replica.ReplicaId)
+        var binding = backend.Bindings.FindInstance(instanceId, replica.ReplicaId)
             ?? throw new InvalidOperationException("The started instance is not bound to the pool replica.");
         var settings = backend.Container.Creates.Created.Last(request => request.InstanceId == instanceId).Egress
             ?? throw new InvalidOperationException("The instance was created without egress settings.");

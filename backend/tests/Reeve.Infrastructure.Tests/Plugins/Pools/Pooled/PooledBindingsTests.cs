@@ -19,16 +19,16 @@ public sealed class PooledBindingsTests
         var instances = new PooledBindings();
         var replica = PoolReplicaId.New();
         var id = Guid.NewGuid();
-        var older = new PooledBinding(id, replica, Substitute.For<IPluginHostServices>());
-        var newer = new PooledBinding(id, replica, Substitute.For<IPluginHostServices>());
+        var older = new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", id, replica, Substitute.For<IPluginHostServices>());
+        var newer = new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", id, replica, Substitute.For<IPluginHostServices>());
         instances.Bind(older);
         instances.Bind(newer);
 
         instances.Unbind(older);
 
-        instances.Find(id, replica).Should().BeSameAs(newer);
+        instances.FindInstance(id, replica).Should().BeSameAs(newer);
         instances.Unbind(newer);
-        instances.Find(id, replica).Should().BeNull();
+        instances.FindInstance(id, replica).Should().BeNull();
     }
 
     [Fact]
@@ -38,12 +38,12 @@ public sealed class PooledBindingsTests
         var id = Guid.NewGuid();
         var first = PoolReplicaId.New();
         var second = PoolReplicaId.New();
-        instances.Bind(new PooledBinding(id, first, Substitute.For<IPluginHostServices>()));
+        instances.Bind(new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", id, first, Substitute.For<IPluginHostServices>()));
 
-        instances.Bind(new PooledBinding(id, second, Substitute.For<IPluginHostServices>()));
+        instances.Bind(new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", id, second, Substitute.For<IPluginHostServices>()));
 
-        instances.Find(id, first).Should().BeNull();
-        instances.Find(id, second).Should().NotBeNull();
+        instances.FindInstance(id, first).Should().BeNull();
+        instances.FindInstance(id, second).Should().NotBeNull();
         instances.InstancesBoundTo(first).Should().BeEmpty();
         instances.InstancesBoundTo(second).Should().Equal(id);
     }
@@ -55,7 +55,7 @@ public sealed class PooledBindingsTests
         var first = new RecordingCleanup("first", order);
         var second = new RecordingCleanup("second", order);
         var instances = new PooledBindings([first, second], new RecordingLogger<PooledBindings>());
-        var binding = new PooledBinding(Guid.NewGuid(), PoolReplicaId.New(), Substitute.For<IPluginHostServices>());
+        var binding = new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", Guid.NewGuid(), PoolReplicaId.New(), Substitute.For<IPluginHostServices>());
         instances.Bind(binding);
 
         instances.Unbind(binding);
@@ -73,17 +73,17 @@ public sealed class PooledBindingsTests
         var instances = new PooledBindings([cleanup], new RecordingLogger<PooledBindings>());
         var id = Guid.NewGuid();
         var replica = PoolReplicaId.New();
-        var older = new PooledBinding(id, replica, Substitute.For<IPluginHostServices>());
-        var newer = new PooledBinding(id, replica, Substitute.For<IPluginHostServices>());
+        var older = new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", id, replica, Substitute.For<IPluginHostServices>());
+        var newer = new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", id, replica, Substitute.For<IPluginHostServices>());
         instances.Bind(older);
         instances.Bind(newer);
         cleanup.Calls.Should().ContainSingle().Which.Should().BeSameAs(older);
 
         instances.Unbind(older);
-        instances.Unbind(new PooledBinding(Guid.NewGuid(), replica, Substitute.For<IPluginHostServices>()));
+        instances.Unbind(new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", Guid.NewGuid(), replica, Substitute.For<IPluginHostServices>()));
 
         cleanup.Calls.Should().ContainSingle().Which.Should().BeSameAs(older);
-        instances.Find(id, replica).Should().BeSameAs(newer);
+        instances.FindInstance(id, replica).Should().BeSameAs(newer);
     }
 
     [Fact]
@@ -92,8 +92,8 @@ public sealed class PooledBindingsTests
         var cleanup = new RecordingCleanup();
         var instances = new PooledBindings([cleanup], new RecordingLogger<PooledBindings>());
         var id = Guid.NewGuid();
-        var first = new PooledBinding(id, PoolReplicaId.New(), Substitute.For<IPluginHostServices>());
-        var second = new PooledBinding(id, PoolReplicaId.New(), Substitute.For<IPluginHostServices>());
+        var first = new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", id, PoolReplicaId.New(), Substitute.For<IPluginHostServices>());
+        var second = new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", id, PoolReplicaId.New(), Substitute.For<IPluginHostServices>());
         instances.Bind(first);
         cleanup.Calls.Should().BeEmpty();
 
@@ -113,7 +113,7 @@ public sealed class PooledBindingsTests
         var after = new RecordingCleanup("after", order);
         var logger = new RecordingLogger<PooledBindings>();
         var instances = new PooledBindings([failing, after], logger);
-        var binding = new PooledBinding(Guid.NewGuid(), PoolReplicaId.New(), Substitute.For<IPluginHostServices>());
+        var binding = new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", Guid.NewGuid(), PoolReplicaId.New(), Substitute.For<IPluginHostServices>());
         instances.Bind(binding);
 
         instances.Unbind(binding);
@@ -133,8 +133,8 @@ public sealed class PooledBindingsTests
         var lost = PoolReplicaId.New();
         var kept = PoolReplicaId.New();
         var host = Substitute.For<IPluginHostServices>();
-        var onLost = Enumerable.Range(0, 3).Select(_ => new PooledBinding(Guid.NewGuid(), lost, host)).ToList();
-        var elsewhere = new PooledBinding(Guid.NewGuid(), kept, host);
+        var onLost = Enumerable.Range(0, 3).Select(_ => new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", Guid.NewGuid(), lost, host)).ToList();
+        var elsewhere = new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", Guid.NewGuid(), kept, host);
         foreach (var binding in onLost.Append(elsewhere))
         {
             instances.Bind(binding);
@@ -146,7 +146,7 @@ public sealed class PooledBindingsTests
         unbound.Should().BeEquivalentTo(onLost.Select(binding => binding.SubjectId));
         again.Should().BeEmpty();
         cleanup.Calls.Should().BeEquivalentTo(onLost);
-        instances.Find(elsewhere.SubjectId, kept).Should().BeSameAs(elsewhere);
+        instances.FindInstance(elsewhere.SubjectId, kept).Should().BeSameAs(elsewhere);
         instances.InstancesBoundTo(lost).Should().BeEmpty();
     }
 
@@ -159,12 +159,154 @@ public sealed class PooledBindingsTests
         services.AddSingleton<IPooledBindingCleanup>(cleanup);
         services.AddPooledInstances();
         using var provider = services.BuildServiceProvider();
-        var binding = new PooledBinding(Guid.NewGuid(), PoolReplicaId.New(), Substitute.For<IPluginHostServices>());
+        var binding = new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", Guid.NewGuid(), PoolReplicaId.New(), Substitute.For<IPluginHostServices>());
 
         var instances = provider.GetRequiredService<PooledBindings>();
         instances.Bind(binding);
         instances.Unbind(binding);
 
         cleanup.Calls.Should().ContainSingle().Which.Should().BeSameAs(binding);
+    }
+
+    [Fact]
+    public void Two_bindings_of_one_subject_are_found_by_their_own_ids()
+    {
+        var bindings = new PooledBindings();
+        var replica = PoolReplicaId.New();
+        var subject = Guid.NewGuid();
+        var instance = Make(PooledBindingKind.Instance, subject, replica);
+        var type = Make(PooledBindingKind.Type, subject, replica);
+        bindings.Bind(instance);
+        bindings.Bind(type);
+
+        bindings.Find(instance.BindingId, replica).Should().BeSameAs(instance);
+        bindings.Find(type.BindingId, replica).Should().BeSameAs(type);
+        bindings.Find(instance.BindingId, PoolReplicaId.New()).Should().BeNull();
+        bindings.FindInstance(subject, replica).Should().BeSameAs(instance);
+        bindings.InstancesBoundTo(replica).Should().Equal(subject);
+    }
+
+    [Fact]
+    public void Binding_an_instance_again_ends_the_previous_copy_and_no_type_binding()
+    {
+        var cleanup = new RecordingCleanup();
+        var bindings = new PooledBindings([cleanup], new RecordingLogger<PooledBindings>());
+        var replica = PoolReplicaId.New();
+        var subject = Guid.NewGuid();
+        var first = Make(PooledBindingKind.Instance, subject, replica);
+        var type = Make(PooledBindingKind.Type, subject, replica);
+        var second = Make(PooledBindingKind.Instance, subject, replica);
+        bindings.Bind(first);
+        bindings.Bind(type);
+
+        bindings.Bind(second);
+
+        first.Ended.IsCancellationRequested.Should().BeTrue();
+        type.Ended.IsCancellationRequested.Should().BeFalse();
+        second.Ended.IsCancellationRequested.Should().BeFalse();
+        cleanup.Calls.Should().ContainSingle().Which.Should().BeSameAs(first);
+        bindings.Find(type.BindingId, replica).Should().BeSameAs(type);
+        bindings.Find(first.BindingId, replica).Should().BeNull();
+        bindings.FindInstance(subject, replica).Should().BeSameAs(second);
+    }
+
+    [Fact]
+    public void Binding_a_type_never_replaces_anything()
+    {
+        var cleanup = new RecordingCleanup();
+        var bindings = new PooledBindings([cleanup], new RecordingLogger<PooledBindings>());
+        var replica = PoolReplicaId.New();
+        var subject = Guid.NewGuid();
+        var firstType = Make(PooledBindingKind.Type, subject, replica);
+        var secondType = Make(PooledBindingKind.Type, subject, replica);
+        var instance = Make(PooledBindingKind.Instance, subject, replica);
+        bindings.Bind(instance);
+        bindings.Bind(firstType);
+
+        bindings.Bind(secondType);
+
+        cleanup.Calls.Should().BeEmpty();
+        bindings.Find(firstType.BindingId, replica).Should().BeSameAs(firstType);
+        bindings.Find(secondType.BindingId, replica).Should().BeSameAs(secondType);
+        bindings.FindInstance(subject, replica).Should().BeSameAs(instance);
+    }
+
+    [Fact]
+    public void The_ended_token_is_cancelled_by_unbind_and_by_replica_loss()
+    {
+        var bindings = new PooledBindings();
+        var lost = PoolReplicaId.New();
+        var kept = PoolReplicaId.New();
+        var unbound = Make(PooledBindingKind.Type, Guid.NewGuid(), kept);
+        var instanceOnLost = Make(PooledBindingKind.Instance, Guid.NewGuid(), lost);
+        var typeOnLost = Make(PooledBindingKind.Type, Guid.NewGuid(), lost);
+        var survivor = Make(PooledBindingKind.Instance, Guid.NewGuid(), kept);
+        foreach (var binding in new[] { unbound, instanceOnLost, typeOnLost, survivor })
+        {
+            bindings.Bind(binding);
+        }
+
+        bindings.Unbind(unbound);
+        bindings.UnbindReplica(lost);
+
+        unbound.Ended.IsCancellationRequested.Should().BeTrue();
+        instanceOnLost.Ended.IsCancellationRequested.Should().BeTrue();
+        typeOnLost.Ended.IsCancellationRequested.Should().BeTrue();
+        survivor.Ended.IsCancellationRequested.Should().BeFalse();
+    }
+
+    [Fact]
+    public void The_ended_token_is_cancelled_before_the_cleanups_run()
+    {
+        var seen = new List<bool>();
+        var binding = Make(PooledBindingKind.Type, Guid.NewGuid(), PoolReplicaId.New());
+        var bindings = new PooledBindings([new EndedObserver(seen)], new RecordingLogger<PooledBindings>());
+        bindings.Bind(binding);
+
+        bindings.Unbind(binding);
+
+        seen.Should().Equal(true);
+    }
+
+    [Fact]
+    public void Each_cleanup_runs_once_per_binding_of_either_kind()
+    {
+        var cleanup = new RecordingCleanup();
+        var bindings = new PooledBindings([cleanup], new RecordingLogger<PooledBindings>());
+        var replica = PoolReplicaId.New();
+        var instance = Make(PooledBindingKind.Instance, Guid.NewGuid(), replica);
+        var type = Make(PooledBindingKind.Type, Guid.NewGuid(), replica);
+        bindings.Bind(instance);
+        bindings.Bind(type);
+
+        bindings.Unbind(type);
+        bindings.Unbind(type);
+        bindings.UnbindReplica(replica);
+        bindings.UnbindReplica(replica);
+        bindings.Unbind(instance);
+
+        cleanup.Calls.Should().HaveCount(2);
+        cleanup.Calls.Should().Contain([instance, type]);
+    }
+
+    [Fact]
+    public void Unbinding_a_replica_returns_the_subjects_of_its_instance_bindings_only()
+    {
+        var bindings = new PooledBindings();
+        var replica = PoolReplicaId.New();
+        var instance = Make(PooledBindingKind.Instance, Guid.NewGuid(), replica);
+        bindings.Bind(instance);
+        bindings.Bind(Make(PooledBindingKind.Type, Guid.NewGuid(), replica));
+        bindings.Bind(Make(PooledBindingKind.Type, instance.SubjectId, replica));
+
+        bindings.UnbindReplica(replica).Should().Equal(instance.SubjectId);
+    }
+
+    private static PooledBinding Make(PooledBindingKind kind, Guid subject, PoolReplicaId replica) =>
+        new(kind, "fixture.plugin", subject, replica, Substitute.For<IPluginHostServices>());
+
+    private sealed class EndedObserver(List<bool> seen) : IPooledBindingCleanup
+    {
+        public void Unbound(PooledBinding binding) => seen.Add(binding.Ended.IsCancellationRequested);
     }
 }

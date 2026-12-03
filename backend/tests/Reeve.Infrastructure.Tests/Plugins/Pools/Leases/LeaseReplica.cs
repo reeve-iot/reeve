@@ -196,7 +196,7 @@ internal sealed class LeaseReplica : IAsyncDisposable
 
     public PooledBinding BindingOf(LeaseInstance instance, PoolReplica replica)
     {
-        var binding = Bindings.Find(instance.InstanceId, replica.ReplicaId);
+        var binding = Bindings.FindInstance(instance.InstanceId, replica.ReplicaId);
         binding.Should().NotBeNull("the instance is bound to the replica that runs it");
         return binding!;
     }

@@ -91,7 +91,7 @@ public sealed class LeaseHostEndpointsTests
             replicas.Find(replica.ReplicaId).Returns(replica);
             var host = Substitute.For<IPluginHostServices>();
             host.TryGet<IPluginConnectionOwnership>().Returns(ownership);
-            Binding = new PooledBinding(Guid.NewGuid(), bindToAnotherReplica ? PoolReplicaId.New() : replica.ReplicaId, host);
+            Binding = new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", Guid.NewGuid(), bindToAnotherReplica ? PoolReplicaId.New() : replica.ReplicaId, host);
             instances = new PooledBindings();
             instances.Bind(Binding);
             Leases = new PooledLeases(new PoolCalls(() => replicas), Options.Create(new ClusterMutexOptions()), new FakeTimeProvider(), NullLogger<PooledLeases>.Instance, new FakeHostLifetime());

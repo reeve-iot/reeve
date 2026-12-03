@@ -15,7 +15,7 @@ internal static class PooledOAuthRefreshContexts
     {
         lock (Gate)
         {
-            if (!ReferenceEquals(bindings.Find(binding.SubjectId, binding.ReplicaId), binding))
+            if (!ReferenceEquals(bindings.Find(binding.BindingId, binding.ReplicaId), binding))
             {
                 throw new PoolCallException(PluginCallCodes.InstanceUnknown, $"The instance {binding.SubjectId:N} is not bound to this pool replica.");
             }
@@ -49,5 +49,11 @@ internal static class PooledOAuthRefreshContexts
 
 internal sealed class OAuthRefreshContextCleanup : IPooledBindingCleanup
 {
-    public void Unbound(PooledBinding binding) => PooledOAuthRefreshContexts.Clear(binding);
+    public void Unbound(PooledBinding binding)
+    {
+        if (binding.Kind == PooledBindingKind.Instance)
+        {
+            PooledOAuthRefreshContexts.Clear(binding);
+        }
+    }
 }

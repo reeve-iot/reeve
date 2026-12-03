@@ -128,7 +128,7 @@ internal sealed class LeaseRig : IAsyncDisposable
     {
         var host = Substitute.For<IPluginHostServices>();
         host.TryGet<IPluginConnectionOwnership>().Returns(ownership);
-        return new PooledBinding(Guid.NewGuid(), replicaId ?? Replicas.ReplicaId, host);
+        return new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", Guid.NewGuid(), replicaId ?? Replicas.ReplicaId, host);
     }
 
     public async Task<LeaseAcquireResponse> AcquireAsync(PooledBinding binding, string resourceId = "bridge-1", CancellationToken cancellationToken = default) =>

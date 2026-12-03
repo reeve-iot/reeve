@@ -318,21 +318,23 @@ was killed. `PoolCalls` is registered once and resolves the replicas at its firs
 cycle between the pool supervisor and the host endpoints that call back into a pool. Only `PoolCalls` and the
 supervisor call through a `PoolReplica`; a new caller takes `PoolCalls` and never a replica or a wrapper of its own.
 
-### A host endpoint resolves its instance within the calling replica
+### A host endpoint resolves its binding within the calling replica
 
-A pool performs no authorization. A `host.*` call names an instance id, and the backend resolves it only among the
-instances bound to the replica the call arrived from; any other id is refused `instance_unknown`, so a pool cannot act
-for an instance its own process does not run. The backend runs one pool, so the only other process that can hold an
-instance of the same id is the pool process of another backend replica. Within one pool the backend cannot tell which
-instance made a call: an instance can name any instance its pool hosts, so the unit of isolation is the pool process and
-never the instance ([the pool process is the unit of isolation](plugins.md#the-pool-process-is-the-unit-of-isolation)). The
-instance id names the instance, not the copy of it: every `PooledBinding` has a `BindingId` that the backend issues and
-sends in `plugin.create`, the pool sends it in the request meta (`binding`) of every host call, and
-`HostEndpoints.Handle` refuses with `instance_unknown` a call whose binding is absent, is not a `Guid` in `N` format or
-is not the bound one. A copy that outlives its replacement therefore acts on nothing of the new copy. That check is the
-only one an endpoint makes of the binding meta: an endpoint set never makes its own (the refresh-context registry alone
-re-checks the binding under its lock, so that a set that raced a replacement does not land), and a new host call reaches
-the backend through `HostCalls` in the pool and `HostEndpoints.Handle` in the backend.
+A pool performs no authorization. A `host.*` call names the subject it acts for, an instance id, and carries the id of
+its binding in the request meta (`binding`, a `Guid` in `N` format). `HostEndpoints.Handle` resolves that binding only
+among the bindings of the replica the call arrived from, checks that the subject the request names is the binding's
+subject, and checks that the binding's kind (Instance or Type) is one the target accepts; the first two failures are
+refused `instance_unknown` and the third `facade_not_granted`, each before any handler runs. The lease, holder, OAuth
+refresh context and feed targets accept Instance bindings only. The backend runs one pool, so the only other process that
+can hold an instance of the same id is the pool process of another backend replica. Within one pool the backend cannot
+tell which instance made a call: an instance can name any instance its pool hosts, so the unit of isolation is the pool
+process and never the instance ([the pool process is the unit of
+isolation](plugins.md#the-pool-process-is-the-unit-of-isolation)). The instance id names the instance, not the copy of
+it: every `PooledBinding` has a `BindingId` that the backend issues and sends in `plugin.create`, and a copy that outlives
+its replacement therefore acts on nothing of the new copy. That check is the only one an endpoint makes of the binding
+meta: an endpoint set never makes its own (the refresh-context registry alone re-checks the binding under its lock, so
+that a set that raced a replacement does not land), and a new host call reaches the backend through `HostCalls` in the
+pool and `HostEndpoints.Handle` in the backend.
 
 ### What a pooled instance has open in the backend is a handle keyed by its binding
 

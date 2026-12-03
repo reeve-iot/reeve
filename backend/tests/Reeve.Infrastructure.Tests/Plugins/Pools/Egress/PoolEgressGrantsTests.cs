@@ -27,7 +27,7 @@ public sealed class PoolEgressGrantsTests
         var id = instanceId ?? Guid.NewGuid();
         var host = Substitute.For<IPluginHostServices>();
         host.TryGet<PluginEgressGate>().Returns(NewGate(id));
-        return new PooledBinding(id, Replica, host);
+        return new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", id, Replica, host);
     }
 
     private static PoolEgressGrants NewGrants() => new(NullLogger<PoolEgressGrants>.Instance);
@@ -56,7 +56,7 @@ public sealed class PoolEgressGrantsTests
     [Fact]
     public void An_instance_without_the_gate_gets_no_credentials()
     {
-        var binding = new PooledBinding(Guid.NewGuid(), Replica, Substitute.For<IPluginHostServices>());
+        var binding = new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", Guid.NewGuid(), Replica, Substitute.For<IPluginHostServices>());
 
         NewGrants().Open(binding).Should().BeNull();
     }

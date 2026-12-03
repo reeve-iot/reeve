@@ -149,6 +149,11 @@ internal sealed partial class PooledLeases(
 
     public void Unbound(PooledBinding binding)
     {
+        if (binding.Kind != PooledBindingKind.Instance)
+        {
+            return;
+        }
+
         List<Entry> removed;
         lock (gate)
         {

@@ -162,7 +162,7 @@ public sealed class HolderHostEndpointsTests
             replica = new PoolReplica(PoolIds.Default, PoolReplicaId.New(), Environment.ProcessId, Substitute.For<IPoolCaller>(), CancellationToken.None);
             var host = Substitute.For<IPluginHostServices>();
             host.TryGet<IPluginConnectionOwnership>().Returns(ownership);
-            Binding = new PooledBinding(Guid.NewGuid(), bindToAnotherReplica ? PoolReplicaId.New() : replica.ReplicaId, host);
+            Binding = new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", Guid.NewGuid(), bindToAnotherReplica ? PoolReplicaId.New() : replica.ReplicaId, host);
             instances = new PooledBindings();
             instances.Bind(Binding);
             new HolderHostEndpoints(new HostEndpoints(instances, NullLogger<HostEndpoints>.Instance)).Register(pair.A, replica.ReplicaId);

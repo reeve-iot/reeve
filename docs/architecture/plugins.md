@@ -910,13 +910,19 @@ storage](#a-pooled-instances-handles-and-object-storage) and [device state
 feeds](#a-pooled-instances-device-state-feeds), and the six lease and holder targets in [the connection
 lease](#a-pooled-plugin-holds-its-connection-lease-through-the-backend); `host.tls.roots` answers from the backend's TLS
 options to any instance bound to the calling replica, with no grant, because the roots are public certificates. A call
-resolves its instance among the instances bound to the replica it arrived from; any other id is refused
-`instance_unknown`. The backend gives every binding of an instance a binding id, `plugin.create` carries it, and the
-pool sends it as the request meta `binding` (the id in `N` format) of every host call, the log batches included. A call
-whose meta holds no binding, a value that is not a `Guid` in that format or the id of another binding of the same
-instance, such as a previous copy that is still running in the pool, is refused `instance_unknown` in the same place and
-before any handler runs, so a copy that outlives its replacement reaches none of the new copy's leases, handles,
-subscriptions or refresh context. The OAuth refresh context registered through `host.oauth.refresh-context.set` belongs
+resolves its binding among the bindings of the replica it arrived from. The backend gives every binding a binding id,
+`plugin.create` carries it, and the pool sends it as the request meta `binding` (the id in `N` format) of every host
+call, the log batches included. `HostEndpoints.Handle` checks, in this order and before any handler runs, that the meta
+holds a binding id of this replica, that the id the request names (the instance id) is the subject of that binding, and
+that the kind of the binding is one the target accepts. A call whose meta holds no binding, a value that is not a `Guid`
+in that format, the id of a binding that is gone, such as a previous copy that is still running in the pool, or the id of
+a binding whose subject is not the one the request names is refused `instance_unknown`; the message names no instance.
+A binding has a kind, Instance or Type. An Instance binding belongs to a plugin instance, and its subject is the instance
+id; a new Instance binding replaces the bound one of the same subject, which is ended and cleaned up, while a Type binding
+never replaces anything and is ended when it is unbound or its replica is lost. Every target accepts both kinds except the
+`host.lease.*` and `host.holder.*` targets, `host.oauth.refresh-context.set` and `.clear`, and the `host.feed.*` targets,
+which accept Instance bindings only and refuse a Type binding `facade_not_granted`. A copy that outlives its replacement
+therefore reaches none of the new copy's leases, handles, subscriptions or refresh context. The OAuth refresh context registered through `host.oauth.refresh-context.set` belongs
 to the binding that registered it: the clear of another binding, or the unbind of a replaced one, leaves it in place. In
 the pool, the host services of an instance are closed once the plugin's dispose has returned or thrown: every host call
 made through them afterwards throws `ObjectDisposedException` without reaching the backend. Abandoning the dispose call
@@ -936,7 +942,8 @@ the caller or by the deadline, nothing a facade throws is mapped or logged, beca
 the call live, anything else is `host_failed` with the exception's type name and message and no stack trace, inner
 exception or other text. Only `host_failed` is logged on the backend, at Error with the exception, the target and the
 instance id and never the request; the mapped faults are expected outcomes and are not logged. A call refused
-`instance_unknown` writes one Debug entry with the target and the instance id. In the pool, `HostCalls` turns the code
+`instance_unknown` or `facade_not_granted` for the kind of a binding writes one Debug entry with the target and the
+subject id. In the pool, `HostCalls` turns the code
 back into the SDK exception of the same type, with the message, and the type id and match count for the peer exceptions:
 `host_cancelled` becomes an `OperationCanceledException`, `cryptography_failed` a `CryptographicException`,
 `deadline_exceeded` a `TimeoutException`, `request_too_large` an `ArgumentException` that names the target and the frame
@@ -998,7 +1005,7 @@ abandoned the report is `Faulted`.
 ### The pool process is the unit of isolation
 
 The backend authenticates the pool process, not the instance. A host call carries an instance id and its binding id,
-and the backend checks both against the instances bound to the replica the call arrived from; it cannot tell which
+and the backend checks both against the bindings of the replica the call arrived from; it cannot tell which
 instance in the process made the call. An instance can therefore name any instance its pool hosts on every `host.*`
 call, because the pool holds the ids and the binding ids of all of them in one process. Within the grant of the
 instance it names, that includes reading its tokens and its configuration, using its egress grant, taking its leases
@@ -1087,9 +1094,10 @@ receives is a stub whose members are the targets above. The registration of an O
 The backend answers each target by asking the instance's own host services for the facade and calling it, the object
 `DefaultSubFacadeWiring` built for the instance, so the grant, the device type scope, the ownership checks and the
 audit run in the backend exactly as for a plugin that runs there. The pool performs no authorization or ownership
-check. A target whose facade the host services do not hold is refused `facade_not_granted`. A call can name only an
-instance that its own pool replica runs: the id in the request is resolved among the instances bound to the replica the
-call came from, and any other id is refused `instance_unknown`. The backend cannot tell which instance in the process
+check. A target whose facade the host services do not hold is refused `facade_not_granted`. A call can name only a
+subject that a binding of its own pool replica serves: the binding in the request meta is resolved among the bindings of
+the replica the call came from, and a request that names another subject than the binding's is refused
+`instance_unknown`. The backend cannot tell which instance in the process
 made a call, so the pool process is the boundary.
 
 The baseline calls that carry the instance's lane are the log, audit, device event and issue calls. A gated call carries
@@ -1457,9 +1465,11 @@ is not running." and are restarted once the replica's `Lost` token is signalled,
 replica is after the process has exited or the 5 s exit wait has passed. Stopping or disposing such an
 instance completes without a call. A recovery service waits for the local replica and for its loss, then restarts each
 instance that was bound to it, four at a time. The recovery service removes the bindings of the lost replica when it
-observes the loss, before any restart, and everything bound to an instance is released then: each binding is removed
-once, and the cleanups registered for an unbound instance run once for it, outside any lock and in registration order,
-with a cleanup that throws logged and not stopping the others. A start that fails, a dispose and the loss of the pool
+observes the loss, before any restart, and everything bound to a binding is released then: each binding of either kind
+is removed once, its `Ended` token is cancelled before its cleanups run, and the cleanups registered for an unbound
+binding run once for it, outside any lock and in registration order, with a cleanup that throws logged and not stopping
+the others. Only the subjects of the Instance bindings are restarted; the lease and OAuth refresh context cleanups do
+nothing for a Type binding. A start that fails, a dispose and the loss of the pool
 each end in that removal; a binding that a restart's new copy replaces is cleaned up when the new copy binds, and the
 dispose of the old copy afterwards removes nothing. Bindings still held when the host shuts down are released when
 each instance is disposed. A restart waits for the next replica of the pool, so the instances come back when the

@@ -21,6 +21,7 @@ internal sealed class HolderHostEndpoints(HostEndpoints endpoints) : IPoolHostEn
                     .ConfigureAwait(false);
                 return new PoolEmpty();
             },
+            BindingKinds.Instance,
             HolderCallFaults.ToCallException);
         endpoints.Handle(session, replicaId, LeaseTargets.HolderCommand, json.HolderRawCommandRequest, empty, request => request.InstanceId,
             async (binding, request, cancellationToken) =>
@@ -30,6 +31,7 @@ internal sealed class HolderHostEndpoints(HostEndpoints endpoints) : IPoolHostEn
                     .ConfigureAwait(false);
                 return new PoolEmpty();
             },
+            BindingKinds.Instance,
             HolderCallFaults.ToCallException);
         endpoints.Handle(session, replicaId, LeaseTargets.HolderResync, json.HolderResyncRequest, empty, request => request.InstanceId,
             async (binding, request, cancellationToken) =>
@@ -39,6 +41,7 @@ internal sealed class HolderHostEndpoints(HostEndpoints endpoints) : IPoolHostEn
                     .ConfigureAwait(false);
                 return new PoolEmpty();
             },
+            BindingKinds.Instance,
             HolderCallFaults.ToCallException);
     }
 }

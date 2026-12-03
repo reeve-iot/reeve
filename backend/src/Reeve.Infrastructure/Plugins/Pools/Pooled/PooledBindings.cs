@@ -6,14 +6,34 @@ using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
-internal sealed class PooledBinding(Guid subjectId, PoolReplicaId replicaId, IPluginHostServices hostServices)
+internal enum PooledBindingKind
+{
+    Instance,
+    Type,
+}
+
+[Flags]
+internal enum BindingKinds
+{
+    Instance = 1,
+    Type = 2,
+    Any = Instance | Type,
+}
+
+internal sealed class PooledBinding(PooledBindingKind kind, string pluginTypeId, Guid subjectId, PoolReplicaId replicaId, IPluginHostServices hostServices)
 {
     private const int Started = 0;
     private const int Starting = 1;
     private const int Abandoned = 2;
 
+    private readonly CancellationTokenSource ended = new();
+
     private CancellationToken startToken;
     private int state;
+
+    public PooledBindingKind Kind { get; } = kind;
+
+    public string PluginTypeId { get; } = pluginTypeId;
 
     public Guid SubjectId { get; } = subjectId;
 
@@ -22,6 +42,8 @@ internal sealed class PooledBinding(Guid subjectId, PoolReplicaId replicaId, IPl
     public PoolReplicaId ReplicaId { get; } = replicaId;
 
     public IPluginHostServices HostServices { get; } = hostServices;
+
+    public CancellationToken Ended => ended.Token;
 
     public bool StartAbandoned
     {
@@ -38,6 +60,8 @@ internal sealed class PooledBinding(Guid subjectId, PoolReplicaId replicaId, IPl
         Volatile.Write(ref state, Starting);
     }
 
+    public void End() => ended.Cancel();
+
     public void EndStart()
     {
         if (startToken.IsCancellationRequested)
@@ -52,8 +76,13 @@ internal sealed class PooledBinding(Guid subjectId, PoolReplicaId replicaId, IPl
 
 internal sealed partial class PooledBindings
 {
-    [SingleNodeState("The instances this process runs in its own pool replica. A peer replica binds its own instances in its own process, and a restarted process starts with none and binds them again when it starts them.")]
+    private readonly Lock gate = new();
+
+    [SingleNodeState("The bindings this process holds in its own pool replica. A peer replica binds its own in its own process, and a restarted process starts with none and binds them again when it starts them.")]
     private readonly ConcurrentDictionary<Guid, PooledBinding> bindings = new();
+
+    [SingleNodeState("The Instance binding of each plugin instance this process runs in its own pool replica, beside the bindings table.")]
+    private readonly ConcurrentDictionary<Guid, PooledBinding> instanceBindings = new();
 
     private readonly IPooledBindingCleanup[] cleanups;
     private readonly ILogger<PooledBindings> logger;
@@ -71,49 +100,84 @@ internal sealed partial class PooledBindings
 
     public void Bind(PooledBinding binding)
     {
-        while (true)
+        PooledBinding? replaced = null;
+        lock (gate)
         {
-            if (bindings.TryAdd(binding.SubjectId, binding))
+            bindings[binding.BindingId] = binding;
+            if (binding.Kind == PooledBindingKind.Instance)
             {
-                return;
-            }
+                if (instanceBindings.TryGetValue(binding.SubjectId, out replaced))
+                {
+                    bindings.TryRemove(replaced.BindingId, out _);
+                }
 
-            if (bindings.TryGetValue(binding.SubjectId, out var replaced) && bindings.TryUpdate(binding.SubjectId, binding, replaced))
-            {
-                RunCleanups(replaced);
-                return;
+                instanceBindings[binding.SubjectId] = binding;
             }
+        }
+
+        if (replaced is not null)
+        {
+            End(replaced);
         }
     }
 
     public void Unbind(PooledBinding binding)
     {
-        if (bindings.TryRemove(KeyValuePair.Create(binding.SubjectId, binding)))
+        bool removed;
+        lock (gate)
         {
-            RunCleanups(binding);
+            removed = bindings.TryRemove(KeyValuePair.Create(binding.BindingId, binding));
+            if (removed && binding.Kind == PooledBindingKind.Instance)
+            {
+                instanceBindings.TryRemove(KeyValuePair.Create(binding.SubjectId, binding));
+            }
+        }
+
+        if (removed)
+        {
+            End(binding);
         }
     }
 
     public IReadOnlyList<Guid> UnbindReplica(PoolReplicaId replicaId)
     {
-        var unbound = new List<Guid>();
-        foreach (var binding in bindings.Values.Where(binding => binding.ReplicaId == replicaId).ToList())
+        List<PooledBinding> removed = [];
+        lock (gate)
         {
-            if (bindings.TryRemove(KeyValuePair.Create(binding.SubjectId, binding)))
+            foreach (var binding in bindings.Values.Where(binding => binding.ReplicaId == replicaId))
             {
-                unbound.Add(binding.SubjectId);
-                RunCleanups(binding);
+                bindings.TryRemove(binding.BindingId, out _);
+                if (binding.Kind == PooledBindingKind.Instance)
+                {
+                    instanceBindings.TryRemove(KeyValuePair.Create(binding.SubjectId, binding));
+                }
+
+                removed.Add(binding);
             }
         }
 
-        return unbound;
+        foreach (var binding in removed)
+        {
+            End(binding);
+        }
+
+        return [.. removed.Where(binding => binding.Kind == PooledBindingKind.Instance).Select(binding => binding.SubjectId)];
     }
 
-    public PooledBinding? Find(Guid instanceId, PoolReplicaId replicaId) =>
-        bindings.TryGetValue(instanceId, out var binding) && binding.ReplicaId == replicaId && !binding.StartAbandoned ? binding : null;
+    public PooledBinding? Find(Guid bindingId, PoolReplicaId replicaId) =>
+        bindings.TryGetValue(bindingId, out var binding) && binding.ReplicaId == replicaId && !binding.StartAbandoned ? binding : null;
+
+    public PooledBinding? FindInstance(Guid instanceId, PoolReplicaId replicaId) =>
+        instanceBindings.TryGetValue(instanceId, out var binding) && binding.ReplicaId == replicaId && !binding.StartAbandoned ? binding : null;
 
     public IReadOnlyList<Guid> InstancesBoundTo(PoolReplicaId replicaId) =>
-        bindings.Values.Where(binding => binding.ReplicaId == replicaId).Select(binding => binding.SubjectId).ToList();
+        instanceBindings.Values.Where(binding => binding.ReplicaId == replicaId).Select(binding => binding.SubjectId).ToList();
+
+    private void End(PooledBinding binding)
+    {
+        binding.End();
+        RunCleanups(binding);
+    }
 
     private void RunCleanups(PooledBinding binding)
     {
@@ -125,11 +189,11 @@ internal sealed partial class PooledBindings
             }
             catch (Exception exception)
             {
-                LogCleanupFailed(logger, exception, binding.SubjectId);
+                LogCleanupFailed(logger, exception, binding.BindingId, binding.Kind, binding.SubjectId);
             }
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "A cleanup after the plugin instance {InstanceId} was unbound failed.")]
-    private static partial void LogCleanupFailed(ILogger logger, Exception exception, Guid instanceId);
+    [LoggerMessage(Level = LogLevel.Error, Message = "A cleanup after the binding {BindingId} of the {Kind} {SubjectId} was unbound failed.")]
+    private static partial void LogCleanupFailed(ILogger logger, Exception exception, Guid bindingId, PooledBindingKind kind, Guid subjectId);
 }

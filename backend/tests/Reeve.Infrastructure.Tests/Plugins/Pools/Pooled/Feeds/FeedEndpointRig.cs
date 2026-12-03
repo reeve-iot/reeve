@@ -122,7 +122,7 @@ internal sealed class FeedEndpointRig : IAsyncDisposable
         access.TypedStateFeed.Returns(typedFeed);
         var host = Substitute.For<IPluginHostServices>();
         host.TryGet<IDeviceReadAccess>().Returns(grantsDevicesRead ? access : null);
-        var binding = new PooledBinding(instanceId, ReplicaId, host);
+        var binding = new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", instanceId, ReplicaId, host);
         Bindings.Bind(binding);
         return new BoundFeeds(binding, ownership, stateSource, typedSource, stateObserved, typedObserved, stateFeed, typedFeed);
     }

@@ -461,11 +461,11 @@ public sealed class EgressHostEndpointsTests
                 PluginType, id, new CountingLogger<PluginEgressGate>(Logger), new OpenEgressAlerts(), Blocked, 1024);
             var services = Substitute.For<IPluginHostServices>();
             services.TryGet<PluginEgressGate>().Returns(gate);
-            return Bind(new PooledBinding(id, replica ?? replicaId, services));
+            return Bind(new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", id, replica ?? replicaId, services));
         }
 
         public PooledBinding BindWithoutGate() =>
-            Bind(new PooledBinding(Guid.NewGuid(), replicaId, Substitute.For<IPluginHostServices>()));
+            Bind(new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", Guid.NewGuid(), replicaId, Substitute.For<IPluginHostServices>()));
 
         public Task<EgressAdmitResponse> AdmitAsync(Guid instanceId, string host, int port) =>
             CallAsync(EgressTargets.Admit, new EgressAdmitRequest(instanceId, host, port), PoolEgressJson.Default.EgressAdmitRequest, PoolEgressJson.Default.EgressAdmitResponse);

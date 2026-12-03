@@ -472,7 +472,7 @@ public sealed class PooledHandlesTests
     private PooledHandles Handles() => new(clock, NullLogger<PooledHandles>.Instance);
 
     private PooledBinding Bind(Guid? instanceId = null) =>
-        new(instanceId ?? Guid.NewGuid(), replica, Substitute.For<IPluginHostServices>());
+        new(PooledBindingKind.Instance, "fixture.plugin", instanceId ?? Guid.NewGuid(), replica, Substitute.For<IPluginHostServices>());
 
     private sealed class WarningSignal : ILogger<PooledHandles>
     {

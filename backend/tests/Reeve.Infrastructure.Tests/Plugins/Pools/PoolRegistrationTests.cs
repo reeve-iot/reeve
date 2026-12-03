@@ -62,7 +62,7 @@ public sealed class PoolRegistrationTests
         var clock = new FakeTimeProvider();
         using var provider = BuildLeaseProvider(services => services.AddSingleton<TimeProvider>(clock));
         var resource = new IdleResource();
-        var binding = new PooledBinding(Guid.NewGuid(), PoolReplicaId.New(), Substitute.For<IPluginHostServices>());
+        var binding = new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", Guid.NewGuid(), PoolReplicaId.New(), Substitute.For<IPluginHostServices>());
 
         provider.GetRequiredService<PooledHandles>().Open(binding, resource, closeWhenIdle: true);
         clock.Advance(PooledHandleLimits.IdleTimeout);

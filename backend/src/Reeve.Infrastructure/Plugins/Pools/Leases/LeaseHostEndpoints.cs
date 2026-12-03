@@ -13,14 +13,17 @@ internal sealed class LeaseHostEndpoints(HostEndpoints endpoints, PooledLeases l
         var empty = PoolProtocolJson.Default.PoolEmpty;
 
         endpoints.Handle(session, replicaId, LeaseTargets.Acquire, json.LeaseAcquireRequest, json.LeaseAcquireResponse, request => request.InstanceId,
-            (binding, request, cancellationToken) => leases.AcquireAsync(binding, request.ResourceId, cancellationToken));
+            (binding, request, cancellationToken) => leases.AcquireAsync(binding, request.ResourceId, cancellationToken),
+            BindingKinds.Instance);
         endpoints.Handle(session, replicaId, LeaseTargets.Check, json.LeaseCheckRequest, json.LeaseCheckResponse, request => request.InstanceId,
-            (binding, request, _) => Task.FromResult(leases.Check(binding, request.LeaseIds)));
+            (binding, request, _) => Task.FromResult(leases.Check(binding, request.LeaseIds)),
+            BindingKinds.Instance);
         endpoints.Handle(session, replicaId, LeaseTargets.Release, json.LeaseReleaseRequest, empty, request => request.InstanceId,
             async (binding, request, _) =>
             {
                 await leases.ReleaseAsync(binding, request.LeaseId).ConfigureAwait(false);
                 return new PoolEmpty();
-            });
+            },
+            BindingKinds.Instance);
     }
 }

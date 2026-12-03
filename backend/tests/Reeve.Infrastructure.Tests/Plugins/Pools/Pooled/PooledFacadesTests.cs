@@ -259,7 +259,7 @@ public sealed class PooledFacadesTests
             endpoint.replicaId = replicaId;
             if (host is not null)
             {
-                instances.Bind(new PooledBinding(endpoint.InstanceId, replicaId, host));
+                instances.Bind(new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", endpoint.InstanceId, replicaId, host));
             }
 
             new HostEndpoints(instances, endpoint.Logger).Handle(

@@ -22,7 +22,7 @@ internal static class BindingMeta
             {
                 if (string.Equals(property.Name, "instanceId", StringComparison.OrdinalIgnoreCase)
                     && property.Value.TryGetGuid(out var instanceId)
-                    && instances.Find(instanceId, replicaId) is { } binding)
+                    && instances.FindInstance(instanceId, replicaId) is { } binding)
                 {
                     return Of(binding);
                 }

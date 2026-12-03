@@ -58,7 +58,7 @@ internal sealed class StorageEndpointRig : IAsyncDisposable
         access.Storage.Returns(storage!);
         host.TryGet<IObjectStorageAccess>().Returns(storage is null ? null : access);
 
-        var binding = new PooledBinding(Guid.NewGuid(), ReplicaId, host);
+        var binding = new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", Guid.NewGuid(), ReplicaId, host);
         Bindings.Bind(binding);
         return binding;
     }

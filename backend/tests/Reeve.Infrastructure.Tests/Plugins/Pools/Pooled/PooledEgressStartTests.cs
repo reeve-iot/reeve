@@ -188,7 +188,7 @@ public sealed class PooledEgressStartTests
         var instanceId = Guid.NewGuid();
         var host = Substitute.For<IPluginHostServices>();
         host.TryGet<PluginEgressGate>().Returns(NewGate(instanceId));
-        var binding = new PooledBinding(instanceId, PoolReplicaId.New(), host);
+        var binding = new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", instanceId, PoolReplicaId.New(), host);
 
         var open = () => parts.Access.Open(binding);
 
@@ -209,7 +209,7 @@ public sealed class PooledEgressStartTests
         var host = Substitute.For<IPluginHostServices>();
         host.TryGet<PluginEgressGate>().Returns(NewGate(instanceId));
 
-        var settings = access.Open(new PooledBinding(instanceId, PoolReplicaId.New(), host));
+        var settings = access.Open(new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", instanceId, PoolReplicaId.New(), host));
 
         settings!.ConnectTimeoutMs.Should().Be(expectedMs);
     }
@@ -225,7 +225,7 @@ public sealed class PooledEgressStartTests
         var start = () => second.Plugin.StartAsync(CancellationToken.None);
 
         await start.Should().ThrowAsync<InvalidOperationException>().WithMessage(ThrowingLogger.Message);
-        rig.Bindings.Find(first.Id, rig.ReplicaId).Should().BeNull();
+        rig.Bindings.FindInstance(first.Id, rig.ReplicaId).Should().BeNull();
         var failedBinding = rig.Cleanup.Calls[^1];
         rig.Parts.Grants.Invoking(grants => grants.Open(failedBinding)).Should().NotThrow();
     }

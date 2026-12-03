@@ -190,10 +190,10 @@ internal sealed class PooledRig : IAsyncDisposable
         PooledBindings Bindings,
         PoolReplicaId ReplicaId)
     {
-        public PooledBinding? Binding => Bindings.Find(InstanceId, ReplicaId);
+        public PooledBinding? Binding => Bindings.FindInstance(InstanceId, ReplicaId);
 
         public void Bind(PoolReplicaId? replicaId = null) =>
-            Bindings.Bind(new PooledBinding(InstanceId, replicaId ?? ReplicaId, Host));
+            Bindings.Bind(new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", InstanceId, replicaId ?? ReplicaId, Host));
     }
 
     private sealed class FixedReplicas(PoolReplica replica) : IPoolReplicas

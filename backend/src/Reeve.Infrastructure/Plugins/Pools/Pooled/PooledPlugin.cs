@@ -60,7 +60,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
     {
         var running = await replicas.WaitForLocalAsync(PoolIds.Default, cancellationToken).ConfigureAwait(false);
         var replicaId = running.ReplicaId;
-        var bound = new PooledBinding(InstanceId, replicaId, host);
+        var bound = new PooledBinding(PooledBindingKind.Instance, pluginTypeId, InstanceId, replicaId, host);
         binding = bound;
         bound.BeginStart(cancellationToken);
         var settings = egress.Open(bound);

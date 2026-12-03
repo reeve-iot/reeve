@@ -22,8 +22,8 @@ internal sealed class DataHostEndpoints(HostEndpoints endpoints, PooledBindings 
         endpoints.Handle(session, replicaId, SettingsTargets.ValueGet, json.SettingsValueGetRequest, json.SettingsValueResponse, request => request.InstanceId, ValueGetAsync);
         endpoints.Handle(session, replicaId, SettingsTargets.ValueSave, json.SettingsValueSaveRequest, empty, request => request.InstanceId, ValueSaveAsync);
         endpoints.Handle(session, replicaId, OAuthTargets.TokensGet, json.OAuthTokensGetRequest, json.OAuthTokensResponse, request => request.InstanceId, TokensGetAsync);
-        endpoints.Handle(session, replicaId, OAuthTargets.RefreshContextSet, json.OAuthRefreshContextSetRequest, empty, request => request.InstanceId, RefreshContextSetAsync);
-        endpoints.Handle(session, replicaId, OAuthTargets.RefreshContextClear, json.InstanceRef, empty, request => request.InstanceId, RefreshContextClearAsync);
+        endpoints.Handle(session, replicaId, OAuthTargets.RefreshContextSet, json.OAuthRefreshContextSetRequest, empty, request => request.InstanceId, RefreshContextSetAsync, BindingKinds.Instance);
+        endpoints.Handle(session, replicaId, OAuthTargets.RefreshContextClear, json.InstanceRef, empty, request => request.InstanceId, RefreshContextClearAsync, BindingKinds.Instance);
         endpoints.Handle(session, replicaId, CacheTargets.Get, json.CacheGetRequest, json.CacheValueResponse, request => request.InstanceId, CacheGetAsync);
         endpoints.Handle(session, replicaId, CacheTargets.GetDelete, json.CacheGetRequest, json.CacheValueResponse, request => request.InstanceId, CacheGetDeleteAsync);
         endpoints.Handle(session, replicaId, CacheTargets.Set, json.CacheSetRequest, empty, request => request.InstanceId, CacheSetAsync);
