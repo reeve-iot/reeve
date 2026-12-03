@@ -70,7 +70,31 @@ public sealed class PoolTypeScopeTests
         scope.TakeOwned().Should().BeEmpty();
     }
 
-    private sealed class Owned : IAsyncDisposable
+    [Fact]
+    public async Task A_failing_dispose_on_a_closed_scope_is_logged_and_the_scope_refuses_with_one_exception()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var scope = NewScope(rig);
+        scope.BeginClose();
+
+        var act = () => scope.Own(new Owned(throws: true));
+
+        act.Should().Throw<ObjectDisposedException>();
+        await Guarded.For(rig.Logs.WaitForAsync(entry => entry.Exception is InvalidOperationException), "the failed dispose to be logged");
+    }
+
+    private sealed class NoClaims : IPoolTypeClaims
+    {
+        public void Claim(PoolTypeContext context)
+        {
+        }
+
+        public void Release(PoolTypeContext context)
+        {
+        }
+    }
+
+    private sealed class Owned(bool throws = false) : IAsyncDisposable
     {
         private int disposals;
 
@@ -79,7 +103,7 @@ public sealed class PoolTypeScopeTests
         public ValueTask DisposeAsync()
         {
             Interlocked.Increment(ref disposals);
-            return ValueTask.CompletedTask;
+            return throws ? throw new InvalidOperationException("dispose refused") : ValueTask.CompletedTask;
         }
     }
 
@@ -87,9 +111,9 @@ public sealed class PoolTypeScopeTests
     {
         var path = PoolFixtureAssemblies.PathOf("PluginForPool");
         var loadContext = PoolPluginLoadContext.Open(path, "scope-test");
-        var context = new PoolTypeContext("pool-fixture", "sha", loadContext.LoadPluginAssembly(path), loadContext);
+        var context = new PoolTypeContext("pool-fixture", "sha", loadContext.LoadPluginAssembly(path), loadContext, new NoClaims());
         var bindingId = Guid.NewGuid();
         var services = new PoolHostServices(new HostCallIdentity(Guid.NewGuid(), bindingId, PoolOwners.Type("pool-fixture"), ForInstance: false), rig.ScopeGrantOf("sha"), rig.Caller, rig.HostTime, rig.Logs);
-        return new PoolTypeScope(bindingId, Guid.NewGuid(), context, services);
+        return new PoolTypeScope(bindingId, Guid.NewGuid(), context, services, rig.Logs.CreateLogger("scope-test"));
     }
 }

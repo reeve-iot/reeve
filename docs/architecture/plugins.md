@@ -750,10 +750,10 @@ cannot take one of the session's 64 inbound slots for good. The same entry point
 which call it through `PoolInstanceHost.InvokePluginAsync` with an instance id; it refuses an unknown id as
 `instance_unknown` and answers a failure of the plugin as `plugin_failed`, with `plugin_not_supported` for a
 `NotSupportedException`, `plugin_forwarded_again` for a `PluginHolderUnavailableException` and `plugin_argument_invalid`
-for an `ArgumentException`; a `PoolCallException` that the pool itself raises inside such a call, which a plugin cannot
-raise, keeps its code. What the slot tracks for start, stop and dispose is the plugin's task, not the handler's, so
-an abandoned call keeps its slot ending until the plugin returns. A dispose whose call was cancelled logs a later
-failure of the plugin's dispose at Warning with the instance id.
+for an `ArgumentException`; a `PoolCallException` that the pool itself raises inside such a call, which a plugin built
+only against the SDK cannot raise, keeps its code. What the slot tracks for start, stop and dispose is the plugin's
+task, not the handler's, so an abandoned call keeps its slot ending until the plugin returns. A dispose whose call was
+cancelled logs a later failure of the plugin's dispose at Warning with the instance id.
 
 The pool answers `plugin.create`, `plugin.start`, `plugin.stop`, `plugin.dispose`, `plugin.health`, the driver targets
 and the notification sink targets, then registers every endpoint set the pool process lists on the same session. It also
@@ -839,7 +839,7 @@ token, as a call into an instance is, and it counts as running until the plugin'
 handler returned. A late call of a closed scope names a binding id that no scope holds any more, so it reaches no scope
 that was opened after it, as long as the backend does not reuse a binding id. A `PoolCallException` that the pool
 itself raises inside such a call keeps its code, so a registration that cannot be created answers `factory_failed`;
-plugin code cannot raise one.
+a plugin built only against the SDK cannot raise one.
 
 A scope belongs to a load context that every scope of the same plugin type and the same assembly SHA-256 shares: the
 type id is compared ignoring case and the pool does not hash the file, it keys on the SHA-256 the backend sent. The
@@ -882,9 +882,10 @@ plugin code, so a slow load delays other opens, closes and releases; no plugin c
 under it. A scope has a lock of its own for its running calls and its closed flag, and a context has one for its table
 of constructions; neither is held while plugin code runs. A call that starts and a close that begins are ordered by the
 scope's lock, the call either counted, so that the close waits for it, or refused. A scope claims its context until its
-close has ended and its calls have ended, so a context is neither retired under a call that still runs nor missed by an
-open that arrives meanwhile, and a release that arrives before an open leaves the open a new context, one that arrives
-after leaves the open's context alone.
+close has ended and its calls have ended, and a construction claims it until the constructor returns, through the same
+two members, so the context is retired in one place, where the last claim ends. A context is neither retired under a
+call nor a construction that still runs, nor missed by an open that arrives meanwhile, and a release that arrives before
+an open leaves the open a new context, one that arrives after leaves the open's context alone.
 
 The backend reads the refusals of a slot as follows. `instance_exists` and `previous_copy_running` mean the previous
 copy of the instance has not left the pool yet, so a replacement for the same id is not started before the old object

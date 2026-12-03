@@ -5,7 +5,7 @@ using Reeve.PluginHost.Loading;
 
 namespace Reeve.PluginHost.Types;
 
-internal sealed class PoolTypeContext(string pluginTypeId, string assemblySha256, Assembly assembly, PoolPluginLoadContext loadContext)
+internal sealed class PoolTypeContext(string pluginTypeId, string assemblySha256, Assembly assembly, PoolPluginLoadContext loadContext, IPoolTypeClaims claims)
 {
     private static readonly object FactoryKey = new();
 
@@ -16,7 +16,7 @@ internal sealed class PoolTypeContext(string pluginTypeId, string assemblySha256
 
     public string AssemblySha256 => assemblySha256;
 
-    internal int OpenScopes { get; set; }
+    internal int Claims { get; set; }
 
     internal bool Superseded { get; set; }
 
@@ -45,6 +45,7 @@ internal sealed class PoolTypeContext(string pluginTypeId, string assemblySha256
             }
             else
             {
+                claims.Claim(this);
                 construction = PluginCalls.Observed(Task.Run(() => Construct(key, create), CancellationToken.None));
                 constructions.Add(key, construction);
             }
@@ -67,6 +68,10 @@ internal sealed class PoolTypeContext(string pluginTypeId, string assemblySha256
             }
 
             throw;
+        }
+        finally
+        {
+            claims.Release(this);
         }
     }
 }

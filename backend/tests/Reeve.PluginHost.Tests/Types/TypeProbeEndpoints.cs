@@ -27,6 +27,10 @@ internal sealed class TypeProbeEndpoints : IPoolTypeEndpoints
 
     public PoolRig.Hold? Parking { get; set; }
 
+    public SemaphoreSlim ParkingReadsStarted { get; } = new(0);
+
+    public TaskCompletionSource ParkingReadEnded { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     public int FaultMappings => Volatile.Read(ref faultMappings);
 
     public IReadOnlyList<string> Disposed
@@ -49,7 +53,17 @@ internal sealed class TypeProbeEndpoints : IPoolTypeEndpoints
         types.Handle(session, Refusing, empty, answer, async (scope, _, token) =>
             new ProbeAnswer((await scope.Type.RegistrationsAsync<IComparable>(token)).Count.ToString(CultureInfo.InvariantCulture)));
         types.Handle(session, ParkingRegistration, empty, answer, async (scope, _, token) =>
-            new ProbeAnswer((await scope.Type.RegistrationsAsync<IFormatProvider>(token)).Count.ToString(CultureInfo.InvariantCulture)));
+        {
+            ParkingReadsStarted.Release();
+            try
+            {
+                return new ProbeAnswer((await scope.Type.RegistrationsAsync<IFormatProvider>(token)).Count.ToString(CultureInfo.InvariantCulture));
+            }
+            finally
+            {
+                ParkingReadEnded.TrySetResult();
+            }
+        });
         types.Handle(session, FlakyRegistration, empty, answer, async (scope, _, token) =>
             new ProbeAnswer((await scope.Type.RegistrationsAsync<ICustomFormatter>(token)).Count.ToString(CultureInfo.InvariantCulture)));
         types.Handle(session, KnowsInstance, PoolPluginJson.Default.InstanceRef, answer, (_, request, _) =>

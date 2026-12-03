@@ -507,13 +507,98 @@ public sealed class PoolTypeHostTests
             (await Guarded.For(rig.ProbeAsync(id), "a read of another key while a constructor parks")).Count.Should().Be(1);
             using var giveUp = new CancellationTokenSource();
             var second = rig.ParkingRegistrationAsync(id, giveUp.Token);
+            await Guarded.For(rig.TypeProbe.ParkingReadsStarted.WaitAsync(), "the first reader to start in the pool");
+            await Guarded.For(rig.TypeProbe.ParkingReadsStarted.WaitAsync(), "the second reader to start in the pool");
             await giveUp.CancelAsync();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => second);
+            await Guarded.For(rig.TypeProbe.ParkingReadEnded.Task, "the pool to end the call of the reader that gave up");
             await File.WriteAllTextAsync(go, "go");
 
             (await Guarded.For(first, "the first reader to see the construction")).Should().Be("1");
             (await Guarded.For(rig.ParkingRegistrationAsync(id), "a later reader to see the construction")).Should().Be("1");
             probe.Lines().Count(line => line == "constructing").Should().Be(1);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("POOL_TYPE_PARKING_PROBE", null);
+            await File.WriteAllTextAsync(go, "go");
+        }
+    }
+
+    [Fact]
+    public async Task A_context_stays_loaded_until_a_construction_that_outlived_its_reader_ends()
+    {
+        var created = new List<WeakReference>();
+        var retired = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var rig = await PoolRig.StartAsync(
+            typeContextCreated: context => created.Add(new WeakReference(context)),
+            typeContextRetired: (_, sha) =>
+            {
+                if (sha == "sha-old")
+                {
+                    retired.TrySetResult();
+                }
+            });
+        var old = Guid.NewGuid();
+        await rig.OpenScopeAsync(old, "sha-old");
+        await rig.OpenScopeAsync(Guid.NewGuid(), "sha-new");
+        using var probe = new ProbeFile();
+        var go = probe.Path + ".go";
+        Environment.SetEnvironmentVariable("POOL_TYPE_PARKING_PROBE", probe.Path);
+        try
+        {
+            using var giveUp = new CancellationTokenSource();
+            var reading = rig.ParkingRegistrationAsync(old, giveUp.Token);
+            await probe.WaitForLineAsync("constructing");
+            await giveUp.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => reading);
+            await Guarded.For(rig.TypeProbe.ParkingReadEnded.Task, "the pool to end the call of the reader that gave up");
+
+            await Guarded.For(rig.CloseScopeAsync(old), "the close of the scope whose reader gave up");
+
+            rig.Types.ContextCount.Should().Be(2);
+            retired.Task.IsCompleted.Should().BeFalse();
+            CollectionOf(created[0]).Should().BeFalse("the constructor still runs in the context");
+            await File.WriteAllTextAsync(go, "go");
+            await Guarded.For(retired.Task, "the context to be retired once its construction ended");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("POOL_TYPE_PARKING_PROBE", null);
+            await File.WriteAllTextAsync(go, "go");
+        }
+
+        rig.Types.ContextCount.Should().Be(1);
+        CollectionOf(created[0]).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Session_end_retires_a_context_whose_construction_still_runs_after_the_shutdown_budget()
+    {
+        var retirements = 0;
+        await using var rig = await PoolRig.StartAsync(typeContextRetired: (_, _) => Interlocked.Increment(ref retirements));
+        var id = Guid.NewGuid();
+        await rig.OpenScopeAsync(id);
+        using var probe = new ProbeFile();
+        var go = probe.Path + ".go";
+        Environment.SetEnvironmentVariable("POOL_TYPE_PARKING_PROBE", probe.Path);
+        try
+        {
+            var reading = rig.ParkingRegistrationAsync(id);
+            await probe.WaitForLineAsync("constructing");
+            await rig.ReleaseTypeAsync("pool-fixture");
+            var ending = rig.Types.CloseAllAsync(CancellationToken.None);
+            await Guarded.For(rig.HostTime.WhenTimerCreated(PoolInstanceHost.ShutdownBudget), "the session end to wait for the running call");
+
+            rig.HostTime.Advance(PoolInstanceHost.ShutdownBudget);
+            await Guarded.For(ending, "the session end to stop waiting at the shutdown budget");
+
+            rig.Types.ContextCount.Should().Be(0);
+            Volatile.Read(ref retirements).Should().Be(1);
+            await File.WriteAllTextAsync(go, "go");
+            await Guarded.For(reading, "the reading call to end");
+            await Guarded.For(rig.Types.CloseAllAsync(CancellationToken.None), "the second session end");
+            Volatile.Read(ref retirements).Should().Be(1);
         }
         finally
         {

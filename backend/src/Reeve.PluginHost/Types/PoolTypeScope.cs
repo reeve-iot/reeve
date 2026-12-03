@@ -1,9 +1,9 @@
+using Microsoft.Extensions.Logging;
 using Reeve.PluginHost.Facade;
-using Reeve.PluginHost.Instances;
 
 namespace Reeve.PluginHost.Types;
 
-internal sealed class PoolTypeScope(Guid bindingId, Guid subjectId, PoolTypeContext type, PoolHostServices hostServices)
+internal sealed partial class PoolTypeScope(Guid bindingId, Guid subjectId, PoolTypeContext type, PoolHostServices hostServices, ILogger logger)
 {
     private readonly object gate = new();
     private readonly TaskCompletionSource drained = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -72,16 +72,16 @@ internal sealed class PoolTypeScope(Guid bindingId, Guid subjectId, PoolTypeCont
             }
         }
 
-        try
-        {
-            PluginCalls.Observed(owned.DisposeAsync().AsTask());
-        }
-        catch (Exception)
-        {
-            throw new ObjectDisposedException(nameof(PoolTypeScope), $"The scope {bindingId:N} is closed and owns nothing more.");
-        }
-
+        _ = DisposeLoggedAsync(owned);
         throw new ObjectDisposedException(nameof(PoolTypeScope), $"The scope {bindingId:N} is closed and owns nothing more.");
+    }
+
+    internal async Task DisposeOwnedAsync()
+    {
+        foreach (var owned in TakeOwned())
+        {
+            await DisposeLoggedAsync(owned).ConfigureAwait(false);
+        }
     }
 
     internal IReadOnlyList<IAsyncDisposable> TakeOwned()
@@ -93,4 +93,19 @@ internal sealed class PoolTypeScope(Guid bindingId, Guid subjectId, PoolTypeCont
             return taken;
         }
     }
+
+    private async Task DisposeLoggedAsync(IAsyncDisposable owned)
+    {
+        try
+        {
+            await owned.DisposeAsync().ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            LogOwnedDisposeFailed(logger, exception, bindingId);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Disposing an object owned by the scope {BindingId} failed.")]
+    private static partial void LogOwnedDisposeFailed(ILogger logger, Exception exception, Guid bindingId);
 }

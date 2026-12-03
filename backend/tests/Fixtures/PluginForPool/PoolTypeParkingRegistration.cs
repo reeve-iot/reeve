@@ -11,10 +11,7 @@ public sealed class PoolTypeParkingRegistration : IFormatProvider
         }
 
         File.AppendAllText(probe, "constructing\n");
-        while (!File.Exists(probe + ".go"))
-        {
-            Thread.Sleep(10);
-        }
+        FixtureGates.WaitForFile(probe + ".go");
     }
 
     public object? GetFormat(Type? formatType) => null;

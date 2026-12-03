@@ -10,7 +10,7 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.PluginHost.Types;
 
-public sealed partial class PoolTypeHost(IPoolCaller host, TimeProvider timeProvider, ILoggerFactory loggerFactory) : IAsyncDisposable
+public sealed partial class PoolTypeHost(IPoolCaller host, TimeProvider timeProvider, ILoggerFactory loggerFactory) : IAsyncDisposable, IPoolTypeClaims
 {
     private readonly object gate = new();
     private readonly Dictionary<Guid, PoolTypeScope> scopes = [];
@@ -207,15 +207,15 @@ public sealed partial class PoolTypeHost(IPoolCaller host, TimeProvider timeProv
         foreach (var other in contexts[grant.PluginTypeId].Where(other => other != context).ToList())
         {
             other.Superseded = true;
-            if (other.OpenScopes == 0)
+            if (other.Claims == 0)
             {
                 Discard(other, retired);
             }
         }
 
         context.Superseded = false;
-        context.OpenScopes++;
-        scopes.Add(request.BindingId, new PoolTypeScope(request.BindingId, request.SubjectId, context, services));
+        Claim(context);
+        scopes.Add(request.BindingId, new PoolTypeScope(request.BindingId, request.SubjectId, context, services, logger));
     }
 
     private PoolTypeContext FindOrLoad(ScopeGrant grant)
@@ -232,7 +232,7 @@ public sealed partial class PoolTypeHost(IPoolCaller host, TimeProvider timeProv
         {
             ContextCreated?.Invoke(loadContext);
             var assembly = loadContext.LoadPluginAssembly(grant.AssemblyPath);
-            var context = new PoolTypeContext(grant.PluginTypeId, grant.AssemblySha256, assembly, loadContext);
+            var context = new PoolTypeContext(grant.PluginTypeId, grant.AssemblySha256, assembly, loadContext, this);
             if (known is null)
             {
                 contexts.Add(grant.PluginTypeId, known = []);
@@ -292,7 +292,7 @@ public sealed partial class PoolTypeHost(IPoolCaller host, TimeProvider timeProv
                 LogCloseWaitExceeded(logger, scope.BindingId, PoolDeadlines.ScopeCloseWait);
             }
 
-            await DisposeOwnedAsync(scope).ConfigureAwait(false);
+            await scope.DisposeOwnedAsync().ConfigureAwait(false);
             await scope.HostServices.DisposeAsync().ConfigureAwait(false);
         }
         catch (Exception exception)
@@ -308,40 +308,36 @@ public sealed partial class PoolTypeHost(IPoolCaller host, TimeProvider timeProv
 
             if (drained.IsCompleted)
             {
-                ReleaseClaim(scope);
+                ReleaseClaim(scope.Type);
             }
             else
             {
-                _ = drained.ContinueWith(_ => ReleaseClaim(scope), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                _ = drained.ContinueWith(_ => ReleaseClaim(scope.Type), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
             }
 
             closing.TrySetResult();
         }
     }
 
-    private async Task DisposeOwnedAsync(PoolTypeScope scope)
+    void IPoolTypeClaims.Claim(PoolTypeContext context) => Claim(context);
+
+    void IPoolTypeClaims.Release(PoolTypeContext context) => ReleaseClaim(context);
+
+    private void Claim(PoolTypeContext context)
     {
-        foreach (var owned in scope.TakeOwned())
+        lock (gate)
         {
-            try
-            {
-                await owned.DisposeAsync().ConfigureAwait(false);
-            }
-            catch (Exception exception)
-            {
-                LogOwnedDisposeFailed(logger, exception, scope.BindingId);
-            }
+            context.Claims++;
         }
     }
 
-    private void ReleaseClaim(PoolTypeScope scope)
+    private void ReleaseClaim(PoolTypeContext context)
     {
         List<PoolTypeContext> retired = [];
         lock (gate)
         {
-            var context = scope.Type;
-            context.OpenScopes--;
-            if (context.OpenScopes == 0 && (context.Superseded || context.Detached))
+            context.Claims--;
+            if (context.Claims == 0 && (context.Superseded || context.Detached))
             {
                 Discard(context, retired);
             }
@@ -359,7 +355,7 @@ public sealed partial class PoolTypeHost(IPoolCaller host, TimeProvider timeProv
             {
                 foreach (var context in list)
                 {
-                    if (context.OpenScopes == 0)
+                    if (context.Claims == 0)
                     {
                         Discard(context, retired);
                     }
@@ -410,9 +406,6 @@ public sealed partial class PoolTypeHost(IPoolCaller host, TimeProvider timeProv
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Closing the scope {BindingId} failed.")]
     private static partial void LogCloseFailed(ILogger logger, Exception exception, Guid bindingId);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Disposing an object owned by the scope {BindingId} failed.")]
-    private static partial void LogOwnedDisposeFailed(ILogger logger, Exception exception, Guid bindingId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Retiring the load context of the type {PluginTypeId} failed.")]
     private static partial void LogRetireFailed(ILogger logger, Exception exception, string pluginTypeId);
