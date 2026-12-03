@@ -18,47 +18,47 @@ internal sealed class PoolDeviceReadAccess(Guid instanceId, HostCalls calls, Fun
     public async Task<IReadOnlyCollection<TypedDeviceSummaryResponse>> GetVisibleDevicesAsync(CancellationToken ct)
     {
         var answer = await calls.CallAsync(
-            HostTargets.DevicesVisible,
+            DeviceTargets.Visible,
             new DevicesVisibleRequest(instanceId, null),
             PoolPluginJson.Default.DevicesVisibleRequest,
             PoolPluginJson.Default.DeviceListResponse,
             ct).ConfigureAwait(false);
-        return ReadSummaries(answer.Devices, HostTargets.DevicesVisible);
+        return ReadSummaries(answer.Devices, DeviceTargets.Visible);
     }
 
     public async Task<IReadOnlyCollection<TypedDeviceSummaryResponse>> GetVisibleDevicesForUserAsync(Guid userId, CancellationToken ct)
     {
         var answer = await calls.CallAsync(
-            HostTargets.DevicesVisible,
+            DeviceTargets.Visible,
             new DevicesVisibleRequest(instanceId, userId),
             PoolPluginJson.Default.DevicesVisibleRequest,
             PoolPluginJson.Default.DeviceListResponse,
             ct).ConfigureAwait(false);
-        return ReadSummaries(answer.Devices, HostTargets.DevicesVisible);
+        return ReadSummaries(answer.Devices, DeviceTargets.Visible);
     }
 
     public async Task<IReadOnlyCollection<TypedDeviceDetailResponse>> GetVisibleDevicesForUserAsync(Guid userId, IReadOnlyCollection<Guid> deviceIds, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(deviceIds);
         var answer = await calls.CallAsync(
-            HostTargets.DevicesDetails,
+            DeviceTargets.Details,
             new DevicesDetailsRequest(instanceId, userId, deviceIds.ToList()),
             PoolPluginJson.Default.DevicesDetailsRequest,
             PoolPluginJson.Default.DeviceListResponse,
             ct).ConfigureAwait(false);
-        var details = Read<IReadOnlyCollection<TypedDeviceDetailResponse>>(answer.Devices, HostTargets.DevicesDetails);
+        var details = Read<IReadOnlyCollection<TypedDeviceDetailResponse>>(answer.Devices, DeviceTargets.Details);
         return details.Select(WithClrValues).ToList();
     }
 
     public async Task<TypedDeviceDetailResponse?> GetDeviceAsync(Guid deviceId, CancellationToken ct)
     {
         var answer = await calls.CallAsync(
-            HostTargets.DevicesGet,
+            DeviceTargets.Get,
             new DevicesGetRequest(instanceId, deviceId),
             PoolPluginJson.Default.DevicesGetRequest,
             PoolPluginJson.Default.DeviceResponse,
             ct).ConfigureAwait(false);
-        return answer.Device is { } device ? WithClrValues(Read<TypedDeviceDetailResponse>(device, HostTargets.DevicesGet)) : null;
+        return answer.Device is { } device ? WithClrValues(Read<TypedDeviceDetailResponse>(device, DeviceTargets.Get)) : null;
     }
 
     private PoolStateFeeds Feeds() =>

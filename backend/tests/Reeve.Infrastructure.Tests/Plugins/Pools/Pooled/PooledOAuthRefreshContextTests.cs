@@ -151,12 +151,12 @@ public sealed class PooledOAuthRefreshContextTests
 
     private static void ExpectCrossing(PooledRig rig, Guid instanceId, int sets, int clears)
     {
-        rig.PoolCalls.CountOf(HostTargets.OAuthRefreshContextSet).Should().Be(sets);
-        rig.PoolCalls.CountOf(HostTargets.OAuthRefreshContextClear).Should().Be(clears);
+        rig.PoolCalls.CountOf(OAuthTargets.RefreshContextSet).Should().Be(sets);
+        rig.PoolCalls.CountOf(OAuthTargets.RefreshContextClear).Should().Be(clears);
         var owner = instanceId.ToString("N");
-        rig.PoolCalls.OwnersOf(HostTargets.OAuthRefreshContextSet).Should().OnlyContain(candidate => candidate == owner);
-        rig.PoolCalls.OwnersOf(HostTargets.OAuthRefreshContextClear).Should().OnlyContain(candidate => candidate == owner);
-        rig.PoolCalls.UrgencyOf(HostTargets.OAuthRefreshContextSet).Should().OnlyContain(urgent => urgent);
+        rig.PoolCalls.OwnersOf(OAuthTargets.RefreshContextSet).Should().OnlyContain(candidate => candidate == owner);
+        rig.PoolCalls.OwnersOf(OAuthTargets.RefreshContextClear).Should().OnlyContain(candidate => candidate == owner);
+        rig.PoolCalls.UrgencyOf(OAuthTargets.RefreshContextSet).Should().OnlyContain(urgent => urgent);
     }
 
     private static string Registration(Guid instanceId) =>

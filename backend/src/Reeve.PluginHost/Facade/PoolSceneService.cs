@@ -11,17 +11,17 @@ internal sealed class PoolSceneService(Guid instanceId, HostCalls calls) : IScen
     public async Task<IReadOnlyCollection<SceneSummaryResponse>> GetScenesAsync(CancellationToken cancellationToken = default)
     {
         var answer = await calls.CallAsync(
-            HostTargets.ScenesList,
+            SceneTargets.List,
             new InstanceRef(instanceId),
             PoolPluginJson.Default.InstanceRef,
             PoolPluginJson.Default.SceneListResponse,
             cancellationToken).ConfigureAwait(false);
-        return PoolAnswers.Read<IReadOnlyCollection<SceneSummaryResponse>>(answer.Scenes, HostTargets.ScenesList);
+        return PoolAnswers.Read<IReadOnlyCollection<SceneSummaryResponse>>(answer.Scenes, SceneTargets.List);
     }
 
     public Task ActivateSceneAsync(Guid sceneId, CancellationToken cancellationToken = default) =>
         calls.CallAsync(
-            HostTargets.ScenesActivate,
+            SceneTargets.Activate,
             new ScenesActivateRequest(instanceId, sceneId),
             PoolPluginJson.Default.ScenesActivateRequest,
             PoolProtocolJson.Default.PoolEmpty,

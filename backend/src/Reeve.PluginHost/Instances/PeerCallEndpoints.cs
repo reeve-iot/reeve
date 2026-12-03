@@ -9,7 +9,7 @@ internal sealed class PeerCallEndpoints : IPoolInstanceEndpoints
 {
     public void Register(PoolSession session, PoolInstanceHost instances) =>
         session.Handle(
-            PluginTargets.PeerCall,
+            PeerTargets.Call,
             PoolPluginJson.Default.PeerCallRequest,
             PoolPluginJson.Default.PeerCallResponse,
             (request, _, cancellationToken) => HandleAsync(instances, request, cancellationToken));

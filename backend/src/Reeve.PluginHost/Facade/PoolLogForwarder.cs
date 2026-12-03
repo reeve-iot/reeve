@@ -92,7 +92,7 @@ internal sealed class PoolLogForwarder : IAsyncDisposable
             try
             {
                 await calls.OrderedAsync(
-                    HostTargets.Log,
+                    BaselineTargets.Log,
                     new LogBatch(instanceId, entries, reportedDropped),
                     PoolPluginJson.Default.LogBatch,
                     PoolProtocolJson.Default.PoolEmpty,

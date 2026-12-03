@@ -663,6 +663,13 @@ password), the OAuth refresh context and its request (the client secret) and the
 test that lists these records also fails for a wire record with a member whose name says secret, password, token or
 credential that is not on its list.
 
+The target names are constants of the protocol library, one class per feature, each holding the `host.*` and
+`plugin.*` targets of that feature: `LifecycleTargets`, `InputTargets`, `SinkTargets`, `PeerTargets`, `BaselineTargets`,
+`DeviceTargets`, `SceneTargets`, `SettingsTargets`, `OAuthTargets`, `CacheTargets`, `PushTargets`, `WorkloadTargets`,
+`ObservationTargets`, `FeedTargets`, `LeaseTargets`, `EgressTargets` and `StorageTargets`. The holder calls are named like
+the input calls they forward: `host.holder.command` is the raw command (as `plugin.input.command`),
+`host.holder.typed-command` the typed one (as `plugin.input.typed-command`) and `host.holder.resync` the resync.
+
 ### A lost session ends the process, and the backend restarts it
 
 Both sides send a heartbeat every `HeartbeatSeconds` and end the session when nothing arrives for three intervals or
@@ -1044,7 +1051,7 @@ describes.
 | `workloads.endpoints` | `IWorkloadEndpointResolver` | `workloads.endpoint` |
 | `peers` | `IPeerPluginInvoke` | `peers.list`, `peers.invoke` |
 | `storage` | `IObjectStorageAccess` | `storage.exists`, `storage.metadata`, `storage.delete`, `storage.limits`, `storage.put`, `storage.read.*`, `storage.write.*`, `storage.list.*`, `storage.close` ([handles and object storage](#a-pooled-instances-handles-and-object-storage)) |
-| `connection.ownership` | `IPluginConnectionOwnership` | `lease.acquire`, `lease.check`, `lease.release`, `holder.command`, `holder.raw-command`, `holder.resync` |
+| `connection.ownership` | `IPluginConnectionOwnership` | `lease.acquire`, `lease.check`, `lease.release`, `holder.command`, `holder.typed-command`, `holder.resync` |
 
 Every instance holds `workloads.endpoints`; the other facades follow the grant, and `connection.ownership` needs no
 permission. The scene service and the settings
@@ -1079,7 +1086,7 @@ to the plugin; its create, start, stop, dispose and health calls are urgent, car
 limit, and the loss notice `plugin.lease.lost` is reserved and counts toward neither limit.
 From the pool, an instance is one owner with 16 places: its host service calls, the baseline calls, every facade call,
 the chunk calls of the object storage, `host.lease.acquire` and `host.lease.release`, and `host.holder.command`,
-`host.holder.raw-command` and `host.holder.resync`, all carry the instance as owner. Slow calls of an instance queue
+`host.holder.typed-command` and `host.holder.resync`, all carry the instance as owner. Slow calls of an instance queue
 only its own calls, so 16 long calls of any kind never take a place from another instance. `host.lease.check` is
 reserved and counts toward none of the limits, so an instance that fills its own 16 places still sends the check within
 its 5 s deadline. The calls a plugin blocks a thread on (the data
@@ -1399,7 +1406,7 @@ signalled before the pool process is gone.
 arguments are checked as an in-process plugin checks them. Inside a forwarded call the member throws
 `PluginHolderUnavailableException` with `AlreadyForwarded` and makes no host call. When the instance itself owns the
 resource, the member runs the plugin's own method inside the pool without a round trip, and the plugin's exception comes
-back unchanged. Otherwise the pool sends `host.holder.command`, `host.holder.raw-command` or `host.holder.resync` with a
+back unchanged. Otherwise the pool sends `host.holder.command`, `host.holder.typed-command` or `host.holder.resync` with a
 45 s deadline (`PoolLeaseLimits.HolderCallDeadline`), no lane and the instance as owner, and the backend calls the same
 member of the instance's own facade, so that the call goes on as for an in-process plugin ([plugin calls go to the
 connection-lease holder](cluster.md#plugin-calls-go-to-the-connection-lease-holder)). A deadline that passes in the pool

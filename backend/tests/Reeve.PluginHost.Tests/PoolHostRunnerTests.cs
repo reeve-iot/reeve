@@ -182,8 +182,8 @@ public sealed class PoolHostRunnerTests
             [],
             0,
             Facades: [], Egress: null);
-        await host.CallAsync(PluginTargets.Create, request, PoolPluginJson.Default.CreateInstanceRequest, PoolPluginJson.Default.CreateInstanceResponse);
-        await host.CallAsync(PluginTargets.Start, new InstanceRef(id), PoolPluginJson.Default.InstanceRef, PoolPluginJson.Default.PluginHealthReport);
+        await host.CallAsync(LifecycleTargets.Create, request, PoolPluginJson.Default.CreateInstanceRequest, PoolPluginJson.Default.CreateInstanceResponse);
+        await host.CallAsync(LifecycleTargets.Start, new InstanceRef(id), PoolPluginJson.Default.InstanceRef, PoolPluginJson.Default.PluginHealthReport);
     }
 
     private sealed class ObservedTimeProvider : FakeTimeProvider
@@ -259,7 +259,7 @@ public sealed class PoolHostRunnerTests
             Registrations++;
             Session = session;
             Instances = instances;
-            InstanceHandlersWereRegistered = Throws(() => session.Handle(PluginTargets.Create, PoolPluginJson.Default.CreateInstanceRequest, PoolPluginJson.Default.CreateInstanceResponse, (_, _, _) => throw new InvalidOperationException()));
+            InstanceHandlersWereRegistered = Throws(() => session.Handle(LifecycleTargets.Create, PoolPluginJson.Default.CreateInstanceRequest, PoolPluginJson.Default.CreateInstanceResponse, (_, _, _) => throw new InvalidOperationException()));
             session.Handle(Target, PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty, (_, _, _) => Task.FromResult(new PoolEmpty()));
         }
 

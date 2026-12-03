@@ -10,7 +10,7 @@ internal sealed class PooledNotificationSink(PooledPlugin owner) : PooledPluginP
 {
     public Task SendNotificationAsync(string title, string message, string? level = null, Guid? userId = null, CancellationToken cancellationToken = default) =>
         Owner.CallAsync(
-            PluginTargets.Notify,
+            SinkTargets.Notify,
             new NotifyRequest(Owner.InstanceId, title, message, level, userId),
             PoolPluginJson.Default.NotifyRequest,
             PoolProtocolJson.Default.PoolEmpty,
@@ -20,7 +20,7 @@ internal sealed class PooledNotificationSink(PooledPlugin owner) : PooledPluginP
     public async Task<IReadOnlyCollection<NotificationChannelResult>> TestNotificationAsync(string title, string message, string? level = null, Guid? userId = null, CancellationToken cancellationToken = default)
     {
         var response = await Owner.CallAsync(
-            PluginTargets.TestNotify,
+            SinkTargets.TestNotify,
             new NotifyRequest(Owner.InstanceId, title, message, level, userId),
             PoolPluginJson.Default.NotifyRequest,
             PoolPluginJson.Default.TestNotifyResponse,

@@ -8,7 +8,7 @@ internal sealed class PoolPeerInvoke(Guid ownerId, HostCalls calls) : IPeerPlugi
 {
     public IReadOnlyCollection<PeerPluginRef> GetPeers() =>
         calls.Blocking(
-            HostTargets.PeersList,
+            PeerTargets.List,
             new InstanceRef(ownerId),
             PoolPluginJson.Default.InstanceRef,
             PoolPluginJson.Default.PeerListResponse).Peers;
@@ -18,7 +18,7 @@ internal sealed class PoolPeerInvoke(Guid ownerId, HostCalls calls) : IPeerPlugi
         ArgumentException.ThrowIfNullOrWhiteSpace(pluginTypeId);
         ArgumentNullException.ThrowIfNull(payload);
         var answer = await calls.CallAsync(
-            HostTargets.PeersInvoke,
+            PeerTargets.Invoke,
             new PeerInvokeRequest(ownerId, pluginTypeId, payload, instanceId, PoolPeerDepth.Current),
             PoolPluginJson.Default.PeerInvokeRequest,
             PoolPluginJson.Default.PeerInvokeResponse,

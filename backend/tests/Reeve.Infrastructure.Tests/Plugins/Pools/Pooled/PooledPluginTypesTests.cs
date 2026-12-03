@@ -28,7 +28,7 @@ public sealed class PooledPluginTypesTests
     {
         var caller = Substitute.For<IPoolCaller>();
         caller.CallAsync(
-                PluginTargets.Describe,
+                LifecycleTargets.Describe,
                 Arg.Any<DescribeTypeRequest>(),
                 Arg.Any<JsonTypeInfo<DescribeTypeRequest>>(),
                 Arg.Any<JsonTypeInfo<PluginTypeDescriptor>>(),
@@ -42,7 +42,7 @@ public sealed class PooledPluginTypesTests
     {
         var caller = Substitute.For<IPoolCaller>();
         caller.CallAsync(
-                PluginTargets.Describe,
+                LifecycleTargets.Describe,
                 Arg.Any<DescribeTypeRequest>(),
                 Arg.Any<JsonTypeInfo<DescribeTypeRequest>>(),
                 Arg.Any<JsonTypeInfo<PluginTypeDescriptor>>(),
@@ -76,7 +76,7 @@ public sealed class PooledPluginTypesTests
 
         factory.PluginTypeId.Should().Be(PooledRig.FixtureTypeId);
         factory.DisplayName.Should().Be(rig.Descriptor.DisplayName);
-        rig.Calls.CountOf(PluginTargets.Describe).Should().Be(0);
+        rig.Calls.CountOf(LifecycleTargets.Describe).Should().Be(0);
         await store.DidNotReceiveWithAnyArgs().SaveAsync(default!, default!, default!, default);
     }
 
@@ -89,9 +89,9 @@ public sealed class PooledPluginTypesTests
 
         var factory = await TypesOver(rig, store).ResolveAsync(PooledRig.FixtureTypeId, FixturePath, CancellationToken.None);
 
-        rig.Calls.OwnersOf(PluginTargets.Describe).Should().Equal((string?)null);
-        rig.Calls.UrgencyOf(PluginTargets.Describe).Should().Equal(true);
-        rig.Calls.CountOf(PluginTargets.Describe).Should().Be(1);
+        rig.Calls.OwnersOf(LifecycleTargets.Describe).Should().Equal((string?)null);
+        rig.Calls.UrgencyOf(LifecycleTargets.Describe).Should().Equal(true);
+        rig.Calls.CountOf(LifecycleTargets.Describe).Should().Be(1);
         factory.ConfigurationSchema.Select(field => field.Name).Should().Equal("mode", "token");
         await store.Received(1).SaveAsync(
             PoolIds.Default,
@@ -140,7 +140,7 @@ public sealed class PooledPluginTypesTests
             var act = () => TypesOver(rig, store).ResolveAsync(PooledRig.FixtureTypeId, notAssembly, CancellationToken.None);
 
             (await act.Should().ThrowAsync<PooledPluginCallException>()).Which.Code.Should().Be(PluginCallCodes.AssemblyNotLoadable);
-            rig.Calls.CountOf(PluginTargets.Describe).Should().Be(1);
+            rig.Calls.CountOf(LifecycleTargets.Describe).Should().Be(1);
             await store.DidNotReceiveWithAnyArgs().SaveAsync(default!, default!, default!, default);
         }
         finally
@@ -202,7 +202,7 @@ public sealed class PooledPluginTypesTests
         var act = async () => await resolve.WaitAsync(TimeSpan.FromSeconds(60));
         var failure = (await act.Should().ThrowAsync<PooledPluginCallException>()).Which;
         failure.Code.Should().Be(PluginCallCodes.PoolNotRunning);
-        rig.Calls.CountOf(PluginTargets.Describe).Should().Be(0);
+        rig.Calls.CountOf(LifecycleTargets.Describe).Should().Be(0);
     }
 
     [Fact]
@@ -256,6 +256,6 @@ public sealed class PooledPluginTypesTests
         var factory = await resolve.WaitAsync(HangGuard);
 
         factory.PluginTypeId.Should().Be(PooledRig.FixtureTypeId);
-        rig.Calls.CountOf(PluginTargets.Describe).Should().Be(1);
+        rig.Calls.CountOf(LifecycleTargets.Describe).Should().Be(1);
     }
 }

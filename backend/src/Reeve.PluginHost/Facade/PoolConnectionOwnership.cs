@@ -56,7 +56,7 @@ internal sealed partial class PoolConnectionOwnership(Guid instanceId, HostCalls
             resourceId,
             input => input.SendDeviceCommandAsync(deviceSourceId, command, cancellationToken),
             () => calls.CallAsync(
-                LeaseTargets.HolderCommand,
+                LeaseTargets.HolderTypedCommand,
                 new HolderTypedCommandRequest(instanceId, resourceId, deviceSourceId, command),
                 PoolLeaseJson.Default.HolderTypedCommandRequest,
                 PoolProtocolJson.Default.PoolEmpty,
@@ -75,7 +75,7 @@ internal sealed partial class PoolConnectionOwnership(Guid instanceId, HostCalls
             resourceId,
             input => input.SendDeviceCommandAsync(deviceSourceId, commandName, payloadJson, cancellationToken),
             () => calls.CallAsync(
-                LeaseTargets.HolderRawCommand,
+                LeaseTargets.HolderCommand,
                 new HolderRawCommandRequest(instanceId, resourceId, deviceSourceId, commandName, payloadJson),
                 PoolLeaseJson.Default.HolderRawCommandRequest,
                 PoolProtocolJson.Default.PoolEmpty,

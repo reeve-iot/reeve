@@ -27,7 +27,7 @@ public sealed class PooledHealthTests
         await instance.Plugin.HealthSettled.WaitAsync(HangGuard);
 
         first.Status.Should().Be(PluginHealthStatus.Degraded);
-        rig.Calls.CountOf(PluginTargets.Health).Should().Be(1);
+        rig.Calls.CountOf(LifecycleTargets.Health).Should().Be(1);
     }
 
     [Fact]
@@ -52,15 +52,15 @@ public sealed class PooledHealthTests
         await using var rig = await PooledRig.StartAsync();
         var instance = rig.NewInstance();
         await instance.Plugin.StartAsync(CancellationToken.None);
-        var hold = rig.Calls.HoldCalls(PluginTargets.Health);
+        var hold = rig.Calls.HoldCalls(LifecycleTargets.Health);
 
         var reads = await Task.WhenAll(Enumerable.Range(0, 10).Select(_ => Task.Run(instance.Plugin.GetHealth)));
-        await rig.Calls.WaitForCallAsync(PluginTargets.Health);
+        await rig.Calls.WaitForCallAsync(LifecycleTargets.Health);
         hold.Release();
         await instance.Plugin.HealthSettled.WaitAsync(HangGuard);
 
         reads.Should().OnlyContain(report => report.Status == PluginHealthStatus.Healthy);
-        rig.Calls.CountOf(PluginTargets.Health).Should().Be(1);
+        rig.Calls.CountOf(LifecycleTargets.Health).Should().Be(1);
     }
 
     [Fact]
@@ -91,14 +91,14 @@ public sealed class PooledHealthTests
         using var release = new CancellationTokenSource();
         var fillers = Enumerable.Range(0, PoolCallLimits.MaxOutstanding)
             .Select(_ => rig.Calls.CallAsync(
-                PluginTargets.Health,
+                LifecycleTargets.Health,
                 new InstanceRef(instance.InstanceId),
                 PoolPluginJson.Default.InstanceRef,
                 PoolPluginJson.Default.PluginHealthReport,
                 new PoolCallOptions(),
                 release.Token))
             .ToList();
-        await rig.Calls.WaitForCallAsync(PluginTargets.Health, PoolCallLimits.MaxOutstanding);
+        await rig.Calls.WaitForCallAsync(LifecycleTargets.Health, PoolCallLimits.MaxOutstanding);
 
         instance.Plugin.GetHealth();
         await rig.Time.WaitForTimerAsync(PoolDeadlines.Health);
@@ -151,7 +151,7 @@ public sealed class PooledHealthTests
         await using var rig = await PooledRig.StartAsync();
         var instance = rig.NewInstance();
         await instance.Plugin.StartAsync(CancellationToken.None);
-        var block = rig.Calls.BlockCalls(PluginTargets.Health);
+        var block = rig.Calls.BlockCalls(LifecycleTargets.Health);
 
         var read = Task.Run(instance.Plugin.GetHealth);
         var report = await read.WaitAsync(HangGuard);
@@ -162,7 +162,7 @@ public sealed class PooledHealthTests
 
         report.Status.Should().Be(PluginHealthStatus.Healthy);
         again.Status.Should().Be(PluginHealthStatus.Healthy);
-        rig.Calls.CountOf(PluginTargets.Health).Should().Be(1);
+        rig.Calls.CountOf(LifecycleTargets.Health).Should().Be(1);
     }
 
     [Fact]

@@ -13,8 +13,8 @@ internal sealed class PeerHostEndpoints(HostEndpoints endpoints) : IPoolHostEndp
     {
         var json = PoolPluginJson.Default;
 
-        endpoints.Handle(session, replicaId, HostTargets.PeersList, json.InstanceRef, json.PeerListResponse, request => request.InstanceId, ListAsync);
-        endpoints.Handle(session, replicaId, HostTargets.PeersInvoke, json.PeerInvokeRequest, json.PeerInvokeResponse, request => request.InstanceId, InvokeAsync);
+        endpoints.Handle(session, replicaId, PeerTargets.List, json.InstanceRef, json.PeerListResponse, request => request.InstanceId, ListAsync);
+        endpoints.Handle(session, replicaId, PeerTargets.Invoke, json.PeerInvokeRequest, json.PeerInvokeResponse, request => request.InstanceId, InvokeAsync);
     }
 
     private static Task<PeerListResponse> ListAsync(PooledBinding binding, InstanceRef request, CancellationToken cancellationToken) =>

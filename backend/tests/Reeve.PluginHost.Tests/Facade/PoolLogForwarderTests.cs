@@ -38,7 +38,7 @@ public sealed class PoolLogForwarderTests
         await using var services = new PoolHostServices(request, caller, TimeProvider.System, Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance);
 
         services.Logger.LogWarning("first");
-        var call = await caller.WaitForCallAsync(HostTargets.Log);
+        var call = await caller.WaitForCallAsync(BaselineTargets.Log);
 
         call.Options.Binding.Should().Be(request.BindingId);
     }

@@ -12,7 +12,7 @@ internal sealed class PoolOAuthRefreshContexts(Guid instanceId, HostCalls calls)
         if (context is null)
         {
             calls.Blocking(
-                HostTargets.OAuthRefreshContextClear,
+                OAuthTargets.RefreshContextClear,
                 new InstanceRef(instanceId),
                 PoolPluginJson.Default.InstanceRef,
                 PoolProtocolJson.Default.PoolEmpty);
@@ -20,7 +20,7 @@ internal sealed class PoolOAuthRefreshContexts(Guid instanceId, HostCalls calls)
         }
 
         calls.Blocking(
-            HostTargets.OAuthRefreshContextSet,
+            OAuthTargets.RefreshContextSet,
             new OAuthRefreshContextSetRequest(instanceId, context),
             PoolPluginJson.Default.OAuthRefreshContextSetRequest,
             PoolProtocolJson.Default.PoolEmpty);

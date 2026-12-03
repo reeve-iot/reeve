@@ -86,7 +86,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
         {
             var created = await InvokeAsync(
                 replicaId,
-                PluginTargets.Create,
+                LifecycleTargets.Create,
                 CreateRequest(bound, settings),
                 PoolPluginJson.Default.CreateInstanceRequest,
                 PoolPluginJson.Default.CreateInstanceResponse,
@@ -96,7 +96,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
             started = true;
             var report = await InvokeAsync(
                 replicaId,
-                PluginTargets.Start,
+                LifecycleTargets.Start,
                 new InstanceRef(InstanceId),
                 PoolPluginJson.Default.InstanceRef,
                 PoolPluginJson.Default.PluginHealthReport,
@@ -143,7 +143,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
         {
             await InvokeAsync(
                 running,
-                PluginTargets.Stop,
+                LifecycleTargets.Stop,
                 new InstanceRef(InstanceId),
                 PoolPluginJson.Default.InstanceRef,
                 PoolProtocolJson.Default.PoolEmpty,
@@ -280,7 +280,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
         {
             await InvokeAsync(
                 replicaId,
-                PluginTargets.Dispose,
+                LifecycleTargets.Dispose,
                 new InstanceRef(InstanceId),
                 PoolPluginJson.Default.InstanceRef,
                 PoolProtocolJson.Default.PoolEmpty,
@@ -296,7 +296,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
     private async Task<PluginHealthReport> ReadHealthAsync() =>
         await calls.CallAsync(
             ((started ? binding : null) ?? throw new PoolCallException(PoolCallCodes.SessionEnded, PoolNotRunningMessage)).ReplicaId,
-            PluginTargets.Health,
+            LifecycleTargets.Health,
             new InstanceRef(InstanceId),
             PoolPluginJson.Default.InstanceRef,
             PoolPluginJson.Default.PluginHealthReport,

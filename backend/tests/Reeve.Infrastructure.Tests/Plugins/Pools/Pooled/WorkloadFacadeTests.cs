@@ -229,7 +229,7 @@ public sealed class WorkloadFacadeTests
         var outcome = FacadeOutcome.Of(probe).Should().ContainSingle().Which;
         outcome.Failed.Should().BeTrue();
         outcome.Field("type").Should().Be(nameof(ArgumentOutOfRangeException));
-        rig.PoolCalls.CountOf(HostTargets.WorkloadsSendAwait).Should().Be(0);
+        rig.PoolCalls.CountOf(WorkloadTargets.SendAwait).Should().Be(0);
         await sender.DidNotReceiveWithAnyArgs().SendAdapterCommandAndAwaitAsync(default!, default!, default, default);
     }
 

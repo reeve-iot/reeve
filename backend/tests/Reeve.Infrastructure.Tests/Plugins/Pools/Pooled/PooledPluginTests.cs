@@ -115,7 +115,7 @@ public sealed class PooledPluginTests
         failure.Which.Code.Should().Be(PluginCallCodes.PluginFailed);
         failure.Which.Message.Should().Contain("start refused");
         instance.Binding.Should().BeNull();
-        rig.Calls.CountOf(PluginTargets.Dispose).Should().Be(1);
+        rig.Calls.CountOf(LifecycleTargets.Dispose).Should().Be(1);
         probe.Lines().Should().Contain("disposed");
         instance.Plugin.TryGetCapability<IInputPlugin>().Should().BeNull();
     }
@@ -172,13 +172,13 @@ public sealed class PooledPluginTests
         await using var rig = await PooledRig.StartAsync(cleanup: cleanup);
         var instance = rig.NewInstance(("probe", probe.Path), ("dispose-emit", "event"));
         using var cancellation = new CancellationTokenSource();
-        rig.Calls.OnAnswered(PluginTargets.Start, () => cancellation.Cancel());
+        rig.Calls.OnAnswered(LifecycleTargets.Start, () => cancellation.Cancel());
 
         var start = () => instance.Plugin.StartAsync(cancellation.Token);
 
         await WithinGuardAsync(start.Should().ThrowAsync<OperationCanceledException>(), "The cancelled start");
         cleanup.Observed.Should().Equal(false);
-        rig.Calls.CountOf(PluginTargets.Dispose).Should().Be(1);
+        rig.Calls.CountOf(LifecycleTargets.Dispose).Should().Be(1);
         instance.Plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Unknown);
         instance.Binding.Should().BeNull();
         instance.Events.ReceivedCalls().Should().BeEmpty();
@@ -198,7 +198,7 @@ public sealed class PooledPluginTests
         instance.Binding.Should().NotBeNull();
         await WithinGuardAsync(
             rig.FromPoolAsync(
-                HostTargets.DeviceEvent,
+                BaselineTargets.DeviceEvent,
                 new DeviceEventRequest(instance.InstanceId, DeviceEventRequest.Removed, Source),
                 PoolPluginJson.Default.DeviceEventRequest),
             "The device event of the pool");
@@ -227,13 +227,13 @@ public sealed class PooledPluginTests
         using var cancellation = new CancellationTokenSource();
 
         var start = instance.Plugin.StartAsync(cancellation.Token);
-        await rig.Calls.WaitForCallAsync(PluginTargets.Start);
+        await rig.Calls.WaitForCallAsync(LifecycleTargets.Start);
         await cancellation.CancelAsync();
 
         var failure = async () => await start.WaitAsync(HangGuard);
         await failure.Should().ThrowAsync<OperationCanceledException>();
         instance.Binding.Should().BeNull();
-        rig.Calls.CountOf(PluginTargets.Dispose).Should().Be(1);
+        rig.Calls.CountOf(LifecycleTargets.Dispose).Should().Be(1);
     }
 
     [Fact]
@@ -305,7 +305,7 @@ public sealed class PooledPluginTests
             instance.InstanceId, Guid.NewGuid(), PooledRig.FixtureTypeId, PoolFixtureAssemblies.PathOf("PluginForPool"),
             new Dictionary<string, string>(), rig.ReplicaId.Value.ToString("D"), [], true, [], 0, Facades: [], Egress: null);
         await rig.Calls.CallAsync(
-            PluginTargets.Create, request, PoolPluginJson.Default.CreateInstanceRequest,
+            LifecycleTargets.Create, request, PoolPluginJson.Default.CreateInstanceRequest,
             PoolPluginJson.Default.CreateInstanceResponse, new PoolCallOptions(), CancellationToken.None);
 
         var start = () => instance.Plugin.StartAsync(CancellationToken.None);
@@ -323,7 +323,7 @@ public sealed class PooledPluginTests
         var input = instance.Plugin.TryGetCapability<IInputPlugin>()!;
 
         var command = input.SendDeviceCommandAsync(Source, "hang", "{}", CancellationToken.None);
-        await rig.Calls.WaitForCallAsync(PluginTargets.Command);
+        await rig.Calls.WaitForCallAsync(InputTargets.Command);
         await rig.Time.WaitForTimerAsync(PoolDeadlines.Call);
         rig.Time.Advance(PoolDeadlines.Call);
 
@@ -386,7 +386,7 @@ public sealed class PooledPluginTests
 
         await instance.Plugin.TryGetCapability<IInputPlugin>()!.TriggerResyncAsync(CancellationToken.None);
 
-        rig.Calls.CountOf(PluginTargets.Resync).Should().Be(1);
+        rig.Calls.CountOf(InputTargets.Resync).Should().Be(1);
         probe.Lines().Should().Contain("resync");
     }
 
@@ -410,12 +410,12 @@ public sealed class PooledPluginTests
         await instance.Plugin.HealthSettled.WaitAsync(HangGuard);
         await instance.Plugin.DisposeAsync();
 
-        foreach (var target in new[] { PluginTargets.Resync, PluginTargets.Command, PluginTargets.TypedCommand, PluginTargets.Redescribe, PluginTargets.Notify, PluginTargets.TestNotify })
+        foreach (var target in new[] { InputTargets.Resync, InputTargets.Command, InputTargets.TypedCommand, InputTargets.Redescribe, SinkTargets.Notify, SinkTargets.TestNotify })
         {
             rig.Calls.OwnersOf(target).Should().Equal([owner], target);
         }
 
-        foreach (var target in new[] { PluginTargets.Create, PluginTargets.Start, PluginTargets.Dispose, PluginTargets.Health })
+        foreach (var target in new[] { LifecycleTargets.Create, LifecycleTargets.Start, LifecycleTargets.Dispose, LifecycleTargets.Health })
         {
             rig.Calls.OwnersOf(target).Should().NotBeEmpty(target).And.OnlyContain(candidate => candidate == null, target);
         }
@@ -441,12 +441,12 @@ public sealed class PooledPluginTests
         await instance.Plugin.StopAsync(CancellationToken.None);
         await instance.Plugin.DisposeAsync();
 
-        foreach (var target in new[] { PluginTargets.Create, PluginTargets.Start, PluginTargets.Stop, PluginTargets.Dispose, PluginTargets.Health })
+        foreach (var target in new[] { LifecycleTargets.Create, LifecycleTargets.Start, LifecycleTargets.Stop, LifecycleTargets.Dispose, LifecycleTargets.Health })
         {
             rig.Calls.UrgencyOf(target).Should().NotBeEmpty(target).And.OnlyContain(urgent => urgent, target);
         }
 
-        foreach (var target in new[] { PluginTargets.Resync, PluginTargets.Command, PluginTargets.TypedCommand, PluginTargets.Redescribe, PluginTargets.Notify, PluginTargets.TestNotify })
+        foreach (var target in new[] { InputTargets.Resync, InputTargets.Command, InputTargets.TypedCommand, InputTargets.Redescribe, SinkTargets.Notify, SinkTargets.TestNotify })
         {
             rig.Calls.UrgencyOf(target).Should().NotBeEmpty(target).And.OnlyContain(urgent => !urgent, target);
         }
@@ -463,20 +463,20 @@ public sealed class PooledPluginTests
         using var release = new CancellationTokenSource();
         var fillers = Enumerable.Range(0, PoolCallLimits.MaxOutstanding)
             .Select(_ => rig.Calls.CallAsync(
-                PluginTargets.Health,
+                LifecycleTargets.Health,
                 new InstanceRef(other.InstanceId),
                 PoolPluginJson.Default.InstanceRef,
                 PoolPluginJson.Default.PluginHealthReport,
                 new PoolCallOptions(),
                 release.Token))
             .ToList();
-        await rig.Calls.WaitForCallAsync(PluginTargets.Health, PoolCallLimits.MaxOutstanding);
+        await rig.Calls.WaitForCallAsync(LifecycleTargets.Health, PoolCallLimits.MaxOutstanding);
 
         await instance.Plugin.StartAsync(CancellationToken.None).WaitAsync(HangGuard);
         await instance.Plugin.DisposeAsync().AsTask().WaitAsync(HangGuard);
 
-        rig.Calls.CountOf(PluginTargets.Start).Should().Be(2);
-        rig.Calls.CountOf(PluginTargets.Dispose).Should().Be(1);
+        rig.Calls.CountOf(LifecycleTargets.Start).Should().Be(2);
+        rig.Calls.CountOf(LifecycleTargets.Dispose).Should().Be(1);
         await release.CancelAsync();
         foreach (var filler in fillers)
         {
@@ -493,7 +493,7 @@ public sealed class PooledPluginTests
         await older.Plugin.StartAsync(CancellationToken.None);
         var replica = rig.Replicas.TryGetLocal(PoolIds.Default)!;
         await replica.Caller.CallAsync(
-            PluginTargets.Dispose,
+            LifecycleTargets.Dispose,
             new InstanceRef(instanceId),
             PoolPluginJson.Default.InstanceRef,
             PoolProtocolJson.Default.PoolEmpty,
@@ -506,7 +506,7 @@ public sealed class PooledPluginTests
 
         newer.Binding.Should().NotBeNull();
         await rig.FromPoolAsync(
-            HostTargets.DeviceEvent,
+            BaselineTargets.DeviceEvent,
             new DeviceEventRequest(instanceId, DeviceEventRequest.Removed, Source),
             PoolPluginJson.Default.DeviceEventRequest);
         await newer.Events.Received(1).DeviceRemovedAsync(Source, Arg.Any<CancellationToken>());

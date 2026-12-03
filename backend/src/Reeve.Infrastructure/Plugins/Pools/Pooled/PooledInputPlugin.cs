@@ -16,18 +16,18 @@ internal sealed class PooledInputPlugin(PooledPlugin owner, InstanceCapabilities
     public bool SupportsRedescribe => capabilities.Redescribe;
 
     public Task TriggerResyncAsync(CancellationToken cancellationToken) =>
-        CallAsync(PluginTargets.Resync, new ResyncRequest(Owner.InstanceId, ForwardedPluginCall.IsRunning), PoolPluginJson.Default.ResyncRequest, cancellationToken);
+        CallAsync(InputTargets.Resync, new ResyncRequest(Owner.InstanceId, ForwardedPluginCall.IsRunning), PoolPluginJson.Default.ResyncRequest, cancellationToken);
 
     public Task SendDeviceCommandAsync(string deviceSourceId, string commandName, string payloadJson, CancellationToken cancellationToken) =>
         CallAsync(
-            PluginTargets.Command,
+            InputTargets.Command,
             new RawCommandRequest(Owner.InstanceId, deviceSourceId, commandName, payloadJson, ForwardedPluginCall.IsRunning),
             PoolPluginJson.Default.RawCommandRequest,
             cancellationToken);
 
     public Task SendDeviceCommandAsync(string deviceSourceId, DeviceCommand command, CancellationToken cancellationToken) =>
         CallAsync(
-            PluginTargets.TypedCommand,
+            InputTargets.TypedCommand,
             new TypedCommandRequest(Owner.InstanceId, deviceSourceId, command, ForwardedPluginCall.IsRunning),
             PoolPluginJson.Default.TypedCommandRequest,
             cancellationToken);
@@ -35,7 +35,7 @@ internal sealed class PooledInputPlugin(PooledPlugin owner, InstanceCapabilities
     public async ValueTask<RedescribeResult> RedescribeDeviceAsync(string sourceId, RedescribeOptions options, CancellationToken ct)
     {
         var answer = await Owner.CallAsync(
-            PluginTargets.Redescribe,
+            InputTargets.Redescribe,
             new RedescribeRequest(Owner.InstanceId, sourceId, options),
             PoolPluginJson.Default.RedescribeRequest,
             PoolPluginJson.Default.RedescribeAnswer,

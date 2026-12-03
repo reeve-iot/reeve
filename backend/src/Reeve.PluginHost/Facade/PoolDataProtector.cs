@@ -5,9 +5,9 @@ namespace Reeve.PluginHost.Facade;
 
 internal sealed class PoolDataProtector(Guid instanceId, HostCalls calls) : IPluginDataProtector
 {
-    public byte[] Protect(byte[] plaintext) => Call(HostTargets.Protect, plaintext);
+    public byte[] Protect(byte[] plaintext) => Call(BaselineTargets.Protect, plaintext);
 
-    public byte[] Unprotect(byte[] protectedData) => Call(HostTargets.Unprotect, protectedData);
+    public byte[] Unprotect(byte[] protectedData) => Call(BaselineTargets.Unprotect, protectedData);
 
     private byte[] Call(string target, byte[] data) =>
         calls.Blocking(

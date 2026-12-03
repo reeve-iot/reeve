@@ -31,8 +31,8 @@ public sealed class HolderHostEndpointsTests
         await using var rig = await EndpointRig.StartAsync(ownership);
         var id = rig.Binding.InstanceId;
 
-        await rig.CallAsync(LeaseTargets.HolderCommand, new HolderTypedCommandRequest(id, Resource, Source, Command), PoolLeaseJson.Default.HolderTypedCommandRequest);
-        await rig.CallAsync(LeaseTargets.HolderRawCommand, new HolderRawCommandRequest(id, Resource, Source, "toggle", "{\"on\":true}"), PoolLeaseJson.Default.HolderRawCommandRequest);
+        await rig.CallAsync(LeaseTargets.HolderTypedCommand, new HolderTypedCommandRequest(id, Resource, Source, Command), PoolLeaseJson.Default.HolderTypedCommandRequest);
+        await rig.CallAsync(LeaseTargets.HolderCommand, new HolderRawCommandRequest(id, Resource, Source, "toggle", "{\"on\":true}"), PoolLeaseJson.Default.HolderRawCommandRequest);
         await rig.CallAsync(LeaseTargets.HolderResync, new HolderResyncRequest(id, Resource), PoolLeaseJson.Default.HolderResyncRequest);
 
         ownership.Typed.Should().ContainSingle().Which.Should().BeEquivalentTo((Resource, Source, Command));
@@ -63,8 +63,8 @@ public sealed class HolderHostEndpointsTests
 
         var calls = new Func<Task>[]
         {
-            () => rig.CallAsync(LeaseTargets.HolderCommand, new HolderTypedCommandRequest(id, Resource, Source, Command), PoolLeaseJson.Default.HolderTypedCommandRequest),
-            () => rig.CallAsync(LeaseTargets.HolderRawCommand, new HolderRawCommandRequest(id, Resource, Source, "toggle", "{}"), PoolLeaseJson.Default.HolderRawCommandRequest),
+            () => rig.CallAsync(LeaseTargets.HolderTypedCommand, new HolderTypedCommandRequest(id, Resource, Source, Command), PoolLeaseJson.Default.HolderTypedCommandRequest),
+            () => rig.CallAsync(LeaseTargets.HolderCommand, new HolderRawCommandRequest(id, Resource, Source, "toggle", "{}"), PoolLeaseJson.Default.HolderRawCommandRequest),
             () => rig.CallAsync(LeaseTargets.HolderResync, new HolderResyncRequest(id, Resource), PoolLeaseJson.Default.HolderResyncRequest),
         };
         foreach (var call in calls)

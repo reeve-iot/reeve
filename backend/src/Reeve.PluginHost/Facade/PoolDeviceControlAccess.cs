@@ -25,23 +25,23 @@ internal sealed class PoolDeviceControlAccess(Guid instanceId, HostCalls calls) 
     {
         ArgumentNullException.ThrowIfNull(properties);
         var answer = await calls.CallAsync(
-            HostTargets.DevicesRawProperties,
+            DeviceTargets.RawProperties,
             new DevicesRawPropertiesRequest(instanceId, deviceId, properties),
             PoolPluginJson.Default.DevicesRawPropertiesRequest,
             PoolPluginJson.Default.DeviceCommandAnswer,
             ct).ConfigureAwait(false);
-        return ReadResponse(answer, HostTargets.DevicesRawProperties);
+        return ReadResponse(answer, DeviceTargets.RawProperties);
     }
 
     private async Task<DeviceCommandResponse> CommandAsync(Guid? userId, Guid deviceId, CanonicalDeviceCommandRequest request, CancellationToken ct)
     {
         var answer = await calls.CallAsync(
-            HostTargets.DevicesCommand,
+            DeviceTargets.Command,
             () => new DevicesCommandRequest(instanceId, userId, deviceId, PoolContractJson.ToElement(request)),
             PoolPluginJson.Default.DevicesCommandRequest,
             PoolPluginJson.Default.DeviceCommandAnswer,
             ct).ConfigureAwait(false);
-        return ReadResponse(answer, HostTargets.DevicesCommand);
+        return ReadResponse(answer, DeviceTargets.Command);
     }
 
     private static DeviceCommandResponse ReadResponse(DeviceCommandAnswer answer, string target)

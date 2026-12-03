@@ -101,8 +101,8 @@ public sealed class PoolHolderCallTests
         var call = rig.HolderCalls.Should().ContainSingle().Subject;
         call.Target.Should().Be(member switch
         {
-            Member.Typed => LeaseTargets.HolderCommand,
-            Member.Raw => LeaseTargets.HolderRawCommand,
+            Member.Typed => LeaseTargets.HolderTypedCommand,
+            Member.Raw => LeaseTargets.HolderCommand,
             _ => LeaseTargets.HolderResync,
         });
         switch (member)
@@ -634,7 +634,7 @@ public sealed class PoolHolderCallTests
     private sealed class Rig : IAsyncDisposable
     {
         private readonly Guid instanceId = Guid.NewGuid();
-        private readonly string[] holderTargets = [LeaseTargets.HolderCommand, LeaseTargets.HolderRawCommand, LeaseTargets.HolderResync];
+        private readonly string[] holderTargets = [LeaseTargets.HolderTypedCommand, LeaseTargets.HolderCommand, LeaseTargets.HolderResync];
 
         private Rig()
         {

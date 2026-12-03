@@ -30,7 +30,7 @@ public sealed class PoolInstanceGateTests
         try
         {
             await peer.EnteredAsync(first.Id, PoolCallLimits.MaxOutstandingPerOwner).WaitAsync(Guard);
-            parked.Add(second.Calls.CallAsync(HostTargets.Protect, new InstanceRef(second.Id), PoolPluginJson.Default.InstanceRef, PoolProtocolJson.Default.PoolEmpty, CancellationToken.None));
+            parked.Add(second.Calls.CallAsync(BaselineTargets.Protect, new InstanceRef(second.Id), PoolPluginJson.Default.InstanceRef, PoolProtocolJson.Default.PoolEmpty, CancellationToken.None));
             await peer.EnteredAsync(second.Id, 1).WaitAsync(Guard);
 
             peer.Entered(first.Id).Should().Be(PoolCallLimits.MaxOutstandingPerOwner);
@@ -105,7 +105,7 @@ public sealed class PoolInstanceGateTests
             var parked = new List<Task>();
             for (var number = 0; number < perKind; number++)
             {
-                parked.Add(instance.Calls.CallAsync(HostTargets.Protect, new InstanceRef(instance.Id), PoolPluginJson.Default.InstanceRef, PoolProtocolJson.Default.PoolEmpty, CancellationToken.None));
+                parked.Add(instance.Calls.CallAsync(BaselineTargets.Protect, new InstanceRef(instance.Id), PoolPluginJson.Default.InstanceRef, PoolProtocolJson.Default.PoolEmpty, CancellationToken.None));
                 parked.Add(instance.Calls.CallAsync(StorageTargets.ReadOpen, new InstanceRef(instance.Id), PoolPluginJson.Default.InstanceRef, PoolProtocolJson.Default.PoolEmpty, CancellationToken.None));
                 parked.Add(ownership.TriggerResyncOnHolderAsync("peer-resource", CancellationToken.None));
                 parked.Add(ownership.TryAcquireAsync($"parked-{number}"));
@@ -126,7 +126,7 @@ public sealed class PoolInstanceGateTests
 
         public ParkingPeer(PoolSession session)
         {
-            session.Handle(HostTargets.Protect, PoolPluginJson.Default.InstanceRef, PoolProtocolJson.Default.PoolEmpty, async (request, _, _) =>
+            session.Handle(BaselineTargets.Protect, PoolPluginJson.Default.InstanceRef, PoolProtocolJson.Default.PoolEmpty, async (request, _, _) =>
             {
                 await Park(request.InstanceId);
                 return new PoolEmpty();

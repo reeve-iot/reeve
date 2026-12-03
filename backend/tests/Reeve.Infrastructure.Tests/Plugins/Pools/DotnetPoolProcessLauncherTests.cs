@@ -232,8 +232,8 @@ public sealed class DotnetPoolProcessLauncherTests
             [],
             0,
             Facades: [], Egress: null);
-        await session.CallAsync(PluginTargets.Create, create, PoolPluginJson.Default.CreateInstanceRequest, PoolPluginJson.Default.CreateInstanceResponse);
-        await session.CallAsync(PluginTargets.Start, new InstanceRef(instanceId), PoolPluginJson.Default.InstanceRef, PoolPluginJson.Default.PluginHealthReport);
+        await session.CallAsync(LifecycleTargets.Create, create, PoolPluginJson.Default.CreateInstanceRequest, PoolPluginJson.Default.CreateInstanceResponse);
+        await session.CallAsync(LifecycleTargets.Start, new InstanceRef(instanceId), PoolPluginJson.Default.InstanceRef, PoolPluginJson.Default.PluginHealthReport);
     }
 
     private static async Task<T> WithinGuardAsync<T>(Task<T> task, string what)

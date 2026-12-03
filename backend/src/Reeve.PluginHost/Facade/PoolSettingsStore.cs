@@ -10,7 +10,7 @@ internal sealed class PoolSettingsStore(Guid instanceId, HostCalls calls) : IInt
     public async Task<IReadOnlyDictionary<string, string>> GetInstanceConfigAsync(Guid targetInstanceId, CancellationToken cancellationToken = default)
     {
         var answer = await calls.CallAsync(
-            HostTargets.SettingsConfigGet,
+            SettingsTargets.ConfigGet,
             new SettingsConfigGetRequest(instanceId, targetInstanceId),
             PoolPluginJson.Default.SettingsConfigGetRequest,
             PoolPluginJson.Default.SettingsConfigResponse,
@@ -27,7 +27,7 @@ internal sealed class PoolSettingsStore(Guid instanceId, HostCalls calls) : IInt
     {
         ArgumentNullException.ThrowIfNull(config);
         return calls.CallAsync(
-            HostTargets.SettingsConfigSave,
+            SettingsTargets.ConfigSave,
             new SettingsConfigSaveRequest(instanceId, targetInstanceId, config, sensitiveFieldNames?.ToList(), updatedAtUtc),
             PoolPluginJson.Default.SettingsConfigSaveRequest,
             PoolProtocolJson.Default.PoolEmpty,
@@ -36,7 +36,7 @@ internal sealed class PoolSettingsStore(Guid instanceId, HostCalls calls) : IInt
 
     public Task DeleteInstanceConfigAsync(Guid targetInstanceId, CancellationToken cancellationToken = default) =>
         calls.CallAsync(
-            HostTargets.SettingsConfigDelete,
+            SettingsTargets.ConfigDelete,
             new SettingsConfigDeleteRequest(instanceId, targetInstanceId),
             PoolPluginJson.Default.SettingsConfigDeleteRequest,
             PoolProtocolJson.Default.PoolEmpty,
@@ -47,7 +47,7 @@ internal sealed class PoolSettingsStore(Guid instanceId, HostCalls calls) : IInt
         ArgumentNullException.ThrowIfNull(integrationKey);
         ArgumentNullException.ThrowIfNull(settingKey);
         return calls.CallAsync(
-            HostTargets.SettingsValueSave,
+            SettingsTargets.ValueSave,
             () => new SettingsValueSaveRequest(instanceId, integrationKey, settingKey, PluginValues.ToElement<TValue>(value), updatedAtUtc),
             PoolPluginJson.Default.SettingsValueSaveRequest,
             PoolProtocolJson.Default.PoolEmpty,
@@ -59,7 +59,7 @@ internal sealed class PoolSettingsStore(Guid instanceId, HostCalls calls) : IInt
         ArgumentNullException.ThrowIfNull(integrationKey);
         ArgumentNullException.ThrowIfNull(settingKey);
         var answer = await calls.CallAsync(
-            HostTargets.SettingsValueGet,
+            SettingsTargets.ValueGet,
             new SettingsValueGetRequest(instanceId, integrationKey, settingKey),
             PoolPluginJson.Default.SettingsValueGetRequest,
             PoolPluginJson.Default.SettingsValueResponse,
@@ -75,7 +75,7 @@ internal sealed class PoolSettingsStore(Guid instanceId, HostCalls calls) : IInt
         }
         catch (PoolCallException exception)
         {
-            throw HostCalls.ToPluginException(exception, HostTargets.SettingsValueGet);
+            throw HostCalls.ToPluginException(exception, SettingsTargets.ValueGet);
         }
     }
 }

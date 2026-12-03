@@ -20,7 +20,7 @@ internal sealed class PoolDeviceEventSink(Guid instanceId, HostCalls calls) : ID
 
     public Task DeviceStateChangedAsync(string deviceSourceId, CanonicalDevice state, string? rawVendorPayload, CancellationToken cancellationToken) =>
         calls.OrderedAsync(
-            HostTargets.DeviceEvent,
+            BaselineTargets.DeviceEvent,
             () => new DeviceEventRequest(instanceId, DeviceEventRequest.State, deviceSourceId)
             {
                 CanonicalState = PoolCanonicalStates.ToWire(state),
@@ -48,7 +48,7 @@ internal sealed class PoolDeviceEventSink(Guid instanceId, HostCalls calls) : ID
 
     private Task SendAsync(DeviceEventRequest request, CancellationToken cancellationToken) =>
         calls.OrderedAsync(
-            HostTargets.DeviceEvent,
+            BaselineTargets.DeviceEvent,
             request,
             PoolPluginJson.Default.DeviceEventRequest,
             PoolProtocolJson.Default.PoolEmpty,

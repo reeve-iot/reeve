@@ -14,7 +14,7 @@ internal sealed class PooledPeerCallHandler(PooledPlugin owner) : IPeerCallHandl
         try
         {
             var answer = await owner.CallAsync(
-                PluginTargets.PeerCall,
+                PeerTargets.Call,
                 new PeerCallRequest(owner.InstanceId, caller.CallerPluginTypeId, caller.CallerInstanceId, payload, PeerCallDepth.Current),
                 PoolPluginJson.Default.PeerCallRequest,
                 PoolPluginJson.Default.PeerCallResponse,

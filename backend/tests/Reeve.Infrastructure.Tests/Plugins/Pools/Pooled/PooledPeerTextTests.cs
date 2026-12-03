@@ -149,10 +149,10 @@ public sealed class PooledPeerTextTests
         {
             object answer = target switch
             {
-                PluginTargets.Create => new CreateInstanceResponse(Everything),
-                PluginTargets.Start or PluginTargets.Health => health,
-                PluginTargets.Redescribe => redescribe,
-                PluginTargets.TestNotify => notification,
+                LifecycleTargets.Create => new CreateInstanceResponse(Everything),
+                LifecycleTargets.Start or LifecycleTargets.Health => health,
+                InputTargets.Redescribe => redescribe,
+                SinkTargets.TestNotify => notification,
                 _ => new PoolEmpty(),
             };
             return Task.FromResult((TResponse)answer);

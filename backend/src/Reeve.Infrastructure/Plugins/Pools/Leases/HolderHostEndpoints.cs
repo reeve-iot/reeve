@@ -13,7 +13,7 @@ internal sealed class HolderHostEndpoints(HostEndpoints endpoints) : IPoolHostEn
         var json = PoolLeaseJson.Default;
         var empty = PoolProtocolJson.Default.PoolEmpty;
 
-        endpoints.Handle(session, replicaId, LeaseTargets.HolderCommand, json.HolderTypedCommandRequest, empty, request => request.InstanceId,
+        endpoints.Handle(session, replicaId, LeaseTargets.HolderTypedCommand, json.HolderTypedCommandRequest, empty, request => request.InstanceId,
             async (binding, request, cancellationToken) =>
             {
                 await HostEndpoints.Facade<IPluginConnectionOwnership>(binding)
@@ -22,7 +22,7 @@ internal sealed class HolderHostEndpoints(HostEndpoints endpoints) : IPoolHostEn
                 return new PoolEmpty();
             },
             HolderCallFaults.ToCallException);
-        endpoints.Handle(session, replicaId, LeaseTargets.HolderRawCommand, json.HolderRawCommandRequest, empty, request => request.InstanceId,
+        endpoints.Handle(session, replicaId, LeaseTargets.HolderCommand, json.HolderRawCommandRequest, empty, request => request.InstanceId,
             async (binding, request, cancellationToken) =>
             {
                 await HostEndpoints.Facade<IPluginConnectionOwnership>(binding)

@@ -53,7 +53,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         manager.IsInstanceRunning(_instanceId).Should().BeTrue();
         manager.GetInputPlugin(_instanceId).Should().NotBeNull();
         rig.Instances.BoundTo(rig.ReplicaId).Should().Equal(_instanceId);
-        rig.Calls.CountOf(PluginTargets.Create).Should().Be(1);
+        rig.Calls.CountOf(LifecycleTargets.Create).Should().Be(1);
         PluginContextsOf(_instanceId).Should().BeEmpty();
     }
 
@@ -99,7 +99,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
 
         RequireOk(result);
         manager.IsInstanceRunning(_instanceId).Should().BeTrue();
-        rig.Calls.CountOf(PluginTargets.Create).Should().Be(0);
+        rig.Calls.CountOf(LifecycleTargets.Create).Should().Be(0);
         rig.Instances.BoundTo(rig.ReplicaId).Should().BeEmpty();
         PluginContextsOf(_instanceId, TypeId).Should().ContainSingle();
     }
@@ -124,7 +124,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
 
         RequireOk(result);
-        rig.Calls.CountOf(PluginTargets.Create).Should().Be(1);
+        rig.Calls.CountOf(LifecycleTargets.Create).Should().Be(1);
         PluginContextsOf(_instanceId).Should().BeEmpty();
     }
 
@@ -145,7 +145,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().Contain(PluginCallCodes.AssemblyNotLoadable);
         manager.IsInstanceRunning(_instanceId).Should().BeFalse();
         PluginContextsOf(_instanceId).Should().BeEmpty();
-        rig.Calls.CountOf(PluginTargets.Create).Should().Be(0);
+        rig.Calls.CountOf(LifecycleTargets.Create).Should().Be(0);
     }
 
     [Fact]
@@ -160,13 +160,13 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         manager = ManagerListing(FixtureTypeId, logger);
 
         var start = manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
-        await rig.Calls.WaitForCallAsync(PluginTargets.Start);
+        await rig.Calls.WaitForCallAsync(LifecycleTargets.Start);
         await AdvanceUntilCompletedAsync(clock, start);
 
         (await start.WaitAsync(HangGuard)).Should().BeOfType<CallResult.Failed>();
         await probe.WaitForLineAsync("disposed");
         await rig.Host.WhenCopyEnded(_instanceId);
-        rig.Calls.CountOf(PluginTargets.Dispose).Should().Be(1);
+        rig.Calls.CountOf(LifecycleTargets.Dispose).Should().Be(1);
         manager.IsInstanceRunning(_instanceId).Should().BeFalse();
         await Spin.UntilAsync(() => logger.Entries.Any(entry => entry.Message.Contains("The abandoned StartAsync", StringComparison.Ordinal)), HangGuard);
         await manager.AbandonedCallsSettled(_instanceId).WaitAsync(HangGuard);
@@ -205,7 +205,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         try
         {
             var start = manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
-            await rig.Calls.WaitForCallAsync(PluginTargets.Start);
+            await rig.Calls.WaitForCallAsync(LifecycleTargets.Start);
             await AdvanceUntilCompletedAsync(clock, start);
             (await start.WaitAsync(HangGuard)).Should().BeOfType<CallResult.Failed>();
             await probe.WaitForLineAsync("disposing");
@@ -220,7 +220,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
             () => Volatile.Read(ref hostDisposed) == 1,
             HangGuard,
             "the host services of the abandoned start were never disposed");
-        rig.Calls.CountOf(PluginTargets.Dispose).Should().Be(1);
+        rig.Calls.CountOf(LifecycleTargets.Dispose).Should().Be(1);
         servedAfterDispose.Should().Be(0);
         rig.Instances.BoundTo(rig.ReplicaId).Should().BeEmpty();
     }
@@ -294,8 +294,8 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
 
         result.Should().BeOfType<CallResult.Stopped>();
         manager.IsInstanceRunning(_instanceId).Should().BeFalse();
-        rig.Calls.CountOf(PluginTargets.Stop).Should().Be(1);
-        rig.Calls.CountOf(PluginTargets.Dispose).Should().Be(1);
+        rig.Calls.CountOf(LifecycleTargets.Stop).Should().Be(1);
+        rig.Calls.CountOf(LifecycleTargets.Dispose).Should().Be(1);
         probe.Lines().Should().ContainInOrder("stopped", "disposed");
         rig.Instances.BoundTo(rig.ReplicaId).Should().BeEmpty();
     }
@@ -317,7 +317,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         await second.WaitForLineAsync("creating");
         first.Lines().Should().ContainInOrder("creating", "stopped", "disposed");
         manager.IsInstanceRunning(_instanceId).Should().BeTrue();
-        rig.Calls.CountOf(PluginTargets.Create).Should().Be(2);
+        rig.Calls.CountOf(LifecycleTargets.Create).Should().Be(2);
         rig.Instances.BoundTo(rig.ReplicaId).Should().Equal(_instanceId);
     }
 
@@ -334,8 +334,8 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
 
         RequireOk(result);
         manager.IsInstanceRunning(_instanceId).Should().BeTrue();
-        rig.Calls.CountOf(PluginTargets.Create).Should().Be(2);
-        rig.Calls.CountOf(PluginTargets.Dispose).Should().Be(1);
+        rig.Calls.CountOf(LifecycleTargets.Create).Should().Be(2);
+        rig.Calls.CountOf(LifecycleTargets.Dispose).Should().Be(1);
         probe.Lines().Count(line => line == "creating").Should().Be(2);
         rig.Instances.BoundTo(rig.ReplicaId).Should().Equal(_instanceId);
         PluginContextsOf(_instanceId).Should().BeEmpty();

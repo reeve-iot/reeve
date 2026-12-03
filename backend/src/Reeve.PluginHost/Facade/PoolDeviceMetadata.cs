@@ -10,7 +10,7 @@ internal sealed class PoolDeviceMetadata(Guid instanceId, HostCalls calls) : IPl
     public async Task<JsonDocument?> GetAsync(Guid logicalDeviceId, CancellationToken ct)
     {
         var answer = await calls.CallAsync(
-            HostTargets.DevicesMetadataGet,
+            DeviceTargets.MetadataGet,
             new DeviceMetadataGetRequest(instanceId, logicalDeviceId),
             PoolPluginJson.Default.DeviceMetadataGetRequest,
             PoolPluginJson.Default.DeviceMetadataResponse,
@@ -20,7 +20,7 @@ internal sealed class PoolDeviceMetadata(Guid instanceId, HostCalls calls) : IPl
 
     public Task SetAsync(Guid logicalDeviceId, JsonDocument? metadata, CancellationToken ct) =>
         calls.CallAsync(
-            HostTargets.DevicesMetadataSet,
+            DeviceTargets.MetadataSet,
             new DeviceMetadataSetRequest(instanceId, logicalDeviceId, metadata?.RootElement.Clone()),
             PoolPluginJson.Default.DeviceMetadataSetRequest,
             PoolProtocolJson.Default.PoolEmpty,
@@ -28,7 +28,7 @@ internal sealed class PoolDeviceMetadata(Guid instanceId, HostCalls calls) : IPl
 
     public Task DeleteAsync(Guid logicalDeviceId, CancellationToken ct) =>
         calls.CallAsync(
-            HostTargets.DevicesMetadataDelete,
+            DeviceTargets.MetadataDelete,
             new DeviceMetadataDeleteRequest(instanceId, logicalDeviceId),
             PoolPluginJson.Default.DeviceMetadataDeleteRequest,
             PoolProtocolJson.Default.PoolEmpty,
@@ -37,7 +37,7 @@ internal sealed class PoolDeviceMetadata(Guid instanceId, HostCalls calls) : IPl
     public async Task<IReadOnlyDictionary<Guid, JsonDocument?>> GetAllAsync(CancellationToken ct)
     {
         var answer = await calls.CallAsync(
-            HostTargets.DevicesMetadataAll,
+            DeviceTargets.MetadataAll,
             new InstanceRef(instanceId),
             PoolPluginJson.Default.InstanceRef,
             PoolPluginJson.Default.DeviceMetadataAllResponse,

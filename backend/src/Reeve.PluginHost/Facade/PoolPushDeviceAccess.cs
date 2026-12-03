@@ -10,7 +10,7 @@ internal sealed class PoolPushDeviceAccess(Guid instanceId, HostCalls calls) : I
     public async Task<IReadOnlyList<PushDeviceInfo>> GetPushDevicesAsync(Guid userId, CancellationToken ct)
     {
         var answer = await calls.CallAsync(
-            HostTargets.PushList,
+            PushTargets.List,
             new PushListRequest(instanceId, userId),
             PoolPluginJson.Default.PushListRequest,
             PoolPluginJson.Default.PushDeviceListResponse,
@@ -20,7 +20,7 @@ internal sealed class PoolPushDeviceAccess(Guid instanceId, HostCalls calls) : I
 
     public Task DeletePushDeviceAsync(Guid deviceId, CancellationToken ct) =>
         calls.CallAsync(
-            HostTargets.PushDelete,
+            PushTargets.Delete,
             new PushDeleteRequest(instanceId, deviceId),
             PoolPluginJson.Default.PushDeleteRequest,
             PoolProtocolJson.Default.PoolEmpty,
