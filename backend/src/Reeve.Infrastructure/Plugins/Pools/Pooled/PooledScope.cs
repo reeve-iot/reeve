@@ -105,7 +105,7 @@ internal sealed partial class PooledScope : IAsyncDisposable
                 new ScopeRef(bindingId),
                 PoolPluginJson.Default.ScopeRef,
                 PoolProtocolJson.Default.PoolEmpty,
-                new PoolCallOptions(PoolDeadlines.Call, Owner: PoolOwners.Type(pluginTypeId), Class: PoolCallClass.Normal),
+                new PoolCallOptions(PoolDeadlines.Call, Class: PoolCallClass.Normal),
                 CancellationToken.None).ConfigureAwait(false);
         }
         catch (PoolCallException exception)

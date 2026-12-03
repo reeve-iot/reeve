@@ -70,7 +70,7 @@ internal sealed partial class PooledScopes(
                 new OpenScopeRequest(bound.BindingId, request.SubjectId, grant),
                 PoolPluginJson.Default.OpenScopeRequest,
                 PoolProtocolJson.Default.PoolEmpty,
-                new PoolCallOptions(PoolDeadlines.Call, Owner: PoolOwners.Type(request.PluginTypeId), Class: PoolCallClass.Normal),
+                new PoolCallOptions(PoolDeadlines.Call, Class: PoolCallClass.Normal),
                 cancellationToken).ConfigureAwait(false);
         }
         catch (PoolCallException exception) when (exception.Code is not PoolCallCodes.DeadlineExceeded)
@@ -108,7 +108,7 @@ internal sealed partial class PooledScopes(
                 new TypeReleaseRequest(pluginTypeId),
                 PoolPluginJson.Default.TypeReleaseRequest,
                 PoolProtocolJson.Default.PoolEmpty,
-                new PoolCallOptions(PoolDeadlines.Call, Owner: PoolOwners.Type(pluginTypeId), Class: PoolCallClass.Normal),
+                new PoolCallOptions(PoolDeadlines.Call, Class: PoolCallClass.Normal),
                 cancellationToken).ConfigureAwait(false);
         }
         catch (PoolCallException exception)

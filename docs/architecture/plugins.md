@@ -911,17 +911,17 @@ call the plugin makes while it opens finds its binding. The grant names the faca
 connection ownership, which a type scope never receives, so every `host.lease.*` target refuses its binding
 `facade_not_granted`. When the grant cannot be built, the egress grant is closed, nothing is bound and nothing is sent.
 
-The open call is a normal call, not an urgent one, with the owner `PoolOwners.Type` and the 30 s `PoolDeadlines.Call`.
-An open the pool refused unbinds and sends no close. An open that ends without the pool's answer, because its caller
-cancelled it or its deadline passed, unbinds at once and sends a close for the binding in the background while the
-replica is published, so that the pool keeps no scope; the caller gets its exception without waiting for the pool, and a
-failure of that close is logged. The pool admits no scope for an open whose call was cancelled: the open handler checks
-its token under the host's lock immediately before it admits the scope, and the session cancels the handler's token when
-the backend cancels the call or its deadline passes, before it reads the close that follows, because a call that ends
-cancelled or timed out has its request either never written or followed by its cancel before any frame the caller sends
-after it learned the end ([a lost session](#a-lost-session-ends-the-process-and-the-backend-restarts-it)). The returned
-`PooledScope` holds the binding id, the replica it was opened on, the SHA-256 it sent, and `Ended`, which is cancelled
-when the scope is unbound.
+The open call is a normal call, not an urgent one, with no owner, as an instance's lifecycle calls, and the 30 s
+`PoolDeadlines.Call`. An open the pool refused unbinds and sends no close. An open that ends without the pool's answer,
+because its caller cancelled it or its deadline passed, unbinds at once and sends a close for the binding in the
+background while the replica is published, so that the pool keeps no scope; the caller gets its exception without
+waiting for the pool, and a failure of that close is logged. The pool admits no scope for an open whose call was
+cancelled: the open handler checks its token under the host's lock immediately before it admits the scope, and the
+session cancels the handler's token when the backend cancels the call or its deadline passes, before it reads the close
+that follows, because a call that ends cancelled or timed out has its request either never written or followed by its
+cancel before any frame the caller sends after it learned the end ([a lost
+session](#a-lost-session-ends-the-process-and-the-backend-restarts-it)). The returned `PooledScope` holds the binding
+id, the replica it was opened on, the SHA-256 it sent, and `Ended`, which is cancelled when the scope is unbound.
 
 `PooledScope.CallAsync` sends a normal call to the replica the scope was opened on, with the scope's binding in the meta
 and, as its owner, `PoolOwners.Type` of the plugin type unless the caller passes another. `PoolOwners.TypeWork` makes
@@ -995,9 +995,11 @@ the reserved limit would reach the other side's 64. At most 16 of the 48 are for
 slow calls cannot take every slot from the others. There is one owner per unit of plugin code, and every owner string
 comes from `PoolOwners` in the protocol library: `PoolOwners.Instance` makes `instance:` and the instance id in `N`
 format, and `PoolOwners.Type` makes `type:` and the lower-cased plugin type id for the code of a plugin type that is not
-an instance, the owner of every host call of a type scope and of the backend's calls into one, so that all code of one
-type shares the 16 places, apart from the calls the backend sends with a `PoolOwners.TypeWork` owner, and the two kinds
-of owner never collide, whatever a type id is spelled like. The owner of an instance is `PoolOwners.Instance`: every
+an instance, the owner of every host call of a type scope and of the backend's calls through `PooledScope.CallAsync`,
+so that all code of one type shares the 16 places, apart from the calls the backend sends with a `PoolOwners.TypeWork`
+owner, and the two kinds of owner never collide, whatever a type id is spelled like. The backend's `plugin.scope.open`,
+`plugin.scope.close` and `plugin.type.release` carry no owner, so a type whose own calls fill its 16 places still opens
+and closes its scopes. The owner of an instance is `PoolOwners.Instance`: every
 host service call of an instance, and the backend's command, resync, redescribe, notification and peer calls and state
 feed deliveries to it, carry it as owner, while the backend's create, start, stop and dispose calls, its health read and
 its describe call carry none and are urgent, and the loss notice `plugin.lease.lost` is reserved. The lease calls and

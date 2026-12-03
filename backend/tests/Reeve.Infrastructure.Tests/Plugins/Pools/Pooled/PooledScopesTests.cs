@@ -226,6 +226,26 @@ public sealed class PooledScopesTests
     }
 
     [Fact]
+    public async Task A_scope_opens_and_closes_while_the_type_s_own_calls_fill_its_places()
+    {
+        await using var rig = await ScopeRig.StartAsync();
+        var scope = await rig.OpenAsync();
+        var busy = await rig.OpenAsync();
+        var parked = Enumerable.Range(0, PoolCallLimits.MaxOutstandingPerOwner).Select(_ => ParkAsync(busy)).ToList();
+        await rig.Pool.WaitForParkedAsync(PoolCallLimits.MaxOutstandingPerOwner).WaitAsync(HangGuard);
+
+        var another = await rig.OpenAsync();
+        await rig.CloseAsync(scope);
+
+        another.BindingId.Should().NotBe(scope.BindingId);
+        rig.Closed.Should().ContainSingle(closed => closed.BindingId == scope.BindingId);
+        rig.Calls.OwnersOf(ScopeTargets.Open).Should().OnlyContain(owner => owner == null);
+        rig.Calls.OwnersOf(ScopeTargets.Close).Should().OnlyContain(owner => owner == null);
+        rig.Pool.ReleaseParked(PoolCallLimits.MaxOutstandingPerOwner);
+        await Task.WhenAll(parked.Select(call => call.WaitAsync(HangGuard)));
+    }
+
+    [Fact]
     public async Task A_scope_whose_host_services_hold_no_facade_opens_with_an_empty_grant()
     {
         await using var rig = await ScopeRig.StartAsync();
@@ -390,7 +410,7 @@ public sealed class PooledScopesTests
         rig.Bindings.Find(scope.BindingId, rig.Replica.ReplicaId).Should().BeNull();
         scope.Ended.IsCancellationRequested.Should().BeTrue();
         rig.Calls.OptionsOf(ScopeTargets.Close).Should().ContainSingle().Which.Should().Match<PoolCallOptions>(options =>
-            options.Deadline == PoolDeadlines.Call && options.Class == PoolCallClass.Normal && options.Owner == PoolOwners.Type(ScopeRig.TypeId));
+            options.Deadline == PoolDeadlines.Call && options.Class == PoolCallClass.Normal && options.Owner == null);
     }
 
     [Fact]
@@ -466,7 +486,7 @@ public sealed class PooledScopesTests
 
         rig.Released.Should().ContainSingle().Which.PluginTypeId.Should().Be(ScopeRig.TypeId);
         rig.Calls.OptionsOf(ScopeTargets.Release).Should().ContainSingle().Which.Should().Match<PoolCallOptions>(options =>
-            options.Deadline == PoolDeadlines.Call && options.Class == PoolCallClass.Normal && options.Owner == PoolOwners.Type(ScopeRig.TypeId));
+            options.Deadline == PoolDeadlines.Call && options.Class == PoolCallClass.Normal && options.Owner == null);
 
         await rig.LoseReplicaAsync();
         await rig.Scopes.ReleaseTypeAsync(ScopeRig.TypeId, CancellationToken.None).WaitAsync(HangGuard);
