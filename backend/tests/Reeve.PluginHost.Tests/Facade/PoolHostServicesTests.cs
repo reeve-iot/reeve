@@ -44,9 +44,7 @@ public sealed class PoolHostServicesTests
         await using var services = NewServices(AllFacadeNames);
         IPluginHostServices host = services;
 
-        host.TryGet<IObjectStorageAccess>().Should().BeNull();
         host.TryGet<IOutputPluginLocator>().Should().BeNull();
-        host.Has<IObjectStorageAccess>().Should().BeFalse();
         host.Has<IOutputPluginLocator>().Should().BeFalse();
     }
 
@@ -88,6 +86,17 @@ public sealed class PoolHostServicesTests
         var create = () => NewServices([HostFacades.HttpEgress, HostFacades.TlsTrust]);
 
         create.Should().Throw<InvalidOperationException>().WithMessage("The backend granted http.egress without proxy settings.");
+    }
+
+    [Fact]
+    public async Task A_granted_storage_facade_serves_the_object_storage_access_and_an_ungranted_one_does_not()
+    {
+        await using var granted = NewServices([HostFacades.Storage]);
+        await using var ungranted = NewServices([]);
+
+        ((IPluginHostServices)granted).TryGet<IObjectStorageAccess>().Should().NotBeNull();
+        ((IPluginHostServices)granted).Has<IObjectStorageAccess>().Should().BeTrue();
+        ((IPluginHostServices)ungranted).TryGet<IObjectStorageAccess>().Should().BeNull();
     }
 
     [Fact]

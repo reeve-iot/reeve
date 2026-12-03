@@ -782,8 +782,8 @@ holds more such calls than the spare slots cover, a call that the gate admitted 
 call has no retry. A gate refuses a limit whose sum with the urgent limit would reach the other side's 64. At most 16 of
 the 48 are for one owner, so that an instance with many slow calls cannot take every slot from the others. The owner is
 the instance: every host service call of an instance, and the backend's command, resync, redescribe, notification and
-peer calls to it, carry the instance id as owner, while the backend's create, start, stop and dispose calls, its health
-read and its describe call carry none and are urgent, and the loss notice `plugin.lease.lost` is urgent and carries the
+peer calls and state feed deliveries to it, carry the instance id as owner, while the backend's create, start, stop and
+dispose calls, its health read and its describe call carry none and are urgent, and the loss notice `plugin.lease.lost` is urgent and carries the
 instance id. The lease calls and the holder calls of a pooled plugin are the exception: the lease calls carry the
 instance id with the suffix `/lease` as owner and the holder calls the instance id with the suffix `/holder`, so each
 group has 16 slots of its own and a burst of slow facade or holder calls never queues the instance's lease checks. The
@@ -802,8 +802,8 @@ that are ready. A call's deadline starts when the call is made and covers the ti
 queued when its deadline passes leaves the queue at once and fails as a call that missed its deadline does, a call that
 starts after waiting is given the rest of its deadline, and a call that is cancelled or abandoned leaves the queue at
 once; an owner with no call queued or outstanding is not tracked. The backend gives every call a deadline: 30 s for
-lifecycle calls, dispose, commands, resync, redescribe, notifications and peer calls, and 2 s for a health refresh and
-for the loss notice.
+lifecycle calls, dispose, commands, resync, redescribe, notifications, peer calls and state feed deliveries, and 2 s for
+a health refresh and for the loss notice.
 
 A failed answer carries a code, a message and optionally error data. The sender cuts the code to 128 characters, the
 message to 2048 and the data to at most 8 entries, with keys and values of at most 512 characters each; an entry
@@ -832,14 +832,17 @@ and dispose before it exits.
 
 ### The backend answers the pool's host calls and stands in for the plugin
 
-The backend answers the 53 `host.*` targets: the seven baseline targets by calling the instance's own host services: `host.log` writes to the
-instance's logger at the entry's level with its exception text appended (a non-zero dropped count becomes one warning),
+The backend answers the 68 `host.*` targets: the seven baseline targets by calling the instance's own host services:
+`host.log` writes to the instance's logger at the entry's level with its exception text appended (a non-zero dropped count becomes one warning),
 `host.audit` passes the metadata on as JSON, `host.device-event` calls the sink member its kind names,
 `host.issue.raise` and `host.issue.clear` call the issue registry, and `host.protect` and `host.unprotect` call the
 instance's data protector. The gated targets are listed in
-[a pooled plugin's host services](#a-pooled-plugins-host-services), and the four egress targets are described in
-[a pooled plugin's HTTP egress](#a-pooled-plugins-http-egress), and the six lease and holder targets in
-[the connection lease](#a-pooled-plugin-holds-its-connection-lease-through-the-backend). A call resolves its instance among the instances bound to the replica it arrived from; any
+[a pooled plugin's host services](#a-pooled-plugins-host-services), the four egress targets are described in
+[a pooled plugin's HTTP egress](#a-pooled-plugins-http-egress), the storage and feed targets in
+[handles and object storage](#a-pooled-instances-handles-and-object-storage) and
+[device state feeds](#a-pooled-instances-device-state-feeds), and the six lease and holder targets in
+[the connection lease](#a-pooled-plugin-holds-its-connection-lease-through-the-backend); `host.tls.roots` answers from
+the backend's TLS options. A call resolves its instance among the instances bound to the replica it arrived from; any
 other id is refused `instance_unknown`. A facade that throws fails only that call, so the session carries on, and the
 failure travels as a code with string data. `HostFaultMapping` maps `PluginPermissionDeniedException` to
 `permission_denied` (data `permission`), `PeerPluginNotAvailableException` to `peer_not_available` (data `pluginTypeId`
@@ -951,17 +954,19 @@ The backend names the gated facades the instance's host services hold in `Create
 creates the instance. `TryGet<T>()` in the pool answers the stub registered for `T` when its facade name is among them
 and `null` when it is not, so a facade the grant does not hold reads the same in the pool as in the backend. The pool
 creates a stub at the first call, answers the same object afterwards and disposes it with the host services. The
-interfaces `IObjectStorageAccess` and `IOutputPluginLocator` are not carried: `TryGet<T>()` answers `null` for them
-whatever the grant, and a type that needs one is not listed. `IHttpEgress` and `IHostTlsTrust` are carried when the
-grant holds `http.outbound`, as [a pooled plugin's HTTP egress](#a-pooled-plugins-http-egress) describes; their four
-`host.*` targets are not in the table below. `IPluginConnectionOwnership` is carried without a grant, as
+interface `IOutputPluginLocator` is not carried: `TryGet<T>()` answers `null` for it whatever the grant, and a type that
+needs it is not listed. `IHttpEgress` and `IHostTlsTrust` are carried when the grant holds `http.outbound`, as
+[a pooled plugin's HTTP egress](#a-pooled-plugins-http-egress) describes; their four `host.*` targets are not in the
+table below. `IObjectStorageAccess` is carried when the grant holds `storage`, as
+[handles and object storage](#a-pooled-instances-handles-and-object-storage), and the device state feeds of
+`IDeviceReadAccess` are carried, as [subscriptions held in the backend](#a-pooled-instances-device-state-feeds).
+`IPluginConnectionOwnership` is carried without a grant, as
 [a pooled plugin holds its connection lease through the backend](#a-pooled-plugin-holds-its-connection-lease-through-the-backend)
-describes. The device state feeds of `IDeviceReadAccess` exist, but `Subscribe` throws `NotSupportedException` and
-`Unsubscribe` does nothing, so a type that needs a feed is not listed either.
+describes.
 
 | Facade | Interface | `host.*` targets |
 |---|---|---|
-| `devices.read` | `IDeviceReadAccess` | `devices.visible`, `devices.details`, `devices.get`, `devices.metadata.get`, `devices.metadata.set`, `devices.metadata.delete`, `devices.metadata.all` |
+| `devices.read` | `IDeviceReadAccess` | `devices.visible`, `devices.details`, `devices.get`, `devices.metadata.get`, `devices.metadata.set`, `devices.metadata.delete`, `devices.metadata.all`, `feed.subscribe`, `feed.unsubscribe` ([state feeds](#a-pooled-instances-device-state-feeds)) |
 | `devices.control` | `IDeviceControlAccess` | `devices.command`, `devices.raw-properties` |
 | `devices.events` | `IDeviceEventContribution` | `devices.contribute-event` |
 | `scenes` | `ISceneControlAccess` | `scenes.list`, `scenes.activate` |
@@ -973,6 +978,7 @@ describes. The device state feeds of `IDeviceReadAccess` exist, but `Subscribe` 
 | `workloads.observation` | `IWorkloadObservationView` | `observation.freshness`, `observation.catch-up`, `observation.checkpoint` |
 | `workloads.endpoints` | `IWorkloadEndpointResolver` | `workloads.endpoint` |
 | `peers` | `IPeerPluginInvoke` | `peers.list`, `peers.invoke` |
+| `storage` | `IObjectStorageAccess` | `storage.exists`, `storage.metadata`, `storage.delete`, `storage.limits`, `storage.put`, `storage.read.*`, `storage.write.*`, `storage.list.*`, `storage.close` ([handles and object storage](#a-pooled-instances-handles-and-object-storage)) |
 | `connection.ownership` | `IPluginConnectionOwnership` | `lease.acquire`, `lease.check`, `lease.release`, `holder.command`, `holder.raw-command`, `holder.resync` |
 
 Every instance holds `workloads.endpoints`; the other facades follow the grant, and `connection.ownership` needs no
@@ -989,30 +995,32 @@ instance that its own pool replica runs: the id in the request is resolved among
 call came from, and any other id is refused `instance_unknown`. The backend cannot tell which instance in the process
 made a call, so the pool process is the boundary.
 
-The baseline calls that carry the instance's lane are the log, audit, device event and issue calls. A gated call carries
-the owner and no lane: the plugin awaits it and orders its own calls, and a long call, such as a peer call or an awaited
-workload command, cannot hold up the instance's log entries and device events, or wait on its own lane for a plugin that
-calls back. A call has a deadline of 30 s that covers the time it waits at the gate; the lease and holder calls have the
-deadlines of [the connection lease](#a-pooled-plugin-holds-its-connection-lease-through-the-backend), and `host.tls.roots`
-has 5 s. A call that
-carries a timeout of its own, `SendAdapterCommandAndAwaitAsync` and `CatchUpAsync`, has that timeout plus 10 s, so the
-host's answer to the timeout arrives before the deadline does. A call a plugin blocks a thread on is urgent and carries
-the owner and no lane: the data protector, `GetPeers()`, the registration and removal of an OAuth refresh context and the
-fetch of the operator's CA roots by `IHostTlsTrust`.
+The baseline calls that carry the instance's lane are the log, audit, device event and issue calls. A gated call
+carries the owner and no lane: the plugin awaits it and orders its own calls, and a long call, such as a peer call or an
+awaited workload command, cannot hold up the instance's log entries and device events, or wait on its own lane for a
+plugin that calls back. A call has a deadline of 30 s that covers the time it waits at the gate; the lease and holder
+calls have the deadlines of [the connection lease](#a-pooled-plugin-holds-its-connection-lease-through-the-backend),
+`host.tls.roots` has 5 s, and the opening of a read and the commit of an upload of the object storage have 2 minutes. A
+call that carries a timeout of its own, `SendAdapterCommandAndAwaitAsync` and `CatchUpAsync`, has that timeout plus 10 s, so
+the host's answer to the timeout arrives before the deadline does. A call a plugin blocks a thread on is urgent and
+carries the owner and no lane: the data protector, `GetPeers()`, the registration and removal of an OAuth refresh
+context, `Subscribe` of the device state feeds, `Limits` of the object storage and the fetch of the operator's trusted
+CA roots (`host.tls.roots`) by `IHostTlsTrust`.
 
-An instance has at most 16 outstanding calls to the backend and at most 16 from it, inside the 48 each direction allows,
-so one instance with slow calls cannot take every place. The calls of the backend that count toward the 16 of an
-instance are its commands, typed commands, resync, redescribe, notifications and peer calls to the plugin; its create,
-start, stop, dispose and health calls are urgent, carry no owner and count toward neither limit, and the loss notice
-`plugin.lease.lost` is urgent, carries the instance as owner and counts toward neither limit. From the pool, an instance
-has three owners with 16 places each. The instance's own owner takes its host service calls: the baseline calls and
-every facade call except the two groups below. The lease owner (the instance id with the suffix `/lease`) takes
-`host.lease.acquire`, `host.lease.check` and `host.lease.release`, and the holder owner (the instance id with the suffix
-`/holder`) takes `host.holder.command`, `host.holder.raw-command` and `host.holder.resync`. Slow calls of one owner
-never queue the calls of another, so sixteen long facade calls leave the lease check its place and its 5 s deadline. The
-calls a plugin blocks a thread on (the data protector, `GetPeers()`, the registration and removal of an OAuth refresh
-context and the fetch of the CA roots) are urgent and count toward none of the limits; they share the 8 urgent places of the pool's direction with
-every instance of the pool process.
+An instance has at most 16 outstanding calls to the backend and at most 16 from it, inside the 48 each direction
+allows, so one instance with slow calls cannot take every place. The calls of the backend that count toward the 16 of
+an instance are its commands, typed commands, resync, redescribe, notifications, peer calls and state feed deliveries
+to the plugin; its create, start, stop, dispose and health calls are urgent, carry no owner and count toward neither
+limit, and the loss notice `plugin.lease.lost` is urgent, carries the instance as owner and counts toward neither limit.
+From the pool, an instance has three owners with 16 places each. The instance's own owner takes its host service calls:
+the baseline calls and every facade call except the two groups below, the chunk calls of the object storage included.
+The lease owner (the instance id with the suffix `/lease`) takes `host.lease.acquire`, `host.lease.check` and
+`host.lease.release`, and the holder owner (the instance id with the suffix `/holder`) takes `host.holder.command`,
+`host.holder.raw-command` and `host.holder.resync`. Slow calls of one owner never queue the calls of another, so sixteen
+long facade calls leave the lease check its place and its 5 s deadline. The calls a plugin blocks a thread on (the data
+protector, `GetPeers()`, the registration and removal of an OAuth refresh context, `Subscribe` of the device state
+feeds, `Limits` of the object storage and the fetch of the trusted CA roots) are urgent and count toward none of the
+limits; they share the 8 urgent places of the pool's direction with every instance of the pool process.
 
 A failure of a facade call crosses as a code, a message and at most 8 named string values; a serialized exception never
 crosses. The pool re-creates the exception the SDK documents for the code and gives the plugin nothing else, and
@@ -1056,9 +1064,11 @@ A pooled plugin differs from one in the backend as follows.
   than `int.MaxValue` milliseconds (about 24.8 days). `CatchUpAsync` takes what the view in the backend takes: a timeout
   of zero, a negative timeout and `Timeout.InfiniteTimeSpan` mean no wait, and a timeout longer than `int.MaxValue`
   milliseconds, about 24.8 days, is carried as that maximum.
-- `GetPeers()` and the registration and removal of an OAuth refresh context block the calling thread, because their
-  members are synchronous, as the data protector does.
-- The device state feeds refuse `Subscribe`, as above.
+- `GetPeers()`, the registration and removal of an OAuth refresh context, `Subscribe` of the device state feeds and
+  `Limits` of the object storage block the calling thread, because their members are synchronous, as the data protector
+  does.
+- A state handler runs under a deadline of 30 s and an instance holds at most 8 feed subscriptions, as described in
+  [the device state feeds](#a-pooled-instances-device-state-feeds).
 
 A peer call needs the capability of the target: the pool reports `ExposesPeerCalls` of the plugin once, in the answer to
 `plugin.create`, and a later change of it is not seen until the instance is created again. `host.peers.invoke` carries
@@ -1108,6 +1118,131 @@ The backend answers four targets for it, each resolved among the instances bound
 
 The pool asks `host.egress.admit` only to choose the exception: a refused host throws
 `PluginEgressNotAllowedException` before any connection exists. The proxy enforces the grant itself.
+
+### A pooled instance's handles and object storage
+
+A pooled instance that holds `storage` gets an `IObjectStorageAccess` whose `IObjectStorage` has every member of the
+in-process one. The pool performs no authorization here either: each `host.storage.*` call resolves the instance's own
+storage facade on the backend, so the namespace stays the one of the plugin type.
+
+Something a pooled instance has open in the backend and uses over several calls is a handle: an entry in `PooledHandles`,
+keyed by the instance's binding, not by the instance id, so a replaced binding is a different key and a call that names
+a handle of another binding is refused `handle_unknown`. Three kinds of handle of the storage exist: a read of an
+object, an upload and a key listing, and a subscription to a device state feed is a handle too, with a
+[limit of its own](#a-pooled-instances-device-state-feeds). An instance holds at most 64 handles in all, of which at
+most 4 are uploads, and the one that would exceed either limit is refused `handle_limit`. An upload is capped on its own because it holds the storage
+gate's lease from its open until its end, and the lease is a database connection inside a transaction for every backend.
+The cap is per instance and nothing bounds the uploads of a replica, and a lease that is held delays the drain of a
+storage migration. A second call on a handle that another call is using is refused `handle_busy`.
+
+A read, an upload or a listing that has not been in use for 2 minutes is closed, and the next call on it is
+`handle_unknown`. The 2 minutes count the time between the plugin's calls to the host for that handle, from the end of
+one call to the start of the next, and a call that is running is not idle. The pool makes one call per chunk of at most 256 KiB read or
+written (a slow upload sends smaller chunks) and one per 500 keys listed, so a reader that takes longer than 2 minutes to consume one chunk, or a listing
+consumer longer than 2 minutes per page, finds its handle closed. An upload sends what it has once a read returns 30 s or more after
+its last chunk, so a slow steady source is not closed for idleness; a source whose single read blocks for longer than
+about 90 s can still be closed, because the pool checks the interval only when a read returns.
+
+Every handle of a binding is closed at once when the instance is disposed, when a newer binding replaces it and when the
+pool is lost, which the backend observes when the replica's `Lost` token is signalled, after the process has exited or
+the 5 s exit wait has passed; the backend starts the disposal of each and does not wait for it. Closing a handle that a call is
+using aborts an upload at once, unless its commit has started, and disposes any other resource when the call ends. A
+resource handed to the registry belongs to it from that call on, including when the registry refuses it. A handle whose
+open call timed out before its answer reached the pool is not known to the plugin and stays until the idle close.
+
+A stream crosses the boundary as calls, not as a new kind of frame. An object is read in chunks of at most 256 KiB, one
+`host.storage.read.next` call per chunk, so the reader sets the pace: the backend hands out the next chunk only when the
+pool asks for it, because it already holds the whole object in memory. A write is answered when the storage has taken the
+bytes: a chunk of an upload goes into a pipe that pauses its writer at 1 MiB, and the answer comes when the pipe has
+accepted it, so a storage that reads slowly delays the plugin. The bytes of a chunk travel as base64url text, which keeps
+a full chunk inside the frame limit after the escaping of the message. `PutBytesAsync` of up to one chunk is the one `put`
+call, with no handle; above one chunk it is an upload, and `PutStreamAsync` always opens an upload. A read of up to one
+chunk is answered by the one `read.open` call, with no handle. A key listing comes in pages of 500 keys. A call that is
+cancelled or fails closes its handle, except a call that was refused `handle_busy`, which leaves the handle to the call
+using it, and one refused `handle_unknown`, for which there is none.
+
+A read loads the whole object into the backend's memory before it answers the first chunk, as it does for a plugin in
+the backend ([known limitations](security/known-limitations.md#operational-limitations)). Opening a read has a budget of
+2 minutes, after which the plugin gets a `TimeoutException`. An object too large for one in-memory buffer, about 2 GiB,
+cannot be read, in a pool or in process.
+
+An upload that ends before its last bytes were handed to the storage stores nothing. `write.open` opens the handle and
+then starts the storage's put over the reading end of the pipe, so a refused open takes nothing from the storage;
+`write.commit` ends the pipe and waits for the put, with a budget of 2 minutes, and answers its result or its failure. An
+upload that is closed, idle for 2 minutes, left open when its instance ends, or failed in a chunk is aborted: the put's
+token is cancelled and the put is awaited, so the storage sees an aborted stream and keeps no part of the object. The
+same holds when the plugin's call fails or is cancelled and when the pool is lost. Once the commit has handed the end of
+the stream to the storage, a commit that is cancelled or runs out of its budget is ambiguous, because a rename or a
+transaction commit that has begun cannot be cancelled: the object may or may not be stored. The S3 backend may store an
+upload earlier: when the upload carries a size hint within the cap and is not sensitive, the backend sends the object
+with a fixed content length equal to the hint, so the object can be stored as soon as its last byte has arrived, before
+the commit. An object over the storage's cap fails at the open when its size hint already exceeds the cap, and otherwise
+at a chunk or at the commit, as `argument_invalid`.
+
+A storage failure keeps the exception type the plugin sees in process where that type is public: a migration in progress
+and an unavailable backend travel as their own codes, `storage_migration_in_progress` and `storage_unavailable`, and come
+back as `ObjectStorageMigrationInProgressException` and `ObjectStorageUnavailableException`. An `ArgumentException`
+of the storage, such as an invalid key or an object over the cap, comes back as `ArgumentException`. Any other failure of
+the storage backend comes back as a host call failure, an exception of a type the plugin cannot name. A read stream of a
+pooled instance is forward-only: it reports its length and cannot seek. Its storage calls carry the instance as owner and
+no lane, so a transfer does not hold back the instance's ordered calls; `Limits` is the exception, a blocking, urgent
+call.
+
+### A pooled instance's device state feeds
+
+`IDeviceReadAccess.StateFeed` and `TypedStateFeed` of a pooled instance with `devices.read` take handlers as they do in
+the backend. The pool keeps one `PoolStateFeeds` per instance, the stub the host services create at the first use of
+either feed and dispose with the instance, and the table of handlers lives in it. The feeds themselves, the filter by
+the instance's device types and the ownership check stay in the backend: `host.feed.subscribe` subscribes a relay to the
+instance's own feed, so a pooled plugin sees the devices a plugin in the backend would.
+
+A subscription is a handle in `PooledHandles`, keyed by the instance's binding, that is never closed for being idle, and
+an instance holds at most 8. The one beyond the limit is refused `subscription_limit`, which reaches the plugin as an
+`InvalidOperationException` from `Subscribe`. The limit is 8 and not the 16 outstanding calls an instance may have from
+the backend because a delivery is a call to the pool that carries the instance as its owner: 16 handlers that never
+return would take every such place of the instance, and 8 leave half of them for commands, resync, notifications and
+peer calls. Subscribing the same handler twice does nothing.
+
+The queue between the feed and a handler is the backend's own, the bounded queue each handler of an in-process plugin
+has. Its consumer delivers one snapshot at a time over `plugin.feed.state` or `plugin.feed.typed` and waits for the
+plugin's handler to finish, or for the deadline below, before it delivers the next, so each source's states arrive in
+order and a slow handler holds back only its own subscription. The queue appends until 256 snapshots are queued. Once
+it is full, a snapshot of a source that already has one queued overwrites that source's newest queued snapshot, and a
+snapshot of a source with none queued displaces the oldest queued snapshot that a newer one of the same source
+supersedes, or is appended beyond 256 when there is none. No snapshot of a new source is lost. A handler that falls
+behind therefore sees a backlog of up to 256 snapshots and then only the newest of each source. The queue is bounded by
+the larger of 256 and the number of distinct sources, and the backend logs a warning when it replaces a snapshot at most
+once a minute per subscription.
+
+A handler has 30 s per snapshot. When the deadline passes the token the handler received is cancelled, that update is
+dropped, and the next one is delivered; the backend warns at most once a minute per subscription. The pool never enters
+the plugin's code from an endpoint: it runs the handler through the instance's invoker, and cancels its token off the
+endpoint's thread. At the deadline the backend's call ends and the pool stops waiting for the handler, so a handler that
+ignores its token may still be running when the next snapshot is delivered and the pool invokes it again: after a
+deadline a handler can run concurrently with itself, which in the backend it never does.
+
+Reading `StateFeed` or `TypedStateFeed` after the instance's host services were disposed throws
+`ObjectDisposedException` when nothing touched a feed before, and `Subscribe` after it always does; unsubscribing a
+handler that was subscribed, in the plugin's own stop or dispose, is always fine.
+
+`Subscribe` blocks the calling thread on a host call and can throw `InvalidOperationException` (the limit of 8 or of
+open handles), `TimeoutException` (the 30 s deadline of a call) or the exception of a refused grant.
+`Unsubscribe` takes effect in the pool at once and tells the backend in the background. A delivery that crosses an
+unsubscribe invokes nothing in the pool and makes the backend drop the subscription. A subscribe that fails for a reason
+other than a refusal sends a background unsubscribe, so a call that timed out does not keep one of the 8 places. Because
+that unsubscribe is a background call, a plugin that unsubscribes a handler and subscribes another at the limit can be
+refused when its unsubscribe reaches the backend after the new subscribe; it can retry.
+
+A snapshot whose JSON, after escaping, does not fit into one frame (1 MiB) is dropped with a warning. That can happen
+from about 170 KiB of state and always happens above 1 MiB. An update published while the instance is still being
+created in the pool, for instance for a handler subscribed in the plugin's constructor, is dropped as well; the
+subscription stays.
+
+Subscriptions end when the instance stops, is replaced or its pool is lost: unbinding the instance closes every handle
+of the binding, which unsubscribes the relays from the feeds before the unbinding returns. For a lost pool the unbinding
+follows the replica's `Lost` token, so it comes after the process has exited or the 5 s exit wait has passed; a delivery
+for the replica that finds it unpublished or its session ended is dropped until then. A relaunched instance subscribes
+again from its own start, so a handler is called once per update after a relaunch, never twice.
 
 ### A pooled plugin holds its connection lease through the backend
 

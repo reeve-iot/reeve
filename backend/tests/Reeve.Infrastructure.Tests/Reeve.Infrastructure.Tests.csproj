@@ -91,6 +91,7 @@
     <Compile Include="..\Shared\Pools\ProbeFile.cs" Link="Shared\Pools\ProbeFile.cs" />
     <Compile Include="..\Shared\Pools\PoolFixtureGates.cs" Link="Shared\Pools\PoolFixtureGates.cs" />
     <Compile Include="..\Shared\Pools\PoolFixtureAssemblies.cs" Link="Shared\Pools\PoolFixtureAssemblies.cs" />
+    <Compile Include="..\Shared\Pools\InMemoryObjectStorage.cs" Link="Shared\Pools\InMemoryObjectStorage.cs" />
     <Compile Include="..\Shared\ClusterCaptureComposition.cs" Link="Shared\ClusterCaptureComposition.cs" />
     <Compile Include="..\Shared\AppliedSnapshotTestFeature.cs" Link="Shared\AppliedSnapshotTestFeature.cs" />
     <Compile Include="..\Shared\IndexesConfigFromRows.cs" Link="Shared\IndexesConfigFromRows.cs" />

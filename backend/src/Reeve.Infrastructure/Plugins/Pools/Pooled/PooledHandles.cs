@@ -1,0 +1,406 @@
+using System.Runtime.CompilerServices;
+using Microsoft.Extensions.Logging;
+using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
+using Reeve.Workloads.Abstractions;
+
+namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
+
+internal static class PooledHandleLimits
+{
+    public const int MaxPerInstance = 64;
+
+    public const int MaxUploadsPerInstance = 4;
+
+    public static readonly TimeSpan IdleTimeout = TimeSpan.FromMinutes(2);
+}
+
+internal sealed record PooledHandleCap(int Max, string Code, string Message);
+
+internal interface IPooledHandleAbort
+{
+    void Abort();
+}
+
+internal interface IPooledHandleRelease
+{
+    void ReleaseNow();
+}
+
+internal sealed class PooledHandleUse<T>(T resource, Action release) : IDisposable
+    where T : class
+{
+    private int released;
+
+    public T Resource { get; } = resource;
+
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref released, 1) == 0)
+        {
+            release();
+        }
+    }
+}
+
+internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<PooledHandles> logger)
+    : IPooledInstanceCleanup, IAsyncDisposable, IDisposable
+{
+    private readonly object gate = new();
+
+    [SingleNodeState("The handles the instances of this process opened in this replica. A peer replica holds its own, a restarted process starts with none, and the pool that held the other end of a handle is gone with the process.")]
+    private readonly Dictionary<PooledBinding, Dictionary<Guid, Entry>> table = [];
+
+    private readonly ConditionalWeakTable<PooledBinding, object> unbound = [];
+
+    private bool disposed;
+
+    public Guid Open(PooledBinding binding, IAsyncDisposable resource, bool closeWhenIdle, PooledHandleCap? cap = null)
+    {
+        var handleId = Guid.NewGuid();
+        Open(binding, handleId, resource, closeWhenIdle, cap);
+        return handleId;
+    }
+
+    public void Open(PooledBinding binding, Guid handleId, IAsyncDisposable resource, bool closeWhenIdle, PooledHandleCap? cap = null)
+    {
+        var entry = new Entry(binding, handleId, resource);
+        Exception? refusal = null;
+        lock (gate)
+        {
+            if (disposed || unbound.TryGetValue(binding, out _))
+            {
+                refusal = new PoolCallException(PluginCallCodes.InstanceUnknown, "The instance is no longer bound to this pool replica.");
+            }
+            else
+            {
+                if (!table.TryGetValue(binding, out var handles))
+                {
+                    handles = [];
+                    table[binding] = handles;
+                }
+
+                if (handles.Count >= PooledHandleLimits.MaxPerInstance)
+                {
+                    refusal = new PoolCallException(HandleCodes.Limit, $"The instance holds {PooledHandleLimits.MaxPerInstance} open handles, the most it may.");
+                }
+                else if (cap is not null && handles.Values.Count(held => held.Resource.GetType() == resource.GetType()) >= cap.Max)
+                {
+                    refusal = new PoolCallException(cap.Code, cap.Message);
+                }
+                else if (handles.ContainsKey(handleId))
+                {
+                    refusal = new PoolCallException(HostFaultCodes.ArgumentInvalid, "The instance already holds a handle with that id.");
+                }
+                else
+                {
+                    handles[handleId] = entry;
+                    if (closeWhenIdle)
+                    {
+                        entry.LastActivity = timeProvider.GetTimestamp();
+                        entry.Timer = timeProvider.CreateTimer(_ => _ = CloseIdleAsync(entry), null, PooledHandleLimits.IdleTimeout, Timeout.InfiniteTimeSpan);
+                    }
+                }
+            }
+        }
+
+        if (refusal is not null)
+        {
+            StartDisposal(entry);
+            throw refusal;
+        }
+    }
+
+    public PooledHandleUse<T> Use<T>(PooledBinding binding, Guid handleId)
+        where T : class
+    {
+        Entry entry;
+        lock (gate)
+        {
+            if (!table.TryGetValue(binding, out var handles)
+                || !handles.TryGetValue(handleId, out entry!)
+                || entry.Resource is not T)
+            {
+                throw new PoolCallException(HandleCodes.Unknown, "The instance holds no such handle.");
+            }
+
+            if (entry.InUse)
+            {
+                throw new PoolCallException(HandleCodes.Busy, "The handle is in use by another call.");
+            }
+
+            entry.InUse = true;
+        }
+
+        return new PooledHandleUse<T>((T)entry.Resource, () => EndUse(entry));
+    }
+
+    public async ValueTask CloseAsync(PooledBinding binding, Guid handleId)
+    {
+        Entry? entry = null;
+        var disposeNow = false;
+        lock (gate)
+        {
+            if (table.TryGetValue(binding, out var handles) && handles.Remove(handleId, out entry))
+            {
+                disposeNow = Detach(entry);
+                if (handles.Count == 0)
+                {
+                    table.Remove(binding);
+                }
+            }
+        }
+
+        if (disposeNow)
+        {
+            await DisposeEntryAsync(entry!).ConfigureAwait(false);
+        }
+        else if (entry is not null)
+        {
+            AbortInUse(entry);
+        }
+    }
+
+    public int Count<T>(PooledBinding binding)
+        where T : class
+    {
+        lock (gate)
+        {
+            return table.TryGetValue(binding, out var handles) ? handles.Values.Count(entry => entry.Resource is T) : 0;
+        }
+    }
+
+    public bool IsInUse(PooledBinding binding, Guid handleId)
+    {
+        lock (gate)
+        {
+            return table.TryGetValue(binding, out var handles) && handles.TryGetValue(handleId, out var entry) && entry.InUse;
+        }
+    }
+
+    public void Unbound(PooledBinding binding)
+    {
+        var (toDispose, toAbort) = DetachAll(binding);
+        foreach (var entry in toDispose)
+        {
+            ReleaseNow(entry);
+            StartDisposal(entry);
+        }
+
+        foreach (var entry in toAbort)
+        {
+            AbortInUse(entry);
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        var (toDispose, toAbort) = DetachEverything();
+        foreach (var entry in toAbort)
+        {
+            AbortInUse(entry);
+        }
+
+        await Task.WhenAll(toDispose.Select(DisposeEntryAsync)).ConfigureAwait(false);
+    }
+
+    public void Dispose()
+    {
+        var (toDispose, toAbort) = DetachEverything();
+        foreach (var entry in toDispose)
+        {
+            ReleaseNow(entry);
+            StartDisposal(entry);
+        }
+
+        foreach (var entry in toAbort)
+        {
+            AbortInUse(entry);
+        }
+    }
+
+    private (List<Entry> ToDispose, List<Entry> ToAbort) DetachEverything()
+    {
+        List<Entry> toDispose = [];
+        List<Entry> toAbort = [];
+        lock (gate)
+        {
+            disposed = true;
+            foreach (var handles in table.Values)
+            {
+                foreach (var entry in handles.Values)
+                {
+                    if (Detach(entry))
+                    {
+                        toDispose.Add(entry);
+                    }
+                    else
+                    {
+                        toAbort.Add(entry);
+                    }
+                }
+            }
+
+            table.Clear();
+        }
+
+        return (toDispose, toAbort);
+    }
+
+    private (List<Entry> ToDispose, List<Entry> ToAbort) DetachAll(PooledBinding binding)
+    {
+        List<Entry> toDispose = [];
+        List<Entry> toAbort = [];
+        lock (gate)
+        {
+            unbound.AddOrUpdate(binding, binding);
+            if (table.Remove(binding, out var handles))
+            {
+                foreach (var entry in handles.Values)
+                {
+                    if (Detach(entry))
+                    {
+                        toDispose.Add(entry);
+                    }
+                    else
+                    {
+                        toAbort.Add(entry);
+                    }
+                }
+            }
+        }
+
+        return (toDispose, toAbort);
+    }
+
+    private void AbortInUse(Entry entry)
+    {
+        if (entry.Resource is not IPooledHandleAbort abortable)
+        {
+            return;
+        }
+
+        try
+        {
+            abortable.Abort();
+        }
+        catch (Exception exception)
+        {
+            LogCloseFailed(logger, exception, entry.Binding.InstanceId, entry.HandleId);
+        }
+    }
+
+    private void ReleaseNow(Entry entry)
+    {
+        if (entry.Resource is not IPooledHandleRelease releasable)
+        {
+            return;
+        }
+
+        try
+        {
+            releasable.ReleaseNow();
+        }
+        catch (Exception exception)
+        {
+            LogCloseFailed(logger, exception, entry.Binding.InstanceId, entry.HandleId);
+        }
+    }
+
+    private static bool Detach(Entry entry)
+    {
+        entry.Removed = true;
+        entry.Timer?.Dispose();
+        return !entry.InUse;
+    }
+
+    private void EndUse(Entry entry)
+    {
+        var disposeNow = false;
+        lock (gate)
+        {
+            entry.InUse = false;
+            if (entry.Removed)
+            {
+                disposeNow = true;
+            }
+            else if (entry.Timer is not null)
+            {
+                entry.LastActivity = timeProvider.GetTimestamp();
+                entry.Timer.Change(PooledHandleLimits.IdleTimeout, Timeout.InfiniteTimeSpan);
+            }
+        }
+
+        if (disposeNow)
+        {
+            StartDisposal(entry);
+        }
+    }
+
+    private async Task CloseIdleAsync(Entry entry)
+    {
+        lock (gate)
+        {
+            if (entry.Removed || entry.InUse)
+            {
+                return;
+            }
+
+            var remaining = PooledHandleLimits.IdleTimeout - timeProvider.GetElapsedTime(entry.LastActivity);
+            if (remaining > TimeSpan.Zero)
+            {
+                entry.Timer!.Change(remaining, Timeout.InfiniteTimeSpan);
+                return;
+            }
+
+            if (!table.TryGetValue(entry.Binding, out var handles) || !handles.Remove(entry.HandleId))
+            {
+                return;
+            }
+
+            if (handles.Count == 0)
+            {
+                table.Remove(entry.Binding);
+            }
+
+            Detach(entry);
+        }
+
+        await DisposeEntryAsync(entry).ConfigureAwait(false);
+    }
+
+    private void StartDisposal(Entry entry) => _ = Task.Run(() => DisposeEntryAsync(entry));
+
+    private async Task DisposeEntryAsync(Entry entry)
+    {
+        try
+        {
+            await entry.Resource.DisposeAsync().ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            LogCloseFailed(logger, exception, entry.Binding.InstanceId, entry.HandleId);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A handle {HandleId:N} of the plugin instance {InstanceId:N} failed to close.")]
+    private static partial void LogCloseFailed(ILogger logger, Exception exception, Guid instanceId, Guid handleId);
+
+    private sealed class Entry(PooledBinding binding, Guid handleId, IAsyncDisposable resource)
+    {
+        public PooledBinding Binding { get; } = binding;
+
+        public Guid HandleId { get; } = handleId;
+
+        public IAsyncDisposable Resource { get; } = resource;
+
+        public ITimer? Timer { get; set; }
+
+        public long LastActivity { get; set; }
+
+        public bool InUse { get; set; }
+
+        public bool Removed { get; set; }
+    }
+}

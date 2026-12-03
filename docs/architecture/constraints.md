@@ -288,17 +288,29 @@ keeps a pool process alive to wait for the other.
 ### The backend never blocks on a pool call
 
 Every call into a pool is awaited with a deadline and a cancellation token, and the deadline covers the time the call
-waits for a free place at the gate: lifecycle, dispose, driver, notification and peer calls carry 30 s and a health
-refresh and the loss notice of a connection lease 2 s. No `.Result`, `.Wait()` or `GetAwaiter().GetResult()` in the
-backend waits for one, and no lock is held across a pool call or across a plugin's `StartAsync` and `StopAsync`. The
-pool blocks in three places, the data protector, `IPeerPluginInvoke.GetPeers()` and
-`OAuthRefreshContextRegistry.Register` and `Remove`, because the plugin contract is synchronous there.
+waits for a free place at the gate: lifecycle, dispose, driver, notification, peer and state feed delivery calls carry
+30 s and a health refresh and the loss notice of a connection lease 2 s. No `.Result`, `.Wait()` or
+`GetAwaiter().GetResult()` in the backend waits for one, and no lock is held across a pool call or across a plugin's
+`StartAsync` and `StopAsync`. The pool blocks in seven places, the data protector, `IPeerPluginInvoke.GetPeers()`,
+`OAuthRefreshContextRegistry.Register` and `Remove`, `Subscribe` of the two device state feeds, `Limits` of the object
+storage and the fetch of the operator's trusted CA roots by `IHostTlsTrust`, because the plugin contract is synchronous
+there.
 
 ### A host endpoint resolves its instance within the calling replica
 
 A pool performs no authorization. A `host.*` call names an instance id, and the backend resolves it only among the
 instances bound to the replica the call arrived from; any other id is refused `instance_unknown`, so a pool cannot act
 for an instance another replica or another pool runs.
+
+### What a pooled instance has open in the backend is a handle keyed by its binding
+
+A read stream, an upload, a key listing or anything else a pooled instance opens in the backend and uses over several
+calls lives in `PooledHandles`, keyed by the `PooledBinding` object, never by the instance id, and a call that names a
+handle looks it up under the binding it arrived with. A resource passed to `PooledHandles.Open` belongs to the registry
+from that call on, even when `Open` refuses it, and the registry disposes it; the caller disposes it no second time. The
+registry closes everything of a binding when the instance is unbound, so a handle outlives neither its instance nor
+its pool ([a pooled instance's handles and object
+storage](plugins.md#a-pooled-instances-handles-and-object-storage)).
 
 ### One instance's calls from the pool are ordered by its lane
 

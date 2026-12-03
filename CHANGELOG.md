@@ -13,8 +13,7 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   commands, observation and endpoint resolution, and peer calls in both directions. `TryGet<T>()` answers `null`
   exactly when the grant does not hold the facade, the checks run in the backend as for a plugin that runs there, and a
   refusal reaches the plugin as the exception type the SDK documents. A value or an answer larger than 1 MiB fails the
-  call with an error that names the limit, and the device state feeds, `IObjectStorageAccess`,
-  `IOutputPluginLocator` and `IPluginConnectionOwnership` are not available in the pool. See
+  call with an error that names the limit, and `IOutputPluginLocator` is not available in the pool. See
   [a pooled plugin's host services](docs/architecture/plugins.md#a-pooled-plugins-host-services).
 - A plugin listed in `Plugins:Pools:Default:Types` can hold `http.outbound`: its vended `IHttpEgress` client and
   `IHostTlsTrust` run in the pool process, and every request goes through a SOCKS5 proxy each replica runs on
@@ -22,6 +21,17 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   operator's address rules at connect, and writes blocked-egress rows, `egress.denied` alerts and a log line per
   connection. A pooled plugin's own sockets do not pass the proxy. See
   [egress of a pooled plugin](docs/architecture/security/network-egress.md#egress-of-a-pooled-plugin).
+- A plugin an operator lists in `Plugins:Pools:Default:Types` can hold `storage`: its `IObjectStorageAccess` reads and
+  writes objects larger than one call and lists keys of any length, through chunked calls with no new frame. A read
+  loads the whole object into the backend's memory, so an object above about 2 GiB cannot be read. The read stream of a
+  pooled plugin is forward-only, a stream, upload or listing left unused for 2 minutes is closed, and an instance has at
+  most 64 open handles, 4 of them uploads. See
+  [the default pool process](docs/architecture/plugins.md#a-pooled-instances-handles-and-object-storage) and the
+  [plugin authoring guide](docs/development/plugin-authoring.md#write-as-if-the-plugin-ran-in-its-own-process).
+- A pooled plugin with `devices.read` can subscribe to the device state feeds of `IDeviceReadAccess`. A handler runs
+  under a deadline of 30 s, an instance holds at most 8 subscriptions, an update larger than one frame is dropped, and
+  a relaunched pool subscribes again from the instance's start. See
+  [the device state feeds](docs/architecture/plugins.md#a-pooled-instances-device-state-feeds).
 
 ### Fixed
 

@@ -2,7 +2,9 @@ using Microsoft.Extensions.Logging;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
 using Reeve.PluginHost.Egress;
+using Reeve.PluginHost.Feeds;
 using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Storage;
 
 namespace Reeve.PluginHost.Facade;
 
@@ -23,7 +25,7 @@ internal sealed partial class PoolFacades : IAsyncDisposable
         RequireProxySettings(request);
         granted = request.Facades.ToHashSet(StringComparer.Ordinal);
         this.logger = logger;
-        Add<IDeviceReadAccess>(HostFacades.DevicesRead, () => new PoolDeviceReadAccess(request.InstanceId, calls));
+        Add<IDeviceReadAccess>(HostFacades.DevicesRead, () => new PoolDeviceReadAccess(request.InstanceId, calls, TryGet<PoolStateFeeds>));
         Add<IDeviceControlAccess>(HostFacades.DevicesControl, () => new PoolDeviceControlAccess(request.InstanceId, calls));
         Add<IDeviceEventContribution>(HostFacades.DeviceEvents, () => new PoolDeviceEventContribution(request.InstanceId, calls));
         Add<ISceneControlAccess>(HostFacades.Scenes, () => new PoolSceneControlAccess(request.InstanceId, calls));
@@ -37,6 +39,8 @@ internal sealed partial class PoolFacades : IAsyncDisposable
         Add<IPeerPluginInvoke>(HostFacades.Peers, () => new PoolPeerInvoke(request.InstanceId, calls));
         Add<IPluginConnectionOwnership>(HostFacades.ConnectionOwnership, () => new PoolConnectionOwnership(request.InstanceId, calls, timeProvider, logger, published));
         PoolEgressFacades.Register(this, request, calls, timeProvider, pluginLogger ?? logger);
+        Add<IObjectStorageAccess>(HostFacades.Storage, () => new PoolObjectStorageAccess(new PoolObjectStorage(request.InstanceId, calls, timeProvider)));
+        Add<PoolStateFeeds>(HostFacades.DevicesRead, () => new PoolStateFeeds(request.InstanceId, calls, pluginLogger ?? logger));
     }
 
     internal static void RequireProxySettings(CreateInstanceRequest request)

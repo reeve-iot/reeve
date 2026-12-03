@@ -53,7 +53,7 @@ public sealed class PoolNullArgumentTests
         var caller = new CountingCaller();
         var calls = new HostCalls(InstanceId, caller);
         var control = new PoolDeviceControlAccess(InstanceId, calls);
-        var read = new PoolDeviceReadAccess(InstanceId, calls);
+        var read = new PoolDeviceReadAccess(InstanceId, calls, () => null);
         var contribution = new PoolDeviceEventContribution(InstanceId, calls);
 
         await Refused(() => control.SendCanonicalCommandAsync(Guid.NewGuid(), null!, CancellationToken.None));
