@@ -108,7 +108,7 @@ internal static class FixtureFlowSteps
                     "Shown",
                     new OAuth2StepDefinition(new Uri("https://login.example/authorize"), new Uri("/token", UriKind.Relative), "client-1", "client-secret-1", [])));
             default:
-                return null;
+                return await FixtureFlowExtras.RunAsync(stepId, answers, host, log, cancellationToken);
         }
     }
 

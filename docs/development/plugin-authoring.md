@@ -311,7 +311,7 @@ answers the last list it read and refreshes it in the background. A getter among
 until it answers again. `ProviderType`, `OnboardingKind` and `DisplayName` are read once when the instance is created,
 so a later change of them is not seen until the instance restarts.
 
-The configuration and repair flows, blocks, triggers and alert subscribers of a pooled type load and run in the backend, not in the pool. The host services of a configuration or repair flow there hold an `IPluginConnectionOwnership`, as in process, and the instance action flows of a pooled type are not available. Keep long-lived connections in the instance.
+The blocks, triggers and alert subscribers of a pooled type load and run in the backend, not in the pool; its configuration flows, repair flows and instance action flows run in the pool, and a flow step there sees the same host services as in process except the ones that belong to an instance (see "Multi-step configuration"). Keep long-lived connections in the instance.
 
 ### Reporting plugin issues
 
@@ -620,6 +620,8 @@ Rules that bite:
 - An options flow reconfigures an existing instance. On every submit, including after the operator goes back a step, `context.PriorStepAnswers[OptionsFlow.PriorAnswersKey]` holds the instance's current configuration keyed by field name. A sensitive field's value there is `OptionsFlow.RedactedValue`, and a field that your `Finish` returns with that value keeps its stored value.
 
 Every submit of a flow runs on the process that started it, whichever replica the request reaches, so a flow's work may live in memory between submits (a commissioning run, an open connection), keyed by the flow id. If that process stops, the next submit runs on another one that holds none of it, exactly as after a restart on one replica. Treat a submit for a flow you hold nothing for as a fresh start from the answers in the context.
+
+In a pooled type the steps of a flow run in the pool, each submit in a scope of its own. A step may be submitted again after the pool restarted, possibly after a first attempt that ran halfway: the operator sees "Submit this step again", so keep a step safe to run twice. What a factory kept in memory for a flow is lost at a restart of the pool and when the type is updated. A step that outlives its timeout loses its host services within 20 seconds, and a call it then makes through them throws `ObjectDisposedException`; a facade a step kept from an earlier submit stops working the same way, and no later step ever reaches it. A flow step cannot subscribe to a device state feed, take a connection lease or register an OAuth refresh context: those belong to an instance. A repair flow shares no memory with the running instance and runs the installed version of the plugin, also for an instance that still runs the version before an update. A repair step ends after 3 minutes and 10 seconds (in process it is unbounded). A final configuration value must be writable as JSON, and a `decimal` arrives as a number. The flow steps of one type share sixteen places of the backend's calls to the pool, and the host calls their steps make share the type's sixteen places with every other scope of the type.
 
 ### Choosing from a list: the `Select` field
 

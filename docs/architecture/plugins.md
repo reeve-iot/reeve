@@ -1885,14 +1885,14 @@ instance runs.
 
 A call made through a scope carries the owner `PoolOwners.TypeWork(<type>, "flow")`, so the flow steps of one type have
 16 places of their own and do not wait behind the type's other scope work. The calls on an instance carry the instance's
-owner. The deadlines are `PoolDeadlines.Call` (30 s) for the starts and the ended calls, and `PooledDeadlines.Over` of the
-orchestrator's bound for a submit: the larger of `PoolDeadlines.Call` and the bound plus `PooledDeadlines.Slack` (10 s),
-so that the orchestrator's own timeout answers first. `IPooledScopes.OpenAsync` waits for a replica under the caller's
-token only, so the flows run the open under a token that is also cancelled at the member's deadline, and the call that
-follows carries the same deadline. When that token fires during the open and the caller's own has not, a start or an
-ended call fails with the pool-not-running failure and a submit answers `Retry`, because nothing ran. The caller's token
-cancels the open and the call, and a cancelled call closes its scope in the background. A call that reaches its deadline
-fails with a `TimeoutException`, never with a cancellation the caller did not make.
+owner. The deadlines are `PoolDeadlines.Call` (30 s) for the starts and the ended calls, and `PooledDeadlines.Over` of
+the orchestrator's bound for a submit: the larger of `PoolDeadlines.Call` and the bound plus `PooledDeadlines.Slack`
+(10 s), so that the orchestrator's own timeout answers first. `IPooledScopes.OpenAsync` waits for a replica under the
+caller's token only, so the flows run the open under a token that is also cancelled at the member's deadline, and the
+call that follows carries the same deadline. When that token fires during the open and the caller's own has not, a start
+or an ended call fails with the pool-not-running failure and a submit answers `Retry`, because nothing ran. The caller's
+token cancels the open and the call, and a cancelled call closes its scope in the background. A call that reaches its
+deadline fails with a `TimeoutException`, never with a cancellation the caller did not make.
 
 When the replica is lost during the open of a submit or between the open and the answer (a `session_ended` failure, or
 the scope's `Ended` token), the submit answers `Found` with the result `Retry("The plugin's process restarted. Submit
