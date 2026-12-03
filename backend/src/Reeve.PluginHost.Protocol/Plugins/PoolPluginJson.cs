@@ -125,4 +125,11 @@ namespace Reeve.PluginHost.Protocol.Plugins;
 [JsonSerializable(typeof(ActionStartRequest))]
 [JsonSerializable(typeof(ActionSubmitRequest))]
 [JsonSerializable(typeof(ActionEndedRequest))]
+[JsonSerializable(typeof(ViewBuildRequest))]
+[JsonSerializable(typeof(ViewAnswer))]
+[JsonSerializable(typeof(DiagnosticsData))]
+[JsonSerializable(typeof(DiagnosticsViewAnswer))]
+[JsonSerializable(typeof(RemovalDescribeRequest))]
+[JsonSerializable(typeof(RemovalNotice))]
+[JsonSerializable(typeof(SourcesRemovedRequest))]
 public sealed partial class PoolPluginJson : JsonSerializerContext;

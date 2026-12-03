@@ -311,6 +311,14 @@ answers the last list it read and refreshes it in the background. A getter among
 until it answers again. `ProviderType`, `OnboardingKind` and `DisplayName` are read once when the instance is created,
 so a later change of them is not seen until the instance restarts.
 
+In a pool, `BuildViewAsync` of the views and of the diagnostics view, `CollectAsync` of `IPluginDiagnostics`,
+`DescribeSourceRemoval` and `OnSourcesRemovedAsync` run in your pool, called by the backend with the same bounds as in
+process. A value that `CollectAsync` returns crosses as JSON: a value JSON cannot write fails the collection with a message
+that names its key, and an answer that does not fit into one call (about a mebibyte) is discarded with the same too-large
+marker as in process, without its size. `DescribeSourceRemoval` is called from your pool, so it may read your own state
+as before; it is still abandoned after 2 s. While the pool restarts a view is dropped, the diagnostics show the error
+marker and a removal shows no notice, and its delivery is logged as failed and never retried.
+
 The blocks, triggers and alert subscribers of a pooled type load and run in the backend, not in the pool; its configuration flows, repair flows and instance action flows run in the pool, and a flow step there sees the same host services as in process except the ones that belong to an instance (see "Multi-step configuration"). Keep long-lived connections in the instance.
 
 ### Reporting plugin issues

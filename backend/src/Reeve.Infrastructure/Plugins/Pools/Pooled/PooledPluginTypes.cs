@@ -15,7 +15,8 @@ internal sealed class PooledPluginTypes(
     TimeProvider timeProvider,
     IOptions<PluginPoolsOptions> options,
     PoolEgressAccess egress,
-    ILoggerFactory loggerFactory) : IPooledPluginTypes
+    ILoggerFactory loggerFactory,
+    TimeSpan? contractBound = null) : IPooledPluginTypes
 {
     public static readonly TimeSpan DescribeBudget = TimeSpan.FromSeconds(30);
 
@@ -40,7 +41,7 @@ internal sealed class PooledPluginTypes(
             await store.SaveAsync(PoolIds.Default, descriptor, hash, cancellationToken).ConfigureAwait(false);
         }
 
-        return new PooledPluginFactory(descriptor, assemblyPath, hash, replicas, calls, bindings, timeProvider, egress, loggerFactory);
+        return new PooledPluginFactory(descriptor, assemblyPath, hash, replicas, calls, bindings, timeProvider, egress, loggerFactory, contractBound);
     }
 
     private async Task<PluginTypeDescriptor> DescribeAsync(string pluginTypeId, string assemblyPath, CancellationToken cancellationToken)

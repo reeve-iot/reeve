@@ -16,6 +16,7 @@ internal static class WireSamples
             FeedWireTests.Entries(),
             LeaseWireSamples.Entries(),
             FlowWireSamples.Entries(),
+            InstanceContractWireSamples.Entries(),
         })
         {
             foreach (var (key, entry) in source)

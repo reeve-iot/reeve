@@ -2,6 +2,10 @@ using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
 using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.Devices;
+using Reeve.PluginAbstractions.Diagnostics;
+using Reeve.PluginAbstractions.Navigation;
+using Reeve.PluginAbstractions.Views;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -11,6 +15,8 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
 {
+    public static readonly TimeSpan DefaultContractBound = TimeSpan.FromSeconds(3);
+
     public const string PoolNotRunningMessage = "The pool process that ran this plugin is not running.";
 
     private readonly string pluginTypeId;
@@ -24,6 +30,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
     private readonly TimeProvider timeProvider;
     private readonly PoolEgressAccess egress;
     private readonly PooledHealth health;
+    private readonly TimeSpan contractBound;
     private volatile bool started;
     private volatile PooledBinding? binding;
     private volatile Exposed? exposed;
@@ -42,8 +49,10 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
         PooledBindings bindings,
         TimeProvider timeProvider,
         PoolEgressAccess egress,
-        ILoggerFactory loggerFactory)
+        ILoggerFactory loggerFactory,
+        TimeSpan? contractBound = null)
     {
+        this.contractBound = contractBound ?? DefaultContractBound;
         InstanceId = instanceId;
         this.pluginTypeId = pluginTypeId;
         this.assemblyPath = assemblyPath;
@@ -64,6 +73,8 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
     internal Task HealthSettled => health.Settled;
 
     internal PooledMenu Menu { get; }
+
+    internal TimeSpan ContractBound => contractBound;
 
     internal InstanceFacts Facts => exposed?.Facts ?? NoFacts;
 
@@ -233,6 +244,26 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
         {
             capability = current.Peer;
         }
+        else if (typeof(T) == typeof(IPluginViewProvider))
+        {
+            capability = current.Views;
+        }
+        else if (typeof(T) == typeof(IPluginNavigationProvider))
+        {
+            capability = current.Navigation;
+        }
+        else if (typeof(T) == typeof(IPluginDiagnostics))
+        {
+            capability = current.Diagnostics;
+        }
+        else if (typeof(T) == typeof(IPluginDiagnosticsView))
+        {
+            capability = current.DiagnosticsView;
+        }
+        else if (typeof(T) == typeof(IDeviceSourceRemovalHandler))
+        {
+            capability = current.SourceRemoval;
+        }
 
         return capability as T;
     }
@@ -363,7 +394,18 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
             PoolCallLimits.CutMessage(capabilities.Facts.DiscoveryProviderType),
             PoolCallLimits.CutMessage(capabilities.Facts.OnboardingKind),
             PoolCallLimits.CutMessage(capabilities.Facts.OnboardingDisplayName));
-        return new Exposed(input, sink, output, peer, contracts, facts);
+        return new Exposed(
+            input,
+            sink,
+            output,
+            peer,
+            contracts.Contains(InstanceContracts.Views) ? new PooledViewProvider(this) : null,
+            contracts.Contains(InstanceContracts.Navigation) ? new PooledNavigationProvider(this) : null,
+            contracts.Contains(InstanceContracts.Diagnostics) ? new PooledDiagnostics(this) : null,
+            contracts.Contains(InstanceContracts.DiagnosticsView) ? new PooledDiagnosticsView(this) : null,
+            contracts.Contains(InstanceContracts.SourceRemoval) ? new PooledSourceRemovalHandler(this) : null,
+            contracts,
+            facts);
     }
 
     private sealed record Exposed(
@@ -371,6 +413,11 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
         PooledNotificationSink? Sink,
         PooledOutputPlugin? Output,
         PooledPeerCallHandler? Peer,
+        PooledViewProvider? Views,
+        PooledNavigationProvider? Navigation,
+        PooledDiagnostics? Diagnostics,
+        PooledDiagnosticsView? DiagnosticsView,
+        PooledSourceRemovalHandler? SourceRemoval,
         IReadOnlySet<string> Contracts,
         InstanceFacts Facts);
 }

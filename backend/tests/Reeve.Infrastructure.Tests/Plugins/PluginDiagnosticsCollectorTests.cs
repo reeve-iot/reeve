@@ -303,6 +303,18 @@ public sealed class PluginDiagnosticsCollectorTests
         var sizeBytes = Convert.ToInt64(result["sizeBytes"]);
         sizeBytes.Should().BeGreaterThan(1_048_576);
     }
+
+    [Fact]
+    public async Task A_diagnostics_answer_over_the_frame_gives_the_too_large_envelope()
+    {
+        var (svc, _) = BuildService();
+        var collector = new ThrowingCollector(new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginCallException(
+            Reeve.PluginHost.Protocol.Session.PoolCallCodes.ResponseTooLarge, "The response does not fit into a frame."));
+
+        var result = await InvokeCollectAsync(svc, collector);
+
+        result.Should().ContainSingle().Which.Should().Be(new KeyValuePair<string, object?>("_error", "too_large"));
+    }
 }
 
 public sealed class PluginDiagnosticsRedactionTests

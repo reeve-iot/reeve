@@ -24,10 +24,10 @@ public sealed partial class PoolFixturePlugin :
     private int _menuReads;
 
     public IReadOnlyCollection<PluginViewDescriptor> Views =>
-        MenuMember<IReadOnlyCollection<PluginViewDescriptor>>("views", () => [new PluginViewDescriptor("status", $"Status {_menuReads}")]);
+        MenuMember<IReadOnlyCollection<PluginViewDescriptor>>("views", () => [new PluginViewDescriptor("status", MenuLabel())]);
 
     public IReadOnlyCollection<PluginNavEntryDescriptor> NavigationEntries =>
-        MenuMember<IReadOnlyCollection<PluginNavEntryDescriptor>>("navigation", () => [new PluginNavEntryDescriptor($"Status {_menuReads}", "status")]);
+        MenuMember<IReadOnlyCollection<PluginNavEntryDescriptor>>("navigation", () => [new PluginNavEntryDescriptor(MenuLabel(), "status")]);
 
     public IReadOnlyCollection<IInstanceActionFlow> InstanceActionFlows =>
         MenuMember<IReadOnlyCollection<IInstanceActionFlow>>("actions", () => [new FixtureActionFlow($"Pair {_menuReads}", FlowLog)]);
@@ -39,13 +39,13 @@ public sealed partial class PoolFixturePlugin :
     string IDeviceOnboardingProvider.DisplayName => Fact("Fixture onboarding");
 
     public Task<IReadOnlyDictionary<string, object?>> CollectAsync(CancellationToken ct) =>
-        Task.FromResult<IReadOnlyDictionary<string, object?>>(new Dictionary<string, object?> { ["fixture"] = true });
+        Task.FromResult(CollectFixtureDiagnostics());
 
     Task<DiagnosticsViewDescriptor?> IPluginDiagnosticsView.BuildViewAsync(CancellationToken ct) =>
-        Task.FromResult<DiagnosticsViewDescriptor?>(new DiagnosticsViewDescriptor("Markdown", "fixture"));
+        Task.FromResult(BuildFixtureDiagnosticsView());
 
     Task<PluginViewContent?> IPluginViewProvider.BuildViewAsync(string viewId, CancellationToken ct) =>
-        Task.FromResult<PluginViewContent?>(new PluginViewContent("Markdown", viewId));
+        BuildFixtureViewAsync(viewId, ct);
 
     public Task<IReadOnlyList<DiscoveredCandidate>> DiscoverAsync(CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<DiscoveredCandidate>>([]);
@@ -58,7 +58,11 @@ public sealed partial class PoolFixturePlugin :
     public Task<HttpEndpointResponse> HandleRequestAsync(HttpEndpointRequest request, CancellationToken ct) =>
         Task.FromResult(new HttpEndpointResponse(200, new Dictionary<string, string>(), request.Path));
 
-    public Task OnSourcesRemovedAsync(DeviceSourcesRemovedNotice notice, CancellationToken cancellationToken) => Task.CompletedTask;
+    public Task OnSourcesRemovedAsync(DeviceSourcesRemovedNotice notice, CancellationToken cancellationToken)
+    {
+        RecordRemoval(notice);
+        return Task.CompletedTask;
+    }
 
     private T MenuMember<T>(string member, Func<T> read)
     {

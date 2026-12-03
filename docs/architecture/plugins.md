@@ -1284,18 +1284,56 @@ instance does not drain state across a reload: the proxy exposes no drain capabi
 instance without capturing or restoring state.
 
 The backend reads the capabilities of a plugin object through `PluginCapabilities`, which asks the proxy and never casts
-it. The proxy answers `IInputPlugin`, `INotificationSink`, `IOutputPlugin` and `IPeerCallHandler` from the contract
-names `plugin.create` reported, and answers null for every other interface. The blocks, triggers and alert subscribers
-of a pooled type load and run in the backend. Its configuration, options, repair and action flows run in the pool
-([flows of a pooled type](#flows-of-a-pooled-type)).
+it. The proxy answers `IInputPlugin`, `INotificationSink`, `IOutputPlugin`, `IPeerCallHandler`, `IPluginViewProvider`,
+`IPluginNavigationProvider`, `IPluginDiagnostics`, `IPluginDiagnosticsView` and `IDeviceSourceRemovalHandler` from the
+contract names `plugin.create` reported, and answers null for every other interface. The blocks, triggers and alert
+subscribers of a pooled type load and run in the backend. Its configuration, options, repair and action flows run in the
+pool ([flows of a pooled type](#flows-of-a-pooled-type)).
 
 A pooled plugin has the baseline host services (logger, audit sink, device events, issue registry, data protector, a
 cache local to the pool process, the replica id and the granted permissions and device types) and the gated facades its
 grant holds, described in [a pooled plugin's host services](#a-pooled-plugins-host-services). Of the capabilities of a
-plugin the driver, the output, the notification and the peer call capabilities are carried for a listed type. The pool
-names its other contracts and the backend holds their names, the facts and the menu, but exposes no proxy for them: its
-discovery, onboarding, HTTP endpoints, views, drain and camera sources are not available. Its action list is the one
-its menu carries, and its action flows run through the flows of a pooled type, not through a proxy.
+plugin the driver, the output, the notification, the peer call, the view, the navigation, the diagnostics and the source
+removal capabilities are carried for a listed type
+([views, diagnostics and source removal](#a-pooled-instances-views-diagnostics-and-source-removal)). The pool names its
+other contracts and the backend holds their names, the facts and the menu, but exposes no proxy for them: its discovery,
+onboarding, HTTP endpoints, drain and camera sources are not available. Its action list is the one its menu carries, and
+its action flows run through the flows of a pooled type, not through a proxy.
+
+### A pooled instance's views, diagnostics and source removal
+
+Each of these proxies is built once, when the copy has started, from the contract names of `plugin.create`, and the same
+object is answered at every lookup of that copy. A contract the pool did not list has no proxy. `Views` and
+`NavigationEntries` read the instance's menu, never make a call of their own, and cut their texts to the error message
+limit, because the backend logs a navigation entry's view id; an instance whose menu lacks them lists none. The other
+members call the pool with the instance's owner:
+
+| Target | Request | Answer | Deadline |
+| --- | --- | --- | --- |
+| `plugin.view.build` | the instance id and the view id | the view content, or none | `Over` of the collect timeout |
+| `plugin.diagnostics.collect` | the instance | the values, each as JSON | `Over` of the collect timeout |
+| `plugin.diagnostics.view` | the instance | the view descriptor, or none | `Over` of the collect timeout |
+| `plugin.source.describe-removal` | the instance id, the source id | the notice text, or none | `Over` of the describe bound |
+| `plugin.source.removed` | the instance id, removed and remaining ids, the actor | nothing | `Over` of the delivery bound |
+
+`Over` is `PooledDeadlines.Over`: the larger of `PoolDeadlines.Call` and the bound plus `PooledDeadlines.Slack`, so the
+bound of the caller answers first. The collect timeout is `Plugins:Diagnostics:CollectTimeoutSeconds` (3 s by default),
+the same value the view and diagnostics services wait for, read when the backend starts. The describe bound is
+`SourceRemovalNotifier.DescribeBound` (2 s) and the delivery bound `SourceRemovalNotifier.DeliveryBound` (30 s). The
+service's token cancels the call before its deadline. A target of a contract the instance lacks answers
+`capability_missing`.
+
+The diagnostics values cross through `PluginValues.ToElement`, so a value that JSON cannot write fails the call with
+`value_not_carried`, naming the key and the type. The backend hands the diagnostics service nested objects as
+`Dictionary<string, object?>` and arrays as `List<object?>`, so the service redacts a key such as `apiKey` in a nested
+object or an array of objects exactly as it does in process. An answer that does not fit into a frame fails with
+`response_too_large`, which the service turns into its too-large marker without a size.
+
+The source removal proxy implements `IAsyncSourceRemovalDescriber`; the removal dialogs await it with a token cancelled
+at the describe bound, and trim and cut its answer to 500 characters as for a plugin in the backend. Its synchronous
+`DescribeSourceRemoval` answers null. After a pool loss every one of these proxies fails with the pool-not-running
+failure without a call: a view is dropped (a 404), the diagnostics give the error marker of a throwing collector, a
+removal has no notice text and its delivery is logged as failed and never retried.
 
 ### A pooled plugin's host services
 
