@@ -2,6 +2,8 @@ using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using Reeve.PluginHost.Protocol.Frames;
+using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Session;
 using Xunit;
 
@@ -20,55 +22,54 @@ public sealed class PoolSessionCancelOrderTests
     [Fact]
     public async Task A_request_sent_after_a_call_was_cancelled_is_read_after_its_cancel()
     {
-        await using var pair = new SessionPair();
-        var rig = Register(pair);
-        await pair.StartAsync();
+        await using var pair = new RecordedPair();
+        var started = NewSignal();
+        pair.B.Handle("slow", ParkingHandler(started));
+        pair.B.Handle("second", EchoHandler);
+        pair.Start();
         using var cancellation = new CancellationTokenSource();
         var slow = pair.A.CallAsync("slow", Json("null"), cancellationToken: cancellation.Token);
-        await rig.Started.Task.WaitAsync(HangGuard);
-        var sequel = SendAfterAsync(pair, slow);
-        var held = pair.GateA.HoldNextWrite();
+        await started.Task.WaitAsync(HangGuard);
+        var sequel = SendAfterAsync(pair.A, slow);
+        var held = pair.Gate.HoldNextWrite();
 
         await cancellation.CancelAsync();
         await held.WaitAsync(HangGuard);
-        pair.GateA.ReleaseHeldWrite();
+        pair.Gate.ReleaseHeldWrite();
 
         await sequel.WaitAsync(HangGuard);
-        (await rig.CancelSeenWhenSecondWasRead.Task.WaitAsync(HangGuard)).Should().BeTrue();
+        await AssertRequestCancelRequestAsync(pair, "slow", "second");
     }
 
     [Fact]
     public async Task A_request_sent_after_a_call_timed_out_is_read_after_its_cancel()
     {
-        await using var pair = new SessionPair();
-        var rig = Register(pair);
-        await pair.StartAsync();
+        await using var pair = new RecordedPair();
+        var started = NewSignal();
+        pair.B.Handle("slow", ParkingHandler(started));
+        pair.B.Handle("second", EchoHandler);
+        pair.Start();
         var slow = pair.A.CallAsync("slow", Json("null"), Deadline);
-        await rig.Started.Task.WaitAsync(HangGuard);
-        var sequel = SendAfterAsync(pair, slow);
-        var held = pair.GateA.HoldNextWrite();
+        await started.Task.WaitAsync(HangGuard);
+        var sequel = SendAfterAsync(pair.A, slow);
+        var held = pair.Gate.HoldNextWrite();
 
         pair.TimeA.Advance(Deadline);
         await held.WaitAsync(HangGuard);
-        pair.GateA.ReleaseHeldWrite();
+        pair.Gate.ReleaseHeldWrite();
 
         await sequel.WaitAsync(HangGuard);
-        (await rig.CancelSeenWhenSecondWasRead.Task.WaitAsync(HangGuard)).Should().BeTrue();
+        await AssertRequestCancelRequestAsync(pair, "slow", "second");
     }
 
     [Fact]
     public async Task A_call_cancelled_while_its_request_waits_for_the_write_lock_writes_neither_request_nor_cancel()
     {
-        await using var pair = new SessionPair();
-        var neverRun = true;
-        pair.B.Handle("never", (_, payload, _) =>
-        {
-            neverRun = false;
-            return Task.FromResult(payload);
-        });
-        pair.B.Handle("barrier", (_, payload, _) => Task.FromResult(payload));
-        await pair.StartAsync();
-        var held = pair.GateA.HoldNextWrite();
+        await using var pair = new RecordedPair();
+        pair.B.Handle("never", EchoHandler);
+        pair.B.Handle("barrier", EchoHandler);
+        pair.Start();
+        var held = pair.Gate.HoldNextWrite();
         var earlier = pair.A.CallAsync("barrier", Json("1"));
         await held.WaitAsync(HangGuard);
         using var cancellation = new CancellationTokenSource();
@@ -77,30 +78,35 @@ public sealed class PoolSessionCancelOrderTests
         await cancellation.CancelAsync();
         var awaiting = () => queued.WaitAsync(HangGuard);
         await awaiting.Should().ThrowAsync<OperationCanceledException>();
-        pair.GateA.ReleaseHeldWrite();
+        pair.Gate.ReleaseHeldWrite();
 
         (await earlier.WaitAsync(HangGuard)).GetInt32().Should().Be(1);
         (await pair.A.CallAsync("barrier", Json("3")).WaitAsync(HangGuard)).GetInt32().Should().Be(3);
-        neverRun.Should().BeTrue();
+        var frames = await pair.WrittenAsync();
+        frames.Should().NotContain(frame => frame.Kind == PoolFrameKind.Cancel);
+        frames.Should().NotContain(frame => frame.Target == "never");
+        frames.Select(frame => (frame.Kind, frame.Target)).Should().Equal((PoolFrameKind.Request, "barrier"), (PoolFrameKind.Request, "barrier"));
     }
 
     [Fact]
     public async Task A_call_cancelled_while_its_request_is_being_written_is_followed_by_its_cancel()
     {
-        await using var pair = new SessionPair();
-        var rig = Register(pair);
-        await pair.StartAsync();
+        await using var pair = new RecordedPair();
+        var started = NewSignal();
+        pair.B.Handle("slow", ParkingHandler(started));
+        pair.B.Handle("second", EchoHandler);
+        pair.Start();
         using var cancellation = new CancellationTokenSource();
-        var held = pair.GateA.HoldNextWrite();
+        var held = pair.Gate.HoldNextWrite();
         var slow = pair.A.CallAsync("slow", Json("null"), cancellationToken: cancellation.Token);
         await held.WaitAsync(HangGuard);
-        var sequel = SendAfterAsync(pair, slow);
+        var sequel = SendAfterAsync(pair.A, slow);
 
         await cancellation.CancelAsync();
-        pair.GateA.ReleaseHeldWrite();
+        pair.Gate.ReleaseHeldWrite();
 
         await sequel.WaitAsync(HangGuard);
-        (await rig.CancelSeenWhenSecondWasRead.Task.WaitAsync(HangGuard)).Should().BeTrue();
+        await AssertRequestCancelRequestAsync(pair, "slow", "second");
     }
 
     [Fact]
@@ -142,7 +148,18 @@ public sealed class PoolSessionCancelOrderTests
         }
     }
 
-    private static async Task SendAfterAsync(SessionPair pair, Task<JsonElement> ended)
+    private static Task<JsonElement> EchoHandler(PoolRequestContext context, JsonElement payload, CancellationToken cancellationToken) =>
+        Task.FromResult(payload);
+
+    private static PoolRequestHandler ParkingHandler(TaskCompletionSource started) =>
+        async (_, _, cancellationToken) =>
+        {
+            started.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            return Json("null");
+        };
+
+    private static async Task SendAfterAsync(PoolSession caller, Task<JsonElement> ended)
     {
         try
         {
@@ -152,34 +169,144 @@ public sealed class PoolSessionCancelOrderTests
         {
         }
 
-        await pair.A.CallAsync("second", Json("null"));
+        await caller.CallAsync("second", Json("null"));
     }
 
-    private static Registered Register(SessionPair pair)
+    private static async Task AssertRequestCancelRequestAsync(RecordedPair pair, string first, string later)
     {
-        var rig = new Registered();
-        pair.B.Handle("slow", async (_, _, cancellationToken) =>
-        {
-            rig.SlowToken = cancellationToken;
-            rig.Started.TrySetResult();
-            await Task.Delay(Timeout.Infinite, cancellationToken);
-            return Json("null");
-        });
-        pair.B.Handle("second", (_, payload, _) =>
-        {
-            rig.CancelSeenWhenSecondWasRead.TrySetResult(!rig.Started.Task.IsCompleted || rig.SlowToken.IsCancellationRequested);
-            return Task.FromResult(payload);
-        });
-        return rig;
+        var frames = await pair.WrittenAsync();
+        frames.Select(frame => frame.Kind).Should().Equal(PoolFrameKind.Request, PoolFrameKind.Cancel, PoolFrameKind.Request);
+        frames[0].Target.Should().Be(first);
+        frames[1].Id.Should().Be(frames[0].Id);
+        frames[2].Target.Should().Be(later);
     }
 
-    private sealed class Registered
+    private sealed record WrittenFrame(PoolFrameKind Kind, long Id, string? Target);
+
+    private sealed class RecordedPair : IAsyncDisposable
     {
-        public TaskCompletionSource Started { get; } = NewSignal();
+        private readonly DuplexStreams streams = new();
+        private readonly CancellationTokenSource shutdown = new();
+        private Task<PoolSessionEnd>? runA;
+        private Task<PoolSessionEnd>? runB;
 
-        public CancellationToken SlowToken { get; set; }
+        public RecordedPair()
+        {
+            Gate = new GatedStream(streams.AOutput);
+            Recording = new RecordingStream(Gate);
+            TimeA = new FakeTimeProvider();
+            A = new PoolSession(streams.AInput, Recording, new PoolSessionOptions(), TimeA, NullLogger.Instance);
+            B = new PoolSession(streams.BInput, streams.BOutput, new PoolSessionOptions(), new FakeTimeProvider(), NullLogger.Instance);
+        }
 
-        public TaskCompletionSource<bool> CancelSeenWhenSecondWasRead { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public GatedStream Gate { get; }
+
+        public RecordingStream Recording { get; }
+
+        public FakeTimeProvider TimeA { get; }
+
+        public PoolSession A { get; }
+
+        public PoolSession B { get; }
+
+        public void Start()
+        {
+            runA = A.RunAsync(shutdown.Token);
+            runB = B.RunAsync(shutdown.Token);
+        }
+
+        public async Task<IReadOnlyList<WrittenFrame>> WrittenAsync()
+        {
+            List<WrittenFrame> frames = [];
+            foreach (var bytes in Recording.Writes)
+            {
+                var frame = (await PoolFrameCodec.ReadAsync(new MemoryStream(bytes), CancellationToken.None))!.Value;
+                switch (frame.Kind)
+                {
+                    case PoolFrameKind.Request:
+                        var request = PoolProtocolJson.FromFrame(frame, PoolProtocolJson.Default.PoolRequest);
+                        frames.Add(new WrittenFrame(frame.Kind, request.Id, request.Target));
+                        break;
+                    case PoolFrameKind.Cancel:
+                        frames.Add(new WrittenFrame(frame.Kind, PoolProtocolJson.FromFrame(frame, PoolProtocolJson.Default.PoolCancel).Id, null));
+                        break;
+                }
+            }
+
+            return frames;
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await shutdown.CancelAsync();
+            if (runA is not null)
+            {
+                await runA.WaitAsync(HangGuard);
+            }
+
+            if (runB is not null)
+            {
+                await runB.WaitAsync(HangGuard);
+            }
+
+            await A.DisposeAsync();
+            await B.DisposeAsync();
+            await streams.DisposeAsync();
+            shutdown.Dispose();
+        }
+    }
+
+    private sealed class RecordingStream(Stream inner) : Stream
+    {
+        private readonly object gate = new();
+        private readonly List<byte[]> writes = [];
+
+        public IReadOnlyList<byte[]> Writes
+        {
+            get
+            {
+                lock (gate)
+                {
+                    return [.. writes];
+                }
+            }
+        }
+
+        public override bool CanRead => false;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => true;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            lock (gate)
+            {
+                writes.Add(buffer.ToArray());
+            }
+
+            return inner.WriteAsync(buffer, cancellationToken);
+        }
+
+        public override Task FlushAsync(CancellationToken cancellationToken) => inner.FlushAsync(cancellationToken);
+
+        public override void Flush() => inner.Flush();
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => inner.Write(buffer, offset, count);
     }
 
     private sealed class FaultableStream(Stream inner) : Stream
