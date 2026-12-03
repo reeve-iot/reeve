@@ -287,8 +287,8 @@ compatibility shim, because the two sides are never different builds.
 
 Pool code ends a `PoolPluginLoadContext` through `Retire`, which unloads the context and releases `System.Text.Json`'s
 type caches, never through `Unload` alone. A plugin type the serializer cached, for the pool or for the plugin, keeps
-its context loaded until the pool process exits, and a pool restarts instances far more often than it exits
-([the pool runs plugin instances](plugins.md#the-pool-runs-plugin-instances)).
+its context loaded until the next retire of any context releases the caches, and a pool restarts instances far more
+often than it exits ([the pool runs plugin instances](plugins.md#the-pool-runs-plugin-instances)).
 
 ### A pool process ends with its session
 
@@ -322,14 +322,16 @@ supervisor call through a `PoolReplica`; a new caller takes `PoolCalls` and neve
 
 A pool performs no authorization. A `host.*` call names an instance id, and the backend resolves it only among the
 instances bound to the replica the call arrived from; any other id is refused `instance_unknown`, so a pool cannot act
-for an instance another replica or another pool runs. The instance id names the instance, not the copy of it: every
-`PooledBinding` has a `BindingId` that the backend issues and sends in `plugin.create`, the pool sends it in the
-request meta (`binding`) of every host call, and `HostEndpoints.Handle` refuses with `instance_unknown` a call whose
-binding is absent, is not a `Guid` in `N` format or is not the bound one. A copy that outlives its replacement therefore
-acts on nothing of the new copy. That check is the only one an endpoint makes of the binding meta: an endpoint set
-never makes its own (the refresh-context registry alone re-checks the binding under its lock, so that a set that raced
-a replacement does not land), and a new host call
-reaches the backend through `HostCalls` in the pool and `HostEndpoints.Handle` in the backend.
+for an instance another replica or another pool runs. Within one pool the backend cannot tell which instance made a
+call: an instance can name any instance its pool hosts, so the unit of isolation is the pool process and never the
+instance ([the pool process is the unit of isolation](plugins.md#the-pool-process-is-the-unit-of-isolation)). The
+instance id names the instance, not the copy of it: every `PooledBinding` has a `BindingId` that the backend issues and
+sends in `plugin.create`, the pool sends it in the request meta (`binding`) of every host call, and
+`HostEndpoints.Handle` refuses with `instance_unknown` a call whose binding is absent, is not a `Guid` in `N` format or
+is not the bound one. A copy that outlives its replacement therefore acts on nothing of the new copy. That check is the
+only one an endpoint makes of the binding meta: an endpoint set never makes its own (the refresh-context registry alone
+re-checks the binding under its lock, so that a set that raced a replacement does not land), and a new host call reaches
+the backend through `HostCalls` in the pool and `HostEndpoints.Handle` in the backend.
 
 ### What a pooled instance has open in the backend is a handle keyed by its binding
 
@@ -387,13 +389,13 @@ protocol error.
 
 ### The proxy never accepts a connection without credentials
 
-The pool egress proxy offers username and password authentication and no other method, even when a client offers
-only "no authentication". Credentials are per instance and per start, held in memory, and refused once the instance
-is disposed, its start fails or is cancelled, its binding is replaced or the replica's `Lost` is signalled, which on a
-lost session or an abandoned replica is after the pool process has exited or the 5 s exit wait has passed, and the
-connections opened with them end at that moment. A connection is
-judged against the grant of the instance its credentials name, never against anything the client sends. The proxy
-listens on loopback.
+The pool egress proxy offers username and password authentication and no other method, even when a client offers only
+"no authentication". Credentials are per instance and per start, held in memory, and refused once the instance is
+disposed, its start fails or is cancelled, its binding is replaced or the replica's `Lost` is signalled, which on a lost
+session or an abandoned replica is after the pool process has exited or the 5 s exit wait has passed, and the
+connections opened with them end at that moment. Credentials isolate an instance only from other local processes:
+another instance of the same pool can read them. A connection is judged against the grant of the instance its
+credentials name, never against anything the client sends. The proxy listens on loopback.
 
 ### A report from a pool is never trusted to clear what the backend observed itself
 

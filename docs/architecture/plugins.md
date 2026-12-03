@@ -1,10 +1,9 @@
 # Plugin host
 
-A plugin is a driver: it owns the translation between one vendor protocol and Reeve's canonical device
-vocabulary. This page describes the host that loads,
-grants, distributes and runs plugins, and the rules that hold that host together across replicas. Plugins
-are built and released in their own repositories against the published SDK packages. The cross-cutting plugin rules live in
-[constraints](constraints.md#plugins) and are linked here, not repeated.
+A plugin is a driver: it owns the translation between one vendor protocol and Reeve's canonical device vocabulary. This
+page describes the host that loads, grants, distributes and runs plugins, and the rules that hold that host together
+across replicas. Plugins are built and released in their own repositories against the published SDK packages. The
+cross-cutting plugin rules live in [constraints](constraints.md#plugins) and are linked here, not repeated.
 
 - What an operator is trusting when they install one: [plugin trust](security/plugin-trust.md).
 - Endpoints, manifest fields, refusal codes and settings: [plugin reference](../reference/plugins.md) and
@@ -59,15 +58,16 @@ call, so the two steps can fail independently.
 
 ### Configuration defaults and the grant's lifetime belong to the installed type
 
-A create fills a required configuration field the request leaves out with the default the loaded factory
-declares, because only the server loads the factory and a manifest may declare no schema. A value sent blank
-is still refused, and an update is never filled, because it replaces a configuration the client already
-holds. The server fills the default because every client would otherwise need the same fix. Deleting the last instance of an installed type keeps its grant and recorded consent; the type's
-uninstall removes them. A bundled type, which has no installation record and is never uninstalled, loses its
-grant with its last instance.
+A create fills a required configuration field the request leaves out with the default the loaded factory declares,
+because only the server loads the factory and a manifest may declare no schema. A value sent blank is still refused, and
+an update is never filled, because it replaces a configuration the client already holds. The server fills the default
+because every client would otherwise need the same fix. Deleting the last instance of an installed type keeps its grant
+and recorded consent; the type's uninstall removes them. A bundled type, which has no installation record and is never
+uninstalled, loses its grant with its last instance.
 
-Deployment parameters are the caller's alone: an instance added without parameters resolves the author's
-defaults. The install's parameters are not copied onto the grant, because every writer of the consent and the rows would have to keep such a copy current.
+Deployment parameters are the caller's alone: an instance added without parameters resolves the author's defaults. The
+install's parameters are not copied onto the grant, because every writer of the consent and the rows would have to keep
+such a copy current.
 
 ### Auto-update and permissions are addressed by the type, and one type has one subscription
 
@@ -181,10 +181,10 @@ unnoticed park freezes the plugin at its old version.
 
 ## Distribution
 
-A plugin ships as an OCI artifact or as a release asset; OCI is the primary channel. The pull verifies the fetched blob against the
-digest declared in the manifest, and that digest is the integrity anchor: an OCI plugin is never refused on
-signature grounds, but its signature is still verified and recorded, because signature status describes the
-artifact and not the transport.
+A plugin ships as an OCI artifact or as a release asset; OCI is the primary channel. The pull verifies the fetched blob
+against the digest declared in the manifest, and that digest is the integrity anchor: an OCI plugin is never refused on
+signature grounds, but its signature is still verified and recorded, because signature status describes the artifact and
+not the transport.
 
 A publisher index is its own entity listing, per entry, the resource type, source, latest version, digest and
 an optional yanked flag. One credential attaches to the index and is inherited by its children; a priority
@@ -218,15 +218,15 @@ SDK bump is coordinated with a host release.
 
 ### The host version is a capability floor
 
-`<Version>` in `backend/Directory.Build.props` is the single source of the host version, and the compatibility
-gate compares it with each manifest's minimum. It stays at or above the highest minimum of any shipped plugin
-and at or above the newest published SDK package version; a host reporting less refuses every plugin rebuilt
-against that SDK, and without an explicit value MSBuild reports 1.0.0 and blocks every plugin that declares a
-floor. The host version, the shipped-component floor and the chart's application version move together
-([constraints](constraints.md#plugin-contracts-are-append-only-and-move-in-lockstep)). The gate parses SemVer
-build metadata away, but a prerelease label sorts below the bound and breaks it. The release version is the tag without its `v`, so a
-`-rc.N` tag builds a host with a prerelease version, which sorts below the floor of every plugin built against the
-same `X.Y.Z`. The parser refuses a fourth dotted part.
+`<Version>` in `backend/Directory.Build.props` is the single source of the host version, and the compatibility gate
+compares it with each manifest's minimum. It stays at or above the highest minimum of any shipped plugin and at or above
+the newest published SDK package version; a host reporting less refuses every plugin rebuilt against that SDK, and
+without an explicit value MSBuild reports 1.0.0 and blocks every plugin that declares a floor. The host version, the
+shipped-component floor and the chart's application version move together
+([constraints](constraints.md#plugin-contracts-are-append-only-and-move-in-lockstep)). The gate parses SemVer build
+metadata away, but a prerelease label sorts below the bound and breaks it. The release version is the tag without its
+`v`, so a `-rc.N` tag builds a host with a prerelease version, which sorts below the floor of every plugin built against
+the same `X.Y.Z`. The parser refuses a fourth dotted part.
 
 ### One artefact carries one build per target framework, and the host picks at load
 
@@ -241,12 +241,12 @@ files a glob could load.
 
 ### `pack` holds a build to the versions its framework provides
 
-`reeve-plugindev pack` refuses a build that references a host-shared framework assembly at a higher version
-than that framework's targeting pack supplies, and names the package that pulled it in; a host provides a
-framework assembly at its framework's version, so such a build would fail at load. Reeve's own host-shared
-assemblies, such as `ReeveWorkflow.Abstractions`, version on their own cadence, are governed by
-`minBackendVersion` and are not checked. Comparing every host-shared assembly's major with the framework major
-would refuse every build for the older framework as soon as the first Reeve assembly reached a new major, so it is not done.
+`reeve-plugindev pack` refuses a build that references a host-shared framework assembly at a higher version than that
+framework's targeting pack supplies, and names the package that pulled it in; a host provides a framework assembly at
+its framework's version, so such a build would fail at load. Reeve's own host-shared assemblies, such as
+`ReeveWorkflow.Abstractions`, version on their own cadence, are governed by `minBackendVersion` and are not checked.
+Comparing every host-shared assembly's major with the framework major would refuse every build for the older framework
+as soon as the first Reeve assembly reached a new major, so it is not done.
 
 ## Install convergence across replicas
 
@@ -341,13 +341,13 @@ old one.
 
 ### Installed artifacts missing from the artifact store are stored by a leader-owned pass
 
-An installation record whose digest names an object no backend holds is repaired by one leader-owned pass that
-runs when its unit is assigned and every six hours. It obtains the artifact (from this replica's disk where the
-artifact is the entry asset, from the repository otherwise) and stores it; it is leader-owned because it
-downloads. The pass never rewrites a record: a record is never re-pointed, even where its release row names other
-bytes, because the record is the only witness of what was installed. A version move the orchestrator commits
-against a release row without a valid digest is refused, so a record never loses its snapshot at runtime. For an OCI plugin whose repository has been deleted no copy is possible,
-because the artifact is the layer blob and cannot be rebuilt from its extracted directory.
+An installation record whose digest names an object no backend holds is repaired by one leader-owned pass that runs when
+its unit is assigned and every six hours. It obtains the artifact (from this replica's disk where the artifact is the
+entry asset, from the repository otherwise) and stores it; it is leader-owned because it downloads. The pass never
+rewrites a record: a record is never re-pointed, even where its release row names other bytes, because the record is the
+only witness of what was installed. A version move the orchestrator commits against a release row without a valid digest
+is refused, so a record never loses its snapshot at runtime. For an OCI plugin whose repository has been deleted no copy
+is possible, because the artifact is the layer blob and cannot be rebuilt from its extracted directory.
 
 ### An install reports one blocked outcome, and *Requires restart* only when a restart could help
 
@@ -372,30 +372,30 @@ and a peer's would flap. Rolling the deployment converges them.
 Discovery matchers are not boot-only: the write that registers a native factory also replaces its matchers in the
 index.
 
-Workflow blocks are swapped live on each replica when their shapes are unchanged. The hot
-registration keeps the block factories it reads, and the replica compares them with the blocks it has registered
-for the plugin: every registered id must be exported again with an equal shape, and new ids are allowed. When that
-holds, the activation's calls answered at the target and no host failure cut it short, one registry write after them
-replaces the plugin's block set, the ledger records the blocks at the new version, and *Requires restart* names
-only the kinds still behind, so a plugin whose only boot-only kind is blocks reads none. Otherwise the blocks stay
-until the next boot (``blocks after restart: block `x` changed shape``), or, when a call did not succeed or the
-host failed, until an activation of the version that succeeds or the next boot (`blocks not swapped: <reason>`). The
-restart reason on the instance badge names a changed or dropped block; a failed call or host failure fails the
-activation, so the badge names that failure and `blocks not swapped` is only in the replica's log. A swap that the
-registry refused some new ids for names them (`blocks swapped live, except …, which the block registry refused`), for an id another owner holds or a block that is
-not an action. A plugin
-that exports only blocks counts as registered at the new version once they are swapped, and a first install's blocks
-register at once, since nothing is registered to compare with. Each replica logs its own outcome and keeps the last
-one in its runtime records and in the state report it publishes, on every door, an uninstall clearing it. A type is
-reported while it has instances or a block outcome (the last update's or the uninstall's), and once more when its last
-outcome is cleared, so a plugin without instances is reported too; The plugin's admin page reads the serving replica's records and the peers' last reports for
-every counted member (`GET api/plugins/types/{id}/replica-outcomes`); a replica that does not serve the route answers `404`, and the page
-says the outcomes are not available there. The page reads them again every two seconds while a retirement waits for
-live runs, and for up to a minute from each new disagreement among the reporting replicas (one recorded the uninstall
-and another has not yet, or their last updates name different versions), since a peer's outcome arrives with its next
-report. A retirement outcome carries the block ids the replica retired, so the executions list's plugin filter finds
-the runs a peer's kept blocks serve after this replica removed or never loaded its own. A roll turn's reason carries the outcome only
-when the turn's activation succeeded. A plugin without instances has no badge.
+Workflow blocks are swapped live on each replica when their shapes are unchanged. The hot registration keeps the block
+factories it reads, and the replica compares them with the blocks it has registered for the plugin: every registered id
+must be exported again with an equal shape, and new ids are allowed. When that holds, the activation's calls answered at
+the target and no host failure cut it short, one registry write after them replaces the plugin's block set, the ledger
+records the blocks at the new version, and *Requires restart* names only the kinds still behind, so a plugin whose only
+boot-only kind is blocks reads none. Otherwise the blocks stay until the next boot (``blocks after restart: block `x`
+changed shape``), or, when a call did not succeed or the host failed, until an activation of the version that succeeds
+or the next boot (`blocks not swapped: <reason>`). The restart reason on the instance badge names a changed or dropped
+block; a failed call or host failure fails the activation, so the badge names that failure and `blocks not swapped` is
+only in the replica's log. A swap that the registry refused some new ids for names them
+(`blocks swapped live, except …, which the block registry refused`), for an id another owner holds or a block that is
+not an action. A plugin that exports only blocks counts as registered at the new version once they are swapped, and a
+first install's blocks register at once, since nothing is registered to compare with. Each replica logs its own outcome
+and keeps the last one in its runtime records and in the state report it publishes, on every door, an uninstall clearing
+it. A type is reported while it has instances or a block outcome (the last update's or the uninstall's), and once more
+when its last outcome is cleared, so a plugin without instances is reported too; The plugin's admin page reads the
+serving replica's records and the peers' last reports for every counted member
+(`GET api/plugins/types/{id}/replica-outcomes`); a replica that does not serve the route answers `404`, and the page
+says the outcomes are not available there. The page reads them again every two seconds while a retirement waits for live
+runs, and for up to a minute from each new disagreement among the reporting replicas (one recorded the uninstall and
+another has not yet, or their last updates name different versions), since a peer's outcome arrives with its next
+report. A retirement outcome carries the block ids the replica retired, so the executions list's plugin filter finds the
+runs a peer's kept blocks serve after this replica removed or never loaded its own. A roll turn's reason carries the
+outcome only when the turn's activation succeeded. A plugin without instances has no badge.
 
 Alert subscribers are swapped in place after the same instance calls The hot registration keeps the
 subscriber types of the new version's context; when the calls answered at the target and no host failure cut the
@@ -420,16 +420,16 @@ refuses.
 
 ### A running plugin is dispatched to only if the committed row admits it
 
-Instance and grant rows reach every replica as the `plugin_instance` and `plugin_grant` generations; the
-cluster bus carries no enable, configuration or grant message. A component (an instance start or reload, a
-WASM trigger arm, an alert-subscriber build) takes its row and the grant state of its type from the generation
-it began against, never from the table, and the replica that writes a change does not start, restart, reload
-or re-arm inline in the request ([constraints](constraints.md#a-component-is-built-from-the-generation-it-begins-against)).
-A start registers only inside an activation of `plugin_instance` and is refused when the instance's current
-state is no longer the object the build read, or the type's grant state is no longer the one the generation
-held. Every accessor that hands a running plugin to a request or to background work pins the current
-generation and answers "not running" when the row is absent, disabled, or on a newer revision than the
-running copy ([constraints](constraints.md#a-running-plugin-is-dispatched-to-through-the-checked-accessors)).
+Instance and grant rows reach every replica as the `plugin_instance` and `plugin_grant` generations; the cluster bus
+carries no enable, configuration or grant message. A component (an instance start or reload, a WASM trigger arm, an
+alert-subscriber build) takes its row and the grant state of its type from the generation it began against, never from
+the table, and the replica that writes a change does not start, restart, reload or re-arm inline in the request
+([constraints](constraints.md#a-component-is-built-from-the-generation-it-begins-against)). A start registers only
+inside an activation of `plugin_instance` and is refused when the instance's current state is no longer the object the
+build read, or the type's grant state is no longer the one the generation held. Every accessor that hands a running
+plugin to a request or to background work pins the current generation and answers "not running" when the row is absent,
+disabled, or on a newer revision than the running copy
+([constraints](constraints.md#a-running-plugin-is-dispatched-to-through-the-checked-accessors)).
 
 An acknowledged disable, edit or grant change therefore holds on every replica before that replica has
 converged, at the cost of one pinned read. A request that reaches an instance the row no longer admits is
@@ -455,19 +455,18 @@ The convergence does not hash the configuration or compare `UpdatedAtUtc`, becau
 
 ### Instance lifecycle runs on a per-instance lane, and requests supersede
 
-Each instance has a lane, a background task that runs its start, restart, stop, reload, grant reload and
-forget one at a time, in request order; different instances run in parallel. A restart or stop takes the
-running entry out of the map when it is requested, marks pending operations superseded and cancels the token
-of a start under way, and a superseded start never publishes. The instance gate is a short lock never held
-across an await, a plugin call or a database read, and a caller that needs the outcome waits on the
-operation's completion with its own token
-([constraints](constraints.md#no-lock-is-held-across-a-plugins-startasync-or-stopasync)). The row pass, the
-grant pass and the recovery sweep request their operations under the pass lock, release it, and observe the
-completions afterwards, so a pass reports what it requested and a slow `StartAsync` stalls neither the next pass
-nor another instance. A plugin's `StartAsync` must observe its token, or it delays the next restart of its
-instance. A restart refused in this replica's own plugin-roll turn leaves the instance stopped until the
-recovery sweep or the next generation. Starts are never awaited under the instance gate or the pass locks: a
-slow start would stall every later edit of the instance and every pass, and a newer edit could not cancel it. Boot waits a bounded time for each start
+Each instance has a lane, a background task that runs its start, restart, stop, reload, grant reload and forget one at a
+time, in request order; different instances run in parallel. A restart or stop takes the running entry out of the map
+when it is requested, marks pending operations superseded and cancels the token of a start under way, and a superseded
+start never publishes. The instance gate is a short lock never held across an await, a plugin call or a database read,
+and a caller that needs the outcome waits on the operation's completion with its own token
+([constraints](constraints.md#no-lock-is-held-across-a-plugins-startasync-or-stopasync)). The row pass, the grant pass
+and the recovery sweep request their operations under the pass lock, release it, and observe the completions afterwards,
+so a pass reports what it requested and a slow `StartAsync` stalls neither the next pass nor another instance. A
+plugin's `StartAsync` must observe its token, or it delays the next restart of its instance. A restart refused in this
+replica's own plugin-roll turn leaves the instance stopped until the recovery sweep or the next generation. Starts are
+never awaited under the instance gate or the pass locks: a slow start would stall every later edit of the instance and
+every pass, and a newer edit could not cancel it. Boot waits a bounded time for each start
 ([constraints](constraints.md#boot-never-waits-unbounded-for-one-plugins-start)).
 
 ### The host releases the JSON serializer's type caches when native plugin code ends
@@ -510,15 +509,15 @@ every replica reports the same verdict at the same moment. It folds three inputs
 3. **Its adapter session**: a session the manifest owes that is absent, and is not explained by a workload
    coming up or paused, is Unhealthy.
 
-`healthReplicaId` names the replica whose report decided it. The serving replica's own live report travels
-separately in `replicaHealthStatus` and `replicaHealthMessage`, for a caller confirming an action it took on
-that replica (the reload dialog, the starting poll), which a fleet verdict held down by a workload or a
-reconnecting session would never satisfy. A plugin cannot see its own workload or other replicas, so its own
-report alone would read Healthy while its workload is gone. The verdict lags a plugin's own change by up to
-one status-report interval, and a just-enabled instance reads Unknown until its first report. During the
-180-second session outage grace a session plugin's devices stay Online and their freshness label reads
-`stale`; automations, failover and commands do not read the label. The owner, not the worst report across replicas, breaks ties, because a non-owner reconnecting on every rolling restart
-would otherwise turn the fleet Degraded.
+`healthReplicaId` names the replica whose report decided it. The serving replica's own live report travels separately in
+`replicaHealthStatus` and `replicaHealthMessage`, for a caller confirming an action it took on that replica (the reload
+dialog, the starting poll), which a fleet verdict held down by a workload or a reconnecting session would never satisfy.
+A plugin cannot see its own workload or other replicas, so its own report alone would read Healthy while its workload is
+gone. The verdict lags a plugin's own change by up to one status-report interval, and a just-enabled instance reads
+Unknown until its first report. During the 180-second session outage grace a session plugin's devices stay Online and
+their freshness label reads `stale`; automations, failover and commands do not read the label. The owner, not the worst
+report across replicas, breaks ties, because a non-owner reconnecting on every rolling restart would otherwise turn the
+fleet Degraded.
 
 ### Plugins keep no device state and lease before connecting
 
@@ -650,29 +649,32 @@ library is required, even when it is nullable (then it is present as `null`), an
 accept `null`. A request that fails the check is answered with `malformed_request` and no handler runs. No constructor
 parameter of such a record has a default value and none has a settable member outside its constructor, because either
 makes an absent member mean something; a test over every wire record fails for one. A record that has many optional
-values, such as `DeviceEventRequest`, takes all of them in its constructor and offers a `Create` method with defaults for
-callers. The SDK and contract records that a wire record carries (device states, commands, descriptors) keep their own
-constructors and defaults. The same rule holds when a value is written: a `null` in a non-nullable member of a payload,
-for example a plugin factory that returns `null` for the description of a descriptor, is refused and not sent. A call
-whose request cannot be written fails with `malformed_request`, and a handler whose answer cannot be written answers
-`malformed_response`, not `handler_failed`. The message names the record type and the member, and never carries a value.
+values, such as `DeviceEventRequest`, takes all of them in its constructor and offers a `Create` method with defaults
+for callers. The SDK and contract records that a wire record carries (device states, commands, descriptors) keep their
+own constructors and defaults. The same rule holds when a value is written: a `null` in a non-nullable member of a
+payload, for example a plugin factory that returns `null` for the description of a descriptor, is refused and not sent.
+A call whose request cannot be written fails with `malformed_request`, and a handler whose answer cannot be written
+answers `malformed_response`, not `handler_failed`. The message names the record type and the member, and never carries
+a value.
 
 Three more rules hold for every wire record, and a test enforces each. Every `byte[]` member travels as unpadded
 base64url text through one converter that every serializer context of the protocol library registers, so the escaping of
-a message never turns a `+` into six bytes and the size that fits a frame does not depend on the content. A string
-enum on the wire (`FeedKind`, `DeviceType`, `CapabilityKind`, `UnmappedPropertyValueType` and `BasicTileVisibility`) accepts
-its names only, through a converter that each serializer context registers for the enums it reaches; a number, defined or
-not, is a malformed payload, and a test finds every string enum a context reaches. A record
-that holds a secret overrides `PrintMembers` so that the secret is absent from its text: the egress settings (the proxy
-password), the OAuth refresh context and its request (the client secret) and the OAuth token answer (the tokens). The
-test that lists these records also fails for a wire record with a member whose name says secret, password, token or
-credential that is not on its list.
+a message never turns a `+` into six bytes and the size that fits a frame does not depend on the content. A string enum
+on the wire (`FeedKind`, `DeviceType`, `CapabilityKind`, `UnmappedPropertyValueType` and `BasicTileVisibility`) accepts
+its names only, through the strict enum converter: `FeedKind` carries it as an attribute on the enum, and each
+serializer context registers it for the other enums it reaches; a number, defined or not, is a malformed payload, and a
+test finds every string enum a context reaches. A record that holds a secret overrides `PrintMembers` so that the secret
+is absent from its text: the egress settings (the proxy password), the OAuth refresh context and its set request (the
+client secret), the OAuth token set (the access and the refresh token) and the answer that carries it. The test that
+checks that no record prints its secret also lists the records that carry one without an override of their own
+(`CreateInstanceRequest` carries the egress settings, `PushDeviceListResponse` the device tokens), and fails for a wire
+record with a member whose name says secret, password, token or credential that is not on its list.
 
-The target names are constants of the protocol library, one class per feature, each holding the `host.*` and
-`plugin.*` targets of that feature: `LifecycleTargets`, `InputTargets`, `SinkTargets`, `PeerTargets`, `BaselineTargets`,
+The target names are constants of the protocol library, one class per feature, each holding the `host.*` and `plugin.*`
+targets of that feature: `LifecycleTargets`, `InputTargets`, `SinkTargets`, `PeerTargets`, `BaselineTargets`,
 `DeviceTargets`, `SceneTargets`, `SettingsTargets`, `OAuthTargets`, `CacheTargets`, `PushTargets`, `WorkloadTargets`,
-`ObservationTargets`, `FeedTargets`, `LeaseTargets`, `EgressTargets` and `StorageTargets`. The holder calls are named like
-the input calls they forward: `host.holder.command` is the raw command (as `plugin.input.command`),
+`ObservationTargets`, `FeedTargets`, `LeaseTargets`, `EgressTargets` and `StorageTargets`. The holder calls are named
+like the input calls they forward: `host.holder.command` is the raw command (as `plugin.input.command`),
 `host.holder.typed-command` the typed one (as `plugin.input.typed-command`) and `host.holder.resync` the resync.
 
 ### A lost session ends the process, and the backend restarts it
@@ -724,8 +726,8 @@ when the process is released.
 ### What a pool does not recover from
 
 - A process a plugin starts is not ended when the pool process ends by itself. The backend kills the pool's process
-  tree only while the pool is still alive, and a descendant whose parent already exited is no longer in that tree. Such a
-  process keeps running until it ends on its own.
+  tree only while the pool is still alive, and a descendant whose parent already exited is no longer in that tree. Such
+  a process keeps running until it ends on its own.
 - One plugin that crashes the pool restarts every instance of that pool. The supervisor's restart delay is the only
   brake: there is no rule that keeps the instance that caused the crashes from starting again.
 - A plugin whose `StartAsync`, `StopAsync` or constructor never returns keeps its instance id refused
@@ -800,10 +802,10 @@ read.
 
 The pool retires a load context: it unloads it and then releases `System.Text.Json`'s type caches, by invoking the
 cache-clearing handler the serializer registers for metadata updates. It does so after an instance's dispose, after a
-create that fails and after a type is described. The serializer caches a plugin type in process-wide state whenever
-the pool serializes a plugin's value for the wire or the plugin serializes its own type by reflection, and a cached
-type keeps the unloaded context loaded for as long as the pool process runs. After a release the next serialization of
-each type in the pool rebuilds that type's metadata.
+create that fails and after a type is described. The serializer caches a plugin type in process-wide state whenever the
+pool serializes a plugin's value for the wire or the plugin serializes its own type by reflection, and a cached type
+keeps the unloaded context loaded until the next retire of any context releases the caches. After a release the next
+serialization of each type in the pool rebuilds that type's metadata.
 
 The backend reads the refusals of a slot as follows. `instance_exists` and `previous_copy_running` mean the previous
 copy of the instance has not left the pool yet, so a replacement for the same id is not started before the old object
@@ -847,19 +849,19 @@ the order they were made and a deep backlog of one owner never delays another ow
 its owner's queue and counts neither toward the 48 nor toward the 16 of its owner; an urgent call beyond the 8 waits in
 one queue in arrival order that is served before any other. A reserved call takes one of 4 places of its own: it counts
 toward neither the 48, nor the 16 of its owner, nor the 8 urgent places, and beyond the 4 it waits in a queue of its own
-in arrival order, so it is never behind an urgent or an ordinary call; a reserved call takes no owner place, whatever owner it carries. Exactly three calls are reserved, the ones whose
-delay costs a lease or a shutdown: `plugin.lease.lost` and `pool.shutdown` from the backend and `host.lease.check` from
-the pool. On the backend's side the urgent lane holds the create, start, stop, dispose, health and describe calls, and
-the reserved lane the loss notice and the supervisor's shutdown call, which is sent through the gate with the shutdown
-timeout as its deadline; nothing else the backend sends is urgent or reserved. On the pool's side the host calls a
-plugin blocks a thread on are urgent. Admitting a call and releasing a slot cost the same however many calls other
-owners have waiting, because they touch only the queue of one owner and the list of owners that are ready. A call's
-deadline starts when the call is made and covers the time in the queue: a call that is still queued when its deadline
-passes leaves the queue at once and fails as a call that missed its deadline does, a call that starts after waiting is
-given the rest of its deadline, and a call that is cancelled or abandoned leaves the queue at once; an owner with no
-call queued or outstanding is not tracked. The backend gives every call a deadline: 30 s for lifecycle calls, dispose,
-commands, resync, redescribe, notifications, peer calls and state feed deliveries, and 2 s for a health refresh and for
-the loss notice.
+in arrival order, so it is never behind an urgent or an ordinary call; a reserved call takes no owner place, whatever
+owner it carries. Exactly three calls are reserved, the ones whose delay costs a lease or a shutdown:
+`plugin.lease.lost` and `pool.shutdown` from the backend and `host.lease.check` from the pool. On the backend's side the
+urgent lane holds the create, start, stop, dispose, health and describe calls, and the reserved lane the loss notice and
+the supervisor's shutdown call, which is sent through the gate with the shutdown timeout as its deadline; nothing else
+the backend sends is urgent or reserved. On the pool's side the host calls a plugin blocks a thread on are urgent.
+Admitting a call and releasing a slot cost the same however many calls other owners have waiting, because they touch
+only the queue of one owner and the list of owners that are ready. A call's deadline starts when the call is made and
+covers the time in the queue: a call that is still queued when its deadline passes leaves the queue at once and fails as
+a call that missed its deadline does, a call that starts after waiting is given the rest of its deadline, and a call
+that is cancelled or abandoned leaves the queue at once; an owner with no call queued or outstanding is not tracked. The
+backend gives every call a deadline: 30 s for lifecycle calls, dispose, commands, resync, redescribe, notifications,
+peer calls and state feed deliveries, and 2 s for a health refresh and for the loss notice.
 
 The deadlines that both sides must agree on live in `PoolDeadlines` of the protocol library, and each side reads them
 from there: the 30 s call deadline, the 2 s health deadline, and the lease check's 5 s interval and 5 s deadline with
@@ -876,75 +878,75 @@ written, and the session carries on; an answer that does not fit fails with `res
 
 The baseline host services call the backend through `host.log`, `host.audit`, `host.device-event`, `host.issue.raise`,
 `host.issue.clear`, `host.protect` and `host.unprotect`; each of these calls carries a 30 s deadline and the instance as
-its owner. The `host.lease.*` calls carry the instance as owner, with 30 s for acquire and release, and `host.lease.check` is
-a reserved call with 5 s; the `host.holder.*` calls carry 45 s and the instance as owner. The ordered calls (log, audit,
-device event and issues) also carry the instance's lane, so the backend handles one instance's ordered calls in the
-order they were sent; `host.protect` and `host.unprotect` carry no lane. Calls from the backend to the pool carry no
-lane: the manager's instance lane orders an instance's lifecycle calls, and the other calls to the pool are not ordered
-with respect to each other. Log entries are queued per instance (1024 at most, the oldest dropped and counted) and sent
-in batches of at most 100; a message or exception text is cut at 4096
-characters and an event name at 256 per entry (`LogWireLimits`), and a batch is closed early so that it fits in a frame.
-The backend cuts each entry to the same limits again and refuses a batch with a level that `LogLevel` does not define as
-`malformed_request`, before it writes any entry. It writes the rendered message at the level the entry carries. The pool gives the plugin's logger the lowest level the
-backend's logger for the instance had enabled when the instance was created, and does not follow a later change. A batch
-that cannot be sent is counted as dropped, and the next batch reports the count. When an instance is disposed its
-pending entries are flushed for at most the 30 s facade call deadline. Data protection blocks the calling thread,
-because the plugin contract is synchronous. When the session ends the pool waits at most 5 s for its instances to stop
-and dispose before it exits.
+its owner. The `host.lease.*` calls carry the instance as owner, with 30 s for acquire and release, and
+`host.lease.check` is a reserved call with 5 s; the `host.holder.*` calls carry 45 s and the instance as owner. The
+ordered calls (log, audit, device event and issues) also carry the instance's lane, so the backend handles one
+instance's ordered calls in the order they were sent; `host.protect` and `host.unprotect` carry no lane. Calls from the
+backend to the pool carry no lane: the manager's instance lane orders an instance's lifecycle calls, and the other calls
+to the pool are not ordered with respect to each other. Log entries are queued per instance (1024 at most, the oldest
+dropped and counted) and sent in batches of at most 100; a message or exception text is cut at 4096 characters and an
+event name at 256 per entry (`LogWireLimits`), and a batch is closed early so that it fits in a frame. The backend cuts
+each entry to the same limits again and refuses a batch with a level that `LogLevel` does not define as
+`malformed_request`, before it writes any entry. It writes the rendered message at the level the entry carries. The pool
+gives the plugin's logger the lowest level the backend's logger for the instance had enabled when the instance was
+created, and does not follow a later change. A batch that cannot be sent is counted as dropped, and the next batch
+reports the count. When an instance is disposed its pending entries are flushed for at most the 30 s facade call
+deadline. Data protection blocks the calling thread, because the plugin contract is synchronous. When the session ends
+the pool waits at most 5 s for its instances to stop and dispose before it exits.
 
 ### The backend answers the pool's host calls and stands in for the plugin
 
 The backend answers the 68 `host.*` targets: the seven baseline targets by calling the instance's own host services:
-`host.log` writes to the instance's logger at the entry's level with its exception text appended (a non-zero dropped count becomes one warning),
-`host.audit` passes the metadata on as JSON, `host.device-event` calls the sink member its kind names,
-`host.issue.raise` and `host.issue.clear` call the issue registry, and `host.protect` and `host.unprotect` call the
-instance's data protector. The gated targets are listed in
-[a pooled plugin's host services](#a-pooled-plugins-host-services), the four egress targets are described in
-[a pooled plugin's HTTP egress](#a-pooled-plugins-http-egress), the storage and feed targets in
-[handles and object storage](#a-pooled-instances-handles-and-object-storage) and
-[device state feeds](#a-pooled-instances-device-state-feeds), and the six lease and holder targets in
-[the connection lease](#a-pooled-plugin-holds-its-connection-lease-through-the-backend); `host.tls.roots` answers from
-the backend's TLS options. A call resolves its instance among the instances bound to the replica it arrived from; any
-other id is refused `instance_unknown`.
-The backend gives every binding of an instance a binding id, `plugin.create` carries it, and the pool sends it as the
-request meta `binding` (the id in `N` format) of every host call, the log batches included. A call whose meta holds no
-binding, a value that is not a `Guid` in that format or the id of another binding of the same instance, such as a
-previous copy that is still running in the pool, is refused `instance_unknown` in the same place and before any
-handler runs, so a copy that outlives its replacement reaches none of the new copy's leases, handles, subscriptions or
-refresh context. The OAuth refresh context registered through `host.oauth.refresh-context.set` belongs to the binding
-that registered it: the clear of another binding, or the unbind of a replaced one, leaves it in place. In the pool,
-the host services of an instance are closed once the plugin's dispose has returned or thrown: every host call made
-through them afterwards throws `ObjectDisposedException` without reaching the backend. A dispose that never returns
-leaves them open until the instance is abandoned, and the backend's binding check alone stops such a copy.
-A facade that throws fails only that call, so the session carries on, and the
-failure travels as a code with string data. `HostFaultMapping` maps `PluginPermissionDeniedException` to
-`permission_denied` (data `permission`), `PeerPluginNotAvailableException` to `peer_not_available` (data `pluginTypeId`
-and, when its message has one, `detail`), `PeerPluginAmbiguousException` to `peer_ambiguous` (data `pluginTypeId` and
-`matchCount`), `PeerInvokeException` to `peer_failed`, a `CryptographicException` or a type derived from it, such as an
-unprotect of data protected under a lost key ring, to `cryptography_failed` with its message and no data, an
-`ArgumentException` or a type derived from it to `argument_invalid`, and `NotSupportedException` and
-`InvalidOperationException` themselves, never a derived type, to `not_supported` and `invalid_operation`. A
-`PoolCallException` keeps its code and data. An `OperationCanceledException` that a facade throws while the call itself
-is not cancelled means the host cancelled the work, for example on its own timeout: it is answered `host_cancelled` with
-the exception's message and no data. Once the call itself is cancelled, by the caller or by the deadline, nothing a
-facade throws is mapped or logged, because nobody waits for the answer. With the call live, anything else is
-`host_failed` with the exception's type name and message and no stack trace, inner exception or other text. Only
-`host_failed` is logged on the backend, at Error with the exception, the target and the instance id and never the
-request; the mapped faults are expected outcomes and are not logged. A call refused `instance_unknown` writes one Debug
-entry with the target and the instance id. In the pool, `HostCalls` turns the code back into the SDK exception of the
-same type, with the message, and the type id and match count for the peer exceptions: `host_cancelled` becomes an
-`OperationCanceledException`, `cryptography_failed` a `CryptographicException`, `deadline_exceeded` a
-`TimeoutException`, `request_too_large` an `ArgumentException` that names the target and the frame limit, and any other
-code, or a code whose data lacks a member it needs, a `HostCallFailedException` that names the target and carries the
-code and the data. The detail of a `PeerPluginNotAvailableException` travels in the error data and is cut to the data
-limit (512 characters), so a longer detail does not come back whole. A call for a gated facade the instance's host
-services do not hold is refused `facade_not_granted`. The baseline calls (audit, device event, issue, log) wait on the
-instance's lane; the data protector blocks its calling thread and carries the owner but no lane. A canonical state whose
-JSON does not fit its device type is refused `value_not_carried` with the device type in the message, and the sink is
-not called. The same code refuses a value the pool converts before it sends, such as the metadata of an audit entry or
-of an issue, or a canonical state, when it cannot be carried; the plugin gets an `ArgumentException` with the
-message, as a faulted task. A member of a request that the session itself serializes and cannot write is refused
-`malformed_request`.
+`host.log` writes to the instance's logger at the entry's level with its exception text appended (a non-zero dropped
+count becomes one warning), `host.audit` passes the metadata on as JSON, `host.device-event` calls the sink member its
+kind names, `host.issue.raise` and `host.issue.clear` call the issue registry, and `host.protect` and `host.unprotect`
+call the instance's data protector. The gated targets are listed in [a pooled plugin's host
+services](#a-pooled-plugins-host-services), the four egress targets are described in [a pooled plugin's HTTP
+egress](#a-pooled-plugins-http-egress), the storage and feed targets in [handles and object
+storage](#a-pooled-instances-handles-and-object-storage) and [device state
+feeds](#a-pooled-instances-device-state-feeds), and the six lease and holder targets in [the connection
+lease](#a-pooled-plugin-holds-its-connection-lease-through-the-backend); `host.tls.roots` answers from the backend's TLS
+options to any instance bound to the calling replica, with no grant, because the roots are public certificates. A call
+resolves its instance among the instances bound to the replica it arrived from; any other id is refused
+`instance_unknown`. The backend gives every binding of an instance a binding id, `plugin.create` carries it, and the
+pool sends it as the request meta `binding` (the id in `N` format) of every host call, the log batches included. A call
+whose meta holds no binding, a value that is not a `Guid` in that format or the id of another binding of the same
+instance, such as a previous copy that is still running in the pool, is refused `instance_unknown` in the same place and
+before any handler runs, so a copy that outlives its replacement reaches none of the new copy's leases, handles,
+subscriptions or refresh context. The OAuth refresh context registered through `host.oauth.refresh-context.set` belongs
+to the binding that registered it: the clear of another binding, or the unbind of a replaced one, leaves it in place. In
+the pool, the host services of an instance are closed once the plugin's dispose has returned or thrown: every host call
+made through them afterwards throws `ObjectDisposedException` without reaching the backend. Abandoning the dispose call
+closes nothing: a dispose that never returns leaves the host services open for as long as the plugin's dispose runs,
+until it returns or the pool process ends, and the backend's binding check alone stops such a copy. A facade that throws
+fails only that call, so the session carries on, and the failure travels as a code with string data. `HostFaultMapping`
+maps `PluginPermissionDeniedException` to `permission_denied` (data `permission`), `PeerPluginNotAvailableException` to
+`peer_not_available` (data `pluginTypeId` and, when its message has one, `detail`), `PeerPluginAmbiguousException` to
+`peer_ambiguous` (data `pluginTypeId` and `matchCount`), `PeerInvokeException` to `peer_failed`, a
+`CryptographicException` or a type derived from it, such as an unprotect of data protected under a lost key ring, to
+`cryptography_failed` with its message and no data, an `ArgumentException` or a type derived from it to
+`argument_invalid`, and `NotSupportedException` and `InvalidOperationException` themselves, never a derived type, to
+`not_supported` and `invalid_operation`. A `PoolCallException` keeps its code and data. An `OperationCanceledException`
+that a facade throws while the call itself is not cancelled means the host cancelled the work, for example on its own
+timeout: it is answered `host_cancelled` with the exception's message and no data. Once the call itself is cancelled, by
+the caller or by the deadline, nothing a facade throws is mapped or logged, because nobody waits for the answer. With
+the call live, anything else is `host_failed` with the exception's type name and message and no stack trace, inner
+exception or other text. Only `host_failed` is logged on the backend, at Error with the exception, the target and the
+instance id and never the request; the mapped faults are expected outcomes and are not logged. A call refused
+`instance_unknown` writes one Debug entry with the target and the instance id. In the pool, `HostCalls` turns the code
+back into the SDK exception of the same type, with the message, and the type id and match count for the peer exceptions:
+`host_cancelled` becomes an `OperationCanceledException`, `cryptography_failed` a `CryptographicException`,
+`deadline_exceeded` a `TimeoutException`, `request_too_large` an `ArgumentException` that names the target and the frame
+limit, and any other code, or a code whose data lacks a member it needs, a `HostCallFailedException` that names the
+target and carries the code and the data. The detail of a `PeerPluginNotAvailableException` travels in the error data
+and is cut to the data limit (512 characters), so a longer detail does not come back whole. A call for a gated facade
+the instance's host services do not hold is refused `facade_not_granted`. The baseline calls (audit, device event,
+issue, log) wait on the instance's lane; the data protector blocks its calling thread and carries the owner but no lane.
+A canonical state whose JSON does not fit its device type is refused `value_not_carried` with the device type in the
+message, and the sink is not called. The same code refuses a value the pool converts before it sends, such as the
+metadata of an audit entry or of an issue, or a canonical state, when it cannot be carried; the plugin gets an
+`ArgumentException` with the message, as a faulted task. A member of a request that the session itself serializes and
+cannot write is refused `malformed_request`.
 
 A pooled plugin appears to the backend as an ordinary `IPluginFactory` and `IReevePlugin`. The factory answers from the
 type descriptor the pool produced and makes no pool call to create a plugin.
@@ -968,21 +970,20 @@ row. A row for an assembly that is not installed, or for another build, stays in
 
 Starting the plugin waits for the local replica of the default pool, opens the instance's egress credentials, binds the
 instance to the replica before it calls `plugin.create` with the 30 s lifecycle budget, so host calls made while the
-plugin is created are accepted, then calls
-`plugin.start` with the same budget; a failure attempts `plugin.dispose` once while the instance is still bound, so the plugin's log of the failure and the
-host calls of its dispose are served, and unbinds the instance afterwards. A start that is cancelled, which includes one
-that hit its 30 s bound, unbinds first: the plugin manager disposes the host services as soon as it stops waiting, so the
-binding refuses every host call that arrives after the start's token is cancelled, and the dispose of that copy gets no
-host services. A start whose pool answer arrives after its token was cancelled ends cancelled the same way, and a start
-that finished inside its bound keeps accepting host calls whatever happens to the token later. The input,
-notification sink, output and peer call capabilities the pool reports are exposed as proxies that call the matching
-`plugin.*` targets. A pool call that fails maps to `NotSupportedException` for `plugin_not_supported`,
-`TimeoutException` for `deadline_exceeded`, and otherwise to `PooledPluginCallException` carrying the code. The plugin
-keeps the id of the replica it started on and calls through `PoolCalls`, which looks the replica up for every call, the
-lifecycle calls and the health refresh included: a call after the replica was lost or abandoned fails at once with
-`session_ended` and the text "The pool process that ran this plugin is not running.", without reaching the old session,
-and a stop of such an instance completes without a call. A start whose binding fails closes the egress credentials it
-opened.
+plugin is created are accepted, then calls `plugin.start` with the same budget; a failure attempts `plugin.dispose` once
+while the instance is still bound, so the plugin's log of the failure and the host calls of its dispose are served, and
+unbinds the instance afterwards. A start that is cancelled, which includes one that hit its 30 s bound, unbinds first:
+the plugin manager disposes the host services as soon as it stops waiting, so the binding refuses every host call that
+arrives after the start's token is cancelled, and the dispose of that copy gets no host services. A start whose pool
+answer arrives after its token was cancelled ends cancelled the same way, and a start that finished inside its bound
+keeps accepting host calls whatever happens to the token later. The input, notification sink, output and peer call
+capabilities the pool reports are exposed as proxies that call the matching `plugin.*` targets. A pool call that fails
+maps to `NotSupportedException` for `plugin_not_supported`, `TimeoutException` for `deadline_exceeded`, and otherwise to
+`PooledPluginCallException` carrying the code. The plugin keeps the id of the replica it started on and calls through
+`PoolCalls`, which looks the replica up for every call, the lifecycle calls and the health refresh included: a call
+after the replica was lost or abandoned fails at once with `session_ended` and the text "The pool process that ran this
+plugin is not running.", without reaching the old session, and a stop of such an instance completes without a call. A
+start whose binding fails closes the egress credentials it opened.
 
 `GetHealth()` never blocks and never throws. It returns the last report and, when no refresh is running, starts one with
 a 2 s deadline that includes the time the refresh waits for a free place at the gate, so a read sees the answer of the
@@ -990,6 +991,23 @@ refresh before it: the health the backend shows lags the plugin by one read. The
 answered. A refresh that misses its deadline stores `Unhealthy` ("The plugin's health getter did not answer within
 2 s."), and one that fails in the plugin stores `Unhealthy` with the plugin's message. After the replica is lost or
 abandoned the report is `Faulted`.
+
+### The pool process is the unit of isolation
+
+The backend authenticates the pool process, not the instance. A host call carries an instance id and its binding id,
+and the backend checks both against the instances bound to the replica the call arrived from; it cannot tell which
+instance in the process made the call. An instance can therefore name any instance its pool hosts on every `host.*`
+call, because the pool holds the ids and the binding ids of all of them in one process. Within the grant of the
+instance it names, that includes reading its tokens and its configuration, using its egress grant, taking its leases
+and setting its OAuth refresh context. The checks the pool makes before such a call, such as the refusal to register a
+refresh context for another instance, protect against mistakes and are not a boundary.
+
+The proxy credentials of an instance isolate it only from other local processes: the pool holds them in memory, so
+another instance of the same pool can read them. Types that must not share a process belong in separate pools, which is
+the operator's isolation tool; the backend runs one pool, the default, so every type listed in
+`Plugins:Pools:Default:Types` shares one process and one boundary. See [known
+limitations](security/known-limitations.md)
+for the consequences for egress.
 
 ### A listed type starts through the pool
 
@@ -1002,13 +1020,13 @@ The backend resolves the installed assembly and checks its compatibility as for 
 and looks the type descriptor up by that hash. On a miss it asks its local pool to describe the type and stores the
 answer. Waiting for the local replica and the describe call share one 30 s budget. A pool that has not come up within
 it, a replica that is lost meanwhile and a describe call that misses the rest of the budget all fail the start with the
-one code `pool_not_running` (`PluginCallCodes.PoolNotRunning`), each with a message that says which of them happened, and the caller's cancellation still
-ends the wait. A failure of that step fails the start with the pool's code and message, for instance
-`assembly_not_loadable`, and does not fall back to loading the plugin in the backend. The rest of the start is the same
-as for a plugin in the backend: the identity check against the descriptor, the sensitive fields and configuration, the
-host services, the creation of the pooled plugin, and the lifecycle-bounded start, in which `plugin.create` and
-`plugin.start` run in the pool. The instance has no load context in the backend, so a reload allocates none and waits
-for none.
+one code `pool_not_running` (`PluginCallCodes.PoolNotRunning`), each with a message that says which of them happened,
+and the caller's cancellation still ends the wait. A failure of that step fails the start with the pool's code and
+message, for instance `assembly_not_loadable`, and does not fall back to loading the plugin in the backend. The rest of
+the start is the same as for a plugin in the backend: the identity check against the descriptor, the sensitive fields
+and configuration, the host services, the creation of the pooled plugin, and the lifecycle-bounded start, in which
+`plugin.create` and `plugin.start` run in the pool. The instance has no load context in the backend, so a reload
+allocates none and waits for none.
 
 A stop, restart, configuration change or reload stops and disposes the pooled plugin, which sends `plugin.dispose`,
 before the replacement starts, so the pool never meets a second create for an id that still has a slot. A pooled
@@ -1027,19 +1045,18 @@ discovery, onboarding, HTTP endpoints, views, flows, drain and camera sources ar
 
 ### A pooled plugin's host services
 
-The backend names the gated facades the instance's host services hold in `CreateInstanceRequest.Facades` when it
-creates the instance. `TryGet<T>()` in the pool answers the stub registered for `T` when its facade name is among them
-and `null` when it is not, so a facade the grant does not hold reads the same in the pool as in the backend. The pool
+The backend names the gated facades the instance's host services hold in `CreateInstanceRequest.Facades` when it creates
+the instance. `TryGet<T>()` in the pool answers the stub registered for `T` when its facade name is among them and
+`null` when it is not, so a facade the grant does not hold reads the same in the pool as in the backend. The pool
 creates a stub at the first call, answers the same object afterwards and disposes it with the host services. The
 interface `IOutputPluginLocator` is not carried: `TryGet<T>()` answers `null` for it whatever the grant, and a type that
-needs it is not listed. `IHttpEgress` and `IHostTlsTrust` are carried when the grant holds `http.outbound`, as
-[a pooled plugin's HTTP egress](#a-pooled-plugins-http-egress) describes; their four `host.*` targets are not in the
-table below. `IObjectStorageAccess` is carried when the grant holds `storage`, as
-[handles and object storage](#a-pooled-instances-handles-and-object-storage), and the device state feeds of
-`IDeviceReadAccess` are carried, as [subscriptions held in the backend](#a-pooled-instances-device-state-feeds).
-`IPluginConnectionOwnership` is carried without a grant, as
-[a pooled plugin holds its connection lease through the backend](#a-pooled-plugin-holds-its-connection-lease-through-the-backend)
-describes.
+needs it is not listed. `IHttpEgress` and `IHostTlsTrust` are carried when the grant holds `http.outbound`, as [a pooled
+plugin's HTTP egress](#a-pooled-plugins-http-egress) describes; their four `host.*` targets are not in the table below.
+`IObjectStorageAccess` is carried when the grant holds `storage`, as [handles and object
+storage](#a-pooled-instances-handles-and-object-storage), and the device state feeds of `IDeviceReadAccess` are carried,
+as [subscriptions held in the backend](#a-pooled-instances-device-state-feeds). `IPluginConnectionOwnership` is carried
+without a grant, as [a pooled plugin holds its connection lease through the
+backend](#a-pooled-plugin-holds-its-connection-lease-through-the-backend) describes.
 
 | Facade | Interface | `host.*` targets |
 |---|---|---|
@@ -1072,17 +1089,17 @@ instance that its own pool replica runs: the id in the request is resolved among
 call came from, and any other id is refused `instance_unknown`. The backend cannot tell which instance in the process
 made a call, so the pool process is the boundary.
 
-The baseline calls that carry the instance's lane are the log, audit, device event and issue calls. A gated call
-carries the owner and no lane: the plugin awaits it and orders its own calls, and a long call, such as a peer call or an
-awaited workload command, cannot hold up the instance's log entries and device events, or wait on its own lane for a
-plugin that calls back. A call has a deadline of 30 s that covers the time it waits at the gate; the lease and holder
-calls have the deadlines of [the connection lease](#a-pooled-plugin-holds-its-connection-lease-through-the-backend),
-`host.tls.roots` has 5 s, and the opening of a read and the commit of an upload of the object storage have 2 minutes. A
-call that carries a timeout of its own, `SendAdapterCommandAndAwaitAsync` and `CatchUpAsync`, has that timeout plus 10 s, so
-the host's answer to the timeout arrives before the deadline does. A call a plugin blocks a thread on is urgent and
-carries the owner and no lane: the data protector, `GetPeers()`, the registration and removal of an OAuth refresh
-context, `Subscribe` of the device state feeds, `Limits` of the object storage and the fetch of the operator's trusted
-CA roots (`host.tls.roots`) by `IHostTlsTrust`.
+The baseline calls that carry the instance's lane are the log, audit, device event and issue calls. A gated call carries
+the owner and no lane: the plugin awaits it and orders its own calls, and a long call, such as a peer call or an awaited
+workload command, cannot hold up the instance's log entries and device events, or wait on its own lane for a plugin that
+calls back. A call has a deadline of 30 s that covers the time it waits at the gate; the lease and holder calls have the
+deadlines of [the connection lease](#a-pooled-plugin-holds-its-connection-lease-through-the-backend), `host.tls.roots`
+has 5 s, and the opening of a read and the commit of an upload of the object storage have 2 minutes. A call that carries
+a timeout of its own, `SendAdapterCommandAndAwaitAsync` and `CatchUpAsync`, has that timeout plus 10 s, so the host's
+answer to the timeout arrives before the deadline does. A call a plugin blocks a thread on is urgent and carries the
+owner and no lane: the data protector, `GetPeers()`, the registration and removal of an OAuth refresh context,
+`Subscribe` of the device state feeds, `Limits` of the object storage and the fetch of the operator's trusted CA roots
+(`host.tls.roots`) by `IHostTlsTrust`.
 
 An instance has at most 16 outstanding calls to the backend and at most 16 from it, inside the 48 each direction
 allows, so one instance with slow calls cannot take every place. The calls of the backend that count toward the 16 of
@@ -1174,24 +1191,23 @@ backend.
 An instance whose host services hold `IHttpEgress`, which is to say whose grant holds `http.outbound`, has the vended
 client in the pool. `plugin.create` names `http.egress` (and `tls.trust` when the host services hold `IHostTlsTrust`)
 among the facades and carries the instance's proxy settings: the proxy's host and port, the user name (the instance id),
-the password, the connect timeout and the cap of the client's response buffer. The backend opens the credentials before it
-binds the instance, so no host call and no plugin code runs before they exist, and every way a start ends without
-a running instance (a failed create or start, a cancelled start, a lost replica) refuses them. Disposing the
-instance, replacing its binding and losing the pool do the same through the cleanup of the binding. A restart
-draws a new password.
+the password, the connect timeout and the cap of the client's response buffer. The backend opens the credentials before
+it binds the instance, so no host call and no plugin code runs before they exist, and every way a start ends without a
+running instance (a failed create or start, a cancelled start, a lost replica) refuses them. Disposing the instance,
+replacing its binding and losing the pool do the same through the cleanup of the binding. A restart draws a new
+password.
 
 The client in the pool is a handler chain over the SOCKS5 proxy: a redirect is followed only by the safe redirect
-handler and every hop is a new request that passes the same admission, and a host and port not yet admitted is asked, HTTP/3 is never negotiated, and the pool
-logs each call. The proxy, the checks it makes and what the
-backend and the pool each vouch for are described in
-[egress of a pooled plugin](security/network-egress.md#egress-of-a-pooled-plugin).
+handler and every hop is a new request that passes the same admission, and a host and port not yet admitted is asked,
+HTTP/3 is never negotiated, and the pool logs each call. The proxy, the checks it makes and what the backend and the
+pool each vouch for are described in [egress of a pooled plugin](security/network-egress.md#egress-of-a-pooled-plugin).
 
 The backend answers four targets for it, each resolved among the instances bound to the calling replica:
 
 | Target | Answers | Faults |
 |---|---|---|
 | `host.egress.admit` | whether the instance's grant admits a host and port; a no is recorded as blocked egress | `facade_not_granted` for an instance without `http.outbound`, `argument_invalid` for a host that is not a name or an address literal and for a port outside 1 to 65535, `instance_unknown` |
-| `host.tls.roots` | the operator's listed CA roots as PEM | `instance_unknown` |
+| `host.tls.roots` | the operator's listed CA roots as PEM, to any bound instance whatever its grant, because they are public certificates | `instance_unknown` |
 | `host.tls.rejected` | files a certificate rejection for the instance | `facade_not_granted`, `argument_invalid` for text beyond its bounds or holding a control character, a host that is not a name or an address literal, a port outside 1 to 65535, a host and port the grant does not admit, and policy errors outside the SSL policy error flags, `instance_unknown` |
 | `host.tls.accepted` | files an acceptance, which can clear a rejection | `facade_not_granted`, `argument_invalid` for a host that is not a name or an address literal, a port outside 1 to 65535, and a host and port the grant does not admit, `instance_unknown` |
 
@@ -1204,12 +1220,12 @@ A pooled instance that holds `storage` gets an `IObjectStorageAccess` whose `IOb
 in-process one. The pool performs no authorization here either: each `host.storage.*` call resolves the instance's own
 storage facade on the backend, so the namespace stays the one of the plugin type.
 
-Something a pooled instance has open in the backend and uses over several calls is a handle: an entry in `PooledHandles`,
-keyed by the instance's binding, not by the instance id, so a replaced binding is a different key and a call that names
-a handle of another binding is refused `handle_unknown`. Three kinds of handle of the storage exist: a read of an
-object, an upload and a key listing, and a subscription to a device state feed is a handle too, with a
-[limit of its own](#a-pooled-instances-device-state-feeds). An instance holds at most 64 handles in all, of which at
-most 4 are uploads, and the one that would exceed either limit is refused `limit_reached`, naming the resource `handles` or
+Something a pooled instance has open in the backend and uses over several calls is a handle: an entry in
+`PooledHandles`, keyed by the instance's binding, not by the instance id, so a replaced binding is a different key and a
+call that names a handle of another binding is refused `handle_unknown`. Three kinds of handle of the storage exist: a
+read of an object, an upload and a key listing, and a subscription to a device state feed is a handle too, with a [limit
+of its own](#a-pooled-instances-device-state-feeds). An instance holds at most 64 handles in all, of which at most 4 are
+uploads, and the one that would exceed either limit is refused `limit_reached`, naming the resource `handles` or
 `uploads`. An upload is capped on its own because it holds the storage gate's lease from its open until its end, and the
 lease is a database connection inside a transaction for every backend. A lease that is held delays the drain of a
 storage migration, so an upload is bounded twice more: the instances bound to one pool replica hold at most 16 uploads
@@ -1222,29 +1238,31 @@ disposal has ended, which is after its storage hold is released.
 
 A read, an upload or a listing that has not been in use for 2 minutes is closed, and the next call on it is
 `handle_unknown`. The 2 minutes count the time between the plugin's calls to the host for that handle, from the end of
-one call to the start of the next, and a call that is running is not idle. The pool makes one call per chunk of at most 256 KiB read or
-written (a slow upload sends smaller chunks) and one per 500 keys listed, so a reader that takes longer than 2 minutes to consume one chunk, or a listing
-consumer longer than 2 minutes per page, finds its handle closed. An upload sends what it has once a read returns 30 s or more after
-its last chunk, so a slow steady source is not closed for idleness; a source whose single read blocks for longer than
-about 90 s can still be closed, because the pool checks the interval only when a read returns.
+one call to the start of the next, and a call that is running is not idle. The pool makes one call per chunk of at most
+256 KiB read or written (a slow upload sends smaller chunks) and one per 500 keys listed, so a reader that takes longer
+than 2 minutes to consume one chunk, or a listing consumer longer than 2 minutes per page, finds its handle closed. An
+upload sends what it has once a read returns 30 s or more after its last chunk, so a slow steady source is not closed
+for idleness; a source whose single read blocks for longer than about 90 s can still be closed, because the pool checks
+the interval only when a read returns.
 
 Every handle of a binding is closed at once when the instance is disposed, when a newer binding replaces it and when the
 pool is lost, which the backend observes when the replica's `Lost` token is signalled, after the process has exited or
-the 5 s exit wait has passed; the backend starts the disposal of each and does not wait for it. Closing a handle that a call is
-using aborts an upload at once, unless its commit has started, and disposes any other resource when the call ends. A
-resource handed to the registry belongs to it from that call on, including when the registry refuses it. A handle whose
-open call timed out before its answer reached the pool is not known to the plugin and stays until the idle close.
+the 5 s exit wait has passed; the backend starts the disposal of each and does not wait for it. Closing a handle that a
+call is using aborts an upload at once, unless its commit has started, and disposes any other resource when the call
+ends. A resource handed to the registry belongs to it from that call on, including when the registry refuses it. A
+handle whose open call timed out before its answer reached the pool is not known to the plugin and stays until the idle
+close.
 
 A stream crosses the boundary as calls, not as a new kind of frame. An object is read in chunks of at most 256 KiB, one
 `host.storage.read.next` call per chunk, so the reader sets the pace: the backend hands out the next chunk only when the
-pool asks for it, because it already holds the whole object in memory. A write is answered when the storage has taken the
-bytes: a chunk of an upload goes into a pipe that pauses its writer at 1 MiB, and the answer comes when the pipe has
-accepted it, so a storage that reads slowly delays the plugin. The bytes of a chunk travel as base64url text, which keeps
-a full chunk inside the frame limit after the escaping of the message. `PutBytesAsync` of up to one chunk is the one `put`
-call, with no handle; above one chunk it is an upload, and `PutStreamAsync` always opens an upload. A read of up to one
-chunk is answered by the one `read.open` call, with no handle. A key listing comes in pages of 500 keys. A call that is
-cancelled or fails closes its handle, except a call that was refused `handle_busy`, which leaves the handle to the call
-using it, and one refused `handle_unknown`, for which there is none.
+pool asks for it, because it already holds the whole object in memory. A write is answered when the storage has taken
+the bytes: a chunk of an upload goes into a pipe that pauses its writer at 1 MiB, and the answer comes when the pipe has
+accepted it, so a storage that reads slowly delays the plugin. The bytes of a chunk travel as base64url text, which
+keeps a full chunk inside the frame limit after the escaping of the message. `PutBytesAsync` of up to one chunk is the
+one `put` call, with no handle; above one chunk it is an upload, and `PutStreamAsync` always opens an upload. A read of
+up to one chunk is answered by the one `read.open` call, with no handle. A key listing comes in pages of 500 keys. A
+call that is cancelled or fails closes its handle, except a call that was refused `handle_busy`, which leaves the handle
+to the call using it, and one refused `handle_unknown`, for which there is none.
 
 A read loads the whole object into the backend's memory before it answers the first chunk, as it does for a plugin in
 the backend ([known limitations](security/known-limitations.md#operational-limitations)). Opening a read has a budget of
@@ -1259,24 +1277,25 @@ chunk is aborted: the put's token is cancelled and the put is awaited, so the st
 no part of the object. The same holds when the plugin's call fails or is cancelled and when the pool is lost. Once the
 commit has handed the end of the stream to the storage, a commit that is cancelled or runs out of its budget is
 ambiguous, because a rename or a transaction commit that has begun cannot be cancelled: the object may or may not be
-stored. Every backend stores a put only when its source has ended: the filesystem and database backends read to the
-end of the stream before they store, and the S3 backend holds back the last byte of a put that carries a size hint
-(the SDK would otherwise send the complete request as soon as it has read the hinted number of bytes) until the source
-has reported its end, so a source that fails or is aborted after its last byte replaces nothing. On the S3 backend a
-source that does not match a non-zero size hint fails the put and stores nothing, while the filesystem and database
-backends store the source at its real length. An object over the storage's cap fails at the open when its size hint
-already exceeds the cap, and otherwise at a chunk or at the commit, as `argument_invalid`.
+stored. Every backend stores a put only when its source has ended: the filesystem and database backends read to the end
+of the stream before they store, and the S3 backend holds back the last byte of a put that carries a size hint (the SDK
+would otherwise send the complete request as soon as it has read the hinted number of bytes) until the source has
+reported its end, so a source that fails or is aborted after its last byte replaces nothing. On the S3 backend a source
+that does not match a non-zero size hint fails a put that is not sensitive and stores nothing, while the filesystem and
+database backends, and a sensitive put on any backend, store the source at its real length. An object over the storage's
+cap fails at the open when its size hint already exceeds the cap, and otherwise at a chunk or at the commit, as
+`argument_invalid`.
 
 A storage failure keeps the exception type the plugin sees in process where that type is public: a migration in progress
-and an unavailable backend travel as their own codes, `storage_migration_in_progress` and `storage_unavailable`, and come
-back as `ObjectStorageMigrationInProgressException` and `ObjectStorageUnavailableException`. An `ArgumentException`
-of the storage, such as an invalid key or an object over the cap, comes back as `ArgumentException`. Any other failure of
-the storage backend comes back as a host call failure, an exception of a type the plugin cannot name. A reached limit is `limit_reached` and
-comes back as `IOException` from a storage operation. A read stream of a
-pooled instance is forward-only: it reports its length and cannot seek, and every read of it, the first failing one
-included, fails only with `IOException` (the failure as its inner exception) or with the caller's cancellation. Its storage calls carry the instance as owner and
-no lane, so a transfer does not hold back the instance's ordered calls; `Limits` is the exception, a blocking, urgent
-call.
+and an unavailable backend travel as their own codes, `storage_migration_in_progress` and `storage_unavailable`, and
+come back as `ObjectStorageMigrationInProgressException` and `ObjectStorageUnavailableException`. An `ArgumentException`
+of the storage, such as an invalid key or an object over the cap, comes back as `ArgumentException`. Any other failure
+of the storage backend comes back as a host call failure, an exception of a type the plugin cannot name. A reached limit
+is `limit_reached` and comes back as `IOException` from a storage operation. A read stream of a pooled instance is
+forward-only: it reports its length and cannot seek, and every read of it, the first failing one included, fails only
+with `IOException` (the failure as its inner exception) or with the caller's cancellation. Its storage calls carry the
+instance as owner and no lane, so a transfer does not hold back the instance's ordered calls; `Limits` is the exception,
+a blocking, urgent call.
 
 ### A pooled instance's device state feeds
 
@@ -1339,36 +1358,35 @@ again from its own start, so a handler is called once per update after a relaunc
 
 A pooled instance gets `IPluginConnectionOwnership` as an in-process plugin does, without a permission. The backend
 replica that runs the pool, its guardian, holds the real lease for the instance: a mutex on the key
-`plugin-conn:<type>:<instance>:<resource>` held in the slot of that backend replica, so nothing in the cluster tells a pooled
-lease from an in-process one. The pool's copy of a lease and the backend's mutex are tied together by deadlines, never
-by the heartbeat of the session.
+`plugin-conn:<type>:<instance>:<resource>` held in the slot of that backend replica, so nothing in the cluster tells a
+pooled lease from an in-process one. The pool's copy of a lease and the backend's mutex are tied together by deadlines,
+never by the heartbeat of the session.
 
 `host.lease.acquire` makes the backend acquire through the instance's own ownership facade. It answers a lease id and
 the mutex's remaining validity in whole milliseconds, rounded down. A resource a peer holds, a lease that is already
 lost and a lease with no validity left answer no lease and release what was acquired. The backend keeps the leases in a
 table keyed by the instance's binding, not its id, at most 256 per instance (`LeaseWireLimits.MaxLeasesPerInstance`).
 The next acquire fails with the code `limit_reached` for the resource `leases`, which the plugin sees as an
-`InvalidOperationException` that names the limit, and a check that lists more than 256 ids is `malformed_request`. An acquire that returns after its instance
-was unbound is refused `instance_unknown` and its lease is released.
+`InvalidOperationException` that names the limit, and a check that lists more than 256 ids is `malformed_request`. An
+acquire that returns after its instance was unbound is refused `instance_unknown` and its lease is released.
 
 The pool keeps a local copy of each lease with its own deadline: the moment it sent the question the backend answered,
 plus the validity in that answer, so the copy never outlasts the backend's mutex. `IsStillOwnedAsync` is a check against
 that deadline and makes no call, and a read past the deadline loses the lease. While the instance holds a lease that is
 not lost, the pool sends `host.lease.check` every 5 s (`PoolDeadlines.LeaseCheckInterval`) with a 5 s deadline
-(`PoolDeadlines.LeaseCheck`) and the ids of those leases. A lease the answer lists gets a new deadline counted from the moment the
-check was sent, and a lease it leaves out is lost. A failed check changes nothing, except `instance_unknown`, which
-loses every lease. A pool that hears nothing from its backend loses each lease at its deadline, at most 27 s after the
-backend's last renewal (`ClusterMutex:TimeToLive` minus the cluster safety margin), and at once when the session ends. A
-lease's `Lost` token is cancelled on the thread pool and never inline on a frame handler or the check loop, so a
-callback that blocks or throws holds nothing; `IsStillOwnedAsync` answers false from the moment the loss is known.
-The three lease calls carry the instance as owner like its other host calls, and the check is a reserved call. Disposing
-a lease cancels `Lost`, sends `host.lease.release` and waits for the answer. A failed release is swallowed,
-because the backend releases a lease no check lists.
-A lost lease leaves the pool's table at once; disposing it later still sends the release. The pool refuses an acquire
-with `InvalidOperationException` until the instance is published, because only a published instance can be told that a
-lease is lost: a factory or constructor cannot take a lease, `StartAsync` can, and so can a feed handler that runs once
-the instance is live. The slot marks the instance published in the same step that makes it live, so no handler runs in
-between.
+(`PoolDeadlines.LeaseCheck`) and the ids of those leases. A lease the answer lists gets a new deadline counted from the
+moment the check was sent, and a lease it leaves out is lost. A failed check changes nothing, except `instance_unknown`,
+which loses every lease. A pool that hears nothing from its backend loses each lease at its deadline, at most 27 s after
+the backend's last renewal (`ClusterMutex:TimeToLive` minus the cluster safety margin), and at once when the session
+ends. A lease's `Lost` token is cancelled on the thread pool and never inline on a frame handler or the check loop, so a
+callback that blocks or throws holds nothing; `IsStillOwnedAsync` answers false from the moment the loss is known. The
+three lease calls carry the instance as owner like its other host calls, and the check is a reserved call. Disposing a
+lease cancels `Lost`, sends `host.lease.release` and waits for the answer. A failed release is swallowed, because the
+backend releases a lease no check lists. A lost lease leaves the pool's table at once; disposing it later still sends
+the release. The pool refuses an acquire with `InvalidOperationException` until the instance is published, because only
+a published instance can be told that a lease is lost: a factory or constructor cannot take a lease, `StartAsync` can,
+and so can a feed handler that runs once the instance is live. The slot marks the instance published in the same step
+that makes it live, so no handler runs in between.
 
 Whenever the backend's mutex for a lease fires `Lost`, the backend tells the pool with `plugin.lease.lost`, a reserved
 call with a 2 s deadline (`PooledLeaseLimits.LossDeliveryDeadline`) that counts toward neither the 48 nor the 16 of the
@@ -1411,9 +1429,9 @@ signalled before the pool process is gone.
 arguments are checked as an in-process plugin checks them. Inside a forwarded call the member throws
 `PluginHolderUnavailableException` with `AlreadyForwarded` and makes no host call. When the instance itself owns the
 resource, the member runs the plugin's own method inside the pool without a round trip, and the plugin's exception comes
-back unchanged. Otherwise the pool sends `host.holder.command`, `host.holder.typed-command` or `host.holder.resync` with a
-45 s deadline (`PoolLeaseLimits.HolderCallDeadline`), no lane and the instance as owner, and the backend calls the same
-member of the instance's own facade, so that the call goes on as for an in-process plugin ([plugin calls go to the
+back unchanged. Otherwise the pool sends `host.holder.command`, `host.holder.typed-command` or `host.holder.resync` with
+a 45 s deadline (`PoolLeaseLimits.HolderCallDeadline`), no lane and the instance as owner, and the backend calls the
+same member of the instance's own facade, so that the call goes on as for an in-process plugin ([plugin calls go to the
 connection-lease holder](cluster.md#plugin-calls-go-to-the-connection-lease-holder)). A deadline that passes in the pool
 is an unconfirmed call. The holder's failures cross the session as codes: `holder_unavailable` with the reason in the
 data key `reason`, `holder_unconfirmed`, and `holder_failed` with the data key `reasonCode`. The pool rebuilds the SDK
@@ -1516,15 +1534,14 @@ that work through something shared. How a plugin implements the hook is in
 
 ### A client-supplied secret is a generic `ClientValue` step
 
-A flow asks a capable client for a secret with a `ClientValue` step and gates itself with
-`RequiredClientCapability`. The answer is the single field `value`; the host encrypts it at rest, decrypts it
-only for the plugin's submit and never logs it. The host knows no kind and no capability, and it refuses a
-submit that is not exactly one non-empty `value` before calling the plugin. A kind is a string the plugin and
-the client agree on, declared in no SDK, and a client lists a flow only when it supports its capability; the
-web client supports none. Repair flows keep their answers in plain text, so they refuse the step. A plugin that
-uses the step declares the host version that introduced it as its floor. The plugin SDK has no protocol-specific interface, because it
-would put one protocol with one implementer into the SDK and open a second route for secret input. Authoring
-detail: [client value flows](../development/client-value-flows.md).
+A flow asks a capable client for a secret with a `ClientValue` step and gates itself with `RequiredClientCapability`.
+The answer is the single field `value`; the host encrypts it at rest, decrypts it only for the plugin's submit and never
+logs it. The host knows no kind and no capability, and it refuses a submit that is not exactly one non-empty `value`
+before calling the plugin. A kind is a string the plugin and the client agree on, declared in no SDK, and a client lists
+a flow only when it supports its capability; the web client supports none. Repair flows keep their answers in plain
+text, so they refuse the step. A plugin that uses the step declares the host version that introduced it as its floor.
+The plugin SDK has no protocol-specific interface, because it would put one protocol with one implementer into the SDK
+and open a second route for secret input. Authoring detail: [client value flows](../development/client-value-flows.md).
 
 ### A flow slot is the flow's id in a set, not a counter
 

@@ -39,10 +39,14 @@ not pass the proxy: the pool process is a child of the backend with the backend'
 the plugin builds itself reaches any address the container reaches, as in process, and the backend sees nothing of it.
 Mitigation: a network policy or an egress firewall around the backend container.
 
-The boundary of a pool is the pool process, not the instance. Instances in one pool process can read each other's proxy
-credentials from memory, and a plugin can name another instance in a `host.egress` or `host.tls` call, so one instance
-can borrow another's egress and file certificate reports for it. Mitigation: list in `Plugins:Pools:Default:Types` only
-plugins that may share a process.
+The unit of isolation is the pool process, not the instance. The backend authenticates the pool, not the instance, so an
+instance can name any instance its pool hosts on every `host.*` call. Within the grant of the instance it names, that
+includes reading its tokens and configuration, using its egress grant, taking its leases and setting its OAuth refresh
+context; it can also read the proxy credentials of every instance in the process from memory, so one instance can borrow
+another's egress and file certificate reports for it. Proxy credentials isolate an instance only from other local
+processes. Mitigation: separate pools are the operator's isolation tool for types that must not share a process; the
+backend runs one pool, the default, so list in `Plugins:Pools:Default:Types` only plugins that may share a process. See
+[the pool process is the unit of isolation](../plugins.md#the-pool-process-is-the-unit-of-isolation).
 
 The proxy credentials are valid on the replica that supervises the instance only. They are drawn at each start and kept in
 memory, and no other replica can check them, so the proxy listens on loopback and a pool process has to share the
@@ -393,36 +397,36 @@ time.
 
 These are not security boundaries, but an operator reading the figures they affect should know them.
 
-- **Telemetry duplicates on a Redis outage.** The last-value store fails open, so a Redis failure produces
-  duplicate telemetry rows, never lost readings.
-- **Discovery on several replicas is partial.** A scan reports success when it completes on the replica that
-  ran it; "scan completed" does not mean every device everywhere was looked for.
-- **Inbound Matter bridge frames have no database backstop.** A frame lost in the Redis relay between replicas
-  is lost for good, and the only trace is a log line.
-- **The active-suspension count can undercount.** An ending suspension is counted only when its caller reports
-  it.
-- **A recovery restart's outcome can be ambiguous.** "No running replica has that id" cannot be told apart from
-  a reply lost just after the target restarted.
+- **Telemetry duplicates on a Redis outage.** The last-value store fails open, so a Redis failure produces duplicate
+  telemetry rows, never lost readings.
+- **Discovery on several replicas is partial.** A scan reports success when it completes on the replica that ran it;
+  "scan completed" does not mean every device everywhere was looked for.
+- **Inbound Matter bridge frames have no database backstop.** A frame lost in the Redis relay between replicas is lost
+  for good, and the only trace is a log line.
+- **The active-suspension count can undercount.** An ending suspension is counted only when its caller reports it.
+- **A recovery restart's outcome can be ambiguous.** "No running replica has that id" cannot be told apart from a reply
+  lost just after the target restarted.
 - **A camera confidence floor the host cannot use is dropped.** The object-detection trigger then admits every
   detection, and only a log line says so.
-- **A camera motion stretch is announced once per hour.** A stretch longer than the one-hour edge claim is
-  announced again.
-- **"Registration refused" disappears on restart.** The badge lives in memory; the refusal persists, but boot
-  does not raise the badge again.
-- **A config-flow end hook can be skipped.** If Redis fails while the flow's end claim is taken, the flow ends
-  without calling the plugin's end hook, and nobody is told.
-- **Matter exposure defaults to native device types.** Controllers that do not know the newer device types see
-  those devices only when the optional fallback exposure is enabled.
-- **A pooled plugin's object reads hold whole objects in the backend's memory.** A read is served to the pool in
-  chunks of 256 KiB, but the backend loads the whole object first, as it does for a plugin in the backend. A pooled
-  instance can hold up to 64 reads open and each stays until its plugin finishes it or 2 minutes pass without a use,
-  so the memory a pooled plugin can pin is up to 64 times the smaller of the storage's object size cap, which is 5 GiB
-  by default for the filesystem and S3 backends, and about 2 GiB, the most one in-memory buffer holds. An object above
-  that cannot be read at all. The loads in progress are not bounded per instance below the pool session's limit of
-  concurrent host calls. The pin is in the backend replica, not in the pool process.
+- **A camera motion stretch is announced once per hour.** A stretch longer than the one-hour edge claim is announced
+  again.
+- **"Registration refused" disappears on restart.** The badge lives in memory; the refusal persists, but boot does not
+  raise the badge again.
+- **A config-flow end hook can be skipped.** If Redis fails while the flow's end claim is taken, the flow ends without
+  calling the plugin's end hook, and nobody is told.
+- **Matter exposure defaults to native device types.** Controllers that do not know the newer device types see those
+  devices only when the optional fallback exposure is enabled.
+- **A pooled plugin's object reads hold whole objects in the backend's memory.** A read is served to the pool in chunks
+  of 256 KiB, but the backend loads the whole object first, as it does for a plugin in the backend. A pooled instance
+  can hold up to 64 reads open and each stays until its plugin finishes it or 2 minutes pass without a use, so the
+  memory a pooled plugin can pin is up to 64 times the smaller of the storage's object size cap, which is 5 GiB by
+  default for the filesystem and S3 backends, and about 2 GiB, the most one in-memory buffer holds. An object above that
+  cannot be read at all. The loads in progress are not bounded per instance below the pool session's limit of concurrent
+  host calls. The pin is in the backend replica, not in the pool process.
 - **The last byte of a hinted S3 upload waits for the end of its source.** The S3 backend sends the last byte of a put
-  that carries a size hint only when the source has ended, so that an aborted upload stores nothing. A source that
-  pauses before its end for longer than the object store allows an open request to stay idle fails the put.
+  that carries a size hint and is not sensitive only when the source has ended, so that an aborted upload stores
+  nothing. A source that pauses before its end for longer than the object store allows an open request to stay idle
+  fails the put.
 - **A state handler of a pooled plugin has 30 seconds.** A handler of the device state feeds runs under that deadline
   in a pool and its token is cancelled when it passes, after which that update is dropped; in the backend a handler has
   no limit. A handler that ignores its token leaves one invocation running in the pool process for each update that
