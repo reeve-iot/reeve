@@ -40,7 +40,7 @@ public sealed class SessionPair : IAsyncDisposable
     public async Task StopAAsync()
     {
         await stopA.CancelAsync();
-        await runA!;
+        await runA!.WaitAsync(HangGuard);
     }
 
     public async ValueTask DisposeAsync()

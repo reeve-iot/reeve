@@ -182,7 +182,7 @@ public sealed class DotnetPoolProcessLauncherTests
             var response = await secondSession.CallAsync(PoolTargets.Ping, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolPingResponse);
             response.ProcessId.Should().Be(second.ProcessId);
             await secondStop.CancelAsync();
-            await secondRun;
+            await secondRun.WaitAsync(HangGuard);
         }
     }
 

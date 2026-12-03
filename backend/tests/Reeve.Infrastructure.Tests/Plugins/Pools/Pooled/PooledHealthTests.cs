@@ -23,7 +23,7 @@ public sealed class PooledHealthTests
 
         await instance.Plugin.StartAsync(CancellationToken.None);
         var first = instance.Plugin.GetHealth();
-        await instance.Plugin.HealthSettled;
+        await instance.Plugin.HealthSettled.WaitAsync(HangGuard);
 
         first.Status.Should().Be(PluginHealthStatus.Degraded);
         rig.Calls.CountOf(PluginTargets.Health).Should().Be(1);
@@ -38,7 +38,7 @@ public sealed class PooledHealthTests
         await instance.Plugin.TryGetCapability<IInputPlugin>()!.SendDeviceCommandAsync(Source, "set-health", "\"Degraded\"", CancellationToken.None);
 
         var stale = instance.Plugin.GetHealth();
-        await instance.Plugin.HealthSettled;
+        await instance.Plugin.HealthSettled.WaitAsync(HangGuard);
         var fresh = instance.Plugin.GetHealth();
 
         stale.Status.Should().Be(PluginHealthStatus.Healthy);
@@ -56,7 +56,7 @@ public sealed class PooledHealthTests
         var reads = await Task.WhenAll(Enumerable.Range(0, 10).Select(_ => Task.Run(instance.Plugin.GetHealth)));
         await rig.Calls.WaitForCallAsync(PluginTargets.Health);
         hold.Release();
-        await instance.Plugin.HealthSettled;
+        await instance.Plugin.HealthSettled.WaitAsync(HangGuard);
 
         reads.Should().OnlyContain(report => report.Status == PluginHealthStatus.Healthy);
         rig.Calls.CountOf(PluginTargets.Health).Should().Be(1);
@@ -73,7 +73,7 @@ public sealed class PooledHealthTests
         instance.Plugin.GetHealth();
         await rig.Time.WaitForTimerAsync(PooledPlugin.HealthDeadline);
         rig.Time.Advance(PooledPlugin.HealthDeadline);
-        await instance.Plugin.HealthSettled;
+        await instance.Plugin.HealthSettled.WaitAsync(HangGuard);
 
         var report = instance.Plugin.GetHealth();
         report.Status.Should().Be(PluginHealthStatus.Unhealthy);
@@ -123,7 +123,7 @@ public sealed class PooledHealthTests
         await instance.Plugin.TryGetCapability<IInputPlugin>()!.SendDeviceCommandAsync(Source, "set-health-mode", "\"throw\"", CancellationToken.None);
 
         instance.Plugin.GetHealth();
-        await instance.Plugin.HealthSettled;
+        await instance.Plugin.HealthSettled.WaitAsync(HangGuard);
 
         var report = instance.Plugin.GetHealth();
         report.Status.Should().Be(PluginHealthStatus.Unhealthy);

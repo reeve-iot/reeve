@@ -69,7 +69,7 @@ public sealed class PoolSessionLivenessTests
         input.Fail();
 
         (await run.WaitAsync(HangGuard)).Should().Be(PoolSessionEnd.PeerClosed);
-        var awaiting = () => call;
+        var awaiting = () => call.WaitAsync(HangGuard);
         (await awaiting.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
     }
 
@@ -126,7 +126,7 @@ public sealed class PoolSessionLivenessTests
 
         await rig.Streams.BOutput.DisposeAsync();
 
-        var awaiting = () => call;
+        var awaiting = () => call.WaitAsync(HangGuard);
         (await awaiting.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
         release.SetResult();
     }
@@ -268,7 +268,7 @@ public sealed class PoolSessionLivenessTests
 
         (await runB.WaitAsync(HangGuard)).Should().Be(PoolSessionEnd.Closed);
         await secondCancelled.Task.WaitAsync(HangGuard);
-        var awaiting = () => pendingToPeer;
+        var awaiting = () => pendingToPeer.WaitAsync(HangGuard);
         (await awaiting.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
         release.SetResult();
     }
@@ -300,7 +300,7 @@ public sealed class PoolSessionLivenessTests
         await cancellation.CancelAsync();
         await callbackRan.Task.WaitAsync(HangGuard);
 
-        var awaiting = () => cancelled;
+        var awaiting = () => cancelled.WaitAsync(HangGuard);
         await awaiting.Should().ThrowAsync<OperationCanceledException>();
         (await rig.A.CallAsync("echo", Json("1"))).GetInt32().Should().Be(1);
         runB.IsCompleted.Should().BeFalse();
@@ -326,7 +326,7 @@ public sealed class PoolSessionLivenessTests
 
         rig.TimeB.Advance(TimeSpan.FromSeconds(2));
 
-        var awaiting = () => call;
+        var awaiting = () => call.WaitAsync(HangGuard);
         (await awaiting.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
         (await rig.A.CallAsync("echo", Json("1"))).GetInt32().Should().Be(1);
     }

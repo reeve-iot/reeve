@@ -13,6 +13,8 @@ namespace Reeve.PluginHost.Tests.Facade;
 
 public sealed class PoolConnectionOwnershipTests
 {
+    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
+
     private static readonly TimeSpan Guard = TimeSpan.FromSeconds(60);
 
     [Theory]
@@ -122,7 +124,7 @@ public sealed class PoolConnectionOwnershipTests
 
         rig.Time.Advance(TimeSpan.FromMilliseconds(100));
 
-        await lost;
+        await lost.WaitAsync(HangGuard);
         (await lease.IsStillOwnedAsync()).Should().BeFalse();
         rig.Ownership.Owns("resource-1").Should().BeFalse();
     }
@@ -144,7 +146,7 @@ public sealed class PoolConnectionOwnershipTests
 
         rig.Time.Advance(TimeSpan.FromMilliseconds(100));
 
-        await lost;
+        await lost.WaitAsync(HangGuard);
         (await lease.IsStillOwnedAsync()).Should().BeFalse();
     }
 
@@ -234,7 +236,7 @@ public sealed class PoolConnectionOwnershipTests
 
         rig.Time.Advance(TimeSpan.FromMilliseconds(100));
 
-        await lost;
+        await lost.WaitAsync(HangGuard);
         (await lease.IsStillOwnedAsync()).Should().BeFalse();
     }
 
@@ -249,7 +251,7 @@ public sealed class PoolConnectionOwnershipTests
 
         rig.Time.Advance(TimeSpan.FromSeconds(5));
 
-        await lost;
+        await lost.WaitAsync(HangGuard);
         (await lease.IsStillOwnedAsync()).Should().BeFalse();
         rig.Ownership.Owns("resource-1").Should().BeFalse();
     }
@@ -275,7 +277,7 @@ public sealed class PoolConnectionOwnershipTests
         (await lease.IsStillOwnedAsync()).Should().BeTrue();
         rig.Time.Advance(TimeSpan.FromMilliseconds(100));
 
-        await lost;
+        await lost.WaitAsync(HangGuard);
         (await lease.IsStillOwnedAsync()).Should().BeFalse();
     }
 

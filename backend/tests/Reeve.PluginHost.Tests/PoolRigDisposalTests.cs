@@ -22,7 +22,7 @@ public sealed class PoolRigDisposalTests
     }
 
     [Fact]
-    public async Task Disposing_the_rig_waits_for_the_stop_of_an_instance_whose_start_never_returned()
+    public async Task Disposing_the_rig_releases_a_hung_start_and_waits_for_the_stop_that_follows()
     {
         await using var scenario = await Scenario.BeginAsync();
         var slow = await scenario.CreateSlowStopAsync(("start", "hang"));
@@ -87,7 +87,7 @@ public sealed class PoolRigDisposalTests
             await starting.WaitAsync(HangGuard);
         }
 
-        public Task Ended(Guid id) => ended.GetValueOrDefault(id) ?? Task.CompletedTask;
+        public Task Ended(Guid id) => ended[id];
 
         public async Task DisposeAndReleaseTheStopAsync()
         {

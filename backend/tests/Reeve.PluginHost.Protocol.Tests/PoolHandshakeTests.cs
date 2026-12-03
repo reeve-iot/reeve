@@ -27,7 +27,7 @@ public sealed class PoolHandshakeTests
 
         result.Accepted.Should().BeTrue();
         result.Hello!.PoolId.Should().Be("default");
-        var received = await ack;
+        var received = await ack.WaitAsync(HangGuard);
         received.Accepted.Should().BeTrue();
         received.HostBuild.Should().Be("1.2.0");
         received.HeartbeatSeconds.Should().Be(5);
@@ -45,7 +45,7 @@ public sealed class PoolHandshakeTests
 
         result.Accepted.Should().BeFalse();
         result.Refusal.Should().Be("build_mismatch");
-        var received = await ack;
+        var received = await ack.WaitAsync(HangGuard);
         received.Accepted.Should().BeFalse();
         received.Refusal.Should().Be("build_mismatch");
         received.HostBuild.Should().Be("1.3.0");
@@ -116,7 +116,7 @@ public sealed class PoolHandshakeTests
 
         result.Accepted.Should().BeFalse();
         result.Refusal.Should().Be("pool_unknown");
-        var received = await ack;
+        var received = await ack.WaitAsync(HangGuard);
         received.Accepted.Should().BeFalse();
         received.Refusal.Should().Be("pool_unknown");
         received.HeartbeatSeconds.Should().Be(5);
@@ -131,7 +131,7 @@ public sealed class PoolHandshakeTests
 
         var ack = PoolHandshake.SendHelloAsync(streams.AInput, streams.AOutput, HelloFor("1.2.0"), time, CancellationToken.None);
         await PoolHandshake.AcceptAsync(streams.BInput, streams.BOutput, "1.3.0", 5, _ => { asked = true; return null; }, time, CancellationToken.None);
-        await ack;
+        await ack.WaitAsync(HangGuard);
 
         asked.Should().BeFalse();
     }
@@ -203,9 +203,9 @@ public sealed class PoolHandshakeTests
         var input = new ReadEnteredStream(streams.BInput);
 
         var accept = PoolHandshake.AcceptAsync(input, streams.BOutput, "1.2.0", 5, _ => null, time, CancellationToken.None);
-        await input.ReadEntered;
+        await input.ReadEntered.WaitAsync(HangGuard);
         time.Advance(PoolHandshake.Timeout);
-        var result = await accept;
+        var result = await accept.WaitAsync(HangGuard);
 
         result.Should().Be(new PoolHandshakeResult(false, null, "handshake_timeout"));
         await streams.BOutput.DisposeAsync();
@@ -221,11 +221,11 @@ public sealed class PoolHandshakeTests
         var limit = TimeSpan.FromSeconds(30);
 
         var accept = PoolHandshake.AcceptAsync(input, streams.BOutput, "1.2.0", 5, _ => null, limit, time, CancellationToken.None);
-        await input.ReadEntered;
+        await input.ReadEntered.WaitAsync(HangGuard);
         time.Advance(PoolHandshake.Timeout);
         var givenUpAtDefault = accept.IsCompleted;
         time.Advance(limit - PoolHandshake.Timeout);
-        var result = await accept;
+        var result = await accept.WaitAsync(HangGuard);
 
         givenUpAtDefault.Should().BeFalse();
         result.Should().Be(new PoolHandshakeResult(false, null, "handshake_timeout"));
@@ -252,7 +252,7 @@ public sealed class PoolHandshakeTests
         using var cancellation = new CancellationTokenSource();
 
         var accept = PoolHandshake.AcceptAsync(input, streams.BOutput, "1.2.0", 5, _ => null, time, cancellation.Token);
-        await input.ReadEntered;
+        await input.ReadEntered.WaitAsync(HangGuard);
         await cancellation.CancelAsync();
 
         await accept.Invoking(task => task).Should().ThrowAsync<OperationCanceledException>();
@@ -281,7 +281,7 @@ public sealed class PoolHandshakeTests
         var input = new ReadEnteredStream(streams.AInput);
 
         var send = PoolHandshake.SendHelloAsync(input, streams.AOutput, HelloFor("1.2.0"), time, CancellationToken.None);
-        await input.ReadEntered;
+        await input.ReadEntered.WaitAsync(HangGuard);
         time.Advance(PoolHandshake.Timeout);
 
         var failure = await send.Invoking(task => task).Should().ThrowAsync<PoolProtocolException>();

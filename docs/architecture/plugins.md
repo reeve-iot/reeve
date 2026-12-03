@@ -578,8 +578,8 @@ instances of a plugin type named in `Plugins:Pools:Default:Types` run in it; eve
 runs exactly as the rest of this page describes. Each replica starts its own pool process and none is shared between
 replicas.
 
-Every deadline, timer and lease validity of the pool uses only monotonic time from the container's `TimeProvider`, so moving
-the application clock does not move them.
+Every deadline, timer and lease validity of the pool uses only monotonic time from the `TimeProvider` of the backend's
+dependency-injection container, so moving the application clock does not move them.
 
 ### The backend talks to the pool over two anonymous pipes
 

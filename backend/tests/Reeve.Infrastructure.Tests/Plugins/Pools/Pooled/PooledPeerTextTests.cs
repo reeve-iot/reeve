@@ -13,6 +13,8 @@ namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 
 public sealed class PooledPeerTextTests
 {
+    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
+
     private const string Source = "dev-1";
 
     private static readonly InstanceCapabilities Everything = new(true, true, true, true, true, false);
@@ -56,7 +58,7 @@ public sealed class PooledPeerTextTests
         await using var rig = await Rig.StartAsync(new RedescribeAnswer(RedescribeAnswer.NotOwner, null, null, null, null), health: message);
 
         var atStart = rig.Plugin.GetHealth();
-        await rig.Plugin.HealthSettled;
+        await rig.Plugin.HealthSettled.WaitAsync(HangGuard);
         var afterRead = rig.Plugin.GetHealth();
 
         atStart.Message.Should().HaveLength(PoolCallLimits.MaxErrorMessageLength);

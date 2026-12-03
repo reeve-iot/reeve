@@ -118,7 +118,7 @@ public sealed class PoolSessionCallTests
         await cancellation.CancelAsync();
         await handlerCancelled.Task.WaitAsync(HangGuard);
 
-        var awaiting = () => call;
+        var awaiting = () => call.WaitAsync(HangGuard);
         await awaiting.Should().ThrowAsync<OperationCanceledException>();
     }
 
@@ -142,7 +142,7 @@ public sealed class PoolSessionCallTests
         pair.TimeA.Advance(TimeSpan.FromSeconds(2));
         await handlerCancelled.Task.WaitAsync(HangGuard);
 
-        var awaiting = () => call;
+        var awaiting = () => call.WaitAsync(HangGuard);
         (await awaiting.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
     }
 
@@ -166,7 +166,7 @@ public sealed class PoolSessionCallTests
         pair.TimeB.Advance(TimeSpan.FromSeconds(2));
         await handlerCancelled.Task.WaitAsync(HangGuard);
 
-        var awaiting = () => call;
+        var awaiting = () => call.WaitAsync(HangGuard);
         (await awaiting.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
     }
 
@@ -279,10 +279,10 @@ public sealed class PoolSessionCallTests
 
         await pair.StopAAsync();
 
-        var awaiting = () => queued;
+        var awaiting = () => queued.WaitAsync(HangGuard);
         (await awaiting.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
         pair.GateA.ReleaseHeldWrite();
-        var firstAwaiting = () => first;
+        var firstAwaiting = () => first.WaitAsync(HangGuard);
         (await firstAwaiting.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
     }
 
@@ -306,7 +306,7 @@ public sealed class PoolSessionCallTests
 
         await cancellation.CancelAsync();
 
-        var awaiting = () => queued;
+        var awaiting = () => queued.WaitAsync(HangGuard);
         await awaiting.Should().ThrowAsync<OperationCanceledException>();
         pair.GateA.ReleaseHeldWrite();
         (await first.WaitAsync(HangGuard)).GetInt32().Should().Be(1);
@@ -327,7 +327,7 @@ public sealed class PoolSessionCallTests
 
         pair.TimeA.Advance(TimeSpan.FromSeconds(2));
 
-        var awaiting = () => queued;
+        var awaiting = () => queued.WaitAsync(HangGuard);
         (await awaiting.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
         pair.GateA.ReleaseHeldWrite();
         (await first.WaitAsync(HangGuard)).GetInt32().Should().Be(1);

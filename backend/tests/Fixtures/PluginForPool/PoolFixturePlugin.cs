@@ -81,13 +81,12 @@ public sealed partial class PoolFixturePlugin : IInputPlugin, INotificationSink
                 await Task.Delay(Timeout.Infinite, cancellationToken);
                 break;
             case "hang":
-                if (Setting("start-gate", "") is { Length: > 0 } startGate)
+                if (Setting("start-gate", "") is not { Length: > 0 } startGate)
                 {
-                    WaitForFile(startGate);
-                    break;
+                    throw new InvalidOperationException("start=hang needs a start-gate file the rig can release.");
                 }
 
-                await new TaskCompletionSource().Task;
+                WaitForFile(startGate);
                 break;
         }
 

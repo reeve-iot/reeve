@@ -17,6 +17,8 @@ namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 
 public sealed class PooledPluginTypesTests
 {
+    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
+
     private static readonly string FixturePath = PoolFixtureAssemblies.PathOf("PluginForPool");
 
     private static PooledPluginTypes TypesOver(PooledRig rig, IPluginTypeDescriptorStore store, params string[] listed) =>
@@ -250,7 +252,7 @@ public sealed class PooledPluginTypesTests
         clock.Advance(PooledPluginTypes.DescribeBudget - TimeSpan.FromSeconds(1));
         replicas.Appear();
 
-        var factory = await resolve;
+        var factory = await resolve.WaitAsync(HangGuard);
 
         factory.PluginTypeId.Should().Be(PooledRig.FixtureTypeId);
         rig.Calls.CountOf(PluginTargets.Describe).Should().Be(1);
