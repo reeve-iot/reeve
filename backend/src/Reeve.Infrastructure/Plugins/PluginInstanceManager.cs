@@ -45,15 +45,6 @@ public abstract record PluginInstalledAssemblyResolution
     public sealed record Missing : PluginInstalledAssemblyResolution;
 }
 
-internal abstract record PluginAssemblyPathSelection
-{
-    private PluginAssemblyPathSelection() { }
-    internal sealed record Resolved(string Path, string? Pin, bool PinReadFailed) : PluginAssemblyPathSelection;
-    internal sealed record Refused(
-        Reeve.Application.Versioning.PluginEntry.Refused Reason, string? Pin) : PluginAssemblyPathSelection;
-    internal sealed record Missing(bool PinReadFailed) : PluginAssemblyPathSelection;
-}
-
 public sealed partial class PluginInstanceManager(
     PluginRegistry pluginRegistry,
     IOptions<PluginsOptions> pluginsOptions,
@@ -75,7 +66,7 @@ public sealed partial class PluginInstanceManager(
     Reeve.Infrastructure.Cluster.ReplicaEligibility eligibility,
     Reeve.Infrastructure.Plugins.Cluster.IPluginGenerationGuard generationGuard,
     PluginRuntimeRecords runtimeRecords,
-    Reeve.Application.Versioning.IHostRuntimeVersion hostRuntime,
+    IPluginAssemblyPaths assemblyPaths,
     ISystemAlertBus? systemAlertBus = null,
     IPluginReloadGuard? reloadGuard = null,
     IHostApplicationLifetime? lifetime = null,
@@ -115,21 +106,6 @@ public sealed partial class PluginInstanceManager(
     private readonly ConcurrentDictionary<string, string> loadedAssemblyShas = new(StringComparer.OrdinalIgnoreCase);
 
     private readonly ConcurrentDictionary<Guid, (ActivationRemedy Remedy, string? Reason)> remedies = new();
-
-    private readonly IReadOnlyList<string> pluginRoots = ResolveRoots(pluginsOptions.Value);
-
-    private static IReadOnlyList<string> ResolveRoots(PluginsOptions options)
-    {
-        string Resolve(string dir) => Path.IsPathRooted(dir)
-            ? dir
-            : Path.Combine(AppContext.BaseDirectory, dir);
-
-        var bundled = string.IsNullOrWhiteSpace(options.PluginsDirectory) ? "plugins" : options.PluginsDirectory;
-        var roots = new List<string> { Resolve(bundled) };
-        if (!string.IsNullOrWhiteSpace(options.CustomPluginsDirectory))
-            roots.Add(Resolve(options.CustomPluginsDirectory!));
-        return roots;
-    }
 
     private readonly ConcurrentDictionary<Guid, DateTimeOffset> lastStartedAtUtc = new();
     private readonly ConcurrentDictionary<Guid, int> restartCounts = new();
@@ -1005,24 +981,16 @@ public sealed partial class PluginInstanceManager(
 
     private PluginAssemblyPathSelection ResolveAssemblyPathAndPin(string pluginTypeId)
     {
-        var (pinned, readFailed) = ReadPinnedInstalledVersion(pluginTypeId);
-        var selection = ResolveInstalledAssemblyPath(
-            pluginRoots, pluginTypeId, pinned, logger, hostRuntime,
-            PluginOrphanArtifactBootReporter.ResolveReportableInstallRoot(pluginsOptions.Value));
-        var pin = string.IsNullOrWhiteSpace(pinned) ? null : pinned;
-        if (selection is PluginInstalledAssemblyResolution.Refused refused)
-            return new PluginAssemblyPathSelection.Refused(refused.Reason, pin);
-        if (selection is PluginInstalledAssemblyResolution.Found found)
+        var selection = assemblyPaths.Resolve(pluginTypeId);
+        if (selection is PluginAssemblyPathSelection.Resolved resolved)
         {
-            if (pin is not null)
-                installedVersionByPath[found.Path] = pin;
+            if (resolved.Pin is not null)
+                installedVersionByPath[resolved.Path] = resolved.Pin;
             else
-                installedVersionByPath.TryRemove(found.Path, out _);
-            return new PluginAssemblyPathSelection.Resolved(found.Path, pin, readFailed);
+                installedVersionByPath.TryRemove(resolved.Path, out _);
         }
-        return new PluginAssemblyPathSelection.Missing(readFailed);
+        return selection;
     }
-
 
     private async Task AuditEntryRefusalAsync(
         Guid instanceId, string pluginTypeId, string code, int? requiredRuntimeMajor, CancellationToken cancellationToken)
@@ -1038,29 +1006,8 @@ public sealed partial class PluginInstanceManager(
     private static (string Code, string Reason) DescribeEntryRefusal(Reeve.Application.Versioning.PluginEntry.Refused refusal) =>
         (refusal.Reason, refusal.Describe());
 
-    internal string? ResolvePinnedInstalledVersion(string pluginTypeId) => ReadPinnedInstalledVersion(pluginTypeId).Pin;
-
-    private (string? Pin, bool ReadFailed) ReadPinnedInstalledVersion(string pluginTypeId)
-    {
-        try
-        {
-            using var scope = serviceScopeFactory.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-
-            var installations = db.PluginInstallations.AsNoTracking().ToList();
-
-            return (Reeve.Domain.Entities.PluginInstallationPrecedence.Pick(installations, pluginTypeId)
-                ?.InstalledVersion, false);
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex,
-                "Part 1: could not resolve DB-pinned installed version for '{PluginTypeId}'; "
-                + "falling back to newest-dir resolution.",
-                pluginTypeId);
-            return (null, true);
-        }
-    }
+    internal string? ResolvePinnedInstalledVersion(string pluginTypeId) =>
+        assemblyPaths.ReadPinnedInstalledVersion(pluginTypeId).Pin;
 
     internal static string ResolveReloadAssemblyPath(string? resolvedInstalledPath, string currentEntryPath)
         => string.IsNullOrEmpty(resolvedInstalledPath) ? currentEntryPath : resolvedInstalledPath;

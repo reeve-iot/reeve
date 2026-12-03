@@ -835,6 +835,9 @@ host services are disposed, and one that fails is logged and stops no other. `Ow
 object's dispose, logs a failure of it, and then throws `ObjectDisposedException`, once; the handler that calls it is a
 counted call, so the scope's claim covers the dispose.
 
+A type-level caller resolves the assembly of a plugin type through `IPluginAssemblyPaths`, the lookup an instance start
+uses: the pinned installed version, else the newest. It answers `Resolved`, `Refused` or `Missing` and never guesses.
+
 A call into a scope names it in the request meta `binding`, like every call from the pool. `PoolTypeHost.Handle`
 resolves the scope from that meta before any plugin code runs and refuses the call `instance_unknown` when the meta
 holds no binding id in `N` format, when no scope of that id is open, or when the scope is closing or closed; the code

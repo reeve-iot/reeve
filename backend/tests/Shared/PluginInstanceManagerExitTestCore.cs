@@ -123,6 +123,7 @@ public abstract class PluginInstanceManagerExitTestCore : IDisposable
         StateFeed = new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance);
         TypedStateFeed = new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance);
         OwnershipIndex = new PluginDeviceOwnershipIndex();
+        var failingScopes = new FailingScopeFactory(scopeFactory, _failingDbScope);
         return new PluginInstanceManager(
             registry,
             Options.Create(new PluginsOptions { PluginsDirectory = _root }),
@@ -130,7 +131,7 @@ public abstract class PluginInstanceManagerExitTestCore : IDisposable
             TypedStateFeed,
             new InfrastructureDeviceEventFeed(NullLogger<InfrastructureDeviceEventFeed>.Instance),
             OwnershipIndex,
-            new FailingScopeFactory(scopeFactory, _failingDbScope),
+            failingScopes,
             NullLoggerFactory.Instance,
             _hostServices,
             Substitute.For<IPluginSystemUserResolver>(),
@@ -143,7 +144,7 @@ public abstract class PluginInstanceManagerExitTestCore : IDisposable
             runtimeRecords: _records,
             lifetime: _lifetime,
             instanceRows: CreateInstanceRowStore(scopeFactory),
-            timeProvider: ManagerTimeProvider, hostRuntime: ManagerRuntimeVersion, eligibility: _eligibility,
+            timeProvider: ManagerTimeProvider, assemblyPaths: new InstalledAssemblyPaths(Options.Create(new PluginsOptions { PluginsDirectory = _root }), failingScopes, ManagerRuntimeVersion, NullLogger<InstalledAssemblyPaths>.Instance), eligibility: _eligibility,
             generationGuard: CreateGenerationGuard(),
             pooledTypes: pooledTypes);
     }

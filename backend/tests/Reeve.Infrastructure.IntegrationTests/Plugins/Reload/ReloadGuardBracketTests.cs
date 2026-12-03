@@ -184,7 +184,7 @@ public sealed class ReloadGuardBracketTests
             reloadGuard: guard,
             instanceRows: new TablePluginInstanceRowStore(serviceScopeFactory),
             timeProvider: TimeProvider.System, eligibility: new Reeve.Infrastructure.Cluster.ReplicaEligibility(), generationGuard: PermissivePluginGenerationGuard.Instance, runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(registry),
-            hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current);
+            assemblyPaths: new InstalledAssemblyPaths(Options.Create(new PluginsOptions()), serviceScopeFactory, Reeve.Application.Versioning.HostRuntimeVersion.Current, NullLogger<InstalledAssemblyPaths>.Instance));
 
     }
 

@@ -31,6 +31,7 @@ public sealed class PluginInstanceManagerRunningAssembliesTests : IDisposable
     private readonly ReeveDbContext _db;
     private readonly Guid _instanceId = Guid.NewGuid();
     private PluginRuntimeRecords _records = null!;
+    private IPluginAssemblyPaths _assemblyPaths = null!;
 
     public PluginInstanceManagerRunningAssembliesTests()
     {
@@ -116,6 +117,10 @@ public sealed class PluginInstanceManagerRunningAssembliesTests : IDisposable
             Substitute.For<ISystemClock>(), lifetime);
         var serviceScopeFactory = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
 
+        _assemblyPaths = new InstalledAssemblyPaths(
+            Options.Create(new PluginsOptions { PluginsDirectory = _root }), serviceScopeFactory,
+            Reeve.Application.Versioning.HostRuntimeVersion.Current, NullLogger<InstalledAssemblyPaths>.Instance);
+
         return new PluginInstanceManager(
             registry,
             Options.Create(new PluginsOptions { PluginsDirectory = _root }),
@@ -135,7 +140,7 @@ public sealed class PluginInstanceManagerRunningAssembliesTests : IDisposable
             runtimeRecords: _records,
             instanceRows: new TablePluginInstanceRowStore(serviceScopeFactory),
             timeProvider: TimeProvider.System, eligibility: new Reeve.Infrastructure.Cluster.ReplicaEligibility(), generationGuard: PermissivePluginGenerationGuard.Instance,
-            hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current);
+            assemblyPaths: _assemblyPaths);
 
     }
 
@@ -157,6 +162,22 @@ public sealed class PluginInstanceManagerRunningAssembliesTests : IDisposable
         await manager.StartInstanceAsync(_instanceId, default);
 
         Running(manager).Should().Be((pinned, "2.7.4"));
+    }
+
+    [Fact]
+    public async Task The_service_and_an_instance_start_resolve_the_same_assembly()
+    {
+        Assert.SkipUnless(FixturesBuilt(), "fixture DLLs not built in this configuration");
+        Install("2.8.0");
+        var pinned = Install("2.7.4");
+        Pin("2.7.4");
+        var manager = NewManager();
+
+        await manager.StartInstanceAsync(_instanceId, default);
+
+        var resolved = _assemblyPaths.Resolve(TypeId).Should().BeOfType<PluginAssemblyPathSelection.Resolved>().Which;
+        Running(manager).Path.Should().Be(resolved.Path);
+        resolved.Path.Should().Be(pinned);
     }
 
     [Fact]

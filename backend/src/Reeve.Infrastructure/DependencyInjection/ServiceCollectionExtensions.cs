@@ -859,6 +859,8 @@ public static class ServiceCollectionExtensions
         services.AddReeveJob<Reeve.Infrastructure.Repositories.ResourceIndexSyncJob>(Reeve.Infrastructure.Repositories.ResourceIndexSyncJob.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);
         services.AddSingleton<Reeve.Application.Plugins.Validation.IPluginPreflightValidator,
             Reeve.Infrastructure.Plugins.Validation.PluginPreflightValidator>();
+        services.AddSingleton<Reeve.Infrastructure.Plugins.IPluginAssemblyPaths,
+            Reeve.Infrastructure.Plugins.InstalledAssemblyPaths>();
         services.AddSingleton<PluginInstanceManager>();
         services.AddSingleton<IPluginInstanceManager>(sp => sp.GetRequiredService<PluginInstanceManager>());
         services.AddSingleton<IRunningPluginGrants>(sp => sp.GetRequiredService<PluginInstanceManager>());

@@ -741,7 +741,7 @@ public sealed class PooledPluginTests
             eligibility: new ReplicaEligibility(),
             generationGuard: PermissivePluginGenerationGuard.Instance,
             runtimeRecords: TestPluginRuntimeRecords.Create(),
-            hostRuntime: HostRuntimeVersion.Current);
+            assemblyPaths: new InstalledAssemblyPaths(Options.Create(new PluginsOptions()), scopeFactory, HostRuntimeVersion.Current, NullLogger<InstalledAssemblyPaths>.Instance));
     }
 
     private sealed class MeterFactory : IMeterFactory
