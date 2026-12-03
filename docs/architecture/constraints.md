@@ -347,11 +347,12 @@ registry closes everything of a binding when the binding is unbound, so a handle
 pool ([a pooled instance's handles and object
 storage](plugins.md#a-pooled-instances-handles-and-object-storage)).
 
-### One instance's calls from the pool are ordered by its lane
+### The ordered calls of one binding from the pool are ordered by the binding's lane
 
-Baseline calls from a pool to the backend that belong to one instance, the log, audit, device event and issue calls,
-carry its lane, and the backend handles them in the order they were sent. Calls of different instances run
-concurrently. Calls from the backend to a pool carry no lane: the manager's instance lane orders an instance's
+Baseline calls from a pool to the backend that belong to one binding, the log, audit, device event and issue calls,
+carry the binding id as their lane (`PoolOwners.Lane`), and the backend handles them in the order they were sent.
+Calls of different bindings run concurrently, so a copy of an instance that outlived its restart does not queue
+behind its replacement. Calls from the backend to a pool carry no lane: the manager's instance lane orders an instance's
 lifecycle calls, and every other call to the pool is not ordered with respect to the others.
 
 ### A host endpoint asks the instance's own host services for its facade
@@ -375,7 +376,7 @@ error message or error data on either side; an error about a value names its typ
 ### A pool-to-host call that can run long carries no lane
 
 A call from a pool that a plugin awaits and that can run long, such as a peer call, an awaited workload command or a
-catch-up, carries the owner and no lane, so it neither waits behind the instance's log entries and device events nor
+catch-up, carries the owner and no lane, so it neither waits behind the binding's log entries and device events nor
 holds them up, and two pooled plugins that call each other never wait on each other's lanes. A call that carries a
 timeout of its own has a deadline of that timeout plus 10 s, and every other call has 30 s, except the lease check with
 5 s and the holder calls with 45 s. Each instance has at most 16 outstanding calls in each direction, lease and holder

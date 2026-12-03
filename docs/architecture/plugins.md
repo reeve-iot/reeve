@@ -661,16 +661,16 @@ Three more rules hold for every wire record, and a test enforces each. Every `by
 base64url text through one converter that every serializer context of the protocol library registers, so the escaping of
 a message never turns a `+` into six bytes and the size that fits a frame does not depend on the content. A string enum
 on the wire (`FeedKind`, `DeviceType`, `CapabilityKind`, `UnmappedPropertyValueType` and `BasicTileVisibility`) accepts
-exactly one of the names the contract writes for it, through the strict enum converter, so a name the enum
-declares for the wire (`auto` for `BasicTileVisibility.Auto`) is the name and its member name is not: `FeedKind` carries
-the converter as an attribute on the enum, and each serializer context registers it for the other enums it reaches. A
+exactly one of the names the contract writes for it, through the strict enum converter, so a name the enum declares for
+the wire (`auto` for `BasicTileVisibility.Auto`) is the name and its member name is not: `FeedKind` carries the
+converter as an attribute on the enum, and each serializer context registers it for the other enums it reaches. A
 number, defined or not, a list of names, another casing or a padded name is a malformed payload, and a test finds every
-string enum a context reaches. A record that holds a secret overrides `PrintMembers` so that the secret
-is absent from its text: the egress settings (the proxy password), the OAuth refresh context and its set request (the
-client secret), `OAuthClientTokenSet` (the access and the refresh token) and the answer that carries it. The test that
-checks that no record prints its secret also lists the records that carry one without an override of their own
-(`ScopeGrant`, and `CreateInstanceRequest` through its `Grant`, carry the egress settings, `PushDeviceListResponse` the device tokens), and fails for a wire
-record with a member whose name says secret, password, token or credential that is not on its list.
+string enum a context reaches. A record that holds a secret overrides `PrintMembers` so that the secret is absent from
+its text: the egress settings (the proxy password), the OAuth refresh context and its set request (the client secret),
+`OAuthClientTokenSet` (the access and the refresh token) and the answer that carries it. The test that checks that no
+record prints its secret also lists the records that carry one without an override of their own (`ScopeGrant`, and
+`CreateInstanceRequest` through its `Grant`, carry the egress settings, `PushDeviceListResponse` the device tokens), and
+fails for a wire record with a member whose name says secret, password, token or credential that is not on its list.
 
 The target names are constants of the protocol library, one class per feature, each holding the `host.*` and `plugin.*`
 targets of that feature: `LifecycleTargets`, `InputTargets`, `SinkTargets`, `PeerTargets`, `BaselineTargets`,
@@ -825,7 +825,7 @@ that id refused `previous_copy_running`; the pool runs the one hung getter per i
 exception the getter throws itself, a `TimeoutException` included, is reported as the getter's exception, not as a
 missed deadline.
 
-A host call that waits on its instance's lane holds one of the backend's inbound slots; a session accepts 64 inbound
+A host call that waits on its binding's lane holds one of the backend's inbound slots; a session accepts 64 inbound
 calls at a time (`MaxConcurrentInbound`) and answers the 65th `busy`. A call that was cancelled, or whose deadline
 passed while it waited, keeps its slot until it reaches the head of its lane. Each side therefore keeps at most 48 of
 its own requests outstanding (`MaxOutstanding`) and, beside them, at most 8 urgent ones (`MaxUrgentOutstanding`) and at
@@ -888,12 +888,12 @@ its owner. The `host.lease.*` calls carry the instance as owner, with 30 s for a
 `host.lease.check` is a reserved call with 5 s; the `host.holder.*` calls carry 45 s and the instance as owner. The
 ordered calls (log, audit, device event and issues) also carry a lane, which is the binding id (`PoolOwners.Lane`), so
 the backend handles the ordered calls of one binding in the order they were sent, and the calls of a copy that outlived
-its restart do not queue behind those of its replacement; `host.protect` and `host.unprotect` carry no lane. Calls from the
-backend to the pool carry no lane: the manager's instance lane orders an instance's lifecycle calls, and the other calls
-to the pool are not ordered with respect to each other. Log entries are queued per instance (1024 at most, the oldest
-dropped and counted) and sent in batches of at most 100; a message or exception text is cut at 4096 characters and an
-event name at 256 per entry (`LogWireLimits`), and a batch is closed early so that it fits in a frame. The backend cuts
-each entry to the same limits again and refuses a batch with a level that `LogLevel` does not define as
+its restart do not queue behind those of its replacement; `host.protect` and `host.unprotect` carry no lane. Calls from
+the backend to the pool carry no lane: the manager's instance lane orders an instance's lifecycle calls, and the other
+calls to the pool are not ordered with respect to each other. Log entries are queued per instance (1024 at most, the
+oldest dropped and counted) and sent in batches of at most 100; a message or exception text is cut at 4096 characters
+and an event name at 256 per entry (`LogWireLimits`), and a batch is closed early so that it fits in a frame. The
+backend cuts each entry to the same limits again and refuses a batch with a level that `LogLevel` does not define as
 `malformed_request`, before it writes any entry. It writes the rendered message at the level the entry carries. The pool
 gives the plugin's logger the lowest level the backend's logger for the instance had enabled when the instance was
 created, and does not follow a later change. That logger is not enabled for `LogLevel.None` or for a level `LogLevel`
@@ -956,7 +956,7 @@ the type id and match count for the peer exceptions: `host_cancelled` becomes an
 it needs, a `HostCallFailedException` that names the target and carries the code and the data. The detail of a
 `PeerPluginNotAvailableException` travels in the error data and is cut to the data limit (512 characters), so a longer
 detail does not come back whole. A call for a gated facade the instance's host services do not hold is refused
-`facade_not_granted`. The baseline calls (audit, device event, issue, log) wait on the instance's lane; the data
+`facade_not_granted`. The baseline calls (audit, device event, issue, log) wait on the binding's lane; the data
 protector blocks its calling thread and carries the owner but no lane. A canonical state whose JSON does not fit its
 device type is refused `value_not_carried` with the device type in the message, and the sink is not called. The same
 code refuses a value the pool converts before it sends, such as the metadata of an audit entry or of an issue, or a
@@ -1066,17 +1066,18 @@ and its SHA-256, the replica id, the granted permissions, the granted device typ
 names), the lowest log level the backend's logger enables, the gated facades and the egress settings. One function of
 the backend (`ScopeGrants.From`) derives it from the instance's host services. The pool loads an instance from the
 grant's assembly path and does not use the SHA-256 for an instance. The backend names the gated facades the instance's
-host services hold in `ScopeGrant.Facades` when it creates the instance. `TryGet<T>()` in the pool answers the stub registered for `T` when its facade name is among them and
-`null` when it is not, so a facade the grant does not hold reads the same in the pool as in the backend. The pool
-creates a stub at the first call, answers the same object afterwards and disposes it with the host services. The
-interface `IOutputPluginLocator` is not carried: `TryGet<T>()` answers `null` for it whatever the grant, and a type that
-needs it is not listed. `IHttpEgress` and `IHostTlsTrust` are carried when the grant holds `http.outbound`, as [a pooled
-plugin's HTTP egress](#a-pooled-plugins-http-egress) describes; their four `host.*` targets are not in the table below.
-`IObjectStorageAccess` is carried when the grant holds `storage`, as [handles and object
-storage](#a-pooled-instances-handles-and-object-storage), and the device state feeds of `IDeviceReadAccess` are carried,
-as [subscriptions held in the backend](#a-pooled-instances-device-state-feeds). `IPluginConnectionOwnership` is carried
-without a grant, as [a pooled plugin holds its connection lease through the
-backend](#a-pooled-plugin-holds-its-connection-lease-through-the-backend) describes.
+host services hold in `ScopeGrant.Facades` when it creates the instance. `TryGet<T>()` in the pool answers the stub
+registered for `T` when its facade name is among them and `null` when it is not, so a facade the grant does not hold
+reads the same in the pool as in the backend. The pool creates a stub at the first call, answers the same object
+afterwards and disposes it with the host services. The interface `IOutputPluginLocator` is not carried: `TryGet<T>()`
+answers `null` for it whatever the grant, and a type that needs it is not listed. `IHttpEgress` and `IHostTlsTrust` are
+carried when the grant holds `http.outbound`, as [a pooled plugin's HTTP egress](#a-pooled-plugins-http-egress)
+describes; their four `host.*` targets are not in the table below. `IObjectStorageAccess` is carried when the grant
+holds `storage`, as [handles and object storage](#a-pooled-instances-handles-and-object-storage), and the device state
+feeds of `IDeviceReadAccess` are carried, as [subscriptions held in the
+backend](#a-pooled-instances-device-state-feeds). `IPluginConnectionOwnership` is carried without a grant, as [a pooled
+plugin holds its connection lease through the backend](#a-pooled-plugin-holds-its-connection-lease-through-the-backend)
+describes.
 
 | Facade | Interface | `host.*` targets |
 |---|---|---|
@@ -1112,7 +1113,7 @@ made a call, so the pool process is the boundary.
 
 The baseline calls that carry the binding's lane are the log, audit, device event and issue calls. A gated call carries
 the owner and no lane: the plugin awaits it and orders its own calls, and a long call, such as a peer call or an awaited
-workload command, cannot hold up the instance's log entries and device events, or wait on its own lane for a plugin that
+workload command, cannot hold up the binding's log entries and device events, or wait on its own lane for a plugin that
 calls back. A call has a deadline of 30 s that covers the time it waits at the gate; the lease and holder calls have the
 deadlines of [the connection lease](#a-pooled-plugin-holds-its-connection-lease-through-the-backend), `host.tls.roots`
 has 5 s, and the opening of a read and the commit of an upload of the object storage have 2 minutes. A call that carries
@@ -1315,7 +1316,7 @@ of the storage backend comes back as a host call failure, an exception of a type
 is `limit_reached` and comes back as `IOException` from a storage operation. A read stream of a pooled instance is
 forward-only: it reports its length and cannot seek, and every read of it, the first failing one included, fails only
 with `IOException` (the failure as its inner exception) or with the caller's cancellation. Its storage calls carry the
-instance as owner and no lane, so a transfer does not hold back the instance's ordered calls; `Limits` is the exception,
+instance as owner and no lane, so a transfer does not hold back the binding's ordered calls; `Limits` is the exception,
 a blocking, urgent call.
 
 ### A pooled instance's device state feeds
