@@ -158,8 +158,12 @@ public sealed class ConfigFlowOrchestrator(
 
         var pendingInstanceId = Guid.NewGuid();
         var startAnswer = await flows.ConfigStartAsync(pluginTypeId, factory, pendingInstanceId, ct);
-        var startStep = startAnswer.Value
-            ?? throw new InvalidOperationException($"Plugin '{pluginTypeId}' does not support config flows.");
+        if (startAnswer.Lookup != FlowLookup.Found)
+        {
+            throw new InvalidOperationException($"Plugin '{pluginTypeId}' does not support config flows.");
+        }
+
+        var startStep = startAnswer.Value!;
 
         await RefuseIfAtFlowCapAsync(userId, ct);
 
@@ -362,10 +366,12 @@ public sealed class ConfigFlowOrchestrator(
                 if (!abandoned) await DisposeHostServicesAsync(hostSvcs);
             }
 
-            if (pluginAnswer.Value is not { } pluginResult)
+            if (pluginAnswer.Lookup != FlowLookup.Found)
             {
                 return await EndSubmitWithoutConfigFlowAsync(state, userId, flowId, stepId, ct);
             }
+
+            var pluginResult = pluginAnswer.Value!;
 
             return await ApplyPluginResultAsync(state, stepId, answersToStore, pluginResult, userId, oauthResult, ct,
                 decryptedPriorAnswers, decryptedCurrentAnswers);
@@ -469,7 +475,7 @@ public sealed class ConfigFlowOrchestrator(
             if (!abandoned) await DisposeHostServicesAsync(hostSvcs);
         }
 
-        if (pluginAnswer.Value is not { } pluginResult)
+        if (pluginAnswer.Lookup != FlowLookup.Found)
         {
             await CleanUpFlowAsync(state, userId, ct);
             await auditWriter.WriteAsync(ConfigFlowAudit.End(userId, "crashed", state,
@@ -477,6 +483,7 @@ public sealed class ConfigFlowOrchestrator(
             return new ConfigFlowSubmitResult.Error("The plugin action is no longer available. Please try again.");
         }
 
+        var pluginResult = pluginAnswer.Value!;
         return await ApplyPluginResultAsync(state, stepId, answersToStore, pluginResult, userId, oauthResult: null, ct);
     }
 
@@ -536,10 +543,14 @@ public sealed class ConfigFlowOrchestrator(
             ?? throw new ArgumentException($"Plugin type '{current.PluginTypeId}' not found.", nameof(instanceId));
         var pendingInstanceId = Guid.NewGuid();
         var startAnswer = await flows.ConfigStartAsync(current.PluginTypeId, factory, pendingInstanceId, ct);
-        var startStep = startAnswer.Value
-            ?? throw new InvalidOperationException(startAnswer.Lookup == FlowLookup.NoStartStep
+        if (startAnswer.Lookup != FlowLookup.Found)
+        {
+            throw new InvalidOperationException(startAnswer.Lookup == FlowLookup.NoStartStep
                 ? $"Plugin '{current.PluginTypeId}' does not declare a StartStep."
                 : $"Plugin '{current.PluginTypeId}' does not support config flows.");
+        }
+
+        var startStep = startAnswer.Value!;
 
         await RefuseIfAtFlowCapAsync(userId, ct);
 
@@ -622,7 +633,12 @@ public sealed class ConfigFlowOrchestrator(
         _ = await pluginManagementService.GetInstanceAsync(userId, instanceId, ct);
 
         var startAnswer = await flows.ActionStartAsync(instanceId, actionId, ct);
-        var startStep = startAnswer.Value ?? throw ActionFlowUnavailable(startAnswer.Lookup, instanceId, actionId);
+        if (startAnswer.Lookup != FlowLookup.Found)
+        {
+            throw ActionFlowUnavailable(startAnswer.Lookup, instanceId, actionId);
+        }
+
+        var startStep = startAnswer.Value!;
         var pluginTypeId = pluginInstanceManager.GetPluginTypeId(instanceId)
             ?? throw new ArgumentException($"Plugin instance '{instanceId}' is not running.", nameof(instanceId));
 

@@ -586,8 +586,57 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
         var result = await orchestrator.SubmitAsync(userId, started.FlowId, "first",
             new Dictionary<string, object?>(), CancellationToken.None);
 
-        result.Should().BeOfType<Reeve.Application.Repairs.RepairFlowSubmitResult.Error>();
+        result.Should().BeOfType<Reeve.Application.Repairs.RepairFlowSubmitResult.Error>()
+            .Which.Message.Should().Be("Plugin no longer supports repair flows.");
         (await store.GetAsync(started.FlowId, CancellationToken.None)).Should().BeNull();
         await ((IAsyncDisposable)hostServices).Received(1).DisposeAsync();
+    }
+
+    [Fact]
+    public async Task A_submit_whose_flow_id_is_no_longer_published_ends_with_the_unregistered_message_and_disposes_the_host_services()
+    {
+        var (instanceId, issueId) = SeedInstanceWithOpenIssue("isolated-plugin", "fix");
+        var publishing = FakeFactory(FakeFlow("fix", "first"));
+        instanceManager.GetRepairFlowFactory(instanceId).Returns(publishing);
+        var hostServices = Substitute.For<IPluginHostServices, IAsyncDisposable>();
+        services.GetRequiredService<IRepairFlowHostServicesFactory>()
+            .CreateAsync(instanceId, Arg.Any<CancellationToken>()).Returns(hostServices);
+        var store = new InMemoryRepairFlowSessionStore(clock);
+        var orchestrator = Build(EmptyRegistry(), store);
+        var userId = Guid.NewGuid();
+        var started = await orchestrator.StartAsync(userId, issueId, CancellationToken.None);
+        var republished = FakeFactory(FakeFlow("other", "first"));
+        instanceManager.GetRepairFlowFactory(instanceId).Returns(republished);
+
+        var result = await orchestrator.SubmitAsync(userId, started.FlowId, "first",
+            new Dictionary<string, object?>(), CancellationToken.None);
+
+        result.Should().BeOfType<Reeve.Application.Repairs.RepairFlowSubmitResult.Error>()
+            .Which.Message.Should().Be("Repair flow is no longer registered.");
+        (await store.GetAsync(started.FlowId, CancellationToken.None)).Should().BeNull();
+        await ((IAsyncDisposable)hostServices).Received(1).DisposeAsync();
+    }
+
+    [Fact]
+    public async Task A_submit_whose_plugin_returns_null_takes_the_unsupported_result_path()
+    {
+        var (instanceId, issueId) = SeedInstanceWithOpenIssue("isolated-plugin", "fix");
+        var flow = FakeFlow("fix", "first");
+        flow.SubmitAsync(Arg.Any<string>(), Arg.Any<IReadOnlyDictionary<string, object?>>(), Arg.Any<RepairFlowContext>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<ConfigFlowResult>(null!));
+        var creating = FakeFactory(flow);
+        instanceManager.GetRepairFlowFactory(instanceId).Returns(creating);
+        var plainHostServices = Substitute.For<IPluginHostServices>();
+        services.GetRequiredService<IRepairFlowHostServicesFactory>()
+            .CreateAsync(instanceId, Arg.Any<CancellationToken>()).Returns(plainHostServices);
+        var orchestrator = Build(EmptyRegistry());
+        var userId = Guid.NewGuid();
+        var started = await orchestrator.StartAsync(userId, issueId, CancellationToken.None);
+
+        var result = await orchestrator.SubmitAsync(userId, started.FlowId, "first",
+            new Dictionary<string, object?>(), CancellationToken.None);
+
+        result.Should().BeOfType<Reeve.Application.Repairs.RepairFlowSubmitResult.Error>()
+            .Which.Message.Should().Be("Unsupported result type.");
     }
 }

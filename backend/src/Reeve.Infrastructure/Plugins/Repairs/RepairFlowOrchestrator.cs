@@ -166,7 +166,7 @@ public sealed class RepairFlowOrchestrator(
                 syncDisposable.Dispose();
         }
 
-        if (answer.Value is not { } result)
+        if (answer.Lookup != FlowLookup.Found)
         {
             await store.RemoveAsync(session.FlowId, cancellationToken);
             return new RepairFlowSubmitResult.Error(answer.Lookup == FlowLookup.UnknownFlow
@@ -174,6 +174,7 @@ public sealed class RepairFlowOrchestrator(
                 : "Plugin no longer supports repair flows.");
         }
 
+        var result = answer.Value;
         switch (result)
         {
             case ConfigFlowResult.NextStep { Step.Mode: ConfigFlowStepMode.ClientValue }:
