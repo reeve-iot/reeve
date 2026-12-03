@@ -23,7 +23,7 @@ internal static class PluginWireSamples
         var descriptor = new PluginTypeDescriptor(
             "reeve.demo", "Demo", "A demo plugin", PluginCategory.InputOutput,
             [new PluginConfigField("host", "Host", PluginConfigFieldType.Text, true, false, "localhost", "The host")],
-            [], ["network"], ["Light"], ["*.example.com"], "{\"image\":\"demo\"}", false, []);
+            [], ["network"], ["Light"], ["*.example.com"], "{\"image\":\"demo\"}", false);
         var fan = new FanDevice(InstanceId, "src", "Fan", true, At, true) { ReportedKeys = new HashSet<string> { "isOn" } };
         var command = new DeviceCommand(DeviceType.Light, [DeviceCommandValue.Toggle("isOn", true)]);
 

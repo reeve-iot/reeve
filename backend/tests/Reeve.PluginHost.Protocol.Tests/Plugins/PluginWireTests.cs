@@ -31,7 +31,7 @@ public sealed class PluginWireTests
                 new PluginConfigField("token", "Token", PluginConfigFieldType.Password, true, true, null, null),
             ],
             [new PluginDiscoveryMatcher("mdns", new Dictionary<string, string> { ["service"] = "_demo._tcp" }, new Dictionary<string, string> { ["host"] = "x" })],
-            ["network"], ["Light"], ["*.example.com"], "{\"image\":\"demo\"}", false, []);
+            ["network"], ["Light"], ["*.example.com"], "{\"image\":\"demo\"}", false);
 
         var read = RoundTrip(descriptor);
 

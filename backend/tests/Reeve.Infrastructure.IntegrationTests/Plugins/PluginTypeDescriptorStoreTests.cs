@@ -38,8 +38,7 @@ public sealed class PluginTypeDescriptorStoreTests
         ["Switch"],
         ["example.org"],
         null,
-        false,
-        []);
+        false);
 
     private static PluginTypeDescriptorRecord OtherBuildRow(PluginTypeDescriptor descriptor) => new()
     {
