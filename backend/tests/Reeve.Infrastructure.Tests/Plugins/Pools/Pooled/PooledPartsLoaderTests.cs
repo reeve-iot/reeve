@@ -31,9 +31,20 @@ public sealed class PooledPartsLoaderTests : IDisposable
         ledger.Occurrences.Should().BeEmpty("a construction would have declined the whole plugin");
         var owner = loader.PooledBlockOwners.Should().ContainSingle().Subject;
         owner.PluginTypeId.Should().Be(PooledPartsRig.FixtureTypeId);
-        owner.Version.Should().Be(PooledPartsRig.Version);
+        owner.Version.Should().BeNull("the loader passes the database pin, and this install has none");
         owner.AssemblyPath.Should().Be(Path.GetFullPath(Path.Combine(InstallDirectoryOf(root), "PluginForPool.dll")));
         owner.RequestedFallback.Hosts.Should().Equal("example.org");
+    }
+
+    [Fact]
+    public void A_pooled_owner_carries_the_database_pin_of_its_type_not_the_manifest_s_version()
+    {
+        var root = rig.StageInstallRoot("PluginForPool", "PluginForPool.dll", PooledPartsRig.FixtureTypeId);
+        var loader = rig.Loader(PooledPartsRig.FixtureTypeId);
+
+        loader.Load([root], new NativeBootLedger(), new Dictionary<string, string> { [PooledPartsRig.FixtureTypeId] = PooledPartsRig.Version });
+
+        loader.PooledBlockOwners.Should().ContainSingle().Which.Version.Should().Be(PooledPartsRig.Version);
     }
 
     [Fact]

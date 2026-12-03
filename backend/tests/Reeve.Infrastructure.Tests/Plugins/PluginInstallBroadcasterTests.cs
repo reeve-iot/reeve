@@ -503,9 +503,10 @@ public sealed class PluginInstallBroadcasterTests
                 new Reeve.Tests.Shared.TestBlockRetirements.ScriptedLiveRuns([]), gate: activationGate)
             : null;
         var scopes = new Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.RecordingScopes();
+        using var rig = new Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.PooledPartsRig("orphan-driver");
         var release = new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeRelease(
             new Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.FakePooledTypes("orphan-driver"), scopes,
-            NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeRelease>.Instance);
+            rig.Registrar(), NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeRelease>.Instance);
         var broadcaster = Build(reconciler: wasm, scopeFactory: ScopeFactoryWithTombstoneReader(state),
             lockProvider: GrantingLockProvider(), artifactDeleter: deleter, pluginsOptions: root.Options, runtimeRecords: records,
             activationGate: activationGate, blockRetirements: retirements, pooledTypeRelease: release);

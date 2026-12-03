@@ -14,10 +14,10 @@ public sealed class PooledPartsHotInstallTests : IDisposable
     private const string BlocksOnlyId = "blocks-only";
     private const string Counting = "blocks-only.counting";
     private const string Naming = "blocks-only.naming";
-    private const string Target = "2.0.0";
+    private const string Target = "3.1.0";
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
-    private readonly PooledPartsRig rig = new(BlocksOnlyId, "lazy-dependency");
+    private readonly PooledPartsRig rig = new(BlocksOnlyId, "lazy-dependency", "discovery-matcher-fixture");
 
     public void Dispose() => rig.Dispose();
 
@@ -110,8 +110,83 @@ public sealed class PooledPartsHotInstallTests : IDisposable
         await registrar.RegisterLateAsync(CancellationToken.None).WaitAsync(HangGuard);
 
         rig.Blocks.Find(Counting).Should().BeOfType<PooledWorkflowBlockFactory>();
-        rig.Records.Read(BlocksOnlyId).Blocks.Should().Be(BlockSwapOutcome.Live(PooledPartsRig.Version));
+        rig.Records.Read(BlocksOnlyId).Blocks.Should().Be(BlockSwapOutcome.Live(Target));
         registrar.IsLate(BlocksOnlyId).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_late_owner_of_a_hot_install_carries_the_install_s_target_version_not_the_manifest_s()
+    {
+        var directory = Stage(BlocksOnlyId);
+        var parts = await DescribeAsync(directory, BlocksOnlyId);
+        rig.Types.Parts = (_, _, _) => Task.FromException<PluginPartsDescriptor>(PooledCallFailures.PoolNotRunning());
+        var registrar = rig.Registrar();
+        var native = rig.NativeRegistrar(rig.Loader(BlocksOnlyId), registrar);
+        await (await native.RegisterFromDirectoryAsync(directory, Target, CancellationToken.None)).AfterInstanceCallsAsync([], RegistryCommits.Immediate);
+
+        rig.Types.Parts = (_, _, _) => Task.FromResult(parts);
+        rig.Replicas.Publish();
+        await registrar.RegisterLateAsync(CancellationToken.None).WaitAsync(HangGuard);
+
+        rig.Records.Read(BlocksOnlyId).Blocks.Should().Be(BlockSwapOutcome.Live(Target));
+        rig.Ledger.BootOnlyPartsOf(BlocksOnlyId)!.TryGetVersion(BootOnlyPartKinds.WorkflowBlocks, out var ledgerVersion).Should().BeTrue();
+        ledgerVersion.Should().Be(Target);
+    }
+
+    [Fact]
+    public async Task A_hot_install_of_a_type_drops_the_late_entry_of_its_earlier_install()
+    {
+        var directory = Stage(BlocksOnlyId);
+        var parts = await DescribeAsync(directory, BlocksOnlyId);
+        rig.Types.Parts = (_, _, _) => Task.FromException<PluginPartsDescriptor>(PooledCallFailures.PoolNotRunning());
+        var registrar = rig.Registrar();
+        var native = rig.NativeRegistrar(rig.Loader(BlocksOnlyId), registrar);
+        await (await native.RegisterFromDirectoryAsync(directory, "3.0.0", CancellationToken.None)).AfterInstanceCallsAsync([], RegistryCommits.Immediate);
+        registrar.IsLate(BlocksOnlyId).Should().BeTrue();
+
+        rig.Types.Parts = (_, _, _) => Task.FromResult(parts);
+        var completed = await (await native.RegisterFromDirectoryAsync(directory, Target, CancellationToken.None))
+            .AfterInstanceCallsAsync([], RegistryCommits.Immediate);
+
+        completed.BlocksOutcome.Should().Be(BlockSwapOutcome.Live(Target));
+        registrar.IsLate(BlocksOnlyId).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task An_update_to_an_assembly_without_block_registrations_removes_the_old_blocks_live()
+    {
+        const string typeId = "discovery-matcher-fixture";
+        var blocksDirectory = Stage(typeId);
+        var native = rig.NativeRegistrar(rig.Loader(typeId), rig.Registrar());
+        await (await native.RegisterFromDirectoryAsync(blocksDirectory, "1.0.0", CancellationToken.None)).AfterInstanceCallsAsync([], RegistryCommits.Immediate);
+        rig.Blocks.OwnedBy(typeId).Should().NotBeEmpty();
+
+        var plainDirectory = rig.StageInstall("PluginWithDiscoveryMatcher", "PluginWithDiscoveryMatcher.dll", typeId);
+        var plainPath = Path.GetFullPath(Path.Combine(plainDirectory, "PluginWithDiscoveryMatcher.dll"));
+        rig.Paths.Select(typeId, new PluginAssemblyPathSelection.Resolved(plainPath, "2.0.0", false));
+        rig.Types.Parts = (_, _, _) => Task.FromResult(new PluginPartsDescriptor([]));
+        var outcome = await native.RegisterFromDirectoryAsync(plainDirectory, "2.0.0", CancellationToken.None);
+        var completed = await outcome.AfterInstanceCallsAsync([], RegistryCommits.Immediate);
+
+        completed.BlocksOutcome.Should().Be(BlockSwapOutcome.Live("2.0.0"));
+        rig.Blocks.OwnedBy(typeId).Should().BeEmpty();
+        completed.PendingBootOnlyPartKinds.HasFlag(BootOnlyPartKinds.WorkflowBlocks).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_pooled_type_without_block_registrations_that_owns_no_blocks_is_not_described_and_drops_its_late_entry()
+    {
+        const string typeId = "discovery-matcher-fixture";
+        var registrar = rig.Registrar();
+        var plainDirectory = rig.StageInstall("PluginWithDiscoveryMatcher", "PluginWithDiscoveryMatcher.dll", typeId);
+        var plainPath = Path.GetFullPath(Path.Combine(plainDirectory, "PluginWithDiscoveryMatcher.dll"));
+        rig.Paths.Select(typeId, new PluginAssemblyPathSelection.Resolved(plainPath, Target, false));
+        var native = rig.NativeRegistrar(rig.Loader(typeId), registrar);
+
+        var outcome = await native.RegisterFromDirectoryAsync(plainDirectory, Target, CancellationToken.None);
+
+        outcome.Blocks.Should().BeNull();
+        rig.Types.PartsCalls.Should().BeEmpty();
     }
 
     [Fact]

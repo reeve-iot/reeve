@@ -34,7 +34,7 @@ public sealed class PooledPartsRegistrarTests : IDisposable
         var registrar = rig.Registrar([owner]);
 
         registrar.IsHolding.Should().BeTrue();
-        await registrar.RegisterAtBootAsync([owner], CancellationToken.None);
+        await registrar.RegisterAtBootAsync(CancellationToken.None);
 
         rig.Blocks.Find(EchoId).Should().BeOfType<PooledWorkflowBlockFactory>();
         rig.Blocks.OwnerOf(EchoId).Should().Be(PooledPartsRig.FixtureTypeId);
@@ -49,7 +49,7 @@ public sealed class PooledPartsRegistrarTests : IDisposable
         var owner = rig.Owner(version: "4.2.0");
         rig.Types.Parts = (_, _, _) => Task.FromResult(PooledPartsRig.Parts(PooledPartsRig.FixtureBlock(EchoId)));
 
-        await rig.Registrar([owner]).RegisterAtBootAsync([owner], CancellationToken.None);
+        await rig.Registrar([owner]).RegisterAtBootAsync(CancellationToken.None);
 
         rig.Records.Read(PooledPartsRig.FixtureTypeId).Blocks.Should().Be(BlockSwapOutcome.Live("4.2.0"));
         var parts = rig.Ledger.BootOnlyPartsOf(PooledPartsRig.FixtureTypeId)!;
@@ -64,7 +64,7 @@ public sealed class PooledPartsRegistrarTests : IDisposable
         rig.Types.Parts = (_, _, _) => Task.FromResult(
             PooledPartsRig.Parts(PooledPartsRig.FixtureBlock(EchoId), PooledPartsRig.FixtureBlock(SuspendingId)));
 
-        await rig.Registrar([owner]).RegisterAtBootAsync([owner], CancellationToken.None);
+        await rig.Registrar([owner]).RegisterAtBootAsync(CancellationToken.None);
 
         rig.Blocks.Find(EchoId).Should().NotBeNull();
         rig.Blocks.Find(SuspendingId).Should().BeNull();
@@ -83,7 +83,7 @@ public sealed class PooledPartsRegistrarTests : IDisposable
         };
         rig.Types.Parts = (_, _, _) => Task.FromResult(PooledPartsRig.Parts(PooledPartsRig.FixtureBlock(EchoId), unregistered));
 
-        await rig.Registrar([owner]).RegisterAtBootAsync([owner], CancellationToken.None);
+        await rig.Registrar([owner]).RegisterAtBootAsync(CancellationToken.None);
 
         rig.Blocks.Find(EchoId).Should().BeNull();
         rig.Blocks.Find("pool-fixture.unregistered").Should().BeNull();
@@ -104,7 +104,7 @@ public sealed class PooledPartsRegistrarTests : IDisposable
         };
         rig.Types.Parts = (_, _, _) => Task.FromResult(PooledPartsRig.Parts(PooledPartsRig.FixtureBlock(EchoId), broken));
 
-        await rig.Registrar([owner]).RegisterAtBootAsync([owner], CancellationToken.None);
+        await rig.Registrar([owner]).RegisterAtBootAsync(CancellationToken.None);
 
         rig.Blocks.Find(EchoId).Should().BeNull();
         var outcome = rig.Records.Read(PooledPartsRig.FixtureTypeId).Blocks!;
@@ -120,7 +120,7 @@ public sealed class PooledPartsRegistrarTests : IDisposable
         var shared = echo with { BlockTypeId = "pool-fixture.shared", Outputs = [echo.Outputs[0] with { Name = "Text" }] };
         rig.Types.Parts = (_, _, _) => Task.FromResult(PooledPartsRig.Parts(echo, shared));
 
-        await rig.Registrar([owner]).RegisterAtBootAsync([owner], CancellationToken.None);
+        await rig.Registrar([owner]).RegisterAtBootAsync(CancellationToken.None);
 
         rig.Blocks.Find(EchoId).Should().NotBeNull();
         rig.Blocks.Find("pool-fixture.shared").Should().BeNull();
@@ -143,7 +143,7 @@ public sealed class PooledPartsRegistrarTests : IDisposable
         var owner = rig.Owner();
         rig.Paths.Select(owner.PluginTypeId, selection);
 
-        await rig.Registrar([owner]).RegisterAtBootAsync([owner], CancellationToken.None);
+        await rig.Registrar([owner]).RegisterAtBootAsync(CancellationToken.None);
 
         rig.Types.PartsCalls.Should().BeEmpty();
         rig.Blocks.GetAll().Should().BeEmpty();
@@ -165,7 +165,7 @@ public sealed class PooledPartsRegistrarTests : IDisposable
             store, rig.Replicas, new PoolCalls(() => rig.Replicas), new PooledBindings(), rig.Time,
             Options.Create(new PluginPoolsOptions { Default = { Types = [PooledPartsRig.FixtureTypeId] } }), PooledEgressParts.WithoutGates);
 
-        await rig.Registrar([owner], types).RegisterAtBootAsync([owner], CancellationToken.None);
+        await rig.Registrar([owner], types).RegisterAtBootAsync(CancellationToken.None);
 
         rig.Blocks.Find(EchoId).Should().NotBeNull();
         rig.Replicas.TryGetLocal(PoolIds.Default).Should().BeNull("no replica was ever published");
@@ -184,7 +184,7 @@ public sealed class PooledPartsRegistrarTests : IDisposable
             _ => Task.FromResult(PooledPartsRig.Parts(PooledPartsRig.FixtureBlock(EchoId))),
         };
 
-        var boot = registrar.RegisterAtBootAsync([owner], CancellationToken.None);
+        var boot = registrar.RegisterAtBootAsync(CancellationToken.None);
         await rig.Types.WaitForCallAsync(HangGuard);
         registrar.BootPassEnded.Should().BeFalse();
         rig.Time.Advance(PooledPluginTypes.DescribeBudget);
@@ -227,14 +227,8 @@ public sealed class PooledPartsRegistrarTests : IDisposable
     {
         var owner = rig.Owner();
         var registrar = rig.Registrar([owner], safeMode: true);
-        var loadResult = new PluginLoadResult(
-            PluginBootFactories.None, new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]), [], [], [],
-            new HashSet<string>())
-        {
-            PooledBlockOwners = [owner],
-        };
         using var pass = new PooledPartsBootPass(
-            registrar, loadResult, new SafeModeState(true, "test"), new RecordingLog<PooledPartsBootPass>());
+            registrar, new SafeModeState(true, "test"), new RecordingLog<PooledPartsBootPass>());
 
         await pass.StartAsync(CancellationToken.None);
         await pass.ExecuteTask!.WaitAsync(HangGuard);
@@ -250,14 +244,8 @@ public sealed class PooledPartsRegistrarTests : IDisposable
         var owner = rig.Owner();
         rig.Types.Parts = (_, _, _) => Task.FromResult(PooledPartsRig.Parts(PooledPartsRig.FixtureBlock(EchoId)));
         var registrar = rig.Registrar([owner]);
-        var loadResult = new PluginLoadResult(
-            PluginBootFactories.None, new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]), [], [], [],
-            new HashSet<string>())
-        {
-            PooledBlockOwners = [owner],
-        };
         using var pass = new PooledPartsBootPass(
-            registrar, loadResult, new SafeModeState(false, null), new RecordingLog<PooledPartsBootPass>());
+            registrar, new SafeModeState(false, null), new RecordingLog<PooledPartsBootPass>());
 
         var recorded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         rig.Records.Changed += typeId =>
@@ -274,6 +262,155 @@ public sealed class PooledPartsRegistrarTests : IDisposable
         registrar.IsHolding.Should().BeFalse();
         rig.Blocks.Find(EchoId).Should().NotBeNull();
         await pass.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task A_late_owner_racing_a_hot_install_of_a_newer_version_leaves_the_newer_blocks_and_record()
+    {
+        var stale = rig.Owner(version: "1.0.0");
+        var registrar = rig.Registrar([stale]);
+        var echo = PooledPartsRig.Parts(PooledPartsRig.FixtureBlock(EchoId));
+        var staleAnswer = new TaskCompletionSource<PluginPartsDescriptor>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var staleFails = true;
+        rig.Types.Parts = (_, path, _) => path != stale.AssemblyPath
+            ? Task.FromResult(echo)
+            : staleFails ? Task.FromException<PluginPartsDescriptor>(PooledCallFailures.PoolNotRunning()) : staleAnswer.Task;
+        await registrar.RegisterAtBootAsync(CancellationToken.None);
+        await rig.Types.WaitForCallAsync(HangGuard);
+        registrar.IsLate(PooledPartsRig.FixtureTypeId).Should().BeTrue();
+
+        staleFails = false;
+        rig.Replicas.Publish();
+        var late = registrar.RegisterLateAsync(CancellationToken.None);
+        await rig.Types.WaitForCallAsync(HangGuard);
+        var newer = rig.Owner(path: PooledPartsRig.BlocksOnlyPath, version: "2.0.0");
+        var swap = await registrar.PrepareAsync(newer, "2.0.0", BootOnlyPartKinds.None, CancellationToken.None);
+        swap!.Complete([], null, RegistryCommits.Immediate);
+        staleAnswer.SetResult(echo);
+        await late.WaitAsync(HangGuard);
+
+        rig.Blocks.Find(EchoId).Should().BeOfType<PooledWorkflowBlockFactory>().Which.Owner.AssemblyPath.Should().Be(newer.AssemblyPath);
+        rig.Records.Read(PooledPartsRig.FixtureTypeId).Blocks.Should().Be(BlockSwapOutcome.Live("2.0.0"));
+        rig.Ledger.BootOnlyPartsOf(PooledPartsRig.FixtureTypeId)!.TryGetVersion(BootOnlyPartKinds.WorkflowBlocks, out var version).Should().BeTrue();
+        version.Should().Be("2.0.0");
+        registrar.IsLate(PooledPartsRig.FixtureTypeId).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_late_owner_whose_describe_ends_after_the_uninstall_registers_and_records_nothing()
+    {
+        var owner = rig.Owner();
+        var registrar = rig.Registrar([owner]);
+        var echo = PooledPartsRig.Parts(PooledPartsRig.FixtureBlock(EchoId));
+        var answer = new TaskCompletionSource<PluginPartsDescriptor>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var fails = true;
+        rig.Types.Parts = (_, _, _) => fails ? Task.FromException<PluginPartsDescriptor>(PooledCallFailures.PoolNotRunning()) : answer.Task;
+        await registrar.RegisterAtBootAsync(CancellationToken.None);
+        await rig.Types.WaitForCallAsync(HangGuard);
+        fails = false;
+        rig.Replicas.Publish();
+        var late = registrar.RegisterLateAsync(CancellationToken.None);
+        await rig.Types.WaitForCallAsync(HangGuard);
+
+        Uninstall(registrar);
+        answer.SetResult(echo);
+        await late.WaitAsync(HangGuard);
+
+        rig.Blocks.Find(EchoId).Should().BeNull();
+        rig.Records.Read(PooledPartsRig.FixtureTypeId).Blocks.Should().BeNull();
+        registrar.IsLate(PooledPartsRig.FixtureTypeId).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task An_uninstalled_type_s_late_entry_is_never_registered_or_logged_again()
+    {
+        var owner = rig.Owner();
+        var registrar = rig.Registrar([owner]);
+        rig.Types.Parts = (_, _, _) => Task.FromException<PluginPartsDescriptor>(PooledCallFailures.PoolNotRunning());
+        await registrar.RegisterAtBootAsync(CancellationToken.None);
+        await rig.Types.WaitForCallAsync(HangGuard);
+        registrar.IsLate(PooledPartsRig.FixtureTypeId).Should().BeTrue();
+        var logged = rig.Log.At(LogLevel.Error).Count;
+
+        Uninstall(registrar);
+        rig.Types.Parts = (_, _, _) => Task.FromResult(PooledPartsRig.Parts(PooledPartsRig.FixtureBlock(EchoId)));
+        rig.Replicas.Publish();
+        await registrar.RegisterLateAsync(CancellationToken.None).WaitAsync(HangGuard);
+
+        registrar.IsLate(PooledPartsRig.FixtureTypeId).Should().BeFalse();
+        rig.Types.PartsCalls.Should().ContainSingle("only the boot attempt described the type");
+        rig.Blocks.Find(EchoId).Should().BeNull();
+        rig.Records.Read(PooledPartsRig.FixtureTypeId).Blocks.Should().BeNull();
+        rig.Log.At(LogLevel.Error).Should().HaveCount(logged);
+    }
+
+    [Fact]
+    public async Task A_refusal_is_final_it_is_not_retried_and_the_boot_logs_it_once()
+    {
+        var owner = rig.Owner();
+        var unregistered = PooledPartsRig.FixtureBlock(EchoId) with
+        {
+            BlockTypeId = "pool-fixture.unregistered",
+            Inputs = [PooledPartsRig.FixtureBlock(EchoId).Inputs[0] with { Type = "Gadget" }],
+        };
+        rig.Types.Parts = (_, _, _) => Task.FromResult(PooledPartsRig.Parts(unregistered));
+        var registrar = rig.Registrar([owner]);
+
+        await registrar.RegisterAtBootAsync(CancellationToken.None);
+
+        registrar.IsLate(PooledPartsRig.FixtureTypeId).Should().BeFalse();
+        rig.Log.At(LogLevel.Error).Should().ContainSingle();
+        rig.Records.Read(PooledPartsRig.FixtureTypeId).Blocks!.Result.Should().Be(PartSwapResult.NotSwapped);
+    }
+
+    [Fact]
+    public async Task A_block_refused_alone_for_a_shared_port_name_cuts_the_pool_sent_ids_and_names()
+    {
+        var owner = rig.Owner();
+        var echo = PooledPartsRig.FixtureBlock(EchoId);
+        var longText = new string('x', PoolCallLimits.MaxErrorMessageLength * 2);
+        var port = "Port" + longText;
+        var shared = echo with
+        {
+            BlockTypeId = "shared-" + longText,
+            Inputs = [echo.Inputs[0] with { Name = port }],
+            Outputs = [echo.Outputs[0] with { Name = port }],
+        };
+        rig.Types.Parts = (_, _, _) => Task.FromResult(PooledPartsRig.Parts(echo, shared));
+        var registrar = rig.Registrar([owner]);
+
+        await registrar.RegisterAtBootAsync(CancellationToken.None);
+
+        rig.Log.At(LogLevel.Error).Should().ContainSingle().Which.Should().NotContain(longText);
+        rig.Records.Read(PooledPartsRig.FixtureTypeId).Blocks!.Refused.Should().ContainSingle()
+            .Which.Length.Should().BeLessThanOrEqualTo(PoolCallLimits.MaxErrorMessageLength);
+    }
+
+    [Fact]
+    public async Task A_block_refused_for_its_shape_cuts_the_pool_sent_text_in_the_log_and_the_stored_reason()
+    {
+        var owner = rig.Owner();
+        var echo = PooledPartsRig.FixtureBlock(EchoId);
+        var longText = new string('y', PoolCallLimits.MaxErrorMessageLength * 2);
+        var broken = echo with
+        {
+            BlockTypeId = "broken-" + longText,
+            Inputs = [echo.Inputs[0] with { Name = "Port" + longText, Type = "Gadget" + longText }],
+        };
+        rig.Types.Parts = (_, _, _) => Task.FromResult(PooledPartsRig.Parts(echo, broken));
+        var registrar = rig.Registrar([owner]);
+
+        await registrar.RegisterAtBootAsync(CancellationToken.None);
+
+        rig.Log.At(LogLevel.Error).Should().ContainSingle().Which.Should().NotContain(longText);
+        rig.Records.Read(PooledPartsRig.FixtureTypeId).Blocks!.Reason.Should().NotContain(longText);
+    }
+
+    private void Uninstall(PooledPartsRegistrar registrar)
+    {
+        new PooledTypeRelease(rig.Types, new RecordingScopes(), registrar, new RecordingLog<PooledTypeRelease>())
+            .Release(PooledPartsRig.FixtureTypeId);
+        rig.Records.ForgetPartSwaps(PooledPartsRig.FixtureTypeId);
     }
 
     private static async Task<PluginPartsDescriptor> HangAsync(CancellationToken cancellationToken)

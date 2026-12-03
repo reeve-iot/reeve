@@ -1248,8 +1248,8 @@ the loader names today: the plugin type id of the installed manifest whose entry
 the assembly's file name when there is no manifest. An owner is pooled when `IPooledPluginTypes.RunsInPool` says so for
 that id. For a pooled owner the loader constructs no `IWorkflowBlockRegistration` and reads no block declaration, at
 boot, at a hot install and in the install gate, so a block of such a plugin never runs a constructor or a getter in the
-backend. It records a `PooledBlockOwner` (the owner id, the full path of the assembly it chose, the manifest version and
-the permissions the manifest requests) and still marks a type without a plugin factory instanceless. The block kind is
+backend. It records a `PooledBlockOwner` (the owner id, the full path of the assembly it chose, the version and the
+permissions the manifest requests) and still marks a type without a plugin factory instanceless. The block kind is
 left out of the boot-only parts it records and of the parts a hot install declares, so a pooled type's blocks are never
 named as waiting for a restart.
 
@@ -1268,10 +1268,13 @@ has no blocks until a version that describes them is installed. In process the s
 2. It asks `ResolvePartsAsync` for the description, which reads the stored descriptor of the assembly hash and asks the
    pool only on a miss, and builds one block factory per described block. The factory answers every member of
    `IWorkflowBlockFactory` from the descriptor, a port type through the parser a declaration in process goes through;
-   its `Source` is the descriptor's, else the owner id and the manifest version.
+   its `Source` is the descriptor's, else the owner id and the owner's version. The owner's version is the one the
+   loader gives a block registration in process: the type's database pin at boot (none for an adopted install without a
+   record) and the install's target version at a hot install, so the ledger and the block outcome carry it too.
 3. It checks each block with the shape check the loader runs in process. A port type that is not registered, an alias, a
    reserved name or a port type text that does not parse refuses all blocks of the owner, as the loader declines the
-   whole plugin for one defective block. A block whose input and output share a name is refused alone, naming the port,
+   whole plugin for one defective block. Such a refusal is final: it is not retried, and the owner has no blocks until
+   another version is installed. A block whose input and output share a name is refused alone, naming the port,
    because the engine keeps one type for a name.
 4. It hands the factories to the block swap a native hot install uses. The block registry applies its own rules to each
    block (no control flow, no reserved script id, no shadowing of another owner's block) and refuses a block alone, so
@@ -1283,10 +1286,18 @@ has no blocks until a version that describes them is installed. In process the s
 At boot the pass `PooledPartsBootPass` registers the owners of the boot load after the pool supervisor starts. It does
 nothing in safe mode. An owner whose description is stored registers without the pool; the others wait for the local
 replica, all within one `PooledPluginTypes.DescribeBudget` (30 s) from the start of the pass. An owner not registered
-when the budget ends is logged as an error with its id and registers late. A hot install whose describe fails, or whose
-blocks are refused, records `blocks not swapped` with the reason and also registers late. The late pass waits for the
-local replica, tries the owners on the late list, and when owners remain waits for that replica to be lost before it
+when the budget ends is logged as an error with its id and registers late. A hot install whose describe fails (the pool
+is not running or the budget ended) records `blocks not swapped` with the reason and also registers late. A refusal (the
+installed-assembly outcome, a defective shape, a port type that does not read, or the shared port name of every block)
+is not a failed describe: it is logged once, recorded as `blocks not swapped` and not retried. The late pass waits for
+the local replica, tries the owners on the late list, and when owners remain waits for that replica to be lost before it
 waits for the next one.
+
+The backend commits a boot or late registration only while its owner is still the current one of the type, under the
+type's activation gate. A hot install or update of the type makes its own owner the current one and drops the type's
+late entry, and an uninstall drops both, so a describe that ends after a newer install or an uninstall registers
+nothing and records nothing. A hot install can run while the boot pass runs: the install events wait for the end of the
+plugin boot (`PluginRuntimeRecords.WaitForBootAsync`), which does not wait for this pass.
 
 Workflow execution waits for the boot pass. The engine starts before plugins register, and a run that resumes at a
 block that is not registered yet is abandoned for good, so `IWorkflowBootHold` holds the execution gate
@@ -1298,14 +1309,16 @@ The hold lasts until every owner is registered or refused or the budget ended, a
 descriptions are all stored holds nothing, and a boot without pooled owners holds nothing. A run refused in that window
 is skipped, not queued, so a trigger that fires in it is lost, as in safe mode.
 
-An update registers the new description through the swap above. The pool retires the old context when its last scope
-closes and the backend sends no release. An uninstall retires the blocks through the retirement of native blocks
+An update registers the new description through the swap above. A pooled owner's update goes through it whether or not
+the new assembly still declares a block registration: one that declares none removes the old blocks live. The pool
+retires the old context when its last scope closes and the backend sends no release. An uninstall retires the blocks
+through the retirement of native blocks
 ([an uninstall retires a native plugin's
 blocks](#an-uninstall-retires-a-native-plugins-blocks-once-no-live-run-uses-them)), which starts only for a type with
 registered blocks, and releases the type's context in the pool for every pooled type, whether or not it has blocks:
-`IPooledTypeRelease` starts `plugin.type.release` and does not wait for it, and a release that fails is logged as a
-warning naming the type, so the context then stays loaded until the pool's session ends. The pool retires a released
-context when its last scope closes, so an execution still running ends on it.
+`IPooledTypeRelease` drops the type's late entry, starts `plugin.type.release` and does not wait for it, and a release
+that fails is logged as a warning naming the type, so the context then stays loaded until the pool's session ends. The
+pool retires a released context when its last scope closes, so an execution still running ends on it.
 
 ### A pooled plugin's host services
 

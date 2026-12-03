@@ -3,6 +3,7 @@ using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
 using Reeve.Tests.Shared;
 using ReeveWorkflow.Abstractions;
 using Xunit;
@@ -86,6 +87,18 @@ public sealed class PooledWorkflowBlockFactoryTests : IDisposable
         var act = () => new PooledWorkflowBlockFactory(rig.Owner(), broken);
 
         act.Should().Throw<InvalidOperationException>().Which.Message.Should().Contain("'Text'").And.Contain("Collection<");
+    }
+
+    [Fact]
+    public void A_port_type_text_that_the_pool_sent_long_is_cut_in_the_exception()
+    {
+        var descriptor = PooledPartsRig.FixtureBlock(EchoId);
+        var longText = new string('z', PoolCallLimits.MaxErrorMessageLength * 2);
+        var broken = descriptor with { Inputs = [descriptor.Inputs[0] with { Name = "Port" + longText, Type = "Collection<" + longText }] };
+
+        var act = () => new PooledWorkflowBlockFactory(rig.Owner(), broken);
+
+        act.Should().Throw<InvalidOperationException>().Which.Message.Length.Should().BeLessThanOrEqualTo(PoolCallLimits.MaxErrorMessageLength);
     }
 
     private static IEnumerable<string> Shapes(IEnumerable<BlockPortDefinition> ports) =>

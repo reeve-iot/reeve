@@ -6,7 +6,6 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 internal sealed class PooledPartsBootPass(
     PooledPartsRegistrar registrar,
-    PluginLoadResult loadResult,
     ISafeModeState safeMode,
     ILogger<PooledPartsBootPass> logger) : BackgroundService
 {
@@ -20,7 +19,7 @@ internal sealed class PooledPartsBootPass(
         await Task.Yield();
         try
         {
-            await registrar.RegisterAtBootAsync(loadResult.PooledBlockOwners, stoppingToken).ConfigureAwait(false);
+            await registrar.RegisterAtBootAsync(stoppingToken).ConfigureAwait(false);
             while (!stoppingToken.IsCancellationRequested)
             {
                 await registrar.WaitForLateOwnersAsync(stoppingToken).ConfigureAwait(false);

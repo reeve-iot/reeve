@@ -137,6 +137,8 @@ internal sealed class PooledPartsRig : IDisposable
 
     public FakeTimeProvider Time { get; } = new();
 
+    public PluginTypeActivationGate Gate { get; } = new();
+
     public RecordingLog<WorkflowBlockRegistry> BlockLogCapture { get; } = new();
 
     public RecordingLog<PooledPartsRegistrar> Log { get; } = new();
@@ -172,7 +174,7 @@ internal sealed class PooledPartsRig : IDisposable
         IReadOnlyList<PooledBlockOwner>? bootOwners = null, IPooledPluginTypes? types = null, bool safeMode = false) =>
         new(
             types ?? Types, Paths, TestTypeRegistry.Create(), Blocks, Ledger, Records, Replicas,
-            new SafeModeState(safeMode, safeMode ? "test" : null), Time, Log, bootOwners ?? []);
+            new SafeModeState(safeMode, safeMode ? "test" : null), Time, Gate, Log, bootOwners ?? []);
 
     public PluginLoader Loader(params string[] pooledTypes) =>
         new(

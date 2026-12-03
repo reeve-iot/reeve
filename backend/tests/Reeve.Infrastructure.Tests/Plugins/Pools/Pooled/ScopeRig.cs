@@ -38,6 +38,7 @@ internal sealed class ScopeRig : IAsyncDisposable
     private readonly CountingSignals signals = new();
     private readonly List<string> files = [];
     private readonly List<PooledScope> opened = [];
+    private readonly TaskCompletionSource<TypeReleaseRequest> firstRelease = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private ScopeRig(PooledEgressParts parts, string[] listed)
     {
@@ -100,6 +101,8 @@ internal sealed class ScopeRig : IAsyncDisposable
     public ConcurrentQueue<ScopeRef> Closed { get; } = new();
 
     public ConcurrentQueue<TypeReleaseRequest> Released { get; } = new();
+
+    public Task<TypeReleaseRequest> FirstRelease => firstRelease.Task;
 
     public RecordingPoolCaller CallerOf(PoolReplica replica) => replicas.CallerOf(replica.ReplicaId);
 
@@ -220,6 +223,7 @@ internal sealed class ScopeRig : IAsyncDisposable
         session.Handle(ScopeTargets.Release, PoolPluginJson.Default.TypeReleaseRequest, empty, (request, _, _) =>
         {
             Released.Enqueue(request);
+            firstRelease.TrySetResult(request);
             return FailRelease ? throw new PoolCallException("plugin_failed", "The fixture refuses to release.") : Task.FromResult(new PoolEmpty());
         });
         session.Handle(EchoTarget, empty, empty, (_, context, _) =>

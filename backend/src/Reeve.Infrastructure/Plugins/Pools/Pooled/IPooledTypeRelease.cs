@@ -10,10 +10,12 @@ public interface IPooledTypeRelease
 internal sealed class PooledTypeRelease(
     IPooledPluginTypes types,
     IPooledScopes scopes,
+    PooledPartsRegistrar parts,
     ILogger<PooledTypeRelease> logger) : IPooledTypeRelease
 {
     public void Release(string pluginTypeId)
     {
+        parts.Forget(pluginTypeId);
         if (!types.RunsInPool(pluginTypeId))
         {
             return;

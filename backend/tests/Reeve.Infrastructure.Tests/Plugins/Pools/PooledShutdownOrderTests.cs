@@ -28,6 +28,7 @@ public sealed class PooledShutdownOrderTests : PooledManagerTestBase, IAsyncLife
     private readonly PooledBindings instances = new();
     private readonly PoolHostFakes fakes = PoolHostFakes.Create();
     private readonly List<ProbeFile> probes = [];
+    private readonly Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.PooledPartsRig partsRig = new();
     private DefaultPoolSupervisor? supervisor;
     private IHost? host;
 
@@ -55,6 +56,7 @@ public sealed class PooledShutdownOrderTests : PooledManagerTestBase, IAsyncLife
         {
             await launcher.KillAllAndWaitAsync();
             supervisor?.Dispose();
+            partsRig.Dispose();
             foreach (var probe in probes)
             {
                 probe.Dispose();
@@ -128,7 +130,7 @@ public sealed class PooledShutdownOrderTests : PooledManagerTestBase, IAsyncLife
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton(new PluginLoadResult(
             PluginBootFactories.None, new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([]), [], [], [], new HashSet<string>()));
-        services.AddSingleton(new Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.PooledPartsRig().Registrar());
+        services.AddSingleton(partsRig.Registrar());
         services.AddPluginPoolHostedServices();
     }
 }

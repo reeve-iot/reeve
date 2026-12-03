@@ -1,5 +1,6 @@
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
 using ReeveWorkflow.Abstractions;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
@@ -83,7 +84,8 @@ internal sealed class PooledWorkflowBlockFactory : IPluginScopedBlockFactory
     {
         if (!PortValueType.TryParseDeclaration(port.Type, out var type, out var error))
         {
-            throw new InvalidOperationException($"The port '{port.Name}' declares the type '{port.Type}', which does not read as a port type: {error}");
+            throw new InvalidOperationException(
+                PoolCallLimits.CutMessage($"The port '{port.Name}' declares the type '{port.Type}', which does not read as a port type: {error}"));
         }
 
         return new BlockPortDefinition(port.Name, port.DisplayName, type, port.IsRequired, port.AllowedValues)
