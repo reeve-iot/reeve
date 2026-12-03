@@ -275,7 +275,7 @@ public sealed class PoolRemoteReadStreamTests
     {
         var (stream, caller) = await OpenAsync(
             new StorageReadOpenResponse(true, Handle, 10, Pattern(4), false),
-            new PoolCallException(HandleCodes.Unknown, "The instance holds no such handle."));
+            new PoolCallException(HandleCodes.Unknown, "The binding holds no such handle."));
         var buffer = new byte[4];
         (await stream.ReadAsync(buffer)).Should().Be(4);
 

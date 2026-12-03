@@ -95,7 +95,7 @@ public sealed class PoolStorageFaultsTests
         var caller = new ScriptedStorageCaller();
         var handle = Guid.NewGuid();
         caller.Script(StorageTargets.ListOpen, new StorageListResponse(handle, ["a"], false));
-        caller.Script(StorageTargets.ListNext, new PoolCallException(HandleCodes.Unknown, "The instance holds no such handle."));
+        caller.Script(StorageTargets.ListNext, new PoolCallException(HandleCodes.Unknown, "The binding holds no such handle."));
 
         var keys = new List<string>();
         var enumerate = async () =>
