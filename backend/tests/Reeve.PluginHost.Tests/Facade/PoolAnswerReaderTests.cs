@@ -4,6 +4,7 @@ using Reeve.Adapters.Protocol;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
 using Xunit;
 
 namespace Reeve.PluginHost.Tests.Facade;
@@ -28,8 +29,7 @@ public sealed class PoolAnswerReaderTests
     {
         var failure = await Assert.ThrowsAnyAsync<Exception>(read);
 
-        failure.Should().BeOfType<HostCallFailedException>();
-        failure.Should().NotBeAssignableTo<ArgumentException>();
+        failure.Should().BeOfType<HostCallFailedException>().Which.Code.Should().Be(PoolCallCodes.MalformedResponse);
     }
 
     [Fact]

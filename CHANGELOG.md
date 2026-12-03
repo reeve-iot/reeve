@@ -38,7 +38,7 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   deadline. `TryAcquireAsync` throws until the instance has been created, and an instance holds at most 256 leases. A
   pool that does not acknowledge a lost lease within 2 s is killed and restarted, and the instances of a lost pool
   restart once its process has exited or after 5 s. With a type listed, the host refuses to start when the
-  `ClusterMutex` timing leaves less than 10 s of validity after a renewal interval. See
+  `ClusterMutex` timing leaves less than 12 s of validity after a renewal interval. See
   [a pooled plugin's connection lease](docs/architecture/plugins.md#a-pooled-plugin-holds-its-connection-lease-through-the-backend).
 
 ### Removed

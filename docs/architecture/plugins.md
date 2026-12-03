@@ -885,8 +885,9 @@ previous copy that is still running in the pool, is refused `instance_unknown` i
 handler runs, so a copy that outlives its replacement reaches none of the new copy's leases, handles, subscriptions or
 refresh context. The OAuth refresh context registered through `host.oauth.refresh-context.set` belongs to the binding
 that registered it: the clear of another binding, or the unbind of a replaced one, leaves it in place. In the pool,
-the host services of an instance are closed after its dispose: every host call made through them afterwards throws
-`ObjectDisposedException` without reaching the backend.
+the host services of an instance are closed once the plugin's dispose has returned or thrown: every host call made
+through them afterwards throws `ObjectDisposedException` without reaching the backend. A dispose that never returns
+leaves them open until the instance is abandoned, and the backend's binding check alone stops such a copy.
 A facade that throws fails only that call, so the session carries on, and the
 failure travels as a code with string data. `HostFaultMapping` maps `PluginPermissionDeniedException` to
 `permission_denied` (data `permission`), `PeerPluginNotAvailableException` to `peer_not_available` (data `pluginTypeId`
@@ -1344,8 +1345,8 @@ between.
 Whenever the backend's mutex for a lease fires `Lost`, the backend tells the pool with `plugin.lease.lost`, a reserved
 call with a 2 s deadline (`PooledLeaseLimits.LossDeliveryDeadline`) that counts toward neither the 48 nor the 16 of the
 instance and waits behind no urgent call. Leases of one instance that are lost within 50 ms
-(`PooledLeaseLimits.LossBatchWindow`) of the first loss that opens the window travel in one notice, which lists them all; the 2 s count from the
-moment the notice is sent. The
+(`PooledLeaseLimits.LossBatchWindow`) of the first loss that opens the window travel in one notice, which lists them
+all; the 2 s count from the end of that 50 ms window, once the notice enters the gate. The
 backend does not dispose the lease: the pool releases it once the plugin has closed the connection, as an in-process
 plugin does. An answer, or the failure `instance_unknown`, is an acknowledgement. Anything else, no answer within 2 s
 included, abandons the replica: the backend logs at Warning "The pool did not acknowledge that a connection lease of the

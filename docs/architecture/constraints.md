@@ -326,7 +326,9 @@ for an instance another replica or another pool runs. The instance id names the 
 `PooledBinding` has a `BindingId` that the backend issues and sends in `plugin.create`, the pool sends it in the
 request meta (`binding`) of every host call, and `HostEndpoints.Handle` refuses with `instance_unknown` a call whose
 binding is absent, is not a `Guid` in `N` format or is not the bound one. A copy that outlives its replacement therefore
-acts on nothing of the new copy. That check is the only one: an endpoint set never makes its own, and a new host call
+acts on nothing of the new copy. That check is the only one an endpoint makes of the binding meta: an endpoint set
+never makes its own (the refresh-context registry alone re-checks the binding under its lock, so that a set that raced
+a replacement does not land), and a new host call
 reaches the backend through `HostCalls` in the pool and `HostEndpoints.Handle` in the backend.
 
 ### What a pooled instance has open in the backend is a handle keyed by its binding
