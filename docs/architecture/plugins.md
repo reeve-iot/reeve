@@ -1290,11 +1290,10 @@ when the budget ends is logged as an error with its id and registers late. A hot
 is not running or the budget ended) records `blocks not swapped` with the reason and also registers late. A refusal of the
 whole owner (the installed-assembly outcome, a defective shape or a port type that does not read) is not a failed
 describe: it is logged once, recorded as `blocks not swapped` and not retried. A block whose port is both an input and an
-output, or whose block type id, port name, scope variable name, configuration field name or sub-canvas name is longer
-than `PoolCallLimits.MaxErrorMessageLength`, is refused alone with the cut text: the other blocks register and the
-outcome is live with the refused block named. The late pass waits for
-the local replica, tries the owners on the late list, and when owners remain waits for that replica to be lost before it
-waits for the next one.
+output, or any text of whose description (an id, a name, a type text, a label, a default value, an allowed value, a
+description) is longer than `PoolCallLimits.MaxErrorMessageLength`, is refused alone with the cut text: the other blocks
+register and the outcome is live with the refused block named. The late pass waits for the local replica, tries the
+owners on the late list, and when owners remain waits for that replica to be lost before it waits for the next one.
 
 The backend commits a boot or late registration only while its owner is still the current one of the type, under the
 type's activation gate. A hot install or update of the type makes its own owner the current one and drops the type's

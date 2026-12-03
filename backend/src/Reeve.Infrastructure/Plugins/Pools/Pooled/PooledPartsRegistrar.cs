@@ -100,10 +100,10 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
                 continue;
             }
 
-            if (OverLongName(descriptor) is { } overLong)
+            if (OverLongText(descriptor) is { } overLong)
             {
                 logger.LogError(
-                    "Refusing the pooled block '{BlockTypeId}' of '{PluginTypeId}': the name '{Name}' is longer than {Limit} characters. The plugin's other blocks load.",
+                    "Refusing the pooled block '{BlockTypeId}' of '{PluginTypeId}': the text '{Text}' is longer than {Limit} characters. The plugin's other blocks load.",
                     blockTypeId, owner.PluginTypeId, Cut(overLong), PoolCallLimits.MaxErrorMessageLength);
                 refused.Add(blockTypeId);
                 continue;
@@ -333,17 +333,84 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
     private static bool SamePath(string left, string right) =>
         string.Equals(Path.GetFullPath(left), Path.GetFullPath(right), OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
 
-    private static string? OverLongName(BlockTypeDescriptor descriptor)
+    private static string? OverLongText(BlockTypeDescriptor descriptor) =>
+        TextsOf(descriptor).FirstOrDefault(text => text.Length > PoolCallLimits.MaxErrorMessageLength);
+
+    private static IEnumerable<string> TextsOf(BlockTypeDescriptor descriptor)
     {
-        var ports = descriptor.Inputs.Concat(descriptor.Outputs)
-            .Concat(descriptor.SubCanvases.SelectMany(canvas => canvas.Inputs.Concat(canvas.Outputs)))
-            .ToArray();
-        var names = new[] { descriptor.BlockTypeId }
-            .Concat(ports.Select(port => port.Name))
-            .Concat(ports.SelectMany(port => port.ScopeVariables.Select(variable => variable.Name)))
-            .Concat(descriptor.ConfigurationSchema.Select(field => field.Name))
-            .Concat(descriptor.SubCanvases.Select(canvas => canvas.Name));
-        return names.FirstOrDefault(name => name.Length > PoolCallLimits.MaxErrorMessageLength);
+        yield return descriptor.BlockTypeId;
+        yield return descriptor.DisplayName;
+        yield return descriptor.Description;
+        yield return descriptor.Category;
+        if (descriptor.Source is { } source)
+        {
+            yield return source;
+        }
+
+        if (descriptor.RunsWorkflowFrom is { } runsWorkflowFrom)
+        {
+            yield return runsWorkflowFrom;
+        }
+
+        foreach (var text in descriptor.Inputs.Concat(descriptor.Outputs).SelectMany(TextsOf))
+        {
+            yield return text;
+        }
+
+        foreach (var field in descriptor.ConfigurationSchema)
+        {
+            yield return field.Name;
+            yield return field.Label;
+            if (field.DefaultValue is { } defaultValue)
+            {
+                yield return defaultValue;
+            }
+
+            if (field.Description is { } description)
+            {
+                yield return description;
+            }
+
+            foreach (var allowed in field.AllowedValues ?? [])
+            {
+                yield return allowed;
+            }
+        }
+
+        foreach (var parameter in descriptor.TypeParameters)
+        {
+            yield return parameter.Name;
+            foreach (var constraint in parameter.Constraints)
+            {
+                yield return constraint;
+            }
+        }
+
+        foreach (var canvas in descriptor.SubCanvases)
+        {
+            yield return canvas.Name;
+            foreach (var text in canvas.Inputs.Concat(canvas.Outputs).SelectMany(TextsOf))
+            {
+                yield return text;
+            }
+        }
+    }
+
+    private static IEnumerable<string> TextsOf(BlockPortDescriptor port)
+    {
+        yield return port.Name;
+        yield return port.DisplayName;
+        yield return port.Type;
+        foreach (var allowed in port.AllowedValues ?? [])
+        {
+            yield return allowed;
+        }
+
+        foreach (var variable in port.ScopeVariables)
+        {
+            yield return variable.Name;
+            yield return variable.Type;
+        }
     }
 
     private static string? SharedPortName(BlockTypeDescriptor descriptor) =>
