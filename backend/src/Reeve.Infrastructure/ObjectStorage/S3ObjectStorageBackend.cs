@@ -162,63 +162,54 @@ internal sealed class S3ObjectStorageBackend : IObjectStorageBackend, IDisposabl
         Stream uploadStream;
         bool ownUploadStream = false;
         HintedUploadStream? streamingUpload = null;
-        try
+        if (sensitive)
         {
-            if (sensitive)
-            {
-                var plaintext = await ReadCappedAsync(data, size, cap, ct).ConfigureAwait(false);
-                writtenSize = plaintext.Length;
-                var ciphertext = _encryptor.Encrypt(plaintext);
-                uploadStream = new MemoryStream(ciphertext, writable: false);
-                ownUploadStream = true;
-            }
-            else if (size is { } hintForUpload && hintForUpload > 0 && hintForUpload <= cap)
-            {
-                streamingUpload = new HintedUploadStream(data, cap, hintForUpload);
-                uploadStream = streamingUpload;
-                writtenSize = hintForUpload;
-            }
-            else
-            {
-                var buffered = await ReadCappedAsync(data, size, cap, ct).ConfigureAwait(false);
-                writtenSize = buffered.Length;
-                uploadStream = new MemoryStream(buffered, writable: false);
-                ownUploadStream = true;
-            }
-
-            var putRequest = new PutObjectRequest
-            {
-                BucketName = cfg.Bucket,
-                Key = objectKey,
-                InputStream = uploadStream,
-                AutoCloseStream = false,
-                DisablePayloadSigning = false,
-                DisableDefaultChecksumValidation = false,
-            };
-
-            putRequest.Metadata.Add(ShortKeyOriginalKey, key);
-            putRequest.Metadata.Add(ShortKeySensitive, sensitive ? "true" : "false");
-            putRequest.Metadata.Add(ShortKeySizeBytes, writtenSize.ToString(CultureInfo.InvariantCulture));
-            putRequest.Metadata.Add(ShortKeyCreatedUtc, createdUtc.UtcDateTime.ToString("O", CultureInfo.InvariantCulture));
-            putRequest.Metadata.Add(ShortKeyUpdatedUtc, now.UtcDateTime.ToString("O", CultureInfo.InvariantCulture));
-
-            if (sensitive || ownUploadStream)
-            {
-                putRequest.Headers.ContentLength = uploadStream.Length;
-            }
-            else if (streamingUpload is not null)
-            {
-                putRequest.Headers.ContentLength = writtenSize;
-            }
-
-            await client.PutObjectAsync(putRequest, ct).ConfigureAwait(false);
+            var plaintext = await ReadCappedAsync(data, size, cap, ct).ConfigureAwait(false);
+            writtenSize = plaintext.Length;
+            var ciphertext = _encryptor.Encrypt(plaintext);
+            uploadStream = new MemoryStream(ciphertext, writable: false);
+            ownUploadStream = true;
         }
-        finally
+        else if (size is { } hintForUpload && hintForUpload > 0 && hintForUpload <= cap)
         {
-            if (ownUploadStream)
-            {
-            }
+            streamingUpload = new HintedUploadStream(data, cap, hintForUpload);
+            uploadStream = streamingUpload;
+            writtenSize = hintForUpload;
         }
+        else
+        {
+            var buffered = await ReadCappedAsync(data, size, cap, ct).ConfigureAwait(false);
+            writtenSize = buffered.Length;
+            uploadStream = new MemoryStream(buffered, writable: false);
+            ownUploadStream = true;
+        }
+
+        var putRequest = new PutObjectRequest
+        {
+            BucketName = cfg.Bucket,
+            Key = objectKey,
+            InputStream = uploadStream,
+            AutoCloseStream = false,
+            DisablePayloadSigning = false,
+            DisableDefaultChecksumValidation = false,
+        };
+
+        putRequest.Metadata.Add(ShortKeyOriginalKey, key);
+        putRequest.Metadata.Add(ShortKeySensitive, sensitive ? "true" : "false");
+        putRequest.Metadata.Add(ShortKeySizeBytes, writtenSize.ToString(CultureInfo.InvariantCulture));
+        putRequest.Metadata.Add(ShortKeyCreatedUtc, createdUtc.UtcDateTime.ToString("O", CultureInfo.InvariantCulture));
+        putRequest.Metadata.Add(ShortKeyUpdatedUtc, now.UtcDateTime.ToString("O", CultureInfo.InvariantCulture));
+
+        if (sensitive || ownUploadStream)
+        {
+            putRequest.Headers.ContentLength = uploadStream.Length;
+        }
+        else if (streamingUpload is not null)
+        {
+            putRequest.Headers.ContentLength = writtenSize;
+        }
+
+        await client.PutObjectAsync(putRequest, ct).ConfigureAwait(false);
     }
 
     public async Task<bool> DeleteAsync(string ns, string key, CancellationToken ct)
