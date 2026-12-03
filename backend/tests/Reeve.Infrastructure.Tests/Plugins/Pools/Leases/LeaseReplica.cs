@@ -147,13 +147,14 @@ internal sealed class LeaseReplica : IAsyncDisposable
     public Task<PoolReplica> ReplicaAsync() =>
         Supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).GuardedAsync($"a pool replica to be published on {Name}");
 
-    public async Task<LeaseInstance> StartInstanceAsync(Guid instanceId, ProbeFile probe, string resource = LeaseCluster.Resource, int retryMs = 50, string? holdRelease = null)
+    public async Task<LeaseInstance> StartInstanceAsync(Guid instanceId, ProbeFile probe, string resource = LeaseCluster.Resource, string? holdRelease = null)
     {
         var fakes = PoolHostFakes.Create();
         var ownership = new PluginConnectionOwnership(Mutexes, HolderCalls, LeaseCluster.PluginTypeId, instanceId);
         fakes.Host.Has<IPluginConnectionOwnership>().Returns(true);
         fakes.Host.TryGet<IPluginConnectionOwnership>().Returns(ownership);
-        var config = new Dictionary<string, string> { ["resource"] = resource, ["probe"] = probe.Path, ["retry-ms"] = retryMs.ToString() };
+        var retryGate = Path.Combine(Path.GetDirectoryName(probe.Path)!, $"retry-{instanceId:N}-{Guid.NewGuid():N}.gate");
+        var config = new Dictionary<string, string> { ["resource"] = resource, ["probe"] = probe.Path, ["retry-gate"] = retryGate };
         if (holdRelease is not null)
         {
             config["hold-release"] = holdRelease;
@@ -162,7 +163,7 @@ internal sealed class LeaseReplica : IAsyncDisposable
         var plugin = (PooledPlugin)factory.Create(instanceId, config, fakes.Host);
         running[instanceId] = plugin;
         await plugin.StartAsync(CancellationToken.None).GuardedAsync($"instance {instanceId:N} to start on {Name}");
-        return new LeaseInstance(instanceId, plugin, ownership, probe, PluginHolderCalls.LeaseKey(LeaseCluster.PluginTypeId, instanceId, resource), resource);
+        return new LeaseInstance(instanceId, plugin, ownership, probe, PluginHolderCalls.LeaseKey(LeaseCluster.PluginTypeId, instanceId, resource), resource, retryGate);
     }
 
     public async Task StopInstanceAsync(LeaseInstance instance)
@@ -262,7 +263,16 @@ internal sealed class LeaseReplica : IAsyncDisposable
     }
 }
 
-internal sealed record LeaseInstance(Guid InstanceId, PooledPlugin Plugin, IPluginConnectionOwnership Ownership, ProbeFile Probe, string LeaseKey, string Resource)
+internal sealed record LeaseInstance(Guid InstanceId, PooledPlugin Plugin, IPluginConnectionOwnership Ownership, ProbeFile Probe, string LeaseKey, string Resource, string RetryGate)
 {
+    private long retriesAllowed;
+
+    public void AllowRetry()
+    {
+        var pending = RetryGate + ".next";
+        File.WriteAllText(pending, Interlocked.Increment(ref retriesAllowed).ToString());
+        File.Move(pending, RetryGate, overwrite: true);
+    }
+
     public IInputPlugin Input => Plugin.TryGetCapability<IInputPlugin>()!;
 }

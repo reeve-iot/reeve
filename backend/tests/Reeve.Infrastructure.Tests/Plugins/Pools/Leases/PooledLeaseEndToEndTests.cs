@@ -138,6 +138,8 @@ public sealed class PooledLeaseEndToEndTests
             child.Kill();
         }
 
+        await cluster.Observed.WhenReleasedAsync(held.LeaseKey);
+        waiting.AllowRetry();
         await waiting.Probe.WaitForAsync("acquired", "the peer's plugin to acquire the lease the holder's pool left");
         var events = cluster.Observed.Events;
         var released = events.First(slot => slot.Kind == "release" && slot.Key == held.LeaseKey);
@@ -172,6 +174,7 @@ public sealed class PooledLeaseEndToEndTests
         var first = await backend.StartInstanceAsync(instanceId, probe);
         await probe.WaitForAsync("acquired", "the first run to acquire its connection lease");
         await backend.StopInstanceAsync(first);
+        await cluster.Observed.WhenReleasedAsync(first.LeaseKey);
 
         await backend.StartInstanceAsync(instanceId, probe);
 

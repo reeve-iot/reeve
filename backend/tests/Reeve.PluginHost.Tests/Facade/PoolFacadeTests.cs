@@ -15,6 +15,8 @@ namespace Reeve.PluginHost.Tests.Facade;
 
 public sealed class PoolFacadeTests
 {
+    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
+
     [Fact]
     public async Task A_host_call_of_an_instance_arrives_with_its_lane_and_owner()
     {
@@ -77,9 +79,9 @@ public sealed class PoolFacadeTests
         await rig.CreateAsync(rig.CreateRequest(id, null, ("emit", "burst:500")));
         var start = rig.StartInstanceAsync(id);
 
-        await hold.Entered;
+        await hold.Entered.WaitAsync(HangGuard);
         hold.Release();
-        await start;
+        await start.WaitAsync(HangGuard);
         await rig.WaitForLogAsync("burst ok");
 
         var numbers = rig.Recorded<DeviceEventRequest>().Select(@event => JsonDocument.Parse(@event.StateJson!).RootElement.GetProperty("n").GetInt32()).ToList();

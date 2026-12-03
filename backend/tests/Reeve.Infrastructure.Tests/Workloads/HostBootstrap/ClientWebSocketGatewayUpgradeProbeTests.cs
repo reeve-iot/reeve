@@ -9,7 +9,7 @@ namespace Reeve.Infrastructure.Tests.Workloads.HostBootstrap;
 public sealed class ClientWebSocketGatewayUpgradeProbeTests
 {
     private static readonly ClientWebSocketGatewayUpgradeProbe Probe =
-        new(NullLogger<ClientWebSocketGatewayUpgradeProbe>.Instance, TimeSpan.FromSeconds(5), Reeve.Infrastructure.Security.HostTlsTrust.None);
+        new(NullLogger<ClientWebSocketGatewayUpgradeProbe>.Instance, TimeSpan.FromSeconds(5), Reeve.Infrastructure.Security.HostTlsTrust.None, new FakeTimeProvider());
 
     [Fact]
     public async Task A_status_at_the_base_url_leaves_the_upgrade_unchecked()

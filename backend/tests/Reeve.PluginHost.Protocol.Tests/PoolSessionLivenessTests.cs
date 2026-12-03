@@ -11,6 +11,8 @@ namespace Reeve.PluginHost.Protocol.Tests;
 
 public sealed class PoolSessionLivenessTests
 {
+    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
+
     private const int HeartbeatFrameBytes = 5;
 
     [Fact]
@@ -120,7 +122,7 @@ public sealed class PoolSessionLivenessTests
         _ = rig.RunA();
         _ = rig.RunB();
         var call = rig.A.CallAsync("park", Json("null"));
-        await started.Task;
+        await started.Task.WaitAsync(HangGuard);
 
         await rig.Streams.BOutput.DisposeAsync();
 
@@ -145,7 +147,7 @@ public sealed class PoolSessionLivenessTests
         _ = rig.RunA();
         var runB = rig.RunB();
         _ = rig.A.CallAsync("park", Json("null"));
-        await started.Task;
+        await started.Task.WaitAsync(HangGuard);
 
         await rig.StopB.CancelAsync();
 
@@ -169,7 +171,7 @@ public sealed class PoolSessionLivenessTests
         var run = rig.RunA();
         var request = PoolProtocolJson.ToFrame(PoolFrameKind.Request, new PoolRequest(1, "park", Json("null"), null, null), PoolProtocolJson.Default.PoolRequest);
         await rig.WriteToA(request);
-        await started.Task;
+        await started.Task.WaitAsync(HangGuard);
 
         await rig.WriteToA(request);
 
@@ -293,10 +295,10 @@ public sealed class PoolSessionLivenessTests
         var runB = rig.RunB();
         using var cancellation = new CancellationTokenSource();
         var cancelled = rig.A.CallAsync("park", Json("null"), cancellationToken: cancellation.Token);
-        await started.Task;
+        await started.Task.WaitAsync(HangGuard);
 
         await cancellation.CancelAsync();
-        await callbackRan.Task;
+        await callbackRan.Task.WaitAsync(HangGuard);
 
         var awaiting = () => cancelled;
         await awaiting.Should().ThrowAsync<OperationCanceledException>();
@@ -320,7 +322,7 @@ public sealed class PoolSessionLivenessTests
         _ = rig.RunA();
         _ = rig.RunB();
         var call = rig.A.CallAsync("park", Json("null"), deadline: TimeSpan.FromSeconds(2));
-        await started.Task;
+        await started.Task.WaitAsync(HangGuard);
 
         rig.TimeB.Advance(TimeSpan.FromSeconds(2));
 

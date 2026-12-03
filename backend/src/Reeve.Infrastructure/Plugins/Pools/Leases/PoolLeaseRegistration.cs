@@ -17,7 +17,7 @@ internal static class PoolLeaseRegistration
         services.AddSingleton(sp => new PooledLeases(
             new ResolvedPoolReplicas(sp),
             sp.GetRequiredService<IOptions<ClusterMutexOptions>>(),
-            TimeProvider.System,
+            sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILogger<PooledLeases>>(),
             sp.GetRequiredService<IHostApplicationLifetime>()));
         services.AddSingleton<IPooledInstanceCleanup>(sp => sp.GetRequiredService<PooledLeases>());

@@ -14,6 +14,8 @@ namespace Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
 
 public sealed class PoolEgressGrantsTests
 {
+    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(30);
+
     private static readonly PoolReplicaId Replica = PoolReplicaId.New();
 
     private static PluginEgressGate NewGate(Guid instanceId) => new(
@@ -40,7 +42,15 @@ public sealed class PoolEgressGrantsTests
     {
         var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var registration = token.Register(() => cancelled.TrySetResult());
-        return await Task.WhenAny(cancelled.Task, Task.Delay(TimeSpan.FromSeconds(30))) == cancelled.Task;
+        try
+        {
+            await cancelled.Task.WaitAsync(HangGuard);
+            return true;
+        }
+        catch (TimeoutException)
+        {
+            return false;
+        }
     }
 
     [Fact]
@@ -157,16 +167,15 @@ public sealed class PoolEgressGrantsTests
         {
             observed.TrySetResult((Authenticate(grants, credentials) is not null, grant.TryEnter()));
             entered.TrySetResult();
-            release.Wait(TimeSpan.FromSeconds(30));
+            release.Wait(HangGuard);
         });
 
         try
         {
             var closing = Task.Run(() => grants.Close(binding));
 
-            (await Task.WhenAny(closing, Task.Delay(TimeSpan.FromSeconds(30)))).Should().BeSameAs(closing, "closing must not wait for callbacks on the closed token");
-            await closing;
-            (await Task.WhenAny(entered.Task, Task.Delay(TimeSpan.FromSeconds(30)))).Should().BeSameAs(entered.Task, "the callback must run after the close");
+            await FluentActions.Awaiting(() => closing.WaitAsync(HangGuard)).Should().NotThrowAsync<TimeoutException>("closing must not wait for callbacks on the closed token");
+            await FluentActions.Awaiting(() => entered.Task.WaitAsync(HangGuard)).Should().NotThrowAsync<TimeoutException>("the callback must run after the close");
             var seen = await observed.Task;
             seen.Authenticated.Should().BeFalse("the credentials are refused before the cancel is requested");
             seen.Entered.Should().BeFalse("no connection is let in before the cancel is requested");

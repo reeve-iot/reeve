@@ -23,5 +23,5 @@ internal static class PoolFixtureGates
     }
 
     public static bool Hangs((string Key, string Value) pair) =>
-        (pair.Key is "start" or "stop" or "health") && pair.Value == "hang";
+        (pair.Key is "start" or "stop") && pair.Value == "hang";
 }

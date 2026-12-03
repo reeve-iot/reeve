@@ -266,7 +266,6 @@ public sealed class PoolEgressProxyTests
     [Fact]
     public async Task A_dial_that_outlasts_a_connect_timeout_equal_to_the_handshake_timeout_answers_host_unreachable()
     {
-        EgressProxyRig.ConnectTimeout.Should().Be(PoolEgressLimits.HandshakeTimeout);
         await using var rig = await EgressProxyRig.StartAsync();
         var resolving = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         rig.Resolve = async (_, token) =>

@@ -358,11 +358,14 @@ public sealed class StorageWriteEndpointsTests
 
         rig.Instances.Unbind(instances[0]);
         var other = rig.BindInstance(rig.Storage);
+        var unboundKeys = Enumerable.Range(0, PooledHandleLimits.MaxUploadsPerInstance).Select(index => $"u{index}").ToList();
+        var unboundPuts = rig.Storage.Puts.Where(put => unboundKeys.Contains(put.Key)).ToList();
+        unboundPuts.Should().HaveCount(unboundKeys.Count);
+        await Task.WhenAll(unboundPuts.Select(put => put.Ended)).WaitAsync(Guard);
 
-        await OpenWhenAPlaceIsFreeAsync(rig, "r0", other.InstanceId);
-        for (var index = 1; index < PooledHandleLimits.MaxUploadsPerInstance; index++)
+        for (var index = 0; index < PooledHandleLimits.MaxUploadsPerInstance; index++)
         {
-            await rig.WriteOpenAsync($"r{index}", instanceId: other.InstanceId);
+            await OpenWhenAPlaceIsFreeAsync(rig, $"r{index}", other.InstanceId);
         }
 
         var another = rig.BindInstance(rig.Storage);

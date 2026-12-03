@@ -16,7 +16,7 @@ public sealed class LeaseFactory : IPluginFactory
     [
         new PluginConfigField("resource", "Resource", PluginConfigFieldType.Text, true, false, null, "The connection the plugin leases."),
         new PluginConfigField("probe", "Probe", PluginConfigFieldType.Text, true, false, null, "The file the plugin appends what happens to."),
-        new PluginConfigField("retry-ms", "Retry", PluginConfigFieldType.Integer, false, false, "50", "Milliseconds between two attempts to acquire the lease."),
+        new PluginConfigField("retry-gate", "Retry gate", PluginConfigFieldType.Text, true, false, null, "The file whose counter, raised by the test, allows the next attempt to acquire the lease."),
     ];
 
     public IReadOnlyList<PluginDiscoveryMatcher> DiscoveryMatchers => [];
