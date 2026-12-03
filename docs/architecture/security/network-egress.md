@@ -171,31 +171,32 @@ to share the backend's loopback, and it speaks SOCKS5 `CONNECT` only. It offers 
 authentication only and never selects "no authentication", even when a client offers nothing else. Another command is
 answered `CommandNotSupported`.
 
-The user name is the instance id (format `N`). The password is 32 random bytes, drawn at each start of the
-instance and kept in memory only. The backend opens the credentials before it creates the instance in the pool
-and sends them with the create request, together with the proxy's address, the connect timeout and the client's
-response buffer cap. They stop authenticating when the instance is disposed, when its start fails or is cancelled, and
-when the replica's `Lost` is signalled, which on a lost session or an abandoned replica is after the pool process has
-exited or the 5 s exit wait has passed, and the connections opened with them are closed at that moment. A restart draws
-a new password.
-The credentials are valid on the replica that supervises the instance: another replica's proxy knows nothing of them.
+The user name is the binding's subject id (format `N`): the instance id, or the subject id of a type scope. The
+password is 32 random bytes, drawn at each start of the instance or open of the scope and kept in memory only. The
+backend opens the credentials before it creates the instance or opens the scope in the pool and sends them with the
+create or open request, together with the proxy's address, the connect timeout and the client's response buffer cap.
+They stop authenticating when the binding is unbound: the instance is disposed or its start fails or is cancelled, the
+scope is closed or its open fails or is cancelled, and when the replica's `Lost` is signalled, which on a lost session
+or an abandoned replica is after the pool process has exited or the 5 s exit wait has passed, and the connections
+opened with them are closed at that moment. A restart or an open draws a new password. The credentials are valid on
+the replica that supervises the binding: another replica's proxy knows nothing of them.
 
 A connection is judged in this order, and the first failure ends it:
 
 1. The pending-handshake limit: past it the connection is closed at once. A connection holds its place until its
-   request has been read and the instance's connection limit has admitted it.
+   request has been read and the binding's connection limit has admitted it.
 2. The method: a client that offers no username and password method is answered "no acceptable method" and closed.
-3. The credentials: wrong ones are answered with a failure, closed, and logged as a warning that names no instance and
+3. The credentials: wrong ones are answered with a failure, closed, and logged as a warning that names no binding and
    no secret.
 4. The command: anything but `CONNECT` is `CommandNotSupported`.
-5. The instance's connection limit.
-6. The grant: the host and port of the request against the instance's granted hosts. A host outside it is
+5. The binding's connection limit.
+6. The grant: the host and port of the request against the binding's granted hosts. A host outside it is
    `NotAllowed` and is recorded as blocked egress with the reason `PluginHostNotAllowlisted`.
-7. The instance's dial limit and then the address check and the dial, by the shared guard: the name is resolved once, in the backend, and the guard
-   dials the addresses it checked. A request that finds the instance with 32 dials in progress is answered
-   `GeneralFailure` without a dial. An address literal is never resolved. A closed address is `NotAllowed` and is
-   recorded with the guard's reason, such as `BlockedPrivateIp`. The address rule is the one in
-   [plugin egress to the LAN](#plugin-egress-to-the-lan).
+7. The binding's dial limit and then the address check and the dial, by the shared guard: the name is resolved once, in
+   the backend, and the guard dials the addresses it checked. A request that finds the binding with 32 dials in progress
+   is answered `GeneralFailure` without a dial. An address literal is never resolved. A closed address is `NotAllowed`
+   and is recorded with the guard's reason, such as `BlockedPrivateIp`. The address rule is the one in [plugin egress to
+   the LAN](#plugin-egress-to-the-lan).
 8. The relay, in both directions.
 
 The pool never resolves a name it sends to the proxy; a name that resolves differently in the pool and in the
@@ -205,12 +206,12 @@ closed without a reply, as for any other protocol error.
 
 ### Limits
 
-- 256 open connections per instance. The connection past it is answered `GeneralFailure`.
-- 32 dials in progress per instance (`PoolEgressLimits.MaxDialsPerInstance`). The request past it is answered
+- 256 open connections per binding. The connection past it is answered `GeneralFailure`.
+- 32 dials in progress per binding (`PoolEgressLimits.MaxDialsPerInstance`). The request past it is answered
   `GeneralFailure` without a dial, and the place returns when a dial ends, whatever its outcome. The backend warns
   once per saturation.
-- 128 handshakes in progress, counted for all instances together and before authentication. The connection past it
-  is closed at once. A place is held until the client's request has been read and the instance's connection limit has
+- 128 handshakes in progress, counted for all bindings together and before authentication. The connection past it
+  is closed at once. A place is held until the client's request has been read and the binding's connection limit has
   admitted it; the dial and the reply hold none.
 - A handshake has 10 s until the client's request has been read. The dial then has the connect timeout
   (`SsrfGuard:ConnectTimeout`, 10 s by default) and the reply 10 s more, so a connection can take 30 s from accept to
@@ -220,27 +221,27 @@ closed without a reply, as for any other protocol error.
   client that has gone, logs the closed connection with 0 bytes sent and 0 bytes received, and clears an open
   `egress.denied` alert for that host and port.
 - A relay has TCP keepalive on both sockets (60 s idle, a probe every 10 s, 6 probes) and no idle timeout. It ends when
-  both sides have closed (a close by one side is passed on as a half-close), when either side resets, when the instance
-  stops, and when the host stops.
+  both sides have closed (a close by one side is passed on as a half-close), when either side resets, when the binding
+  is unbound, and when the host stops.
 
-A client sees these replies: `NotAllowed` for a host outside the grant and for a blocked address, `GeneralFailure` for
-an instance that stopped or is at its limit, `HostUnreachable` for a name that does not resolve, a connect timeout and
-any other socket error, `ConnectionRefused`, `NetworkUnreachable` and `CommandNotSupported`. A connection closed
-without a reply is a handshake that timed out, a refused pending limit, a protocol error, an instance that ends during
-the dial and a host that stops.
+A client sees these replies: `NotAllowed` for a host outside the grant and for a blocked address, `GeneralFailure` for a
+binding that is unbound or at its limit, `HostUnreachable` for a name that does not resolve, a connect timeout and any
+other socket error, `ConnectionRefused`, `NetworkUnreachable` and `CommandNotSupported`. A connection closed without a
+reply is a handshake that timed out, a refused pending limit, a protocol error, a binding that is unbound during the
+dial and a host that stops.
 
 ### What the log holds
 
-The backend vouches for the lines it writes itself. A line about one instance is written under the logger category
-`Plugin.{plugin type id}.{instance id}` (the instance id in format `N`), and the instance is identified by that
-category, not by the message. The lines are these:
+The backend vouches for the lines it writes itself. A line about one binding is written under the logger category
+of the binding's host services, which for an instance is `Plugin.{plugin type id}.{instance id}` (the instance id in
+format `N`), and the binding is identified by that category, not by the message. The lines are these:
 
 | Level | Message | When |
 |---|---|---|
-| Information | `Plugin connection {Host}:{Port} closed after {DurationMs}ms, {BytesSent} bytes sent, {BytesReceived} bytes received` | A relayed connection ends. Under the instance's category. |
-| Warning | `Plugin '{PluginTypeId}' egress to host {Host} denied: not on the granted network allowlist.` | A host outside the grant is refused, at the admission question and at the proxy. Under the instance's category. |
+| Information | `Plugin connection {Host}:{Port} closed after {DurationMs}ms, {BytesSent} bytes sent, {BytesReceived} bytes received` | A relayed connection ends. Under the binding's category. |
+| Warning | `Plugin '{PluginTypeId}' egress to host {Host} denied: not on the granted network allowlist.` | A host outside the grant is refused, at the admission question and at the proxy. Under the binding's category. |
 | Warning | `[SSRF guard] Blocked egress to {Host} ({Address}).` | The guard closes an address. Under the guard's category. |
-| Warning | `A SOCKS5 client presented credentials that match no running instance; {Count} since the previous line.` | The credentials are wrong. At most one line per 60 s, and the first attempt writes at once; `{Count}` is the number of such attempts since the previous line. It names no instance and no secret. |
+| Warning | `A SOCKS5 client presented credentials that match no running binding; {Count} since the previous line.` | The credentials are wrong. At most one line per 60 s, and the first attempt writes at once; `{Count}` is the number of such attempts since the previous line. It names no binding and no secret. |
 | Warning | `The egress proxy is refusing connections: {Limit} handshakes are pending` | The pending-handshake limit refuses connections, once per saturation. |
 | Warning | `The binding subject {SubjectId:N} reached its limit of {Limit} egress dials in progress; a request was refused.` | A binding subject has 32 dials in progress and a further request was refused. Once per saturation: the line is written again after a dial ends and the limit is reached again. |
 | Warning | `The egress proxy is refusing connections: {Limit} handshakes are pending, {Held} of them held by authenticated connections of session {Session}` | The same, when authenticated connections that sent no request hold places; it names the session that holds most, which for a pooled plugin is the grant's subject id: an instance id, or the subject id of a type scope. |
@@ -249,7 +250,7 @@ category, not by the message. The lines are these:
 | Critical | `The egress proxy stopped accepting connections` | Accepting failed for good. Pooled egress is dead until the replica restarts. |
 | Error | `A SOCKS5 connection failed unexpectedly and was closed.` | A connection failed in a way the proxy does not expect. |
 
-The lines without an instance category are written under the category of the proxy
+The lines without a binding category are written under the category of the proxy
 (`Reeve.Infrastructure.Plugins.Pools.Egress.PoolEgressProxy`). A dial that fails with a socket error or times out is
 not logged by the backend. A name the DNS lookup fails for (`HostNotFound`) is not recorded as blocked egress; a lookup
 that answers no address is recorded with `DnsUnresolvable`.
@@ -268,8 +269,8 @@ where the error is the exception's type name.
 
 ### Admission before a dial
 
-Before a request leaves the pool, the pool asks `host.egress.admit` whether the instance's grant admits the host and
-port. A yes is remembered for that host and port, up to 1024 of them per instance; a no is asked again every time and
+Before a request leaves the pool, the pool asks `host.egress.admit` whether the binding's grant admits the host and
+port. A yes is remembered for that host and port, up to 1024 of them per binding; a no is asked again every time and
 recorded as blocked egress every time. A refused request throws `PluginEgressNotAllowedException` in the plugin, as in
 process, before any connection is made. A redirect is a new request and passes the same admission; a host and port not
 yet admitted is asked. The question has a deadline of 30 s. A question that cannot be answered (the backend busy, the
@@ -281,27 +282,27 @@ exception, and nothing is remembered.
 TLS runs end to end in the pool process: the proxy relays the encrypted bytes and sees no certificate. The pool
 validates the server certificate with the system roots and then, when the failure is a chain error, with the roots the
 operator listed in `Tls__TrustedCaCertificates`. It fetches the listed roots from the backend on first need with
-`host.tls.roots` (5 s deadline, on the thread that validates the handshake) and keeps them for the life of the
-instance. The backend itself reads the list once per process, so a pooled instance fetches the list once and keeps it;
-a change to the list needs a backend restart, as for every other client. A fetch that fails
-counts as untrusted: what the list would vouch for is refused until a later validation fetches again. Certificate pins
-work as in process, except that the pin that applies follows the TLS host name, which follows a `Host` header the
-plugin sets; the grant check and the dial follow the URI. With a `Host` header that names a host other than the URI's, no
-TLS report is sent unless the header's name is itself a host the instance has used over TLS. A client with pins belongs
-to the plugin and outlives the instance's host services; its
-connections fail once the instance's credentials are refused. The pool process resumes no TLS session.
+`host.tls.roots` (5 s deadline, on the thread that validates the handshake) and keeps them for the life of the binding.
+The backend itself reads the list once per process, so a pooled binding fetches the list once and keeps it; a change to
+the list needs a backend restart, as for every other client. A fetch that fails counts as untrusted: what the list would
+vouch for is refused until a later validation fetches again. Certificate pins work as in process, except that the pin
+that applies follows the TLS host name, which follows a `Host` header the plugin sets; the grant check and the dial
+follow the URI. With a `Host` header that names a host other than the URI's, no TLS report is sent unless the header's
+name is itself a host the binding has used over TLS. A client with pins belongs to the plugin and outlives the binding's
+host services; its connections fail once the binding's credentials are refused. The pool process resumes no TLS session.
 
-The pool reports verdicts so that the operator sees the same alerts as for an in-process plugin. A rejection goes to
-the backend with `host.tls.rejected` and raises `tls.certificate_rejected`; a later acceptance goes with
-`host.tls.accepted` and clears it. The pool queues at most 64 reports per instance and drops a report that finds the queue
-full. A rejection is queued every time. An acceptance is queued once per host and port, until a rejection of that host
-and port or a failed send makes it eligible again, and for at most 1024 host and port pairs per instance; the
-acceptances of further pairs are never reported. The backend takes a report only for a host and port the instance's grant admits, bounds the text it carries, and
-files it under a subsystem of its own, `plugin:{type}:{instance}:pool`. A pool therefore cannot clear an alert the
-backend raised itself, which uses `plugin:{type}:{instance}`, and an operator sees a certificate alert from the
-backend and one from the pool as two alerts. The validation callback of a client behind a proxy does not know the destination
-port, so the pool reports only for a host it uses over TLS on exactly one port; a host used over TLS on two or more
-ports produces no reports. The verdict itself is not affected.
+The pool reports verdicts so that the operator sees the same alerts as for an in-process plugin. A rejection goes to the
+backend with `host.tls.rejected` and raises `tls.certificate_rejected`; a later acceptance goes with `host.tls.accepted`
+and clears it. The pool queues at most 64 reports per binding and drops a report that finds the queue full. A rejection
+is queued every time. An acceptance is queued once per host and port, until a rejection of that host and port or a
+failed send makes it eligible again, and for at most 1024 host and port pairs per binding; the acceptances of further
+pairs are never reported. The backend takes a report only for a host and port the binding's grant admits, bounds the
+text it carries, and files it under a subsystem of its own, `plugin:{type}:{subject}:pool`, the subject being the
+binding's subject id. A pool therefore cannot clear an alert the backend raised itself, which uses
+`plugin:{type}:{subject}`, and an operator sees a certificate alert from the backend and one from the pool as two
+alerts. The validation callback of a client behind a proxy does not know the destination port, so the pool reports only
+for a host it uses over TLS on exactly one port; a host used over TLS on two or more ports produces no reports. The
+verdict itself is not affected.
 
 ## Host patterns
 

@@ -897,16 +897,17 @@ table at that point, but it keeps its claim on its context until its last call h
 goes on in a context that stays loaded. Closing a binding that is not open answers success, and a second close of a
 scope that is closing awaits the first.
 
-The backend opens, calls and ends a scope through `IPooledScopes`, a singleton. `OpenAsync` takes the plugin type id,
-the assembly path, the subject id and the host services. It refuses a type that is not listed in
-`Plugins:Pools:Default:Types` with `InvalidOperationException`, waits for the local replica of the default pool as an
-instance's start does, and hashes the assembly file at every open, so a file that changed gets another SHA-256 and
-another shared context; no hash is kept by path. It then requests an egress grant as an instance does (host services
-without an egress gate get no proxy settings), builds the grant from the host services, and binds a Type binding on
-that replica before the open call, so that a host call the plugin makes while it opens finds its binding. The grant
-names the facades the host services hold except connection ownership, which a type scope never receives, so every
-`host.lease.*` target refuses its binding `facade_not_granted`. When the grant cannot be built, the egress grant is
-closed, nothing is bound and nothing is sent.
+The backend opens, calls and ends a scope through `IPooledScopes`, a singleton. No backend code opens a scope:
+`IPooledScopes` is the seam for a caller that does. `OpenAsync` takes the plugin type id, the assembly path, the subject
+id and the host services. It refuses a type that is not listed in `Plugins:Pools:Default:Types` with
+`InvalidOperationException`, waits for the local replica of the default pool as an instance's start does, and hashes the
+assembly file at every open, so a file that changed gets another SHA-256 and another shared context; no hash is kept by
+path. It then requests an egress grant for the binding as an instance does (host services without an egress gate get no
+proxy settings; the user name is the subject id, and the settings travel in the `ScopeGrant` of `plugin.scope.open`),
+builds the grant from the host services, and binds a Type binding on that replica before the open call, so that a host
+call the plugin makes while it opens finds its binding. The grant names the facades the host services hold except
+connection ownership, which a type scope never receives, so every `host.lease.*` target refuses its binding
+`facade_not_granted`. When the grant cannot be built, the egress grant is closed, nothing is bound and nothing is sent.
 
 The open call is a normal call, not an urgent one, with the owner `PoolOwners.Type` and the 30 s `PoolDeadlines.Call`.
 An open the pool refused unbinds and sends no close. An open that ends without the pool's answer, because its caller
@@ -988,28 +989,28 @@ are for the calls whose slots the other side still holds when the caller has alr
 slot of a cancelled call or of a call whose deadline passed at once, while the other side keeps the slot until that
 call's handler has ended. When the other side holds more such calls than the spare slots cover, a call that the gate
 admitted can be answered `busy`, and an urgent call has no retry. A gate refuses a limit whose sum with the urgent and
-the reserved limit would reach the other side's 64. At most 16 of the 48 are for one owner, so that an instance with
-many slow calls cannot take every slot from the others. There is one owner per unit of plugin code, and every owner
-string comes from `PoolOwners` in the protocol library: `PoolOwners.Instance` makes `instance:` and the instance id in
-`N` format, and `PoolOwners.Type` makes `type:` and the lower-cased plugin type id for the code of a plugin type that is
-not an instance, the owner of every host call of a type scope and of the backend's calls into one, so that all code of
-one type shares the 16 places, apart from the calls the backend sends with a `PoolOwners.TypeWork` owner, and the two
-kinds of owner never collide, whatever a type id is spelled like. The owner of an instance is `PoolOwners.Instance`:
-every host service call of an instance, and the backend's command, resync, redescribe, notification and peer calls and
-state feed deliveries to it, carry it as owner, while the backend's create, start, stop and dispose calls, its health
-read and its describe call carry none and are urgent, and the loss notice `plugin.lease.lost` is reserved. The lease
-calls and the holder calls of a pooled plugin have the instance as owner like its other host calls, so an instance that
-fills its 16 places with calls of any kind delays only its own calls. The owner is a key of the sending gate only: it
-never crosses the session. A call beyond a limit waits in a queue of its owner, calls without an owner sharing one, and
-a queue holds at most 1024 calls (`MaxQueuedPerOwner`): the call after that is refused at once with `busy`, so one
-instance's backlog costs neither unbounded memory nor the calls of other instances. A freed slot goes to the owners that
-have a call waiting and room to run in turn, one call each, the owner after the one served last first, so one owner's
-calls start in the order they were made and a deep backlog of one owner never delays another owner's call. A call marked
-urgent skips its owner's queue and counts neither toward the 48 nor toward the 16 of its owner; an urgent call beyond
-the 8 waits in one queue in arrival order that is served before any other. A reserved call takes one of 4 places of its
-own: it counts toward neither the 48, nor the 16 of its owner, nor the 8 urgent places, and beyond the 4 it waits in a
-queue of its own in arrival order, so it is never behind an urgent or an ordinary call; a reserved call takes no owner
-place, whatever owner it carries. Exactly three calls are reserved, the ones whose delay costs a lease or a shutdown:
+the reserved limit would reach the other side's 64. At most 16 of the 48 are for one owner, so that an owner with many
+slow calls cannot take every slot from the others. There is one owner per unit of plugin code, and every owner string
+comes from `PoolOwners` in the protocol library: `PoolOwners.Instance` makes `instance:` and the instance id in `N`
+format, and `PoolOwners.Type` makes `type:` and the lower-cased plugin type id for the code of a plugin type that is not
+an instance, the owner of every host call of a type scope and of the backend's calls into one, so that all code of one
+type shares the 16 places, apart from the calls the backend sends with a `PoolOwners.TypeWork` owner, and the two kinds
+of owner never collide, whatever a type id is spelled like. The owner of an instance is `PoolOwners.Instance`: every
+host service call of an instance, and the backend's command, resync, redescribe, notification and peer calls and state
+feed deliveries to it, carry it as owner, while the backend's create, start, stop and dispose calls, its health read and
+its describe call carry none and are urgent, and the loss notice `plugin.lease.lost` is reserved. The lease calls and
+the holder calls of a pooled plugin have the instance as owner like its other host calls, so an instance that fills its
+16 places with calls of any kind delays only its own calls. The owner is a key of the sending gate only: it never
+crosses the session. A call beyond a limit waits in a queue of its owner, calls without an owner sharing one, and a
+queue holds at most 1024 calls (`MaxQueuedPerOwner`): the call after that is refused at once with `busy`, so one owner's
+backlog costs neither unbounded memory nor the calls of other owners. A freed slot goes to the owners that have a call
+waiting and room to run in turn, one call each, the owner after the one served last first, so one owner's calls start in
+the order they were made and a deep backlog of one owner never delays another owner's call. A call marked urgent skips
+its owner's queue and counts neither toward the 48 nor toward the 16 of its owner; an urgent call beyond the 8 waits in
+one queue in arrival order that is served before any other. A reserved call takes one of 4 places of its own: it counts
+toward neither the 48, nor the 16 of its owner, nor the 8 urgent places, and beyond the 4 it waits in a queue of its own
+in arrival order, so it is never behind an urgent or an ordinary call; a reserved call takes no owner place, whatever
+owner it carries. Exactly three calls are reserved, the ones whose delay costs a lease or a shutdown:
 `plugin.lease.lost` and `pool.shutdown` from the backend and `host.lease.check` from the pool. On the backend's side the
 urgent lane holds the create, start, stop, dispose, health and describe calls, and the reserved lane the loss notice and
 the supervisor's shutdown call, which is sent through the gate with the shutdown timeout as its deadline; nothing else
@@ -1165,16 +1166,17 @@ abandoned the report is `Faulted`.
 
 ### The pool process is the unit of isolation
 
-The backend authenticates the pool process, not the instance. A host call carries a subject id (an instance id or the
-subject id of a scope) and its binding id, and the backend checks both against the bindings of the replica the call
-arrived from; it cannot tell which instance in the process made the call. An instance can therefore name any binding its
-pool holds on every `host.*` call, because the pool holds the subject ids and the binding ids of all of them in one
-process. Within the grant of the instance it names, that includes reading its tokens and its configuration, using its
-egress grant, taking its leases and setting its OAuth refresh context. The checks the pool makes before such a call,
-such as the refusal to register a refresh context for another instance, protect against mistakes and are not a boundary.
+The backend authenticates the pool process, not the instance or the scope. A host call carries a subject id (an instance
+id or the subject id of a scope) and its binding id, and the backend checks both against the bindings of the replica the
+call arrived from; it cannot tell which instance or scope in the process made the call. Plugin code can therefore name
+any binding its pool holds on every `host.*` call, because the pool holds the subject ids and the binding ids of all of
+them in one process. Within the grant of the binding it names, that includes reading its tokens and its configuration,
+using its egress grant and, for an instance, taking its leases and setting its OAuth refresh context. The checks the
+pool makes before such a call, such as the refusal to register a refresh context for another instance, protect against
+mistakes and are not a boundary.
 
-The proxy credentials of an instance isolate it only from other local processes: the pool holds them in memory, so
-another instance of the same pool can read them. The backend runs one pool, the default, and every type listed in
+The proxy credentials of a binding isolate it only from other local processes: the pool holds them in memory, so other
+plugin code in the same pool can read them. The backend runs one pool, the default, and every type listed in
 `Plugins:Pools:Default:Types` shares that process and its boundary; no configuration separates two pooled types from
 each other. See [known limitations][pool-egress-limits] for the consequences for egress.
 
@@ -1266,8 +1268,8 @@ and the audit run in the backend exactly as for a plugin that runs there. The po
 ownership check. A target whose facade the host services do not hold is refused `facade_not_granted`. A call can name
 only a subject that a binding of its own pool replica serves: the binding in the request meta is resolved among the
 bindings of the replica the call came from, and a request that names another subject than the binding's is refused
-`instance_unknown`. The backend cannot tell which instance in the process made a call, so the pool process is the
-boundary.
+`instance_unknown`. The backend cannot tell which instance or scope in the process made a call, so the pool process is
+the boundary.
 
 The baseline calls that carry the binding's lane are the log, audit, device event and issue calls. A gated call carries
 the owner and no lane: the plugin awaits it and orders its own calls, and a long call, such as a peer call or an awaited
@@ -1281,20 +1283,20 @@ owner and no lane: the data protector, `GetPeers()`, the registration and remova
 `Subscribe` of the device state feeds, `Limits` of the object storage and the fetch of the operator's trusted CA roots
 (`host.tls.roots`) by `IHostTlsTrust`.
 
-An instance has at most 16 outstanding calls to the backend and at most 16 from it, inside the 48 each direction
-allows, so one instance with slow calls cannot take every place. The calls of the backend that count toward the 16 of
-an instance are its commands, typed commands, resync, redescribe, notifications, peer calls and state feed deliveries
-to the plugin; its create, start, stop, dispose and health calls are urgent, carry no owner and count toward neither
-limit, and the loss notice `plugin.lease.lost` is reserved and counts toward neither limit.
-From the pool, an instance is one owner with 16 places: its host service calls, the baseline calls, every facade call,
-the chunk calls of the object storage, `host.lease.acquire` and `host.lease.release`, and `host.holder.command`,
+An owner, an instance or the code of one plugin type, has at most 16 outstanding calls to the backend and at most 16
+from it, inside the 48 each direction allows, so one owner with slow calls cannot take every place. The calls of the
+backend that count toward the 16 of an instance are its commands, typed commands, resync, redescribe, notifications,
+peer calls and state feed deliveries to the plugin; its create, start, stop, dispose and health calls are urgent, carry
+no owner and count toward neither limit, and the loss notice `plugin.lease.lost` is reserved and counts toward neither
+limit. From the pool, an instance is one owner with 16 places: its host service calls, the baseline calls, every facade
+call, the chunk calls of the object storage, `host.lease.acquire` and `host.lease.release`, and `host.holder.command`,
 `host.holder.typed-command` and `host.holder.resync`, all carry the instance as owner. Slow calls of an instance queue
 only its own calls, so 16 long calls of any kind never take a place from another instance. `host.lease.check` is
 reserved and counts toward none of the limits, so an instance that fills its own 16 places still sends the check within
-its 5 s deadline. The calls a plugin blocks a thread on (the data
-protector, `GetPeers()`, the registration and removal of an OAuth refresh context, `Subscribe` of the device state
-feeds, `Limits` of the object storage and the fetch of the trusted CA roots) are urgent and count toward none of the
-limits; they share the 8 urgent places of the pool's direction with every instance of the pool process.
+its 5 s deadline. The calls a plugin blocks a thread on (the data protector, `GetPeers()`, the registration and removal
+of an OAuth refresh context, `Subscribe` of the device state feeds, `Limits` of the object storage and the fetch of the
+trusted CA roots) are urgent and count toward none of the limits; they share the 8 urgent places of the pool's direction
+with every binding of the pool process.
 
 A failure of a facade call crosses as a code, a message and at most 8 named string values; a serialized exception never
 crosses. The pool re-creates the exception the SDK documents for the code and gives the plugin nothing else, and
@@ -1350,13 +1352,13 @@ A peer call needs the capability of the target: the pool reports `ExposesPeerCal
 `plugin.create`, and a later change of it is not seen until the instance is created again. `host.peers.invoke` carries
 the depth of the peer calls that led to the call, `plugin.peer.call` carries it back, and the pool keeps it in an
 `AsyncLocal` as the backend does, so the limit of 8 holds across processes. The depth a pool sends is taken as given
-within 0 to 8: `host.peers.invoke` refuses another depth, and a plugin type id that is empty, blank or longer than
-512 characters, with `malformed_request`. The limit stops an accidental loop; a deliberate loop is bounded by the 16
-outstanding calls of an instance and the 30 s deadline. A handler in the pool that throws `PeerInvokeException` reaches
-the caller as a `PeerInvokeException` with its message, cut to the error message limit; any other failure of the handler
-is the backend's "failed to handle the call", and a handler that answers `null` fails the call with "The peer handler
-answered nothing." A handler that throws `OperationCanceledException` while its token is not cancelled fails the call.
-A plugin in the backend sees the cancellation instead.
+within 0 to 8: `host.peers.invoke` refuses another depth, and a plugin type id that is empty, blank or longer than 512
+characters, with `malformed_request`. The limit stops an accidental loop; a deliberate loop is bounded by the 16
+outstanding calls of an owner and the 30 s deadline. A handler in the pool that throws `PeerInvokeException` reaches the
+caller as a `PeerInvokeException` with its message, cut to the error message limit; any other failure of the handler is
+the backend's "failed to handle the call", and a handler that answers `null` fails the call with "The peer handler
+answered nothing." A handler that throws `OperationCanceledException` while its token is not cancelled fails the call. A
+plugin in the backend sees the cancellation instead.
 
 A plugin registers its OAuth refresh context with `OAuthRefreshContextRegistry.Register`, from `StartAsync` or from a
 task it started there. In the pool the registration is a blocking call to the backend, which sets the context in the
@@ -1368,14 +1370,16 @@ backend.
 
 ### A pooled plugin's HTTP egress
 
-An instance whose host services hold `IHttpEgress`, which is to say whose grant holds `http.outbound`, has the vended
-client in the pool. `plugin.create` names `http.egress` (and `tls.trust` when the host services hold `IHostTlsTrust`)
-among the facades and carries the instance's proxy settings: the proxy's host and port, the user name (the instance id),
-the password, the connect timeout and the cap of the client's response buffer. The backend opens the credentials before
-it binds the instance, so no host call and no plugin code runs before they exist, and every way a start ends without a
-running instance (a failed create or start, a cancelled start, a lost replica) refuses them. Disposing the instance,
-replacing its binding and losing the pool do the same through the cleanup of the binding. A restart draws a new
-password.
+A binding whose host services hold `IHttpEgress`, which is to say whose grant holds `http.outbound`, has the vended
+client in the pool. `plugin.create` for an instance and `plugin.scope.open` for a type scope name `http.egress` (and
+`tls.trust` when the host services hold `IHostTlsTrust`) among the facades and carry the binding's proxy settings: the
+proxy's host and port, the user name (the binding's subject id: the instance id or the scope's subject id), the
+password, the connect timeout and the cap of the client's response buffer. The backend opens the credentials before it
+binds, so no host call and no plugin code runs before they exist, and every way a start or an open ends without a
+running instance or scope (a failed create or start, a failed or cancelled open, a cancelled start, a lost replica)
+refuses them. Disposing the instance, closing the scope, replacing a binding and losing the pool do the same through the
+cleanup of the binding, which closes the grant when the binding is unbound. A restart of an instance draws a new
+password, and so does every open of a scope.
 
 The client in the pool is a handler chain over the SOCKS5 proxy: a redirect is followed only by the safe redirect
 handler and every hop is a new request that passes the same admission, and a host and port not yet admitted is asked,
@@ -1401,15 +1405,15 @@ in-process one. The pool performs no authorization here either: each `host.stora
 storage facade on the backend, so the namespace stays the one of the plugin type. A type scope whose grant holds
 `storage` gets the same facade.
 
-Something a pooled instance has open in the backend and uses over several calls is a handle: an entry in
-`PooledHandles`, keyed by the binding of either kind, not by the subject id, so a replaced binding is a different key
-and a call that names a handle of another binding is refused `handle_unknown`. Three kinds of handle of the storage
-exist: a read of an object, an upload and a key listing, and a subscription to a device state feed is a handle too, with
-a [limit of its own](#a-pooled-instances-device-state-feeds). A binding holds at most 64 handles in all, of which at
-most 4 are uploads, and the one that would exceed either limit is refused `limit_reached`, naming the resource `handles`
-or `uploads`. An upload is capped on its own because it holds the storage gate's lease from its open until its end, and
-the lease is a database connection inside a transaction for every backend. A lease that is held delays the drain of a
-storage migration, so an upload is bounded twice more: the bindings of one pool replica hold at most 16 uploads together
+Something a pooled binding has open in the backend and uses over several calls is a handle: an entry in `PooledHandles`,
+keyed by the binding of either kind, not by the subject id, so a replaced binding is a different key and a call that
+names a handle of another binding is refused `handle_unknown`. Three kinds of handle of the storage exist: a read of an
+object, an upload and a key listing, and a subscription to a device state feed is a handle too, with a [limit of its
+own](#a-pooled-instances-device-state-feeds). A binding holds at most 64 handles in all, of which at most 4 are uploads,
+and the one that would exceed either limit is refused `limit_reached`, naming the resource `handles` or `uploads`. An
+upload is capped on its own because it holds the storage gate's lease from its open until its end, and the lease is a
+database connection inside a transaction for every backend. A lease that is held delays the drain of a storage
+migration, so an upload is bounded twice more: the bindings of one pool replica hold at most 16 uploads together
 (`MaxUploadsPerReplica`), and the seventeenth is refused `limit_reached` for the resource `replica-uploads` until one
 ends by commit, close, idle timeout, lifetime or unbinding; and an upload lives at most 15 minutes from its open
 (`UploadLifetime`), however steadily it is fed. A second call on a handle that another call is using is refused
@@ -1454,7 +1458,7 @@ cannot be read, in a pool or in process.
 An upload that ends before its last bytes were handed to the storage stores nothing. `write.open` opens the handle and
 then starts the storage's put over the reading end of the pipe, so a refused open takes nothing from the storage;
 `write.commit` ends the pipe and waits for the put, with a budget of 2 minutes, and answers its result or its failure.
-An upload that is closed, idle for 2 minutes, open for 15 minutes, left open when its instance ends, or failed in a
+An upload that is closed, idle for 2 minutes, open for 15 minutes, left open when its binding is unbound, or failed in a
 chunk is aborted: the put's token is cancelled and the put is awaited, so the storage sees an aborted stream and keeps
 no part of the object. The same holds when the plugin's call fails or is cancelled and when the pool is lost. Once the
 commit has handed the end of the stream to the storage, a commit that is cancelled or runs out of its budget is
@@ -1473,11 +1477,11 @@ and an unavailable backend travel as their own codes, `storage_migration_in_prog
 come back as `ObjectStorageMigrationInProgressException` and `ObjectStorageUnavailableException`. An `ArgumentException`
 of the storage, such as an invalid key or an object over the cap, comes back as `ArgumentException`. Any other failure
 of the storage backend comes back as a host call failure, an exception of a type the plugin cannot name. A reached limit
-is `limit_reached` and comes back as `IOException` from a storage operation. A read stream of a pooled instance is
+is `limit_reached` and comes back as `IOException` from a storage operation. A read stream of a pooled binding is
 forward-only: it reports its length and cannot seek, and every read of it, the first failing one included, fails only
 with `IOException` (the failure as its inner exception) or with the caller's cancellation. Its storage calls carry the
-instance as owner and no lane, so a transfer does not hold back the binding's ordered calls; `Limits` is the exception,
-a blocking, urgent call.
+binding's owner and no lane, so a transfer does not hold back the binding's ordered calls; `Limits` is the exception, a
+blocking, urgent call.
 
 ### A pooled instance's device state feeds
 
