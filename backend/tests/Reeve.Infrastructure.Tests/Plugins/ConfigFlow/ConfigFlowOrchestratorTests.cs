@@ -155,8 +155,9 @@ public sealed partial class ConfigFlowOrchestratorTests
         }
 
         var resolver = typeResolver ?? new RegistryTypeResolver(registry);
+        var flows = new Reeve.Infrastructure.Plugins.Flows.InProcessPluginFlows(registry, instanceManager);
         var runner = new ConfigFlowEndHookRunner(
-            redis, relay, instanceManager, resolver, lifetime ?? Substitute.For<Microsoft.Extensions.Hosting.IHostApplicationLifetime>(),
+            redis, relay, flows, resolver, lifetime ?? Substitute.For<Microsoft.Extensions.Hosting.IHostApplicationLifetime>(),
             options, time ?? TimeProvider.System, loggerFactory.CreateLogger<ConfigFlowEndHookRunner>());
         var built = new ConfigFlowOrchestrator(
             store,
@@ -185,6 +186,7 @@ public sealed partial class ConfigFlowOrchestratorTests
             authorization ?? Substitute.For<Reeve.Application.Authorization.IAuthorizationService>(),
             runner,
             capabilities ?? Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All,
+            flows,
             submitClock);
         Runners.Add(built, runner);
         return built;

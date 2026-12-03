@@ -54,7 +54,8 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
     }
 
     private RepairFlowOrchestrator Build(PluginRegistry registry, Reeve.Application.Repairs.IRepairFlowSessionStore? store = null) =>
-        new(registry, instanceManager, services.GetRequiredService<IServiceScopeFactory>(), clock,
+        new(new Reeve.Infrastructure.Plugins.Flows.InProcessPluginFlows(registry, instanceManager),
+            services.GetRequiredService<IServiceScopeFactory>(), clock,
             NullLogger<RepairFlowOrchestrator>.Instance, store ?? new InMemoryRepairFlowSessionStore(clock), relay,
             new EphemeralDataProtectionProvider(), new Reeve.Infrastructure.Observability.KnownSecretRegistry());
 
@@ -285,7 +286,8 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
             .CreateAsync(instanceId, Arg.Any<CancellationToken>()).Returns(hostServices);
         var logger = Substitute.For<ILogger<RepairFlowOrchestrator>>();
         logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
-        var orchestrator = new RepairFlowOrchestrator(EmptyRegistry(), instanceManager,
+        var orchestrator = new RepairFlowOrchestrator(
+            new Reeve.Infrastructure.Plugins.Flows.InProcessPluginFlows(EmptyRegistry(), instanceManager),
             services.GetRequiredService<IServiceScopeFactory>(), clock, logger, new InMemoryRepairFlowSessionStore(clock), relay,
             new EphemeralDataProtectionProvider(), new Reeve.Infrastructure.Observability.KnownSecretRegistry());
         var userId = Guid.NewGuid();
@@ -564,5 +566,28 @@ public sealed class RepairFlowOrchestratorTests : IAsyncDisposable
 
         result.Should().BeOfType<Reeve.Application.Repairs.RepairFlowSubmitResult.Error>();
         (await store.GetAsync(started.FlowId, CancellationToken.None)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_submit_whose_flow_is_gone_disposes_the_host_services_it_built()
+    {
+        var (instanceId, issueId) = SeedInstanceWithOpenIssue("isolated-plugin", "fix");
+        var creatingFactory = FakeFactory(FakeFlow("fix", "first"));
+        instanceManager.GetRepairFlowFactory(instanceId).Returns(creatingFactory);
+        var hostServices = Substitute.For<IPluginHostServices, IAsyncDisposable>();
+        services.GetRequiredService<IRepairFlowHostServicesFactory>()
+            .CreateAsync(instanceId, Arg.Any<CancellationToken>()).Returns(hostServices);
+        var store = new InMemoryRepairFlowSessionStore(clock);
+        var orchestrator = Build(EmptyRegistry(), store);
+        var userId = Guid.NewGuid();
+        var started = await orchestrator.StartAsync(userId, issueId, CancellationToken.None);
+        instanceManager.GetRepairFlowFactory(instanceId).Returns((IRepairFlowFactory?)null);
+
+        var result = await orchestrator.SubmitAsync(userId, started.FlowId, "first",
+            new Dictionary<string, object?>(), CancellationToken.None);
+
+        result.Should().BeOfType<Reeve.Application.Repairs.RepairFlowSubmitResult.Error>();
+        (await store.GetAsync(started.FlowId, CancellationToken.None)).Should().BeNull();
+        await ((IAsyncDisposable)hostServices).Received(1).DisposeAsync();
     }
 }

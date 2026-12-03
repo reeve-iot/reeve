@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Plugins;
 using Reeve.Application.Plugins.ConfigFlow;
+using Reeve.Infrastructure.Plugins.Flows;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Actions;
 using Reeve.PluginAbstractions.Configuration;
@@ -15,7 +16,7 @@ namespace Reeve.Infrastructure.Plugins.ConfigFlow;
 public sealed class ConfigFlowEndHookRunner(
     IConnectionMultiplexer redis,
     IReplicaRequestRelay relay,
-    IPluginInstanceManager pluginInstanceManager,
+    IPluginFlows flows,
     IInstalledPluginTypeResolver typeResolver,
     IHostApplicationLifetime lifetime,
     IOptions<ConfigFlowOptions> options,
@@ -168,21 +169,17 @@ public sealed class ConfigFlowEndHookRunner(
     {
         if (target.IsActionFlow)
         {
-            var flow = target.ActionInstanceId is { } instanceId && target.ActionId is { } actionId
-                && PluginCapabilities.Of<IInstanceActionFlowProvider>(pluginInstanceManager.GetPlugin(instanceId)) is { } provider
-                    ? provider.InstanceActionFlows.FirstOrDefault(f => string.Equals(f.ActionId, actionId, StringComparison.Ordinal))
-                    : null;
-            if (flow is not null)
+            if (target.ActionInstanceId is { } instanceId && target.ActionId is { } actionId)
             {
-                await flow.OnFlowEndedAsync(target.FlowId, reason, ct);
+                await flows.ActionEndedAsync(instanceId, actionId, target.FlowId, reason, ct);
             }
 
             return;
         }
 
-        if (target.PluginTypeId.Length != 0 && PluginCapabilities.Of<IConfigFlowFactory>(await ResolveFactoryAsync(target.PluginTypeId, ct)) is { } factory)
+        if (target.PluginTypeId.Length != 0 && await ResolveFactoryAsync(target.PluginTypeId, ct) is { } factory)
         {
-            await factory.OnFlowEndedAsync(target.FlowId, reason, ct);
+            await flows.ConfigEndedAsync(target.PluginTypeId, factory, target.FlowId, reason, ct);
         }
     }
 
