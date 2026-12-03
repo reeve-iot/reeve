@@ -17,16 +17,19 @@ public sealed class FeedInstanceEndpointsTests
     private static Task<PoolRig> StartRigAsync(TaskCompletionSource<FeedSubscribeRequest>? subscribed = null, Action<Reeve.PluginHost.Loading.PoolPluginLoadContext>? contextCreated = null) =>
         PoolRig.StartAsync(
             contextCreated,
-            instanceEndpoints: [new FeedInstanceEndpoints()],
-            backendHandlers: session => session.Handle(
-                FeedTargets.Subscribe,
-                PoolFeedJson.Default.FeedSubscribeRequest,
-                PoolProtocolJson.Default.PoolEmpty,
-                (request, _, _) =>
-                {
-                    subscribed?.TrySetResult(request);
-                    return Task.FromResult(new PoolEmpty());
-                }));
+            beforeStart: rig =>
+            {
+                new FeedInstanceEndpoints().Register(rig.Pair.B, rig.Host);
+                rig.Pair.A.Handle(
+                    FeedTargets.Subscribe,
+                    PoolFeedJson.Default.FeedSubscribeRequest,
+                    PoolProtocolJson.Default.PoolEmpty,
+                    (request, _, _) =>
+                    {
+                        subscribed?.TrySetResult(request);
+                        return Task.FromResult(new PoolEmpty());
+                    });
+            });
 
     private static async Task<Guid> CreateInstanceAsync(PoolRig rig, params string[] facades)
     {

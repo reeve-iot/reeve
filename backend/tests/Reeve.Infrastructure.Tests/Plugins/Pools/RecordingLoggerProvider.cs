@@ -6,6 +6,7 @@ internal sealed class RecordingLoggerProvider : ILoggerProvider
 {
     private readonly object gate = new();
     private readonly List<(LogLevel Level, string Message)> entries = [];
+    private readonly List<(string Category, LogLevel Level, string Message)> categorized = [];
 
     public IReadOnlyList<(LogLevel Level, string Message)> Entries
     {
@@ -18,15 +19,26 @@ internal sealed class RecordingLoggerProvider : ILoggerProvider
         }
     }
 
+    public IReadOnlyList<(string Category, LogLevel Level, string Message)> Categorized
+    {
+        get
+        {
+            lock (gate)
+            {
+                return [.. categorized];
+            }
+        }
+    }
+
     public Func<string, bool>? ThrowWhen { get; set; }
 
-    public ILogger CreateLogger(string categoryName) => new RecordingLogger(this);
+    public ILogger CreateLogger(string categoryName) => new RecordingLogger(this, categoryName);
 
     public void Dispose()
     {
     }
 
-    private sealed class RecordingLogger(RecordingLoggerProvider owner) : ILogger
+    private sealed class RecordingLogger(RecordingLoggerProvider owner, string category) : ILogger
     {
         public IDisposable? BeginScope<TState>(TState state)
             where TState : notnull => null;
@@ -39,6 +51,7 @@ internal sealed class RecordingLoggerProvider : ILoggerProvider
             lock (owner.gate)
             {
                 owner.entries.Add((logLevel, message));
+                owner.categorized.Add((category, logLevel, message));
             }
 
             if (owner.ThrowWhen?.Invoke(message) == true)

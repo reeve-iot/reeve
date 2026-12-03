@@ -18,6 +18,17 @@ public sealed partial class PoolFixturePlugin
         Probe(_heldLease is null ? "lease-refused" : "lease-held");
     }
 
+    private async Task ReleaseOwnedAsync()
+    {
+        var releases = Setting("release", "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (releases.Contains("lease") && _heldLease is { } lease)
+        {
+            _heldLease = null;
+            await lease.DisposeAsync();
+            Probe("lease-released");
+        }
+    }
+
     private void StartLeakedCalls()
     {
         if (Setting("leak", "") is not { Length: > 0 } gate)

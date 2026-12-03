@@ -111,6 +111,7 @@ public sealed partial class PoolFixturePlugin : IInputPlugin, INotificationSink
     {
         await _background.StopAsync();
         Probe("stopping");
+        await ReleaseOwnedAsync();
         if (Setting("stop", "ok") == "hang")
         {
             await new TaskCompletionSource().Task;

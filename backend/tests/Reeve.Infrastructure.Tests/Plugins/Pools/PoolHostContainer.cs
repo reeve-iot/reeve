@@ -1,0 +1,232 @@
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using NSubstitute;
+using Reeve.Cluster;
+using Reeve.Infrastructure.Cluster.Mutex;
+using Reeve.Infrastructure.DependencyInjection;
+using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Plugins.Pools.Egress;
+using Reeve.Infrastructure.Plugins.Pools.Leases;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.Infrastructure.Plugins.Pools.Pooled.Feeds;
+using Reeve.Infrastructure.Plugins.Runtime;
+using Reeve.Infrastructure.Security;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
+using Reeve.Tests.Shared;
+using StackExchange.Redis;
+
+namespace Reeve.Infrastructure.Tests.Plugins.Pools;
+
+internal sealed class PoolHostContainer : IAsyncDisposable
+{
+    public static readonly TimeSpan Guard = TimeSpan.FromSeconds(60);
+
+    private readonly ServiceProvider provider;
+    private readonly List<PoolLossRecovery> recoveries = [];
+    private bool started;
+
+    private PoolHostContainer(ServiceProvider provider, CapturingPoolLauncher launcher, RecordingLoggerProvider logs, PoolHostContainerOptions options, CapturedCreates creates)
+    {
+        Creates = creates;
+        this.provider = provider;
+        Launcher = launcher;
+        Logs = logs;
+        Options = options;
+    }
+
+    public CapturedCreates Creates { get; }
+
+    public CapturingPoolLauncher Launcher { get; }
+
+    public RecordingLoggerProvider Logs { get; }
+
+    public PoolHostContainerOptions Options { get; }
+
+    public IServiceProvider Services => provider;
+
+    public DefaultPoolSupervisor Supervisor => provider.GetRequiredService<DefaultPoolSupervisor>();
+
+    public PooledInstances Instances => provider.GetRequiredService<PooledInstances>();
+
+    public PooledHandles Handles => provider.GetRequiredService<PooledHandles>();
+
+    public PooledLeases Leases => provider.GetRequiredService<PooledLeases>();
+
+    public PoolEgressGrants Grants => provider.GetRequiredService<PoolEgressGrants>();
+
+    public PoolEgressProxy Proxy => provider.GetRequiredService<PoolEgressProxy>();
+
+    public PoolEgressAccess Egress => provider.GetRequiredService<PoolEgressAccess>();
+
+    public PoolCalls Calls => provider.GetRequiredService<PoolCalls>();
+
+    public IPoolReplicas Replicas => provider.GetRequiredService<IPoolReplicas>();
+
+    public IPooledPluginTypes Types => provider.GetRequiredService<IPooledPluginTypes>();
+
+    public TimeProvider Time => provider.GetRequiredService<TimeProvider>();
+
+    public static PoolHostContainer Build(PoolHostContainerOptions options)
+    {
+        var logs = new RecordingLoggerProvider();
+        var launcher = new CapturingPoolLauncher();
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["BootstrapAdmin:InitialPassword"] = "not-a-real-password-just-long-enough",
+            ["ConnectionStrings:PrimaryDatabase"] = "Host=localhost;Database=reeve;Username=u;Password=p",
+            ["REPLICA_ID"] = "test-replica",
+            ["Authentication:Jwt:SigningKey"] = new string('j', 64),
+            ["Authentication:Oidc:StateSigningKey"] = new string('o', 64),
+            ["Redis:ConnectionString"] = "127.0.0.1:1",
+        }).Build();
+        var services = new ServiceCollection();
+        services.AddLogging(builder => builder.AddProvider(logs).SetMinimumLevel(LogLevel.Trace));
+        services.AddSingleton<IConfiguration>(configuration);
+        services.AddInfrastructure(configuration, new HostEnvironment());
+        services.AddPermissivePluginGenerationGuard();
+        services.RemoveAll<IConnectionMultiplexer>();
+        services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
+        services.RemoveAll<IPoolProcessLauncher>();
+        services.AddSingleton<IPoolProcessLauncher>(launcher);
+        services.RemoveAll<IPluginTypeDescriptorStore>();
+        services.AddSingleton(options.DescriptorStore);
+        services.RemoveAll<IHostApplicationLifetime>();
+        services.AddSingleton(options.Lifetime);
+        if (options.Clock is { } clock)
+        {
+            services.RemoveAll<TimeProvider>();
+            services.AddSingleton(clock);
+        }
+
+        services.Configure<PluginPoolsOptions>(pools =>
+        {
+            pools.Default.HostPath = Path.Combine(AppContext.BaseDirectory, DefaultPoolOptions.HostFileName);
+            pools.Default.RestartDelay = TimeSpan.FromMilliseconds(100);
+            pools.Default.HeartbeatSeconds = options.HeartbeatSeconds;
+            pools.Default.Types = [.. options.Types];
+        });
+        if (options.MutexOptions is { } mutex)
+        {
+            services.RemoveAll<IOptions<ClusterMutexOptions>>();
+            services.AddSingleton(Microsoft.Extensions.Options.Options.Create(mutex));
+        }
+
+        var creates = new CapturedCreates();
+        if (options.CaptureCreates)
+        {
+            services.RemoveAll<IPoolReplicas>();
+            services.AddSingleton<IPoolReplicas>(provider =>
+            {
+                creates.Replicas = provider.GetRequiredService<DefaultPoolSupervisor>();
+                return creates;
+            });
+        }
+
+        options.Replace?.Invoke(services);
+        return new PoolHostContainer(services.BuildServiceProvider(), launcher, logs, options, creates);
+    }
+
+    public async Task StartAsync()
+    {
+        started = true;
+        await Proxy.StartAsync(CancellationToken.None).WaitAsync(Guard);
+        await Supervisor.StartAsync(CancellationToken.None).WaitAsync(Guard);
+    }
+
+    public Task<PoolReplica> ReplicaAsync() =>
+        Supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(Guard);
+
+    public PoolLossRecovery NewLossRecovery(IPluginInstanceManager manager, IPoolReplicas? replicas = null)
+    {
+        var recovery = new PoolLossRecovery(
+            replicas ?? Replicas, Instances, manager, provider.GetRequiredService<ILogger<PoolLossRecovery>>());
+        recoveries.Add(recovery);
+        return recovery;
+    }
+
+    public IReadOnlyList<string> ErrorsOf<T>() =>
+        Logs.Categorized
+            .Where(entry => entry.Level >= LogLevel.Error && entry.Category == typeof(T).FullName)
+            .Select(entry => entry.Message)
+            .ToList();
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            foreach (var recovery in recoveries)
+            {
+                await recovery.StopAsync(CancellationToken.None).WaitAsync(Guard);
+            }
+
+            if (started)
+            {
+                await StopSupervisorAsync();
+            }
+        }
+        finally
+        {
+            try
+            {
+                await Launcher.KillAllAndWaitAsync();
+            }
+            finally
+            {
+                foreach (var recovery in recoveries)
+                {
+                    recovery.Dispose();
+                }
+
+                await provider.DisposeAsync();
+            }
+        }
+    }
+
+    private async Task StopSupervisorAsync()
+    {
+        var stopping = Supervisor.StopAsync(CancellationToken.None);
+        if (await Task.WhenAny(stopping, Task.Delay(Guard)) != stopping)
+        {
+            Launcher.KillAll();
+        }
+
+        await stopping.WaitAsync(Guard);
+    }
+
+    private sealed class HostEnvironment : IWebHostEnvironment
+    {
+        public string ApplicationName { get; set; } = "Reeve.Api";
+
+        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
+
+        public string ContentRootPath { get; set; } = Directory.GetCurrentDirectory();
+
+        public string EnvironmentName { get; set; } = Environments.Development;
+
+        public IFileProvider WebRootFileProvider { get; set; } = new NullFileProvider();
+
+        public string WebRootPath { get; set; } = Directory.GetCurrentDirectory();
+    }
+}
+
+internal sealed record PoolHostContainerOptions(IPluginTypeDescriptorStore DescriptorStore, IReadOnlyList<string> Types)
+{
+    public IHostApplicationLifetime Lifetime { get; init; } = new TestHostApplicationLifetime();
+
+    public TimeProvider? Clock { get; init; }
+
+    public int HeartbeatSeconds { get; init; } = 5;
+
+    public ClusterMutexOptions? MutexOptions { get; init; }
+
+    public bool CaptureCreates { get; init; }
+
+    public Action<IServiceCollection>? Replace { get; init; }
+}

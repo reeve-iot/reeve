@@ -301,27 +301,6 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_config_change_restarts_the_instance_in_the_pool_with_the_new_config()
-    {
-        InstallPoolFixture();
-        var first = rig.NewProbe();
-        var second = rig.NewProbe();
-        SetConfig(("probe", first.Path));
-        manager = ManagerListing(FixtureTypeId);
-        RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None));
-        await first.WaitForLineAsync("creating");
-
-        SetConfig(("probe", second.Path));
-        await manager.RestartInstanceAsync(_instanceId, CancellationToken.None);
-
-        await second.WaitForLineAsync("creating");
-        first.Lines().Should().ContainInOrder("creating", "stopped", "disposed");
-        manager.IsInstanceRunning(_instanceId).Should().BeTrue();
-        rig.Calls.CountOf(LifecycleTargets.Create).Should().Be(2);
-        rig.Instances.BoundTo(rig.ReplicaId).Should().Equal(_instanceId);
-    }
-
-    [Fact]
     public async Task Reloading_a_pooled_instance_restarts_it_in_the_pool()
     {
         InstallPoolFixture();

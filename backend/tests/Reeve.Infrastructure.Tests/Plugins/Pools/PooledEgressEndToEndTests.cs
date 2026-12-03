@@ -4,7 +4,8 @@ using System.Net.Sockets;
 using System.Text;
 using System.Text.Json.Serialization.Metadata;
 using AwesomeAssertions;
-using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -36,102 +37,57 @@ public sealed class PooledEgressEndToEndTests : PooledManagerTestBase, IAsyncLif
     private const string SourceId = "fixture-1";
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
-    private readonly CapturingPoolLauncher launcher = new();
     private readonly PoolHostFakes host = PoolHostFakes.Create();
-    private readonly RecordingLoggerProvider logs = new();
     private readonly RecordingBlockedEgress blocked = new();
-    private readonly CapturedCreates creates = new();
-    private readonly List<IAsyncDisposable> started = [];
     private readonly List<ProbeFile> probes = [];
-    private ILoggerFactory loggers = null!;
     private LoopbackTarget target = null!;
-    private PooledInstances instances = null!;
-    private PoolEgressGrants grants = null!;
-    private PoolEgressProxy proxy = null!;
-    private DefaultPoolSupervisor supervisor = null!;
+    private PoolHostContainer container = null!;
     private PluginInstanceManager manager = null!;
 
     public async ValueTask InitializeAsync()
     {
-        loggers = LoggerFactory.Create(builder => builder.AddProvider(logs));
         target = new LoopbackTarget(AnswerOkAsync);
         var allowlist = new TestAllowlist();
         allowlist.AllowedAddresses.Add(IPAddress.Loopback);
-        var guardOptions = Options.Create(new SsrfGuardOptions());
         var guard = new SsrfGuard(
-            guardOptions, NullLogger<SsrfGuard>.Instance, HostTlsTrust.None, CertificateRejectionAlertReporter.None,
+            Options.Create(new SsrfGuardOptions()), NullLogger<SsrfGuard>.Instance, HostTlsTrust.None, CertificateRejectionAlertReporter.None,
             allowlistProvider: TestEgressAllowlistProvider.FromOptions(allowlist))
         {
             ResolveHost = (name, _) => Task.FromResult<IPAddress[]>(name == ClosedHost ? [IPAddress.IPv6Loopback] : [IPAddress.Loopback]),
         };
-        grants = new PoolEgressGrants(NullLogger<PoolEgressGrants>.Instance);
-        proxy = new PoolEgressProxy(grants, guard, guardOptions, TimeProvider.System, loggers.CreateLogger<PoolEgressProxy>());
-        instances = new PooledInstances([grants], NullLogger<PooledInstances>.Instance);
-        var endpoints = new HostEndpoints(instances, NullLogger<HostEndpoints>.Instance);
-        var pool = new DefaultPoolOptions
+        container = PoolHostContainer.Build(new PoolHostContainerOptions(StoredFixtureDescriptor(), [FixtureTypeId])
         {
-            HostPath = Path.Combine(AppContext.BaseDirectory, "Reeve.PluginHost.dll"),
-            RestartDelay = TimeSpan.FromMilliseconds(100),
-        };
-        supervisor = new DefaultPoolSupervisor(
-            launcher,
-            Options.Create(new PluginPoolsOptions { Default = pool }),
-            TimeProvider.System,
-            NullLoggerFactory.Instance,
-            [
-                new BaselineHostEndpoints(endpoints),
-                new EgressHostEndpoints(endpoints, Substitute.For<ITlsRejectionSink>(), Options.Create(new TlsOptions())),
-            ],
-            new TestHostApplicationLifetime());
-        creates.Replicas = supervisor;
-        var types = new PooledPluginTypes(
-            StoredFixtureDescriptor(),
-            creates,
-            new PoolCalls(() => creates),
-            instances,
-            TimeProvider.System,
-            Options.Create(new PluginPoolsOptions { Default = { Types = [FixtureTypeId] } }),
-            new PoolEgressAccess(grants, proxy, guardOptions));
-        manager = NewManager(pooledTypes: types);
+            Replace = services =>
+            {
+                services.RemoveAll<SsrfGuard>();
+                services.AddSingleton(guard);
+            },
+            CaptureCreates = true,
+        });
+        manager = NewManager(pooledTypes: container.Types);
         HostServicesAre(host.Host);
         InstallPoolFixture();
-        await proxy.StartAsync(CancellationToken.None);
-        await supervisor.StartAsync(CancellationToken.None);
+        await container.StartAsync();
     }
 
     public async ValueTask DisposeAsync()
     {
         try
         {
-            foreach (var service in started)
-            {
-                await service.DisposeAsync();
-            }
-
             await Guarded(manager.StopAllAsync(CancellationToken.None), "the manager to stop every instance");
-            await Guarded(supervisor.StopAsync(CancellationToken.None), "the supervisor to stop the pool process");
         }
         finally
         {
             try
             {
-                await launcher.KillAllAndWaitAsync();
+                await container.DisposeAsync();
             }
             finally
             {
-                supervisor.Dispose();
-                try
+                await Guarded(target.DisposeAsync().AsTask(), "the loopback server to stop");
+                foreach (var probe in probes)
                 {
-                    await Guarded(proxy.DisposeAsync().AsTask(), "the proxy to close its connections");
-                    await Guarded(target.DisposeAsync().AsTask(), "the loopback server to stop");
-                }
-                finally
-                {
-                    loggers.Dispose();
-                    foreach (var probe in probes)
-                    {
-                        probe.Dispose();
-                    }
+                    probe.Dispose();
                 }
             }
         }
@@ -146,10 +102,10 @@ public sealed class PooledEgressEndToEndTests : PooledManagerTestBase, IAsyncLif
         await StartInstanceAsync();
 
         await FetchAsync();
-        await Guarded(proxy.WhenIdleAsync(), "the proxy to close the relayed connection");
+        await Guarded(container.Proxy.WhenIdleAsync(), "the proxy to close the relayed connection");
 
         probe.Lines().Should().Contain("fetch 200");
-        logs.Entries.Should().ContainSingle(entry => entry.Message.StartsWith($"Plugin connection {GrantedHost}:{target.Port} closed after "));
+        container.Logs.Entries.Should().ContainSingle(entry => entry.Message.StartsWith($"Plugin connection {GrantedHost}:{target.Port} closed after "));
         blocked.Signals.Should().BeEmpty();
     }
 
@@ -199,8 +155,8 @@ public sealed class PooledEgressEndToEndTests : PooledManagerTestBase, IAsyncLif
         await FetchAsync();
 
         probe.Lines().Should().Contain("no-http-egress").And.NotContain(line => line.StartsWith("fetch "));
-        creates.Created.Count.Should().Be(1);
-        (creates.Created[0].Egress is null).Should().BeTrue("the instance is created without egress settings");
+        container.Creates.Created.Count.Should().Be(1);
+        (container.Creates.Created[0].Egress is null).Should().BeTrue("the instance is created without egress settings");
         target.Accepted.Should().Be(0);
     }
 
@@ -210,12 +166,12 @@ public sealed class PooledEgressEndToEndTests : PooledManagerTestBase, IAsyncLif
         GrantHttpOutbound(GrantedHost, ClosedHost);
         var probe = NewProbe();
         SetConfig(("probe", probe.Path), ("http", $"http://{GrantedHost}:{target.Port}/"));
-        var first = await supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
+        var first = await container.Supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
         RequireOk(await Guarded(manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None), "the instance to start"));
         await FetchAsync();
-        creates.Created.Count.Should().Be(1);
-        var firstSettings = creates.Created[0].Egress!;
-        grants.Authenticate(Encoding.UTF8.GetBytes(firstSettings.Username), Encoding.UTF8.GetBytes(firstSettings.Password))
+        container.Creates.Created.Count.Should().Be(1);
+        var firstSettings = container.Creates.Created[0].Egress!;
+        container.Grants.Authenticate(Encoding.UTF8.GetBytes(firstSettings.Username), Encoding.UTF8.GetBytes(firstSettings.Password))
             .Should().NotBeNull("the running instance's credentials authenticate");
         var restarted = new TaskCompletionSource<CallResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         var forwarding = Substitute.For<IPluginInstanceManager>();
@@ -226,9 +182,8 @@ public sealed class PooledEgressEndToEndTests : PooledManagerTestBase, IAsyncLif
                 restarted.TrySetResult(result);
                 return result;
             });
-        var observed = new ObservedReplicas(supervisor);
-        var recovery = new PoolLossRecovery(observed, instances, forwarding, NullLogger<PoolLossRecovery>.Instance);
-        started.Add(new StoppedRecovery(recovery));
+        var observed = new ObservedReplicas(container.Supervisor);
+        var recovery = container.NewLossRecovery(forwarding, observed);
         await recovery.StartAsync(CancellationToken.None);
         await Guarded(observed.FirstServedAsync(HangGuard), "the loss recovery to take the replica");
 
@@ -238,18 +193,18 @@ public sealed class PooledEgressEndToEndTests : PooledManagerTestBase, IAsyncLif
         }
 
         RequireOk(await Guarded(restarted.Task, "the instance to be restarted on the relaunched pool"));
-        var second = await supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
+        var second = await container.Supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
         await FetchAsync();
 
         second.ProcessId.Should().NotBe(first.ProcessId);
         probe.Lines().Count(line => line == "fetch 200").Should().Be(2);
-        creates.Created.Count.Should().Be(2);
-        var secondSettings = creates.Created[^1].Egress!;
+        container.Creates.Created.Count.Should().Be(2);
+        var secondSettings = container.Creates.Created[^1].Egress!;
         secondSettings.Username.Should().Be(firstSettings.Username);
         (secondSettings.Password == firstSettings.Password).Should().BeFalse("a restart draws a new password");
-        grants.Authenticate(Encoding.UTF8.GetBytes(firstSettings.Username), Encoding.UTF8.GetBytes(firstSettings.Password))
+        container.Grants.Authenticate(Encoding.UTF8.GetBytes(firstSettings.Username), Encoding.UTF8.GetBytes(firstSettings.Password))
             .Should().BeNull("the password of the lost pool is refused");
-        grants.Authenticate(Encoding.UTF8.GetBytes(secondSettings.Username), Encoding.UTF8.GetBytes(secondSettings.Password))
+        container.Grants.Authenticate(Encoding.UTF8.GetBytes(secondSettings.Username), Encoding.UTF8.GetBytes(secondSettings.Password))
             .Should().NotBeNull();
     }
 
@@ -295,7 +250,7 @@ public sealed class PooledEgressEndToEndTests : PooledManagerTestBase, IAsyncLif
     {
         var gate = new PluginEgressGate(
             new PluginConnectPolicy(PluginEgressScope.FromGrant(PluginHostScope.FromTokens(hosts)), LanOnlyThroughOwnerAddresses: false),
-            "pool-fixture", _instanceId, logs.CreateLogger("gate"), new OpenEgressAlerts(), blocked, 1024 * 1024);
+            "pool-fixture", _instanceId, container.Logs.CreateLogger("gate"), new OpenEgressAlerts(), blocked, 1024 * 1024);
         host.Host.TryGet<PluginEgressGate>().Returns(gate);
         host.Host.Has<IHttpEgress>().Returns(true);
     }
@@ -309,7 +264,7 @@ public sealed class PooledEgressEndToEndTests : PooledManagerTestBase, IAsyncLif
 
     private async Task StartInstanceAsync()
     {
-        await supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
+        await container.Supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
         RequireOk(await Guarded(manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None), "the instance to start"));
     }
 
@@ -317,88 +272,5 @@ public sealed class PooledEgressEndToEndTests : PooledManagerTestBase, IAsyncLif
     {
         var plugin = manager.GetInputPlugin(_instanceId) ?? throw new InvalidOperationException("The instance is not running.");
         return Guarded(plugin.SendDeviceCommandAsync(SourceId, "fetch", "{}", CancellationToken.None), "the plugin to finish its fetch");
-    }
-
-    private sealed class CapturedCreates : IPoolReplicas
-    {
-        private readonly Lock gate = new();
-        private readonly List<CreateInstanceRequest> created = [];
-        private readonly Dictionary<PoolReplicaId, PoolReplica> wrapped = [];
-
-        public IPoolReplicas Replicas { get; set; } = null!;
-
-        public IReadOnlyList<CreateInstanceRequest> Created
-        {
-            get
-            {
-                lock (gate)
-                {
-                    return [.. created];
-                }
-            }
-        }
-
-        public PoolReplica? TryGetLocal(string poolId) => Wrap(Replicas.TryGetLocal(poolId));
-
-        public PoolReplica? Find(PoolReplicaId replicaId) => Wrap(Replicas.Find(replicaId));
-
-        public void Abandon(PoolReplicaId replicaId, string reason) => Replicas.Abandon(replicaId, reason);
-
-        public async Task<PoolReplica> WaitForLocalAsync(string poolId, CancellationToken cancellationToken) =>
-            Wrap(await Replicas.WaitForLocalAsync(poolId, cancellationToken))!;
-
-        private PoolReplica? Wrap(PoolReplica? replica)
-        {
-            if (replica is null)
-            {
-                return null;
-            }
-
-            lock (gate)
-            {
-                if (!wrapped.TryGetValue(replica.ReplicaId, out var existing))
-                {
-                    wrapped[replica.ReplicaId] = existing = replica with { Caller = new Recording(replica.Caller, this) };
-                }
-
-                return existing;
-            }
-        }
-
-        private void Record(CreateInstanceRequest request)
-        {
-            lock (gate)
-            {
-                created.Add(request);
-            }
-        }
-
-        private sealed class Recording(IPoolCaller inner, CapturedCreates owner) : IPoolCaller
-        {
-            public Task<TResponse> CallAsync<TRequest, TResponse>(
-                string target,
-                TRequest request,
-                JsonTypeInfo<TRequest> requestInfo,
-                JsonTypeInfo<TResponse> responseInfo,
-                PoolCallOptions options,
-                CancellationToken cancellationToken)
-            {
-                if (request is CreateInstanceRequest create)
-                {
-                    owner.Record(create);
-                }
-
-                return inner.CallAsync(target, request, requestInfo, responseInfo, options, cancellationToken);
-            }
-        }
-    }
-
-    private sealed class StoppedRecovery(PoolLossRecovery recovery) : IAsyncDisposable
-    {
-        public async ValueTask DisposeAsync()
-        {
-            await recovery.StopAsync(CancellationToken.None);
-            recovery.Dispose();
-        }
     }
 }

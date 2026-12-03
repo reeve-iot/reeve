@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
 using AwesomeAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -29,16 +31,14 @@ namespace Reeve.Infrastructure.Tests.Plugins.Pools.Leases;
 internal sealed class LeaseReplica : IAsyncDisposable
 {
     private readonly LeaseCluster cluster;
-    private readonly LateReplicas late = new();
     private readonly ConcurrentDictionary<Guid, PooledPlugin> running = new();
     private readonly ConcurrentQueue<(string Target, string Kind)> relayed = new();
     private readonly List<ProbeFile> probes = [];
     private readonly PoolLossRecovery recovery;
-    private readonly ILoggerFactory loggerFactory;
     private readonly PooledPluginFactory factory;
     private int lookups;
 
-    public LeaseReplica(LeaseCluster cluster, string name)
+    public LeaseReplica(LeaseCluster cluster, string name, Action<IServiceCollection>? replace = null, bool captureCreates = false)
     {
         this.cluster = cluster;
         Name = name;
@@ -69,30 +69,24 @@ internal sealed class LeaseReplica : IAsyncDisposable
             NullLogger<PluginHolderCalls>.Instance);
         Lifetime = new FakeHostLifetime();
         LeaseLogger = new RecordingLogger<PooledLeases>();
-        PooledLeases = new PooledLeases(new PoolCalls(() => late), Options.Create(MutexOptions), cluster.Time, LeaseLogger, Lifetime);
-        Instances = new PooledInstances([PooledLeases], NullLogger<PooledInstances>.Instance);
-        var endpoints = new HostEndpoints(Instances, NullLogger<HostEndpoints>.Instance);
-        loggerFactory = LoggerFactory.Create(builder => builder.AddProvider(Logs).SetMinimumLevel(LogLevel.Trace));
-        Supervisor = new DefaultPoolSupervisor(
-            Launcher,
-            Options.Create(new PluginPoolsOptions
+        Container = PoolHostContainer.Build(new PoolHostContainerOptions(Substitute.For<IPluginTypeDescriptorStore>(), [LeaseCluster.PluginTypeId])
+        {
+            Clock = cluster.Time,
+            Lifetime = Lifetime,
+            HeartbeatSeconds = 30,
+            MutexOptions = MutexOptions,
+            CaptureCreates = captureCreates,
+            Replace = services =>
             {
-                Default = new DefaultPoolOptions
-                {
-                    HostPath = Path.Combine(AppContext.BaseDirectory, "Reeve.PluginHost.dll"),
-                    RestartDelay = RestartDelay,
-                    HeartbeatSeconds = 30,
-                },
-            }),
-            cluster.Time,
-            loggerFactory,
-            [new BaselineHostEndpoints(endpoints), new LeaseHostEndpoints(endpoints, PooledLeases), new HolderHostEndpoints(endpoints)],
-            new TestHostApplicationLifetime());
-        late.Inner = Supervisor;
-        recovery = new PoolLossRecovery(Supervisor, Instances, Manager, NullLogger<PoolLossRecovery>.Instance);
+                services.RemoveAll<ILogger<PooledLeases>>();
+                services.AddSingleton<ILogger<PooledLeases>>(LeaseLogger);
+                replace?.Invoke(services);
+            },
+        });
+        recovery = Container.NewLossRecovery(Manager);
         var assemblyPath = PoolFixtureAssemblies.PathOf("PoolLeasePlugin");
         var descriptor = new PluginTypeDescriber().Describe(new DescribeTypeRequest(assemblyPath, LeaseCluster.PluginTypeId));
-        factory = new PooledPluginFactory(descriptor, assemblyPath, late, new PoolCalls(() => late), Instances, cluster.Time, PooledEgressParts.WithoutGates);
+        factory = new PooledPluginFactory(descriptor, assemblyPath, Container.Replicas, Container.Calls, Container.Instances, cluster.Time, Container.Egress);
     }
 
     public static TimeSpan RestartDelay { get; } = TimeSpan.FromMilliseconds(100);
@@ -117,15 +111,17 @@ internal sealed class LeaseReplica : IAsyncDisposable
 
     public RecordingLogger<PooledLeases> LeaseLogger { get; }
 
-    public PooledLeases PooledLeases { get; }
+    public PoolHostContainer Container { get; }
 
-    public PooledInstances Instances { get; }
+    public PooledLeases PooledLeases => Container.Leases;
 
-    public CapturingPoolLauncher Launcher { get; } = new();
+    public PooledInstances Instances => Container.Instances;
 
-    public RecordingLoggerProvider Logs { get; } = new();
+    public CapturingPoolLauncher Launcher => Container.Launcher;
 
-    public DefaultPoolSupervisor Supervisor { get; }
+    public RecordingLoggerProvider Logs => Container.Logs;
+
+    public DefaultPoolSupervisor Supervisor => Container.Supervisor;
 
     public int Lookups => Volatile.Read(ref lookups);
 
@@ -140,7 +136,7 @@ internal sealed class LeaseReplica : IAsyncDisposable
 
     public async Task StartAsync()
     {
-        await Supervisor.StartAsync(CancellationToken.None).GuardedAsync($"the supervisor of {Name} to start");
+        await Container.StartAsync().GuardedAsync($"the supervisor of {Name} to start");
         await recovery.StartAsync(CancellationToken.None).GuardedAsync($"the loss recovery of {Name} to start");
     }
 
@@ -166,6 +162,31 @@ internal sealed class LeaseReplica : IAsyncDisposable
         return new LeaseInstance(instanceId, plugin, ownership, probe, PluginHolderCalls.LeaseKey(LeaseCluster.PluginTypeId, instanceId, resource), resource, retryGate);
     }
 
+    public IPluginConnectionOwnership OwnershipOf(string pluginTypeId, Guid instanceId) =>
+        new PluginConnectionOwnership(Mutexes, HolderCalls, pluginTypeId, instanceId);
+
+    public async Task<PooledPlugin> StartPluginAsync(PooledPluginFactory pluginFactory, Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host)
+    {
+        var plugin = (PooledPlugin)pluginFactory.Create(instanceId, config, host);
+        running[instanceId] = plugin;
+        await plugin.StartAsync(CancellationToken.None).GuardedAsync($"instance {instanceId:N} to start on {Name}");
+        return plugin;
+    }
+
+    public PooledPluginFactory FactoryOf(string assemblyName, string pluginTypeId)
+    {
+        var path = PoolFixtureAssemblies.PathOf(assemblyName);
+        var descriptor = new PluginTypeDescriber().Describe(new DescribeTypeRequest(path, pluginTypeId));
+        return new PooledPluginFactory(descriptor, path, Container.Replicas, Container.Calls, Container.Instances, cluster.Time, Container.Egress);
+    }
+
+    public async Task EndPluginAsync(Guid instanceId, PooledPlugin plugin)
+    {
+        running.TryRemove(instanceId, out _);
+        await plugin.StopAsync(CancellationToken.None).GuardedAsync($"instance {instanceId:N} to stop on {Name}");
+        await plugin.DisposeAsync().AsTask().GuardedAsync($"instance {instanceId:N} to be disposed on {Name}");
+    }
+
     public async Task StopInstanceAsync(LeaseInstance instance)
     {
         running.TryRemove(instance.InstanceId, out _);
@@ -182,12 +203,7 @@ internal sealed class LeaseReplica : IAsyncDisposable
 
     public ValueTask DisposeAsync() => LeaseCleanup.RunAllAsync(
         StopPluginsAsync,
-        () => new ValueTask(recovery.StopAsync(CancellationToken.None).WaitAsync(LeaseCluster.Guard)),
-        StopSupervisorAsync,
-        () => new ValueTask(Launcher.KillAllAndWaitAsync()),
-        () => Run(recovery.Dispose),
-        () => Run(Supervisor.Dispose),
-        () => Run(loggerFactory.Dispose),
+        () => Container.DisposeAsync(),
         () => Run(Lifetime.Dispose),
         () => Run(() =>
         {
@@ -218,17 +234,6 @@ internal sealed class LeaseReplica : IAsyncDisposable
         }
     }
 
-    private async ValueTask StopSupervisorAsync()
-    {
-        var stopping = Supervisor.StopAsync(CancellationToken.None);
-        if (await Task.WhenAny(stopping, Task.Delay(LeaseCluster.Guard)) != stopping)
-        {
-            Launcher.KillAll();
-        }
-
-        await stopping.WaitAsync(LeaseCluster.Guard);
-    }
-
     private IInputPlugin? InputOf(Guid instanceId) =>
         running.TryGetValue(instanceId, out var plugin) ? plugin.TryGetCapability<IInputPlugin>() : null;
 
@@ -247,19 +252,6 @@ internal sealed class LeaseReplica : IAsyncDisposable
 
             return null;
         }
-    }
-
-    private sealed class LateReplicas : IPoolReplicas
-    {
-        public IPoolReplicas Inner { get; set; } = null!;
-
-        public PoolReplica? TryGetLocal(string poolId) => Inner.TryGetLocal(poolId);
-
-        public PoolReplica? Find(PoolReplicaId replicaId) => Inner.Find(replicaId);
-
-        public Task<PoolReplica> WaitForLocalAsync(string poolId, CancellationToken cancellationToken) => Inner.WaitForLocalAsync(poolId, cancellationToken);
-
-        public void Abandon(PoolReplicaId replicaId, string reason) => Inner.Abandon(replicaId, reason);
     }
 }
 
