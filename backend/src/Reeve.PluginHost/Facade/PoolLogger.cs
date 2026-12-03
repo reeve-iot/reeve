@@ -8,7 +8,7 @@ internal sealed class PoolLogger(PoolLogForwarder forwarder, LogLevel minimumLev
     public IDisposable? BeginScope<TState>(TState state)
         where TState : notnull => null;
 
-    public bool IsEnabled(LogLevel logLevel) => logLevel >= minimumLevel;
+    public bool IsEnabled(LogLevel logLevel) => logLevel != LogLevel.None && Enum.IsDefined(logLevel) && logLevel >= minimumLevel;
 
     public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
     {

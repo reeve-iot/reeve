@@ -889,7 +889,8 @@ event name at 256 per entry (`LogWireLimits`), and a batch is closed early so th
 each entry to the same limits again and refuses a batch with a level that `LogLevel` does not define as
 `malformed_request`, before it writes any entry. It writes the rendered message at the level the entry carries. The pool
 gives the plugin's logger the lowest level the backend's logger for the instance had enabled when the instance was
-created, and does not follow a later change. A batch that cannot be sent is counted as dropped, and the next batch
+created, and does not follow a later change. That logger is not enabled for `LogLevel.None` or for a level `LogLevel`
+does not define, so such an entry is never queued. A batch that cannot be sent is counted as dropped, and the next batch
 reports the count. When an instance is disposed its pending entries are flushed for at most the 30 s facade call
 deadline. Data protection blocks the calling thread, because the plugin contract is synchronous. When the session ends
 the pool waits at most 5 s for its instances to stop and dispose before it exits.
