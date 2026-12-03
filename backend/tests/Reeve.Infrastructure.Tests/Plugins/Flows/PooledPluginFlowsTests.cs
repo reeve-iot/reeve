@@ -129,7 +129,7 @@ public sealed class PooledPluginFlowsTests
             return Polled;
         });
 
-        var submit = rig.ConfigSubmitAsync(ConfigContext(), bound: bound);
+        var submit = rig.Pooled.ConfigSubmitAsync(TypeId, rig.Path, "step", Answers, ConfigContext(), Guid.NewGuid(), bound, CancellationToken.None);
         await entered.Task.WaitAsync(HangGuard);
         await rig.Scope.Time.WaitForTimerAsync(bound + TimeSpan.FromSeconds(10), 2);
         rig.Scope.Time.Advance(bound + TimeSpan.FromSeconds(9));
@@ -154,7 +154,7 @@ public sealed class PooledPluginFlowsTests
 
         var timers = rig.Scope.Time.CreatedCount(PoolDeadlines.Call);
 
-        var start = rig.Flows.ConfigStartAsync(TypeId, rig.Path, Guid.NewGuid(), CancellationToken.None);
+        var start = rig.Pooled.ConfigStartAsync(TypeId, rig.Path, Guid.NewGuid(), CancellationToken.None);
         await entered.Task.WaitAsync(HangGuard);
         await rig.Scope.Time.WaitForTimerAsync(PoolDeadlines.Call, timers + 3);
         rig.Scope.Time.Advance(PoolDeadlines.Call - TimeSpan.FromSeconds(1));
@@ -178,7 +178,7 @@ public sealed class PooledPluginFlowsTests
         });
         var timers = rig.Scope.Time.CreatedCount(PoolDeadlines.Call);
 
-        var ended = rig.Flows.ConfigEndedAsync(TypeId, rig.Path, "flow", ConfigFlowEndReason.Aborted, CancellationToken.None);
+        var ended = rig.Pooled.ConfigEndedAsync(TypeId, rig.Path, "flow", ConfigFlowEndReason.Aborted, CancellationToken.None);
         await entered.Task.WaitAsync(HangGuard);
         await rig.Scope.Time.WaitForTimerAsync(PoolDeadlines.Call, timers + 3);
         rig.Scope.Time.Advance(PoolDeadlines.Call);

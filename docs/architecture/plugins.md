@@ -2015,9 +2015,10 @@ this step again.")`. The flow is not ended, the answers the backend stored survi
 relaunched pool: an open that meets a relaunch waits for the new replica inside the member's deadline. The
 orchestrator's own bound is shorter than that deadline by the slack, so a submit answers `Retry` on pool loss only when
 the new replica arrives within the orchestrator's bound; otherwise the orchestrator's bound fires first and the step
-ends timed out, as a slow step does in process. A start, an ended call and every other failure are thrown, and the
-orchestrators' existing paths handle them. Pool loss between steps needs nothing, because the backend holds the flow's
-state, not the pool.
+ends timed out, as a slow step does in process. That holds for configuration, options and action flows; the repair flow
+orchestrator runs no timer of its own, so a repair submit whose open outlives its bound of 3 minutes answers `Retry` at
+3 minutes 10 seconds. A start, an ended call and every other failure are thrown, and the orchestrators' existing paths
+handle them. Pool loss between steps needs nothing, because the backend holds the flow's state, not the pool.
 
 The pool's refusals become the seam's lookup answers. `capability_missing` becomes `NoFlows`, `flow_unknown` becomes
 `UnknownFlow` and, from an action target, `instance_unknown` becomes `NotRunning`; a null step from a configuration
