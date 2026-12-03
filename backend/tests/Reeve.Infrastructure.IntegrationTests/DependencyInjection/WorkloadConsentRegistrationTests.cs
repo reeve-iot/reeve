@@ -6,6 +6,7 @@ using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.Workloads.Consent;
+using NSubstitute;
 using Xunit;
 using Reeve.Tests.Shared;
 
@@ -28,6 +29,7 @@ public sealed class WorkloadConsentRegistrationTests
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton<IConfiguration>(configuration);
+        services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
         services.AddClusterCapture(configuration);

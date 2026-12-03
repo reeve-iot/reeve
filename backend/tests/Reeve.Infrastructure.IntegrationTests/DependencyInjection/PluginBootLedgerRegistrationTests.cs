@@ -16,9 +16,9 @@ namespace Reeve.Infrastructure.IntegrationTests.DependencyInjection;
 public sealed class PluginBootLedgerRegistrationTests
 {
     [Fact]
-    public void The_registrar_the_container_builds_holds_the_boot_ledger()
+    public async Task The_registrar_the_container_builds_holds_the_boot_ledger()
     {
-        using var provider = BuildProvider();
+        await using var provider = BuildProvider();
 
         LedgerOf(provider.GetRequiredService<INativePluginTypeRegistrar>()).Should().NotBeNull(
             "a null ledger makes every hot install report that no boot-only parts are pending");
