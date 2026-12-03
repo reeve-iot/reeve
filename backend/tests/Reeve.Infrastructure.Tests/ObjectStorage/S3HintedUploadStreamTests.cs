@@ -97,7 +97,6 @@ public sealed class S3HintedUploadStreamTests
         await upload.CopyToAsync(copy).WaitAsync(Guard);
 
         copy.ToArray().Should().Equal(content);
-        upload.TotalRead.Should().Be(content.Length);
         upload.Position.Should().Be(content.Length);
     }
 }

@@ -84,8 +84,8 @@ public sealed class PooledEgressStartTests
     }
 
     [Theory]
-    [InlineData(PluginTargets.Create)]
-    [InlineData(PluginTargets.Start)]
+    [InlineData(LifecycleTargets.Create)]
+    [InlineData(LifecycleTargets.Start)]
     public async Task A_start_that_fails_refuses_its_credentials(string failingTarget)
     {
         await using var rig = await Rig.StartAsync();
@@ -102,12 +102,12 @@ public sealed class PooledEgressStartTests
     public async Task A_start_that_is_cancelled_refuses_its_credentials()
     {
         await using var rig = await Rig.StartAsync();
-        rig.Caller.HoldOn(PluginTargets.Create);
+        rig.Caller.HoldOn(LifecycleTargets.Create);
         var instance = rig.NewInstance(withGate: true);
         using var cancellation = new CancellationTokenSource();
 
         var start = instance.Plugin.StartAsync(cancellation.Token);
-        await rig.Caller.HeldAsync(PluginTargets.Create).WaitAsync(HangGuard);
+        await rig.Caller.HeldAsync(LifecycleTargets.Create).WaitAsync(HangGuard);
         var settings = rig.Caller.Created.Single().Egress!;
         rig.Authenticate(settings).Should().NotBeNull();
         await cancellation.CancelAsync();
@@ -234,7 +234,7 @@ public sealed class PooledEgressStartTests
     public async Task A_replica_lost_while_the_credentials_are_made_leaves_none_that_authenticate()
     {
         await using var rig = await Rig.StartAsync();
-        rig.Caller.FailOn(PluginTargets.Create);
+        rig.Caller.FailOn(LifecycleTargets.Create);
         var instance = rig.NewInstance(withGate: true, loseReplicaAtGateLookup: true);
 
         var start = () => instance.Plugin.StartAsync(CancellationToken.None);
@@ -467,8 +467,8 @@ public sealed class PooledEgressStartTests
 
             object answer = target switch
             {
-                PluginTargets.Create => new CreateInstanceResponse(new InstanceCapabilities(false, false, false, false, false, false)),
-                PluginTargets.Start or PluginTargets.Health => new PluginHealthReport(PluginHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch),
+                LifecycleTargets.Create => new CreateInstanceResponse(new InstanceCapabilities(false, false, false, false, false, false)),
+                LifecycleTargets.Start or LifecycleTargets.Health => new PluginHealthReport(PluginHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch),
                 _ => new PoolEmpty(),
             };
             return (TResponse)answer;

@@ -9,6 +9,35 @@ internal sealed class CapturingPoolLauncher : IPoolProcessLauncher
     private readonly DotnetPoolProcessLauncher inner = new();
     private readonly Lock gate = new();
     private readonly List<IPoolProcess> launched = [];
+    private readonly List<IPoolProcess> heldKills = [];
+    private readonly TaskCompletionSource killRequested = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private bool holdKills;
+
+    public Task KillRequested => killRequested.Task;
+
+    public void HoldKills()
+    {
+        lock (gate)
+        {
+            holdKills = true;
+        }
+    }
+
+    public void ReleaseKills()
+    {
+        List<IPoolProcess> pending;
+        lock (gate)
+        {
+            holdKills = false;
+            pending = [.. heldKills];
+            heldKills.Clear();
+        }
+
+        foreach (var process in pending)
+        {
+            process.Kill();
+        }
+    }
 
     public IReadOnlyList<IPoolProcess> Launched
     {
@@ -23,7 +52,7 @@ internal sealed class CapturingPoolLauncher : IPoolProcessLauncher
 
     public IPoolProcess Launch(PoolLaunchRequest request, Action<string> onOutputLine)
     {
-        var process = inner.Launch(request, onOutputLine);
+        var process = new KillHoldingProcess(inner.Launch(request, onOutputLine), this);
         lock (gate)
         {
             launched.Add(process);
@@ -48,6 +77,7 @@ internal sealed class CapturingPoolLauncher : IPoolProcessLauncher
 
     public void KillAll()
     {
+        ReleaseKills();
         foreach (var process in Launched)
         {
             try
@@ -61,5 +91,46 @@ internal sealed class CapturingPoolLauncher : IPoolProcessLauncher
             {
             }
         }
+    }
+
+    private bool TryHold(IPoolProcess process)
+    {
+        lock (gate)
+        {
+            if (!holdKills)
+            {
+                return false;
+            }
+
+            heldKills.Add(process);
+        }
+
+        killRequested.TrySetResult();
+        return true;
+    }
+
+    private sealed class KillHoldingProcess(IPoolProcess inner, CapturingPoolLauncher owner) : IPoolProcess
+    {
+        public int ProcessId => inner.ProcessId;
+
+        public Stream FromPool => inner.FromPool;
+
+        public Stream ToPool => inner.ToPool;
+
+        public Task<int> Exited => inner.Exited;
+
+        public IReadOnlyList<string> LastOutputLines => inner.LastOutputLines;
+
+        public long DroppedOutputLines => inner.DroppedOutputLines;
+
+        public void Kill()
+        {
+            if (!owner.TryHold(inner))
+            {
+                inner.Kill();
+            }
+        }
+
+        public ValueTask DisposeAsync() => inner.DisposeAsync();
     }
 }

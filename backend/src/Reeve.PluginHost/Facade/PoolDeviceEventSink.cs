@@ -10,45 +10,36 @@ namespace Reeve.PluginHost.Facade;
 internal sealed class PoolDeviceEventSink(Guid instanceId, HostCalls calls) : IDeviceEventSink
 {
     public Task DeviceDiscoveredAsync(TypedDiscoveredDevice device, CancellationToken cancellationToken) =>
-        SendAsync(new DeviceEventRequest(instanceId, DeviceEventRequest.Discovered, device.SourceId) { Device = device }, cancellationToken);
+        SendAsync(DeviceEventRequest.Create(instanceId, DeviceEventRequest.Discovered, device.SourceId, device: device), cancellationToken);
 
     public Task DeviceRemovedAsync(string deviceSourceId, CancellationToken cancellationToken) =>
-        SendAsync(new DeviceEventRequest(instanceId, DeviceEventRequest.Removed, deviceSourceId), cancellationToken);
+        SendAsync(DeviceEventRequest.Create(instanceId, DeviceEventRequest.Removed, deviceSourceId), cancellationToken);
 
     public Task DeviceStateChangedAsync(string deviceSourceId, string stateJson, CancellationToken cancellationToken) =>
-        SendAsync(new DeviceEventRequest(instanceId, DeviceEventRequest.RawState, deviceSourceId) { StateJson = stateJson }, cancellationToken);
+        SendAsync(DeviceEventRequest.Create(instanceId, DeviceEventRequest.RawState, deviceSourceId, stateJson: stateJson), cancellationToken);
 
     public Task DeviceStateChangedAsync(string deviceSourceId, CanonicalDevice state, string? rawVendorPayload, CancellationToken cancellationToken) =>
         calls.OrderedAsync(
-            HostTargets.DeviceEvent,
-            () => new DeviceEventRequest(instanceId, DeviceEventRequest.State, deviceSourceId)
-            {
-                CanonicalState = PoolCanonicalStates.ToWire(state),
-                RawPayload = rawVendorPayload,
-            },
+            BaselineTargets.DeviceEvent,
+            () => DeviceEventRequest.Create(instanceId, DeviceEventRequest.State, deviceSourceId, canonicalState: PoolCanonicalStates.ToWire(state), rawPayload: rawVendorPayload),
             PoolPluginJson.Default.DeviceEventRequest,
             PoolProtocolJson.Default.PoolEmpty,
             cancellationToken);
 
     public Task DeviceCapabilitiesChangedAsync(string deviceSourceId, CapabilityAvailabilityDescriptor descriptor, CancellationToken cancellationToken) =>
-        SendAsync(new DeviceEventRequest(instanceId, DeviceEventRequest.Capabilities, deviceSourceId) { Descriptor = descriptor }, cancellationToken);
+        SendAsync(DeviceEventRequest.Create(instanceId, DeviceEventRequest.Capabilities, deviceSourceId, descriptor: descriptor), cancellationToken);
 
     public Task DeviceAvailabilityChangedAsync(string deviceSourceId, bool online, CancellationToken cancellationToken) =>
-        SendAsync(new DeviceEventRequest(instanceId, DeviceEventRequest.Availability, deviceSourceId) { Online = online }, cancellationToken);
+        SendAsync(DeviceEventRequest.Create(instanceId, DeviceEventRequest.Availability, deviceSourceId, online: online), cancellationToken);
 
     public Task DeviceEventOccurredAsync(string deviceSourceId, DeviceEventOccurredEvent @event, string? rawPayload = null, DateTimeOffset? observedAtUtc = null, CancellationToken cancellationToken = default) =>
         SendAsync(
-            new DeviceEventRequest(instanceId, DeviceEventRequest.Occurred, deviceSourceId)
-            {
-                Event = @event,
-                RawPayload = rawPayload,
-                ObservedAtUtc = observedAtUtc,
-            },
+            DeviceEventRequest.Create(instanceId, DeviceEventRequest.Occurred, deviceSourceId, @event: @event, rawPayload: rawPayload, observedAtUtc: observedAtUtc),
             cancellationToken);
 
     private Task SendAsync(DeviceEventRequest request, CancellationToken cancellationToken) =>
         calls.OrderedAsync(
-            HostTargets.DeviceEvent,
+            BaselineTargets.DeviceEvent,
             request,
             PoolPluginJson.Default.DeviceEventRequest,
             PoolProtocolJson.Default.PoolEmpty,

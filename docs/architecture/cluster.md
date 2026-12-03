@@ -384,7 +384,7 @@ by the plugin through `IPluginConnectionOwnership`, and the host carries it:
 
 A plugin that runs in a pool reaches step 1 through its pool. A pooled copy that itself owns the resource runs the
 call in its own pool, without a round trip, and the plugin's exception comes back unchanged. Otherwise the pool sends
-the call to its backend as `host.holder.command`, `host.holder.raw-command` or `host.holder.resync` with a 45 s
+the call to its backend as `host.holder.command`, `host.holder.typed-command` or `host.holder.resync` with a 45 s
 deadline and no lane, and from there the steps are those of an in-process plugin. On the holder, a pooled instance runs
 the call in its pool with the forwarded mark in the request, so a holder call made inside it is refused in the pool
 without a host call and answers `forwarded-again`. A deadline that passes in the pool is an unconfirmed call. The

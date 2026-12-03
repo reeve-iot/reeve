@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Reeve.Infrastructure.Tests.Cluster.Mutex;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Leases;
@@ -35,9 +36,9 @@ internal sealed class LeaseCluster : IAsyncDisposable
         }
     }
 
-    public async Task<LeaseReplica> AddReplicaAsync(string name)
+    public async Task<LeaseReplica> AddReplicaAsync(string name, Action<IServiceCollection>? replace = null, bool captureCreates = false)
     {
-        var replica = new LeaseReplica(this, name);
+        var replica = new LeaseReplica(this, name, replace, captureCreates);
         lock (gate)
         {
             replicas.Add(replica);

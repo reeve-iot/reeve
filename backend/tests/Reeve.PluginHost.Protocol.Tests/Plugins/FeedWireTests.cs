@@ -64,14 +64,18 @@ public sealed class FeedWireTests
         read.Should().Throw<JsonException>();
     }
 
-    [Fact]
-    public void A_numeric_kind_binds_and_is_left_for_the_endpoint_to_refuse()
+    [Theory]
+    [InlineData("0")]
+    [InlineData("1")]
+    [InlineData("7")]
+    [InlineData("\"1\"")]
+    public void A_number_for_a_feed_kind_is_refused(string kind)
     {
-        var json = $$"""{"instanceId":"{{InstanceId}}","subscriptionId":"{{SubscriptionId}}","kind":7}""";
+        var json = $$"""{"instanceId":"{{InstanceId}}","subscriptionId":"{{SubscriptionId}}","kind":{{kind}}}""";
 
-        var read = JsonSerializer.Deserialize(json, PoolFeedJson.Default.FeedSubscribeRequest)!;
+        var read = () => JsonSerializer.Deserialize(json, PoolFeedJson.Default.FeedSubscribeRequest);
 
-        Enum.IsDefined(read.Kind).Should().BeFalse();
+        read.Should().Throw<JsonException>();
     }
 
     [Fact]

@@ -17,7 +17,7 @@ public sealed class PayloadRecordStrictnessTests
 
     [Theory]
     [MemberData(nameof(Samples))]
-    public void A_payload_record_refuses_a_missing_or_null_member_its_type_requires(string name)
+    public void A_payload_record_refuses_a_missing_member_and_a_null_for_a_member_that_is_not_nullable(string name)
     {
         var (value, info) = AllEntries()[name];
         var original = JsonSerializer.Serialize(value, info);
@@ -38,49 +38,45 @@ public sealed class PayloadRecordStrictnessTests
     public void Every_payload_record_of_the_protocol_has_a_sample()
     {
         var sampled = AllEntries().Values.SelectMany(entry => RecordTypesOf(entry.Value)).ToHashSet();
-        var wire = Protocol.GetTypes()
-            .Where(type => type.Namespace == typeof(PoolPluginJson).Namespace && type.IsSealed && !type.IsAbstract && type.GetMethod("<Clone>$") is not null)
-            .ToList();
+        var wire = WireRecordTypes();
 
         wire.Should().HaveCountGreaterThan(50, "the records of the plugin wire are found");
         wire.Where(type => !sampled.Contains(type)).Should().BeEmpty("a record without a sample is not checked for required members");
     }
 
-    private static Dictionary<string, (object Value, JsonTypeInfo Info)> AllEntries()
+    [Fact]
+    public void No_constructor_parameter_of_a_wire_record_has_a_default_value()
     {
-        var entries = new Dictionary<string, (object, JsonTypeInfo)>();
-        foreach (var (key, entry) in FacadeWireTests.Entries())
-        {
-            entries.Add(key, entry);
-        }
+        var withDefault = WireRecordTypes()
+            .SelectMany(type => type.GetConstructors().SelectMany(constructor => constructor.GetParameters())
+                .Where(parameter => parameter.HasDefaultValue)
+                .Select(parameter => $"{type.Name}.{parameter.Name}"))
+            .ToList();
 
-        foreach (var (key, entry) in PluginWireSamples.Entries())
-        {
-            entries.Add(key, entry);
-        }
-
-        foreach (var (key, entry) in EgressWireTests.Entries())
-        {
-            entries.Add(key, entry);
-        }
-
-        foreach (var (key, entry) in StorageWireTests.Entries())
-        {
-            entries.Add(key, entry);
-        }
-
-        foreach (var (key, entry) in FeedWireTests.Entries())
-        {
-            entries.Add(key, entry);
-        }
-
-        foreach (var (key, entry) in LeaseWireSamples.Entries())
-        {
-            entries.Add(key, entry);
-        }
-
-        return entries;
+        withDefault.Should().BeEmpty("a defaulted parameter is optional on the wire, and an absent member must be refused");
     }
+
+    [Fact]
+    public void No_wire_record_has_a_settable_member_that_is_not_a_constructor_parameter()
+    {
+        var outside = WireRecordTypes()
+            .SelectMany(type =>
+            {
+                var parameters = type.GetConstructors().SelectMany(constructor => constructor.GetParameters()).Select(parameter => parameter.Name!).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                return type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
+                    .Where(property => property.SetMethod is { IsPublic: true } && !parameters.Contains(property.Name))
+                    .Select(property => $"{type.Name}.{property.Name}");
+            })
+            .ToList();
+
+        outside.Should().BeEmpty("a member outside the constructor is optional on the wire, and an absent member must be refused");
+    }
+
+    private static List<Type> WireRecordTypes() => Protocol.GetTypes()
+        .Where(type => type.Namespace == typeof(PoolPluginJson).Namespace && type.IsSealed && !type.IsAbstract && type.GetMethod("<Clone>$") is not null)
+        .ToList();
+
+    private static Dictionary<string, (object Value, JsonTypeInfo Info)> AllEntries() => WireSamples.All();
 
     private static IEnumerable<Type> RecordTypesOf(object? value)
     {
@@ -181,14 +177,15 @@ public sealed class PayloadRecordStrictnessTests
             var key = JsonNamingPolicy.CamelCase.ConvertName(property.Name);
             var member = node[key];
             var parameter = constructor.GetParameters().FirstOrDefault(p => string.Equals(p.Name, property.Name, StringComparison.OrdinalIgnoreCase));
-            var required = parameter is { HasDefaultValue: false } && nullability.Create(property).ReadState == NullabilityState.NotNull;
-            if (required)
+            var required = parameter is { HasDefaultValue: false };
+            if (required && node.ContainsKey(key))
             {
                 mutations.Add(($"{path}.{key}", true, () => Rebuilt(written, path, key, remove: true)));
-                if (!property.PropertyType.IsValueType)
-                {
-                    mutations.Add(($"{path}.{key}", false, () => Rebuilt(written, path, key, remove: false)));
-                }
+            }
+
+            if (required && nullability.Create(property).ReadState == NullabilityState.NotNull && !property.PropertyType.IsValueType)
+            {
+                mutations.Add(($"{path}.{key}", false, () => Rebuilt(written, path, key, remove: false)));
             }
 
             if (member is not null)

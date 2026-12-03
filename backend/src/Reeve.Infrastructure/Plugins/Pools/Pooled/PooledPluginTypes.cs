@@ -75,7 +75,7 @@ internal sealed class PooledPluginTypes(
         {
             return await calls.CallAsync(
                 running.ReplicaId,
-                PluginTargets.Describe,
+                LifecycleTargets.Describe,
                 new DescribeTypeRequest(assemblyPath, pluginTypeId),
                 PoolPluginJson.Default.DescribeTypeRequest,
                 PoolPluginJson.Default.PluginTypeDescriptor,

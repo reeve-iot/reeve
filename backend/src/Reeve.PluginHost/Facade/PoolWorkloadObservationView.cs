@@ -8,7 +8,7 @@ internal sealed class PoolWorkloadObservationView(Guid ownerId, HostCalls calls)
 {
     public async ValueTask<ObservationFreshness> GetFreshnessAsync(Guid instanceId, CancellationToken ct = default) =>
         await calls.CallAsync(
-            HostTargets.ObservationFreshness,
+            ObservationTargets.Freshness,
             new ObservationFreshnessRequest(ownerId, instanceId),
             PoolPluginJson.Default.ObservationFreshnessRequest,
             PoolPluginJson.Default.ObservationFreshness,
@@ -18,7 +18,7 @@ internal sealed class PoolWorkloadObservationView(Guid ownerId, HostCalls calls)
     {
         var timeoutMs = PoolTimeouts.ToCatchUpMilliseconds(timeout);
         return await calls.CallAsync(
-            HostTargets.ObservationCatchUp,
+            ObservationTargets.CatchUp,
             new ObservationCatchUpRequest(ownerId, instanceId, timeoutMs),
             PoolPluginJson.Default.ObservationCatchUpRequest,
             PoolPluginJson.Default.ObservationFreshness,
@@ -28,7 +28,7 @@ internal sealed class PoolWorkloadObservationView(Guid ownerId, HostCalls calls)
 
     public async ValueTask RequestCheckpointAsync(Guid instanceId, CancellationToken ct = default) =>
         await calls.CallAsync(
-            HostTargets.ObservationCheckpoint,
+            ObservationTargets.Checkpoint,
             new ObservationCheckpointRequest(ownerId, instanceId),
             PoolPluginJson.Default.ObservationCheckpointRequest,
             PoolProtocolJson.Default.PoolEmpty,

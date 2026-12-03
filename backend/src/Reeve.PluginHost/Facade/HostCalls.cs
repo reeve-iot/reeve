@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json.Serialization.Metadata;
 using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Frames;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
@@ -115,7 +116,7 @@ internal sealed class HostCalls(Guid instanceId, Guid bindingId, IPoolCaller hos
 
     private PoolCallOptions OptionsFor(TimeSpan? deadline, bool ordered, PoolCallClass callClass) =>
         new(
-            deadline ?? PoolHostServices.CallDeadline,
+            deadline ?? PoolDeadlines.Call,
             ordered ? instanceId.ToString("N") : null,
             instanceId.ToString("N"),
             callClass,

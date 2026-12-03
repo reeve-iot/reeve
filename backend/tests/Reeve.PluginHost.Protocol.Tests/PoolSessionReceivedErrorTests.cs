@@ -79,6 +79,14 @@ public sealed class PoolSessionReceivedErrorTests
     }
 
     [Fact]
+    public async Task A_received_code_with_a_line_break_arrives_escaped()
+    {
+        var thrown = await FailureAsync("bad\r\ncode\nnext", "m", null);
+
+        thrown.Code.Should().Be("bad\\r\\ncode\\nnext");
+    }
+
+    [Fact]
     public async Task A_peer_that_sends_a_null_error_code_ends_the_session()
     {
         await using var peer = new RawPeer();

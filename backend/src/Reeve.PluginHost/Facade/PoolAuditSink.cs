@@ -15,7 +15,7 @@ internal sealed class PoolAuditSink(Guid instanceId, HostCalls calls) : IPluginA
         object? metadata = null,
         CancellationToken cancellationToken = default) =>
         calls.OrderedAsync(
-            HostTargets.Audit,
+            BaselineTargets.Audit,
             () => new AuditRequest(instanceId, action, entityType, entityId, actorUserId, PluginValues.ToOptionalElement(metadata)),
             PoolPluginJson.Default.AuditRequest,
             PoolProtocolJson.Default.PoolEmpty,

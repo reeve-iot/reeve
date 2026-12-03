@@ -1,9 +1,10 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Reeve.Contracts.Devices.Canonical;
 
 namespace Reeve.PluginHost.Protocol.Plugins;
 
-[JsonSourceGenerationOptions(JsonSerializerDefaults.Web, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, RespectNullableAnnotations = true, RespectRequiredConstructorParameters = true)]
+[JsonSourceGenerationOptions(JsonSerializerDefaults.Web, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, RespectNullableAnnotations = true, RespectRequiredConstructorParameters = true, Converters = [typeof(PoolBase64UrlBytesConverter), typeof(StrictStringEnumConverter<DeviceType>), typeof(StrictStringEnumConverter<CapabilityKind>)])]
 [JsonSerializable(typeof(LeaseAcquireRequest))]
 [JsonSerializable(typeof(LeaseAcquireResponse))]
 [JsonSerializable(typeof(LeaseCheckRequest))]

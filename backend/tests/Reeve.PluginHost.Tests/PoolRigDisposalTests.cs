@@ -1,5 +1,6 @@
 using AwesomeAssertions;
 using Reeve.PluginHost.Instances;
+using Reeve.PluginHost.Protocol;
 using Reeve.Tests.Shared;
 using Xunit;
 
@@ -82,8 +83,8 @@ public sealed class PoolRigDisposalTests
         {
             var starting = Rig.StartInstanceAsync(id);
             await Probe.WaitForLineAsync("health");
-            await Rig.HostTime.WhenTimerCreated(PoolInstanceHost.HealthDeadline).WaitAsync(HangGuard);
-            Rig.HostTime.Advance(PoolInstanceHost.HealthDeadline);
+            await Rig.HostTime.WhenTimerCreated(PoolDeadlines.Health).WaitAsync(HangGuard);
+            Rig.HostTime.Advance(PoolDeadlines.Health);
             await starting.WaitAsync(HangGuard);
         }
 

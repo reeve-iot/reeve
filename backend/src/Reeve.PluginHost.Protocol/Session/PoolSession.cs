@@ -386,7 +386,7 @@ public sealed partial class PoolSession : IAsyncDisposable
 
         var error = response.Error!;
         completion.TrySetException(new PoolCallException(
-            PoolErrorLimits.Cut(error.Code, PoolCallLimits.MaxErrorCodeLength),
+            PoolErrorLimits.CutCode(error.Code),
             PoolErrorLimits.Cut(error.Message, PoolCallLimits.MaxErrorMessageLength),
             PoolErrorLimits.CutData(error.Data)));
     }

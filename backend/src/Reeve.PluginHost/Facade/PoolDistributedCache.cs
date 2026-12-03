@@ -11,7 +11,7 @@ internal sealed class PoolDistributedCache(Guid instanceId, HostCalls calls) : I
     {
         ArgumentNullException.ThrowIfNull(key);
         var answer = await calls.CallAsync(
-            HostTargets.CacheGet,
+            CacheTargets.Get,
             new CacheGetRequest(instanceId, key),
             PoolPluginJson.Default.CacheGetRequest,
             PoolPluginJson.Default.CacheValueResponse,
@@ -23,7 +23,7 @@ internal sealed class PoolDistributedCache(Guid instanceId, HostCalls calls) : I
     {
         ArgumentNullException.ThrowIfNull(key);
         var answer = await calls.CallAsync(
-            HostTargets.CacheGetDelete,
+            CacheTargets.GetDelete,
             new CacheGetRequest(instanceId, key),
             PoolPluginJson.Default.CacheGetRequest,
             PoolPluginJson.Default.CacheValueResponse,
@@ -36,7 +36,7 @@ internal sealed class PoolDistributedCache(Guid instanceId, HostCalls calls) : I
         ArgumentNullException.ThrowIfNull(key);
         ArgumentNullException.ThrowIfNull(value);
         return calls.CallAsync(
-            HostTargets.CacheSet,
+            CacheTargets.Set,
             new CacheSetRequest(instanceId, key, value, Milliseconds(ttl)),
             PoolPluginJson.Default.CacheSetRequest,
             PoolProtocolJson.Default.PoolEmpty,
@@ -48,7 +48,7 @@ internal sealed class PoolDistributedCache(Guid instanceId, HostCalls calls) : I
         ArgumentNullException.ThrowIfNull(key);
         ArgumentNullException.ThrowIfNull(value);
         var answer = await calls.CallAsync(
-            HostTargets.CacheTrySet,
+            CacheTargets.TrySet,
             new CacheSetRequest(instanceId, key, value, Milliseconds(ttl)),
             PoolPluginJson.Default.CacheSetRequest,
             PoolPluginJson.Default.CacheTrySetResponse,
@@ -60,7 +60,7 @@ internal sealed class PoolDistributedCache(Guid instanceId, HostCalls calls) : I
     {
         ArgumentNullException.ThrowIfNull(key);
         return calls.CallAsync(
-            HostTargets.CacheRemove,
+            CacheTargets.Remove,
             new CacheRemoveRequest(instanceId, key),
             PoolPluginJson.Default.CacheRemoveRequest,
             PoolProtocolJson.Default.PoolEmpty,

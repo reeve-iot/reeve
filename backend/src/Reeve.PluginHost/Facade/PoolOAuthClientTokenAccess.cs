@@ -8,7 +8,7 @@ internal sealed class PoolOAuthClientTokenAccess(Guid instanceId, HostCalls call
     public async Task<OAuthClientTokenSet?> GetAsync(Guid pluginInstanceId, CancellationToken ct)
     {
         var answer = await calls.CallAsync(
-            HostTargets.OAuthTokensGet,
+            OAuthTargets.TokensGet,
             new OAuthTokensGetRequest(instanceId, pluginInstanceId),
             PoolPluginJson.Default.OAuthTokensGetRequest,
             PoolPluginJson.Default.OAuthTokensResponse,

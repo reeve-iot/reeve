@@ -39,10 +39,14 @@ not pass the proxy: the pool process is a child of the backend with the backend'
 the plugin builds itself reaches any address the container reaches, as in process, and the backend sees nothing of it.
 Mitigation: a network policy or an egress firewall around the backend container.
 
-The boundary of a pool is the pool process, not the instance. Instances in one pool process can read each other's proxy
-credentials from memory, and a plugin can name another instance in a `host.egress` or `host.tls` call, so one instance
-can borrow another's egress and file certificate reports for it. Mitigation: list in `Plugins:Pools:Default:Types` only
-plugins that may share a process.
+The unit of isolation is the pool process, not the instance. The backend authenticates the pool, not the instance, so
+an instance can name any instance its pool hosts on every `host.*` call. Within the grant of the instance it names,
+that includes reading its tokens and configuration, using its egress grant, taking its leases and setting its OAuth
+refresh context; it can also read the proxy credentials of every instance in the process from memory, so one instance
+can borrow another's egress and file certificate reports for it. Proxy credentials isolate an instance only from other
+local processes. The backend runs one pool, the default, and every type listed in `Plugins:Pools:Default:Types` shares
+that process; no configuration separates two pooled types from each other. See
+[the pool process is the unit of isolation](../plugins.md#the-pool-process-is-the-unit-of-isolation).
 
 The proxy credentials are valid on the replica that supervises the instance only. They are drawn at each start and kept in
 memory, and no other replica can check them, so the proxy listens on loopback and a pool process has to share the
@@ -420,8 +424,7 @@ These are not security boundaries, but an operator reading the figures they affe
   by default for the filesystem and S3 backends, and about 2 GiB, the most one in-memory buffer holds. An object above
   that cannot be read at all. The loads in progress are not bounded per instance below the pool session's limit of
   concurrent host calls. The pin is in the backend replica, not in the pool process.
-- **The last byte of a hinted S3 upload waits for the end of its source.** The S3 backend sends the last byte of a put
-  that carries a size hint only when the source has ended, so that an aborted upload stores nothing. A source that
+- **The last byte of a hinted S3 upload waits for the end of its source.** The S3 backend sends the last byte of a put that carries a size hint and is not sensitive only when the source has ended, so that an aborted upload stores nothing. A source that
   pauses before its end for longer than the object store allows an open request to stay idle fails the put.
 - **A state handler of a pooled plugin has 30 seconds.** A handler of the device state feeds runs under that deadline
   in a pool and its token is cancelled when it passes, after which that update is dropped; in the backend a handler has

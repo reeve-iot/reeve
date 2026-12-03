@@ -28,69 +28,31 @@ public sealed class PooledStreamsEndToEndTests : PooledManagerTestBase, IAsyncLi
 
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
-    private readonly CapturingPoolLauncher launcher = new();
-    private readonly PooledHandles handles = new(TimeProvider.System, NullLogger<PooledHandles>.Instance);
     private readonly PoolHostFakes host = PoolHostFakes.Create();
     private readonly InMemoryObjectStorage storage = new();
     private readonly List<ProbeFile> probes = [];
-    private readonly List<PoolLossRecovery> recoveries = [];
     private DeviceFeeds? deviceFeeds;
-    private PooledInstances instances = null!;
-    private DefaultPoolSupervisor supervisor = null!;
+    private PoolHostContainer container = null!;
     private PluginInstanceManager manager = null!;
 
     public async ValueTask InitializeAsync()
     {
-        instances = new PooledInstances([handles], NullLogger<PooledInstances>.Instance);
-        var endpoints = new HostEndpoints(instances, NullLogger<HostEndpoints>.Instance);
-        var pool = new DefaultPoolOptions
-        {
-            HostPath = Path.Combine(AppContext.BaseDirectory, "Reeve.PluginHost.dll"),
-            RestartDelay = TimeSpan.FromMilliseconds(100),
-        };
-        supervisor = new DefaultPoolSupervisor(
-            launcher,
-            Options.Create(new PluginPoolsOptions { Default = pool }),
-            TimeProvider.System,
-            NullLoggerFactory.Instance,
-            [new BaselineHostEndpoints(endpoints), new StorageHostEndpoints(endpoints, handles), FeedEndpoints(endpoints)],
-            new TestHostApplicationLifetime());
-        var types = new PooledPluginTypes(
-            StoredFixtureDescriptor(),
-            supervisor,
-            new PoolCalls(() => supervisor),
-            instances,
-            TimeProvider.System,
-            Options.Create(new PluginPoolsOptions { Default = { Types = [FixtureTypeId] } }),
-            PooledEgressParts.WithoutGates);
-        manager = NewManager(pooledTypes: types);
+        container = PoolHostContainer.Build(new PoolHostContainerOptions(StoredFixtureDescriptor(), [FixtureTypeId]));
+        manager = NewManager(pooledTypes: container.Types);
         HostServicesAre(host.Host);
         InstallPoolFixture();
-        await supervisor.StartAsync(CancellationToken.None);
+        await container.StartAsync();
     }
 
     public async ValueTask DisposeAsync()
     {
         try
         {
-            foreach (var recovery in recoveries)
-            {
-                await Guarded(recovery.StopAsync(CancellationToken.None), "the loss recovery to stop");
-            }
-
             await Guarded(manager.StopAllAsync(CancellationToken.None), "the manager to stop every instance");
-            await Guarded(supervisor.StopAsync(CancellationToken.None), "the supervisor to stop the pool process");
         }
         finally
         {
-            await launcher.KillAllAndWaitAsync();
-            supervisor.Dispose();
-            await handles.DisposeAsync();
-            foreach (var recovery in recoveries)
-            {
-                recovery.Dispose();
-            }
-
+            await container.DisposeAsync();
             deviceFeeds?.Dispose();
             foreach (var probe in probes)
             {
@@ -98,9 +60,6 @@ public sealed class PooledStreamsEndToEndTests : PooledManagerTestBase, IAsyncLi
             }
         }
     }
-
-    private FeedHostEndpoints FeedEndpoints(HostEndpoints endpoints) =>
-        new(endpoints, handles, new PoolCalls(() => supervisor), TimeProvider.System, NullLogger<FeedHostEndpoints>.Instance);
 
     private static async Task Guarded(Task waited, string waitedFor)
     {
@@ -158,10 +117,10 @@ public sealed class PooledStreamsEndToEndTests : PooledManagerTestBase, IAsyncLi
 
     private async Task<(IInputPlugin Input, PooledBinding Binding)> StartAsync(ProbeFile probe)
     {
-        var replica = await supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
+        var replica = await container.Supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
         RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard));
         await probe.WaitForLineAsync($"started {replica.ProcessId}");
-        var binding = instances.Find(_instanceId, replica.ReplicaId)
+        var binding = container.Instances.Find(_instanceId, replica.ReplicaId)
             ?? throw new InvalidOperationException("The started instance is not bound to the pool replica.");
         var input = manager.GetInputPlugin(_instanceId)
             ?? throw new InvalidOperationException("The started instance exposes no input plugin.");
@@ -192,7 +151,7 @@ public sealed class PooledStreamsEndToEndTests : PooledManagerTestBase, IAsyncLi
 
         FacadeOutcome.Of(probe).Should().ContainSingle().Which.Should().Be(new FacadeOutcome(false, "\"no-storage\""));
         storage.Keys.Should().BeEmpty();
-        handles.Count<IAsyncDisposable>(binding).Should().Be(0);
+        container.Handles.Count<IAsyncDisposable>(binding).Should().Be(0);
     }
 
     [Fact]
@@ -205,7 +164,7 @@ public sealed class PooledStreamsEndToEndTests : PooledManagerTestBase, IAsyncLi
         SetConfig(("storage", ObjectKey), ("probe", probe.Path), ("facade", "storage.open"), ("feed", "state"));
         var (_, binding) = await StartAsync(probe);
         var stream = storage.OpenedStreams.Single();
-        var heldOpen = (handles.Count<IAsyncDisposable>(binding), stream.Disposed, feeds.State.Held);
+        var heldOpen = (container.Handles.Count<IAsyncDisposable>(binding), stream.Disposed, feeds.State.Held);
 
         var stopped = await manager.StopInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
         await stream.DisposedSignal.WaitAsync(HangGuard);
@@ -214,7 +173,7 @@ public sealed class PooledStreamsEndToEndTests : PooledManagerTestBase, IAsyncLi
         stopped.Should().BeOfType<CallResult.Stopped>();
         heldOpen.Should().Be((2, false, 1));
         FacadeOutcome.Of(probe).Should().ContainSingle().Which.Should().Be(new FacadeOutcome(false, "\"opened\""));
-        handles.Count<IAsyncDisposable>(binding).Should().Be(0);
+        container.Handles.Count<IAsyncDisposable>(binding).Should().Be(0);
         feeds.State.Held.Should().Be(0);
         stream.Disposed.Should().BeTrue();
     }
@@ -253,7 +212,7 @@ public sealed class PooledStreamsEndToEndTests : PooledManagerTestBase, IAsyncLi
         var feeds = DeviceReadIsGranted();
         var probe = NewProbe();
         SetConfig(("probe", probe.Path), ("feed", "state"));
-        var first = await Guarded(supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None), "the first pool replica");
+        var first = await Guarded(container.Supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None), "the first pool replica");
         _ = await StartAsync(probe);
         await feeds.PublishStateAsync("fixture-1", "{\"n\":1}");
         await Guarded(probe.WaitForLineAsync("feed:fixture-1:{\"n\":1}"), "the first state to reach the plugin");
@@ -266,16 +225,15 @@ public sealed class PooledStreamsEndToEndTests : PooledManagerTestBase, IAsyncLi
                 restarted.TrySetResult(result);
                 return result;
             });
-        var observed = new ObservedReplicas(supervisor);
-        var recovery = new PoolLossRecovery(observed, instances, observingManager, NullLogger<PoolLossRecovery>.Instance);
-        recoveries.Add(recovery);
+        var observed = new ObservedReplicas(container.Supervisor);
+        var recovery = container.NewLossRecovery(observingManager, observed);
         await recovery.StartAsync(CancellationToken.None);
         await Guarded(observed.FirstServedAsync(HangGuard), "the recovery to see the first pool replica");
 
-        launcher.KillAll();
+        container.Launcher.KillAll();
 
         RequireOk(await Guarded(restarted.Task, "the instance to restart in the relaunched pool"));
-        var second = await Guarded(supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None), "the relaunched pool replica");
+        var second = await Guarded(container.Supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None), "the relaunched pool replica");
         await Guarded(probe.WaitForLineAsync($"started {second.ProcessId}"), "the instance to start in the relaunched pool");
         await Guarded(feeds.State.Unsubscribed, "the old subscription to be released");
         await feeds.PublishStateAsync("fixture-1", "{\"n\":2}");
@@ -303,61 +261,5 @@ public sealed class PooledStreamsEndToEndTests : PooledManagerTestBase, IAsyncLi
         await Guarded(probe.WaitForLineAsync("feed:foreign-light:{\"on\":true}"), "the admitted foreign state to reach the plugin");
 
         probe.Lines().Where(line => line.StartsWith("feed:", StringComparison.Ordinal)).Should().Equal("feed:foreign-light:{\"on\":true}");
-    }
-
-    private sealed class DeviceFeeds : IDisposable
-    {
-        private static readonly Guid DeviceId = Guid.Parse("2d4f6a81-3b5c-4e7d-9f01-a2b3c4d5e6f7");
-
-        private readonly Guid instanceId;
-        private readonly PluginDeviceOwnershipIndex ownership = new();
-        private readonly InfrastructureDeviceStateFeed stateSource = new(NullLogger<InfrastructureDeviceStateFeed>.Instance);
-        private readonly InfrastructureTypedDeviceStateFeed typedSource = new(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance);
-        private readonly PluginScopedDeviceStateFeed stateFeed;
-        private readonly PluginScopedTypedDeviceStateFeed typedFeed;
-
-        public DeviceFeeds(Guid instanceId, PluginDeviceTypeScope scope)
-        {
-            this.instanceId = instanceId;
-            State = new FeedEndpointRig.ObservedStateFeed(stateSource);
-            Typed = new FeedEndpointRig.ObservedTypedFeed(typedSource);
-            stateFeed = new PluginScopedDeviceStateFeed(instanceId, scope, ownership, State, NullLogger.Instance, TimeProvider.System);
-            typedFeed = new PluginScopedTypedDeviceStateFeed(instanceId, scope, ownership, Typed, NullLogger.Instance, TimeProvider.System);
-        }
-
-        public IDeviceStateFeed ScopedState => stateFeed;
-
-        public ITypedDeviceStateFeed ScopedTyped => typedFeed;
-
-        public FeedEndpointRig.ObservedStateFeed State { get; }
-
-        public FeedEndpointRig.ObservedTypedFeed Typed { get; }
-
-        public Task PublishStateAsync(string sourceId, string stateJson)
-        {
-            Own(sourceId);
-            return stateSource.PublishAsync(new DeviceStateSnapshot(DeviceId, sourceId, stateJson, DateTimeOffset.UtcNow, null), CancellationToken.None);
-        }
-
-        public Task PublishForeignStateAsync(string sourceId, string deviceType, string stateJson)
-        {
-            var foreignDeviceId = Guid.NewGuid();
-            ownership.Upsert(sourceId, new OwnedDevice(Guid.NewGuid(), foreignDeviceId, deviceType));
-            return stateSource.PublishAsync(new DeviceStateSnapshot(foreignDeviceId, sourceId, stateJson, DateTimeOffset.UtcNow, null), CancellationToken.None);
-        }
-
-        public Task PublishTypedAsync(string sourceId, string deviceType, bool online, IReadOnlyDictionary<string, JsonElement> properties)
-        {
-            Own(sourceId);
-            return typedSource.PublishAsync(new TypedDeviceSnapshot(DeviceId, sourceId, deviceType, online, properties, DateTimeOffset.UtcNow), CancellationToken.None);
-        }
-
-        public void Dispose()
-        {
-            stateFeed.Dispose();
-            typedFeed.Dispose();
-        }
-
-        private void Own(string sourceId) => ownership.Upsert(sourceId, new OwnedDevice(instanceId, DeviceId, "lock"));
     }
 }

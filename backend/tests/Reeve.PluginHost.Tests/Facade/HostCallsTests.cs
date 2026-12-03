@@ -3,6 +3,7 @@ using AwesomeAssertions;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
 using Reeve.PluginHost.Facade;
+using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
@@ -237,7 +238,7 @@ public sealed class HostCallsTests
         calls.Blocking(Target, new PoolEmpty(), Empty, Empty, deadline);
         calls.Blocking(Target, new PoolEmpty(), Empty, Empty);
 
-        caller.Options.Select(options => options.Deadline).Should().Equal(deadline, PoolHostServices.CallDeadline);
+        caller.Options.Select(options => options.Deadline).Should().Equal(deadline, PoolDeadlines.Call);
         caller.Options.Should().OnlyContain(options => options.Class == PoolCallClass.Urgent && options.Lane == null && options.Owner == InstanceId.ToString("N"));
     }
 
@@ -273,7 +274,7 @@ public sealed class HostCallsTests
 
         await calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None);
 
-        caller.Options.Should().ContainSingle().Which.Should().Be(new PoolCallOptions(PoolHostServices.CallDeadline, null, InstanceId.ToString("N"), PoolCallClass.Normal, BindingId));
+        caller.Options.Should().ContainSingle().Which.Should().Be(new PoolCallOptions(PoolDeadlines.Call, null, InstanceId.ToString("N"), PoolCallClass.Normal, BindingId));
     }
 
     [Fact]

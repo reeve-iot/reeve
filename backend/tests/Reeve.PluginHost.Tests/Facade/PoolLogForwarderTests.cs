@@ -34,13 +34,30 @@ public sealed class PoolLogForwarderTests
     public async Task Every_batch_is_sent_with_the_binding_of_the_copy()
     {
         var caller = new ScriptedPoolCaller();
-        var request = new CreateInstanceRequest(Guid.NewGuid(), Guid.NewGuid(), "type", "path", new Dictionary<string, string>(), "replica", [], true, [], 0, Facades: []);
+        var request = new CreateInstanceRequest(Guid.NewGuid(), Guid.NewGuid(), "type", "path", new Dictionary<string, string>(), "replica", [], true, [], 0, Facades: [], Egress: null);
         await using var services = new PoolHostServices(request, caller, TimeProvider.System, Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance);
 
         services.Logger.LogWarning("first");
-        var call = await caller.WaitForCallAsync(HostTargets.Log);
+        var call = await caller.WaitForCallAsync(BaselineTargets.Log);
 
         call.Options.Binding.Should().Be(request.BindingId);
+    }
+
+    [Fact]
+    public async Task An_entry_at_an_undefined_level_or_at_none_is_not_sent_and_the_entries_beside_it_are()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        await using var services = new PoolHostServices(rig.CreateRequest(Guid.NewGuid()), rig.Caller, rig.HostTime, rig.Logs);
+
+        services.Logger.Log((LogLevel)42, "undefined");
+        services.Logger.Log((LogLevel)(-1), "negative");
+        services.Logger.Log(LogLevel.None, "none");
+        services.Logger.LogWarning("kept");
+        await rig.WaitForLogAsync("kept");
+
+        services.Logger.IsEnabled((LogLevel)42).Should().BeFalse();
+        services.Logger.IsEnabled(LogLevel.None).Should().BeFalse();
+        rig.LogMessages().Should().Equal("kept");
     }
 
     [Fact]

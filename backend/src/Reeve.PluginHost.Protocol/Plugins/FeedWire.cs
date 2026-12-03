@@ -11,7 +11,7 @@ public static class FeedTargets
     public const string Typed = "plugin.feed.typed";
 }
 
-[JsonConverter(typeof(JsonStringEnumConverter<FeedKind>))]
+[JsonConverter(typeof(StrictStringEnumConverter<FeedKind>))]
 public enum FeedKind
 {
     State,

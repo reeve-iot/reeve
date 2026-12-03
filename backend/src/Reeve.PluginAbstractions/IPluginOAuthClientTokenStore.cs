@@ -25,4 +25,15 @@ public sealed record OAuthClientTokenSet(
     string AccessToken,
     string? RefreshToken,
     DateTimeOffset ExpiresAt,
-    string ScopeSpaceSeparated);
+    string ScopeSpaceSeparated)
+{
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder
+            .Append("AccessToken = ***")
+            .Append(", RefreshToken = ").Append(RefreshToken is null ? "null" : "***")
+            .Append(", ExpiresAt = ").Append(ExpiresAt)
+            .Append(", ScopeSpaceSeparated = ").Append(ScopeSpaceSeparated);
+        return true;
+    }
+}

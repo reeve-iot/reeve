@@ -1,4 +1,5 @@
 using System.Threading.Channels;
+using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
@@ -9,8 +10,8 @@ internal sealed class PoolLogForwarder : IAsyncDisposable
 {
     public const int QueueCapacity = 1024;
     public const int BatchSize = 100;
-    public const int MaxTextLength = 4096;
-    public const int MaxEventNameLength = 256;
+    public const int MaxTextLength = LogWireLimits.MaxTextLength;
+    public const int MaxEventNameLength = LogWireLimits.MaxEventNameLength;
     public const int MaxBatchCharacters = 150_000;
 
     private readonly Guid instanceId;
@@ -48,7 +49,7 @@ internal sealed class PoolLogForwarder : IAsyncDisposable
         queue.Writer.TryComplete();
         try
         {
-            await loop.WaitAsync(PoolHostServices.CallDeadline, timeProvider).ConfigureAwait(false);
+            await loop.WaitAsync(PoolDeadlines.Call, timeProvider).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {
@@ -91,7 +92,7 @@ internal sealed class PoolLogForwarder : IAsyncDisposable
             try
             {
                 await calls.OrderedAsync(
-                    HostTargets.Log,
+                    BaselineTargets.Log,
                     new LogBatch(instanceId, entries, reportedDropped),
                     PoolPluginJson.Default.LogBatch,
                     PoolProtocolJson.Default.PoolEmpty,

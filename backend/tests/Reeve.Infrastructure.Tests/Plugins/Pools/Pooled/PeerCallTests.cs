@@ -287,7 +287,7 @@ public sealed class PeerCallTests
         instance.Bind();
 
         var call = async () => await scene.Rig.FromPoolAsync(
-            HostTargets.PeersInvoke,
+            PeerTargets.Invoke,
             new PeerInvokeRequest(instance.InstanceId, pluginTypeId, "x", null, 0),
             PoolPluginJson.Default.PeerInvokeRequest,
             PoolPluginJson.Default.PeerInvokeResponse);
@@ -310,7 +310,7 @@ public sealed class PeerCallTests
         instance.Bind();
 
         var call = async () => await scene.Rig.FromPoolAsync(
-            HostTargets.PeersInvoke,
+            PeerTargets.Invoke,
             new PeerInvokeRequest(instance.InstanceId, "type-q", "x", null, depth),
             PoolPluginJson.Default.PeerInvokeRequest,
             PoolPluginJson.Default.PeerInvokeResponse);
@@ -339,7 +339,7 @@ public sealed class PeerCallTests
 
         var response = await scene.Guarded(
             scene.Rig.FromPoolAsync(
-                HostTargets.PeersInvoke,
+                PeerTargets.Invoke,
                 new PeerInvokeRequest(instance.InstanceId, "type-q", "x", null, 5),
                 PoolPluginJson.Default.PeerInvokeRequest,
                 PoolPluginJson.Default.PeerInvokeResponse),
@@ -438,7 +438,7 @@ public sealed class PeerCallTests
 
         public Task<PluginHealthReport> HealthAsync(Peer peer) =>
             Rig.Pair.A.CallAsync(
-                PluginTargets.Health,
+                LifecycleTargets.Health,
                 new InstanceRef(peer.Id),
                 PoolPluginJson.Default.InstanceRef,
                 PoolPluginJson.Default.PluginHealthReport,

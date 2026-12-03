@@ -10,7 +10,7 @@ internal sealed class PoolDeviceEventContribution(Guid instanceId, HostCalls cal
     {
         ArgumentNullException.ThrowIfNull(@event);
         var answer = await calls.CallAsync(
-            HostTargets.DevicesContributeEvent,
+            DeviceTargets.ContributeEvent,
             new DevicesContributeEventRequest(instanceId, deviceId, @event, observedAtUtc),
             PoolPluginJson.Default.DevicesContributeEventRequest,
             PoolPluginJson.Default.ContributeEventResponse,

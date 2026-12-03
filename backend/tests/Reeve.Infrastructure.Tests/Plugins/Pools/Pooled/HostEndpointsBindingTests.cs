@@ -38,15 +38,15 @@ public sealed class HostEndpointsBindingTests
         var instanceId = Guid.NewGuid();
         var first = rig.Bind(instanceId);
         var second = rig.Bind(instanceId);
-        await rig.CallAsync(second, HostTargets.OAuthRefreshContextSet, new OAuthRefreshContextSetRequest(instanceId, SecondContext), PoolPluginJson.Default.OAuthRefreshContextSetRequest);
+        await rig.CallAsync(second, OAuthTargets.RefreshContextSet, new OAuthRefreshContextSetRequest(instanceId, SecondContext), PoolPluginJson.Default.OAuthRefreshContextSetRequest);
 
         var refusals = new List<Func<Task>>
         {
             () => rig.CallAsync(first, LeaseTargets.Acquire, new LeaseAcquireRequest(instanceId, "bridge-1"), PoolLeaseJson.Default.LeaseAcquireRequest, PoolLeaseJson.Default.LeaseAcquireResponse),
             () => rig.CallAsync(first, StorageTargets.WriteOpen, new StorageWriteOpenRequest(instanceId, "key", null, false), PoolStorageJson.Default.StorageWriteOpenRequest, PoolStorageJson.Default.StorageWriteOpenResponse),
             () => rig.CallAsync(first, FeedTargets.Subscribe, new FeedSubscribeRequest(instanceId, Guid.NewGuid(), FeedKind.State), PoolFeedJson.Default.FeedSubscribeRequest),
-            () => rig.CallAsync(first, HostTargets.OAuthRefreshContextClear, new InstanceRef(instanceId), PoolPluginJson.Default.InstanceRef),
-            () => rig.CallAsync(first, HostTargets.CacheGet, new CacheGetRequest(instanceId, "key"), PoolPluginJson.Default.CacheGetRequest, PoolPluginJson.Default.CacheValueResponse),
+            () => rig.CallAsync(first, OAuthTargets.RefreshContextClear, new InstanceRef(instanceId), PoolPluginJson.Default.InstanceRef),
+            () => rig.CallAsync(first, CacheTargets.Get, new CacheGetRequest(instanceId, "key"), PoolPluginJson.Default.CacheGetRequest, PoolPluginJson.Default.CacheValueResponse),
         };
 
         foreach (var refusal in refusals)
@@ -114,7 +114,7 @@ public sealed class HostEndpointsBindingTests
         var instanceId = Guid.NewGuid();
         var first = rig.Bind(instanceId);
         var second = rig.Bind(instanceId);
-        await rig.CallAsync(second, HostTargets.OAuthRefreshContextSet, new OAuthRefreshContextSetRequest(instanceId, SecondContext), PoolPluginJson.Default.OAuthRefreshContextSetRequest);
+        await rig.CallAsync(second, OAuthTargets.RefreshContextSet, new OAuthRefreshContextSetRequest(instanceId, SecondContext), PoolPluginJson.Default.OAuthRefreshContextSetRequest);
 
         var late = () => PooledOAuthRefreshContexts.Set(rig.Instances, first.Binding, FirstContext);
 
@@ -129,7 +129,7 @@ public sealed class HostEndpointsBindingTests
         await using var rig = await Rig.StartAsync();
         var instanceId = Guid.NewGuid();
         var first = rig.Bind(instanceId);
-        await rig.CallAsync(first, HostTargets.OAuthRefreshContextSet, new OAuthRefreshContextSetRequest(instanceId, FirstContext), PoolPluginJson.Default.OAuthRefreshContextSetRequest);
+        await rig.CallAsync(first, OAuthTargets.RefreshContextSet, new OAuthRefreshContextSetRequest(instanceId, FirstContext), PoolPluginJson.Default.OAuthRefreshContextSetRequest);
         PluginOAuthRefreshContexts.TryGet(instanceId, out _).Should().BeTrue();
 
         rig.Bind(instanceId);
@@ -144,7 +144,7 @@ public sealed class HostEndpointsBindingTests
         await using var rig = await Rig.StartAsync(hold);
         var instanceId = Guid.NewGuid();
         var first = rig.Bind(instanceId);
-        await rig.CallAsync(first, HostTargets.OAuthRefreshContextSet, new OAuthRefreshContextSetRequest(instanceId, FirstContext), PoolPluginJson.Default.OAuthRefreshContextSetRequest);
+        await rig.CallAsync(first, OAuthTargets.RefreshContextSet, new OAuthRefreshContextSetRequest(instanceId, FirstContext), PoolPluginJson.Default.OAuthRefreshContextSetRequest);
         hold.Arm();
         var replacing = Task.Run(() => rig.Bind(instanceId));
         await hold.Entered.WaitAsync(Guard);
@@ -168,7 +168,7 @@ public sealed class HostEndpointsBindingTests
         var instanceId = Guid.NewGuid();
         var first = rig.Bind(instanceId);
         var second = rig.Bind(instanceId);
-        await rig.CallAsync(second, HostTargets.OAuthRefreshContextSet, new OAuthRefreshContextSetRequest(instanceId, SecondContext), PoolPluginJson.Default.OAuthRefreshContextSetRequest);
+        await rig.CallAsync(second, OAuthTargets.RefreshContextSet, new OAuthRefreshContextSetRequest(instanceId, SecondContext), PoolPluginJson.Default.OAuthRefreshContextSetRequest);
 
         new OAuthRefreshContextCleanup().Unbound(first.Binding);
 

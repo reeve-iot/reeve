@@ -13,7 +13,7 @@ internal sealed class PoolWorkloadCommandSender(Guid instanceId, HostCalls calls
         ArgumentNullException.ThrowIfNull(workloadId);
         ArgumentNullException.ThrowIfNull(command);
         return await calls.CallAsync(
-            HostTargets.WorkloadsSend,
+            WorkloadTargets.Send,
             () => new WorkloadsSendRequest(instanceId, workloadId, WriteCommand(command)),
             PoolPluginJson.Default.WorkloadsSendRequest,
             PoolPluginJson.Default.WorkloadCommandDispatch,
@@ -26,7 +26,7 @@ internal sealed class PoolWorkloadCommandSender(Guid instanceId, HostCalls calls
         ArgumentNullException.ThrowIfNull(command);
         var timeoutMs = PoolTimeouts.ToMilliseconds(timeout);
         var answer = await calls.CallAsync(
-            HostTargets.WorkloadsSendAwait,
+            WorkloadTargets.SendAwait,
             () => new WorkloadsSendAwaitRequest(instanceId, workloadId, WriteCommand(command), timeoutMs),
             PoolPluginJson.Default.WorkloadsSendAwaitRequest,
             PoolPluginJson.Default.WorkloadAwaitResponse,
@@ -39,7 +39,7 @@ internal sealed class PoolWorkloadCommandSender(Guid instanceId, HostCalls calls
     {
         ArgumentNullException.ThrowIfNull(workloadId);
         var answer = await calls.CallAsync(
-            HostTargets.WorkloadsOwnership,
+            WorkloadTargets.Ownership,
             new WorkloadsOwnershipRequest(instanceId, workloadId),
             PoolPluginJson.Default.WorkloadsOwnershipRequest,
             PoolPluginJson.Default.WorkloadOwnershipResponse,
@@ -63,7 +63,7 @@ internal sealed class PoolWorkloadCommandSender(Guid instanceId, HostCalls calls
         }
         catch (JsonException)
         {
-            throw PoolAnswers.Malformed("The adapter response does not bind to AdapterCommandResponse.", HostTargets.WorkloadsSendAwait);
+            throw PoolAnswers.Malformed("The adapter response does not bind to AdapterCommandResponse.", WorkloadTargets.SendAwait);
         }
     }
 }

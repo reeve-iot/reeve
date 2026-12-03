@@ -3,6 +3,7 @@ using AwesomeAssertions;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Egress;
 using Reeve.PluginHost.Facade;
+using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Xunit;
@@ -117,7 +118,7 @@ public sealed class PoolEgressAdmissionTests
 
         var call = rig.Backend.Calls.Should().ContainSingle().Subject;
         call.Request.Should().Be(new EgressAdmitRequest(rig.InstanceId, "xn--bcher-kva.test", 443));
-        (call.Options with { Binding = null }).Should().Be(new PoolCallOptions(PoolHostServices.CallDeadline, null, rig.InstanceId.ToString("N")));
+        (call.Options with { Binding = null }).Should().Be(new PoolCallOptions(PoolDeadlines.Call, null, rig.InstanceId.ToString("N")));
     }
 
     [Fact]

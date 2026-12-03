@@ -3,6 +3,7 @@ using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Loading;
+using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 
@@ -50,7 +51,7 @@ internal sealed partial class PoolInstance(
         var read = CurrentHealthRead();
         try
         {
-            return await read.WaitAsync(PoolInstanceHost.HealthDeadline, time, cancellationToken).ConfigureAwait(false);
+            return await read.WaitAsync(PoolDeadlines.Health, time, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -60,7 +61,7 @@ internal sealed partial class PoolInstance(
         {
             return new PluginHealthReport(
                 PluginHealthStatus.Unhealthy,
-                $"The plugin's health getter did not answer within {PoolInstanceHost.HealthDeadline.TotalSeconds:0} s.",
+                $"The plugin's health getter did not answer within {PoolDeadlines.Health.TotalSeconds:0} s.",
                 time.GetUtcNow());
         }
         catch (Exception exception)

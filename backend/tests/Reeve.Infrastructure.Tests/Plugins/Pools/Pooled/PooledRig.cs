@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Leases;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Repairs;
 using Reeve.PluginHost;
@@ -29,6 +30,8 @@ internal sealed class PooledRig : IAsyncDisposable
     private readonly GatedPoolCaller poolCaller;
     private readonly List<ProbeFile> probes = [];
     private readonly List<string> gates = [];
+    private readonly HashSet<Guid> hungInstances = [];
+    private bool copiesEndedBeforeTeardown;
     private bool plugsHang;
 
     private PooledRig(PoolSessionOptions? sessionOptions, IPooledInstanceCleanup? cleanup)
@@ -61,6 +64,8 @@ internal sealed class PooledRig : IAsyncDisposable
         Descriptor = new PluginTypeDescriber().Describe(new DescribeTypeRequest(assemblyPath, FixtureTypeId));
         Factory = new PooledPluginFactory(Descriptor, assemblyPath, Replicas, new PoolCalls(() => Replicas), Instances, Time, PooledEgressParts.WithoutGates);
     }
+
+    public bool CopiesEndedBeforeTeardown => Volatile.Read(ref copiesEndedBeforeTeardown);
 
     public ConcurrentQueue<FeedSubscribeRequest> FeedSubscribes { get; } = new();
 
@@ -108,7 +113,12 @@ internal sealed class PooledRig : IAsyncDisposable
     {
         var fakes = PoolHostFakes.Create();
         config = PoolFixtureGates.WithStartGate(config, () => Path.Combine(Path.GetDirectoryName(NewProbe().Path)!, $"start-{instanceId:N}.gate"));
-        plugsHang |= config.Any(PoolFixtureGates.Hangs);
+        if (config.Any(PoolFixtureGates.Hangs))
+        {
+            plugsHang = true;
+            hungInstances.Add(instanceId);
+        }
+
         gates.AddRange(PoolFixtureGates.PathsIn(config));
         var plugin = (PooledPlugin)Factory.Create(instanceId, config.ToDictionary(pair => pair.Key, pair => pair.Value), fakes.Host);
         return new RigInstance(instanceId, fakes.Host, fakes.Logger, fakes.Events, fakes.Audit, fakes.Issues, fakes.Protector, plugin, Instances, ReplicaId);
@@ -134,6 +144,7 @@ internal sealed class PooledRig : IAsyncDisposable
     {
         PoolFixtureGates.ReleaseAll(gates);
         var timers = HostTime.CreatedCount(PoolInstanceHost.ShutdownBudget);
+        var ending = Host.InstanceIds.Where(id => !hungInstances.Contains(id)).Select(Host.WhenCopyEnded).ToList();
         var stopping = Host.StopAllAsync(CancellationToken.None);
         using var guard = new CancellationTokenSource();
         var expired = Task.Delay(HangGuard, guard.Token);
@@ -155,6 +166,8 @@ internal sealed class PooledRig : IAsyncDisposable
 
         await guard.CancelAsync();
         await stopping;
+        await Task.WhenAll(ending).GuardedAsync("every pool instance copy to end");
+        Volatile.Write(ref copiesEndedBeforeTeardown, ending.All(copy => copy.IsCompleted));
         poolCaller.Dispose();
         backendCaller.Dispose();
         await Pair.DisposeAsync();

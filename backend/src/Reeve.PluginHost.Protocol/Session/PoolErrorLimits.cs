@@ -13,6 +13,9 @@ internal static class PoolErrorLimits
         return text[..length];
     }
 
+    public static string CutCode(string code) =>
+        Cut(code.Replace("\r", "\\r").Replace("\n", "\\n"), PoolCallLimits.MaxErrorCodeLength);
+
     public static Dictionary<string, string>? CutData(IReadOnlyDictionary<string, string>? data)
     {
         if (data is null || data.Count == 0)

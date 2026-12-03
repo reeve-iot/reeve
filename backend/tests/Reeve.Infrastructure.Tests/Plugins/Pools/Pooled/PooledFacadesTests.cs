@@ -93,8 +93,8 @@ public sealed class PooledFacadesTests
         instance.Events.DeviceStateChangedAsync(Source, "{}", Arg.Any<CancellationToken>()).Throws(new IOException("boom"));
 
         var call = () => rig.FromPoolAsync(
-            HostTargets.DeviceEvent,
-            new DeviceEventRequest(instance.InstanceId, DeviceEventRequest.RawState, Source) { StateJson = "{}" },
+            BaselineTargets.DeviceEvent,
+            DeviceEventRequest.Create(instance.InstanceId, DeviceEventRequest.RawState, Source, stateJson: "{}"),
             PoolPluginJson.Default.DeviceEventRequest);
 
         var failed = await call.Should().ThrowAsync<PoolCallException>();
@@ -111,8 +111,8 @@ public sealed class PooledFacadesTests
         instance.Events.DeviceStateChangedAsync(Source, "{}", Arg.Any<CancellationToken>()).Throws(new ArgumentException("The state is wrong."));
 
         var call = () => rig.FromPoolAsync(
-            HostTargets.DeviceEvent,
-            new DeviceEventRequest(instance.InstanceId, DeviceEventRequest.RawState, Source) { StateJson = "{}" },
+            BaselineTargets.DeviceEvent,
+            DeviceEventRequest.Create(instance.InstanceId, DeviceEventRequest.RawState, Source, stateJson: "{}"),
             PoolPluginJson.Default.DeviceEventRequest);
 
         var failed = await call.Should().ThrowAsync<PoolCallException>();

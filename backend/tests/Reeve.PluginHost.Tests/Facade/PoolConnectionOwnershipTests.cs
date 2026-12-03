@@ -4,6 +4,7 @@ using Microsoft.Extensions.Time.Testing;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
 using Reeve.PluginHost.Facade;
+using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
@@ -40,7 +41,7 @@ public sealed class PoolConnectionOwnershipTests
 
         var call = rig.Caller.CallsTo(LeaseTargets.Acquire).Should().ContainSingle().Subject;
         call.Request.Should().Be(new LeaseAcquireRequest(rig.InstanceId, "resource-1"));
-        (call.Options with { Binding = null }).Should().Be(new PoolCallOptions(PoolHostServices.CallDeadline, null, rig.InstanceId.ToString("N")));
+        (call.Options with { Binding = null }).Should().Be(new PoolCallOptions(PoolDeadlines.Call, null, rig.InstanceId.ToString("N")));
     }
 
     [Fact]
@@ -60,7 +61,7 @@ public sealed class PoolConnectionOwnershipTests
     [Fact]
     public async Task A_stub_obtained_while_the_instance_is_being_created_refuses_until_the_instance_is_published()
     {
-        var request = new CreateInstanceRequest(Guid.NewGuid(), Guid.NewGuid(), "t", "a.dll", new Dictionary<string, string>(), "r", [], true, [], 0, [HostFacades.ConnectionOwnership]);
+        var request = new CreateInstanceRequest(Guid.NewGuid(), Guid.NewGuid(), "t", "a.dll", new Dictionary<string, string>(), "r", [], true, [], 0, [HostFacades.ConnectionOwnership], null);
         var caller = new ScriptedPoolCaller();
         caller.Script(LeaseTargets.Acquire, _ => new LeaseAcquireResponse("lease-1", 27_000));
         caller.Script(LeaseTargets.Release, _ => new PoolEmpty());
@@ -231,7 +232,7 @@ public sealed class PoolConnectionOwnershipTests
         var request = rig.Caller.CallsTo(LeaseTargets.Check)[0].RequestAs<LeaseCheckRequest>();
         request.InstanceId.Should().Be(rig.InstanceId);
         request.LeaseIds.Should().Equal("lease-1");
-        rig.Caller.CallsTo(LeaseTargets.Check)[0].Options.Deadline.Should().Be(PoolLeaseLimits.CheckDeadline);
+        rig.Caller.CallsTo(LeaseTargets.Check)[0].Options.Deadline.Should().Be(PoolDeadlines.LeaseCheck);
 
         rig.Time.Advance(TimeSpan.FromMilliseconds(100));
 
@@ -437,7 +438,7 @@ public sealed class PoolConnectionOwnershipTests
         (await lease.IsStillOwnedAsync()).Should().BeFalse();
         var release = rig.Caller.CallsTo(LeaseTargets.Release).Should().ContainSingle().Subject;
         release.Request.Should().Be(new LeaseReleaseRequest(rig.InstanceId, "lease-1"));
-        (release.Options with { Binding = null }).Should().Be(new PoolCallOptions(PoolHostServices.CallDeadline, null, rig.InstanceId.ToString("N")));
+        (release.Options with { Binding = null }).Should().Be(new PoolCallOptions(PoolDeadlines.Call, null, rig.InstanceId.ToString("N")));
     }
 
     [Fact]
@@ -577,7 +578,7 @@ public sealed class PoolConnectionOwnershipTests
     {
         var caller = new ScriptedPoolCaller();
         var logs = new RecordingLoggerFactory();
-        var granted = new CreateInstanceRequest(Guid.NewGuid(), Guid.NewGuid(), "type", "path", new Dictionary<string, string>(), "replica", [], true, [], 0, [HostFacades.ConnectionOwnership]);
+        var granted = new CreateInstanceRequest(Guid.NewGuid(), Guid.NewGuid(), "type", "path", new Dictionary<string, string>(), "replica", [], true, [], 0, [HostFacades.ConnectionOwnership], null);
         var withheld = granted with { Facades = [] };
         await using var granting = new PoolHostServices(granted, caller, TimeProvider.System, logs);
         await using var without = new PoolHostServices(withheld, caller, TimeProvider.System, logs);

@@ -2,10 +2,11 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using Reeve.PluginHost.Protocol.Frames;
+using Reeve.PluginHost.Protocol.Plugins;
 
 namespace Reeve.PluginHost.Protocol.Messages;
 
-[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull, RespectNullableAnnotations = true)]
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull, RespectNullableAnnotations = true, Converters = [typeof(PoolBase64UrlBytesConverter)])]
 [JsonSerializable(typeof(PoolHello))]
 [JsonSerializable(typeof(PoolHelloAck))]
 [JsonSerializable(typeof(PoolRequest))]

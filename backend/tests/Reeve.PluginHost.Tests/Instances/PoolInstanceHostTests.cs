@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Instances;
+using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.Tests.Shared;
@@ -31,7 +32,7 @@ public sealed class PoolInstanceHostTests
         await using var rig = await PoolRig.StartAsync();
 
         var descriptor = await rig.CallAsync(
-            PluginTargets.Describe,
+            LifecycleTargets.Describe,
             new DescribeTypeRequest(rig.CreateRequest(Guid.NewGuid()).AssemblyPath, "pool-fixture"),
             PoolPluginJson.Default.DescribeTypeRequest,
             PoolPluginJson.Default.PluginTypeDescriptor,
@@ -743,8 +744,8 @@ public sealed class PoolInstanceHostTests
 
         var starting = rig.StartInstanceAsync(id);
         await probe.WaitForLineAsync("health");
-        await rig.HostTime.WhenTimerCreated(PoolInstanceHost.HealthDeadline).WaitAsync(HangGuard);
-        rig.HostTime.Advance(PoolInstanceHost.HealthDeadline);
+        await rig.HostTime.WhenTimerCreated(PoolDeadlines.Health).WaitAsync(HangGuard);
+        rig.HostTime.Advance(PoolDeadlines.Health);
         var report = await starting.WaitAsync(HangGuard);
         await rig.StopInstanceAsync(id);
         await probe.WaitForLineAsync("stopped");
@@ -764,8 +765,8 @@ public sealed class PoolInstanceHostTests
         await rig.CreateAsync(request);
         var starting = rig.StartInstanceAsync(id);
         await probe.WaitForLineAsync("health");
-        await rig.HostTime.WhenTimerCreated(PoolInstanceHost.HealthDeadline).WaitAsync(HangGuard);
-        rig.HostTime.Advance(PoolInstanceHost.HealthDeadline);
+        await rig.HostTime.WhenTimerCreated(PoolDeadlines.Health).WaitAsync(HangGuard);
+        rig.HostTime.Advance(PoolDeadlines.Health);
         var report = await starting.WaitAsync(HangGuard);
 
         await rig.DisposeInstanceAsync(id).WaitAsync(HangGuard);

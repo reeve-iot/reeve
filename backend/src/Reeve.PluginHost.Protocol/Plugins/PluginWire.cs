@@ -32,7 +32,7 @@ public sealed record CreateInstanceRequest(
     IReadOnlyList<string> GrantedDeviceTypes,
     int MinimumLogLevel,
     IReadOnlyList<string> Facades,
-    PoolEgressSettings? Egress = null);
+    PoolEgressSettings? Egress);
 
 public sealed record InstanceCapabilities(
     bool Input,
@@ -46,11 +46,11 @@ public sealed record CreateInstanceResponse(InstanceCapabilities Capabilities);
 
 public sealed record InstanceRef(Guid InstanceId);
 
-public sealed record ResyncRequest(Guid InstanceId, bool Forwarded = false);
+public sealed record ResyncRequest(Guid InstanceId, bool Forwarded);
 
-public sealed record RawCommandRequest(Guid InstanceId, string DeviceSourceId, string CommandName, string PayloadJson, bool Forwarded = false);
+public sealed record RawCommandRequest(Guid InstanceId, string DeviceSourceId, string CommandName, string PayloadJson, bool Forwarded);
 
-public sealed record TypedCommandRequest(Guid InstanceId, string DeviceSourceId, DeviceCommand Command, bool Forwarded = false);
+public sealed record TypedCommandRequest(Guid InstanceId, string DeviceSourceId, DeviceCommand Command, bool Forwarded);
 
 public sealed record RedescribeRequest(Guid InstanceId, string SourceId, RedescribeOptions Options);
 

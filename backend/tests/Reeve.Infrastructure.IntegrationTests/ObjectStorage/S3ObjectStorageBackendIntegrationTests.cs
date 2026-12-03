@@ -106,7 +106,7 @@ public sealed class S3ObjectStorageBackendIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_source_that_does_not_match_its_hint_fails_the_put_and_stores_nothing()
+    public async Task A_source_shorter_than_its_hint_fails_the_put_with_an_argument_exception_and_stores_nothing()
     {
         _minio.SkipIfUnavailable();
         var old = await SeedAsync("blob/mismatch");
@@ -114,8 +114,21 @@ public sealed class S3ObjectStorageBackendIntegrationTests : IAsyncLifetime
 
         var write = async () => await _backend!.WriteAsync(Namespace, "blob/mismatch", source, 50, sensitive: false, CancellationToken.None).WaitAsync(Guard);
 
-        await write.Should().ThrowAsync<Exception>();
+        await write.Should().ThrowAsync<ArgumentException>();
         await AssertUnchangedAsync("blob/mismatch", old);
+    }
+
+    [Fact]
+    public async Task A_source_longer_than_its_hint_fails_the_put_with_an_argument_exception_and_stores_nothing()
+    {
+        _minio.SkipIfUnavailable();
+        var old = await SeedAsync("blob/overlong");
+        await using var source = new MemoryStream(new byte[200], writable: false);
+
+        var write = async () => await _backend!.WriteAsync(Namespace, "blob/overlong", source, 50, sensitive: false, CancellationToken.None).WaitAsync(Guard);
+
+        await write.Should().ThrowAsync<ArgumentException>();
+        await AssertUnchangedAsync("blob/overlong", old);
     }
 
     private const string Namespace = "pooled";

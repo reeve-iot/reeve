@@ -41,7 +41,7 @@ internal sealed class PoolIssueRegistry(Guid instanceId, HostCalls calls) : IPlu
 
     private Task RaiseAsync(Func<RaiseIssueRequest> build, CancellationToken cancellationToken) =>
         calls.OrderedAsync(
-            HostTargets.RaiseIssue,
+            BaselineTargets.RaiseIssue,
             build,
             PoolPluginJson.Default.RaiseIssueRequest,
             PoolProtocolJson.Default.PoolEmpty,
@@ -49,7 +49,7 @@ internal sealed class PoolIssueRegistry(Guid instanceId, HostCalls calls) : IPlu
 
     private Task ClearAsync(string code, string? subject, CancellationToken cancellationToken) =>
         calls.OrderedAsync(
-            HostTargets.ClearIssue,
+            BaselineTargets.ClearIssue,
             new ClearIssueRequest(instanceId, code, subject),
             PoolPluginJson.Default.ClearIssueRequest,
             PoolProtocolJson.Default.PoolEmpty,

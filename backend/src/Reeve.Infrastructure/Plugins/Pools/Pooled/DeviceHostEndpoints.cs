@@ -14,16 +14,16 @@ internal sealed class DeviceHostEndpoints(HostEndpoints endpoints) : IPoolHostEn
         var empty = PoolProtocolJson.Default.PoolEmpty;
         var json = PoolPluginJson.Default;
 
-        endpoints.Handle(session, replicaId, HostTargets.DevicesVisible, json.DevicesVisibleRequest, json.DeviceListResponse, request => request.InstanceId, VisibleAsync);
-        endpoints.Handle(session, replicaId, HostTargets.DevicesDetails, json.DevicesDetailsRequest, json.DeviceListResponse, request => request.InstanceId, DetailsAsync);
-        endpoints.Handle(session, replicaId, HostTargets.DevicesGet, json.DevicesGetRequest, json.DeviceResponse, request => request.InstanceId, GetAsync);
-        endpoints.Handle(session, replicaId, HostTargets.DevicesMetadataGet, json.DeviceMetadataGetRequest, json.DeviceMetadataResponse, request => request.InstanceId, MetadataGetAsync);
-        endpoints.Handle(session, replicaId, HostTargets.DevicesMetadataSet, json.DeviceMetadataSetRequest, empty, request => request.InstanceId, MetadataSetAsync);
-        endpoints.Handle(session, replicaId, HostTargets.DevicesMetadataDelete, json.DeviceMetadataDeleteRequest, empty, request => request.InstanceId, MetadataDeleteAsync);
-        endpoints.Handle(session, replicaId, HostTargets.DevicesMetadataAll, json.InstanceRef, json.DeviceMetadataAllResponse, request => request.InstanceId, MetadataAllAsync);
-        endpoints.Handle(session, replicaId, HostTargets.DevicesCommand, json.DevicesCommandRequest, json.DeviceCommandAnswer, request => request.InstanceId, CommandAsync);
-        endpoints.Handle(session, replicaId, HostTargets.DevicesRawProperties, json.DevicesRawPropertiesRequest, json.DeviceCommandAnswer, request => request.InstanceId, RawPropertiesAsync);
-        endpoints.Handle(session, replicaId, HostTargets.DevicesContributeEvent, json.DevicesContributeEventRequest, json.ContributeEventResponse, request => request.InstanceId, ContributeEventAsync);
+        endpoints.Handle(session, replicaId, DeviceTargets.Visible, json.DevicesVisibleRequest, json.DeviceListResponse, request => request.InstanceId, VisibleAsync);
+        endpoints.Handle(session, replicaId, DeviceTargets.Details, json.DevicesDetailsRequest, json.DeviceListResponse, request => request.InstanceId, DetailsAsync);
+        endpoints.Handle(session, replicaId, DeviceTargets.Get, json.DevicesGetRequest, json.DeviceResponse, request => request.InstanceId, GetAsync);
+        endpoints.Handle(session, replicaId, DeviceTargets.MetadataGet, json.DeviceMetadataGetRequest, json.DeviceMetadataResponse, request => request.InstanceId, MetadataGetAsync);
+        endpoints.Handle(session, replicaId, DeviceTargets.MetadataSet, json.DeviceMetadataSetRequest, empty, request => request.InstanceId, MetadataSetAsync);
+        endpoints.Handle(session, replicaId, DeviceTargets.MetadataDelete, json.DeviceMetadataDeleteRequest, empty, request => request.InstanceId, MetadataDeleteAsync);
+        endpoints.Handle(session, replicaId, DeviceTargets.MetadataAll, json.InstanceRef, json.DeviceMetadataAllResponse, request => request.InstanceId, MetadataAllAsync);
+        endpoints.Handle(session, replicaId, DeviceTargets.Command, json.DevicesCommandRequest, json.DeviceCommandAnswer, request => request.InstanceId, CommandAsync);
+        endpoints.Handle(session, replicaId, DeviceTargets.RawProperties, json.DevicesRawPropertiesRequest, json.DeviceCommandAnswer, request => request.InstanceId, RawPropertiesAsync);
+        endpoints.Handle(session, replicaId, DeviceTargets.ContributeEvent, json.DevicesContributeEventRequest, json.ContributeEventResponse, request => request.InstanceId, ContributeEventAsync);
     }
 
     private static async Task<DeviceListResponse> VisibleAsync(PooledBinding binding, DevicesVisibleRequest request, CancellationToken cancellationToken)

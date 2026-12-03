@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using AwesomeAssertions;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
@@ -128,7 +129,40 @@ public sealed class LeaseInstanceEndpointsTests
         }
     }
 
-    private static Task<PoolRig> StartAsync() =>
+    [Fact]
+    public async Task A_plugin_told_to_release_its_lease_releases_it_when_it_stops()
+    {
+        var released = new ConcurrentQueue<string>();
+        await using var rig = await StartAsync(released);
+        var id = Guid.NewGuid();
+        var probe = rig.NewProbe();
+        await rig.CreateAsync(rig.CreateRequest(id, probe, ("hold-lease", "resource-1"), ("release", "lease")) with { Facades = [HostFacades.ConnectionOwnership] }).WaitAsync(Guard);
+        await rig.StartInstanceAsync(id).WaitAsync(Guard);
+
+        await rig.StopInstanceAsync(id).WaitAsync(Guard);
+
+        released.Should().Equal("lease-resource-1");
+        probe.Lines().Should().Contain("lease-released");
+    }
+
+    [Fact]
+    public async Task A_plugin_not_told_to_release_its_lease_leaves_it_to_the_host()
+    {
+        var released = new ConcurrentQueue<string>();
+        await using var rig = await StartAsync(released);
+        var id = Guid.NewGuid();
+        var probe = rig.NewProbe();
+        await rig.CreateAsync(rig.CreateRequest(id, probe, ("hold-lease", "resource-1")) with { Facades = [HostFacades.ConnectionOwnership] }).WaitAsync(Guard);
+        await rig.StartInstanceAsync(id).WaitAsync(Guard);
+
+        await rig.StopInstanceAsync(id).WaitAsync(Guard);
+        await rig.DisposeInstanceAsync(id).WaitAsync(Guard);
+
+        released.Should().BeEmpty();
+        probe.Lines().Should().Contain("lease-held").And.NotContain("lease-released");
+    }
+
+    private static Task<PoolRig> StartAsync(ConcurrentQueue<string>? released = null) =>
         PoolRig.StartAsync(beforeStart: rig =>
         {
             new LeaseInstanceEndpoints().Register(rig.Pair.B, rig.Host);
@@ -141,7 +175,11 @@ public sealed class LeaseInstanceEndpointsTests
                 LeaseTargets.Release,
                 PoolLeaseJson.Default.LeaseReleaseRequest,
                 PoolProtocolJson.Default.PoolEmpty,
-                (_, _, _) => Task.FromResult(new PoolEmpty()));
+                (request, _, _) =>
+                {
+                    released?.Enqueue(request.LeaseId);
+                    return Task.FromResult(new PoolEmpty());
+                });
         });
 
     private static Task<IPluginConnectionLease> AcquireAsync(PoolRig rig, Guid instanceId, string resourceId) =>

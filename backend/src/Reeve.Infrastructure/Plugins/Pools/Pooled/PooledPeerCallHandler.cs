@@ -1,4 +1,5 @@
 using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 
@@ -13,11 +14,11 @@ internal sealed class PooledPeerCallHandler(PooledPlugin owner) : IPeerCallHandl
         try
         {
             var answer = await owner.CallAsync(
-                PluginTargets.PeerCall,
+                PeerTargets.Call,
                 new PeerCallRequest(owner.InstanceId, caller.CallerPluginTypeId, caller.CallerInstanceId, payload, PeerCallDepth.Current),
                 PoolPluginJson.Default.PeerCallRequest,
                 PoolPluginJson.Default.PeerCallResponse,
-                PooledPlugin.CallDeadline,
+                PoolDeadlines.Call,
                 ct).ConfigureAwait(false);
             return answer.Result;
         }

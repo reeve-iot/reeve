@@ -1,6 +1,4 @@
 using AwesomeAssertions;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.Infrastructure.Plugins;
@@ -25,55 +23,19 @@ public sealed class PooledBindingEndToEndTests : PooledManagerTestBase, IAsyncLi
 
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
-    private readonly CapturingPoolLauncher launcher = new();
-    private readonly PooledHandles handles = new(TimeProvider.System, NullLogger<PooledHandles>.Instance);
     private readonly PoolHostFakes host = PoolHostFakes.Create();
-    private readonly FakeHostLifetime lifetime = new();
     private readonly List<ProbeFile> probes = [];
     private readonly string gateDirectory = Directory.CreateTempSubdirectory("pool-gate-").FullName;
-    private PooledLeases leases = null!;
-    private PooledInstances instances = null!;
-    private DefaultPoolSupervisor supervisor = null!;
+    private PoolHostContainer container = null!;
     private PluginInstanceManager manager = null!;
 
     public async ValueTask InitializeAsync()
     {
-        leases = new PooledLeases(
-            new PoolCalls(() => supervisor),
-            Options.Create(new ClusterMutexOptions()),
-            TimeProvider.System,
-            NullLogger<PooledLeases>.Instance,
-            lifetime);
-        instances = new PooledInstances([handles, leases], NullLogger<PooledInstances>.Instance);
-        var endpoints = new HostEndpoints(instances, NullLogger<HostEndpoints>.Instance);
-        var pool = new DefaultPoolOptions
-        {
-            HostPath = Path.Combine(AppContext.BaseDirectory, "Reeve.PluginHost.dll"),
-            RestartDelay = TimeSpan.FromMilliseconds(100),
-        };
-        supervisor = new DefaultPoolSupervisor(
-            launcher,
-            Options.Create(new PluginPoolsOptions { Default = pool }),
-            TimeProvider.System,
-            NullLoggerFactory.Instance,
-            [
-                new BaselineHostEndpoints(endpoints),
-                new LeaseHostEndpoints(endpoints, leases),
-                new FeedHostEndpoints(endpoints, handles, new PoolCalls(() => supervisor), TimeProvider.System, NullLogger<FeedHostEndpoints>.Instance),
-            ],
-            new TestHostApplicationLifetime());
-        var types = new PooledPluginTypes(
-            StoredFixtureDescriptor(),
-            supervisor,
-            new PoolCalls(() => supervisor),
-            instances,
-            TimeProvider.System,
-            Options.Create(new PluginPoolsOptions { Default = { Types = [FixtureTypeId] } }),
-            PooledEgressParts.WithoutGates);
-        manager = NewManager(pooledTypes: types);
+        container = PoolHostContainer.Build(new PoolHostContainerOptions(StoredFixtureDescriptor(), [FixtureTypeId]));
+        manager = NewManager(pooledTypes: container.Types);
         HostServicesAre(host.Host);
         InstallPoolFixture();
-        await supervisor.StartAsync(CancellationToken.None);
+        await container.StartAsync();
     }
 
     public async ValueTask DisposeAsync()
@@ -81,14 +43,10 @@ public sealed class PooledBindingEndToEndTests : PooledManagerTestBase, IAsyncLi
         try
         {
             await Guarded(manager.StopAllAsync(CancellationToken.None), "the manager to stop every instance");
-            await Guarded(supervisor.StopAsync(CancellationToken.None), "the supervisor to stop the pool process");
         }
         finally
         {
-            await launcher.KillAllAndWaitAsync();
-            supervisor.Dispose();
-            await handles.DisposeAsync();
-            lifetime.Dispose();
+            await container.DisposeAsync();
             foreach (var probe in probes)
             {
                 probe.Dispose();
@@ -113,10 +71,10 @@ public sealed class PooledBindingEndToEndTests : PooledManagerTestBase, IAsyncLi
         probes.Add(probe);
         var gate = Path.Combine(gateDirectory, "leak");
         SetConfig(("probe", probe.Path), ("leak", gate));
-        var replica = await supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
+        var replica = await container.Supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
         RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard));
         await probe.WaitForLineAsync($"started {replica.ProcessId}");
-        var older = instances.Find(_instanceId, replica.ReplicaId)!;
+        var older = container.Instances.Find(_instanceId, replica.ReplicaId)!;
         SetConfig(("probe", probe.Path), ("hold-lease", "held-resource"), ("feed", "state"));
 
         try
@@ -124,7 +82,7 @@ public sealed class PooledBindingEndToEndTests : PooledManagerTestBase, IAsyncLi
             RequireOk(await manager.RestartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard));
             await probe.WaitForLineAsync($"started {replica.ProcessId}", 2);
             await probe.WaitForLineAsync("lease-held");
-            var newer = instances.Find(_instanceId, replica.ReplicaId)!;
+            var newer = container.Instances.Find(_instanceId, replica.ReplicaId)!;
             newer.BindingId.Should().NotBe(older.BindingId);
             File.WriteAllText(gate, "go");
             await probe.WaitForLineAsync("leak-done");
@@ -132,8 +90,8 @@ public sealed class PooledBindingEndToEndTests : PooledManagerTestBase, IAsyncLi
             var lines = probe.Lines();
             lines.Should().Contain(["leak:acquire:ObjectDisposedException", "leak:subscribe:ObjectDisposedException", "leak:cache:ObjectDisposedException"], string.Join(" | ", lines));
             ownership.Calls.Should().Be(1);
-            leases.HeldBy(newer).Should().Be(1);
-            handles.Count<object>(newer).Should().Be(1);
+            container.Leases.HeldBy(newer).Should().Be(1);
+            container.Handles.Count<object>(newer).Should().Be(1);
             cache.ReceivedCalls().Should().BeEmpty();
         }
         finally

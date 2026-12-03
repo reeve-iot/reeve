@@ -36,9 +36,9 @@ public sealed class PooledInputPluginTests
 
         var (target, forwarded) = verb switch
         {
-            PluginHolderCall.ResyncVerb => (PluginTargets.Resync, rig.Calls.RequestsTo<ResyncRequest>(PluginTargets.Resync).Select(request => request.Forwarded)),
-            PluginHolderCall.RawDeviceCommandVerb => (PluginTargets.Command, rig.Calls.RequestsTo<RawCommandRequest>(PluginTargets.Command).Select(request => request.Forwarded)),
-            _ => (PluginTargets.TypedCommand, rig.Calls.RequestsTo<TypedCommandRequest>(PluginTargets.TypedCommand).Select(request => request.Forwarded)),
+            PluginHolderCall.ResyncVerb => (InputTargets.Resync, rig.Calls.RequestsTo<ResyncRequest>(InputTargets.Resync).Select(request => request.Forwarded)),
+            PluginHolderCall.RawDeviceCommandVerb => (InputTargets.Command, rig.Calls.RequestsTo<RawCommandRequest>(InputTargets.Command).Select(request => request.Forwarded)),
+            _ => (InputTargets.TypedCommand, rig.Calls.RequestsTo<TypedCommandRequest>(InputTargets.TypedCommand).Select(request => request.Forwarded)),
         };
         forwarded.Should().Equal([false, true, false], target);
     }

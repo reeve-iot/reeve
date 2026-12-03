@@ -5,6 +5,7 @@ using Reeve.Infrastructure.Plugins.Pools.Leases;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
 using Reeve.PluginHost.Facade;
+using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
@@ -411,7 +412,7 @@ public sealed class PooledLeasesTests
         (await rig.AcquireAsync(secondReplica)).LeaseId.Should().BeNull();
         rig.Time.Advance(TimeSpan.FromMilliseconds(1));
         await resource.Holder!.Disposed;
-        rig.Time.Advance(PoolLeaseLimits.CheckInterval);
+        rig.Time.Advance(PoolDeadlines.LeaseCheckInterval);
 
         (await rig.AcquireAsync(secondReplica)).LeaseId.Should().NotBeNull();
     }

@@ -9,7 +9,7 @@ public static class LeaseTargets
     public const string Release = "host.lease.release";
     public const string Lost = "plugin.lease.lost";
     public const string HolderCommand = "host.holder.command";
-    public const string HolderRawCommand = "host.holder.raw-command";
+    public const string HolderTypedCommand = "host.holder.typed-command";
     public const string HolderResync = "host.holder.resync";
 }
 

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using AwesomeAssertions;
 using Reeve.Contracts;
+using Reeve.Contracts.Devices;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
@@ -38,6 +39,7 @@ public sealed class PoolContractJsonTests
         {
             LocationSubject = new DeviceLocationSubject(UserId, default, "Phone"),
             LastEvent = new DeviceLastEventResponse(At, 2),
+            BasicTilePreferences = new BasicTilePreferencesDto("isOn", BasicTileStateLineDto.FromKeys(["isOn"]), BasicTileVisibility.Hidden),
         };
 
         AssertSurvives(summary);

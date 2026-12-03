@@ -29,60 +29,31 @@ public sealed class PooledPluginEndToEndTests : PooledManagerTestBase, IAsyncLif
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
     private static readonly OAuthRefreshContext RefreshContext = new("https://provider.example/token", "fixture-client", "fixture-secret");
 
-    private readonly CapturingPoolLauncher launcher = new();
-    private readonly PooledInstances instances = new([new OAuthRefreshContextCleanup()], NullLogger<PooledInstances>.Instance);
     private readonly InMemoryRedis redis = new();
     private readonly PoolHostFakes host = PoolHostFakes.Create();
-    private readonly List<IAsyncDisposable> started = [];
     private readonly List<ProbeFile> probes = [];
-    private DefaultPoolSupervisor supervisor = null!;
+    private PoolHostContainer container = null!;
     private PluginInstanceManager manager = null!;
     private IServiceScopeFactory scopes = null!;
 
     public async ValueTask InitializeAsync()
     {
-        var pool = new DefaultPoolOptions
-        {
-            HostPath = Path.Combine(AppContext.BaseDirectory, "Reeve.PluginHost.dll"),
-            RestartDelay = TimeSpan.FromMilliseconds(100),
-        };
-        supervisor = new DefaultPoolSupervisor(
-            launcher,
-            Options.Create(new PluginPoolsOptions { Default = pool }),
-            TimeProvider.System,
-            NullLoggerFactory.Instance,
-            HostEndpointSets(),
-            new TestHostApplicationLifetime());
-        var types = new PooledPluginTypes(
-            StoredFixtureDescriptor(),
-            supervisor,
-            new PoolCalls(() => supervisor),
-            instances,
-            TimeProvider.System,
-            Options.Create(new PluginPoolsOptions { Default = { Types = [FixtureTypeId] } }),
-            PooledEgressParts.WithoutGates);
-        manager = NewManager(pooledTypes: types);
+        container = PoolHostContainer.Build(new PoolHostContainerOptions(StoredFixtureDescriptor(), [FixtureTypeId]));
+        manager = NewManager(pooledTypes: container.Types);
         HostServicesAre(host.Host);
         InstallPoolFixture([PluginPermissions.DevicesRead, PluginPermissions.Cache, PluginPermissions.Settings]);
-        await supervisor.StartAsync(CancellationToken.None);
+        await container.StartAsync();
     }
 
     public async ValueTask DisposeAsync()
     {
         try
         {
-            foreach (var service in started)
-            {
-                await service.DisposeAsync();
-            }
-
             await Guarded(manager.StopAllAsync(CancellationToken.None), "the manager to stop every instance");
-            await Guarded(supervisor.StopAsync(CancellationToken.None), "the supervisor to stop the pool process");
         }
         finally
         {
-            await launcher.KillAllAndWaitAsync();
-            supervisor.Dispose();
+            await container.DisposeAsync();
             foreach (var probe in probes)
             {
                 probe.Dispose();
@@ -99,19 +70,6 @@ public sealed class PooledPluginEndToEndTests : PooledManagerTestBase, IAsyncLif
             provider.GetRequiredService<IDataProtectionProvider>(),
             new Reeve.Infrastructure.Observability.KnownSecretRegistry()));
         return scopes = base.ScopeFactory(services);
-    }
-
-    private IPoolHostEndpoints[] HostEndpointSets()
-    {
-        var endpoints = new HostEndpoints(instances, NullLogger<HostEndpoints>.Instance);
-        return
-        [
-            new BaselineHostEndpoints(endpoints),
-            new DeviceHostEndpoints(endpoints),
-            new DataHostEndpoints(endpoints, instances),
-            new WorkloadHostEndpoints(endpoints),
-            new PeerHostEndpoints(endpoints),
-        ];
     }
 
     private void RealHostServicesGranting(params string[] storedCodes)
@@ -191,7 +149,7 @@ public sealed class PooledPluginEndToEndTests : PooledManagerTestBase, IAsyncLif
     {
         var probe = NewProbe();
         SetConfig(("emit", "discover"), ("probe", probe.Path));
-        var replica = await supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
+        var replica = await container.Supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
 
         var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
 
@@ -208,7 +166,7 @@ public sealed class PooledPluginEndToEndTests : PooledManagerTestBase, IAsyncLif
     {
         var probe = NewProbe();
         SetConfig(("probe", probe.Path));
-        var first = await supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
+        var first = await container.Supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
         RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard));
         await probe.WaitForLineAsync($"started {first.ProcessId}");
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -222,9 +180,8 @@ public sealed class PooledPluginEndToEndTests : PooledManagerTestBase, IAsyncLif
                 restarted.TrySetResult(result);
                 return result;
             });
-        var observed = new ObservedReplicas(supervisor);
-        var recovery = new PoolLossRecovery(observed, instances, gatedManager, NullLogger<PoolLossRecovery>.Instance);
-        started.Add(new StoppedRecovery(recovery));
+        var observed = new ObservedReplicas(container.Supervisor);
+        var recovery = container.NewLossRecovery(gatedManager, observed);
         await recovery.StartAsync(CancellationToken.None);
         await observed.FirstServedAsync(HangGuard);
         var lost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -239,7 +196,7 @@ public sealed class PooledPluginEndToEndTests : PooledManagerTestBase, IAsyncLif
         var faulted = manager.GetHealth(_instanceId);
         gate.SetResult();
         RequireOk(await restarted.Task.WaitAsync(HangGuard));
-        var second = await supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
+        var second = await container.Supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
 
         faulted.Status.Should().Be(PluginHealthStatus.Faulted);
         faulted.Message.Should().Be(PooledPlugin.PoolNotRunningMessage);
@@ -285,7 +242,7 @@ public sealed class PooledPluginEndToEndTests : PooledManagerTestBase, IAsyncLif
         RealHostServicesGranting(PluginPermissions.Cache);
         var probe = NewProbe();
         SetConfig(("probe", probe.Path), ("facade", "cache.set,oauth.register"), ("facade-arg", FacadeArgument(_instanceId)));
-        var first = await Awaited(supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None), "the first pool replica to serve", probe);
+        var first = await Awaited(container.Supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None), "the first pool replica to serve", probe);
         await StartInstanceAsync(probe);
         PluginOAuthRefreshContexts.TryGet(_instanceId, out var registered).Should().BeTrue();
         registered!.TokenEndpoint.Should().Be(RefreshContext.TokenEndpoint);
@@ -301,15 +258,14 @@ public sealed class PooledPluginEndToEndTests : PooledManagerTestBase, IAsyncLif
                 restarted.TrySetResult(result);
                 return result;
             });
-        var recovery = new PoolLossRecovery(supervisor, instances, observingManager, NullLogger<PoolLossRecovery>.Instance);
-        started.Add(new StoppedRecovery(recovery));
+        var recovery = container.NewLossRecovery(observingManager);
         await recovery.StartAsync(CancellationToken.None);
 
-        launcher.KillAll();
+        container.Launcher.KillAll();
 
         (await Awaited(contextAtRestart.Task, "the loss recovery to restart the instance", probe)).Should().BeFalse();
         RequireOk(await Awaited(restarted.Task, "the instance to restart in the relaunched pool", probe));
-        var second = await Awaited(supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None), "the relaunched pool replica to serve", probe);
+        var second = await Awaited(container.Supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None), "the relaunched pool replica to serve", probe);
         second.ProcessId.Should().NotBe(first.ProcessId);
         var lines = probe.Lines();
         var relaunched = lines.Skip(lines.ToList().IndexOf($"started {first.ProcessId}") + 1).ToList();
@@ -428,15 +384,6 @@ public sealed class PooledPluginEndToEndTests : PooledManagerTestBase, IAsyncLif
             {
                 Content = new StringContent("{\"access_token\":\"renewed\",\"expires_in\":3600,\"token_type\":\"Bearer\"}", System.Text.Encoding.UTF8, "application/json"),
             };
-        }
-    }
-
-    private sealed class StoppedRecovery(PoolLossRecovery recovery) : IAsyncDisposable
-    {
-        public async ValueTask DisposeAsync()
-        {
-            await recovery.StopAsync(CancellationToken.None);
-            recovery.Dispose();
         }
     }
 }

@@ -2,6 +2,7 @@ using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
 using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
@@ -10,8 +11,6 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
 {
-    public static readonly TimeSpan HealthDeadline = TimeSpan.FromSeconds(2);
-    public static readonly TimeSpan CallDeadline = TimeSpan.FromSeconds(30);
     public const string PoolNotRunningMessage = "The pool process that ran this plugin is not running.";
 
     private readonly string pluginTypeId;
@@ -87,7 +86,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
         {
             var created = await InvokeAsync(
                 replicaId,
-                PluginTargets.Create,
+                LifecycleTargets.Create,
                 CreateRequest(bound, settings),
                 PoolPluginJson.Default.CreateInstanceRequest,
                 PoolPluginJson.Default.CreateInstanceResponse,
@@ -97,7 +96,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
             started = true;
             var report = await InvokeAsync(
                 replicaId,
-                PluginTargets.Start,
+                LifecycleTargets.Start,
                 new InstanceRef(InstanceId),
                 PoolPluginJson.Default.InstanceRef,
                 PoolPluginJson.Default.PluginHealthReport,
@@ -144,7 +143,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
         {
             await InvokeAsync(
                 running,
-                PluginTargets.Stop,
+                LifecycleTargets.Stop,
                 new InstanceRef(InstanceId),
                 PoolPluginJson.Default.InstanceRef,
                 PoolProtocolJson.Default.PoolEmpty,
@@ -281,7 +280,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
         {
             await InvokeAsync(
                 replicaId,
-                PluginTargets.Dispose,
+                LifecycleTargets.Dispose,
                 new InstanceRef(InstanceId),
                 PoolPluginJson.Default.InstanceRef,
                 PoolProtocolJson.Default.PoolEmpty,
@@ -297,11 +296,11 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
     private async Task<PluginHealthReport> ReadHealthAsync() =>
         await calls.CallAsync(
             ((started ? binding : null) ?? throw new PoolCallException(PoolCallCodes.SessionEnded, PoolNotRunningMessage)).ReplicaId,
-            PluginTargets.Health,
+            LifecycleTargets.Health,
             new InstanceRef(InstanceId),
             PoolPluginJson.Default.InstanceRef,
             PoolPluginJson.Default.PluginHealthReport,
-            new PoolCallOptions(HealthDeadline, Class: PoolCallClass.Urgent),
+            new PoolCallOptions(PoolDeadlines.Health, Class: PoolCallClass.Urgent),
             CancellationToken.None).ConfigureAwait(false);
 
     private CreateInstanceRequest CreateRequest(PooledBinding bound, PoolEgressSettings? settings) =>

@@ -14,13 +14,13 @@ internal sealed class WorkloadHostEndpoints(HostEndpoints endpoints) : IPoolHost
         var empty = PoolProtocolJson.Default.PoolEmpty;
         var json = PoolPluginJson.Default;
 
-        endpoints.Handle(session, replicaId, HostTargets.WorkloadsSend, json.WorkloadsSendRequest, json.WorkloadCommandDispatch, request => request.InstanceId, SendAsync);
-        endpoints.Handle(session, replicaId, HostTargets.WorkloadsSendAwait, json.WorkloadsSendAwaitRequest, json.WorkloadAwaitResponse, request => request.InstanceId, SendAwaitAsync);
-        endpoints.Handle(session, replicaId, HostTargets.WorkloadsOwnership, json.WorkloadsOwnershipRequest, json.WorkloadOwnershipResponse, request => request.InstanceId, OwnershipAsync);
-        endpoints.Handle(session, replicaId, HostTargets.WorkloadsEndpoint, json.WorkloadsEndpointRequest, json.WorkloadEndpointResponse, request => request.InstanceId, EndpointAsync);
-        endpoints.Handle(session, replicaId, HostTargets.ObservationFreshness, json.ObservationFreshnessRequest, json.ObservationFreshness, request => request.InstanceId, FreshnessAsync);
-        endpoints.Handle(session, replicaId, HostTargets.ObservationCatchUp, json.ObservationCatchUpRequest, json.ObservationFreshness, request => request.InstanceId, CatchUpAsync);
-        endpoints.Handle(session, replicaId, HostTargets.ObservationCheckpoint, json.ObservationCheckpointRequest, empty, request => request.InstanceId, CheckpointAsync);
+        endpoints.Handle(session, replicaId, WorkloadTargets.Send, json.WorkloadsSendRequest, json.WorkloadCommandDispatch, request => request.InstanceId, SendAsync);
+        endpoints.Handle(session, replicaId, WorkloadTargets.SendAwait, json.WorkloadsSendAwaitRequest, json.WorkloadAwaitResponse, request => request.InstanceId, SendAwaitAsync);
+        endpoints.Handle(session, replicaId, WorkloadTargets.Ownership, json.WorkloadsOwnershipRequest, json.WorkloadOwnershipResponse, request => request.InstanceId, OwnershipAsync);
+        endpoints.Handle(session, replicaId, WorkloadTargets.Endpoint, json.WorkloadsEndpointRequest, json.WorkloadEndpointResponse, request => request.InstanceId, EndpointAsync);
+        endpoints.Handle(session, replicaId, ObservationTargets.Freshness, json.ObservationFreshnessRequest, json.ObservationFreshness, request => request.InstanceId, FreshnessAsync);
+        endpoints.Handle(session, replicaId, ObservationTargets.CatchUp, json.ObservationCatchUpRequest, json.ObservationFreshness, request => request.InstanceId, CatchUpAsync);
+        endpoints.Handle(session, replicaId, ObservationTargets.Checkpoint, json.ObservationCheckpointRequest, empty, request => request.InstanceId, CheckpointAsync);
     }
 
     private static async Task<WorkloadCommandDispatch> SendAsync(PooledBinding binding, WorkloadsSendRequest request, CancellationToken cancellationToken)

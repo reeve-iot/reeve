@@ -144,6 +144,12 @@ internal sealed class FeedEndpointRig : IAsyncDisposable
             BindingMeta.Of(bound.Binding),
             CancellationToken.None);
 
+    public Task<JsonElement> SubscribeRawAsync(BoundFeeds bound, string payloadJson)
+    {
+        using var document = JsonDocument.Parse(payloadJson);
+        return Pair.B.CallAsync(FeedTargets.Subscribe, document.RootElement.Clone(), null, BindingMeta.Of(bound.Binding), CancellationToken.None);
+    }
+
     public Task<PoolEmpty> UnsubscribeAsync(BoundFeeds bound, Guid subscriptionId) =>
         Pair.B.CallAsync(
             FeedTargets.Unsubscribe,
@@ -263,6 +269,7 @@ internal sealed class FeedEndpointRig : IAsyncDisposable
         private readonly TaskCompletionSource unsubscribed = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int subscribed;
         private int held;
+        private int unsubscriptions;
 
         public int Subscriptions
         {
@@ -286,6 +293,17 @@ internal sealed class FeedEndpointRig : IAsyncDisposable
             }
         }
 
+        public int Unsubscriptions
+        {
+            get
+            {
+                lock (gate)
+                {
+                    return unsubscriptions;
+                }
+            }
+        }
+
         public Task Unsubscribed => unsubscribed.Task;
 
         public void Subscribe(Func<DeviceStateSnapshot, CancellationToken, Task> handler)
@@ -305,6 +323,7 @@ internal sealed class FeedEndpointRig : IAsyncDisposable
             lock (gate)
             {
                 held--;
+                unsubscriptions++;
             }
 
             unsubscribed.TrySetResult();

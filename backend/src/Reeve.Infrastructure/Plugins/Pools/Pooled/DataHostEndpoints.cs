@@ -14,23 +14,23 @@ internal sealed class DataHostEndpoints(HostEndpoints endpoints, PooledInstances
         var empty = PoolProtocolJson.Default.PoolEmpty;
         var json = PoolPluginJson.Default;
 
-        endpoints.Handle(session, replicaId, HostTargets.ScenesList, json.InstanceRef, json.SceneListResponse, request => request.InstanceId, ScenesListAsync);
-        endpoints.Handle(session, replicaId, HostTargets.ScenesActivate, json.ScenesActivateRequest, empty, request => request.InstanceId, ScenesActivateAsync);
-        endpoints.Handle(session, replicaId, HostTargets.SettingsConfigGet, json.SettingsConfigGetRequest, json.SettingsConfigResponse, request => request.InstanceId, ConfigGetAsync);
-        endpoints.Handle(session, replicaId, HostTargets.SettingsConfigSave, json.SettingsConfigSaveRequest, empty, request => request.InstanceId, ConfigSaveAsync);
-        endpoints.Handle(session, replicaId, HostTargets.SettingsConfigDelete, json.SettingsConfigDeleteRequest, empty, request => request.InstanceId, ConfigDeleteAsync);
-        endpoints.Handle(session, replicaId, HostTargets.SettingsValueGet, json.SettingsValueGetRequest, json.SettingsValueResponse, request => request.InstanceId, ValueGetAsync);
-        endpoints.Handle(session, replicaId, HostTargets.SettingsValueSave, json.SettingsValueSaveRequest, empty, request => request.InstanceId, ValueSaveAsync);
-        endpoints.Handle(session, replicaId, HostTargets.OAuthTokensGet, json.OAuthTokensGetRequest, json.OAuthTokensResponse, request => request.InstanceId, TokensGetAsync);
-        endpoints.Handle(session, replicaId, HostTargets.OAuthRefreshContextSet, json.OAuthRefreshContextSetRequest, empty, request => request.InstanceId, RefreshContextSetAsync);
-        endpoints.Handle(session, replicaId, HostTargets.OAuthRefreshContextClear, json.InstanceRef, empty, request => request.InstanceId, RefreshContextClearAsync);
-        endpoints.Handle(session, replicaId, HostTargets.CacheGet, json.CacheGetRequest, json.CacheValueResponse, request => request.InstanceId, CacheGetAsync);
-        endpoints.Handle(session, replicaId, HostTargets.CacheGetDelete, json.CacheGetRequest, json.CacheValueResponse, request => request.InstanceId, CacheGetDeleteAsync);
-        endpoints.Handle(session, replicaId, HostTargets.CacheSet, json.CacheSetRequest, empty, request => request.InstanceId, CacheSetAsync);
-        endpoints.Handle(session, replicaId, HostTargets.CacheTrySet, json.CacheSetRequest, json.CacheTrySetResponse, request => request.InstanceId, CacheTrySetAsync);
-        endpoints.Handle(session, replicaId, HostTargets.CacheRemove, json.CacheRemoveRequest, empty, request => request.InstanceId, CacheRemoveAsync);
-        endpoints.Handle(session, replicaId, HostTargets.PushList, json.PushListRequest, json.PushDeviceListResponse, request => request.InstanceId, PushListAsync);
-        endpoints.Handle(session, replicaId, HostTargets.PushDelete, json.PushDeleteRequest, empty, request => request.InstanceId, PushDeleteAsync);
+        endpoints.Handle(session, replicaId, SceneTargets.List, json.InstanceRef, json.SceneListResponse, request => request.InstanceId, ScenesListAsync);
+        endpoints.Handle(session, replicaId, SceneTargets.Activate, json.ScenesActivateRequest, empty, request => request.InstanceId, ScenesActivateAsync);
+        endpoints.Handle(session, replicaId, SettingsTargets.ConfigGet, json.SettingsConfigGetRequest, json.SettingsConfigResponse, request => request.InstanceId, ConfigGetAsync);
+        endpoints.Handle(session, replicaId, SettingsTargets.ConfigSave, json.SettingsConfigSaveRequest, empty, request => request.InstanceId, ConfigSaveAsync);
+        endpoints.Handle(session, replicaId, SettingsTargets.ConfigDelete, json.SettingsConfigDeleteRequest, empty, request => request.InstanceId, ConfigDeleteAsync);
+        endpoints.Handle(session, replicaId, SettingsTargets.ValueGet, json.SettingsValueGetRequest, json.SettingsValueResponse, request => request.InstanceId, ValueGetAsync);
+        endpoints.Handle(session, replicaId, SettingsTargets.ValueSave, json.SettingsValueSaveRequest, empty, request => request.InstanceId, ValueSaveAsync);
+        endpoints.Handle(session, replicaId, OAuthTargets.TokensGet, json.OAuthTokensGetRequest, json.OAuthTokensResponse, request => request.InstanceId, TokensGetAsync);
+        endpoints.Handle(session, replicaId, OAuthTargets.RefreshContextSet, json.OAuthRefreshContextSetRequest, empty, request => request.InstanceId, RefreshContextSetAsync);
+        endpoints.Handle(session, replicaId, OAuthTargets.RefreshContextClear, json.InstanceRef, empty, request => request.InstanceId, RefreshContextClearAsync);
+        endpoints.Handle(session, replicaId, CacheTargets.Get, json.CacheGetRequest, json.CacheValueResponse, request => request.InstanceId, CacheGetAsync);
+        endpoints.Handle(session, replicaId, CacheTargets.GetDelete, json.CacheGetRequest, json.CacheValueResponse, request => request.InstanceId, CacheGetDeleteAsync);
+        endpoints.Handle(session, replicaId, CacheTargets.Set, json.CacheSetRequest, empty, request => request.InstanceId, CacheSetAsync);
+        endpoints.Handle(session, replicaId, CacheTargets.TrySet, json.CacheSetRequest, json.CacheTrySetResponse, request => request.InstanceId, CacheTrySetAsync);
+        endpoints.Handle(session, replicaId, CacheTargets.Remove, json.CacheRemoveRequest, empty, request => request.InstanceId, CacheRemoveAsync);
+        endpoints.Handle(session, replicaId, PushTargets.List, json.PushListRequest, json.PushDeviceListResponse, request => request.InstanceId, PushListAsync);
+        endpoints.Handle(session, replicaId, PushTargets.Delete, json.PushDeleteRequest, empty, request => request.InstanceId, PushDeleteAsync);
     }
 
     private static async Task<SceneListResponse> ScenesListAsync(PooledBinding binding, InstanceRef request, CancellationToken cancellationToken)

@@ -10,7 +10,7 @@ internal sealed class PoolWorkloadEndpointResolver(Guid instanceId, HostCalls ca
     {
         ArgumentNullException.ThrowIfNull(workloadId);
         var answer = await calls.CallAsync(
-            HostTargets.WorkloadsEndpoint,
+            WorkloadTargets.Endpoint,
             new WorkloadsEndpointRequest(instanceId, workloadId),
             PoolPluginJson.Default.WorkloadsEndpointRequest,
             PoolPluginJson.Default.WorkloadEndpointResponse,
