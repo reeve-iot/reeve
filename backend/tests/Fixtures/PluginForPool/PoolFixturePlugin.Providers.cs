@@ -38,7 +38,7 @@ public sealed partial class PoolFixturePlugin
                         "pool-fixture",
                         new Dictionary<string, object?>
                         {
-                            ["host"] = "10.0.0.7",
+                            ["host"] = "192.0.2.7",
                             ["port"] = 8080,
                             ["ratio"] = 0.5,
                             ["secure"] = true,

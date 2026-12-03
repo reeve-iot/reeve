@@ -11,6 +11,8 @@ namespace Reeve.PluginHost.Tests.Instances;
 
 public sealed class ProviderEndpointsTests
 {
+    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
+
     private const string Passcode = "20202021-passcode-marker";
 
     public static TheoryData<string> Targets => new(
@@ -61,7 +63,7 @@ public sealed class ProviderEndpointsTests
 
         answer.Items.Select(item => (item.Type, item.Identifier, item.SuggestedPluginTypeId)).Should().Equal(("mdns", "dev-1", "pool-fixture"), ("ssdp", "dev-2", null));
         var metadata = answer.Items[0].Metadata;
-        metadata["host"].GetString().Should().Be("10.0.0.7");
+        metadata["host"].GetString().Should().Be("192.0.2.7");
         metadata["port"].GetInt32().Should().Be(8080);
         metadata["ratio"].GetDouble().Should().Be(0.5);
         metadata["secure"].GetBoolean().Should().BeTrue();
@@ -88,7 +90,7 @@ public sealed class ProviderEndpointsTests
         await using var rig = await PoolRig.StartAsync();
         var instance = await CreatedAsync(rig, null, ("discovery", "throw"));
 
-        var failure = await Assert.ThrowsAsync<PoolCallException>(() => DiscoverAsync(rig, instance));
+        var failure = await Assert.ThrowsAsync<PoolCallException>(() => DiscoverAsync(rig, instance)).WaitAsync(HangGuard);
 
         failure.Code.Should().Be(PluginCallCodes.PluginFailed);
         failure.Message.Should().Contain("discovery refused");
@@ -100,7 +102,7 @@ public sealed class ProviderEndpointsTests
         await using var rig = await PoolRig.StartAsync();
         var instance = await CreatedAsync(rig, null, ("discovery", "unwritable"));
 
-        var failure = await Assert.ThrowsAsync<PoolCallException>(() => DiscoverAsync(rig, instance));
+        var failure = await Assert.ThrowsAsync<PoolCallException>(() => DiscoverAsync(rig, instance)).WaitAsync(HangGuard);
 
         failure.Code.Should().Be(PluginCallCodes.ValueNotCarried);
         failure.Message.Should().Contain("'broken'").And.Contain("System.Action");
@@ -113,7 +115,7 @@ public sealed class ProviderEndpointsTests
         await using var rig = await PoolRig.StartAsync();
         var instance = await CreatedAsync(rig, null, ("discovery", "getter-throws"));
 
-        var failure = await Assert.ThrowsAsync<PoolCallException>(() => DiscoverAsync(rig, instance));
+        var failure = await Assert.ThrowsAsync<PoolCallException>(() => DiscoverAsync(rig, instance)).WaitAsync(HangGuard);
 
         failure.Code.Should().Be(PluginCallCodes.PluginFailed);
         failure.Message.Should().Contain("discovery getter refused");
@@ -132,7 +134,7 @@ public sealed class ProviderEndpointsTests
         await cancel.CancelAsync();
         var act = () => call;
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(act);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(act).WaitAsync(HangGuard);
         await Guarded.For(probe.WaitForLineAsync("discover-cancelled"), "the plugin to see the cancellation");
     }
 
@@ -156,7 +158,7 @@ public sealed class ProviderEndpointsTests
         await using var rig = await PoolRig.StartAsync();
         var instance = await CreatedAsync(rig, null, ("onboarding", "throw"));
 
-        var failure = await Assert.ThrowsAsync<PoolCallException>(() => ContextAsync(rig, instance));
+        var failure = await Assert.ThrowsAsync<PoolCallException>(() => ContextAsync(rig, instance)).WaitAsync(HangGuard);
 
         failure.Code.Should().Be(PluginCallCodes.PluginFailed);
         failure.Message.Should().Contain("onboarding context refused");
@@ -207,7 +209,7 @@ public sealed class ProviderEndpointsTests
         await using var rig = await PoolRig.StartAsync();
         var instance = await CreatedAsync(rig, null, ("commission", "throw"));
 
-        var failure = await Assert.ThrowsAsync<PoolCallException>(() => CompleteAsync(rig, instance, new OnboardingContextWire(null)));
+        var failure = await Assert.ThrowsAsync<PoolCallException>(() => CompleteAsync(rig, instance, new OnboardingContextWire(null))).WaitAsync(HangGuard);
 
         failure.Code.Should().Be(PluginCallCodes.PluginFailed);
         failure.Message.Should().Contain("commission refused").And.NotContain(Passcode);
@@ -226,7 +228,7 @@ public sealed class ProviderEndpointsTests
         await cancel.CancelAsync();
         var act = () => call;
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(act);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(act).WaitAsync(HangGuard);
         await Guarded.For(probe.WaitForLineAsync("commission-cancelled"), "the plugin to see the cancellation");
     }
 
@@ -273,7 +275,7 @@ public sealed class ProviderEndpointsTests
         await using var rig = await PoolRig.StartAsync();
         var instance = await CreatedAsync(rig, null, ("http", "throw"));
 
-        var failure = await Assert.ThrowsAsync<PoolCallException>(() => HandleAsync(rig, instance, Request()));
+        var failure = await Assert.ThrowsAsync<PoolCallException>(() => HandleAsync(rig, instance, Request())).WaitAsync(HangGuard);
 
         failure.Code.Should().Be(PluginCallCodes.PluginFailed);
         failure.Message.Should().Contain("http refused");
@@ -285,7 +287,7 @@ public sealed class ProviderEndpointsTests
         await using var rig = await PoolRig.StartAsync();
         var instance = await CreatedAsync(rig, null, ("http", "huge"));
 
-        var failure = await Assert.ThrowsAsync<PoolCallException>(() => HandleAsync(rig, instance, Request()));
+        var failure = await Assert.ThrowsAsync<PoolCallException>(() => HandleAsync(rig, instance, Request())).WaitAsync(HangGuard);
 
         failure.Code.Should().Be(PoolCallCodes.ResponseTooLarge);
     }
@@ -303,7 +305,7 @@ public sealed class ProviderEndpointsTests
         await cancel.CancelAsync();
         var act = () => call;
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(act);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(act).WaitAsync(HangGuard);
         await Guarded.For(probe.WaitForLineAsync("http-cancelled"), "the plugin to see the cancellation");
     }
 
@@ -315,7 +317,7 @@ public sealed class ProviderEndpointsTests
         var bare = Guid.NewGuid();
         await rig.CreateAsync(rig.BareCreateRequest(bare));
 
-        var failure = await Assert.ThrowsAsync<PoolCallException>(() => CallOf(rig, target, bare));
+        var failure = await Assert.ThrowsAsync<PoolCallException>(() => CallOf(rig, target, bare)).WaitAsync(HangGuard);
 
         failure.Code.Should().Be(PluginCallCodes.CapabilityMissing);
     }
@@ -326,7 +328,7 @@ public sealed class ProviderEndpointsTests
     {
         await using var rig = await PoolRig.StartAsync();
 
-        var failure = await Assert.ThrowsAsync<PoolCallException>(() => CallOf(rig, target, Guid.NewGuid()));
+        var failure = await Assert.ThrowsAsync<PoolCallException>(() => CallOf(rig, target, Guid.NewGuid())).WaitAsync(HangGuard);
 
         failure.Code.Should().Be(PluginCallCodes.InstanceUnknown);
     }

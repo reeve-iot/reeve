@@ -1090,7 +1090,9 @@ covers the time in the queue: a call that is still queued when its deadline pass
 a call that missed its deadline does, a call that starts after waiting is given the rest of its deadline, and a call
 that is cancelled or abandoned leaves the queue at once; an owner with no call queued or outstanding is not tracked. The
 backend gives every call a deadline: 30 s for lifecycle calls, dispose, commands, resync, redescribe, notifications,
-peer calls and state feed deliveries, and 2 s for a health refresh and for the loss notice.
+peer calls, state feed deliveries, discovery scans and HTTP endpoint requests, and 2 s for a health refresh and for the
+loss notice. The calls made for a caller with a bound of its own (views, diagnostics, source removal, onboarding) carry
+that bound plus 10 s, at least 30 s, as the sections on the proxies say.
 
 The deadlines that both sides must agree on live in `PoolDeadlines` of the protocol library, and each side reads them
 from there: the 30 s call deadline, the 2 s health deadline, the 20 s scope close wait, and the lease check's 5 s
@@ -1288,8 +1290,9 @@ instance without capturing or restoring state.
 
 The backend reads the capabilities of a plugin object through `PluginCapabilities`, which asks the proxy and never casts
 it. The proxy answers `IInputPlugin`, `INotificationSink`, `IOutputPlugin`, `IPeerCallHandler`, `IPluginViewProvider`,
-`IPluginNavigationProvider`, `IPluginDiagnostics`, `IPluginDiagnosticsView` and `IDeviceSourceRemovalHandler` from the
-contract names `plugin.create` reported, and answers null for every other interface. The blocks, triggers and alert
+`IPluginNavigationProvider`, `IPluginDiagnostics`, `IPluginDiagnosticsView`, `IDeviceSourceRemovalHandler`,
+`IDiscoveryProvider`, `IDeviceOnboardingProvider` and `IHttpEndpointPlugin` from the contract names `plugin.create`
+reported, and answers null for every other interface. The blocks, triggers and alert
 subscribers of a pooled type load and run in the backend. Its configuration, options, repair and action flows run in the
 pool ([flows of a pooled type](#flows-of-a-pooled-type)).
 

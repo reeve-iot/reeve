@@ -129,7 +129,7 @@ public sealed class PooledProviderContractsTests
 
         found.Select(candidate => (candidate.Type, candidate.Identifier, candidate.SuggestedPluginTypeId)).Should().Equal(("mdns", "dev-1", "pool-fixture"), ("ssdp", "dev-2", null));
         var metadata = found[0].Metadata;
-        metadata["host"].Should().Be("10.0.0.7");
+        metadata["host"].Should().Be("192.0.2.7");
         metadata["port"].Should().Be(8080L);
         metadata["ratio"].Should().Be(0.5);
         metadata["secure"].Should().Be(true);
@@ -142,7 +142,7 @@ public sealed class PooledProviderContractsTests
     }
 
     [Fact]
-    public async Task Candidate_texts_are_cut_to_the_limit_for_the_code_that_stores_them()
+    public async Task Candidate_texts_are_cut_to_the_limit_before_the_backend_logs_or_stores_them()
     {
         await using var rig = await PooledRig.StartAsync();
         var instance = await StartedAsync(rig, ("discovery", "huge"));
