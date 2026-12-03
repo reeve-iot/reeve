@@ -6,6 +6,7 @@ using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginHost.Protocol.Tests;
 using Xunit;
+using Reeve.PluginHost.Protocol;
 
 namespace Reeve.PluginHost.Tests.Facade;
 
@@ -61,7 +62,7 @@ public sealed class PoolInstanceGateTests
 
             for (var interval = 1; interval <= 6; interval++)
             {
-                time.Advance(PoolLeaseLimits.CheckInterval);
+                time.Advance(PoolDeadlines.LeaseCheckInterval);
                 await peer.ChecksAsync(interval).WaitAsync(Guard);
             }
 

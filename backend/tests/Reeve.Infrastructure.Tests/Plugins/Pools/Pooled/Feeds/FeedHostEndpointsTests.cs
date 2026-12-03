@@ -512,14 +512,14 @@ public sealed class FeedHostEndpointsTests
     }
 
     [Fact]
-    public async Task A_kind_that_is_neither_state_nor_typed_is_refused_and_opens_nothing()
+    public async Task A_kind_that_is_neither_state_nor_typed_cannot_be_sent_and_opens_nothing()
     {
         await using var rig = await FeedEndpointRig.StartAsync();
         var bound = rig.Bind();
 
         var code = await CodeOfAsync(() => rig.SubscribeWithAsync(bound, Guid.NewGuid(), (FeedKind)7));
 
-        code.Should().Be(HostFaultCodes.ArgumentInvalid);
+        code.Should().Be(PoolCallCodes.MalformedRequest);
         rig.Handles.Count<PooledFeedSubscription>(bound.Binding).Should().Be(0);
         (bound.State.Subscriptions + bound.Typed.Subscriptions).Should().Be(0);
     }

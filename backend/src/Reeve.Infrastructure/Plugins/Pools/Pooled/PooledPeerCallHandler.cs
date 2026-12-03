@@ -1,6 +1,7 @@
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginHost.Protocol;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
@@ -17,7 +18,7 @@ internal sealed class PooledPeerCallHandler(PooledPlugin owner) : IPeerCallHandl
                 new PeerCallRequest(owner.InstanceId, caller.CallerPluginTypeId, caller.CallerInstanceId, payload, PeerCallDepth.Current),
                 PoolPluginJson.Default.PeerCallRequest,
                 PoolPluginJson.Default.PeerCallResponse,
-                PooledPlugin.CallDeadline,
+                PoolDeadlines.Call,
                 ct).ConfigureAwait(false);
             return answer.Result;
         }

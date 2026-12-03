@@ -1,10 +1,21 @@
 using System.Collections.Concurrent;
+using System.Text;
 
 namespace Reeve.PluginAbstractions;
 
 /// <summary>Per-plugin-instance OAuth refresh context. It lives in PluginAbstractions so OAuth-client plugins
 /// can reference it without depending on Infrastructure. ClientSecret is server-only, never sent to a browser.</summary>
-public sealed record OAuthRefreshContext(string TokenEndpoint, string ClientId, string ClientSecret);
+public sealed record OAuthRefreshContext(string TokenEndpoint, string ClientId, string ClientSecret)
+{
+    private bool PrintMembers(StringBuilder builder)
+    {
+        builder
+            .Append("TokenEndpoint = ").Append(TokenEndpoint)
+            .Append(", ClientId = ").Append(ClientId)
+            .Append(", ClientSecret = ***");
+        return true;
+    }
+}
 
 /// <summary>Where an OAuth-client plugin instance registers the refresh context the host uses to refresh its tokens.
 /// <see cref="Register"/> and <see cref="Remove"/> act only on the calling instance's own entry, and the SDK exposes no

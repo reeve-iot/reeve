@@ -97,7 +97,7 @@ internal sealed class PoolRig : IAsyncDisposable
             true,
             [],
             0,
-            Facades: []);
+            Facades: [], Egress: null);
     }
 
     public Task<CreateInstanceResponse> CreateAsync(CreateInstanceRequest request, CancellationToken cancellationToken = default) =>
@@ -116,12 +116,12 @@ internal sealed class PoolRig : IAsyncDisposable
         CallEmptyAsync(PluginTargets.Dispose, instanceId, cancellationToken);
 
     public Task<PoolEmpty> ResyncAsync(Guid instanceId, CancellationToken cancellationToken = default) =>
-        CallEmptyAsync(PluginTargets.Resync, instanceId, cancellationToken);
+        ResyncForwardedAsync(instanceId, false, cancellationToken);
 
     public Task<PoolEmpty> CommandAsync(Guid instanceId, string source, string name, string payloadJson, CancellationToken cancellationToken = default) =>
         CallAsync(
             PluginTargets.Command,
-            new RawCommandRequest(instanceId, source, name, payloadJson),
+            new RawCommandRequest(instanceId, source, name, payloadJson, false),
             PoolPluginJson.Default.RawCommandRequest,
             PoolProtocolJson.Default.PoolEmpty,
             null,
@@ -130,7 +130,7 @@ internal sealed class PoolRig : IAsyncDisposable
     public Task<PoolEmpty> TypedCommandAsync(Guid instanceId, string source, DeviceCommand command, CancellationToken cancellationToken = default) =>
         CallAsync(
             PluginTargets.TypedCommand,
-            new TypedCommandRequest(instanceId, source, command),
+            new TypedCommandRequest(instanceId, source, command, false),
             PoolPluginJson.Default.TypedCommandRequest,
             PoolProtocolJson.Default.PoolEmpty,
             null,

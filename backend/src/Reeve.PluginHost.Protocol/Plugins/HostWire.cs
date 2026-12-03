@@ -6,6 +6,12 @@ using Reeve.PluginAbstractions.Repairs;
 
 namespace Reeve.PluginHost.Protocol.Plugins;
 
+public static class LogWireLimits
+{
+    public const int MaxTextLength = 4096;
+    public const int MaxEventNameLength = 256;
+}
+
 public sealed record LogEntry(int Level, int EventId, string? EventName, string Message, string? Exception);
 
 public sealed record LogBatch(Guid InstanceId, IReadOnlyList<LogEntry> Entries, int Dropped);

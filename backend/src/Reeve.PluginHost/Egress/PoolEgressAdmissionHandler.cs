@@ -1,6 +1,7 @@
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol;
 
 namespace Reeve.PluginHost.Egress;
 
@@ -82,7 +83,7 @@ internal sealed class PoolEgressAdmissionHandler(Guid instanceId, HostCalls call
                         PoolEgressJson.Default.EgressAdmitRequest,
                         PoolEgressJson.Default.EgressAdmitResponse,
                         cancellationToken,
-                        PoolHostServices.CallDeadline)
+                        PoolDeadlines.Call)
                     .ConfigureAwait(false);
             }
             catch (Exception exception) when (!cancellationToken.IsCancellationRequested)

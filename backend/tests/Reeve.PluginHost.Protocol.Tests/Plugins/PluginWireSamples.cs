@@ -29,7 +29,7 @@ internal static class PluginWireSamples
 
         Add("populated", new DescribeTypeRequest("/plugins/demo.dll", "reeve.demo"), json.DescribeTypeRequest);
         Add("populated", descriptor, json.PluginTypeDescriptor);
-        Add("populated", new CreateInstanceRequest(InstanceId, Guid.NewGuid(), "reeve.demo", "/plugins/demo.dll", new Dictionary<string, string> { ["host"] = "x" }, "replica", ["network"], false, ["Light"], 2, ["devices"]), json.CreateInstanceRequest);
+        Add("populated", new CreateInstanceRequest(InstanceId, Guid.NewGuid(), "reeve.demo", "/plugins/demo.dll", new Dictionary<string, string> { ["host"] = "x" }, "replica", ["network"], false, ["Light"], 2, ["devices"], null), json.CreateInstanceRequest);
         Add("populated", new CreateInstanceResponse(new InstanceCapabilities(true, true, false, true, false, true)), json.CreateInstanceResponse);
         Add("populated", new InstanceRef(InstanceId), json.InstanceRef);
         Add("populated", new ResyncRequest(InstanceId, true), json.ResyncRequest);

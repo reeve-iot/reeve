@@ -5,6 +5,7 @@ using Reeve.PluginAbstractions.Cluster;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginHost.Protocol;
 
 namespace Reeve.PluginHost.Facade;
 
@@ -359,7 +360,7 @@ internal sealed partial class PoolConnectionOwnership(Guid instanceId, HostCalls
 
     private async Task CheckLoopAsync()
     {
-        using var ticker = new PeriodicTimer(PoolLeaseLimits.CheckInterval, timeProvider);
+        using var ticker = new PeriodicTimer(PoolDeadlines.LeaseCheckInterval, timeProvider);
         try
         {
             while (await ticker.WaitForNextTickAsync(stop.Token).ConfigureAwait(false))
@@ -407,7 +408,7 @@ internal sealed partial class PoolConnectionOwnership(Guid instanceId, HostCalls
                 PoolLeaseJson.Default.LeaseCheckRequest,
                 PoolLeaseJson.Default.LeaseCheckResponse,
                 stop.Token,
-                PoolLeaseLimits.CheckDeadline,
+                PoolDeadlines.LeaseCheck,
                 PoolCallClass.Reserved).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)

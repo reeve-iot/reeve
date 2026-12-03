@@ -24,6 +24,7 @@ using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Tests.Shared;
 using Xunit;
+using Reeve.PluginHost.Protocol;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 
@@ -302,7 +303,7 @@ public sealed class PooledPluginTests
         var instance = rig.NewInstance();
         var request = new CreateInstanceRequest(
             instance.InstanceId, Guid.NewGuid(), PooledRig.FixtureTypeId, PoolFixtureAssemblies.PathOf("PluginForPool"),
-            new Dictionary<string, string>(), rig.ReplicaId.Value.ToString("D"), [], true, [], 0, Facades: []);
+            new Dictionary<string, string>(), rig.ReplicaId.Value.ToString("D"), [], true, [], 0, Facades: [], Egress: null);
         await rig.Calls.CallAsync(
             PluginTargets.Create, request, PoolPluginJson.Default.CreateInstanceRequest,
             PoolPluginJson.Default.CreateInstanceResponse, new PoolCallOptions(), CancellationToken.None);
@@ -323,8 +324,8 @@ public sealed class PooledPluginTests
 
         var command = input.SendDeviceCommandAsync(Source, "hang", "{}", CancellationToken.None);
         await rig.Calls.WaitForCallAsync(PluginTargets.Command);
-        await rig.Time.WaitForTimerAsync(PooledPlugin.CallDeadline);
-        rig.Time.Advance(PooledPlugin.CallDeadline);
+        await rig.Time.WaitForTimerAsync(PoolDeadlines.Call);
+        rig.Time.Advance(PoolDeadlines.Call);
 
         await Assert.ThrowsAsync<TimeoutException>(() => command).WaitAsync(HangGuard);
     }

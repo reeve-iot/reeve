@@ -7,6 +7,7 @@ using Reeve.Cluster;
 using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using System.Globalization;
+using Reeve.PluginHost.Protocol;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Leases;
 
@@ -41,14 +42,15 @@ internal sealed class PoolLeaseMutexOptionsValidator(IOptions<ClusterOptions> cl
         }
 
         var validity = options.TimeToLive - cluster.Value.SafetyMargin - options.RenewInterval;
-        if (validity >= PooledLeaseLimits.MinimumValidityAfterRenewal)
+        if (validity >= PoolDeadlines.MinimumLeaseValidity)
         {
             return ValidateOptionsResult.Success;
         }
 
         var seconds = validity.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture);
-        var needed = PooledLeaseLimits.MinimumValidityAfterRenewal.TotalSeconds.ToString("0", CultureInfo.InvariantCulture);
+        var needed = PoolDeadlines.MinimumLeaseValidity.TotalSeconds.ToString("0", CultureInfo.InvariantCulture);
+        var interval = PoolDeadlines.LeaseCheckInterval.TotalSeconds.ToString("0", CultureInfo.InvariantCulture);
         return ValidateOptionsResult.Fail(
-            $"{ClusterMutexOptions.SectionName} leaves {seconds} s of validity after a renewal interval; pooled plugins check their connection leases every 5 s and need at least {needed} s.");
+            $"{ClusterMutexOptions.SectionName} leaves {seconds} s of validity after a renewal interval; pooled plugins check their connection leases every {interval} s and need at least {needed} s.");
     }
 }

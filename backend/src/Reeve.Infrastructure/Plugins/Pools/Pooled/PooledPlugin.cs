@@ -2,6 +2,7 @@ using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
 using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
@@ -10,8 +11,6 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
 {
-    public static readonly TimeSpan HealthDeadline = TimeSpan.FromSeconds(2);
-    public static readonly TimeSpan CallDeadline = TimeSpan.FromSeconds(30);
     public const string PoolNotRunningMessage = "The pool process that ran this plugin is not running.";
 
     private readonly string pluginTypeId;
@@ -301,7 +300,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
             new InstanceRef(InstanceId),
             PoolPluginJson.Default.InstanceRef,
             PoolPluginJson.Default.PluginHealthReport,
-            new PoolCallOptions(HealthDeadline, Class: PoolCallClass.Urgent),
+            new PoolCallOptions(PoolDeadlines.Health, Class: PoolCallClass.Urgent),
             CancellationToken.None).ConfigureAwait(false);
 
     private CreateInstanceRequest CreateRequest(PooledBinding bound, PoolEgressSettings? settings) =>

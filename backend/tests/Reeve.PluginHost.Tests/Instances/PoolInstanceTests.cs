@@ -68,7 +68,7 @@ public sealed class PoolInstanceTests
 
         for (var round = 0; round < 1000; round++)
         {
-            var request = new CreateInstanceRequest(Guid.NewGuid(), Guid.NewGuid(), "t", "a.dll", new Dictionary<string, string>(), "r", [], true, [], 0, [HostFacades.ConnectionOwnership]);
+            var request = new CreateInstanceRequest(Guid.NewGuid(), Guid.NewGuid(), "t", "a.dll", new Dictionary<string, string>(), "r", [], true, [], 0, [HostFacades.ConnectionOwnership], null);
             await using var services = new PoolHostServices(request, caller, TimeProvider.System, NullLoggerFactory.Instance);
             var ownership = services.Facades.TryGet<IPluginConnectionOwnership>()!;
             var slot = new PoolInstanceSlot(request.InstanceId, _ => { });

@@ -63,15 +63,16 @@ public sealed class EgressWireTests
     }
 
     [Fact]
-    public void A_create_request_without_egress_reads_as_null()
+    public void A_create_request_that_says_null_for_egress_reads_as_null_and_one_without_the_member_is_refused()
     {
-        var request = new CreateInstanceRequest(InstanceId, Guid.NewGuid(), "reeve.demo", "/plugins/demo.dll", new Dictionary<string, string>(), "replica", [], true, [], 2, []);
+        var request = new CreateInstanceRequest(InstanceId, Guid.NewGuid(), "reeve.demo", "/plugins/demo.dll", new Dictionary<string, string>(), "replica", [], true, [], 2, [], null);
         var node = JsonNode.Parse(JsonSerializer.Serialize(request, PoolPluginJson.Default.CreateInstanceRequest))!.AsObject();
-        node.Remove("egress");
 
-        var read = JsonSerializer.Deserialize(node.ToJsonString(), PoolPluginJson.Default.CreateInstanceRequest)!;
+        JsonSerializer.Deserialize(node.ToJsonString(), PoolPluginJson.Default.CreateInstanceRequest)!.Egress.Should().BeNull();
+        node.Remove("egress").Should().BeTrue();
+        var withoutMember = () => JsonSerializer.Deserialize(node.ToJsonString(), PoolPluginJson.Default.CreateInstanceRequest);
 
-        read.Egress.Should().BeNull();
+        withoutMember.Should().Throw<JsonException>();
     }
 
     [Fact]

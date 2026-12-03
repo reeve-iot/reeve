@@ -10,6 +10,7 @@ using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Xunit;
+using Reeve.PluginHost.Protocol;
 
 namespace Reeve.PluginHost.Tests.Facade;
 
@@ -23,11 +24,11 @@ public sealed class PoolFacadeTests
         var id = Guid.NewGuid();
         var bindingId = Guid.NewGuid();
         var caller = new CapturingCaller();
-        await using var services = new PoolHostServices(new CreateInstanceRequest(id, bindingId, "type", "path", new Dictionary<string, string>(), "replica", [], true, [], 0, Facades: []), caller, TimeProvider.System, NullLoggerFactory.Instance);
+        await using var services = new PoolHostServices(new CreateInstanceRequest(id, bindingId, "type", "path", new Dictionary<string, string>(), "replica", [], true, [], 0, Facades: [], Egress: null), caller, TimeProvider.System, NullLoggerFactory.Instance);
 
         await services.AuditSink.WriteAsync("action", "entity");
 
-        caller.Options.Should().ContainSingle().Which.Should().Be(new PoolCallOptions(PoolHostServices.CallDeadline, id.ToString("N"), id.ToString("N"), PoolCallClass.Normal, bindingId));
+        caller.Options.Should().ContainSingle().Which.Should().Be(new PoolCallOptions(PoolDeadlines.Call, id.ToString("N"), id.ToString("N"), PoolCallClass.Normal, bindingId));
     }
 
     [Fact]
@@ -36,11 +37,11 @@ public sealed class PoolFacadeTests
         var id = Guid.NewGuid();
         var bindingId = Guid.NewGuid();
         var caller = new CapturingCaller();
-        await using var services = new PoolHostServices(new CreateInstanceRequest(id, bindingId, "type", "path", new Dictionary<string, string>(), "replica", [], true, [], 0, Facades: []), caller, TimeProvider.System, NullLoggerFactory.Instance);
+        await using var services = new PoolHostServices(new CreateInstanceRequest(id, bindingId, "type", "path", new Dictionary<string, string>(), "replica", [], true, [], 0, Facades: [], Egress: null), caller, TimeProvider.System, NullLoggerFactory.Instance);
 
         services.DataProtector.Protect([1, 2]);
 
-        caller.Options.Should().ContainSingle().Which.Should().Be(new PoolCallOptions(PoolHostServices.CallDeadline, null, id.ToString("N"), Class: PoolCallClass.Urgent, Binding: bindingId));
+        caller.Options.Should().ContainSingle().Which.Should().Be(new PoolCallOptions(PoolDeadlines.Call, null, id.ToString("N"), Class: PoolCallClass.Urgent, Binding: bindingId));
     }
 
     [Fact]
@@ -195,7 +196,7 @@ public sealed class PoolFacadeTests
     {
         var created = new List<string>();
         var facades = new PoolFacades(
-            new CreateInstanceRequest(Guid.NewGuid(), Guid.NewGuid(), "type", "path", new Dictionary<string, string>(), "replica", [], true, [], 0, Facades: [HostFacades.Cache, HostFacades.Settings]),
+            new CreateInstanceRequest(Guid.NewGuid(), Guid.NewGuid(), "type", "path", new Dictionary<string, string>(), "replica", [], true, [], 0, Facades: [HostFacades.Cache, HostFacades.Settings], Egress: null),
             new HostCalls(Guid.NewGuid(), Guid.NewGuid(), new CapturingCaller()),
             TimeProvider.System,
             NullLogger.Instance);

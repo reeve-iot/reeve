@@ -30,8 +30,18 @@ internal sealed partial class BaselineHostEndpoints(HostEndpoints endpoints) : I
         var logger = binding.HostServices.Logger;
         foreach (var entry in request.Entries)
         {
-            var message = entry.Exception is null ? entry.Message : entry.Message + Environment.NewLine + entry.Exception;
-            logger.Log((LogLevel)entry.Level, new EventId(entry.EventId, entry.EventName), message, null, static (state, _) => state);
+            if (!Enum.IsDefined((LogLevel)entry.Level))
+            {
+                throw new PoolCallException(PoolCallCodes.MalformedRequest, $"The log level {entry.Level} is not defined.");
+            }
+        }
+
+        foreach (var entry in request.Entries)
+        {
+            var text = PoolCallLimits.CutTo(entry.Message, LogWireLimits.MaxTextLength);
+            var message = entry.Exception is null ? text : text + Environment.NewLine + PoolCallLimits.CutTo(entry.Exception, LogWireLimits.MaxTextLength);
+            var eventName = entry.EventName is null ? null : PoolCallLimits.CutTo(entry.EventName, LogWireLimits.MaxEventNameLength);
+            logger.Log((LogLevel)entry.Level, new EventId(entry.EventId, eventName), message, null, static (state, _) => state);
         }
 
         if (request.Dropped > 0)

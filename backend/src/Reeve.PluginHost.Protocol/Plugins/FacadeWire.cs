@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using Reeve.Contracts;
 using Reeve.PluginAbstractions;
@@ -68,9 +69,23 @@ public sealed record SettingsValueSaveRequest(
 
 public sealed record OAuthTokensGetRequest(Guid InstanceId, Guid PluginInstanceId);
 
-public sealed record OAuthTokensResponse(OAuthClientTokenSet? Tokens);
+public sealed record OAuthTokensResponse(OAuthClientTokenSet? Tokens)
+{
+    private bool PrintMembers(StringBuilder builder)
+    {
+        builder.Append("Tokens = ").Append(Tokens is null ? "null" : "***");
+        return true;
+    }
+}
 
-public sealed record OAuthRefreshContextSetRequest(Guid InstanceId, OAuthRefreshContext Context);
+public sealed record OAuthRefreshContextSetRequest(Guid InstanceId, OAuthRefreshContext Context)
+{
+    private bool PrintMembers(StringBuilder builder)
+    {
+        builder.Append("InstanceId = ").Append(InstanceId).Append(", Context = ***");
+        return true;
+    }
+}
 
 public sealed record CacheGetRequest(Guid InstanceId, string Key);
 

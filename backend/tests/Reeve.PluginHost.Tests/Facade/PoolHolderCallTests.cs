@@ -10,6 +10,7 @@ using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginHost.Protocol.Tests;
 using Xunit;
+using Reeve.PluginHost.Protocol;
 
 namespace Reeve.PluginHost.Tests.Facade;
 
@@ -130,7 +131,7 @@ public sealed class PoolHolderCallTests
         await using var rig = await Rig.OwningAsync();
         rig.Caller.Script(LeaseTargets.Check, _ => new LeaseCheckResponse([new LeaseValidity("lease-1", 27_000)]));
         await rig.Call(member, "peer-resource");
-        rig.Time.Advance(PoolLeaseLimits.CheckInterval);
+        rig.Time.Advance(PoolDeadlines.LeaseCheckInterval);
         await rig.Caller.WaitForCallAsync(LeaseTargets.Check, 1).WaitAsync(Guard);
         var second = (await rig.Ownership.TryAcquireAsync("second-resource"))!;
         await second.DisposeAsync();
@@ -190,7 +191,7 @@ public sealed class PoolHolderCallTests
                 PoolLeaseJson.Default.LeaseCheckRequest,
                 PoolLeaseJson.Default.LeaseCheckResponse,
                 CancellationToken.None,
-                PoolLeaseLimits.CheckDeadline,
+                PoolDeadlines.LeaseCheck,
                 PoolCallClass.Reserved).WaitAsync(Guard);
 
             check.Held.Should().BeEmpty();
@@ -251,7 +252,7 @@ public sealed class PoolHolderCallTests
                 PoolLeaseJson.Default.LeaseCheckRequest,
                 PoolLeaseJson.Default.LeaseCheckResponse,
                 CancellationToken.None,
-                PoolLeaseLimits.CheckDeadline,
+                PoolDeadlines.LeaseCheck,
                 PoolCallClass.Reserved).WaitAsync(Guard);
 
             check.Held.Should().BeEmpty();
@@ -432,7 +433,7 @@ public sealed class PoolHolderCallTests
     public async Task A_plugin_attached_before_the_stub_exists_and_one_attached_after_both_run_their_own_call()
     {
         var plugin = new OwnedPlugin();
-        var request = new CreateInstanceRequest(Guid.NewGuid(), Guid.NewGuid(), "t", "a.dll", new Dictionary<string, string>(), "r", [], true, [], 0, [HostFacades.ConnectionOwnership]);
+        var request = new CreateInstanceRequest(Guid.NewGuid(), Guid.NewGuid(), "t", "a.dll", new Dictionary<string, string>(), "r", [], true, [], 0, [HostFacades.ConnectionOwnership], null);
         var caller = new ScriptedPoolCaller();
         var time = new FakeTimeProvider();
         var calls = new HostCalls(request.InstanceId, Guid.NewGuid(), caller);
@@ -461,7 +462,7 @@ public sealed class PoolHolderCallTests
     [Fact]
     public async Task A_facade_nobody_asked_for_creates_no_stub_when_the_plugin_is_attached()
     {
-        var request = new CreateInstanceRequest(Guid.NewGuid(), Guid.NewGuid(), "t", "a.dll", new Dictionary<string, string>(), "r", [], true, [], 0, [HostFacades.ConnectionOwnership]);
+        var request = new CreateInstanceRequest(Guid.NewGuid(), Guid.NewGuid(), "t", "a.dll", new Dictionary<string, string>(), "r", [], true, [], 0, [HostFacades.ConnectionOwnership], null);
         await using var facades = new PoolFacades(request, new HostCalls(request.InstanceId, Guid.NewGuid(), new ScriptedPoolCaller()), new FakeTimeProvider(), new RecordingLoggerFactory().CreateLogger("facades"));
 
         facades.Attach(new OwnedPlugin());

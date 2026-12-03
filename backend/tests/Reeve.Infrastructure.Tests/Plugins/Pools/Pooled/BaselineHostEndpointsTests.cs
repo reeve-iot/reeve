@@ -79,6 +79,44 @@ public sealed class BaselineHostEndpointsTests
     }
 
     [Fact]
+    public async Task A_log_entry_longer_than_the_limit_is_cut_by_the_backend()
+    {
+        await using var rig = await PooledRig.StartAsync();
+        var instance = rig.NewInstance();
+        instance.Bind();
+        var entry = new LogEntry(
+            (int)LogLevel.Information,
+            3,
+            new string('n', LogWireLimits.MaxEventNameLength + 50),
+            new string('m', LogWireLimits.MaxTextLength + 100),
+            new string('e', LogWireLimits.MaxTextLength + 100));
+
+        await rig.FromPoolAsync(HostTargets.Log, new LogBatch(instance.InstanceId, [entry], 0), PoolPluginJson.Default.LogBatch);
+
+        var logged = instance.Logger.Entries.Should().ContainSingle().Which;
+        logged.Message.Should().Be(new string('m', LogWireLimits.MaxTextLength) + Environment.NewLine + new string('e', LogWireLimits.MaxTextLength));
+        logged.EventId.Name.Should().Be(new string('n', LogWireLimits.MaxEventNameLength));
+    }
+
+    [Fact]
+    public async Task A_log_entry_with_an_undefined_level_is_refused()
+    {
+        await using var rig = await PooledRig.StartAsync();
+        var instance = rig.NewInstance();
+        instance.Bind();
+        var entries = new[]
+        {
+            new LogEntry((int)LogLevel.Information, 1, null, "fine", null),
+            new LogEntry(42, 2, null, "undefined level", null),
+        };
+
+        var send = () => rig.FromPoolAsync(HostTargets.Log, new LogBatch(instance.InstanceId, entries, 0), PoolPluginJson.Default.LogBatch);
+
+        (await send.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.MalformedRequest);
+        instance.Logger.Entries.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_canonical_state_reaches_the_sink_as_its_own_subtype_with_reported_keys()
     {
         await using var rig = await PooledRig.StartAsync();

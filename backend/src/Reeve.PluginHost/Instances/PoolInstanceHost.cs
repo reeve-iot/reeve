@@ -17,8 +17,6 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
 
     public static readonly TimeSpan LateStopBudget = TimeSpan.FromSeconds(30);
 
-    public static readonly TimeSpan HealthDeadline = TimeSpan.FromSeconds(2);
-
     private readonly ConcurrentDictionary<Guid, PoolInstanceSlot> slots = new();
     private readonly PluginTypeDescriber describer = new();
     private readonly ILogger logger = loggerFactory.CreateLogger<PoolInstanceHost>();

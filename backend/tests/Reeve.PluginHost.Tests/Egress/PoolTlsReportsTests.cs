@@ -8,6 +8,7 @@ using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Xunit;
+using Reeve.PluginHost.Protocol;
 
 namespace Reeve.PluginHost.Tests.Egress;
 
@@ -30,7 +31,7 @@ public sealed class PoolTlsReportsTests
         call.Request.Should().BeEquivalentTo(new TlsRejectedRequest(
             rig.InstanceId, "granted.test", 8443, "CN=Some CA", (int)SslPolicyErrors.RemoteCertificateChainErrors, ["UntrustedRoot"],
             "CN=granted.test", NotBefore, NotAfter, "ABCDEF"));
-        (call.Options with { Binding = null }).Should().Be(new PoolCallOptions(PoolHostServices.CallDeadline, null, rig.InstanceId.ToString("N")));
+        (call.Options with { Binding = null }).Should().Be(new PoolCallOptions(PoolDeadlines.Call, null, rig.InstanceId.ToString("N")));
     }
 
     [Fact]

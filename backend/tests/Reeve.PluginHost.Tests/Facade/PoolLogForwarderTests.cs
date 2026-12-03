@@ -34,7 +34,7 @@ public sealed class PoolLogForwarderTests
     public async Task Every_batch_is_sent_with_the_binding_of_the_copy()
     {
         var caller = new ScriptedPoolCaller();
-        var request = new CreateInstanceRequest(Guid.NewGuid(), Guid.NewGuid(), "type", "path", new Dictionary<string, string>(), "replica", [], true, [], 0, Facades: []);
+        var request = new CreateInstanceRequest(Guid.NewGuid(), Guid.NewGuid(), "type", "path", new Dictionary<string, string>(), "replica", [], true, [], 0, Facades: [], Egress: null);
         await using var services = new PoolHostServices(request, caller, TimeProvider.System, Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance);
 
         services.Logger.LogWarning("first");

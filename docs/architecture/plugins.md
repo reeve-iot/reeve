@@ -645,13 +645,23 @@ machine name, so the two ends of one build agree; builds made on other machines 
 agree. A peer that reports only the version number is refused. The backend and the pool process load the protocol
 assembly of the same build.
 
-A payload record that the session deserializes is checked against its type: a member without a default is required, even
-when it is nullable (then it is present as `null`), and a member that is not nullable does not accept `null`. A request
-that fails the check is answered with `malformed_request` and no handler runs. A wire member that may be absent is
-declared with a default. The same rule holds when a value is written: a `null` in a non-nullable member of a payload,
+A payload record that the session deserializes is checked against its type: every member is required, even when it is
+nullable (then it is present as `null`), and a member that is not nullable does not accept `null`. A request that fails
+the check is answered with `malformed_request` and no handler runs. No constructor parameter of a wire record has a
+default value, because a default makes an absent member mean something; a test over every wire record fails for one, and
+the caller of a record passes every value. The same rule holds when a value is written: a `null` in a non-nullable member of a payload,
 for example a plugin factory that returns `null` for the description of a descriptor, is refused and not sent. A call
 whose request cannot be written fails with `malformed_request`, and a handler whose answer cannot be written answers
 `malformed_response`, not `handler_failed`. The message names the record type and the member, and never carries a value.
+
+Three more rules hold for every wire record, and a test enforces each. Every `byte[]` member travels as unpadded
+base64url text through one converter that every serializer context of the protocol library registers, so the escaping of
+a message never turns a `+` into six bytes and the size that fits a frame does not depend on the content. A string
+enum on the wire, `FeedKind` today, accepts its names only; a number, defined or not, is a malformed payload. A record
+that holds a secret overrides `PrintMembers` so that the secret is absent from its text: the egress settings (the proxy
+password), the OAuth refresh context and its request (the client secret) and the OAuth token answer (the tokens). The
+test that lists these records also fails for a wire record with a member whose name says secret, password, token or
+credential that is not on its list.
 
 ### A lost session ends the process, and the backend restarts it
 
@@ -791,7 +801,7 @@ session meets.
 
 `plugin.create` runs the plugin factory synchronously in its handler. A constructor that hangs holds one pool thread,
 and the backend's start fails at the 30 s lifecycle budget. `plugin.start` answers the plugin's health, read once the
-start returned and bounded by `PoolInstanceHost.HealthDeadline` (2 s, read through the pool's `TimeProvider`). A
+start returned and bounded by `PoolDeadlines.Health` (2 s, read through the pool's `TimeProvider`). A
 health getter that throws, or does not return within that time, makes the start answer an `Unhealthy` report whose
 description names the exception type and message or the missed deadline, and the start succeeds. The read is
 not a lifecycle call of the slot: a getter that never returns does not delay a dispose and does not keep a create of
@@ -839,10 +849,15 @@ call queued or outstanding is not tracked. The backend gives every call a deadli
 commands, resync, redescribe, notifications, peer calls and state feed deliveries, and 2 s for a health refresh and for
 the loss notice.
 
+The deadlines that both sides must agree on live in `PoolDeadlines` of the protocol library, and each side reads them
+from there: the 30 s call deadline, the 2 s health deadline, and the lease check's 5 s interval and 5 s deadline with
+its 2 s margin. A deadline only one side uses stays beside the code that uses it.
+
 A failed answer carries a code, a message and optionally error data. The sender cuts the code to 128 characters, the
 message to 2048 and the data to at most 8 entries, with keys and values of at most 512 characters each; an entry
 beyond the eighth is dropped, and of two keys that are equal after the cut the first is kept. A cut never splits a
-surrogate pair. The receiver applies the same limits to what a peer sends and drops an entry whose value is null, so
+surrogate pair. The receiver applies the same limits to what a peer sends, writes a line break in a code as `\r` or `\n`
+before it cuts, so that no caller logs a code that forges a log line, and drops an entry whose value is null, so
 the caller's `PoolCallException` never exceeds them whatever the peer wrote; its data is empty when there are none. A
 request that does not fit into a frame of 1048576 bytes fails that call with `request_too_large` before anything is
 written, and the session carries on; an answer that does not fit fails with `response_too_large`.
@@ -856,8 +871,9 @@ order they were sent; `host.protect` and `host.unprotect` carry no lane. Calls f
 lane: the manager's instance lane orders an instance's lifecycle calls, and the other calls to the pool are not ordered
 with respect to each other. Log entries are queued per instance (1024 at most, the oldest dropped and counted) and sent
 in batches of at most 100; a message or exception text is cut at 4096
-characters and an event name at 256 per entry, and a batch is closed early so that it fits in a frame. The backend
-writes the rendered message at the level the entry carries. The pool gives the plugin's logger the lowest level the
+characters and an event name at 256 per entry (`LogWireLimits`), and a batch is closed early so that it fits in a frame.
+The backend cuts each entry to the same limits again and refuses a batch with a level that `LogLevel` does not define as
+`malformed_request`, before it writes any entry. It writes the rendered message at the level the entry carries. The pool gives the plugin's logger the lowest level the
 backend's logger for the instance had enabled when the instance was created, and does not follow a later change. A batch
 that cannot be sent is counted as dropped, and the next batch reports the count. When an instance is disposed its
 pending entries are flushed for at most the 30 s facade call deadline. Data protection blocks the calling thread,
@@ -1326,8 +1342,8 @@ was unbound is refused `instance_unknown` and its lease is released.
 The pool keeps a local copy of each lease with its own deadline: the moment it sent the question the backend answered,
 plus the validity in that answer, so the copy never outlasts the backend's mutex. `IsStillOwnedAsync` is a check against
 that deadline and makes no call, and a read past the deadline loses the lease. While the instance holds a lease that is
-not lost, the pool sends `host.lease.check` every 5 s (`PoolLeaseLimits.CheckInterval`) with a 5 s deadline
-(`CheckDeadline`) and the ids of those leases. A lease the answer lists gets a new deadline counted from the moment the
+not lost, the pool sends `host.lease.check` every 5 s (`PoolDeadlines.LeaseCheckInterval`) with a 5 s deadline
+(`PoolDeadlines.LeaseCheck`) and the ids of those leases. A lease the answer lists gets a new deadline counted from the moment the
 check was sent, and a lease it leaves out is lost. A failed check changes nothing, except `instance_unknown`, which
 loses every lease. A pool that hears nothing from its backend loses each lease at its deadline, at most 27 s after the
 backend's last renewal (`ClusterMutex:TimeToLive` minus the cluster safety margin), and at once when the session ends. A

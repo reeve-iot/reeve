@@ -6,6 +6,7 @@ using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Xunit;
+using Reeve.PluginHost.Protocol;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 
@@ -71,8 +72,8 @@ public sealed class PooledHealthTests
         await instance.Plugin.TryGetCapability<IInputPlugin>()!.SendDeviceCommandAsync(Source, "set-health-mode", "\"hang\"", CancellationToken.None);
 
         instance.Plugin.GetHealth();
-        await rig.Time.WaitForTimerAsync(PooledPlugin.HealthDeadline);
-        rig.Time.Advance(PooledPlugin.HealthDeadline);
+        await rig.Time.WaitForTimerAsync(PoolDeadlines.Health);
+        rig.Time.Advance(PoolDeadlines.Health);
         await instance.Plugin.HealthSettled.WaitAsync(HangGuard);
 
         var report = instance.Plugin.GetHealth();
@@ -100,8 +101,8 @@ public sealed class PooledHealthTests
         await rig.Calls.WaitForCallAsync(PluginTargets.Health, PoolCallLimits.MaxOutstanding);
 
         instance.Plugin.GetHealth();
-        await rig.Time.WaitForTimerAsync(PooledPlugin.HealthDeadline);
-        rig.Time.Advance(PooledPlugin.HealthDeadline);
+        await rig.Time.WaitForTimerAsync(PoolDeadlines.Health);
+        rig.Time.Advance(PoolDeadlines.Health);
         await instance.Plugin.HealthSettled.WaitAsync(HangGuard);
 
         var report = instance.Plugin.GetHealth();

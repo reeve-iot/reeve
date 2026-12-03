@@ -7,7 +7,7 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.PluginHost.Protocol.Plugins;
 
-[JsonSourceGenerationOptions(JsonSerializerDefaults.Web)]
+[JsonSourceGenerationOptions(JsonSerializerDefaults.Web, Converters = [typeof(PoolBase64UrlBytesConverter)])]
 [JsonSerializable(typeof(TypedDeviceSummaryResponse))]
 [JsonSerializable(typeof(TypedDeviceDetailResponse))]
 [JsonSerializable(typeof(DeviceCommandResponse))]

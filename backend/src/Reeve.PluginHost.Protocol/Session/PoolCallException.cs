@@ -50,6 +50,8 @@ public static class PoolCallLimits
     public const int MaxErrorDataKeyLength = 512;
     public const int MaxErrorDataValueLength = 512;
 
+    public static string CutTo(string text, int maxLength) => PoolErrorLimits.Cut(text, maxLength);
+
     [return: NotNullIfNotNull(nameof(text))]
     public static string? CutMessage(string? text) => text is null ? null : PoolErrorLimits.Cut(text, MaxErrorMessageLength);
 }
