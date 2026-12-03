@@ -37,6 +37,25 @@ public sealed class WireStringEnumTests
         undefined.Should().Throw<JsonException>();
     }
 
+    [Theory]
+    [MemberData(nameof(Pairs))]
+    public void A_list_of_names_or_another_case_for_a_string_enum_is_refused(string pair)
+    {
+        var (context, enumType) = Reachable()[pair];
+        var names = Enum.GetNames(enumType);
+        var spaced = () => JsonSerializer.Deserialize($"\"{names[0]}, {names[^1]}\"", enumType, context.Options);
+        var tight = () => JsonSerializer.Deserialize($"\"{names[0]},{names[^1]}\"", enumType, context.Options);
+        var repeated = () => JsonSerializer.Deserialize($"\"{names[0]}, {names[0]}\"", enumType, context.Options);
+
+        var otherCase = () => JsonSerializer.Deserialize($"\"{names[0].ToLowerInvariant()}\"", enumType, context.Options);
+
+        names.Length.Should().BeGreaterThan(1);
+        otherCase.Should().Throw<JsonException>();
+        spaced.Should().Throw<JsonException>();
+        tight.Should().Throw<JsonException>();
+        repeated.Should().Throw<JsonException>();
+    }
+
     private static Dictionary<string, (JsonSerializerContext Context, Type Enum)> Reachable()
     {
         var protocol = typeof(PoolPluginJson).Assembly;
@@ -60,8 +79,7 @@ public sealed class WireStringEnumTests
     }
 
     private static bool IsStringEnum(Type type) =>
-        type.IsEnum && type.GetCustomAttribute<JsonConverterAttribute>()?.ConverterType?.Name.StartsWith("JsonStringEnumConverter", StringComparison.Ordinal) == true
-        || type.IsEnum && type.GetCustomAttribute<JsonConverterAttribute>()?.ConverterType?.BaseType?.Name.StartsWith("JsonStringEnumConverter", StringComparison.Ordinal) == true;
+        type.IsEnum && type.GetCustomAttribute<JsonConverterAttribute>()?.ConverterType?.Name.EndsWith("StringEnumConverter`1", StringComparison.Ordinal) == true;
 
     private static void Walk(Type type, HashSet<Type> seen)
     {

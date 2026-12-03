@@ -528,6 +528,8 @@ public sealed class FeedHostEndpointsTests
     [InlineData("0")]
     [InlineData("7")]
     [InlineData("\"1\"")]
+    [InlineData("\"State, Typed\"")]
+    [InlineData("\"State,Typed\"")]
     public async Task A_numeric_kind_that_arrives_as_raw_json_is_refused_as_malformed_and_opens_nothing(string kind)
     {
         await using var rig = await FeedEndpointRig.StartAsync();
