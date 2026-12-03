@@ -61,7 +61,7 @@ internal sealed partial class HostEndpoints(PooledBindings bindings, ILogger<Hos
     public static T Facade<T>(PooledBinding binding)
         where T : class =>
         binding.HostServices.TryGet<T>()
-        ?? throw new PoolCallException(HostFaultCodes.FacadeNotGranted, $"The instance's host services hold no {typeof(T).Name}.");
+        ?? throw new PoolCallException(HostFaultCodes.FacadeNotGranted, $"The binding's host services hold no {typeof(T).Name}.");
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "The host call {Target} was refused for the subject {SubjectId:N}, which its binding does not serve in this pool replica.")]
     private static partial void LogBindingUnknown(ILogger logger, string target, Guid subjectId);

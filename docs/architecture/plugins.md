@@ -915,21 +915,22 @@ resolves its binding among the bindings of the replica it arrived from. The back
 call, the log batches included. `HostEndpoints.Handle` checks, in this order and before any handler runs, that the meta
 holds a binding id of this replica, that the id the request names (the instance id) is the subject of that binding, and
 that the kind of the binding is one the target accepts. A call whose meta holds no binding, a value that is not a `Guid`
-in that format, the id of a binding that is gone, such as a previous copy that is still running in the pool, or the id of
-a binding whose subject is not the one the request names is refused `instance_unknown`; the message names no instance.
-A binding has a kind, Instance or Type. An Instance binding belongs to a plugin instance, and its subject is the instance
-id; a new Instance binding replaces the bound one of the same subject, which is ended and cleaned up, while a Type binding
-never replaces anything and is ended when it is unbound or its replica is lost. Every target accepts both kinds except the
-`host.lease.*` and `host.holder.*` targets, `host.oauth.refresh-context.set` and `.clear`, and the `host.feed.*` targets,
-which accept Instance bindings only and refuse a Type binding `facade_not_granted`. A copy that outlives its replacement
-therefore reaches none of the new copy's leases, handles, subscriptions or refresh context. The OAuth refresh context registered through `host.oauth.refresh-context.set` belongs
-to the binding that registered it: the clear of another binding, or the unbind of a replaced one, leaves it in place. In
-the pool, the host services of an instance are closed once the plugin's dispose has returned or thrown: every host call
-made through them afterwards throws `ObjectDisposedException` without reaching the backend. Abandoning the dispose call
-closes nothing: a dispose that never returns leaves the host services open for as long as the plugin's dispose runs,
-until it returns or the pool process ends, and the backend's binding check alone stops such a copy. A facade that throws
-fails only that call, so the session carries on, and the failure travels as a code with string data. `HostFaultMapping`
-maps `PluginPermissionDeniedException` to `permission_denied` (data `permission`), `PeerPluginNotAvailableException` to
+in that format, the id of a binding that is gone, such as a previous copy that is still running in the pool, or the id
+of a binding whose subject is not the one the request names is refused `instance_unknown`; the message names no
+instance. A binding has a kind, Instance or Type. An Instance binding belongs to a plugin instance, and its subject is
+the instance id; a new Instance binding replaces the bound one of the same subject, which is ended and cleaned up, while
+a Type binding never replaces anything and is ended when it is unbound or its replica is lost. Every target accepts both
+kinds except the `host.lease.*` and `host.holder.*` targets, `host.oauth.refresh-context.set` and `.clear`, and the
+`host.feed.*` targets, which accept Instance bindings only and refuse a Type binding `facade_not_granted`. A copy that
+outlives its replacement therefore reaches none of the new copy's leases, handles, subscriptions or refresh context. The
+OAuth refresh context registered through `host.oauth.refresh-context.set` belongs to the binding that registered it: the
+clear of another binding, or the unbind of a replaced one, leaves it in place. In the pool, the host services of an
+instance are closed once the plugin's dispose has returned or thrown: every host call made through them afterwards
+throws `ObjectDisposedException` without reaching the backend. Abandoning the dispose call closes nothing: a dispose
+that never returns leaves the host services open for as long as the plugin's dispose runs, until it returns or the pool
+process ends, and the backend's binding check alone stops such a copy. A facade that throws fails only that call, so the
+session carries on, and the failure travels as a code with string data. `HostFaultMapping` maps
+`PluginPermissionDeniedException` to `permission_denied` (data `permission`), `PeerPluginNotAvailableException` to
 `peer_not_available` (data `pluginTypeId` and, when its message has one, `detail`), `PeerPluginAmbiguousException` to
 `peer_ambiguous` (data `pluginTypeId` and `matchCount`), `PeerInvokeException` to `peer_failed`, a
 `CryptographicException` or a type derived from it, such as an unprotect of data protected under a lost key ring, to
@@ -941,22 +942,21 @@ timeout: it is answered `host_cancelled` with the exception's message and no dat
 the caller or by the deadline, nothing a facade throws is mapped or logged, because nobody waits for the answer. With
 the call live, anything else is `host_failed` with the exception's type name and message and no stack trace, inner
 exception or other text. Only `host_failed` is logged on the backend, at Error with the exception, the target and the
-instance id and never the request; the mapped faults are expected outcomes and are not logged. A call refused
+subject id and never the request; the mapped faults are expected outcomes and are not logged. A call refused
 `instance_unknown` or `facade_not_granted` for the kind of a binding writes one Debug entry with the target and the
-subject id. In the pool, `HostCalls` turns the code
-back into the SDK exception of the same type, with the message, and the type id and match count for the peer exceptions:
-`host_cancelled` becomes an `OperationCanceledException`, `cryptography_failed` a `CryptographicException`,
-`deadline_exceeded` a `TimeoutException`, `request_too_large` an `ArgumentException` that names the target and the frame
-limit, and any other code, or a code whose data lacks a member it needs, a `HostCallFailedException` that names the
-target and carries the code and the data. The detail of a `PeerPluginNotAvailableException` travels in the error data
-and is cut to the data limit (512 characters), so a longer detail does not come back whole. A call for a gated facade
-the instance's host services do not hold is refused `facade_not_granted`. The baseline calls (audit, device event,
-issue, log) wait on the instance's lane; the data protector blocks its calling thread and carries the owner but no lane.
-A canonical state whose JSON does not fit its device type is refused `value_not_carried` with the device type in the
-message, and the sink is not called. The same code refuses a value the pool converts before it sends, such as the
-metadata of an audit entry or of an issue, or a canonical state, when it cannot be carried; the plugin gets an
-`ArgumentException` with the message, as a faulted task. A member of a request that the session itself serializes and
-cannot write is refused `malformed_request`.
+subject id. In the pool, `HostCalls` turns the code back into the SDK exception of the same type, with the message, and
+the type id and match count for the peer exceptions: `host_cancelled` becomes an `OperationCanceledException`,
+`cryptography_failed` a `CryptographicException`, `deadline_exceeded` a `TimeoutException`, `request_too_large` an
+`ArgumentException` that names the target and the frame limit, and any other code, or a code whose data lacks a member
+it needs, a `HostCallFailedException` that names the target and carries the code and the data. The detail of a
+`PeerPluginNotAvailableException` travels in the error data and is cut to the data limit (512 characters), so a longer
+detail does not come back whole. A call for a gated facade the instance's host services do not hold is refused
+`facade_not_granted`. The baseline calls (audit, device event, issue, log) wait on the instance's lane; the data
+protector blocks its calling thread and carries the owner but no lane. A canonical state whose JSON does not fit its
+device type is refused `value_not_carried` with the device type in the message, and the sink is not called. The same
+code refuses a value the pool converts before it sends, such as the metadata of an audit entry or of an issue, or a
+canonical state, when it cannot be carried; the plugin gets an `ArgumentException` with the message, as a faulted task.
+A member of a request that the session itself serializes and cannot write is refused `malformed_request`.
 
 A pooled plugin appears to the backend as an ordinary `IPluginFactory` and `IReevePlugin`. The factory answers from the
 type descriptor the pool produced and makes no pool call to create a plugin.
@@ -1232,17 +1232,17 @@ in-process one. The pool performs no authorization here either: each `host.stora
 storage facade on the backend, so the namespace stays the one of the plugin type.
 
 Something a pooled instance has open in the backend and uses over several calls is a handle: an entry in
-`PooledHandles`, keyed by the instance's binding, not by the instance id, so a replaced binding is a different key and a
-call that names a handle of another binding is refused `handle_unknown`. Three kinds of handle of the storage exist: a
-read of an object, an upload and a key listing, and a subscription to a device state feed is a handle too, with a [limit
-of its own](#a-pooled-instances-device-state-feeds). An instance holds at most 64 handles in all, of which at most 4 are
-uploads, and the one that would exceed either limit is refused `limit_reached`, naming the resource `handles` or
-`uploads`. An upload is capped on its own because it holds the storage gate's lease from its open until its end, and the
-lease is a database connection inside a transaction for every backend. A lease that is held delays the drain of a
-storage migration, so an upload is bounded twice more: the instances bound to one pool replica hold at most 16 uploads
-together (`MaxUploadsPerReplica`), and the seventeenth is refused `limit_reached` for the resource `replica-uploads`
-until one ends by commit, close, idle timeout, lifetime or unbinding; and an upload lives at most 15 minutes from its
-open (`UploadLifetime`), however steadily it is fed. A second call on a handle that another call is using is refused
+`PooledHandles`, keyed by the binding of either kind, not by the subject id, so a replaced binding is a different key
+and a call that names a handle of another binding is refused `handle_unknown`. Three kinds of handle of the storage
+exist: a read of an object, an upload and a key listing, and a subscription to a device state feed is a handle too, with
+a [limit of its own](#a-pooled-instances-device-state-feeds). A binding holds at most 64 handles in all, of which at
+most 4 are uploads, and the one that would exceed either limit is refused `limit_reached`, naming the resource `handles`
+or `uploads`. An upload is capped on its own because it holds the storage gate's lease from its open until its end, and
+the lease is a database connection inside a transaction for every backend. A lease that is held delays the drain of a
+storage migration, so an upload is bounded twice more: the bindings of one pool replica hold at most 16 uploads together
+(`MaxUploadsPerReplica`), and the seventeenth is refused `limit_reached` for the resource `replica-uploads` until one
+ends by commit, close, idle timeout, lifetime or unbinding; and an upload lives at most 15 minutes from its open
+(`UploadLifetime`), however steadily it is fed. A second call on a handle that another call is using is refused
 `handle_busy`. The backend logs at Information the closing of a handle for idleness and, with a different message, its
 closing at the lifetime, naming the instance, the handle and the limit. A replica's place of an upload returns when its
 disposal has ended, which is after its storage hold is released.
@@ -1256,13 +1256,13 @@ upload sends what it has once a read returns 30 s or more after its last chunk, 
 for idleness; a source whose single read blocks for longer than about 90 s can still be closed, because the pool checks
 the interval only when a read returns.
 
-Every handle of a binding is closed at once when the instance is disposed, when a newer binding replaces it and when the
-pool is lost, which the backend observes when the replica's `Lost` token is signalled, after the process has exited or
-the 5 s exit wait has passed; the backend starts the disposal of each and does not wait for it. Closing a handle that a
-call is using aborts an upload at once, unless its commit has started, and disposes any other resource when the call
-ends. A resource handed to the registry belongs to it from that call on, including when the registry refuses it. A
-handle whose open call timed out before its answer reached the pool is not known to the plugin and stays until the idle
-close.
+Every handle of a binding is closed at once when the binding is unbound: when the instance is disposed, when a newer
+binding replaces it, when the pool is lost and when a Type binding is unbound, which the backend observes when the
+replica's `Lost` token is signalled, after the process has exited or the 5 s exit wait has passed; the backend starts
+the disposal of each and does not wait for it. Closing a handle that a call is using aborts an upload at once, unless
+its commit has started, and disposes any other resource when the call ends. A resource handed to the registry belongs to
+it from that call on, including when the registry refuses it. A handle whose open call timed out before its answer
+reached the pool is not known to the plugin and stays until the idle close.
 
 A stream crosses the boundary as calls, not as a new kind of frame. An object is read in chunks of at most 256 KiB, one
 `host.storage.read.next` call per chunk, so the reader sets the pace: the backend hands out the next chunk only when the
@@ -1316,13 +1316,13 @@ either feed and dispose with the instance, and the table of handlers lives in it
 the instance's device types and the ownership check stay in the backend: `host.feed.subscribe` subscribes a relay to the
 instance's own feed, so a pooled plugin sees the devices a plugin in the backend would.
 
-A subscription is a handle in `PooledHandles`, keyed by the instance's binding, that is never closed for being idle, and
-an instance holds at most 8. The one beyond the limit is refused `limit_reached` for the resource `subscriptions`,
-which reaches the plugin as an `InvalidOperationException` from `Subscribe` that names the resource and the limit. The
-limit is 8 and not the 16 outstanding calls an instance may have from the backend because a delivery is a call to the
-pool that carries the instance as its owner: 16 handlers that never return would take every such place of the
-instance, and 8 leave half of them for commands, resync, notifications and peer calls. Subscribing the same handler
-twice does nothing.
+A subscription is a handle in `PooledHandles`, keyed by the binding, that is never closed for being idle, and a binding
+holds at most 8. The feed targets accept Instance bindings only, so a Type binding holds no subscription. The one beyond
+the limit is refused `limit_reached` for the resource `subscriptions`, which reaches the plugin as an
+`InvalidOperationException` from `Subscribe` that names the resource and the limit. The limit is 8 and not the 16
+outstanding calls an instance may have from the backend because a delivery is a call to the pool that carries the
+instance as its owner: 16 handlers that never return would take every such place of the instance, and 8 leave half of
+them for commands, resync, notifications and peer calls. Subscribing the same handler twice does nothing.
 
 The queue between the feed and a handler is the backend's own, the bounded queue each handler of an in-process plugin
 has. Its consumer delivers one snapshot at a time over `plugin.feed.state` or `plugin.feed.typed` and waits for the

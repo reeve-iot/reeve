@@ -302,6 +302,48 @@ public sealed class PooledBindingsTests
         bindings.UnbindReplica(replica).Should().Equal(instance.SubjectId);
     }
 
+    [Fact]
+    public void A_throwing_ended_callback_stops_no_other_binding_of_a_lost_replica()
+    {
+        var cleanup = new RecordingCleanup();
+        var logger = new RecordingLogger<PooledBindings>();
+        var bindings = new PooledBindings([cleanup], logger);
+        var replica = PoolReplicaId.New();
+        var instance = Make(PooledBindingKind.Instance, Guid.NewGuid(), replica);
+        var type = Make(PooledBindingKind.Type, Guid.NewGuid(), replica);
+        bindings.Bind(instance);
+        bindings.Bind(type);
+        using var registration = type.Ended.Register(() => throw new InvalidOperationException("ended callback failed"));
+
+        var unbound = bindings.UnbindReplica(replica);
+
+        unbound.Should().Equal(instance.SubjectId);
+        instance.Ended.IsCancellationRequested.Should().BeTrue();
+        type.Ended.IsCancellationRequested.Should().BeTrue();
+        cleanup.Calls.Should().BeEquivalentTo([instance, type]);
+        logger.Logged.Should().ContainSingle().Which.Level.Should().Be(LogLevel.Error);
+    }
+
+    [Fact]
+    public void Binding_over_a_copy_whose_ended_callback_throws_binds_the_new_copy_and_cleans_up_the_old_one()
+    {
+        var cleanup = new RecordingCleanup();
+        var bindings = new PooledBindings([cleanup], new RecordingLogger<PooledBindings>());
+        var replica = PoolReplicaId.New();
+        var subject = Guid.NewGuid();
+        var older = Make(PooledBindingKind.Instance, subject, replica);
+        var newer = Make(PooledBindingKind.Instance, subject, replica);
+        bindings.Bind(older);
+        using var registration = older.Ended.Register(() => throw new InvalidOperationException("ended callback failed"));
+
+        var bind = () => bindings.Bind(newer);
+
+        bind.Should().NotThrow();
+        bindings.FindInstance(subject, replica).Should().BeSameAs(newer);
+        older.Ended.IsCancellationRequested.Should().BeTrue();
+        cleanup.Calls.Should().ContainSingle().Which.Should().BeSameAs(older);
+    }
+
     private static PooledBinding Make(PooledBindingKind kind, Guid subject, PoolReplicaId replica) =>
         new(kind, "fixture.plugin", subject, replica, Substitute.For<IPluginHostServices>());
 

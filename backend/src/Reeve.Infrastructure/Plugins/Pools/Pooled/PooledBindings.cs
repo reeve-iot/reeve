@@ -175,7 +175,15 @@ internal sealed partial class PooledBindings
 
     private void End(PooledBinding binding)
     {
-        binding.End();
+        try
+        {
+            binding.End();
+        }
+        catch (Exception exception)
+        {
+            LogEndedCallbackFailed(logger, exception, binding.BindingId, binding.Kind, binding.SubjectId);
+        }
+
         RunCleanups(binding);
     }
 
@@ -196,4 +204,7 @@ internal sealed partial class PooledBindings
 
     [LoggerMessage(Level = LogLevel.Error, Message = "A cleanup after the binding {BindingId} of the {Kind} {SubjectId} was unbound failed.")]
     private static partial void LogCleanupFailed(ILogger logger, Exception exception, Guid bindingId, PooledBindingKind kind, Guid subjectId);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "A callback on the end of the binding {BindingId} of the {Kind} {SubjectId} failed.")]
+    private static partial void LogEndedCallbackFailed(ILogger logger, Exception exception, Guid bindingId, PooledBindingKind kind, Guid subjectId);
 }

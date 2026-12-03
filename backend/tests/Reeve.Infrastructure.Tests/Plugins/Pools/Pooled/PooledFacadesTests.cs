@@ -67,7 +67,7 @@ public sealed class PooledFacadesTests
 
         var refused = await call.Should().ThrowAsync<PoolCallException>();
         refused.Which.Code.Should().Be(HostFaultCodes.FacadeNotGranted);
-        refused.Which.Message.Should().Be("The instance's host services hold no IDeviceReadAccess.");
+        refused.Which.Message.Should().Be("The binding's host services hold no IDeviceReadAccess.");
     }
 
     [Fact]
