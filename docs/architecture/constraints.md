@@ -345,7 +345,9 @@ protocol error.
 
 The pool egress proxy offers username and password authentication and no other method, even when a client offers
 only "no authentication". Credentials are per instance and per start, held in memory, and refused once the instance
-is disposed, its start fails or is cancelled, its binding is replaced or the pool is lost, and the connections opened with them end at that moment. A connection is
+is disposed, its start fails or is cancelled, its binding is replaced or the replica's `Lost` is signalled, which on a
+lost session or an abandoned replica is after the pool process has exited or the 5 s exit wait has passed, and the
+connections opened with them end at that moment. A connection is
 judged against the grant of the instance its credentials name, never against anything the client sends. The proxy
 listens on loopback.
 

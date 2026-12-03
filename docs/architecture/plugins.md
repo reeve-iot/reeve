@@ -832,13 +832,14 @@ and dispose before it exits.
 
 ### The backend answers the pool's host calls and stands in for the plugin
 
-The backend answers the 47 `host.*` targets: the seven baseline targets by calling the instance's own host services: `host.log` writes to the
+The backend answers the 53 `host.*` targets: the seven baseline targets by calling the instance's own host services: `host.log` writes to the
 instance's logger at the entry's level with its exception text appended (a non-zero dropped count becomes one warning),
 `host.audit` passes the metadata on as JSON, `host.device-event` calls the sink member its kind names,
 `host.issue.raise` and `host.issue.clear` call the issue registry, and `host.protect` and `host.unprotect` call the
 instance's data protector. The gated targets are listed in
 [a pooled plugin's host services](#a-pooled-plugins-host-services), and the four egress targets are described in
-[a pooled plugin's HTTP egress](#a-pooled-plugins-http-egress); `host.tls.roots` answers from the backend's TLS options. A call resolves its instance among the instances bound to the replica it arrived from; any
+[a pooled plugin's HTTP egress](#a-pooled-plugins-http-egress), and the six lease and holder targets in
+[the connection lease](#a-pooled-plugin-holds-its-connection-lease-through-the-backend). A call resolves its instance among the instances bound to the replica it arrived from; any
 other id is refused `instance_unknown`. A facade that throws fails only that call, so the session carries on, and the
 failure travels as a code with string data. `HostFaultMapping` maps `PluginPermissionDeniedException` to
 `permission_denied` (data `permission`), `PeerPluginNotAvailableException` to `peer_not_available` (data `pluginTypeId`
@@ -992,10 +993,12 @@ The baseline calls that carry the instance's lane are the log, audit, device eve
 the owner and no lane: the plugin awaits it and orders its own calls, and a long call, such as a peer call or an awaited
 workload command, cannot hold up the instance's log entries and device events, or wait on its own lane for a plugin that
 calls back. A call has a deadline of 30 s that covers the time it waits at the gate; the lease and holder calls have the
-deadlines of [the connection lease](#a-pooled-plugin-holds-its-connection-lease-through-the-backend). A call that
+deadlines of [the connection lease](#a-pooled-plugin-holds-its-connection-lease-through-the-backend), and `host.tls.roots`
+has 5 s. A call that
 carries a timeout of its own, `SendAdapterCommandAndAwaitAsync` and `CatchUpAsync`, has that timeout plus 10 s, so the
 host's answer to the timeout arrives before the deadline does. A call a plugin blocks a thread on is urgent and carries
-the owner and no lane: the data protector, `GetPeers()` and the registration and removal of an OAuth refresh context.
+the owner and no lane: the data protector, `GetPeers()`, the registration and removal of an OAuth refresh context and the
+fetch of the operator's CA roots by `IHostTlsTrust`.
 
 An instance has at most 16 outstanding calls to the backend and at most 16 from it, inside the 48 each direction allows,
 so one instance with slow calls cannot take every place. The calls of the backend that count toward the 16 of an
@@ -1007,8 +1010,8 @@ every facade call except the two groups below. The lease owner (the instance id 
 `host.lease.acquire`, `host.lease.check` and `host.lease.release`, and the holder owner (the instance id with the suffix
 `/holder`) takes `host.holder.command`, `host.holder.raw-command` and `host.holder.resync`. Slow calls of one owner
 never queue the calls of another, so sixteen long facade calls leave the lease check its place and its 5 s deadline. The
-calls a plugin blocks a thread on (the data protector, `GetPeers()` and the registration and removal of an OAuth refresh
-context) are urgent and count toward none of the limits; they share the 8 urgent places of the pool's direction with
+calls a plugin blocks a thread on (the data protector, `GetPeers()`, the registration and removal of an OAuth refresh
+context and the fetch of the CA roots) are urgent and count toward none of the limits; they share the 8 urgent places of the pool's direction with
 every instance of the pool process.
 
 A failure of a facade call crosses as a code, a message and at most 8 named string values; a serialized exception never
