@@ -87,6 +87,11 @@ internal sealed partial class PoolEgressSession(
 
         if (!grant.TryBeginDial())
         {
+            if (grant.TryMarkDialLimitReported())
+            {
+                LogDialLimitReached(logger, grant.InstanceId, PoolEgressLimits.MaxDialsPerInstance);
+            }
+
             return Socks5Dial.Failed(Socks5Reply.GeneralFailure);
         }
 
@@ -143,4 +148,7 @@ internal sealed partial class PoolEgressSession(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Plugin instance {InstanceId:N} reached its limit of {Limit} open egress connections; a connection was refused.")]
     private static partial void LogLimitReached(ILogger logger, Guid instanceId, int limit);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Plugin instance {InstanceId:N} reached its limit of {Limit} egress dials in progress; a request was refused.")]
+    private static partial void LogDialLimitReached(ILogger logger, Guid instanceId, int limit);
 }

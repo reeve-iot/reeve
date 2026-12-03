@@ -302,8 +302,8 @@ internal sealed partial class Socks5Server(
     [LoggerMessage(Level = LogLevel.Warning, Message = "The egress proxy is refusing connections: {Limit} handshakes are pending")]
     private static partial void LogRefusing(ILogger logger, int limit);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The egress proxy is refusing connections: {Limit} handshakes are pending, {Held} of them held by authenticated connections of plugin instance {Instance}")]
-    private static partial void LogRefusingHeld(ILogger logger, int limit, string instance, int held);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The egress proxy is refusing connections: {Limit} handshakes are pending, {Held} of them held by authenticated connections of session {Session}")]
+    private static partial void LogRefusingHeld(ILogger logger, int limit, string session, int held);
 
     [LoggerMessage(Level = LogLevel.Critical, Message = "The egress proxy stopped accepting connections")]
     private static partial void LogAcceptStopped(ILogger logger, Exception exception);

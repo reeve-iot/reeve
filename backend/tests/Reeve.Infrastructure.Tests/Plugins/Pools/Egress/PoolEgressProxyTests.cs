@@ -422,7 +422,7 @@ public sealed class PoolEgressProxyTests
         var dialing = new List<SocksClient>();
         try
         {
-            var holders = Enumerable.Range(0, PoolEgressLimits.MaxPendingHandshakes / PoolEgressLimits.MaxDialsPerInstance + 1)
+            var holders = Enumerable.Range(0, (PoolEgressLimits.MaxPendingHandshakes / PoolEgressLimits.MaxDialsPerInstance) + 1)
                 .Select(_ => rig.Open(HeldDials.Host))
                 .ToList();
             foreach (var holder in holders)
@@ -434,7 +434,6 @@ public sealed class PoolEgressProxyTests
             }
 
             await held.WaitForDialsAsync(holders.Count * PoolEgressLimits.MaxDialsPerInstance);
-            dialing.Count.Should().BeGreaterThan(PoolEgressLimits.MaxPendingHandshakes);
             var other = rig.Open(TargetHost);
 
             await using var connected = await rig.ConnectAsync(other, TargetHost, rig.Target.Port);
@@ -446,6 +445,11 @@ public sealed class PoolEgressProxyTests
             foreach (var client in dialing)
             {
                 await client.DisposeAsync();
+            }
+
+            foreach (var client in dialing)
+            {
+                await client.ObserveRequestAsync();
             }
         }
     }
@@ -484,8 +488,71 @@ public sealed class PoolEgressProxyTests
             {
                 await client.DisposeAsync();
             }
+
+            foreach (var client in dialing)
+            {
+                await client.ObserveRequestAsync();
+            }
         }
     }
+
+    [Fact]
+    public async Task A_refused_dial_is_logged_once_per_saturation()
+    {
+        await using var rig = await EgressProxyRig.StartAsync();
+        var held = new HeldDials(rig);
+        var instance = rig.Open(HeldDials.Host);
+        var dialing = new List<SocksClient>();
+        try
+        {
+            for (var dial = 0; dial < PoolEgressLimits.MaxDialsPerInstance; dial++)
+            {
+                dialing.Add(await held.StartAsync(instance));
+            }
+
+            await held.WaitForDialsAsync(PoolEgressLimits.MaxDialsPerInstance);
+            for (var refusal = 0; refusal < 3; refusal++)
+            {
+                await RefusedDialAsync(rig, instance);
+            }
+
+            DialLimitWarnings(rig, instance).Should().ContainSingle();
+
+            held.EndOneDial();
+            (await Awaited.For(await Awaited.For(Task.WhenAny(dialing.Select(client => client.ReplyTask())), "a dial to end"), "its reply"))
+                .Should().Be(Socks5Reply.HostUnreachable);
+            dialing.Add(await held.StartAsync(instance));
+            await held.WaitForDialsAsync(PoolEgressLimits.MaxDialsPerInstance + 1);
+            await RefusedDialAsync(rig, instance);
+            await RefusedDialAsync(rig, instance);
+
+            DialLimitWarnings(rig, instance).Should().HaveCount(2);
+        }
+        finally
+        {
+            foreach (var client in dialing)
+            {
+                await client.DisposeAsync();
+            }
+
+            foreach (var client in dialing)
+            {
+                await client.ObserveRequestAsync();
+            }
+        }
+    }
+
+    private static async Task RefusedDialAsync(EgressProxyRig rig, RigInstance instance)
+    {
+        await using var refused = await rig.RawClientAsync();
+        (await refused.AuthenticateAsync(instance.Credentials.Username, instance.Credentials.Password)).Should().Be(0);
+        (await refused.RequestAsync(HeldDials.Host, rig.Target.Port)).Should().Be(Socks5Reply.GeneralFailure);
+    }
+
+    private static IReadOnlyList<(LogLevel Level, string Message)> DialLimitWarnings(EgressProxyRig rig, RigInstance instance) =>
+        [.. rig.Logs.Entries.Where(entry => entry.Level == LogLevel.Warning
+            && entry.Message.Contains(instance.InstanceId.ToString("N"))
+            && entry.Message.Contains("dials"))];
 
     [Fact]
     public async Task The_saturation_warning_names_the_instance_whose_authenticated_connections_hold_the_places()

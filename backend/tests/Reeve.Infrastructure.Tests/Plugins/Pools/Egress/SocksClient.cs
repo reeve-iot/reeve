@@ -90,6 +90,22 @@ internal sealed class SocksClient(Socket socket) : IAsyncDisposable
 
     public void BeginRequest(string host, int port) => begun = RequestAsync(host, port);
 
+    public async Task ObserveRequestAsync()
+    {
+        if (begun is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await begun;
+        }
+        catch (Exception exception) when (exception is IOException or SocketException or ObjectDisposedException)
+        {
+        }
+    }
+
     public Task<Socks5Reply> ReplyTask() => begun ?? throw new InvalidOperationException("No request was begun.");
 
     public async Task<Socks5Reply> RequestAsync(string host, int port, byte command = 1, byte[]? trailing = null)
