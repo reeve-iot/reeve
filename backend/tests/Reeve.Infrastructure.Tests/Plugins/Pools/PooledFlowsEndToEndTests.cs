@@ -161,7 +161,7 @@ public sealed class PooledFlowsEndToEndTests : PooledManagerTestBase, IAsyncLife
         start.Lookup.Should().Be(FlowLookup.Found);
         start.Value!.Id.Should().Be("start");
         next.Should().BeOfType<ConfigFlowResult.NextStep>().Which.Step.Id.Should().Be("second");
-        RetryOf(typed).Should().StartWith("name:String;options:").And.Contain(";port:");
+        RetryOf(typed).Should().Be("name:String;options:JsonElement;port:JsonElement");
         var config = finish.Should().BeOfType<ConfigFlowResult.Finish>().Which.FinalConfig;
         config.Keys.Should().BeEquivalentTo("host", "port", "enabled", "nothing");
         config["host"].Should().Be("example");
@@ -272,6 +272,7 @@ public sealed class PooledFlowsEndToEndTests : PooledManagerTestBase, IAsyncLife
         var action = ScopeHost();
         action.Fakes.Host.TryGet<IDeviceReadAccess>().Returns(Substitute.For<IDeviceReadAccess>());
         action.Fakes.Host.Has<IDeviceReadAccess>().Returns(true);
+        action.Fakes.Host.Has<IPluginConnectionOwnership>().Returns(true);
         action.Fakes.Host.TryGet<IPluginConnectionOwnership>().Returns(Substitute.For<IPluginConnectionOwnership>());
 
         var answer = await ActionSubmitAsync("lease-and-feed", action.Host);
