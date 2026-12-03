@@ -162,6 +162,8 @@ public sealed class PooledScopeEndToEndTests : PooledManagerTestBase, IAsyncLife
         await observed.FirstServedAsync(HangGuard);
         var lost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         first.Lost.Register(() => lost.TrySetResult());
+        var beforeEnded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        before.Ended.Register(() => beforeEnded.TrySetResult());
 
         Kill(first);
         await lost.Task.WaitAsync(HangGuard);
@@ -169,7 +171,7 @@ public sealed class PooledScopeEndToEndTests : PooledManagerTestBase, IAsyncLife
         var after = await OpenAsync();
 
         second.ReplicaId.Should().NotBe(first.ReplicaId);
-        before.Ended.IsCancellationRequested.Should().BeTrue();
+        await beforeEnded.Task.WaitAsync(HangGuard);
         after.ReplicaId.Should().Be(second.ReplicaId);
         after.Ended.IsCancellationRequested.Should().BeFalse();
         container.Bindings.Find(after.BindingId, second.ReplicaId).Should().NotBeNull();
