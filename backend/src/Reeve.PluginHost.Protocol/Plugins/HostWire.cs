@@ -26,7 +26,18 @@ public sealed record AuditRequest(
 
 public sealed record PoolCanonicalState(DeviceType Type, JsonElement State, IReadOnlyList<string>? ReportedKeys);
 
-public sealed record DeviceEventRequest(Guid InstanceId, string Kind, string DeviceSourceId)
+public sealed record DeviceEventRequest(
+    Guid InstanceId,
+    string Kind,
+    string DeviceSourceId,
+    TypedDiscoveredDevice? Device,
+    string? StateJson,
+    PoolCanonicalState? CanonicalState,
+    string? RawPayload,
+    CapabilityAvailabilityDescriptor? Descriptor,
+    bool? Online,
+    DeviceEventOccurredEvent? Event,
+    DateTimeOffset? ObservedAtUtc)
 {
     public const string Discovered = "discovered";
     public const string Removed = "removed";
@@ -36,14 +47,19 @@ public sealed record DeviceEventRequest(Guid InstanceId, string Kind, string Dev
     public const string Availability = "availability";
     public const string Occurred = "occurred";
 
-    public TypedDiscoveredDevice? Device { get; init; }
-    public string? StateJson { get; init; }
-    public PoolCanonicalState? CanonicalState { get; init; }
-    public string? RawPayload { get; init; }
-    public CapabilityAvailabilityDescriptor? Descriptor { get; init; }
-    public bool? Online { get; init; }
-    public DeviceEventOccurredEvent? Event { get; init; }
-    public DateTimeOffset? ObservedAtUtc { get; init; }
+    public static DeviceEventRequest Create(
+        Guid instanceId,
+        string kind,
+        string deviceSourceId,
+        TypedDiscoveredDevice? device = null,
+        string? stateJson = null,
+        PoolCanonicalState? canonicalState = null,
+        string? rawPayload = null,
+        CapabilityAvailabilityDescriptor? descriptor = null,
+        bool? online = null,
+        DeviceEventOccurredEvent? @event = null,
+        DateTimeOffset? observedAtUtc = null) =>
+        new(instanceId, kind, deviceSourceId, device, stateJson, canonicalState, rawPayload, descriptor, online, @event, observedAtUtc);
 }
 
 public sealed record RaiseIssueRequest(

@@ -94,7 +94,7 @@ public sealed class PooledFacadesTests
 
         var call = () => rig.FromPoolAsync(
             BaselineTargets.DeviceEvent,
-            new DeviceEventRequest(instance.InstanceId, DeviceEventRequest.RawState, Source) { StateJson = "{}" },
+            DeviceEventRequest.Create(instance.InstanceId, DeviceEventRequest.RawState, Source, stateJson: "{}"),
             PoolPluginJson.Default.DeviceEventRequest);
 
         var failed = await call.Should().ThrowAsync<PoolCallException>();
@@ -112,7 +112,7 @@ public sealed class PooledFacadesTests
 
         var call = () => rig.FromPoolAsync(
             BaselineTargets.DeviceEvent,
-            new DeviceEventRequest(instance.InstanceId, DeviceEventRequest.RawState, Source) { StateJson = "{}" },
+            DeviceEventRequest.Create(instance.InstanceId, DeviceEventRequest.RawState, Source, stateJson: "{}"),
             PoolPluginJson.Default.DeviceEventRequest);
 
         var failed = await call.Should().ThrowAsync<PoolCallException>();

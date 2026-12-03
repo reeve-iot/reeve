@@ -2,12 +2,13 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using Reeve.Contracts;
+using Reeve.Contracts.Devices;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.PluginHost.Protocol.Plugins;
 
-[JsonSourceGenerationOptions(JsonSerializerDefaults.Web, Converters = [typeof(PoolBase64UrlBytesConverter)])]
+[JsonSourceGenerationOptions(JsonSerializerDefaults.Web, Converters = [typeof(PoolBase64UrlBytesConverter), typeof(StrictStringEnumConverter<DeviceType>), typeof(StrictStringEnumConverter<CapabilityKind>), typeof(StrictStringEnumConverter<BasicTileVisibility>)])]
 [JsonSerializable(typeof(TypedDeviceSummaryResponse))]
 [JsonSerializable(typeof(TypedDeviceDetailResponse))]
 [JsonSerializable(typeof(DeviceCommandResponse))]

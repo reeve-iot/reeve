@@ -5,7 +5,7 @@ using Reeve.PluginAbstractions;
 
 namespace Reeve.PluginHost.Protocol.Plugins;
 
-[JsonSourceGenerationOptions(JsonSerializerDefaults.Web, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, RespectNullableAnnotations = true, RespectRequiredConstructorParameters = true, Converters = [typeof(PoolBase64UrlBytesConverter)])]
+[JsonSourceGenerationOptions(JsonSerializerDefaults.Web, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, RespectNullableAnnotations = true, RespectRequiredConstructorParameters = true, Converters = [typeof(PoolBase64UrlBytesConverter), typeof(StrictStringEnumConverter<DeviceType>), typeof(StrictStringEnumConverter<CapabilityKind>), typeof(StrictStringEnumConverter<UnmappedPropertyValueType>)])]
 [JsonSerializable(typeof(DescribeTypeRequest))]
 [JsonSerializable(typeof(PluginTypeDescriptor))]
 [JsonSerializable(typeof(CreateInstanceRequest))]

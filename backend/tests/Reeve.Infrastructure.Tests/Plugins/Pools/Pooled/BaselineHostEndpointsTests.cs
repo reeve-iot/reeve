@@ -32,11 +32,11 @@ public sealed class BaselineHostEndpointsTests
 
         var otherReplica = () => rig.FromPoolAsync(
             BaselineTargets.DeviceEvent,
-            new DeviceEventRequest(instance.InstanceId, DeviceEventRequest.Removed, Source),
+            DeviceEventRequest.Create(instance.InstanceId, DeviceEventRequest.Removed, Source),
             PoolPluginJson.Default.DeviceEventRequest);
         var unknown = () => rig.FromPoolAsync(
             BaselineTargets.DeviceEvent,
-            new DeviceEventRequest(unbound.InstanceId, DeviceEventRequest.Removed, Source),
+            DeviceEventRequest.Create(unbound.InstanceId, DeviceEventRequest.Removed, Source),
             PoolPluginJson.Default.DeviceEventRequest);
 
         (await otherReplica.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PluginCallCodes.InstanceUnknown);
@@ -126,7 +126,7 @@ public sealed class BaselineHostEndpointsTests
 
         await rig.FromPoolAsync(
             BaselineTargets.DeviceEvent,
-            new DeviceEventRequest(instance.InstanceId, DeviceEventRequest.State, Source) { CanonicalState = PoolCanonicalStates.ToWire(state), RawPayload = "{\"raw\":1}" },
+            DeviceEventRequest.Create(instance.InstanceId, DeviceEventRequest.State, Source, canonicalState: PoolCanonicalStates.ToWire(state), rawPayload: "{\"raw\":1}"),
             PoolPluginJson.Default.DeviceEventRequest);
 
         await instance.Events.Received(1).DeviceStateChangedAsync(
@@ -146,10 +146,7 @@ public sealed class BaselineHostEndpointsTests
 
         var send = () => rig.FromPoolAsync(
             BaselineTargets.DeviceEvent,
-            new DeviceEventRequest(instance.InstanceId, DeviceEventRequest.State, Source)
-            {
-                CanonicalState = new PoolCanonicalState(DeviceType.Switch, misfit.RootElement, null),
-            },
+            DeviceEventRequest.Create(instance.InstanceId, DeviceEventRequest.State, Source, canonicalState: new PoolCanonicalState(DeviceType.Switch, misfit.RootElement, null)),
             PoolPluginJson.Default.DeviceEventRequest);
 
         var failure = await send.Should().ThrowAsync<PoolCallException>();
@@ -158,7 +155,7 @@ public sealed class BaselineHostEndpointsTests
         instance.Events.ReceivedCalls().Should().BeEmpty();
         await rig.FromPoolAsync(
             BaselineTargets.DeviceEvent,
-            new DeviceEventRequest(instance.InstanceId, DeviceEventRequest.Availability, Source) { Online = true },
+            DeviceEventRequest.Create(instance.InstanceId, DeviceEventRequest.Availability, Source, online: true),
             PoolPluginJson.Default.DeviceEventRequest);
         await instance.Events.Received(1).DeviceAvailabilityChangedAsync(Source, true, Arg.Any<CancellationToken>());
     }
@@ -234,7 +231,7 @@ public sealed class BaselineHostEndpointsTests
 
         var direct = () => rig.FromPoolAsync(
             BaselineTargets.DeviceEvent,
-            new DeviceEventRequest(instance.InstanceId, DeviceEventRequest.RawState, Source) { StateJson = "{}" },
+            DeviceEventRequest.Create(instance.InstanceId, DeviceEventRequest.RawState, Source, stateJson: "{}"),
             PoolPluginJson.Default.DeviceEventRequest);
         var viaPlugin = () => input.SendDeviceCommandAsync(Source, "echo", "{}", CancellationToken.None);
 

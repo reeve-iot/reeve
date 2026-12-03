@@ -11,19 +11,11 @@ public static class FeedTargets
     public const string Typed = "plugin.feed.typed";
 }
 
-[JsonConverter(typeof(FeedKindConverter))]
+[JsonConverter(typeof(StrictStringEnumConverter<FeedKind>))]
 public enum FeedKind
 {
     State,
     Typed,
-}
-
-internal sealed class FeedKindConverter : JsonStringEnumConverter<FeedKind>
-{
-    public FeedKindConverter()
-        : base(namingPolicy: null, allowIntegerValues: false)
-    {
-    }
 }
 
 public sealed record FeedSubscribeRequest(Guid InstanceId, Guid SubscriptionId, FeedKind Kind);

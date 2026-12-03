@@ -56,6 +56,22 @@ public sealed class PayloadRecordStrictnessTests
         withDefault.Should().BeEmpty("a defaulted parameter is optional on the wire, and an absent member must be refused");
     }
 
+    [Fact]
+    public void No_wire_record_has_a_settable_member_that_is_not_a_constructor_parameter()
+    {
+        var outside = WireRecordTypes()
+            .SelectMany(type =>
+            {
+                var parameters = type.GetConstructors().SelectMany(constructor => constructor.GetParameters()).Select(parameter => parameter.Name!).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                return type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
+                    .Where(property => property.SetMethod is { IsPublic: true } && !parameters.Contains(property.Name))
+                    .Select(property => $"{type.Name}.{property.Name}");
+            })
+            .ToList();
+
+        outside.Should().BeEmpty("a member outside the constructor is optional on the wire, and an absent member must be refused");
+    }
+
     private static List<Type> WireRecordTypes() => Protocol.GetTypes()
         .Where(type => type.Namespace == typeof(PoolPluginJson).Namespace && type.IsSealed && !type.IsAbstract && type.GetMethod("<Clone>$") is not null)
         .ToList();

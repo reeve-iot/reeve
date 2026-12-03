@@ -524,6 +524,23 @@ public sealed class FeedHostEndpointsTests
         (bound.State.Subscriptions + bound.Typed.Subscriptions).Should().Be(0);
     }
 
+    [Theory]
+    [InlineData("0")]
+    [InlineData("7")]
+    [InlineData("\"1\"")]
+    public async Task A_numeric_kind_that_arrives_as_raw_json_is_refused_as_malformed_and_opens_nothing(string kind)
+    {
+        await using var rig = await FeedEndpointRig.StartAsync();
+        var bound = rig.Bind();
+        var payload = $$"""{"instanceId":"{{bound.Binding.InstanceId}}","subscriptionId":"{{Guid.NewGuid()}}","kind":{{kind}}}""";
+
+        var code = await CodeOfAsync(() => rig.SubscribeRawAsync(bound, payload));
+
+        code.Should().Be(PoolCallCodes.MalformedRequest);
+        rig.Handles.Count<PooledFeedSubscription>(bound.Binding).Should().Be(0);
+        (bound.State.Subscriptions + bound.Typed.Subscriptions).Should().Be(0);
+    }
+
     [Fact]
     public async Task A_pool_that_fails_the_handler_gets_a_rate_limited_warning_and_the_next_update_arrives()
     {

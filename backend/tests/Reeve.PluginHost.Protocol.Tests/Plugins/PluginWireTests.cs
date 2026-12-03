@@ -96,28 +96,15 @@ public sealed class PluginWireTests
     {
         var request = kind switch
         {
-            DeviceEventRequest.Discovered => new DeviceEventRequest(InstanceId, kind, "src") { ObservedAtUtc = Observed, Device = DiscoveredSamples()["DiscoveredUnknownDevice"] },
-            DeviceEventRequest.RawState => new DeviceEventRequest(InstanceId, kind, "src") { ObservedAtUtc = Observed, RawPayload = "{\"on\":true}" },
-            DeviceEventRequest.State => new DeviceEventRequest(InstanceId, kind, "src")
-            {
-                ObservedAtUtc = Observed,
-                StateJson = "{\"isOn\":true}",
-                CanonicalState = PoolCanonicalStates.ToWire(
-                    new FanDevice(InstanceId, "src", "Fan", true, Observed, true) { ReportedKeys = new HashSet<string> { "isOn" } }),
-            },
-            DeviceEventRequest.Capabilities => new DeviceEventRequest(InstanceId, kind, "src")
-            {
-                ObservedAtUtc = Observed,
-                Descriptor = new CapabilityAvailabilityDescriptor(DeviceType.Fan,
-                    [new CapabilityAvailability("isOn", CapabilityKind.Toggle, true, "Power")]),
-            },
-            DeviceEventRequest.Availability => new DeviceEventRequest(InstanceId, kind, "src") { ObservedAtUtc = Observed, Online = false },
-            DeviceEventRequest.Occurred => new DeviceEventRequest(InstanceId, kind, "src")
-            {
-                ObservedAtUtc = Observed,
-                Event = new DeviceEventOccurredEvent(InstanceId, DeviceEventTypeTokens.ButtonSingleClick, new DeviceEventPayload(ButtonIndex: 2), Observed),
-            },
-            _ => new DeviceEventRequest(InstanceId, kind, "src") { ObservedAtUtc = Observed },
+            DeviceEventRequest.Discovered => DeviceEventRequest.Create(InstanceId, kind, "src", observedAtUtc: Observed, device: DiscoveredSamples()["DiscoveredUnknownDevice"]),
+            DeviceEventRequest.RawState => DeviceEventRequest.Create(InstanceId, kind, "src", observedAtUtc: Observed, rawPayload: "{\"on\":true}"),
+            DeviceEventRequest.State => DeviceEventRequest.Create(InstanceId, kind, "src", observedAtUtc: Observed, stateJson: "{\"isOn\":true}", canonicalState: PoolCanonicalStates.ToWire(
+                    new FanDevice(InstanceId, "src", "Fan", true, Observed, true) { ReportedKeys = new HashSet<string> { "isOn" } })),
+            DeviceEventRequest.Capabilities => DeviceEventRequest.Create(InstanceId, kind, "src", observedAtUtc: Observed, descriptor: new CapabilityAvailabilityDescriptor(DeviceType.Fan,
+                    [new CapabilityAvailability("isOn", CapabilityKind.Toggle, true, "Power")])),
+            DeviceEventRequest.Availability => DeviceEventRequest.Create(InstanceId, kind, "src", observedAtUtc: Observed, online: false),
+            DeviceEventRequest.Occurred => DeviceEventRequest.Create(InstanceId, kind, "src", observedAtUtc: Observed, @event: new DeviceEventOccurredEvent(InstanceId, DeviceEventTypeTokens.ButtonSingleClick, new DeviceEventPayload(ButtonIndex: 2), Observed)),
+            _ => DeviceEventRequest.Create(InstanceId, kind, "src", observedAtUtc: Observed),
         };
 
         var read = RoundTrip(request);

@@ -144,6 +144,12 @@ internal sealed class FeedEndpointRig : IAsyncDisposable
             BindingMeta.Of(bound.Binding),
             CancellationToken.None);
 
+    public Task<JsonElement> SubscribeRawAsync(BoundFeeds bound, string payloadJson)
+    {
+        using var document = JsonDocument.Parse(payloadJson);
+        return Pair.B.CallAsync(FeedTargets.Subscribe, document.RootElement.Clone(), null, BindingMeta.Of(bound.Binding), CancellationToken.None);
+    }
+
     public Task<PoolEmpty> UnsubscribeAsync(BoundFeeds bound, Guid subscriptionId) =>
         Pair.B.CallAsync(
             FeedTargets.Unsubscribe,

@@ -199,7 +199,7 @@ public sealed class PooledPluginTests
         await WithinGuardAsync(
             rig.FromPoolAsync(
                 BaselineTargets.DeviceEvent,
-                new DeviceEventRequest(instance.InstanceId, DeviceEventRequest.Removed, Source),
+                DeviceEventRequest.Create(instance.InstanceId, DeviceEventRequest.Removed, Source),
                 PoolPluginJson.Default.DeviceEventRequest),
             "The device event of the pool");
         await instance.Events.Received(1).DeviceRemovedAsync(Source, Arg.Any<CancellationToken>());
@@ -507,7 +507,7 @@ public sealed class PooledPluginTests
         newer.Binding.Should().NotBeNull();
         await rig.FromPoolAsync(
             BaselineTargets.DeviceEvent,
-            new DeviceEventRequest(instanceId, DeviceEventRequest.Removed, Source),
+            DeviceEventRequest.Create(instanceId, DeviceEventRequest.Removed, Source),
             PoolPluginJson.Default.DeviceEventRequest);
         await newer.Events.Received(1).DeviceRemovedAsync(Source, Arg.Any<CancellationToken>());
         older.Events.ReceivedCalls().Should().BeEmpty();

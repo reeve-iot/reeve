@@ -645,11 +645,14 @@ machine name, so the two ends of one build agree; builds made on other machines 
 agree. A peer that reports only the version number is refused. The backend and the pool process load the protocol
 assembly of the same build.
 
-A payload record that the session deserializes is checked against its type: every member is required, even when it is
-nullable (then it is present as `null`), and a member that is not nullable does not accept `null`. A request that fails
-the check is answered with `malformed_request` and no handler runs. No constructor parameter of a wire record has a
-default value, because a default makes an absent member mean something; a test over every wire record fails for one, and
-the caller of a record passes every value. The same rule holds when a value is written: a `null` in a non-nullable member of a payload,
+A payload record that the session deserializes is checked against its type: every member of a record of the protocol
+library is required, even when it is nullable (then it is present as `null`), and a member that is not nullable does not
+accept `null`. A request that fails the check is answered with `malformed_request` and no handler runs. No constructor
+parameter of such a record has a default value and none has a settable member outside its constructor, because either
+makes an absent member mean something; a test over every wire record fails for one. A record that has many optional
+values, such as `DeviceEventRequest`, takes all of them in its constructor and offers a `Create` method with defaults for
+callers. The SDK and contract records that a wire record carries (device states, commands, descriptors) keep their own
+constructors and defaults. The same rule holds when a value is written: a `null` in a non-nullable member of a payload,
 for example a plugin factory that returns `null` for the description of a descriptor, is refused and not sent. A call
 whose request cannot be written fails with `malformed_request`, and a handler whose answer cannot be written answers
 `malformed_response`, not `handler_failed`. The message names the record type and the member, and never carries a value.
@@ -657,7 +660,9 @@ whose request cannot be written fails with `malformed_request`, and a handler wh
 Three more rules hold for every wire record, and a test enforces each. Every `byte[]` member travels as unpadded
 base64url text through one converter that every serializer context of the protocol library registers, so the escaping of
 a message never turns a `+` into six bytes and the size that fits a frame does not depend on the content. A string
-enum on the wire, `FeedKind` today, accepts its names only; a number, defined or not, is a malformed payload. A record
+enum on the wire (`FeedKind`, `DeviceType`, `CapabilityKind`, `UnmappedPropertyValueType` and `BasicTileVisibility`) accepts
+its names only, through a converter that each serializer context registers for the enums it reaches; a number, defined or
+not, is a malformed payload, and a test finds every string enum a context reaches. A record
 that holds a secret overrides `PrintMembers` so that the secret is absent from its text: the egress settings (the proxy
 password), the OAuth refresh context and its request (the client secret) and the OAuth token answer (the tokens). The
 test that lists these records also fails for a wire record with a member whose name says secret, password, token or
