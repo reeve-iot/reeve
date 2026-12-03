@@ -537,8 +537,8 @@ public sealed class PooledPluginFlowsTests
         rig.Serve(running, "/plugins/older-version.dll");
         var router = new PluginFlows(rig.InProcess, rig.Pooled, types, rig.Paths, rig.Instances);
 
-        await router.RepairStartAsync(running, TypeId, "repair", CancellationToken.None);
-        await router.RepairStartAsync(stopped, TypeId, "repair", CancellationToken.None);
+        await router.RepairStartAsync(running, TypeId, "repair", CancellationToken.None).WaitAsync(HangGuard);
+        await router.RepairStartAsync(stopped, TypeId, "repair", CancellationToken.None).WaitAsync(HangGuard);
 
         rig.Scope.Opened.Select(request => request.Grant.AssemblyPath).Should().Equal(rig.Path, rig.Path);
         rig.Scope.Opened.Select(request => request.SubjectId).Should().BeEquivalentTo([running, stopped]);
@@ -750,7 +750,7 @@ public sealed class PooledPluginFlowsTests
         (await start.Should().ThrowAsync<PooledPluginCallException>()).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
     }
 
-    private static PooledPluginFlows NewFlows(params PooledPlugin[] plugins)
+    private static GuardedFlows NewFlows(params PooledPlugin[] plugins)
     {
         var instances = Substitute.For<IPluginInstanceManager>();
         foreach (var plugin in plugins)
@@ -759,7 +759,39 @@ public sealed class PooledPluginFlowsTests
             instances.GetLoadedPlugin(plugin.InstanceId).Returns(plugin);
         }
 
-        return new PooledPluginFlows(Substitute.For<IPooledScopes>(), instances, Substitute.For<IPluginAssemblyPaths>(), TimeProvider.System, NullLogger<PooledPluginFlows>.Instance);
+        return new GuardedFlows(new PooledPluginFlows(Substitute.For<IPooledScopes>(), instances, Substitute.For<IPluginAssemblyPaths>(), TimeProvider.System, NullLogger<PooledPluginFlows>.Instance));
+    }
+
+    private sealed class GuardedFlows(PooledPluginFlows inner)
+    {
+        public Task<FlowAnswer<ConfigFlowStep>> ConfigStartAsync(string pluginTypeId, string assemblyPath, Guid subjectId, CancellationToken cancellationToken) =>
+            inner.ConfigStartAsync(pluginTypeId, assemblyPath, subjectId, cancellationToken).WaitAsync(HangGuard);
+
+        public Task<FlowAnswer<ConfigFlowResult>> ConfigSubmitAsync(
+            string pluginTypeId, string assemblyPath, string stepId, IReadOnlyDictionary<string, object?> answers, ConfigFlowContext context, Guid subjectId, TimeSpan bound, CancellationToken cancellationToken) =>
+            inner.ConfigSubmitAsync(pluginTypeId, assemblyPath, stepId, answers, context, subjectId, bound, cancellationToken).WaitAsync(HangGuard);
+
+        public Task ConfigEndedAsync(string pluginTypeId, string assemblyPath, string flowId, ConfigFlowEndReason reason, CancellationToken cancellationToken) =>
+            inner.ConfigEndedAsync(pluginTypeId, assemblyPath, flowId, reason, cancellationToken).WaitAsync(HangGuard);
+
+        public Task<FlowAnswer<ConfigFlowStep>> RepairStartAsync(Guid instanceId, string pluginTypeId, string assemblyPath, string repairFlowId, CancellationToken cancellationToken) =>
+            inner.RepairStartAsync(instanceId, pluginTypeId, assemblyPath, repairFlowId, cancellationToken).WaitAsync(HangGuard);
+
+        public Task<FlowAnswer<ConfigFlowResult>> RepairSubmitAsync(
+            string pluginTypeId, string assemblyPath, string stepId, IReadOnlyDictionary<string, object?> answers, RepairFlowContext context, TimeSpan bound, CancellationToken cancellationToken) =>
+            inner.RepairSubmitAsync(pluginTypeId, assemblyPath, stepId, answers, context, bound, cancellationToken).WaitAsync(HangGuard);
+
+        public IReadOnlyList<ActionEntry> Actions(Guid instanceId) => inner.Actions(instanceId);
+
+        public Task<FlowAnswer<ConfigFlowStep>> ActionStartAsync(Guid instanceId, string actionId, CancellationToken cancellationToken) =>
+            inner.ActionStartAsync(instanceId, actionId, cancellationToken).WaitAsync(HangGuard);
+
+        public Task<FlowAnswer<ConfigFlowResult>> ActionSubmitAsync(
+            string pluginTypeId, string stepId, IReadOnlyDictionary<string, object?> answers, InstanceActionContext context, TimeSpan bound, CancellationToken cancellationToken) =>
+            inner.ActionSubmitAsync(pluginTypeId, stepId, answers, context, bound, cancellationToken).WaitAsync(HangGuard);
+
+        public Task ActionEndedAsync(Guid instanceId, string actionId, string flowId, ConfigFlowEndReason reason, CancellationToken cancellationToken) =>
+            inner.ActionEndedAsync(instanceId, actionId, flowId, reason, cancellationToken).WaitAsync(HangGuard);
     }
 
     private static async Task FailsAtItsDeadline(Task task)
@@ -825,7 +857,7 @@ public sealed class PooledPluginFlowsTests
 
         public PooledPluginFlows Pooled { get; }
 
-        public PooledPluginFlows Flows => Pooled;
+        public GuardedFlows Flows => new(Pooled);
 
         public InProcessPluginFlows InProcess => new(
             new PluginRegistry(
