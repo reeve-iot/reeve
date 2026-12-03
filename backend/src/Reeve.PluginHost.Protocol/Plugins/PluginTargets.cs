@@ -76,4 +76,6 @@ public static class PluginCallCodes
     public const string PluginFailed = "plugin_failed";
     public const string PluginNotSupported = "plugin_not_supported";
     public const string ValueNotCarried = "value_not_carried";
+    public const string PluginArgumentInvalid = "plugin_argument_invalid";
+    public const string PluginForwardedAgain = "plugin_forwarded_again";
 }

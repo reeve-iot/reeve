@@ -10,4 +10,6 @@ internal sealed class LazyPoolReplicas(Func<IPoolReplicas> resolve) : IPoolRepli
 
     public Task<PoolReplica> WaitForLocalAsync(string poolId, CancellationToken cancellationToken) =>
         replicas.Value.WaitForLocalAsync(poolId, cancellationToken);
+
+    public void Abandon(PoolReplicaId replicaId, string reason) => replicas.Value.Abandon(replicaId, reason);
 }

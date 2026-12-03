@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Loading;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
@@ -167,14 +168,27 @@ internal sealed partial class PoolInstance(
         }
     }
 
-    public Task ResyncAsync(CancellationToken cancellationToken) =>
-        PluginCalls.RunAsync(Input(Capabilities.Input).TriggerResyncAsync, cancellationToken);
+    public Task ResyncAsync(bool forwarded, CancellationToken cancellationToken)
+    {
+        var input = Input(Capabilities.Input);
+        return PluginCalls.RunAsync(token => Marked(forwarded, () => input.TriggerResyncAsync(token)), cancellationToken);
+    }
 
-    public Task CommandAsync(RawCommandRequest request, CancellationToken cancellationToken) =>
-        PluginCalls.RunAsync(token => Input(Capabilities.Input).SendDeviceCommandAsync(request.DeviceSourceId, request.CommandName, request.PayloadJson, token), cancellationToken);
+    public Task CommandAsync(RawCommandRequest request, CancellationToken cancellationToken)
+    {
+        var input = Input(Capabilities.Input);
+        return PluginCalls.RunAsync(
+            token => Marked(request.Forwarded, () => input.SendDeviceCommandAsync(request.DeviceSourceId, request.CommandName, request.PayloadJson, token)),
+            cancellationToken);
+    }
 
-    public Task TypedCommandAsync(TypedCommandRequest request, CancellationToken cancellationToken) =>
-        PluginCalls.RunAsync(token => Input(Capabilities.TypedCommands).SendDeviceCommandAsync(request.DeviceSourceId, request.Command, token), cancellationToken);
+    public Task TypedCommandAsync(TypedCommandRequest request, CancellationToken cancellationToken)
+    {
+        var input = Input(Capabilities.TypedCommands);
+        return PluginCalls.RunAsync(
+            token => Marked(request.Forwarded, () => input.SendDeviceCommandAsync(request.DeviceSourceId, request.Command, token)),
+            cancellationToken);
+    }
 
     public async Task<RedescribeAnswer> RedescribeAsync(RedescribeRequest request, CancellationToken cancellationToken)
     {
@@ -199,6 +213,9 @@ internal sealed partial class PoolInstance(
         var results = await PluginCalls.RunAsync(token => sink.TestNotificationAsync(request.Title, request.Message, request.Level, request.UserId, token), cancellationToken).ConfigureAwait(false);
         return new TestNotifyResponse(results.ToList());
     }
+
+    private static Task Marked(bool forwarded, Func<Task> call) =>
+        forwarded ? PoolForwardedCall.RunAsync(call) : call();
 
     private Task InOwnerScope(Func<CancellationToken, Task> call, CancellationToken cancellationToken)
     {

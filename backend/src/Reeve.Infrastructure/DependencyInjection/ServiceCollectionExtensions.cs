@@ -895,6 +895,7 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<Microsoft.Extensions.Hosting.IHostApplicationLifetime>()));
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolReplicas>(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.DefaultPoolSupervisor>());
         services.AddPooledInstances();
+        Reeve.Infrastructure.Plugins.Pools.Leases.PoolLeaseRegistration.AddPoolLeases(services);
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.IPluginTypeDescriptorStore>(sp => new Reeve.Infrastructure.Plugins.Pools.Pooled.PluginTypeDescriptorStore(
             sp.GetRequiredService<IServiceScopeFactory>(),
             TimeProvider.System,

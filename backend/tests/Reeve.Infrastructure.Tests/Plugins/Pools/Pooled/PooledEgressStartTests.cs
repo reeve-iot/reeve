@@ -328,6 +328,10 @@ public sealed class PooledEgressStartTests
         public PoolReplica? Find(PoolReplicaId replicaId) =>
             !withdrawn && current.ReplicaId == replicaId && !current.Lost.IsCancellationRequested ? current : null;
 
+        public void Abandon(PoolReplicaId replicaId, string reason)
+        {
+        }
+
         public async Task<PoolReplica> WaitForLocalAsync(string poolId, CancellationToken cancellationToken)
         {
             if (withdrawn)

@@ -178,6 +178,28 @@ public sealed class PluginWireTests
     }
 
     [Fact]
+    public void A_call_from_a_backend_that_sends_no_forwarded_flag_is_not_forwarded()
+    {
+        var id = "0b9f6c34-8e1a-4d52-a7c3-5e2d9b1f4a68";
+
+        JsonSerializer.Deserialize($$"""{"instanceId":"{{id}}"}""", PoolPluginJson.Default.ResyncRequest)!.Forwarded.Should().BeFalse();
+        JsonSerializer.Deserialize($$"""{"instanceId":"{{id}}","deviceSourceId":"s","commandName":"c","payloadJson":"{}"}""", PoolPluginJson.Default.RawCommandRequest)!
+            .Forwarded.Should().BeFalse();
+    }
+
+    [Fact]
+    public void A_forwarded_flag_survives_the_round_trip_on_the_three_input_calls()
+    {
+        var id = Guid.Parse("0b9f6c34-8e1a-4d52-a7c3-5e2d9b1f4a68");
+        var command = new DeviceCommand(DeviceType.Light, [DeviceCommandValue.Toggle("isOn", true)]);
+
+        RoundTrip(new ResyncRequest(id, true)).Forwarded.Should().BeTrue();
+        RoundTrip(new RawCommandRequest(id, "s", "c", "{}", true)).Forwarded.Should().BeTrue();
+        RoundTrip(new TypedCommandRequest(id, "s", command, true)).Forwarded.Should().BeTrue();
+        RoundTrip(new ResyncRequest(id)).Forwarded.Should().BeFalse();
+    }
+
+    [Fact]
     public void An_unknown_member_is_refused()
     {
         var json = "{\"instanceId\":\"0b9f6c34-8e1a-4d52-a7c3-5e2d9b1f4a68\",\"extra\":1}";

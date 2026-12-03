@@ -8,6 +8,8 @@ using Microsoft.Extensions.Hosting;
 using NSubstitute;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Plugins.Pools.Leases;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Tests.Shared;
 using StackExchange.Redis;
 using Xunit;
@@ -40,6 +42,38 @@ public sealed class PoolRegistrationTests
 
         provider.GetRequiredService<IPoolProcessLauncher>().Should().BeOfType<DotnetPoolProcessLauncher>();
         provider.GetRequiredService<DefaultPoolSupervisor>().Should().NotBeNull();
+    }
+
+    [Fact]
+    public void The_lease_endpoints_and_the_lease_cleanup_are_built_from_the_real_registration()
+    {
+        using var provider = BuildLeaseProvider();
+
+        provider.GetServices<IPoolHostEndpoints>().Should().ContainSingle(endpoints => endpoints is LeaseHostEndpoints);
+        provider.GetServices<IPooledInstanceCleanup>().Should().ContainSingle(cleanup => cleanup is PooledLeases);
+        provider.GetRequiredService<PooledInstances>().Should().NotBeNull();
+    }
+
+    private static ServiceProvider BuildLeaseProvider()
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["BootstrapAdmin:InitialPassword"] = "not-a-real-password-just-long-enough",
+            ["ConnectionStrings:PrimaryDatabase"] = "Host=localhost;Database=reeve;Username=u;Password=p",
+            ["REPLICA_ID"] = "test-replica",
+            ["Authentication:Jwt:SigningKey"] = new string('j', 64),
+            ["Authentication:Oidc:StateSigningKey"] = new string('o', 64),
+            ["Redis:ConnectionString"] = "127.0.0.1:1",
+        }).Build();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<IConfiguration>(configuration);
+        services.AddInfrastructure(configuration, new StubEnvironment());
+        services.AddPermissivePluginGenerationGuard();
+        services.RemoveAll<IConnectionMultiplexer>();
+        services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
+        services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
+        return services.BuildServiceProvider();
     }
 
     private sealed class StubEnvironment : IWebHostEnvironment

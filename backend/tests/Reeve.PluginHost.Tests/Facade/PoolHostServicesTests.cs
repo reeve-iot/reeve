@@ -45,9 +45,7 @@ public sealed class PoolHostServicesTests
         IPluginHostServices host = services;
 
         host.TryGet<IOutputPluginLocator>().Should().BeNull();
-        host.TryGet<IPluginConnectionOwnership>().Should().BeNull();
         host.Has<IOutputPluginLocator>().Should().BeFalse();
-        host.Has<IPluginConnectionOwnership>().Should().BeFalse();
     }
 
     [Fact]

@@ -55,9 +55,9 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
             return new PoolEmpty();
         });
         session.Handle(PluginTargets.Health, instance, health, (request, _, token) => Find(request.InstanceId).HealthAsync(token));
-        session.Handle(PluginTargets.Resync, instance, empty, async (request, _, token) =>
+        session.Handle(PluginTargets.Resync, PoolPluginJson.Default.ResyncRequest, empty, async (request, _, token) =>
         {
-            await Find(request.InstanceId).ResyncAsync(token).ConfigureAwait(false);
+            await Find(request.InstanceId).ResyncAsync(request.Forwarded, token).ConfigureAwait(false);
             return new PoolEmpty();
         });
         session.Handle(PluginTargets.Command, PoolPluginJson.Default.RawCommandRequest, empty, async (request, _, token) =>
@@ -108,6 +108,8 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
 
     public async ValueTask DisposeAsync() => await StopAllAsync(CancellationToken.None).ConfigureAwait(false);
 
+    internal IReadOnlyCollection<Guid> InstanceIds => slots.Keys.ToArray();
+
     internal PoolHostServices? HostServicesOf(Guid instanceId) =>
         slots.TryGetValue(instanceId, out var slot) ? slot.TryHostServices() : null;
 
@@ -115,6 +117,9 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
 
     internal bool IsCreating(Guid instanceId) =>
         slots.TryGetValue(instanceId, out var slot) && slot.Presence == PoolInstanceSlot.SlotPresence.Present && slot.TryLive() is null;
+
+    internal PoolHostServices? HostServicesUnlessGone(Guid instanceId) =>
+        slots.TryGetValue(instanceId, out var slot) ? slot.TryHostServicesUnlessGone() : null;
 
     internal Task InvokePluginAsync(Guid instanceId, Func<CancellationToken, Task> call, CancellationToken cancellationToken)
     {
@@ -272,6 +277,7 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
             ContextCreated?.Invoke(context);
             var factory = PoolFactoryScan.Find(Assemble(context, request.AssemblyPath), request.PluginTypeId);
             var plugin = Create(factory, request, services);
+            services.Facades.Attach(plugin);
             return new PoolInstance(request.InstanceId, plugin, context, services, slot, services.RefreshContexts.Forward);
         }
         catch

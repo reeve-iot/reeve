@@ -341,6 +341,8 @@ public sealed class PooledEgressEndToEndTests : PooledManagerTestBase, IAsyncLif
 
         public PoolReplica? Find(PoolReplicaId replicaId) => Wrap(Replicas.Find(replicaId));
 
+        public void Abandon(PoolReplicaId replicaId, string reason) => Replicas.Abandon(replicaId, reason);
+
         public async Task<PoolReplica> WaitForLocalAsync(string poolId, CancellationToken cancellationToken) =>
             Wrap(await Replicas.WaitForLocalAsync(poolId, cancellationToken))!;
 

@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
+using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Instances;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -798,6 +799,76 @@ public sealed class PoolInstanceHostTests
 
         failure.Code.Should().Be(PluginCallCodes.PluginNotSupported);
     }
+
+    public enum InputCall
+    {
+        Resync,
+        Raw,
+        Typed,
+    }
+
+    public static TheoryData<InputCall> InputCalls => new(InputCall.Resync, InputCall.Raw, InputCall.Typed);
+
+    [Theory]
+    [MemberData(nameof(InputCalls))]
+    public async Task A_forwarded_call_runs_the_plugin_under_the_mark(InputCall call)
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        var probe = rig.NewProbe();
+        await rig.CreateAsync(rig.CreateRequest(id, probe, ("holder", "record")) with { Facades = [HostFacades.ConnectionOwnership] }).WaitAsync(HangGuard);
+
+        await SendAsync(rig, id, call, forwarded: true);
+
+        probe.Lines().Should().Contain("holder:PluginHolderUnavailableException:AlreadyForwarded");
+        rig.Recorded<HolderResyncRequest>().Should().BeEmpty();
+        rig.Recorded<HolderRawCommandRequest>().Should().BeEmpty();
+        rig.Recorded<HolderTypedCommandRequest>().Should().BeEmpty();
+    }
+
+    [Theory]
+    [MemberData(nameof(InputCalls))]
+    public async Task A_call_that_is_not_forwarded_runs_without_the_mark(InputCall call)
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        var probe = rig.NewProbe();
+        await rig.CreateAsync(rig.CreateRequest(id, probe, ("holder", "record")) with { Facades = [HostFacades.ConnectionOwnership] }).WaitAsync(HangGuard);
+
+        await SendAsync(rig, id, call, forwarded: false);
+        await SendAsync(rig, id, call, forwarded: true);
+        await SendAsync(rig, id, call, forwarded: false);
+
+        probe.Lines().Where(line => line.StartsWith("holder:", StringComparison.Ordinal)).Should().Equal(
+            "holder:ok",
+            "holder:PluginHolderUnavailableException:AlreadyForwarded",
+            "holder:ok");
+        (rig.Recorded<HolderResyncRequest>().Count + rig.Recorded<HolderRawCommandRequest>().Count + rig.Recorded<HolderTypedCommandRequest>().Count).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task An_argument_exception_and_a_refused_second_hop_cross_with_their_own_codes()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var invalid = Guid.NewGuid();
+        var again = Guid.NewGuid();
+        await rig.CreateAsync(rig.CreateRequest(invalid, null, ("holder", "rethrow"), ("holder-resource", "")) with { Facades = [HostFacades.ConnectionOwnership] }).WaitAsync(HangGuard);
+        await rig.CreateAsync(rig.CreateRequest(again, null, ("holder", "rethrow")) with { Facades = [HostFacades.ConnectionOwnership] }).WaitAsync(HangGuard);
+
+        var argument = await Assert.ThrowsAsync<PoolCallException>(() => rig.ResyncAsync(invalid).WaitAsync(HangGuard));
+        var secondHop = await Assert.ThrowsAsync<PoolCallException>(() => rig.ResyncForwardedAsync(again, true).WaitAsync(HangGuard));
+
+        argument.Code.Should().Be(PluginCallCodes.PluginArgumentInvalid);
+        secondHop.Code.Should().Be(PluginCallCodes.PluginForwardedAgain);
+    }
+
+    private static Task SendAsync(PoolRig rig, Guid id, InputCall call, bool forwarded) =>
+        (call switch
+        {
+            InputCall.Resync => rig.ResyncForwardedAsync(id, forwarded),
+            InputCall.Raw => rig.CommandForwardedAsync(id, "dev-1", "echo", "{}", forwarded),
+            _ => rig.TypedCommandForwardedAsync(id, "dev-1", DeviceCommand.Single(DeviceType.Switch, DeviceCommandValue.Toggle("power", true)), forwarded),
+        }).WaitAsync(HangGuard);
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static async Task<string> FailedCreateCodeAsync(PoolRig rig)

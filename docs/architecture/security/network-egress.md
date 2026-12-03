@@ -175,7 +175,9 @@ The user name is the instance id (format `N`). The password is 32 random bytes, 
 instance and kept in memory only. The backend opens the credentials before it creates the instance in the pool
 and sends them with the create request, together with the proxy's address, the connect timeout and the client's
 response buffer cap. They stop authenticating when the instance is disposed, when its start fails or is cancelled, and
-when the pool is lost, and the connections opened with them are closed at that moment. A restart draws a new password.
+when the replica's `Lost` is signalled, which on a lost session or an abandoned replica is after the pool process has
+exited or the 5 s exit wait has passed, and the connections opened with them are closed at that moment. A restart draws
+a new password.
 The credentials are valid on the replica that supervises the instance: another replica's proxy knows nothing of them.
 
 A connection is judged in this order, and the first failure ends it:

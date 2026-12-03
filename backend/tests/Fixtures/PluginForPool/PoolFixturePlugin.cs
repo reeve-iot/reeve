@@ -134,14 +134,15 @@ public sealed partial class PoolFixturePlugin : IInputPlugin, INotificationSink
         return new PluginHealthReport(_status, null, DateTimeOffset.UtcNow);
     }
 
-    public Task TriggerResyncAsync(CancellationToken cancellationToken)
+    public async Task TriggerResyncAsync(CancellationToken cancellationToken)
     {
         Probe("resync");
-        return Task.CompletedTask;
+        await HolderCallAsync((ownership, resource) => ownership.TriggerResyncOnHolderAsync(resource, cancellationToken));
     }
 
     public async Task SendDeviceCommandAsync(string deviceSourceId, string commandName, string payloadJson, CancellationToken cancellationToken)
     {
+        await HolderCallAsync((ownership, resource) => ownership.SendDeviceCommandToHolderAsync(resource, deviceSourceId, commandName, payloadJson, cancellationToken));
         switch (commandName)
         {
             case "set-health":
@@ -175,6 +176,7 @@ public sealed partial class PoolFixturePlugin : IInputPlugin, INotificationSink
             throw new NotSupportedException("typed commands are refused");
         }
 
+        await HolderCallAsync((ownership, resource) => ownership.SendDeviceCommandToHolderAsync(resource, deviceSourceId, command, cancellationToken));
         var isOn = command.Values.FirstOrDefault()?.BoolValue ?? false;
         await _host.DeviceEvents.DeviceStateChangedAsync(deviceSourceId, SwitchState(deviceSourceId, isOn), null, cancellationToken);
     }

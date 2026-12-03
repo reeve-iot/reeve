@@ -13,8 +13,7 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   commands, observation and endpoint resolution, and peer calls in both directions. `TryGet<T>()` answers `null`
   exactly when the grant does not hold the facade, the checks run in the backend as for a plugin that runs there, and a
   refusal reaches the plugin as the exception type the SDK documents. A value or an answer larger than 1 MiB fails the
-  call with an error that names the limit, and `IOutputPluginLocator` and `IPluginConnectionOwnership` are not
-  available in the pool. See
+  call with an error that names the limit, and `IOutputPluginLocator` is not available in the pool. See
   [a pooled plugin's host services](docs/architecture/plugins.md#a-pooled-plugins-host-services).
 - A plugin listed in `Plugins:Pools:Default:Types` can hold `http.outbound`: its vended `IHttpEgress` client and
   `IHostTlsTrust` run in the pool process, and every request goes through a SOCKS5 proxy each replica runs on
@@ -33,6 +32,14 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   under a deadline of 30 s, an instance holds at most 8 subscriptions, an update larger than one frame is dropped, and
   a relaunched pool subscribes again from the instance's start. See
   [the device state feeds](docs/architecture/plugins.md#a-pooled-instances-device-state-feeds).
+- A plugin listed in `Plugins:Pools:Default:Types` holds connection leases through `IPluginConnectionOwnership`
+  without a grant, as a plugin in the backend does: the backend replica that runs the pool holds the mutex for it, and
+  `SendDeviceCommandToHolderAsync` and `TriggerResyncOnHolderAsync` reach the lease holder from the pool with a 45 s
+  deadline. `TryAcquireAsync` throws until the instance has been created, and an instance holds at most 256 leases. A
+  pool that does not acknowledge a lost lease within 2 s is killed and restarted, and the instances of a lost pool
+  restart once its process has exited or after 5 s. With a type listed, the host refuses to start when the
+  `ClusterMutex` timing leaves less than 10 s of validity after a renewal interval. See
+  [a pooled plugin's connection lease](docs/architecture/plugins.md#a-pooled-plugin-holds-its-connection-lease-through-the-backend).
 
 ### Fixed
 

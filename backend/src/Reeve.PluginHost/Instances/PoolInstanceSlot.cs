@@ -67,6 +67,7 @@ internal sealed class PoolInstanceSlot(Guid instanceId, Action<PoolInstanceSlot>
             state = SlotState.Live;
         }
 
+        services?.Facades.MarkPublished();
         creation.TrySetResult();
     }
 
@@ -102,6 +103,14 @@ internal sealed class PoolInstanceSlot(Guid instanceId, Action<PoolInstanceSlot>
         lock (gate)
         {
             return state == SlotState.Live ? hostServices : null;
+        }
+    }
+
+    public PoolHostServices? TryHostServicesUnlessGone()
+    {
+        lock (gate)
+        {
+            return state == SlotState.Gone ? null : hostServices;
         }
     }
 

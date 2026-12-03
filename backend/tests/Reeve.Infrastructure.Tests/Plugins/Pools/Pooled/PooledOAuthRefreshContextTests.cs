@@ -209,6 +209,8 @@ public sealed class PooledOAuthRefreshContextTests
 
         public PoolReplica? Find(PoolReplicaId replicaId) => inner.Find(replicaId);
 
+        public void Abandon(PoolReplicaId replicaId, string reason) => inner.Abandon(replicaId, reason);
+
         public async Task<PoolReplica> WaitForLocalAsync(string poolId, CancellationToken cancellationToken)
         {
             if (Interlocked.Exchange(ref served, 1) == 0)

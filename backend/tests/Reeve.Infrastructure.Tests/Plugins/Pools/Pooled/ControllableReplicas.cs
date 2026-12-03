@@ -28,6 +28,16 @@ internal sealed class ControllableReplicas : IPoolReplicas, IDisposable
         }
     }
 
+    public List<(PoolReplicaId ReplicaId, string Reason)> Abandoned { get; } = [];
+
+    public void Abandon(PoolReplicaId replicaId, string reason)
+    {
+        lock (gate)
+        {
+            Abandoned.Add((replicaId, reason));
+        }
+    }
+
     public async Task<PoolReplica> WaitForLocalAsync(string poolId, CancellationToken cancellationToken)
     {
         Task<PoolReplica> waiting;

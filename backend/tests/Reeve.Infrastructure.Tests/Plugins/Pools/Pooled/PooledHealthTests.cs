@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using Microsoft.Extensions.Time.Testing;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Messages;
@@ -127,6 +128,20 @@ public sealed class PooledHealthTests
         var report = instance.Plugin.GetHealth();
         report.Status.Should().Be(PluginHealthStatus.Unhealthy);
         report.Message.Should().StartWith("The plugin's health getter threw ").And.Contain("health refused");
+    }
+
+    [Theory]
+    [InlineData(PluginCallCodes.PluginArgumentInvalid)]
+    [InlineData(PluginCallCodes.PluginForwardedAgain)]
+    public async Task A_health_getter_failing_with_a_plugin_code_reports_unhealthy_with_the_getters_message(string code)
+    {
+        var health = new PooledHealth(() => throw new PoolCallException(code, "the getter refused"), new FakeTimeProvider());
+
+        health.Read();
+        await health.Settled.WaitAsync(HangGuard);
+
+        health.Current.Status.Should().Be(PluginHealthStatus.Unhealthy);
+        health.Current.Message.Should().Be("The plugin's health getter threw the getter refused");
     }
 
     [Fact]

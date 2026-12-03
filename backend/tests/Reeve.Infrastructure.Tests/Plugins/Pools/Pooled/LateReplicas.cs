@@ -15,6 +15,8 @@ internal sealed class LateReplicas(IPoolReplicas inner) : IPoolReplicas
 
     public PoolReplica? Find(PoolReplicaId replicaId) => appears.Task.IsCompleted ? inner.Find(replicaId) : null;
 
+    public void Abandon(PoolReplicaId replicaId, string reason) => inner.Abandon(replicaId, reason);
+
     public async Task<PoolReplica> WaitForLocalAsync(string poolId, CancellationToken cancellationToken)
     {
         asked.TrySetResult();

@@ -74,12 +74,19 @@ public static class ClusterCaptureComposition
         private sealed class Handle(ConcurrentDictionary<string, object> held, string key, object owner) : IClusterMutex
         {
             private readonly CancellationTokenSource lost = new();
+            private TimeSpan remaining = TimeSpan.FromSeconds(27);
 
             public string Key => key;
 
             public string Token => "in-process";
 
             public CancellationToken Lost => lost.Token;
+
+            public TimeSpan RemainingValidity
+            {
+                get => lost.IsCancellationRequested ? TimeSpan.Zero : remaining;
+                set => remaining = value;
+            }
 
             public Task<bool> IsValidAsync(CancellationToken cancellationToken = default) => Task.FromResult(!lost.IsCancellationRequested);
 

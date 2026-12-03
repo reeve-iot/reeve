@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.Cluster;
 using Reeve.PluginHost.Egress;
 using Reeve.PluginHost.Feeds;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -14,8 +15,10 @@ internal sealed partial class PoolFacades : IAsyncDisposable
     private readonly Dictionary<Type, Registration> registrations = [];
     private readonly List<object> created = [];
     private readonly ILogger logger;
+    private IReevePlugin? plugin;
     private readonly List<IAsyncDisposable> owned = [];
     private bool disposed;
+    private bool published;
 
     public PoolFacades(CreateInstanceRequest request, HostCalls calls, TimeProvider timeProvider, ILogger logger, ILogger? pluginLogger = null)
     {
@@ -34,6 +37,7 @@ internal sealed partial class PoolFacades : IAsyncDisposable
         Add<IWorkloadObservationView>(HostFacades.WorkloadObservation, () => new PoolWorkloadObservationView(request.InstanceId, calls));
         Add<IWorkloadEndpointResolver>(HostFacades.WorkloadEndpoints, () => new PoolWorkloadEndpointResolver(request.InstanceId, calls));
         Add<IPeerPluginInvoke>(HostFacades.Peers, () => new PoolPeerInvoke(request.InstanceId, calls));
+        Add<IPluginConnectionOwnership>(HostFacades.ConnectionOwnership, () => new PoolConnectionOwnership(request.InstanceId, calls, timeProvider, logger, published));
         PoolEgressFacades.Register(this, request, calls, timeProvider, pluginLogger ?? logger);
         Add<IObjectStorageAccess>(HostFacades.Storage, () => new PoolObjectStorageAccess(new PoolObjectStorage(request.InstanceId, calls, timeProvider)));
         Add<PoolStateFeeds>(HostFacades.DevicesRead, () => new PoolStateFeeds(request.InstanceId, calls, pluginLogger ?? logger));
@@ -50,6 +54,8 @@ internal sealed partial class PoolFacades : IAsyncDisposable
     public T? TryGet<T>()
         where T : class
     {
+        object stub;
+        IReevePlugin? attachTo = null;
         lock (gate)
         {
             if (!registrations.TryGetValue(typeof(T), out var registration) || !granted.Contains(registration.FacadeName))
@@ -66,9 +72,59 @@ internal sealed partial class PoolFacades : IAsyncDisposable
 
                 registration.Stub = registration.Create();
                 created.Add(registration.Stub);
+                attachTo = plugin;
             }
 
-            return (T)registration.Stub;
+            stub = registration.Stub;
+        }
+
+        if (attachTo is not null && stub is PoolConnectionOwnership ownership)
+        {
+            ownership.Attach(attachTo);
+        }
+
+        return (T)stub;
+    }
+
+    internal void MarkPublished()
+    {
+        PoolConnectionOwnership? ownership;
+        lock (gate)
+        {
+            published = true;
+            ownership = registrations.TryGetValue(typeof(IPluginConnectionOwnership), out var registration)
+                ? registration.Stub as PoolConnectionOwnership
+                : null;
+        }
+
+        ownership?.MarkReady();
+    }
+
+    internal void Attach(IReevePlugin created)
+    {
+        PoolConnectionOwnership? ownership;
+        lock (gate)
+        {
+            if (disposed)
+            {
+                return;
+            }
+
+            plugin = created;
+            ownership = registrations.TryGetValue(typeof(IPluginConnectionOwnership), out var registration)
+                ? registration.Stub as PoolConnectionOwnership
+                : null;
+        }
+
+        ownership?.Attach(created);
+    }
+
+    internal T? TryGetCreated<T>()
+        where T : class
+    {
+        lock (gate)
+        {
+            return registrations.TryGetValue(typeof(T), out var registration) ? registration.Stub as T : null;
         }
     }
 
@@ -84,6 +140,7 @@ internal sealed partial class PoolFacades : IAsyncDisposable
             }
 
             disposed = true;
+            plugin = null;
             stubs = created.ToList();
             pieces = owned.ToList();
         }

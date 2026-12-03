@@ -138,7 +138,9 @@ host abandons the call and faults the instance.
 
 Every in-process plugin loads on every replica, so a plugin keeps no device state in memory. It takes the
 connection-ownership lease before opening a long-lived connection, polls it, and self-fences when it is lost. A
-probe failure counts as lease loss. Do not build a leader election on the broker or the distributed cache.
+probe failure counts as lease loss. A pooled plugin gets the same lease through the backend, with the differences
+listed in [plugin authoring](../development/plugin-authoring.md#connection-ownership). Do not build a leader election on
+the broker or the distributed cache.
 
 ### What the host keeps from a load context keeps the context
 
@@ -286,11 +288,13 @@ keeps a pool process alive to wait for the other.
 ### The backend never blocks on a pool call
 
 Every call into a pool is awaited with a deadline and a cancellation token, and the deadline covers the time the call
-waits for a free place at the gate: lifecycle, dispose, driver, notification, peer and state feed delivery calls carry 30 s and a
-health refresh 2 s. No `.Result`, `.Wait()` or `GetAwaiter().GetResult()` in the backend waits for one, and no lock is held
-across a pool call or across a plugin's `StartAsync` and `StopAsync`. The pool blocks in seven places, the data
-protector, `IPeerPluginInvoke.GetPeers()`, `OAuthRefreshContextRegistry.Register` and `Remove`, `Subscribe` of the two
-device state feeds, `Limits` of the object storage and the fetch of the operator's trusted CA roots by `IHostTlsTrust`, because the plugin contract is synchronous there.
+waits for a free place at the gate: lifecycle, dispose, driver, notification, peer and state feed delivery calls carry
+30 s and a health refresh and the loss notice of a connection lease 2 s. No `.Result`, `.Wait()` or
+`GetAwaiter().GetResult()` in the backend waits for one, and no lock is held across a pool call or across a plugin's
+`StartAsync` and `StopAsync`. The pool blocks in seven places, the data protector, `IPeerPluginInvoke.GetPeers()`,
+`OAuthRefreshContextRegistry.Register` and `Remove`, `Subscribe` of the two device state feeds, `Limits` of the object
+storage and the fetch of the operator's trusted CA roots by `IHostTlsTrust`, because the plugin contract is synchronous
+there.
 
 ### A host endpoint resolves its instance within the calling replica
 
@@ -336,8 +340,10 @@ error message or error data on either side; an error about a value names its typ
 A call from a pool that a plugin awaits and that can run long, such as a peer call, an awaited workload command or a
 catch-up, carries the owner and no lane, so it neither waits behind the instance's log entries and device events nor
 holds them up, and two pooled plugins that call each other never wait on each other's lanes. A call that carries a
-timeout of its own has a deadline of that timeout plus 10 s, and every other call has 30 s. Each instance has at most 16
-outstanding calls in each direction, so a long call cannot take the places of other instances.
+timeout of its own has a deadline of that timeout plus 10 s, and every other call has 30 s, except the lease check with
+5 s and the holder calls with 45 s. Each instance has at most 16 outstanding calls in each direction, and its lease
+calls and its holder calls have 16 of their own, so a long call cannot take the places of other instances or of the
+lease check.
 
 ### The pool never resolves a name it sends to the proxy
 
@@ -351,7 +357,9 @@ protocol error.
 
 The pool egress proxy offers username and password authentication and no other method, even when a client offers
 only "no authentication". Credentials are per instance and per start, held in memory, and refused once the instance
-is disposed, its start fails or is cancelled, its binding is replaced or the pool is lost, and the connections opened with them end at that moment. A connection is
+is disposed, its start fails or is cancelled, its binding is replaced or the replica's `Lost` is signalled, which on a
+lost session or an abandoned replica is after the pool process has exited or the 5 s exit wait has passed, and the
+connections opened with them end at that moment. A connection is
 judged against the grant of the instance its credentials name, never against anything the client sends. The proxy
 listens on loopback.
 
@@ -685,7 +693,7 @@ Membership, liveness and each replica's build come only from the library's membe
 
 `IClusterMutexProvider` is the per-key mutex. It lives for `ClusterMutex:TimeToLive` (default 30 s) and renews every `ClusterMutex:RenewInterval` (default 10 s). `TryAcquireAsync` answers `null` when the key is held or the replica is not serving, and a database error throws. Treat both as transient and retry. There is no re-entry.
 
-`Lost` is final and never re-arms. It fires at fence step 0, at drain start, on a renewal answered `Ended` or `NotServing`, when the validity deadline passes, and on disposal. Code that holds a mutex checks `Lost` or `IsValidAsync` before each effect and releases when `Lost` fires. A mutex that read invalid stays invalid, so the holder acquires a new one. A crashed holder's key frees at its time to live.
+`Lost` is final and never re-arms. It fires at fence step 0, at drain start, on a renewal answered `Ended` or `NotServing`, when the validity deadline passes, and on disposal. Code that holds a mutex checks `Lost` or `IsValidAsync` before each effect and releases when `Lost` fires. `RemainingValidity` is the time until the validity deadline, counted from the start of the acquire or of the last successful renewal, and zero once `Lost` fires; a peer cannot take the slot while it is above zero. A read at or past the deadline fires `Lost` on the reading thread, so `IsValidAsync` and `RemainingValidity` are never read under a lock. A mutex that read invalid stays invalid, so the holder acquires a new one. A crashed holder's key frees at its time to live.
 
 ### The tenure contract
 
@@ -714,7 +722,16 @@ How each kind of holder learns of the loss:
 - Camera viewer and event-media slots renew every 10 s. A fenced replica is refused, and the fence aborts the socket at step 4.
 - The OIDC refresh lease is held for one provider call, at most `IdpTimeout` (10 s).
 - Plugin connections either observe `Lost` or poll `IsStillOwnedAsync`.
+- A pooled plugin's connection learns of the loss from the backend, which sends the notice at once with a 2 s deadline and kills a pool that does not acknowledge it, so the pool's copy of the lease is told, or the process is killed, within 2 s of the backend's mutex being lost. When the backend cannot tell it, the copy ends at its own deadline, at most the remaining validity of the mutex counted from the moment the pool asked, and at once when the session ends. The pool never outlasts the backend's mutex, and `IsStillOwnedAsync` in a pool is a local clock check.
 - Plugin flows are not a tenure. Every step write and end is conditioned on the recorded owner and refused with `FLOW_OWNER_BUSY` otherwise.
+
+### A pooled lease is released only when its pool cannot act on it
+
+Code that releases a connection lease held for a pooled instance does so only on one of these facts: the pool released it, the pool acknowledged that it is lost, no check from the pool listed it for `ClusterMutex:TimeToLive` (the pool's own deadline has passed), or the pool process has exited. Never release on the replica being unpublished alone. A killed pool process is waited for at most 5 s and the replica's `Lost` token is signalled after that wait; when the process has not exited by then it is logged at Error and the leases are released anyway, the one case in which a release can come while the process could still run. While the host is stopping, `Lost` is signalled before the process is gone, so leave the lease to lapse at its time to live, and never abandon a pool over a loss notice it did not acknowledge: its instances are being stopped together and the notice can expire in their queue. Count a pool-side deadline from the moment the question was sent, never from the answer. Keep the mutex timing at 10 s of validity or more after a renewal interval, because a pool checks every 5 s; the host refuses to start otherwise when `Plugins:Pools:Default:Types` lists a type.
+
+### The forwarded mark travels in the request
+
+A wire call that carries a plugin input call into a pool carries the forwarded flag (`Forwarded` on resync, raw command and typed command). The pool marks the plugin's async flow for the length of the call and refuses a holder member called inside it without a host call. Never rely on the backend's ambient state across the session.
 
 ### Exclusive work stops while the replica is fenced
 

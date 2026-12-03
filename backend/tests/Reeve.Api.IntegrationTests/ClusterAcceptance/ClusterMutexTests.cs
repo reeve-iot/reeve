@@ -97,6 +97,51 @@ public sealed class ClusterMutexTests(ClusterAcceptanceFactory factory)
         });
     }
 
+    [Fact]
+    public async Task The_remaining_validity_ends_before_the_slot_can_be_taken()
+    {
+        await RunAsync("mutex-validity", ShortTiming, async holder =>
+        {
+            var key = NewKey();
+            var mutex = await ProviderOf(holder.Services).TryAcquireAsync(key);
+            mutex.Should().NotBeNull();
+            var peer = ProviderOf(factory.Services);
+            using var cadence = new PeriodicTimer(TimeSpan.FromMilliseconds(700));
+
+            try
+            {
+                for (var reads = 0; reads < 8; reads++)
+                {
+                    await cadence.WaitForNextTickAsync();
+                    var remaining = mutex!.RemainingValidity;
+                    var slotLeft = await SlotLeftAsync(key);
+
+                    remaining.Should().BeGreaterThan(TimeSpan.Zero, "renewals keep restoring the validity");
+                    remaining.Should().BeLessThan(slotLeft, "the holder's deadline ends before the slot does");
+                    var taken = await peer.TryAcquireAsync(key);
+                    if (taken is not null)
+                    {
+                        await DisposeQuietlyAsync(taken);
+                    }
+
+                    taken.Should().BeNull("the slot is held while the holder still reads validity above zero");
+                }
+
+                mutex!.Lost.IsCancellationRequested.Should().BeFalse();
+            }
+            finally
+            {
+                await DisposeQuietlyAsync(mutex!);
+            }
+
+            mutex!.RemainingValidity.Should().Be(TimeSpan.Zero, "a disposed mutex is lost");
+        });
+    }
+
+    private Task<TimeSpan> SlotLeftAsync(string key) =>
+        AcceptanceSupport.ScalarAsync<TimeSpan>(
+            factory, "SELECT max(expires_at) - clock_timestamp() FROM reeve_cluster.slot WHERE key = @key", ("key", key));
+
     private async Task<long> ValidSlotsAsync(string key) =>
         await AcceptanceSupport.ScalarAsync<long>(
             factory, "SELECT count(*) FROM reeve_cluster.slot WHERE key = @key AND expires_at > clock_timestamp()", ("key", key));

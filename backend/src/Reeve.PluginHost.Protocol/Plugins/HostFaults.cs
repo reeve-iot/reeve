@@ -17,6 +17,7 @@ public static class HostFacades
     public const string HttpEgress = "http.egress";
     public const string TlsTrust = "tls.trust";
     public const string Storage = "storage";
+    public const string ConnectionOwnership = "connection.ownership";
 }
 
 public static class HostFaultCodes

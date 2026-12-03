@@ -7,4 +7,6 @@ public interface IPoolReplicas
     PoolReplica? Find(PoolReplicaId replicaId);
 
     Task<PoolReplica> WaitForLocalAsync(string poolId, CancellationToken cancellationToken);
+
+    void Abandon(PoolReplicaId replicaId, string reason);
 }

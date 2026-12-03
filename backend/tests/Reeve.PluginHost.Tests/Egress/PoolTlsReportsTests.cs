@@ -153,14 +153,13 @@ public sealed class PoolTlsReportsTests
     public async Task A_failed_send_is_dropped_and_the_next_report_is_still_sent()
     {
         await using var rig = new Rig();
-        var failing = true;
-        rig.Backend.Before = (_, _, _) => failing
+        var sends = 0;
+        rig.Backend.Before = (_, _, _) => Interlocked.Increment(ref sends) == 1
             ? throw new PoolCallException(HostFaultCodes.HostFailed, "the backend failed")
             : Task.CompletedTask;
 
         rig.Reports.Accepted("first.test", 443);
         await rig.Backend.WaitForCallsAsync(EgressTargets.TlsAccepted, 1);
-        failing = false;
         rig.Reports.Accepted("second.test", 443);
 
         await rig.Backend.WaitForCallsAsync(EgressTargets.TlsAccepted, 2);
@@ -173,14 +172,13 @@ public sealed class PoolTlsReportsTests
     public async Task An_acceptance_whose_send_failed_is_sent_when_the_host_is_accepted_again()
     {
         await using var rig = new Rig();
-        var failing = true;
-        rig.Backend.Before = (_, _, _) => failing
+        var sends = 0;
+        rig.Backend.Before = (_, _, _) => Interlocked.Increment(ref sends) == 1
             ? throw new PoolCallException(HostFaultCodes.HostFailed, "the backend failed")
             : Task.CompletedTask;
 
         rig.Reports.Accepted("granted.test", 443);
         await rig.Backend.WaitForCallsAsync(EgressTargets.TlsAccepted, 1);
-        failing = false;
         await Guarded.For(AcceptUntilSentTwiceAsync(rig), "the repeated acceptance");
 
         await rig.DisposeAsync();

@@ -13,6 +13,8 @@ internal sealed class ObservedReplicas(IPoolReplicas inner) : IPoolReplicas
 
     public PoolReplica? Find(PoolReplicaId replicaId) => inner.Find(replicaId);
 
+    public void Abandon(PoolReplicaId replicaId, string reason) => inner.Abandon(replicaId, reason);
+
     public async Task<PoolReplica> WaitForLocalAsync(string poolId, CancellationToken cancellationToken)
     {
         var replica = await inner.WaitForLocalAsync(poolId, cancellationToken).ConfigureAwait(false);

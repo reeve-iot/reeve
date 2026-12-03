@@ -134,6 +134,8 @@ internal sealed class MutexJournal
 
         public CancellationToken Lost => inner.Lost;
 
+        public TimeSpan RemainingValidity => inner.RemainingValidity;
+
         public Task<bool> IsValidAsync(CancellationToken cancellationToken = default) => inner.IsValidAsync(cancellationToken);
 
         public async ValueTask DisposeAsync()

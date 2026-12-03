@@ -404,5 +404,9 @@ internal sealed class FeedEndpointRig : IAsyncDisposable
 
         public Task<PoolReplica> WaitForLocalAsync(string poolId, CancellationToken cancellationToken) =>
             Task.FromResult(Current ?? throw new InvalidOperationException("The pool is not running."));
+
+        public void Abandon(PoolReplicaId replicaId, string reason)
+        {
+        }
     }
 }
