@@ -4,6 +4,8 @@ public static class PoolDeadlines
 {
     public static readonly TimeSpan Call = TimeSpan.FromSeconds(30);
 
+    public static readonly TimeSpan ScopeCloseWait = TimeSpan.FromSeconds(20);
+
     public static readonly TimeSpan Health = TimeSpan.FromSeconds(2);
 
     public static readonly TimeSpan LeaseCheckInterval = TimeSpan.FromSeconds(5);

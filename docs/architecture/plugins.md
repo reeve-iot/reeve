@@ -755,7 +755,9 @@ an abandoned call keeps its slot ending until the plugin returns. A dispose whos
 failure of the plugin's dispose at Warning with the instance id.
 
 The pool answers `plugin.create`, `plugin.start`, `plugin.stop`, `plugin.dispose`, `plugin.health`, the driver targets
-and the notification sink targets, then registers every endpoint set the pool process lists on the same session. The
+and the notification sink targets, then registers every endpoint set the pool process lists on the same session. It
+also answers the three targets of [type scopes](#a-type-scope-is-the-pools-home-of-code-that-is-not-an-instance), which
+have an endpoint list of their own. The
 host services of an instance are available from the moment its create succeeded until its dispose has ended, except for
 the dispose of a copy whose start was cancelled or ran out of time, which gets none ([the start
 path](#a-listed-type-starts-through-the-pool)). Each instance loads into its own collectible load context named
@@ -804,10 +806,70 @@ read.
 
 The pool retires a load context: it unloads it and then releases `System.Text.Json`'s type caches, by invoking the
 cache-clearing handler the serializer registers for metadata updates. It does so after an instance's dispose, after a
-create that fails and after a type is described. The serializer caches a plugin type in process-wide state whenever the
+create that fails, after a type is described and when a type context ends, as described for type scopes below. The serializer caches a plugin type in process-wide state whenever the
 pool serializes a plugin's value for the wire or the plugin serializes its own type by reflection, and a cached type
 keeps the unloaded context loaded until the next retire of any context releases the caches. After a release the next
 serialization of each type in the pool rebuilds that type's metadata.
+
+### A type scope is the pool's home of code that is not an instance
+
+Plugin code that is not an instance, such as a configuration flow or a workflow block of a plugin type, runs in a type
+scope. The backend opens and closes a scope with three targets, each answered `PoolEmpty`: `plugin.scope.open` carries
+an `OpenScopeRequest` of the binding id, the subject id and a `ScopeGrant`, `plugin.scope.close` carries a `ScopeRef`
+of the binding id, and `plugin.type.release` carries a `TypeReleaseRequest` of the plugin type id. A scope is addressed
+by its binding id, as an instance is, and its host services are built from the grant for the owner `PoolOwners.Type`
+of the plugin type, with an identity that is not an instance's: they register no state feeds and refuse a state feed
+subscription. No target that runs plugin code through a scope exists yet, so `PoolEndpointSets.Types`, the list of
+endpoint sets that may call into scopes, is empty; an endpoint set registers its targets through
+`PoolTypeHost.Handle`, and is given the session's instance host beside the type host, so that a handler of a later target can
+find the running instance whose id a scope has as its subject.
+
+A call into a scope names it in the request meta `binding`, like every call from the pool. `PoolTypeHost.Handle`
+resolves the scope from that meta before any plugin code runs and refuses the call `instance_unknown` when the meta holds
+no binding id in `N` format, when no scope of that id is open, or when the scope is closing or closed; the code is the
+one an unknown instance gets and only the message differs. A call that is admitted registers with its scope in the same
+step that checks the scope is open, runs on the thread pool and is awaited with the handler's cancellation token, as a
+call into an instance is, and it counts as running until the plugin's task has ended, not until the handler returned. A
+late call of a closed scope names a binding id that no scope holds any more, so it never reaches a scope that was opened
+after it. A failure of a `PoolCallException` that plugin code surfaces keeps its code, so a registration that cannot be
+created answers `factory_failed`.
+
+A scope belongs to a load context that every scope of the same plugin type and the same assembly SHA-256 shares: the
+type id is compared ignoring case and the pool does not hash the file, it keys on the SHA-256 the backend sent. The
+first open of such a pair loads the grant's assembly path into a new collectible load context (`PoolPluginLoadContext`)
+and a load failure is answered as it is for an instance, `assembly_not_loadable`, and leaves no context behind. Later
+opens of the pair reuse the context, so the scopes of one type share its statics and its registrations, and an instance
+never uses a type context. The context creates each non-abstract class of the plugin's assembly that is assignable to a
+requested type once, with its parameterless constructor, and returns the same objects to every later request; a
+constructor that throws is answered `factory_failed` with the full name of the class, the way a registration of an
+instance's assembly is. A type context holds one factory object for its type, as the in-process loader does: it is found with the scan an
+instance's create uses, on the first read, and every scope of the context reads the same object, while a type that
+the assembly does not export is answered `type_not_found`, a failing registration `factory_failed`, and the next read
+tries again. Opening a binding id that is open is refused `instance_exists`, and one whose close is still
+running `previous_copy_running`.
+
+`plugin.scope.close` marks the scope closed, so that no call starts any more, waits for the calls that were running for
+at most `PoolDeadlines.ScopeCloseWait` (20 s, read through the pool's `TimeProvider`, shorter than the 30 s call
+deadline so that the backend's close call outlives the wait), and then disposes the scope's host services, whose host
+calls close last: every later host call made through them throws `ObjectDisposedException` without reaching the
+backend. A call that is still running when the wait ends goes on in its context. Closing a binding that is not open
+answers success, and a second close of a scope that is closing awaits the first.
+
+A context is retired with `PoolPluginLoadContext.Retire` when it has no open scope and either it was superseded or its
+type was released; closing its last scope never retires it otherwise, so a scope opened later for the same assembly
+finds the statics and the registrations it left. An open of a pair makes that pair's context the current one of its
+type: every other context of the type is marked superseded and retired at once when it has no scope, or when its last
+scope closes. A superseded context that an open reaches again is current again. `plugin.type.release` takes the
+contexts of the type out of the table, so that no later open reaches them, and retires those that have no scope; the
+others are retired when their last scope closes. When the session ends the pool closes every scope, retires every
+context and opens no further scope, before it stops the instances.
+
+All of this runs under one lock of the type host, which is never held across a plugin call, a wait or a pool call. A
+scope has a lock of its own for its running calls and its closed flag; a call that starts and a close that begins are
+therefore ordered by it, the call either counted, so that the close waits for it, or refused. A scope counts toward its
+context until its close has ended, so a context is neither retired under a scope that still closes nor missed by an open
+that arrives meanwhile, and a release that arrives before an open leaves the open a new context, one that arrives after
+leaves the open's context alone.
 
 The backend reads the refusals of a slot as follows. `instance_exists` and `previous_copy_running` mean the previous
 copy of the instance has not left the pool yet, so a replacement for the same id is not started before the old object
@@ -840,7 +902,7 @@ the reserved limit would reach the other side's 64. At most 16 of the 48 are for
 many slow calls cannot take every slot from the others. There is one owner per unit of plugin code, and every owner
 string comes from `PoolOwners` in the protocol library: `PoolOwners.Instance` makes `instance:` and the instance id in
 `N` format, and `PoolOwners.Type` makes `type:` and the lower-cased plugin type id for the code of a plugin type that is
-not an instance, so that all code of one type shares the 16 places and the two kinds of owner never collide, whatever a
+not an instance, the owner of every host call of a type scope, so that all code of one type shares the 16 places and the two kinds of owner never collide, whatever a
 type id is spelled like. The owner of an instance is `PoolOwners.Instance`: every host service call of an
 instance, and the backend's command, resync, redescribe, notification and peer calls and state feed deliveries to it,
 carry it as owner, while the backend's create, start, stop and dispose calls, its health read and its
@@ -870,8 +932,8 @@ backend gives every call a deadline: 30 s for lifecycle calls, dispose, commands
 peer calls and state feed deliveries, and 2 s for a health refresh and for the loss notice.
 
 The deadlines that both sides must agree on live in `PoolDeadlines` of the protocol library, and each side reads them
-from there: the 30 s call deadline, the 2 s health deadline, and the lease check's 5 s interval and 5 s deadline with
-its 2 s margin. A deadline only one side uses stays beside the code that uses it.
+from there: the 30 s call deadline, the 2 s health deadline, the 20 s scope close wait, and the lease check's 5 s
+interval and 5 s deadline with its 2 s margin. A deadline only one side uses stays beside the code that uses it.
 
 A failed answer carries a code, a message and optionally error data. The sender cuts the code to 128 characters, the
 message to 2048 and the data to at most 8 entries, with keys and values of at most 512 characters each; an entry
@@ -1065,7 +1127,8 @@ discovery, onboarding, HTTP endpoints, views, flows, drain and camera sources ar
 and its SHA-256, the replica id, the granted permissions, the granted device types (a flag for all of them, or the
 names), the lowest log level the backend's logger enables, the gated facades and the egress settings. One function of
 the backend (`ScopeGrants.From`) derives it from the instance's host services. The pool loads an instance from the
-grant's assembly path and does not use the SHA-256 for an instance. The backend names the gated facades the instance's
+grant's assembly path and does not use the SHA-256 for an instance; for a type scope it keys the shared load context on
+it. The backend names the gated facades the instance's
 host services hold in `ScopeGrant.Facades` when it creates the instance. `TryGet<T>()` in the pool answers the stub
 registered for `T` when its facade name is among them and `null` when it is not, so a facade the grant does not hold
 reads the same in the pool as in the backend. The pool creates a stub at the first call, answers the same object

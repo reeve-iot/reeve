@@ -273,7 +273,7 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
         {
             context = NewContext(request);
             ContextCreated?.Invoke(context);
-            var factory = PoolFactoryScan.Find(Assemble(context, request.Grant.AssemblyPath), request.Grant.PluginTypeId);
+            var factory = PoolFactoryScan.Find(context.LoadPluginAssembly(request.Grant.AssemblyPath), request.Grant.PluginTypeId);
             var plugin = Create(factory, request, services);
             services.Facades.Attach(plugin);
             return new PoolInstance(request.InstanceId, plugin, context, services, slot, services.RefreshContexts.Forward);
@@ -285,29 +285,8 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
         }
     }
 
-    private static PoolPluginLoadContext NewContext(CreateInstanceRequest request)
-    {
-        try
-        {
-            return new PoolPluginLoadContext(request.Grant.AssemblyPath, $"Plugin.{request.Grant.PluginTypeId}.{request.InstanceId:N}");
-        }
-        catch (Exception exception)
-        {
-            throw NotLoadable(request.Grant.AssemblyPath, exception);
-        }
-    }
-
-    private static Assembly Assemble(PoolPluginLoadContext context, string assemblyPath)
-    {
-        try
-        {
-            return context.LoadFromAssemblyPath(Path.GetFullPath(assemblyPath));
-        }
-        catch (Exception exception) when (exception is IOException or BadImageFormatException or UnauthorizedAccessException or ArgumentException)
-        {
-            throw NotLoadable(assemblyPath, exception);
-        }
-    }
+    private static PoolPluginLoadContext NewContext(CreateInstanceRequest request) =>
+        PoolPluginLoadContext.Open(request.Grant.AssemblyPath, $"Plugin.{request.Grant.PluginTypeId}.{request.InstanceId:N}");
 
     private static IReevePlugin Create(IPluginFactory factory, CreateInstanceRequest request, PoolHostServices services)
     {
@@ -322,9 +301,6 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
                 $"The factory {factory.GetType().FullName} failed to create the instance: {exception.GetBaseException().Message}");
         }
     }
-
-    private static PoolCallException NotLoadable(string assemblyPath, Exception exception) =>
-        new(PluginCallCodes.AssemblyNotLoadable, $"The assembly {assemblyPath} cannot be loaded: {exception.Message}");
 
     private static PoolCallException InstanceExists(Guid instanceId) =>
         new(PluginCallCodes.InstanceExists, $"The instance {instanceId:N} already exists in this pool.");

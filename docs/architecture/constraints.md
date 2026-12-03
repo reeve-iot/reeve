@@ -286,9 +286,12 @@ compatibility shim, because the two sides are never different builds.
 ### A pool retires a load context, it never only unloads it
 
 Pool code ends a `PoolPluginLoadContext` through `Retire`, which unloads the context and releases `System.Text.Json`'s
-type caches, never through `Unload` alone. A plugin type the serializer cached, for the pool or for the plugin, keeps
-its context loaded until the next retire of any context releases the caches, and a pool restarts instances far more
-often than it exits ([the pool runs plugin instances](plugins.md#the-pool-runs-plugin-instances)).
+type caches, never through `Unload` alone. This holds for the context of an instance and for a type context that the
+scopes of one plugin type and assembly share, which is retired once no scope uses it and a newer assembly or a release
+has made it obsolete. A plugin type the serializer cached, for the pool or for the plugin, keeps its context loaded
+until the next retire of any context releases the caches, and a pool restarts instances far more often than it exits
+([the pool runs plugin instances](plugins.md#the-pool-runs-plugin-instances),
+[type scopes](plugins.md#a-type-scope-is-the-pools-home-of-code-that-is-not-an-instance)).
 
 ### A pool process ends with its session
 

@@ -1,5 +1,7 @@
 using System.Reflection;
 using System.Runtime.Loader;
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.PluginHost.Loading;
 
@@ -21,11 +23,38 @@ public sealed class PoolPluginLoadContext : AssemblyLoadContext
         _resolver = new AssemblyDependencyResolver(assemblyPath);
     }
 
+    internal static PoolPluginLoadContext Open(string assemblyPath, string name)
+    {
+        try
+        {
+            return new PoolPluginLoadContext(assemblyPath, name);
+        }
+        catch (Exception exception)
+        {
+            throw NotLoadable(assemblyPath, exception);
+        }
+    }
+
+    internal Assembly LoadPluginAssembly(string assemblyPath)
+    {
+        try
+        {
+            return LoadFromAssemblyPath(Path.GetFullPath(assemblyPath));
+        }
+        catch (Exception exception) when (exception is IOException or BadImageFormatException or UnauthorizedAccessException or ArgumentException)
+        {
+            throw NotLoadable(assemblyPath, exception);
+        }
+    }
+
     public void Retire()
     {
         Unload();
         FrameworkTypeCaches.Release();
     }
+
+    private static PoolCallException NotLoadable(string assemblyPath, Exception exception) =>
+        new(PluginCallCodes.AssemblyNotLoadable, $"The assembly {assemblyPath} cannot be loaded: {exception.Message}");
 
     protected override Assembly? Load(AssemblyName assemblyName)
     {

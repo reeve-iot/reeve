@@ -33,6 +33,9 @@ internal static class PluginWireSamples
         Add("populated", new CreateInstanceRequest(InstanceId, Guid.NewGuid(), new Dictionary<string, string> { ["host"] = "x" }, new ScopeGrant("reeve.demo", "/plugins/demo.dll", "ab12", "replica", ["network"], false, ["Light"], 2, ["devices"], null)), json.CreateInstanceRequest);
         Add("populated", new CreateInstanceResponse(new InstanceCapabilities(true, true, false, true, false, true)), json.CreateInstanceResponse);
         Add("populated", new InstanceRef(InstanceId), json.InstanceRef);
+        Add("populated", new OpenScopeRequest(InstanceId, Guid.NewGuid(), new ScopeGrant("reeve.demo", "/plugins/demo.dll", "ab12", "replica", ["network"], false, ["Light"], 2, ["devices"], null)), json.OpenScopeRequest);
+        Add("populated", new ScopeRef(InstanceId), json.ScopeRef);
+        Add("populated", new TypeReleaseRequest("reeve.demo"), json.TypeReleaseRequest);
         Add("populated", new ResyncRequest(InstanceId, true), json.ResyncRequest);
         Add("populated", new RawCommandRequest(InstanceId, "src", "toggle", "{}", true), json.RawCommandRequest);
         Add("populated", new TypedCommandRequest(InstanceId, "src", command, true), json.TypedCommandRequest);
