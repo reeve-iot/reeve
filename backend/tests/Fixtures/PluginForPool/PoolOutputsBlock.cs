@@ -26,6 +26,8 @@ public sealed class PoolOutputsBlockFactory() : PoolExecutionBlockFactory(Id)
 
 public sealed class PoolOutputsBlock : IWorkflowBlockPlugin
 {
+    public const string BigMarker = "POOL_BIG_OUTPUT_MARKER";
+
     public Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
         IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken)
     {
@@ -33,6 +35,7 @@ public sealed class PoolOutputsBlock : IWorkflowBlockPlugin
         IReadOnlyDictionary<string, object?> outputs = mode switch
         {
             "unserializable" => new Dictionary<string, object?> { ["Text"] = new Action(() => { }) },
+            "big" => new Dictionary<string, object?> { ["Text"] = BigMarker + new string('x', 5 * 1024 * 1024) },
             "extra" => new Dictionary<string, object?> { ["Text"] = "x", ["Undeclared"] = 7L },
             _ => new Dictionary<string, object?>
             {

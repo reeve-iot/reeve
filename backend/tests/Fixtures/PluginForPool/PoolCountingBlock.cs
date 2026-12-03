@@ -9,6 +9,8 @@ public sealed class PoolCountingBlockFactory() : PoolExecutionBlockFactory(Id)
     private static int factories;
     private static int blocks;
 
+    public static string Statics => $"{Volatile.Read(ref factories)}:{Volatile.Read(ref blocks)}";
+
     private readonly int factoryNumber = Interlocked.Increment(ref factories);
 
     public override IReadOnlyCollection<BlockPortDefinition> Inputs => [];

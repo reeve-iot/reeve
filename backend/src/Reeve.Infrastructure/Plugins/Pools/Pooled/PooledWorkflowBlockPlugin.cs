@@ -147,7 +147,9 @@ internal sealed class PooledWorkflowBlockPlugin(PooledBlockOwner owner, string b
     {
         if (cancellationToken.IsCancellationRequested)
         {
-            return exception is OperationCanceledException ? exception : new OperationCanceledException(cancellationToken);
+            return exception is OperationCanceledException canceled && canceled.CancellationToken == cancellationToken
+                ? exception
+                : new OperationCanceledException(cancellationToken);
         }
 
         return exception switch

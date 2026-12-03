@@ -30,5 +30,6 @@ public sealed class PoolExecutionBlockRegistration : IWorkflowBlockRegistration
         new PoolRevealBlockFactory(),
         new PoolContextBlockFactory(),
         new PoolCountingBlockFactory(),
+        new PoolFacadeBlockFactory(),
     ];
 }
