@@ -867,18 +867,19 @@ binding name the binding subject, not an instance.
 What a step's context holds in a pool: the flow id, the user, and the plugin type id of the scope (for a config flow),
 the instance id and the issue id (for a repair flow) or the instance id and the action id (for an action flow), the
 answers of the prior steps by step id, and for a config flow the OAuth result and the pending instance id. Its host
-services are the scope's host services and nothing else: the grant the backend built the scope with decides which
-facades a step has: the step context's host services are the scope's and never the running instance's own. An action
-step's flow object still belongs to the running instance, so what the plugin keeps in that object, it can reach with its
-own references. An answer value reaches the plugin as it does in the backend: a JSON string as a `string`, JSON null as
-null and anything else as a `JsonElement` of its own that does not depend on the request buffer, and the keys of the
-answers, those of a prior step included, are compared without regard to case, as they are in the backend (the step ids
-are not). A step's results cross as JSON: the values of a `Finish` configuration go through `PluginValues`, and a value
-it cannot write fails the call with `value_not_carried`, naming the key and the CLR type and never the value; a step
-whose OAuth 2.0 definition holds a relative endpoint fails the same way, naming the member. The client secret of an
-OAuth 2.0 definition, the tokens of an OAuth result and the answers of a step are carried and never printed: the records
-that hold them print step ids and key names only. A plugin exception in a step is answered as every plugin call's
-failure is.
+services are the scope's and never the running instance's own: the grant the backend built the scope with decides which
+facades a step has. An action step's flow object still belongs to the running instance, so what the plugin keeps in that
+object, it can reach with its own references. An answer value reaches the plugin as a `string` for a JSON string, as
+null for JSON null and as a `JsonElement` of its own, which does not depend on the request buffer, for anything else. In
+the backend a plain answer from the browser arrives as a `JsonElement` and only a decrypted secret or a client value as
+a `string`, so a plugin accepts either shape for a text answer, as the [plugin authoring
+guide](../development/plugin-authoring.md) allows. The keys of the answers, those of a prior step included, are compared
+without regard to case, as they are in the backend (the step ids are not). A step's results cross as JSON: the values of
+a `Finish` configuration go through `PluginValues`, and a value it cannot write fails the call with `value_not_carried`,
+naming the key and the CLR type and never the value; a step whose OAuth 2.0 definition holds a relative endpoint fails
+the same way, naming the member. The client secret of an OAuth 2.0 definition, the tokens of an OAuth result and the
+answers of a step are carried and never printed: the records that hold them print step ids and key names only. A plugin
+exception in a step is answered as every plugin call's failure is.
 
 The binding of a scope has the kind Type, and its subject is the subject id of the open request: the id that its host
 calls and its log entries name, as those of an instance name the instance id. [The backend's answers to host
@@ -1242,7 +1243,10 @@ The menu follows the same rule. `PooledPlugin.Menu` returns the last menu withou
 running and the instance has one of the three contracts, starts one `plugin.menu` call under `PoolDeadlines.Call`; a
 read sees the answer of the refresh before it, so a change of `Views`, `NavigationEntries` or `InstanceActionFlows`
 shows one read late. The first menu is the one `plugin.start` answered, and a restarted instance starts from its own
-start answer. A refresh that fails keeps the last menu. Each failure of a refreshed menu is logged at Warning with the
+start answer. A member whose list holds a null element or an entry with a null identifier or label is a failure of that
+member, as a getter that throws is: its list is null and the failure names the member and the exception type, never a
+message. The backend cuts the identifiers and texts of the view, navigation and action entries to the error message
+limit. A refresh that fails keeps the last menu. Each failure of a refreshed menu is logged at Warning with the
 instance id, the member and the exception type, cut to `PoolCallLimits.MaxErrorMessageLength`. An instance with none of
 the three contracts is never asked for its menu. The backend keeps the facts of the create answer, cut to the same
 limit, and a change of them is not seen until the instance is created again.
@@ -2008,15 +2012,22 @@ deadline fails with a `TimeoutException`, never with a cancellation the caller d
 When the replica is lost during the open of a submit or between the open and the answer (a `session_ended` failure, or
 the scope's `Ended` token), the submit answers `Found` with the result `Retry("The plugin's process restarted. Submit
 this step again.")`. The flow is not ended, the answers the backend stored survive, and the next submit works on the
-relaunched pool: an open that meets a relaunch waits for the new replica inside the member's deadline. A start, an ended
-call and every other failure are thrown, and the orchestrators' existing paths handle them. Pool loss between steps
-needs nothing, because the backend holds the flow's state, not the pool.
+relaunched pool: an open that meets a relaunch waits for the new replica inside the member's deadline. The
+orchestrator's own bound is shorter than that deadline by the slack, so a submit answers `Retry` on pool loss only when
+the new replica arrives within the orchestrator's bound; otherwise the orchestrator's bound fires first and the step
+ends timed out, as a slow step does in process. A start, an ended call and every other failure are thrown, and the
+orchestrators' existing paths handle them. Pool loss between steps needs nothing, because the backend holds the flow's
+state, not the pool.
 
 The pool's refusals become the seam's lookup answers. `capability_missing` becomes `NoFlows`, `flow_unknown` becomes
 `UnknownFlow` and, from an action target, `instance_unknown` becomes `NotRunning`; a null step from a configuration
 start becomes `NoStartStep`. An action start answers only `NotRunning`, `NoFlows` and `UnknownFlow` besides `Found`. An
 ended call swallows every one of these. A step id the plugin does not know is the plugin's own answer and arrives as a
 result.
+
+A step id or a poll step id that a pool answers longer than `PoolCallLimits.MaxErrorMessageLength` is refused as a
+malformed answer naming the member, because the backend stores and logs step ids and cutting one would break the step
+check.
 
 The answers of a step cross as JSON. An answer value that is a `string`, null or a `JsonElement` crosses as itself; any
 other CLR type is refused with an `InvalidOperationException` that names the key and the type and never the value. The
