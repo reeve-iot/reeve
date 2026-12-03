@@ -18,12 +18,7 @@ internal static class PoolBlockValues
                 continue;
             }
 
-            if (!PortTerm.TryParse(port.Type.Name, PortTermGrammar.Declaration, out var term, out _))
-            {
-                throw new PoolCallException(
-                    PluginCallCodes.PluginArgumentInvalid,
-                    $"The input '{port.Name}' declares the type '{port.Type.Name}', which cannot be read.");
-            }
+            var term = PortTerm.Parse(port.Type.Name, PortTermGrammar.Declaration);
 
             ports.TryAdd(port.Name, term);
         }

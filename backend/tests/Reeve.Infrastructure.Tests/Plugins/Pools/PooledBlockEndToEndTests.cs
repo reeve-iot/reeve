@@ -267,7 +267,7 @@ public sealed class PooledBlockEndToEndTests
     }
 
     [Fact]
-    public async Task A_run_compiled_before_an_update_that_removes_a_port_still_reads_the_port_it_was_compiled_against()
+    public async Task A_run_compiled_before_an_update_that_removes_a_port_still_runs_on_the_code_it_was_compiled_against()
     {
         using var builds = new FixtureBuilds();
         await using var rig = await PooledBlockEngineRig.StartAsync((FixtureTypeId, builds.Copy("PluginForPool", appended: null)));
@@ -291,7 +291,7 @@ public sealed class PooledBlockEndToEndTests
         await running.WaitAsync(Guard);
 
         rig.Registry.Find("pool-fixture.echo")!.Inputs.Select(input => input.Name).Should().NotContain("Case");
-        rig.Capture.Of("echoed")["Echoed"].Should().Be("hello", "the run finished on the code and the ports it was compiled against");
+        rig.Capture.Of("echoed")["Echoed"].Should().Be("hello", "the run still ran the block after the update");
         rig.Capture.Of("echoed").GetValueOrDefault("Code").Should().BeNull();
     }
 

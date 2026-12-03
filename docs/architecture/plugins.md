@@ -1407,9 +1407,8 @@ policy then apply, and a retry runs in a fresh scope after the relaunch. The fai
 
 A message from the pool is cut with `PoolCallLimits.CutMessage`, and none of these messages holds a value.
 
-An update that removes a port of a block does not fail a run that was compiled before it: the run executes the block as
-it was compiled, on the old assembly, with the port it mapped. A run compiled after the update does not compile when a
-node maps the removed port (`wire-port-unknown`, naming the node and the port).
+An update that removes a port of a block does not fail a run that was compiled before it: the run still executes the block, on the
+old assembly. A run compiled after the update does not compile when a node maps the removed port (`wire-port-unknown`, naming the node and the port).
 
 The pool reads the block factories of a context once: `BlockTypeEndpoints` keeps them in a
 `ConditionalWeakTable` keyed by the context, read from every `IWorkflowBlockRegistration` of the assembly through the

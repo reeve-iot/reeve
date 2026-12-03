@@ -93,6 +93,7 @@ public sealed class PooledPartsHotInstallTests : IDisposable
         completed.BlocksOutcome!.Result.Should().Be(PartSwapResult.NotSwapped);
         completed.BlocksOutcome.Version.Should().Be("2.1.0");
         completed.BlocksOutcome.Reason.Should().Contain(Counting);
+        completed.BootOnlyPartsPending.Should().BeFalse();
         rig.Blocks.OwnedBy(BlocksOnlyId).Should().BeEmpty();
         rig.Blocks.Find(Counting).Should().BeNull();
     }
