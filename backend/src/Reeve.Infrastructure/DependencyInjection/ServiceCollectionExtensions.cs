@@ -914,6 +914,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolHostEndpoints, Reeve.Infrastructure.Plugins.Pools.Pooled.PeerHostEndpoints>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledInstanceCleanup, Reeve.Infrastructure.Plugins.Pools.Pooled.OAuthRefreshContextCleanup>();
         Reeve.Infrastructure.Plugins.Pools.Egress.PoolEgressRegistration.AddPoolEgress(services);
+        Reeve.Infrastructure.Plugins.Pools.Pooled.PoolStreamsRegistration.AddPoolStreams(services);
         services.AddPluginPoolHostedServices();
         services.AddHostedService<Reeve.Infrastructure.Plugins.PluginInstanceRecoveryHostedService>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.PluginInstanceOutageRecorder>();

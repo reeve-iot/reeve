@@ -22,6 +22,7 @@ internal static class PooledFacades
         (HostFacades.Peers, host => host.Has<IPeerPluginInvoke>()),
         (HostFacades.HttpEgress, host => host.Has<IHttpEgress>()),
         (HostFacades.TlsTrust, host => host.Has<IHostTlsTrust>()),
+        (HostFacades.Storage, host => host.Has<IObjectStorageAccess>()),
     ];
 
     public static IReadOnlyList<string> NamesHeldBy(IPluginHostServices host) =>

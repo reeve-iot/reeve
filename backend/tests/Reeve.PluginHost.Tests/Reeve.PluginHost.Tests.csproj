@@ -39,6 +39,7 @@
     <Compile Include="..\Shared\Pools\ProbeFile.cs" Link="Shared\Pools\ProbeFile.cs" />
     <Compile Include="..\Shared\Pools\PoolFixtureGates.cs" Link="Shared\Pools\PoolFixtureGates.cs" />
     <Compile Include="..\Shared\Pools\PoolFixtureAssemblies.cs" Link="Shared\Pools\PoolFixtureAssemblies.cs" />
+    <Compile Include="..\Shared\Pools\InMemoryObjectStorage.cs" Link="Shared\Pools\InMemoryObjectStorage.cs" />
     <Compile Include="..\Shared\Pools\RecordingSocksServer.cs" Link="Shared\Pools\RecordingSocksServer.cs" />
     <Compile Include="..\Shared\HostTlsTestSupport.cs" Link="Shared\HostTlsTestSupport.cs" />
     <Compile Include="..\Reeve.PluginHost.Protocol.Tests\FailingReadStream.cs" Link="FailingReadStream.cs" />

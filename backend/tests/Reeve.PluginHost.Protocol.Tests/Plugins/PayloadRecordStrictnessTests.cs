@@ -64,6 +64,16 @@ public sealed class PayloadRecordStrictnessTests
             entries.Add(key, entry);
         }
 
+        foreach (var (key, entry) in StorageWireTests.Entries())
+        {
+            entries.Add(key, entry);
+        }
+
+        foreach (var (key, entry) in FeedWireTests.Entries())
+        {
+            entries.Add(key, entry);
+        }
+
         return entries;
     }
 

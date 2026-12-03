@@ -412,3 +412,17 @@ These are not security boundaries, but an operator reading the figures they affe
   without calling the plugin's end hook, and nobody is told.
 - **Matter exposure defaults to native device types.** Controllers that do not know the newer device types see
   those devices only when the optional fallback exposure is enabled.
+- **A pooled plugin's object reads hold whole objects in the backend's memory.** A read is served to the pool in
+  chunks of 256 KiB, but the backend loads the whole object first, as it does for a plugin in the backend. A pooled
+  instance can hold up to 64 reads open and each stays until its plugin finishes it or 2 minutes pass without a use,
+  so the memory a pooled plugin can pin is up to 64 times the smaller of the storage's object size cap, which is 5 GiB
+  by default for the filesystem and S3 backends, and about 2 GiB, the most one in-memory buffer holds. An object above
+  that cannot be read at all. The loads in progress are not bounded per instance below the pool session's limit of
+  concurrent host calls. The pin is in the backend replica, not in the pool process.
+- **A state handler of a pooled plugin has 30 seconds.** A handler of the device state feeds runs under that deadline
+  in a pool and its token is cancelled when it passes, after which that update is dropped; in the backend a handler has
+  no limit. A handler that ignores its token leaves one invocation running in the pool process for each update that
+  passes its deadline. A handler that does not return holds one of the 16 call places the instance has from the backend
+  until the deadline, and the next update of that subscription takes the place again. The 8 subscriptions an instance
+  may have cannot take all 16, but hung handlers of several instances can fill the 48 places of the pool replica's
+  direction and delay the other instances' commands until the deadlines pass.

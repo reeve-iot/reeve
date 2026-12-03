@@ -32,6 +32,15 @@ public sealed class PooledFacadesTests
     }
 
     [Fact]
+    public void Object_storage_is_named_storage()
+    {
+        var host = Substitute.For<IPluginHostServices>();
+        host.Has<IObjectStorageAccess>().Returns(true);
+
+        PooledFacades.NamesHeldBy(host).Should().Equal(HostFacades.Storage);
+    }
+
+    [Fact]
     public void Host_services_that_hold_no_facade_have_no_names()
     {
         PooledFacades.NamesHeldBy(Substitute.For<IPluginHostServices>()).Should().BeEmpty();

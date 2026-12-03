@@ -16,6 +16,7 @@ public static class HostFacades
     public const string Peers = "peers";
     public const string HttpEgress = "http.egress";
     public const string TlsTrust = "tls.trust";
+    public const string Storage = "storage";
 }
 
 public static class HostFaultCodes
