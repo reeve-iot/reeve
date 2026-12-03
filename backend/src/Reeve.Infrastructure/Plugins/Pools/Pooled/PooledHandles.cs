@@ -444,14 +444,14 @@ internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<P
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "The handle {HandleId:N} of the plugin instance {InstanceId:N} was closed after {IdleTimeout} without use.")]
-    private static partial void LogClosedIdle(ILogger logger, Guid instanceId, Guid handleId, TimeSpan idleTimeout);
+    [LoggerMessage(Level = LogLevel.Information, Message = "The handle {HandleId:N} of the binding subject {SubjectId:N} was closed after {IdleTimeout} without use.")]
+    private static partial void LogClosedIdle(ILogger logger, Guid subjectId, Guid handleId, TimeSpan idleTimeout);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "The handle {HandleId:N} of the plugin instance {InstanceId:N} was closed at its lifetime of {Lifetime}.")]
-    private static partial void LogClosedAtLifetime(ILogger logger, Guid instanceId, Guid handleId, TimeSpan lifetime);
+    [LoggerMessage(Level = LogLevel.Information, Message = "The handle {HandleId:N} of the binding subject {SubjectId:N} was closed at its lifetime of {Lifetime}.")]
+    private static partial void LogClosedAtLifetime(ILogger logger, Guid subjectId, Guid handleId, TimeSpan lifetime);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "A handle {HandleId:N} of the plugin instance {InstanceId:N} failed to close.")]
-    private static partial void LogCloseFailed(ILogger logger, Exception exception, Guid instanceId, Guid handleId);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A handle {HandleId:N} of the binding subject {SubjectId:N} failed to close.")]
+    private static partial void LogCloseFailed(ILogger logger, Exception exception, Guid subjectId, Guid handleId);
 
     private sealed class Entry(PooledBinding binding, Guid handleId, IAsyncDisposable resource)
     {
