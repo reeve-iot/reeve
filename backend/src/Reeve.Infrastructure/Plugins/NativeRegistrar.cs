@@ -195,10 +195,11 @@ internal sealed class NativeRegistrar(
             return Task.FromResult(NativeBlockSwap.Prepare(pluginTypeId, version, load, blockRegistry, bootLedger, runtimeRecords, logger));
 
         var registrar = pooledParts ?? throw new InvalidOperationException("The pooled blocks of a plugin type need the pooled parts registrar.");
-        if (!load.DeclaresPooledBlocks && blockRegistry.OwnedBy(pluginTypeId).Count == 0)
+        if (!load.DeclaresPooledBlocks)
         {
             registrar.Forget(pluginTypeId);
-            return Task.FromResult<NativeBlockSwap?>(null);
+            return Task.FromResult(
+                NativeBlockSwap.PreparePooled(pluginTypeId, version, [], [], load.BootOnlyParts, blockRegistry, bootLedger, runtimeRecords, logger));
         }
 
         return registrar.PrepareAsync(pooledOwner with { Version = version }, version, load.BootOnlyParts, cancellationToken);

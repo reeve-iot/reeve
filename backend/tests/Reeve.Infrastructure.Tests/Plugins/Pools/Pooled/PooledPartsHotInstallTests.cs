@@ -174,6 +174,27 @@ public sealed class PooledPartsHotInstallTests : IDisposable
     }
 
     [Fact]
+    public async Task An_update_to_an_assembly_without_block_registrations_removes_the_old_blocks_without_asking_the_pool()
+    {
+        const string typeId = "discovery-matcher-fixture";
+        var blocksDirectory = Stage(typeId);
+        var native = rig.NativeRegistrar(rig.Loader(typeId), rig.Registrar());
+        await (await native.RegisterFromDirectoryAsync(blocksDirectory, "1.0.0", CancellationToken.None)).AfterInstanceCallsAsync([], RegistryCommits.Immediate);
+        var callsBefore = rig.Types.PartsCalls.Count;
+
+        var plainDirectory = rig.StageInstall("PluginWithDiscoveryMatcher", "PluginWithDiscoveryMatcher.dll", typeId);
+        var plainPath = Path.GetFullPath(Path.Combine(plainDirectory, "PluginWithDiscoveryMatcher.dll"));
+        rig.Paths.Select(typeId, new PluginAssemblyPathSelection.Resolved(plainPath, "2.0.0", false));
+        rig.Types.Parts = (_, _, _) => throw new InvalidOperationException("the pool is not running");
+        var outcome = await native.RegisterFromDirectoryAsync(plainDirectory, "2.0.0", CancellationToken.None);
+        var completed = await outcome.AfterInstanceCallsAsync([], RegistryCommits.Immediate);
+
+        completed.BlocksOutcome.Should().Be(BlockSwapOutcome.Live("2.0.0"));
+        rig.Blocks.OwnedBy(typeId).Should().BeEmpty();
+        rig.Types.PartsCalls.Should().HaveCount(callsBefore);
+    }
+
+    [Fact]
     public async Task A_pooled_type_without_block_registrations_that_owns_no_blocks_is_not_described_and_drops_its_late_entry()
     {
         const string typeId = "discovery-matcher-fixture";

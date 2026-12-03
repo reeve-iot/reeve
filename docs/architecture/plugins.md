@@ -1287,9 +1287,12 @@ At boot the pass `PooledPartsBootPass` registers the owners of the boot load aft
 nothing in safe mode. An owner whose description is stored registers without the pool; the others wait for the local
 replica, all within one `PooledPluginTypes.DescribeBudget` (30 s) from the start of the pass. An owner not registered
 when the budget ends is logged as an error with its id and registers late. A hot install whose describe fails (the pool
-is not running or the budget ended) records `blocks not swapped` with the reason and also registers late. A refusal (the
-installed-assembly outcome, a defective shape, a port type that does not read, or the shared port name of every block)
-is not a failed describe: it is logged once, recorded as `blocks not swapped` and not retried. The late pass waits for
+is not running or the budget ended) records `blocks not swapped` with the reason and also registers late. A refusal of the
+whole owner (the installed-assembly outcome, a defective shape or a port type that does not read) is not a failed
+describe: it is logged once, recorded as `blocks not swapped` and not retried. A block whose port is both an input and an
+output, or whose block type id, port name, scope variable name, configuration field name or sub-canvas name is longer
+than `PoolCallLimits.MaxErrorMessageLength`, is refused alone with the cut text: the other blocks register and the
+outcome is live with the refused block named. The late pass waits for
 the local replica, tries the owners on the late list, and when owners remain waits for that replica to be lost before it
 waits for the next one.
 
@@ -1310,7 +1313,8 @@ descriptions are all stored holds nothing, and a boot without pooled owners hold
 is skipped, not queued, so a trigger that fires in it is lost, as in safe mode.
 
 An update registers the new description through the swap above. A pooled owner's update goes through it whether or not
-the new assembly still declares a block registration: one that declares none removes the old blocks live. The pool
+the new assembly still declares a block registration: one that declares none removes the old blocks live, without a
+describe and without a pool call. The pool
 retires the old context when its last scope closes and the backend sends no release. An uninstall retires the blocks
 through the retirement of native blocks
 ([an uninstall retires a native plugin's

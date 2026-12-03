@@ -100,6 +100,15 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
                 continue;
             }
 
+            if (OverLongName(descriptor) is { } overLong)
+            {
+                logger.LogError(
+                    "Refusing the pooled block '{BlockTypeId}' of '{PluginTypeId}': the name '{Name}' is longer than {Limit} characters. The plugin's other blocks load.",
+                    blockTypeId, owner.PluginTypeId, Cut(overLong), PoolCallLimits.MaxErrorMessageLength);
+                refused.Add(blockTypeId);
+                continue;
+            }
+
             try
             {
                 var factory = new PooledWorkflowBlockFactory(owner, descriptor);
@@ -213,7 +222,7 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
                     owner,
                     () => records.RecordBlocks(
                         owner.PluginTypeId,
-                        BlockSwapOutcome.NotSwapped(owner.Version, "the pool did not describe the blocks within the boot budget"))))
+                        BlockSwapOutcome.NotSwapped(owner.Version, "the blocks were not registered within the boot budget"))))
             {
                 logger.LogError(
                     "The workflow blocks of the pooled plugin type '{PluginTypeId}' were not registered at boot; they are registered when a pool replica is published.",
@@ -239,7 +248,7 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
         _ = swap?.Complete([], null, CommitWhileCurrent(owner));
         if (!describeFailed)
         {
-            late.TryRemove(KeyValuePair.Create(owner.PluginTypeId, owner));
+            RemoveLate(owner);
         }
     }
 
@@ -249,6 +258,17 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
         {
             current[owner.PluginTypeId] = owner;
             late.TryRemove(owner.PluginTypeId, out _);
+        }
+    }
+
+    private void RemoveLate(PooledBlockOwner owner)
+    {
+        lock (sync)
+        {
+            if (late.TryGetValue(owner.PluginTypeId, out var held) && ReferenceEquals(held, owner))
+            {
+                late.TryRemove(owner.PluginTypeId, out _);
+            }
         }
     }
 
@@ -312,6 +332,19 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
 
     private static bool SamePath(string left, string right) =>
         string.Equals(Path.GetFullPath(left), Path.GetFullPath(right), OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+
+    private static string? OverLongName(BlockTypeDescriptor descriptor)
+    {
+        var ports = descriptor.Inputs.Concat(descriptor.Outputs)
+            .Concat(descriptor.SubCanvases.SelectMany(canvas => canvas.Inputs.Concat(canvas.Outputs)))
+            .ToArray();
+        var names = new[] { descriptor.BlockTypeId }
+            .Concat(ports.Select(port => port.Name))
+            .Concat(ports.SelectMany(port => port.ScopeVariables.Select(variable => variable.Name)))
+            .Concat(descriptor.ConfigurationSchema.Select(field => field.Name))
+            .Concat(descriptor.SubCanvases.Select(canvas => canvas.Name));
+        return names.FirstOrDefault(name => name.Length > PoolCallLimits.MaxErrorMessageLength);
+    }
 
     private static string? SharedPortName(BlockTypeDescriptor descriptor) =>
         descriptor.Inputs

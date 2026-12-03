@@ -172,6 +172,24 @@ public sealed class PooledPartsRegistrarTests : IDisposable
     }
 
     [Fact]
+    public async Task A_boot_owner_whose_gate_wait_passes_the_budget_is_not_recorded_as_a_pool_that_did_not_describe()
+    {
+        var owner = rig.Owner();
+        var registrar = rig.Registrar([owner]);
+        rig.Types.Parts = (_, _, _) => Task.FromResult(PooledPartsRig.Parts(PooledPartsRig.FixtureBlock(EchoId)));
+        using var held = await rig.Gate.EnterAsync(PooledPartsRig.FixtureTypeId, CancellationToken.None);
+
+        var boot = registrar.RegisterAtBootAsync(CancellationToken.None);
+        await rig.Types.WaitForCallAsync(HangGuard);
+        rig.Time.Advance(PooledPluginTypes.DescribeBudget);
+        await boot.WaitAsync(HangGuard);
+
+        var outcome = rig.Records.Read(PooledPartsRig.FixtureTypeId).Blocks!;
+        outcome.Result.Should().Be(PartSwapResult.NotSwapped);
+        outcome.Reason.Should().NotContain("did not describe");
+    }
+
+    [Fact]
     public async Task The_boot_pass_ends_at_the_describe_budget_and_the_late_owner_registers_on_the_next_replica()
     {
         var owner = rig.Owner();
@@ -384,6 +402,42 @@ public sealed class PooledPartsRegistrarTests : IDisposable
         rig.Log.At(LogLevel.Error).Should().ContainSingle().Which.Should().NotContain(longText);
         rig.Records.Read(PooledPartsRig.FixtureTypeId).Blocks!.Refused.Should().ContainSingle()
             .Which.Length.Should().BeLessThanOrEqualTo(PoolCallLimits.MaxErrorMessageLength);
+    }
+
+    [Fact]
+    public async Task A_flow_control_block_with_an_over_long_id_is_refused_alone_and_no_uncut_id_reaches_the_registry()
+    {
+        var owner = rig.Owner();
+        var longText = new string('z', PoolCallLimits.MaxErrorMessageLength * 2);
+        var suspending = PooledPartsRig.FixtureBlock(SuspendingId) with { BlockTypeId = "suspending-" + longText };
+        rig.Types.Parts = (_, _, _) => Task.FromResult(PooledPartsRig.Parts(PooledPartsRig.FixtureBlock(EchoId), suspending));
+
+        await rig.Registrar([owner]).RegisterAtBootAsync(CancellationToken.None);
+
+        rig.Blocks.Find(EchoId).Should().NotBeNull();
+        rig.Blocks.Find(suspending.BlockTypeId).Should().BeNull();
+        rig.BlockLogCapture.At(LogLevel.Error).Should().NotContain(line => line.Contains(longText));
+        rig.Log.At(LogLevel.Error).Should().NotContain(line => line.Contains(longText));
+        rig.Records.Read(PooledPartsRig.FixtureTypeId).Blocks!.Refused.Should().ContainSingle()
+            .Which.Length.Should().BeLessThanOrEqualTo(PoolCallLimits.MaxErrorMessageLength);
+    }
+
+    [Fact]
+    public async Task A_block_with_an_over_long_port_name_is_refused_alone_and_no_uncut_name_is_logged_or_stored()
+    {
+        var owner = rig.Owner();
+        var echo = PooledPartsRig.FixtureBlock(EchoId);
+        var longText = new string('p', PoolCallLimits.MaxErrorMessageLength * 2);
+        var wide = echo with { BlockTypeId = "wide", Inputs = [echo.Inputs[0] with { Name = "In" + longText }] };
+        rig.Types.Parts = (_, _, _) => Task.FromResult(PooledPartsRig.Parts(echo, wide));
+
+        await rig.Registrar([owner]).RegisterAtBootAsync(CancellationToken.None);
+
+        rig.Blocks.Find(EchoId).Should().NotBeNull();
+        rig.Blocks.Find("wide").Should().BeNull();
+        rig.BlockLogCapture.At(LogLevel.Error).Should().NotContain(line => line.Contains(longText));
+        rig.Log.At(LogLevel.Error).Should().NotContain(line => line.Contains(longText));
+        rig.Records.Read(PooledPartsRig.FixtureTypeId).Blocks.Should().Be(BlockSwapOutcome.Live(PooledPartsRig.Version, ["wide"]));
     }
 
     [Fact]
