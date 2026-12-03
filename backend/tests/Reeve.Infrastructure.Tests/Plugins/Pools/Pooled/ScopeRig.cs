@@ -235,6 +235,9 @@ internal sealed class ScopeRig : IAsyncDisposable
 
         public Task<IPluginFactory> ResolveAsync(string pluginTypeId, string assemblyPath, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
+
+        public Task<PluginPartsDescriptor> ResolvePartsAsync(string pluginTypeId, string assemblyPath, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
     }
 
     private sealed class ObservedReplicas(Func<IPoolReplicas> inner, Func<string, Exception?> fault) : IPoolReplicas

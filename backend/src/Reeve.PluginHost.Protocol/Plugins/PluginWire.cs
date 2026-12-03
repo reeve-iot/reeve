@@ -6,8 +6,9 @@ namespace Reeve.PluginHost.Protocol.Plugins;
 
 public sealed record DescribeTypeRequest(string AssemblyPath, string PluginTypeId);
 
-public sealed record PluginTypeDescriptor(
-    string PluginTypeId,
+public sealed record PluginTypeDescriptor(string PluginTypeId, PluginFactoryDescriptor? Factory, PluginPartsDescriptor Parts);
+
+public sealed record PluginFactoryDescriptor(
     string DisplayName,
     string Description,
     PluginCategory Category,

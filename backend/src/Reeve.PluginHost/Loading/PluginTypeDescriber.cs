@@ -4,6 +4,7 @@ using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Discovery;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using ReeveWorkflow.Abstractions;
 
 namespace Reeve.PluginHost.Loading;
 
@@ -50,15 +51,76 @@ public sealed class PluginTypeDescriber
             throw NotLoadable(request.AssemblyPath, exception);
         }
 
-        return Copy(PoolFactoryScan.Find(assembly, request.PluginTypeId));
+        var factory = PoolFactoryScan.FindOrNone(assembly, request.PluginTypeId);
+        var parts = new PluginPartsDescriptor(PoolFactoryScan.BlockFactories(assembly).Select(Copy).ToList());
+        return factory is null
+            ? new PluginTypeDescriptor(request.PluginTypeId, null, parts)
+            : new PluginTypeDescriptor(factory.PluginTypeId, Copy(factory), parts);
     }
 
-    private static PluginTypeDescriptor Copy(IPluginFactory factory)
+    private static BlockTypeDescriptor Copy(IWorkflowBlockFactory factory)
     {
         try
         {
-            return new PluginTypeDescriptor(
-                factory.PluginTypeId,
+            return new BlockTypeDescriptor(
+                factory.BlockTypeId,
+                factory.DisplayName,
+                factory.Description,
+                factory.Category,
+                factory.Inputs.Select(CopyPort).ToList(),
+                factory.Outputs.Select(CopyPort).ToList(),
+                factory.ConfigurationSchema.Select(CopyBlockField).ToList(),
+                factory.IsIdempotent,
+                factory.IsPrivileged,
+                factory.Source,
+                factory.HasDynamicPorts,
+                factory.SupportsDeclaredOutputs,
+                factory.DeclaredOutputsCollect,
+                factory.TypeParameters.Select(parameter => new BlockTypeParameterDescriptor(parameter.Name, parameter.Constraints.ToList())).ToList(),
+                factory.SubCanvasNames
+                    .Select(name => new BlockSubCanvasDescriptor(
+                        name,
+                        factory.GetSubCanvasInputs(name).Select(CopyPort).ToList(),
+                        factory.GetSubCanvasOutputs(name).Select(CopyPort).ToList()))
+                    .ToList(),
+                factory.OnlyDrivesItsSubCanvases,
+                factory.CanSuspend,
+                factory.PortsAreResolvedElsewhere,
+                factory.RunsWorkflowFrom);
+        }
+        catch (Exception exception)
+        {
+            throw new PoolCallException(
+                PluginCallCodes.FactoryFailed,
+                $"The block factory {factory.GetType().FullName} failed to describe itself: {exception.GetBaseException().Message}");
+        }
+    }
+
+    private static BlockPortDescriptor CopyPort(BlockPortDefinition port) =>
+        new(
+            port.Name,
+            port.DisplayName,
+            port.Type.Name,
+            port.IsRequired,
+            port.AllowedValues?.ToList(),
+            port.ScopeVariables.Select(variable => new BlockScopeVariableDescriptor(variable.Name, variable.Type)).ToList(),
+            port.SecretValues);
+
+    private static BlockConfigFieldDescriptor CopyBlockField(BlockConfigFieldDefinition field) =>
+        new(
+            field.Name,
+            field.Label,
+            Enum.Parse<BlockConfigFieldType>(field.Type.ToString()),
+            field.Required,
+            field.DefaultValue,
+            field.Description,
+            field.AllowedValues?.ToList());
+
+    private static PluginFactoryDescriptor Copy(IPluginFactory factory)
+    {
+        try
+        {
+            return new PluginFactoryDescriptor(
                 factory.DisplayName,
                 factory.Description,
                 factory.Category,

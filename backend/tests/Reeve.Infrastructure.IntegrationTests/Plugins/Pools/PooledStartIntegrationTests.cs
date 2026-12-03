@@ -90,7 +90,7 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
         rows[0].AssemblySha256.Should().Be(await PluginAssemblyShaHasher.ComputeAsync(FixtureDll(FixtureName), CancellationToken.None));
         rows[0].Build.Should().Be(PoolBuild.Current);
         System.Text.Json.JsonSerializer.Deserialize(rows[0].DescriptorJson, PoolPluginJson.Default.PluginTypeDescriptor)!
-            .ConfigurationSchema.Single(field => field.Name == "token").Sensitive.Should().BeTrue();
+            .Factory!.ConfigurationSchema.Single(field => field.Name == "token").Sensitive.Should().BeTrue();
         first.IsInstanceRunning(firstInstance).Should().BeTrue();
 
         second = NewManager(pooledTypes: NewTypes());

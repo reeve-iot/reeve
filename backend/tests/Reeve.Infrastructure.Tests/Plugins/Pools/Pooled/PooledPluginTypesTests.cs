@@ -75,7 +75,7 @@ public sealed class PooledPluginTypesTests
         var factory = await TypesOver(rig, store).ResolveAsync(PooledRig.FixtureTypeId, FixturePath, CancellationToken.None);
 
         factory.PluginTypeId.Should().Be(PooledRig.FixtureTypeId);
-        factory.DisplayName.Should().Be(rig.Descriptor.DisplayName);
+        factory.DisplayName.Should().Be(rig.Descriptor.Factory!.DisplayName);
         rig.Calls.CountOf(LifecycleTargets.Describe).Should().Be(0);
         await store.DidNotReceiveWithAnyArgs().SaveAsync(default!, default!, default!, default);
     }
@@ -113,9 +113,49 @@ public sealed class PooledPluginTypesTests
         factory.ConfigurationSchema.Select(field => field.Name).Should().Equal("mode", "token");
         await store.Received(1).SaveAsync(
             PoolIds.Default,
-            Arg.Is<PluginTypeDescriptor>(saved => saved.PluginTypeId == PooledRig.FixtureTypeId && saved.DisplayName == rig.Descriptor.DisplayName),
+            Arg.Is<PluginTypeDescriptor>(saved => saved.PluginTypeId == PooledRig.FixtureTypeId && saved.Factory!.DisplayName == rig.Descriptor.Factory!.DisplayName),
             hash,
             Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_descriptor_without_a_factory_cannot_create_an_instance()
+    {
+        await using var rig = await PooledRig.StartAsync();
+        var hash = await PluginAssemblyShaHasher.ComputeAsync(FixturePath, CancellationToken.None);
+        var store = Substitute.For<IPluginTypeDescriptorStore>();
+        store.FindAsync(PoolIds.Default, PooledRig.FixtureTypeId, hash, Arg.Any<CancellationToken>()).Returns(rig.Descriptor with { Factory = null });
+
+        var act = () => TypesOver(rig, store).ResolveAsync(PooledRig.FixtureTypeId, FixturePath, CancellationToken.None);
+
+        var refused = await act.Should().ThrowAsync<PooledPluginCallException>();
+        refused.Which.Code.Should().Be(PluginCallCodes.TypeNotFound);
+        rig.Calls.CountOf(LifecycleTargets.Create).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Parts_are_read_from_the_store_and_described_once_per_hash()
+    {
+        await using var rig = await PooledRig.StartAsync();
+        var hash = await PluginAssemblyShaHasher.ComputeAsync(FixturePath, CancellationToken.None);
+        PluginTypeDescriptor? saved = null;
+        var store = Substitute.For<IPluginTypeDescriptorStore>();
+        store.FindAsync(PoolIds.Default, PooledRig.FixtureTypeId, hash, Arg.Any<CancellationToken>()).Returns(_ => Task.FromResult(saved));
+        store.SaveAsync(PoolIds.Default, Arg.Any<PluginTypeDescriptor>(), hash, Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                saved = call.Arg<PluginTypeDescriptor>();
+                return Task.CompletedTask;
+            });
+        var types = TypesOver(rig, store);
+
+        var first = await types.ResolvePartsAsync(PooledRig.FixtureTypeId, FixturePath, CancellationToken.None);
+        var second = await types.ResolvePartsAsync(PooledRig.FixtureTypeId, FixturePath, CancellationToken.None);
+        await types.ResolveAsync(PooledRig.FixtureTypeId, FixturePath, CancellationToken.None);
+
+        rig.Calls.CountOf(LifecycleTargets.Describe).Should().Be(1);
+        first.Blocks.Select(block => block.BlockTypeId).Should().Contain("pool-fixture.echo");
+        second.Should().BeEquivalentTo(first, options => options.ComparingRecordsByMembers());
     }
 
     [Fact]

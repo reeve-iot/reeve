@@ -373,7 +373,9 @@ expressions (see [plugin authoring](../development/plugin-authoring.md#workflow-
 **A block the host cannot describe is not registered.** A plugin block that throws while the host reads its
 description (for example one built against an incompatible SDK) is refused at registration and logged at Error with
 its block type id. It is then absent from the palette and from every run, as an uninstalled one is. Rebuild the plugin
-against a compatible SDK.
+against a compatible SDK. For a plugin that runs in a pool the pool reads the description: a block that throws while
+the pool reads it fails the description of the whole assembly, so none of the plugin's blocks is described and every
+pooled type of that assembly fails to start with `factory_failed` naming the block factory class.
 
 The engine merges node configuration into any input a wire did not fill. So an input port is authorable only when the
 factory also declares a config field of the same name, and that field must be `Required: false`. Ports with no

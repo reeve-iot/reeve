@@ -743,9 +743,10 @@ when the process is released.
 ### The pool runs plugin instances
 
 A handler never runs plugin code itself, except that `plugin.create` runs the factory and reads the capability getters
-in its own handler, and `plugin.describe` scans the assembly for its factory and reads the factory's getters in its own
-handler. A getter that hangs in either holds the handler's inbound slot and its pool thread until it returns, so a type
-whose getter hangs costs one of the session's 64 slots for every describe or create that reaches it. Every call into a
+in its own handler, and `plugin.describe` scans the assembly for its factory and its workflow block registrations and
+reads the getters of the factory and of every block factory in its own handler. A getter that hangs in either holds the
+handler's inbound slot and its pool thread until it returns, so a type whose getter hangs costs one of the session's 64
+slots for every describe or create that reaches it. Every call into a
 created instance, a start, stop, dispose, resync, command, typed command, redescribe, notification, test notification
 and the health getter, starts on the thread pool and the handler awaits it with its own cancellation token. A handler
 therefore returns when its call is cancelled, whatever the plugin does: the plugin's task goes on and its later failure
@@ -1126,6 +1127,21 @@ A member of a request that the session itself serializes and cannot write is ref
 
 A pooled plugin appears to the backend as an ordinary `IPluginFactory` and `IReevePlugin`. The factory answers from the
 type descriptor the pool produced and makes no pool call to create a plugin.
+
+The type descriptor has two sections. The factory section holds what the plugin factory declares: the display name,
+description, category, configuration schema, discovery matchers, requested permissions, device types and hosts, the
+deployment manifest and the system flag. The parts section holds the workflow blocks of the assembly, one entry per
+block factory with every member of `IWorkflowBlockFactory` except `Create()`: the ports, the configuration fields, the
+flags, the type parameters and the sub-canvases with their ports. A port type travels as the text the block declared,
+and a port that holds secret values travels as `Sensitive`. `plugin.describe` lists the blocks of the whole assembly for
+any type id of it, so every type id of an assembly answers the same blocks. An assembly with workflow block
+registrations and no plugin registration, a block-only plugin, is described with no factory section; an assembly whose
+plugin registrations export no factory for the requested type id is still refused `type_not_found`, and the backend
+refuses to create an instance from a descriptor without a factory section. A registration whose constructor or
+`GetWorkflowBlockFactories()` throws, and a block factory whose getter throws, fail the describe with `factory_failed`
+naming the class. A describe answers for the whole assembly, so one block that cannot be described fails the start of
+every pooled type of that assembly, as the in-process loader declines the whole plugin for such a block. The backend
+stores and reads the descriptor as one value, so the parts section is described once per assembly hash and type id.
 
 The backend cuts the following texts a pool answers to 2048 characters, the limit of an error message: the kind and
 the reason of a redescribe result, the message of the health report from a start and from a health read, and the channel
