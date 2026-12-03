@@ -412,9 +412,10 @@ never against anything the client sends. The proxy listens on loopback.
 ### A report from a pool is never trusted to clear what the backend observed itself
 
 A pool reports certificate rejections and acceptances for its bindings, and the backend takes a report only for a host
-and port the binding's grant admits. It files the report under a subsystem of its own (`plugin:{type}:{subject}:pool`,
-the subject being the binding's subject id), apart from the subsystem the backend's own clients use for it, so what a
-pool says can neither raise nor clear an alert the backend raised from its own observation.
+and port the binding's grant admits. It files the report under a subsystem of its own (`plugin:{type}:{id}:pool`,
+the id being the one the binding's host services were built for), apart from the subsystem the backend's own
+clients use for it, so what a pool says can neither raise nor clear an alert the backend raised from its own
+observation.
 
 ### Capability interfaces are read through `PluginCapabilities`
 

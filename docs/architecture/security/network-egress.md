@@ -233,8 +233,8 @@ dial and a host that stops.
 ### What the log holds
 
 The backend vouches for the lines it writes itself. A line about one binding is written under the logger category
-of the binding's host services, which for an instance is `Plugin.{plugin type id}.{instance id}` (the instance id in
-format `N`), and the binding is identified by that category, not by the message. The lines are these:
+`Plugin.{plugin type id}.{id}`, where the id (in format `N`) is the one the binding's host services were built for: an
+instance's id for an instance. The binding is identified by that category, not by the message. The lines are these:
 
 | Level | Message | When |
 |---|---|---|
@@ -259,7 +259,7 @@ The blocked-egress rows and the `egress.denied` alerts of a pooled plugin come f
 `host.egress.admit` answer, the proxy's grant check and the guard. An alert is cleared by the next successful connect
 to that host and port through the proxy, once the success reply has been written.
 
-The plugin process reports the rest. The instance's log holds a line per request, and every such line ends with
+The plugin process reports the rest. The binding's log holds a line per request, and every such line ends with
 "(reported by the plugin process)": the backend does not check them, and a plugin process that lies can write any of
 them. Nothing of the proxy's accounting depends on them. A request that completed is written as
 `Plugin HTTP {Method} {Host}{Path} -> {Status} in {DurationMs}ms (reported by the plugin process)` at Information, with
@@ -297,9 +297,9 @@ and clears it. The pool queues at most 64 reports per binding and drops a report
 is queued every time. An acceptance is queued once per host and port, until a rejection of that host and port or a
 failed send makes it eligible again, and for at most 1024 host and port pairs per binding; the acceptances of further
 pairs are never reported. The backend takes a report only for a host and port the binding's grant admits, bounds the
-text it carries, and files it under a subsystem of its own, `plugin:{type}:{subject}:pool`, the subject being the
-binding's subject id. A pool therefore cannot clear an alert the backend raised itself, which uses
-`plugin:{type}:{subject}`, and an operator sees a certificate alert from the backend and one from the pool as two
+text it carries, and files it under a subsystem of its own, `plugin:{type}:{id}:pool`, the id being the one the
+binding's host services were built for. A pool therefore cannot clear an alert the backend raised itself, which uses
+`plugin:{type}:{id}`, and an operator sees a certificate alert from the backend and one from the pool as two
 alerts. The validation callback of a client behind a proxy does not know the destination port, so the pool reports only
 for a host it uses over TLS on exactly one port; a host used over TLS on two or more ports produces no reports. The
 verdict itself is not affected.
@@ -385,7 +385,7 @@ embedded-credential and DNS refusals cannot be fixed by allowlisting at all.
 Outbound calls from vended plugin clients and from workflow script blocks record the URL, sanitised with
 secrets and authorization headers stripped, and the response status, visible in the plugin call log and the
 workflow execution log. A pooled plugin's calls are not in the plugin call log: its pool process writes them to the
-instance's log (see [what the log holds](#what-the-log-holds)).
+binding's log, the log of the instance or the scope (see [what the log holds](#what-the-log-holds)).
 
 ## TLS trust for a private CA
 

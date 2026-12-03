@@ -39,35 +39,35 @@ not pass the proxy: the pool process is a child of the backend with the backend'
 the plugin builds itself reaches any address the container reaches, as in process, and the backend sees nothing of it.
 Mitigation: a network policy or an egress firewall around the backend container.
 
-The unit of isolation is the pool process, not the instance. The backend authenticates the pool, not the instance, so
-an instance can name any instance its pool hosts on every `host.*` call. Within the grant of the instance it names,
-that includes reading its tokens and configuration, using its egress grant, taking its leases and setting its OAuth
-refresh context; it can also read the proxy credentials of every instance in the process from memory, so one instance
-can borrow another's egress and file certificate reports for it. Proxy credentials isolate an instance only from other
-local processes. The backend runs one pool, the default, and every type listed in `Plugins:Pools:Default:Types` shares
-that process; no configuration separates two pooled types from each other. See
+The unit of isolation is the pool process, not the instance or the scope. The backend authenticates the pool, not the
+binding, so a binding can name any binding its pool hosts on every `host.*` call. Within the grant of the binding it
+names, that includes reading its tokens and configuration, using its egress grant, taking its leases and setting its
+OAuth refresh context; it can also read the proxy credentials of every binding in the process from memory, so one
+binding can borrow another's egress and file certificate reports for it. Proxy credentials isolate a binding only from
+other local processes. The backend runs one pool, the default, and every type listed in `Plugins:Pools:Default:Types`
+shares that process; no configuration separates two pooled types from each other. See
 [the pool process is the unit of isolation](../plugins.md#the-pool-process-is-the-unit-of-isolation).
 
-The proxy credentials are valid on the replica that supervises the instance only. They are drawn at each start and kept in
-memory, and no other replica can check them, so the proxy listens on loopback and a pool process has to share the
-backend's loopback.
+The proxy credentials are valid on the replica that supervises the binding only. They are drawn at each start or
+scope open and kept in memory, and no other replica can check them, so the proxy listens on loopback and a pool process
+has to share the backend's loopback.
 
 Further consequences an operator should know:
 
-- The 128 handshakes that may be pending are one pool for every instance and are counted before authentication. Any
-  local process that holds 128 silent connections to the proxy delays the new connections of every instance until
+- The 128 handshakes that may be pending are one pool for every binding and are counted before authentication. Any
+  local process that holds 128 silent connections to the proxy delays the new connections of every binding until
   its connections time out (10 s each); established relays and dials in progress are unaffected. The backend warns once
   per saturation and names the session when authenticated connections hold the places.
-- Nothing bounds the total number of relays across instances: each instance has at most 256, and every relay holds two
+- Nothing bounds the total number of relays across bindings: each binding has at most 256, and every relay holds two
   sockets on the backend. An idle relay holds no buffer; a buffer is rented only while a chunk is being copied.
 - The host in a refused admission is whatever the pool names, checked for syntax only, so a pool process can create
   blocked-egress rows and `egress.denied` alerts for hosts outside its grant. It cannot clear them: an alert is cleared
   only by a connect through the proxy.
 - A denied admission and a refused connect are recorded for every attempt, so a plugin that loops on a host outside
   its grant fills the bounded blocked-egress recorder, as it does in process.
-- A pool can report certificate rejections only for hosts its instance's grant admits, but under a wildcard grant it
+- A pool can report certificate rejections only for hosts its binding's grant admits, but under a wildcard grant it
   can raise alerts for any number of distinct hosts; no cap on distinct alerts is applied.
-- A pooled instance reports the acceptance of at most 1024 distinct host and port pairs: a certificate alert the pool
+- A pooled binding reports the acceptance of at most 1024 distinct host and port pairs: a certificate alert the pool
   raised for any further pair is not cleared by an acceptance. It also remembers the backend's yes for 1024 pairs, and a
   request to any further pair asks the backend every time.
 - A host a pooled plugin uses over TLS on two or more ports produces no certificate reports, so a rejection for
@@ -419,10 +419,10 @@ These are not security boundaries, but an operator reading the figures they affe
   those devices only when the optional fallback exposure is enabled.
 - **A pooled plugin's object reads hold whole objects in the backend's memory.** A read is served to the pool in
   chunks of 256 KiB, but the backend loads the whole object first, as it does for a plugin in the backend. A pooled
-  instance can hold up to 64 reads open and each stays until its plugin finishes it or 2 minutes pass without a use,
+  binding can hold up to 64 reads open and each stays until its plugin finishes it or 2 minutes pass without a use,
   so the memory a pooled plugin can pin is up to 64 times the smaller of the storage's object size cap, which is 5 GiB
   by default for the filesystem and S3 backends, and about 2 GiB, the most one in-memory buffer holds. An object above
-  that cannot be read at all. The loads in progress are not bounded per instance below the pool session's limit of
+  that cannot be read at all. The loads in progress are not bounded per owner below the pool session's limit of
   concurrent host calls. The pin is in the backend replica, not in the pool process.
 - **The last byte of a hinted S3 upload waits for the end of its source.** The S3 backend sends the last byte of a put that carries a size hint and is not sensitive only when the source has ended, so that an aborted upload stores nothing. A source that
   pauses before its end for longer than the object store allows an open request to stay idle fails the put.

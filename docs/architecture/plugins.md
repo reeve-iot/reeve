@@ -898,7 +898,9 @@ goes on in a context that stays loaded. Closing a binding that is not open answe
 scope that is closing awaits the first.
 
 The backend opens, calls and ends a scope through `IPooledScopes`, a singleton. No backend code opens a scope:
-`IPooledScopes` is the seam for a caller that does. `OpenAsync` takes the plugin type id, the assembly path, the subject
+`IPooledScopes` is the seam for a caller that does. A caller builds the scope's host services for the scope's subject
+id, so the proxy user name, the limit lines, the log category and the pool TLS subsystem name one id. `OpenAsync`
+takes the plugin type id, the assembly path, the subject
 id and the host services. It refuses a type that is not listed in `Plugins:Pools:Default:Types` with
 `InvalidOperationException`, waits for the local replica of the default pool as an instance's start does, and hashes the
 assembly file at every open, so a file that changed gets another SHA-256 and another shared context; no hash is kept by
