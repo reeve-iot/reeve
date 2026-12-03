@@ -25,7 +25,7 @@ public sealed class PooledShutdownOrderTests : PooledManagerTestBase, IAsyncLife
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
     private readonly CapturingPoolLauncher launcher = new();
-    private readonly PooledInstances instances = new();
+    private readonly PooledBindings instances = new();
     private readonly PoolHostFakes fakes = PoolHostFakes.Create();
     private readonly List<ProbeFile> probes = [];
     private DefaultPoolSupervisor? supervisor;

@@ -6,7 +6,7 @@ using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
-internal sealed class PooledBinding(Guid instanceId, PoolReplicaId replicaId, IPluginHostServices hostServices)
+internal sealed class PooledBinding(Guid subjectId, PoolReplicaId replicaId, IPluginHostServices hostServices)
 {
     private const int Started = 0;
     private const int Starting = 1;
@@ -15,7 +15,7 @@ internal sealed class PooledBinding(Guid instanceId, PoolReplicaId replicaId, IP
     private CancellationToken startToken;
     private int state;
 
-    public Guid InstanceId { get; } = instanceId;
+    public Guid SubjectId { get; } = subjectId;
 
     public Guid BindingId { get; } = Guid.NewGuid();
 
@@ -50,20 +50,20 @@ internal sealed class PooledBinding(Guid instanceId, PoolReplicaId replicaId, IP
     }
 }
 
-internal sealed partial class PooledInstances
+internal sealed partial class PooledBindings
 {
     [SingleNodeState("The instances this process runs in its own pool replica. A peer replica binds its own instances in its own process, and a restarted process starts with none and binds them again when it starts them.")]
     private readonly ConcurrentDictionary<Guid, PooledBinding> bindings = new();
 
-    private readonly IPooledInstanceCleanup[] cleanups;
-    private readonly ILogger<PooledInstances> logger;
+    private readonly IPooledBindingCleanup[] cleanups;
+    private readonly ILogger<PooledBindings> logger;
 
-    public PooledInstances()
-        : this([], NullLogger<PooledInstances>.Instance)
+    public PooledBindings()
+        : this([], NullLogger<PooledBindings>.Instance)
     {
     }
 
-    public PooledInstances(IEnumerable<IPooledInstanceCleanup> cleanups, ILogger<PooledInstances> logger)
+    public PooledBindings(IEnumerable<IPooledBindingCleanup> cleanups, ILogger<PooledBindings> logger)
     {
         this.cleanups = [.. cleanups];
         this.logger = logger;
@@ -73,12 +73,12 @@ internal sealed partial class PooledInstances
     {
         while (true)
         {
-            if (bindings.TryAdd(binding.InstanceId, binding))
+            if (bindings.TryAdd(binding.SubjectId, binding))
             {
                 return;
             }
 
-            if (bindings.TryGetValue(binding.InstanceId, out var replaced) && bindings.TryUpdate(binding.InstanceId, binding, replaced))
+            if (bindings.TryGetValue(binding.SubjectId, out var replaced) && bindings.TryUpdate(binding.SubjectId, binding, replaced))
             {
                 RunCleanups(replaced);
                 return;
@@ -88,7 +88,7 @@ internal sealed partial class PooledInstances
 
     public void Unbind(PooledBinding binding)
     {
-        if (bindings.TryRemove(KeyValuePair.Create(binding.InstanceId, binding)))
+        if (bindings.TryRemove(KeyValuePair.Create(binding.SubjectId, binding)))
         {
             RunCleanups(binding);
         }
@@ -99,9 +99,9 @@ internal sealed partial class PooledInstances
         var unbound = new List<Guid>();
         foreach (var binding in bindings.Values.Where(binding => binding.ReplicaId == replicaId).ToList())
         {
-            if (bindings.TryRemove(KeyValuePair.Create(binding.InstanceId, binding)))
+            if (bindings.TryRemove(KeyValuePair.Create(binding.SubjectId, binding)))
             {
-                unbound.Add(binding.InstanceId);
+                unbound.Add(binding.SubjectId);
                 RunCleanups(binding);
             }
         }
@@ -112,8 +112,8 @@ internal sealed partial class PooledInstances
     public PooledBinding? Find(Guid instanceId, PoolReplicaId replicaId) =>
         bindings.TryGetValue(instanceId, out var binding) && binding.ReplicaId == replicaId && !binding.StartAbandoned ? binding : null;
 
-    public IReadOnlyList<Guid> BoundTo(PoolReplicaId replicaId) =>
-        bindings.Values.Where(binding => binding.ReplicaId == replicaId).Select(binding => binding.InstanceId).ToList();
+    public IReadOnlyList<Guid> InstancesBoundTo(PoolReplicaId replicaId) =>
+        bindings.Values.Where(binding => binding.ReplicaId == replicaId).Select(binding => binding.SubjectId).ToList();
 
     private void RunCleanups(PooledBinding binding)
     {
@@ -125,7 +125,7 @@ internal sealed partial class PooledInstances
             }
             catch (Exception exception)
             {
-                LogCleanupFailed(logger, exception, binding.InstanceId);
+                LogCleanupFailed(logger, exception, binding.SubjectId);
             }
         }
     }

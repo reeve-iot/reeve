@@ -127,7 +127,7 @@ public sealed class PooledEgressStartTests
         manager.RestartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<CallResult>(new CallResult.Failed("restart is not part of this test", null)));
         var observed = new ObservedReplicas(rig.Replicas);
-        using var recovery = new PoolLossRecovery(observed, rig.Instances, manager, NullLogger<PoolLossRecovery>.Instance);
+        using var recovery = new PoolLossRecovery(observed, rig.Bindings, manager, NullLogger<PoolLossRecovery>.Instance);
         await recovery.StartAsync(CancellationToken.None);
         try
         {
@@ -225,7 +225,7 @@ public sealed class PooledEgressStartTests
         var start = () => second.Plugin.StartAsync(CancellationToken.None);
 
         await start.Should().ThrowAsync<InvalidOperationException>().WithMessage(ThrowingLogger.Message);
-        rig.Instances.Find(first.Id, rig.ReplicaId).Should().BeNull();
+        rig.Bindings.Find(first.Id, rig.ReplicaId).Should().BeNull();
         var failedBinding = rig.Cleanup.Calls[^1];
         rig.Parts.Grants.Invoking(grants => grants.Open(failedBinding)).Should().NotThrow();
     }
@@ -248,7 +248,7 @@ public sealed class PooledEgressStartTests
             new PluginConnectPolicy(PluginEgressScope.FromGrant(PluginHostScope.FromTokens(["*.example.test"])), LanOnlyThroughOwnerAddresses: false),
             "p.type", instanceId, NullLogger.Instance, new OpenEgressAlerts(), null, Rig.GateBufferBytes);
 
-    private sealed class ThrowingLogger : ILogger<PooledInstances>
+    private sealed class ThrowingLogger : ILogger<PooledBindings>
     {
         public const string Message = "the logger failed";
 
@@ -274,15 +274,15 @@ public sealed class PooledEgressStartTests
         {
             Parts = parts;
             Cleanup = new RecordingCleanup(throws: bindFailsWhenReplacing);
-            Instances = bindFailsWhenReplacing
-                ? new PooledInstances([parts.Grants, Cleanup], new ThrowingLogger())
-                : new PooledInstances([parts.Grants, Cleanup], NullLogger<PooledInstances>.Instance);
+            Bindings = bindFailsWhenReplacing
+                ? new PooledBindings([parts.Grants, Cleanup], new ThrowingLogger())
+                : new PooledBindings([parts.Grants, Cleanup], NullLogger<PooledBindings>.Instance);
             Caller = new ScriptedCaller();
             ReplicaId = PoolReplicaId.New();
             var poolReplica = new PoolReplica(PoolIds.Default, ReplicaId, Environment.ProcessId, Caller, lost.Token);
             replica = new Replica(poolReplica);
             Replicas = replica;
-            Factory = new PooledPluginFactory(Descriptor(), "/plugins/fixture.dll", Replicas, new PoolCalls(() => Replicas), Instances, TimeProvider.System, parts.Access);
+            Factory = new PooledPluginFactory(Descriptor(), "/plugins/fixture.dll", Replicas, new PoolCalls(() => Replicas), Bindings, TimeProvider.System, parts.Access);
         }
 
         public PooledEgressParts Parts { get; }
@@ -291,7 +291,7 @@ public sealed class PooledEgressStartTests
 
         public RecordingCleanup Cleanup { get; }
 
-        public PooledInstances Instances { get; }
+        public PooledBindings Bindings { get; }
 
         public ScriptedCaller Caller { get; }
 
@@ -313,7 +313,7 @@ public sealed class PooledEgressStartTests
                 {
                     if (loseReplicaAtGateLookup && Interlocked.Increment(ref lookups) == 1)
                     {
-                        Instances.UnbindReplica(ReplicaId);
+                        Bindings.UnbindReplica(ReplicaId);
                     }
 
                     return gate;

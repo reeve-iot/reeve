@@ -117,7 +117,7 @@ public sealed class PooledOAuthRefreshContextTests
         var manager = Substitute.For<IPluginInstanceManager>();
         manager.RestartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<CallResult>(new CallResult.Ok("1.0.0")));
-        var recovery = new PoolLossRecovery(new ServesOnce(rig.Replicas), rig.Instances, manager, NullLogger<PoolLossRecovery>.Instance);
+        var recovery = new PoolLossRecovery(new ServesOnce(rig.Replicas), rig.Bindings, manager, NullLogger<PoolLossRecovery>.Instance);
         await recovery.StartAsync(CancellationToken.None);
         try
         {
@@ -186,7 +186,7 @@ public sealed class PooledOAuthRefreshContextTests
         }
     }
 
-    private sealed class SignallingCleanup(IPooledInstanceCleanup inner) : IPooledInstanceCleanup
+    private sealed class SignallingCleanup(IPooledBindingCleanup inner) : IPooledBindingCleanup
     {
         private readonly TaskCompletionSource called = new(TaskCreationOptions.RunContinuationsAsynchronously);
 

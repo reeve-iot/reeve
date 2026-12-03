@@ -22,7 +22,7 @@ public sealed class PooledPluginTypesTests
     private static readonly string FixturePath = PoolFixtureAssemblies.PathOf("PluginForPool");
 
     private static PooledPluginTypes TypesOver(PooledRig rig, IPluginTypeDescriptorStore store, params string[] listed) =>
-        new(store, rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Instances, rig.Time, Options.Create(new PluginPoolsOptions { Default = { Types = listed } }), PooledEgressParts.WithoutGates);
+        new(store, rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time, Options.Create(new PluginPoolsOptions { Default = { Types = listed } }), PooledEgressParts.WithoutGates);
 
     private static IPoolCaller Throwing(PoolCallException exception)
     {
@@ -59,7 +59,7 @@ public sealed class PooledPluginTypesTests
         replicas.WaitForLocalAsync(PoolIds.Default, Arg.Any<CancellationToken>()).Returns(replica);
         replicas.Find(replica.ReplicaId).Returns(replica);
         return new PooledPluginTypes(
-            store ?? Substitute.For<IPluginTypeDescriptorStore>(), replicas, new PoolCalls(() => replicas), new PooledInstances(), TimeProvider.System,
+            store ?? Substitute.For<IPluginTypeDescriptorStore>(), replicas, new PoolCalls(() => replicas), new PooledBindings(), TimeProvider.System,
             Options.Create(new PluginPoolsOptions()),
             PooledEgressParts.WithoutGates);
     }
@@ -190,7 +190,7 @@ public sealed class PooledPluginTypesTests
         var clock = new FakeTimeProvider();
         var replicas = new LateReplicas(rig.Replicas);
         var types = new PooledPluginTypes(
-            Substitute.For<IPluginTypeDescriptorStore>(), replicas, new PoolCalls(() => replicas), rig.Instances, clock,
+            Substitute.For<IPluginTypeDescriptorStore>(), replicas, new PoolCalls(() => replicas), rig.Bindings, clock,
             Options.Create(new PluginPoolsOptions()),
             PooledEgressParts.WithoutGates);
 
@@ -244,7 +244,7 @@ public sealed class PooledPluginTypesTests
         var clock = new FakeTimeProvider();
         var replicas = new LateReplicas(rig.Replicas);
         var types = new PooledPluginTypes(
-            Substitute.For<IPluginTypeDescriptorStore>(), replicas, new PoolCalls(() => replicas), rig.Instances, clock,
+            Substitute.For<IPluginTypeDescriptorStore>(), replicas, new PoolCalls(() => replicas), rig.Bindings, clock,
             Options.Create(new PluginPoolsOptions()),
             PooledEgressParts.WithoutGates);
 

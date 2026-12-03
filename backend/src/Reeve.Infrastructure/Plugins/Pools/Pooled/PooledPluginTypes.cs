@@ -10,7 +10,7 @@ internal sealed class PooledPluginTypes(
     IPluginTypeDescriptorStore store,
     IPoolReplicas replicas,
     PoolCalls calls,
-    PooledInstances instances,
+    PooledBindings bindings,
     TimeProvider timeProvider,
     IOptions<PluginPoolsOptions> options,
     PoolEgressAccess egress) : IPooledPluginTypes
@@ -38,7 +38,7 @@ internal sealed class PooledPluginTypes(
             await store.SaveAsync(PoolIds.Default, descriptor, hash, cancellationToken).ConfigureAwait(false);
         }
 
-        return new PooledPluginFactory(descriptor, assemblyPath, replicas, calls, instances, timeProvider, egress);
+        return new PooledPluginFactory(descriptor, assemblyPath, replicas, calls, bindings, timeProvider, egress);
     }
 
     private static async Task<string> HashAsync(string assemblyPath, CancellationToken cancellationToken)

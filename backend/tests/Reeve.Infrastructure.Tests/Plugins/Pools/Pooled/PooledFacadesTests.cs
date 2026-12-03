@@ -241,7 +241,7 @@ public sealed class PooledFacadesTests
         where T : class
     {
         private readonly SessionPair pair = new();
-        private PooledInstances? instances;
+        private PooledBindings? instances;
         private PoolReplicaId replicaId;
 
         public Guid InstanceId { get; } = Guid.NewGuid();
@@ -253,7 +253,7 @@ public sealed class PooledFacadesTests
         public static async Task<FacadeEndpoint<T>> StartAsync(IPluginHostServices? host, Func<PooledBinding, CancellationToken, Task>? behaviour = null)
         {
             var endpoint = new FacadeEndpoint<T>();
-            var instances = new PooledInstances();
+            var instances = new PooledBindings();
             var replicaId = PoolReplicaId.New();
             endpoint.instances = instances;
             endpoint.replicaId = replicaId;

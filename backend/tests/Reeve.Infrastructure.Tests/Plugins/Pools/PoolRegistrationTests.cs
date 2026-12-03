@@ -52,8 +52,8 @@ public sealed class PoolRegistrationTests
         using var provider = BuildLeaseProvider();
 
         provider.GetServices<IPoolHostEndpoints>().Should().ContainSingle(endpoints => endpoints is LeaseHostEndpoints);
-        provider.GetServices<IPooledInstanceCleanup>().Should().ContainSingle(cleanup => cleanup is PooledLeases);
-        provider.GetRequiredService<PooledInstances>().Should().NotBeNull();
+        provider.GetServices<IPooledBindingCleanup>().Should().ContainSingle(cleanup => cleanup is PooledLeases);
+        provider.GetRequiredService<PooledBindings>().Should().NotBeNull();
     }
 
     [Fact]

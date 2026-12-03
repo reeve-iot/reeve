@@ -11,12 +11,12 @@ using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 
-public sealed class PooledInstancesTests
+public sealed class PooledBindingsTests
 {
     [Fact]
     public void An_unbind_removes_only_the_binding_it_names()
     {
-        var instances = new PooledInstances();
+        var instances = new PooledBindings();
         var replica = PoolReplicaId.New();
         var id = Guid.NewGuid();
         var older = new PooledBinding(id, replica, Substitute.For<IPluginHostServices>());
@@ -34,7 +34,7 @@ public sealed class PooledInstancesTests
     [Fact]
     public void A_binding_of_a_bound_id_replaces_the_earlier_binding()
     {
-        var instances = new PooledInstances();
+        var instances = new PooledBindings();
         var id = Guid.NewGuid();
         var first = PoolReplicaId.New();
         var second = PoolReplicaId.New();
@@ -44,8 +44,8 @@ public sealed class PooledInstancesTests
 
         instances.Find(id, first).Should().BeNull();
         instances.Find(id, second).Should().NotBeNull();
-        instances.BoundTo(first).Should().BeEmpty();
-        instances.BoundTo(second).Should().Equal(id);
+        instances.InstancesBoundTo(first).Should().BeEmpty();
+        instances.InstancesBoundTo(second).Should().Equal(id);
     }
 
     [Fact]
@@ -54,7 +54,7 @@ public sealed class PooledInstancesTests
         var order = new List<string>();
         var first = new RecordingCleanup("first", order);
         var second = new RecordingCleanup("second", order);
-        var instances = new PooledInstances([first, second], new RecordingLogger<PooledInstances>());
+        var instances = new PooledBindings([first, second], new RecordingLogger<PooledBindings>());
         var binding = new PooledBinding(Guid.NewGuid(), PoolReplicaId.New(), Substitute.For<IPluginHostServices>());
         instances.Bind(binding);
 
@@ -70,7 +70,7 @@ public sealed class PooledInstancesTests
     public void Unbinding_a_binding_that_is_no_longer_the_bound_one_runs_nothing()
     {
         var cleanup = new RecordingCleanup();
-        var instances = new PooledInstances([cleanup], new RecordingLogger<PooledInstances>());
+        var instances = new PooledBindings([cleanup], new RecordingLogger<PooledBindings>());
         var id = Guid.NewGuid();
         var replica = PoolReplicaId.New();
         var older = new PooledBinding(id, replica, Substitute.For<IPluginHostServices>());
@@ -90,7 +90,7 @@ public sealed class PooledInstancesTests
     public void Binding_over_another_binding_of_the_instance_cleans_up_the_replaced_one()
     {
         var cleanup = new RecordingCleanup();
-        var instances = new PooledInstances([cleanup], new RecordingLogger<PooledInstances>());
+        var instances = new PooledBindings([cleanup], new RecordingLogger<PooledBindings>());
         var id = Guid.NewGuid();
         var first = new PooledBinding(id, PoolReplicaId.New(), Substitute.For<IPluginHostServices>());
         var second = new PooledBinding(id, PoolReplicaId.New(), Substitute.For<IPluginHostServices>());
@@ -111,8 +111,8 @@ public sealed class PooledInstancesTests
         var order = new List<string>();
         var failing = new RecordingCleanup("failing", order, throws: true);
         var after = new RecordingCleanup("after", order);
-        var logger = new RecordingLogger<PooledInstances>();
-        var instances = new PooledInstances([failing, after], logger);
+        var logger = new RecordingLogger<PooledBindings>();
+        var instances = new PooledBindings([failing, after], logger);
         var binding = new PooledBinding(Guid.NewGuid(), PoolReplicaId.New(), Substitute.For<IPluginHostServices>());
         instances.Bind(binding);
 
@@ -121,7 +121,7 @@ public sealed class PooledInstancesTests
         order.Should().Equal("failing", "after");
         var entry = logger.Logged.Should().ContainSingle().Subject;
         entry.Level.Should().Be(LogLevel.Error);
-        entry.Message.Should().Contain(binding.InstanceId.ToString());
+        entry.Message.Should().Contain(binding.SubjectId.ToString());
         entry.Exception.Should().BeOfType<InvalidOperationException>().Which.Message.Should().Be("cleanup failed for failing");
     }
 
@@ -129,7 +129,7 @@ public sealed class PooledInstancesTests
     public void Unbinding_a_replica_unbinds_every_instance_of_it_once_and_leaves_the_others()
     {
         var cleanup = new RecordingCleanup();
-        var instances = new PooledInstances([cleanup], new RecordingLogger<PooledInstances>());
+        var instances = new PooledBindings([cleanup], new RecordingLogger<PooledBindings>());
         var lost = PoolReplicaId.New();
         var kept = PoolReplicaId.New();
         var host = Substitute.For<IPluginHostServices>();
@@ -143,11 +143,11 @@ public sealed class PooledInstancesTests
         var unbound = instances.UnbindReplica(lost);
         var again = instances.UnbindReplica(lost);
 
-        unbound.Should().BeEquivalentTo(onLost.Select(binding => binding.InstanceId));
+        unbound.Should().BeEquivalentTo(onLost.Select(binding => binding.SubjectId));
         again.Should().BeEmpty();
         cleanup.Calls.Should().BeEquivalentTo(onLost);
-        instances.Find(elsewhere.InstanceId, kept).Should().BeSameAs(elsewhere);
-        instances.BoundTo(lost).Should().BeEmpty();
+        instances.Find(elsewhere.SubjectId, kept).Should().BeSameAs(elsewhere);
+        instances.InstancesBoundTo(lost).Should().BeEmpty();
     }
 
     [Fact]
@@ -156,12 +156,12 @@ public sealed class PooledInstancesTests
         var cleanup = new RecordingCleanup();
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddSingleton<IPooledInstanceCleanup>(cleanup);
+        services.AddSingleton<IPooledBindingCleanup>(cleanup);
         services.AddPooledInstances();
         using var provider = services.BuildServiceProvider();
         var binding = new PooledBinding(Guid.NewGuid(), PoolReplicaId.New(), Substitute.For<IPluginHostServices>());
 
-        var instances = provider.GetRequiredService<PooledInstances>();
+        var instances = provider.GetRequiredService<PooledBindings>();
         instances.Bind(binding);
         instances.Unbind(binding);
 

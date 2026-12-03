@@ -34,9 +34,9 @@ internal sealed class PooledRig : IAsyncDisposable
     private bool copiesEndedBeforeTeardown;
     private bool plugsHang;
 
-    private PooledRig(PoolSessionOptions? sessionOptions, IPooledInstanceCleanup? cleanup)
+    private PooledRig(PoolSessionOptions? sessionOptions, IPooledBindingCleanup? cleanup)
     {
-        Instances = cleanup is null ? new PooledInstances() : new PooledInstances([cleanup], NullLogger<PooledInstances>.Instance);
+        Bindings = cleanup is null ? new PooledBindings() : new PooledBindings([cleanup], NullLogger<PooledBindings>.Instance);
         Pair = new SessionPair(sessionOptions, Time);
         poolCaller = new GatedPoolCaller(Pair.B, Pair.TimeB);
         PoolCalls = new RecordingPoolCaller(poolCaller);
@@ -47,11 +47,11 @@ internal sealed class PooledRig : IAsyncDisposable
             endpoints.Register(Pair.B, Host);
         }
 
-        new BaselineHostEndpoints(new HostEndpoints(Instances, BackendLog)).Register(Pair.A, ReplicaId);
-        new DeviceHostEndpoints(new HostEndpoints(Instances, BackendLog)).Register(Pair.A, ReplicaId);
-        new DataHostEndpoints(new HostEndpoints(Instances, BackendLog), Instances).Register(Pair.A, ReplicaId);
-        new WorkloadHostEndpoints(new HostEndpoints(Instances, BackendLog)).Register(Pair.A, ReplicaId);
-        new PeerHostEndpoints(new HostEndpoints(Instances, BackendLog)).Register(Pair.A, ReplicaId);
+        new BaselineHostEndpoints(new HostEndpoints(Bindings, BackendLog)).Register(Pair.A, ReplicaId);
+        new DeviceHostEndpoints(new HostEndpoints(Bindings, BackendLog)).Register(Pair.A, ReplicaId);
+        new DataHostEndpoints(new HostEndpoints(Bindings, BackendLog), Bindings).Register(Pair.A, ReplicaId);
+        new WorkloadHostEndpoints(new HostEndpoints(Bindings, BackendLog)).Register(Pair.A, ReplicaId);
+        new PeerHostEndpoints(new HostEndpoints(Bindings, BackendLog)).Register(Pair.A, ReplicaId);
         Pair.A.Handle(FeedTargets.Subscribe, PoolFeedJson.Default.FeedSubscribeRequest, PoolProtocolJson.Default.PoolEmpty, (request, _, _) =>
         {
             FeedSubscribes.Enqueue(request);
@@ -62,7 +62,7 @@ internal sealed class PooledRig : IAsyncDisposable
         Replicas = new FixedReplicas(new PoolReplica(PoolIds.Default, ReplicaId, Environment.ProcessId, Calls, lost.Token));
         var assemblyPath = PoolFixtureAssemblies.PathOf("PluginForPool");
         Descriptor = new PluginTypeDescriber().Describe(new DescribeTypeRequest(assemblyPath, FixtureTypeId));
-        Factory = new PooledPluginFactory(Descriptor, assemblyPath, Replicas, new PoolCalls(() => Replicas), Instances, Time, PooledEgressParts.WithoutGates);
+        Factory = new PooledPluginFactory(Descriptor, assemblyPath, Replicas, new PoolCalls(() => Replicas), Bindings, Time, PooledEgressParts.WithoutGates);
     }
 
     public bool CopiesEndedBeforeTeardown => Volatile.Read(ref copiesEndedBeforeTeardown);
@@ -77,7 +77,7 @@ internal sealed class PooledRig : IAsyncDisposable
 
     public ObservedTimeProvider HostTime { get; } = new();
 
-    public PooledInstances Instances { get; }
+    public PooledBindings Bindings { get; }
 
     public PoolReplicaId ReplicaId { get; } = PoolReplicaId.New();
 
@@ -93,7 +93,7 @@ internal sealed class PooledRig : IAsyncDisposable
 
     public PooledPluginFactory Factory { get; }
 
-    public static async Task<PooledRig> StartAsync(PoolSessionOptions? sessionOptions = null, IPooledInstanceCleanup? cleanup = null)
+    public static async Task<PooledRig> StartAsync(PoolSessionOptions? sessionOptions = null, IPooledBindingCleanup? cleanup = null)
     {
         var rig = new PooledRig(sessionOptions, cleanup);
         await rig.Pair.StartAsync();
@@ -121,7 +121,7 @@ internal sealed class PooledRig : IAsyncDisposable
 
         gates.AddRange(PoolFixtureGates.PathsIn(config));
         var plugin = (PooledPlugin)Factory.Create(instanceId, config.ToDictionary(pair => pair.Key, pair => pair.Value), fakes.Host);
-        return new RigInstance(instanceId, fakes.Host, fakes.Logger, fakes.Events, fakes.Audit, fakes.Issues, fakes.Protector, plugin, Instances, ReplicaId);
+        return new RigInstance(instanceId, fakes.Host, fakes.Logger, fakes.Events, fakes.Audit, fakes.Issues, fakes.Protector, plugin, Bindings, ReplicaId);
     }
 
     public Task<TResponse> FromPoolAsync<TRequest, TResponse>(
@@ -129,7 +129,7 @@ internal sealed class PooledRig : IAsyncDisposable
         TRequest request,
         JsonTypeInfo<TRequest> requestInfo,
         JsonTypeInfo<TResponse> responseInfo) =>
-        Pair.B.CallAsync(target, request, requestInfo, responseInfo, null, BindingMeta.For(Instances, ReplicaId, request, requestInfo), CancellationToken.None);
+        Pair.B.CallAsync(target, request, requestInfo, responseInfo, null, BindingMeta.For(Bindings, ReplicaId, request, requestInfo), CancellationToken.None);
 
     public Task FromPoolAsync<TRequest>(string target, TRequest request, JsonTypeInfo<TRequest> requestInfo) =>
         FromPoolAsync(target, request, requestInfo, PoolProtocolJson.Default.PoolEmpty);
@@ -187,13 +187,13 @@ internal sealed class PooledRig : IAsyncDisposable
         IPluginIssueRegistry Issues,
         IPluginDataProtector Protector,
         PooledPlugin Plugin,
-        PooledInstances Instances,
+        PooledBindings Bindings,
         PoolReplicaId ReplicaId)
     {
-        public PooledBinding? Binding => Instances.Find(InstanceId, ReplicaId);
+        public PooledBinding? Binding => Bindings.Find(InstanceId, ReplicaId);
 
         public void Bind(PoolReplicaId? replicaId = null) =>
-            Instances.Bind(new PooledBinding(InstanceId, replicaId ?? ReplicaId, Host));
+            Bindings.Bind(new PooledBinding(InstanceId, replicaId ?? ReplicaId, Host));
     }
 
     private sealed class FixedReplicas(PoolReplica replica) : IPoolReplicas

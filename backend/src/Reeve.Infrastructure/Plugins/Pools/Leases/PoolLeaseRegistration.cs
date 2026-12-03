@@ -21,7 +21,7 @@ internal static class PoolLeaseRegistration
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILogger<PooledLeases>>(),
             sp.GetRequiredService<IHostApplicationLifetime>()));
-        services.AddSingleton<IPooledInstanceCleanup>(sp => sp.GetRequiredService<PooledLeases>());
+        services.AddSingleton<IPooledBindingCleanup>(sp => sp.GetRequiredService<PooledLeases>());
         services.AddSingleton<LeaseHostEndpoints>();
         services.AddSingleton<IPoolHostEndpoints>(sp => sp.GetRequiredService<LeaseHostEndpoints>());
         services.AddSingleton<HolderHostEndpoints>();

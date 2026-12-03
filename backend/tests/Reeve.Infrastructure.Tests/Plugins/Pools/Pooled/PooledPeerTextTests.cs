@@ -107,7 +107,7 @@ public sealed class PooledPeerTextTests
                 PoolHostFakes.Create().Host,
                 replicas,
                 new PoolCalls(() => replicas),
-                new PooledInstances(),
+                new PooledBindings(),
                 TimeProvider.System,
                 PooledEgressParts.WithoutGates);
             await plugin.StartAsync(CancellationToken.None);

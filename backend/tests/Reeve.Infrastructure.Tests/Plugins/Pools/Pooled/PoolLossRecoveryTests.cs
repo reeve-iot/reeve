@@ -17,7 +17,7 @@ public sealed class PoolLossRecoveryTests : IAsyncDisposable
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
     private readonly ControllableReplicas replicas = new();
-    private readonly PooledInstances instances = new();
+    private readonly PooledBindings instances = new();
     private readonly IPluginInstanceManager manager = Substitute.For<IPluginInstanceManager>();
     private readonly List<Guid> restarted = [];
     private readonly object gate = new();
@@ -49,7 +49,7 @@ public sealed class PoolLossRecoveryTests : IAsyncDisposable
     public async Task The_bindings_of_a_lost_replica_are_unbound_when_the_loss_is_observed_not_when_the_restart_runs()
     {
         var cleanup = new RecordingCleanup();
-        var bindings = new PooledInstances([cleanup], NullLogger<PooledInstances>.Instance);
+        var bindings = new PooledBindings([cleanup], NullLogger<PooledBindings>.Instance);
         var replica = replicas.Publish();
         var host = Substitute.For<IPluginHostServices>();
         var lost = Enumerable.Range(0, 3).Select(_ => new PooledBinding(Guid.NewGuid(), replica.ReplicaId, host)).ToList();
@@ -77,10 +77,10 @@ public sealed class PoolLossRecoveryTests : IAsyncDisposable
 
         RestartedIds().Should().BeEmpty();
         cleanup.Calls.Should().BeEquivalentTo(lost);
-        bindings.Find(elsewhere.InstanceId, elsewhere.ReplicaId).Should().BeSameAs(elsewhere);
+        bindings.Find(elsewhere.SubjectId, elsewhere.ReplicaId).Should().BeSameAs(elsewhere);
         release.SetResult();
         await restartCount.Task.WaitAsync(HangGuard);
-        RestartedIds().Should().BeEquivalentTo(lost.Select(binding => binding.InstanceId));
+        RestartedIds().Should().BeEquivalentTo(lost.Select(binding => binding.SubjectId));
         cleanup.Calls.Should().HaveCount(3);
     }
 

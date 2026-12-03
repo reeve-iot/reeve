@@ -19,7 +19,7 @@ internal sealed partial class PooledLeases(
     IOptions<ClusterMutexOptions> mutexOptions,
     TimeProvider timeProvider,
     ILogger<PooledLeases> logger,
-    IHostApplicationLifetime lifetime) : IPooledInstanceCleanup
+    IHostApplicationLifetime lifetime) : IPooledBindingCleanup
 {
     private const string NotAcknowledged = "it did not acknowledge a lost connection lease";
 
@@ -59,7 +59,7 @@ internal sealed partial class PooledLeases(
 
             cancellationToken.ThrowIfCancellationRequested();
             var replicaLost = calls.LostOf(binding.ReplicaId)
-                ?? throw new PoolCallException(PluginCallCodes.InstanceUnknown, $"The instance {binding.InstanceId:N} is not bound to a running pool replica.");
+                ?? throw new PoolCallException(PluginCallCodes.InstanceUnknown, $"The instance {binding.SubjectId:N} is not bound to a running pool replica.");
             var validForMs = WholeMilliseconds(timed.RemainingValidity);
             if (validForMs <= 0 || timed.Lost.IsCancellationRequested)
             {
@@ -76,7 +76,7 @@ internal sealed partial class PooledLeases(
         {
             if (!entered)
             {
-                await DisposeQuietlyAsync(acquired, binding.InstanceId).ConfigureAwait(false);
+                await DisposeQuietlyAsync(acquired, binding.SubjectId).ConfigureAwait(false);
             }
         }
     }
@@ -170,7 +170,7 @@ internal sealed partial class PooledLeases(
             Finish(entry);
         }
 
-        Start(() => ReleaseUnboundAsync(binding.InstanceId, removed), binding.InstanceId);
+        Start(() => ReleaseUnboundAsync(binding.SubjectId, removed), binding.SubjectId);
     }
 
     public int HeldBy(PooledBinding binding)
@@ -206,7 +206,7 @@ internal sealed partial class PooledLeases(
         {
             if (unbound.TryGetValue(entry.Binding, out _))
             {
-                refusal = new PoolCallException(PluginCallCodes.InstanceUnknown, $"The instance {entry.Binding.InstanceId:N} is no longer bound to a running pool replica.");
+                refusal = new PoolCallException(PluginCallCodes.InstanceUnknown, $"The instance {entry.Binding.SubjectId:N} is no longer bound to a running pool replica.");
             }
             else
             {
@@ -330,8 +330,8 @@ internal sealed partial class PooledLeases(
         }
 
         Finish(entry);
-        LogUnlisted(logger, entry.Id, entry.Binding.InstanceId, timeToLive);
-        Start(() => DisposeQuietlyAsync(entry.Lease, entry.Binding.InstanceId), entry.Binding.InstanceId);
+        LogUnlisted(logger, entry.Id, entry.Binding.SubjectId, timeToLive);
+        Start(() => DisposeQuietlyAsync(entry.Lease, entry.Binding.SubjectId), entry.Binding.SubjectId);
     }
 
     private void OnLost(Entry entry)
@@ -355,7 +355,7 @@ internal sealed partial class PooledLeases(
 
         if (first)
         {
-            Start(() => TellLostAsync(entry.Binding), entry.Binding.InstanceId);
+            Start(() => TellLostAsync(entry.Binding), entry.Binding.SubjectId);
         }
     }
 
@@ -373,7 +373,7 @@ internal sealed partial class PooledLeases(
             return;
         }
 
-        var instanceId = binding.InstanceId;
+        var instanceId = binding.SubjectId;
         var told = await TellPoolAsync(lost[0].ReplicaId, instanceId, [.. lost.Select(entry => entry.Id)]).ConfigureAwait(false);
         if (told == Told.Acknowledged)
         {

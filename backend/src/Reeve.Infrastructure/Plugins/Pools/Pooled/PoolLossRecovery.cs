@@ -7,7 +7,7 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 internal sealed partial class PoolLossRecovery(
     IPoolReplicas replicas,
-    PooledInstances instances,
+    PooledBindings bindings,
     IPluginInstanceManager manager,
     ILogger<PoolLossRecovery> logger) : BackgroundService
 {
@@ -54,7 +54,7 @@ internal sealed partial class PoolLossRecovery(
 
     private async Task RestartBoundInstancesAsync(PoolReplica replica, CancellationToken stoppingToken)
     {
-        var bound = instances.UnbindReplica(replica.ReplicaId);
+        var bound = bindings.UnbindReplica(replica.ReplicaId);
         LogLost(logger, PoolIds.Default, bound.Count);
         try
         {

@@ -13,7 +13,7 @@ internal static class BindingMeta
     public static IReadOnlyDictionary<string, string> Of(Guid bindingId) =>
         new Dictionary<string, string> { [PoolRequestMeta.Binding] = bindingId.ToString("N") };
 
-    public static IReadOnlyDictionary<string, string>? For<TRequest>(PooledInstances instances, PoolReplicaId replicaId, TRequest request, JsonTypeInfo<TRequest> requestInfo)
+    public static IReadOnlyDictionary<string, string>? For<TRequest>(PooledBindings instances, PoolReplicaId replicaId, TRequest request, JsonTypeInfo<TRequest> requestInfo)
     {
         var element = JsonSerializer.SerializeToElement(request, requestInfo);
         if (element.ValueKind == JsonValueKind.Object)

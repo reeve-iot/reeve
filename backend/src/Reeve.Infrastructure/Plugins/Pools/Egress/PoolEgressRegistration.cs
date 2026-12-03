@@ -11,7 +11,7 @@ internal static class PoolEgressRegistration
     internal static IServiceCollection AddPoolEgress(this IServiceCollection services)
     {
         services.AddSingleton<PoolEgressGrants>();
-        services.AddSingleton<IPooledInstanceCleanup>(sp => sp.GetRequiredService<PoolEgressGrants>());
+        services.AddSingleton<IPooledBindingCleanup>(sp => sp.GetRequiredService<PoolEgressGrants>());
         services.AddSingleton(sp => new PoolEgressProxy(
             sp.GetRequiredService<PoolEgressGrants>(),
             sp.GetRequiredService<SsrfGuard>(),

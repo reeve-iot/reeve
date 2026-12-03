@@ -133,7 +133,7 @@ public sealed class StorageWriteEndpointsTests
         await rig.WriteChunkAsync(handleId, Pattern(1000));
         var put = rig.Storage.Puts.Single();
 
-        rig.Instances.Unbind(rig.Binding);
+        rig.Bindings.Unbind(rig.Binding);
 
         await put.Ended.WaitAsync(Guard);
         put.Token.IsCancellationRequested.Should().BeTrue();
@@ -152,7 +152,7 @@ public sealed class StorageWriteEndpointsTests
             var (_, blocked) = await BlockAChunkAsync(rig, "unbound-blocked");
             var put = rig.Storage.Puts.Single();
 
-            rig.Instances.Unbind(rig.Binding);
+            rig.Bindings.Unbind(rig.Binding);
 
             (await blocked.Invoking(task => task.WaitAsync(Guard)).Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HandleCodes.Unknown);
             await put.Ended.WaitAsync(Guard);
@@ -322,12 +322,12 @@ public sealed class StorageWriteEndpointsTests
         {
             for (var index = 0; index < PooledHandleLimits.MaxUploadsPerInstance; index++)
             {
-                opened.Add((instance.InstanceId, (await rig.WriteOpenAsync($"u{opened.Count}", instanceId: instance.InstanceId)).HandleId));
+                opened.Add((instance.SubjectId, (await rig.WriteOpenAsync($"u{opened.Count}", instanceId: instance.SubjectId)).HandleId));
             }
         }
 
         var other = rig.BindInstance(rig.Storage);
-        var seventeenth = () => rig.WriteOpenAsync("u-surplus", instanceId: other.InstanceId);
+        var seventeenth = () => rig.WriteOpenAsync("u-surplus", instanceId: other.SubjectId);
 
         var refusal = (await seventeenth.Should().ThrowAsync<PoolCallException>()).Which;
         refusal.Code.Should().Be(HostFaultCodes.LimitReached);
@@ -337,8 +337,8 @@ public sealed class StorageWriteEndpointsTests
         rig.Storage.Puts.Should().HaveCount(PooledHandleLimits.MaxUploadsPerReplica);
 
         await rig.CloseAsync(opened[0].HandleId, opened[0].InstanceId);
-        var later = await rig.WriteOpenAsync("u-later", instanceId: other.InstanceId);
-        await rig.WriteCommitAsync(later.HandleId, other.InstanceId);
+        var later = await rig.WriteOpenAsync("u-later", instanceId: other.SubjectId);
+        await rig.WriteCommitAsync(later.HandleId, other.SubjectId);
 
         rig.Storage.Keys.Should().BeEquivalentTo(["u-later"]);
     }
@@ -358,11 +358,11 @@ public sealed class StorageWriteEndpointsTests
         {
             for (var index = 0; index < PooledHandleLimits.MaxUploadsPerInstance; index++)
             {
-                await rig.WriteOpenAsync($"u{count++}", instanceId: instance.InstanceId);
+                await rig.WriteOpenAsync($"u{count++}", instanceId: instance.SubjectId);
             }
         }
 
-        rig.Instances.Unbind(instances[0]);
+        rig.Bindings.Unbind(instances[0]);
         var other = rig.BindInstance(rig.Storage);
         var unboundKeys = Enumerable.Range(0, PooledHandleLimits.MaxUploadsPerInstance).Select(index => $"u{index}").ToList();
         var unboundPuts = rig.Storage.Puts.Where(put => unboundKeys.Contains(put.Key)).ToList();
@@ -371,11 +371,11 @@ public sealed class StorageWriteEndpointsTests
 
         for (var index = 0; index < PooledHandleLimits.MaxUploadsPerInstance; index++)
         {
-            await OpenWhenAPlaceIsFreeAsync(rig, $"r{index}", other.InstanceId);
+            await OpenWhenAPlaceIsFreeAsync(rig, $"r{index}", other.SubjectId);
         }
 
         var another = rig.BindInstance(rig.Storage);
-        var surplus = () => rig.WriteOpenAsync("r-surplus", instanceId: another.InstanceId);
+        var surplus = () => rig.WriteOpenAsync("r-surplus", instanceId: another.SubjectId);
         var refusal = (await surplus.Should().ThrowAsync<PoolCallException>()).Which;
         refusal.Code.Should().Be(HostFaultCodes.LimitReached);
         refusal.Data[HostFaultData.Resource].Should().Be(HostLimitResources.ReplicaUploads);
@@ -553,14 +553,14 @@ public sealed class StorageWriteEndpointsTests
             await using var rig = await StorageEndpointRig.StartAsync();
             var binding = rig.BindInstance(storage);
 
-            var kept = (await rig.WriteOpenAsync("kept", instanceId: binding.InstanceId)).HandleId;
-            await rig.WriteChunkAsync(kept, Pattern(StorageWireLimits.ChunkBytes), binding.InstanceId);
-            await rig.WriteCommitAsync(kept, binding.InstanceId);
-            var aborted = (await rig.WriteOpenAsync("aborted", instanceId: binding.InstanceId)).HandleId;
-            await rig.WriteChunkAsync(aborted, Pattern(StorageWireLimits.ChunkBytes), binding.InstanceId);
-            await rig.WriteChunkAsync(aborted, Pattern(StorageWireLimits.ChunkBytes, 5), binding.InstanceId);
+            var kept = (await rig.WriteOpenAsync("kept", instanceId: binding.SubjectId)).HandleId;
+            await rig.WriteChunkAsync(kept, Pattern(StorageWireLimits.ChunkBytes), binding.SubjectId);
+            await rig.WriteCommitAsync(kept, binding.SubjectId);
+            var aborted = (await rig.WriteOpenAsync("aborted", instanceId: binding.SubjectId)).HandleId;
+            await rig.WriteChunkAsync(aborted, Pattern(StorageWireLimits.ChunkBytes), binding.SubjectId);
+            await rig.WriteChunkAsync(aborted, Pattern(StorageWireLimits.ChunkBytes, 5), binding.SubjectId);
 
-            await rig.CloseAsync(aborted, binding.InstanceId);
+            await rig.CloseAsync(aborted, binding.SubjectId);
 
             var (keptPayload, keptSidecar) = backend.BuildPaths("pool-test", "kept");
             var (abortedPayload, abortedSidecar) = backend.BuildPaths("pool-test", "aborted");

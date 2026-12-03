@@ -6,7 +6,7 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
-internal sealed partial class HostEndpoints(PooledInstances instances, ILogger<HostEndpoints> logger)
+internal sealed partial class HostEndpoints(PooledBindings bindings, ILogger<HostEndpoints> logger)
 {
     public void Handle<TRequest, TResponse>(
         PoolSession session,
@@ -14,13 +14,13 @@ internal sealed partial class HostEndpoints(PooledInstances instances, ILogger<H
         string target,
         JsonTypeInfo<TRequest> requestInfo,
         JsonTypeInfo<TResponse> responseInfo,
-        Func<TRequest, Guid> instanceOf,
+        Func<TRequest, Guid> subjectOf,
         Func<PooledBinding, TRequest, CancellationToken, Task<TResponse>> handler,
         Func<Exception, PoolCallException?>? faultOf = null) =>
         session.Handle(target, requestInfo, responseInfo, async (request, context, cancellationToken) =>
         {
-            var instanceId = instanceOf(request);
-            var binding = instances.Find(instanceId, replicaId);
+            var instanceId = subjectOf(request);
+            var binding = bindings.Find(instanceId, replicaId);
             if (binding is null || !IsBoundCopy(binding, context))
             {
                 LogInstanceUnknown(logger, target, instanceId);

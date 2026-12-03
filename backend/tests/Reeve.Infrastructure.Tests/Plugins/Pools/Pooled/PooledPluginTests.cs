@@ -78,7 +78,7 @@ public sealed class PooledPluginTests
         await input!.SendDeviceCommandAsync(Source, "echo", "{\"on\":true}", CancellationToken.None);
 
         instance.Binding.Should().NotBeNull();
-        rig.Instances.BoundTo(rig.ReplicaId).Should().Equal(instance.InstanceId);
+        rig.Bindings.InstancesBoundTo(rig.ReplicaId).Should().Equal(instance.InstanceId);
         await instance.Events.Received(1).DeviceStateChangedAsync(Source, "{\"on\":true}", Arg.Any<CancellationToken>());
     }
 
@@ -590,7 +590,7 @@ public sealed class PooledPluginTests
         var manager = Substitute.For<IPluginInstanceManager>();
         manager.RestartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<CallResult>(new CallResult.Ok("1.0.0")));
-        var recovery = new PoolLossRecovery(new ServesOnce(rig.Replicas), rig.Instances, manager, NullLogger<PoolLossRecovery>.Instance);
+        var recovery = new PoolLossRecovery(new ServesOnce(rig.Replicas), rig.Bindings, manager, NullLogger<PoolLossRecovery>.Instance);
         await recovery.StartAsync(CancellationToken.None);
         try
         {
@@ -619,7 +619,7 @@ public sealed class PooledPluginTests
             }
 
             var unbound = cleanup.Calls.Should().ContainSingle().Subject;
-            unbound.InstanceId.Should().Be(instance.InstanceId);
+            unbound.SubjectId.Should().Be(instance.InstanceId);
             unbound.ReplicaId.Should().Be(rig.ReplicaId);
             unbound.HostServices.Should().BeSameAs(instance.Host);
         }
@@ -652,7 +652,7 @@ public sealed class PooledPluginTests
         }
     }
 
-    private sealed class ObservingCleanup(Func<bool> observe) : IPooledInstanceCleanup
+    private sealed class ObservingCleanup(Func<bool> observe) : IPooledBindingCleanup
     {
         private readonly List<bool> observed = [];
 

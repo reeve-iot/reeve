@@ -49,7 +49,7 @@ internal sealed class PooledHandleUse<T>(T resource, Action release) : IDisposab
 }
 
 internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<PooledHandles> logger)
-    : IPooledInstanceCleanup, IAsyncDisposable, IDisposable
+    : IPooledBindingCleanup, IAsyncDisposable, IDisposable
 {
     private readonly object gate = new();
 
@@ -308,7 +308,7 @@ internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<P
         }
         catch (Exception exception)
         {
-            LogCloseFailed(logger, exception, entry.Binding.InstanceId, entry.HandleId);
+            LogCloseFailed(logger, exception, entry.Binding.SubjectId, entry.HandleId);
         }
     }
 
@@ -325,7 +325,7 @@ internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<P
         }
         catch (Exception exception)
         {
-            LogCloseFailed(logger, exception, entry.Binding.InstanceId, entry.HandleId);
+            LogCloseFailed(logger, exception, entry.Binding.SubjectId, entry.HandleId);
         }
     }
 
@@ -390,7 +390,7 @@ internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<P
             Detach(entry);
         }
 
-        LogClosedIdle(logger, entry.Binding.InstanceId, entry.HandleId, PooledHandleLimits.IdleTimeout);
+        LogClosedIdle(logger, entry.Binding.SubjectId, entry.HandleId, PooledHandleLimits.IdleTimeout);
         await DisposeEntryAsync(entry).ConfigureAwait(false);
     }
 
@@ -412,7 +412,7 @@ internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<P
             disposeNow = Detach(entry);
         }
 
-        LogClosedAtLifetime(logger, entry.Binding.InstanceId, entry.HandleId, entry.Lifetime);
+        LogClosedAtLifetime(logger, entry.Binding.SubjectId, entry.HandleId, entry.Lifetime);
         if (disposeNow)
         {
             await DisposeEntryAsync(entry).ConfigureAwait(false);
@@ -433,7 +433,7 @@ internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<P
         }
         catch (Exception exception)
         {
-            LogCloseFailed(logger, exception, entry.Binding.InstanceId, entry.HandleId);
+            LogCloseFailed(logger, exception, entry.Binding.SubjectId, entry.HandleId);
         }
         finally
         {

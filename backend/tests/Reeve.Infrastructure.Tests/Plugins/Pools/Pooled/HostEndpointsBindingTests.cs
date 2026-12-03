@@ -116,7 +116,7 @@ public sealed class HostEndpointsBindingTests
         var second = rig.Bind(instanceId);
         await rig.CallAsync(second, OAuthTargets.RefreshContextSet, new OAuthRefreshContextSetRequest(instanceId, SecondContext), PoolPluginJson.Default.OAuthRefreshContextSetRequest);
 
-        var late = () => PooledOAuthRefreshContexts.Set(rig.Instances, first.Binding, FirstContext);
+        var late = () => PooledOAuthRefreshContexts.Set(rig.Bindings, first.Binding, FirstContext);
 
         late.Should().Throw<PoolCallException>().Which.Code.Should().Be(PluginCallCodes.InstanceUnknown);
         PluginOAuthRefreshContexts.TryGet(instanceId, out var kept).Should().BeTrue();
@@ -148,11 +148,11 @@ public sealed class HostEndpointsBindingTests
         hold.Arm();
         var replacing = Task.Run(() => rig.Bind(instanceId));
         await hold.Entered.WaitAsync(Guard);
-        var second = rig.Instances.Find(instanceId, rig.ReplicaId)!;
+        var second = rig.Bindings.Find(instanceId, rig.ReplicaId)!;
         second.Should().NotBeSameAs(first.Binding);
 
-        PooledOAuthRefreshContexts.Set(rig.Instances, second, SecondContext);
-        var lateFromFirst = () => PooledOAuthRefreshContexts.Set(rig.Instances, first.Binding, FirstContext);
+        PooledOAuthRefreshContexts.Set(rig.Bindings, second, SecondContext);
+        var lateFromFirst = () => PooledOAuthRefreshContexts.Set(rig.Bindings, first.Binding, FirstContext);
         lateFromFirst.Should().Throw<PoolCallException>().Which.Code.Should().Be(PluginCallCodes.InstanceUnknown);
         hold.Release();
         await replacing.WaitAsync(Guard);
@@ -178,7 +178,7 @@ public sealed class HostEndpointsBindingTests
         PluginOAuthRefreshContexts.TryGet(instanceId, out _).Should().BeFalse();
     }
 
-    private sealed class HoldingCleanup : IPooledInstanceCleanup
+    private sealed class HoldingCleanup : IPooledBindingCleanup
     {
         private readonly TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly ManualResetEventSlim release = new(false);
@@ -222,31 +222,31 @@ public sealed class HostEndpointsBindingTests
         private readonly FakeHostLifetime lifetime = new();
         private readonly List<PooledBinding> bound = [];
 
-        private Rig(IPooledInstanceCleanup? extraCleanup)
+        private Rig(IPooledBindingCleanup? extraCleanup)
         {
             var replica = new PoolReplica(PoolIds.Default, replicaId, Environment.ProcessId, Substitute.For<IPoolCaller>(), CancellationToken.None);
             var replicas = Substitute.For<IPoolReplicas>();
             replicas.Find(replicaId).Returns(replica);
             Handles = new PooledHandles(clock, NullLogger<PooledHandles>.Instance);
-            Instances = new PooledInstances(extraCleanup is null ? [Handles, new OAuthRefreshContextCleanup()] : [extraCleanup, Handles, new OAuthRefreshContextCleanup()], NullLogger<PooledInstances>.Instance);
+            Bindings = new PooledBindings(extraCleanup is null ? [Handles, new OAuthRefreshContextCleanup()] : [extraCleanup, Handles, new OAuthRefreshContextCleanup()], NullLogger<PooledBindings>.Instance);
             var calls = new PoolCalls(() => replicas);
             Leases = new PooledLeases(calls, Options.Create(new ClusterMutexOptions()), clock, NullLogger<PooledLeases>.Instance, lifetime);
-            var endpoints = new HostEndpoints(Instances, NullLogger<HostEndpoints>.Instance);
+            var endpoints = new HostEndpoints(Bindings, NullLogger<HostEndpoints>.Instance);
             new LeaseHostEndpoints(endpoints, Leases).Register(pair.A, replicaId);
             new StorageHostEndpoints(endpoints, Handles).Register(pair.A, replicaId);
             new FeedHostEndpoints(endpoints, Handles, calls, clock, NullLogger<FeedHostEndpoints>.Instance).Register(pair.A, replicaId);
-            new DataHostEndpoints(endpoints, Instances).Register(pair.A, replicaId);
+            new DataHostEndpoints(endpoints, Bindings).Register(pair.A, replicaId);
         }
 
         public PooledHandles Handles { get; }
 
-        public PooledInstances Instances { get; }
+        public PooledBindings Bindings { get; }
 
         public PooledLeases Leases { get; }
 
         public PoolReplicaId ReplicaId => replicaId;
 
-        public static async Task<Rig> StartAsync(IPooledInstanceCleanup? extraCleanup = null)
+        public static async Task<Rig> StartAsync(IPooledBindingCleanup? extraCleanup = null)
         {
             var rig = new Rig(extraCleanup);
             await rig.pair.StartAsync();
@@ -265,7 +265,7 @@ public sealed class HostEndpointsBindingTests
             host.TryGet<IDeviceReadAccess>().Returns(Substitute.For<IDeviceReadAccess>());
             host.TryGet<Reeve.PluginAbstractions.IPluginDistributedCache>().Returns(cache);
             var binding = new PooledBinding(instanceId, replicaId, host);
-            Instances.Bind(binding);
+            Bindings.Bind(binding);
             bound.Add(binding);
             return new Copy(binding, storage, cache);
         }
@@ -294,7 +294,7 @@ public sealed class HostEndpointsBindingTests
             await pair.DisposeAsync();
             foreach (var binding in bound)
             {
-                Instances.Unbind(binding);
+                Bindings.Unbind(binding);
             }
 
             await Handles.DisposeAsync();

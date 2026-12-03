@@ -19,7 +19,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
     private readonly IPluginHostServices host;
     private readonly IPoolReplicas replicas;
     private readonly PoolCalls calls;
-    private readonly PooledInstances instances;
+    private readonly PooledBindings bindings;
     private readonly TimeProvider timeProvider;
     private readonly PoolEgressAccess egress;
     private readonly PooledHealth health;
@@ -35,7 +35,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
         IPluginHostServices host,
         IPoolReplicas replicas,
         PoolCalls calls,
-        PooledInstances instances,
+        PooledBindings bindings,
         TimeProvider timeProvider,
         PoolEgressAccess egress)
     {
@@ -46,7 +46,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
         this.host = host;
         this.replicas = replicas;
         this.calls = calls;
-        this.instances = instances;
+        this.bindings = bindings;
         this.timeProvider = timeProvider;
         this.egress = egress;
         health = new PooledHealth(ReadHealthAsync, timeProvider);
@@ -66,7 +66,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
         var settings = egress.Open(bound);
         try
         {
-            instances.Bind(bound);
+            bindings.Bind(bound);
         }
         catch
         {
@@ -76,7 +76,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
             }
             finally
             {
-                instances.Unbind(bound);
+                bindings.Unbind(bound);
             }
 
             throw;
@@ -113,7 +113,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
             exposed = null;
             if (cancellationToken.IsCancellationRequested)
             {
-                instances.Unbind(bound);
+                bindings.Unbind(bound);
                 await TryDisposeRemoteAsync(replicaId).ConfigureAwait(false);
             }
             else
@@ -124,7 +124,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
                 }
                 finally
                 {
-                    instances.Unbind(bound);
+                    bindings.Unbind(bound);
                 }
             }
 
@@ -172,7 +172,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
         {
             if (binding is { } current)
             {
-                instances.Unbind(current);
+                bindings.Unbind(current);
             }
         }
     }

@@ -136,7 +136,7 @@ internal sealed partial class PoolEgressGrant
     private static partial void LogCancellationFailed(ILogger logger, Exception exception, Guid instanceId);
 }
 
-internal sealed class PoolEgressGrants(ILogger<PoolEgressGrants> logger) : IPooledInstanceCleanup
+internal sealed class PoolEgressGrants(ILogger<PoolEgressGrants> logger) : IPooledBindingCleanup
 {
     private const int PasswordBytesLength = 32;
 
@@ -151,10 +151,10 @@ internal sealed class PoolEgressGrants(ILogger<PoolEgressGrants> logger) : IPool
             return null;
         }
 
-        var username = binding.InstanceId.ToString("N");
+        var username = binding.SubjectId.ToString("N");
         var password = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(PasswordBytesLength));
         var grant = new PoolEgressGrant(
-            binding.InstanceId, gate, Encoding.UTF8.GetBytes(username), Encoding.UTF8.GetBytes(password), logger);
+            binding.SubjectId, gate, Encoding.UTF8.GetBytes(username), Encoding.UTF8.GetBytes(password), logger);
 
         if (!grants.TryAdd(binding, grant))
         {

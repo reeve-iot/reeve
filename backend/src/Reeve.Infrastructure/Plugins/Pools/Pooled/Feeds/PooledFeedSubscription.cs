@@ -48,7 +48,7 @@ internal sealed partial class PooledFeedSubscription : IAsyncDisposable, IPooled
         this.handles = handles;
         this.timeProvider = timeProvider;
         this.logger = logger;
-        owner = binding.InstanceId.ToString("N");
+        owner = binding.SubjectId.ToString("N");
         switch (kind)
         {
             case FeedKind.State:
@@ -114,7 +114,7 @@ internal sealed partial class PooledFeedSubscription : IAsyncDisposable, IPooled
         DeliverAsync(
             FeedTargets.State,
             new StateDeliveryRequest(
-                binding.InstanceId,
+                binding.SubjectId,
                 subscriptionId,
                 new StateSnapshotWire(snapshot.LogicalDeviceId, snapshot.SourceId, snapshot.StateJson, snapshot.CapturedAtUtc, snapshot.SourceTimestampUtc, snapshot.CanonicalState)),
             PoolFeedJson.Default.StateDeliveryRequest,
@@ -126,7 +126,7 @@ internal sealed partial class PooledFeedSubscription : IAsyncDisposable, IPooled
         DeliverAsync(
             FeedTargets.Typed,
             new TypedDeliveryRequest(
-                binding.InstanceId,
+                binding.SubjectId,
                 subscriptionId,
                 new TypedSnapshotWire(snapshot.LogicalDeviceId, snapshot.SourceId, snapshot.DeviceType, snapshot.Online, snapshot.Properties, snapshot.CapturedAtUtc)),
             PoolFeedJson.Default.TypedDeliveryRequest,
@@ -161,12 +161,12 @@ internal sealed partial class PooledFeedSubscription : IAsyncDisposable, IPooled
         }
         catch (OperationCanceledException exception)
         {
-            LogDropped(logger, exception.GetType().Name, binding.InstanceId, sourceId);
+            LogDropped(logger, exception.GetType().Name, binding.SubjectId, sourceId);
             return;
         }
         catch (PoolCallException exception) when (exception.Code == PoolCallCodes.SessionEnded)
         {
-            LogDropped(logger, exception.Code, binding.InstanceId, sourceId);
+            LogDropped(logger, exception.Code, binding.SubjectId, sourceId);
             return;
         }
         catch (PoolCallException exception)
@@ -199,7 +199,7 @@ internal sealed partial class PooledFeedSubscription : IAsyncDisposable, IPooled
             lastWarning = now;
         }
 
-        LogUndelivered(logger, binding.InstanceId, logicalDeviceId, sourceId, reason);
+        LogUndelivered(logger, binding.SubjectId, logicalDeviceId, sourceId, reason);
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "A device state update of the plugin instance {InstanceId:N} was not delivered to its pool and was dropped ({Reason}): device {LogicalDeviceId:N}, source {SourceId}. Further drops of this subscription are not logged for a minute.")]

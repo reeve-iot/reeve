@@ -40,12 +40,12 @@ internal sealed class FeedEndpointRig : IAsyncDisposable
         Pair = new SessionPair(SteadySession, Clock);
         loggerFactory = new LoggerFactory([Logs]);
         Handles = new PooledHandles(Clock, NullLogger<PooledHandles>.Instance);
-        Instances = new PooledInstances([Handles], NullLogger<PooledInstances>.Instance);
+        Bindings = new PooledBindings([Handles], NullLogger<PooledBindings>.Instance);
         Calls = new RecordingPoolCaller(new GatedPoolCaller(Pair.A, Clock));
         replica = new PoolReplica(PoolIds.Default, ReplicaId, Environment.ProcessId, Calls, lost.Token);
         replicas = new SwitchableReplicas(replica);
         var endpoints = new FeedHostEndpoints(
-            new HostEndpoints(Instances, NullLogger<HostEndpoints>.Instance),
+            new HostEndpoints(Bindings, NullLogger<HostEndpoints>.Instance),
             Handles,
             new PoolCalls(() => replicas),
             Clock,
@@ -75,7 +75,7 @@ internal sealed class FeedEndpointRig : IAsyncDisposable
 
     public PooledHandles Handles { get; }
 
-    public PooledInstances Instances { get; }
+    public PooledBindings Bindings { get; }
 
     public RecordingPoolCaller Calls { get; }
 
@@ -123,7 +123,7 @@ internal sealed class FeedEndpointRig : IAsyncDisposable
         var host = Substitute.For<IPluginHostServices>();
         host.TryGet<IDeviceReadAccess>().Returns(grantsDevicesRead ? access : null);
         var binding = new PooledBinding(instanceId, ReplicaId, host);
-        Instances.Bind(binding);
+        Bindings.Bind(binding);
         return new BoundFeeds(binding, ownership, stateSource, typedSource, stateObserved, typedObserved, stateFeed, typedFeed);
     }
 
@@ -137,7 +137,7 @@ internal sealed class FeedEndpointRig : IAsyncDisposable
     public Task<PoolEmpty> SubscribeWithAsync(BoundFeeds bound, Guid subscriptionId, FeedKind kind) =>
         Pair.B.CallAsync(
             FeedTargets.Subscribe,
-            new FeedSubscribeRequest(bound.Binding.InstanceId, subscriptionId, kind),
+            new FeedSubscribeRequest(bound.Binding.SubjectId, subscriptionId, kind),
             PoolFeedJson.Default.FeedSubscribeRequest,
             PoolProtocolJson.Default.PoolEmpty,
             null,
@@ -153,7 +153,7 @@ internal sealed class FeedEndpointRig : IAsyncDisposable
     public Task<PoolEmpty> UnsubscribeAsync(BoundFeeds bound, Guid subscriptionId) =>
         Pair.B.CallAsync(
             FeedTargets.Unsubscribe,
-            new FeedUnsubscribeRequest(bound.Binding.InstanceId, subscriptionId),
+            new FeedUnsubscribeRequest(bound.Binding.SubjectId, subscriptionId),
             PoolFeedJson.Default.FeedUnsubscribeRequest,
             PoolProtocolJson.Default.PoolEmpty,
             null,
@@ -211,7 +211,7 @@ internal sealed class FeedEndpointRig : IAsyncDisposable
         }
 
         private void Own(string sourceId) =>
-            ownership.Upsert(sourceId, new OwnedDevice(Binding.InstanceId, DeviceId, "lock"));
+            ownership.Upsert(sourceId, new OwnedDevice(Binding.SubjectId, DeviceId, "lock"));
     }
 
     internal sealed class Arrivals<T>

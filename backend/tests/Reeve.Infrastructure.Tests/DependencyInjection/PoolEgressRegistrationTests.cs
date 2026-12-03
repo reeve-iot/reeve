@@ -49,7 +49,7 @@ public sealed class PoolEgressRegistrationTests
         await using var _ = provider;
 
         var grants = provider.GetRequiredService<PoolEgressGrants>();
-        provider.GetServices<IPooledInstanceCleanup>().Count(cleanup => ReferenceEquals(cleanup, grants)).Should().Be(1);
+        provider.GetServices<IPooledBindingCleanup>().Count(cleanup => ReferenceEquals(cleanup, grants)).Should().Be(1);
         provider.GetServices<IPoolHostEndpoints>().Should().Contain(provider.GetRequiredService<EgressHostEndpoints>());
         provider.GetRequiredService<PoolEgressAccess>().Should().NotBeNull();
     }
@@ -60,7 +60,7 @@ public sealed class PoolEgressRegistrationTests
         var (_, provider) = Build();
         await using var _ = provider;
         var grants = provider.GetRequiredService<PoolEgressGrants>();
-        var instances = provider.GetRequiredService<PooledInstances>();
+        var instances = provider.GetRequiredService<PooledBindings>();
         var id = Guid.NewGuid();
         var host = Substitute.For<IPluginHostServices>();
         host.TryGet<PluginEgressGate>().Returns(new PluginEgressGate(
