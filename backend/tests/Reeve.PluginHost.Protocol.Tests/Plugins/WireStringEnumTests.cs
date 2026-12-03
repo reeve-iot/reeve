@@ -42,18 +42,26 @@ public sealed class WireStringEnumTests
     public void A_list_of_names_or_another_case_for_a_string_enum_is_refused(string pair)
     {
         var (context, enumType) = Reachable()[pair];
-        var names = Enum.GetNames(enumType);
-        var spaced = () => JsonSerializer.Deserialize($"\"{names[0]}, {names[^1]}\"", enumType, context.Options);
-        var tight = () => JsonSerializer.Deserialize($"\"{names[0]},{names[^1]}\"", enumType, context.Options);
-        var repeated = () => JsonSerializer.Deserialize($"\"{names[0]}, {names[0]}\"", enumType, context.Options);
+        var names = Enum.GetValues(enumType).Cast<object>()
+            .Select(value => JsonSerializer.Serialize(value, enumType, context.Options).Trim('"'))
+            .ToList();
+        var first = names[0];
+        var last = names[^1];
+        var spaced = () => JsonSerializer.Deserialize($"\"{first}, {last}\"", enumType, context.Options);
+        var tight = () => JsonSerializer.Deserialize($"\"{first},{last}\"", enumType, context.Options);
+        var repeated = () => JsonSerializer.Deserialize($"\"{first}, {first}\"", enumType, context.Options);
+        var upper = () => JsonSerializer.Deserialize($"\"{first.ToUpperInvariant()}\"", enumType, context.Options);
+        var lower = () => JsonSerializer.Deserialize($"\"{first.ToLowerInvariant()}\"", enumType, context.Options);
+        var padded = () => JsonSerializer.Deserialize($"\" {first}\"", enumType, context.Options);
+        var accepted = names.Select(name => JsonSerializer.Deserialize($"\"{name}\"", enumType, context.Options)).ToList();
 
-        var otherCase = () => JsonSerializer.Deserialize($"\"{names[0].ToLowerInvariant()}\"", enumType, context.Options);
-
-        names.Length.Should().BeGreaterThan(1);
-        otherCase.Should().Throw<JsonException>();
+        names.Count.Should().BeGreaterThan(1);
+        accepted.Should().Equal(Enum.GetValues(enumType).Cast<object>());
         spaced.Should().Throw<JsonException>();
         tight.Should().Throw<JsonException>();
         repeated.Should().Throw<JsonException>();
+        padded.Should().Throw<JsonException>();
+        (first == first.ToUpperInvariant() ? lower : upper).Should().Throw<JsonException>();
     }
 
     private static Dictionary<string, (JsonSerializerContext Context, Type Enum)> Reachable()
@@ -79,7 +87,8 @@ public sealed class WireStringEnumTests
     }
 
     private static bool IsStringEnum(Type type) =>
-        type.IsEnum && type.GetCustomAttribute<JsonConverterAttribute>()?.ConverterType?.Name.EndsWith("StringEnumConverter`1", StringComparison.Ordinal) == true;
+        type.IsEnum && type.GetCustomAttribute<JsonConverterAttribute>()?.ConverterType is { } converter
+        && (converter.Name == "JsonStringEnumConverter" || converter.Name.EndsWith("StringEnumConverter`1", StringComparison.Ordinal));
 
     private static void Walk(Type type, HashSet<Type> seen)
     {

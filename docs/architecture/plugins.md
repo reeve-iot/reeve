@@ -661,9 +661,11 @@ Three more rules hold for every wire record, and a test enforces each. Every `by
 base64url text through one converter that every serializer context of the protocol library registers, so the escaping of
 a message never turns a `+` into six bytes and the size that fits a frame does not depend on the content. A string enum
 on the wire (`FeedKind`, `DeviceType`, `CapabilityKind`, `UnmappedPropertyValueType` and `BasicTileVisibility`) accepts
-its names only, through the strict enum converter: `FeedKind` carries it as an attribute on the enum, and each
-serializer context registers it for the other enums it reaches; a number, defined or not, is a malformed payload, and a
-test finds every string enum a context reaches. A record that holds a secret overrides `PrintMembers` so that the secret
+exactly one of the names the contract writes for it, through the strict enum converter, so a name the enum
+declares for the wire (`auto` for `BasicTileVisibility.Auto`) is the name and its member name is not: `FeedKind` carries
+the converter as an attribute on the enum, and each serializer context registers it for the other enums it reaches. A
+number, defined or not, a list of names, another casing or a padded name is a malformed payload, and a test finds every
+string enum a context reaches. A record that holds a secret overrides `PrintMembers` so that the secret
 is absent from its text: the egress settings (the proxy password), the OAuth refresh context and its set request (the
 client secret), `OAuthClientTokenSet` (the access and the refresh token) and the answer that carries it. The test that
 checks that no record prints its secret also lists the records that carry one without an override of their own

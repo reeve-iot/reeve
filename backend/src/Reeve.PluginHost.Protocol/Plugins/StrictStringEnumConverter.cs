@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Collections.Frozen;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -7,30 +8,36 @@ namespace Reeve.PluginHost.Protocol.Plugins;
 internal sealed class StrictStringEnumConverter<TEnum> : JsonConverter<TEnum>
     where TEnum : struct, Enum
 {
-    private static readonly FrozenDictionary<string, TEnum> ValuesByName = Enum.GetNames<TEnum>()
-        .ToFrozenDictionary(name => name, Enum.Parse<TEnum>, StringComparer.Ordinal);
+    private static readonly JsonConverter<TEnum> Names = (JsonConverter<TEnum>)new JsonStringEnumConverter<TEnum>(namingPolicy: null, allowIntegerValues: false)
+        .CreateConverter(typeof(TEnum), new JsonSerializerOptions())!;
 
-    private static readonly FrozenDictionary<TEnum, string> NamesByValue = Enum.GetNames<TEnum>()
-        .GroupBy(Enum.Parse<TEnum>)
-        .ToFrozenDictionary(group => group.Key, group => group.First());
+    private static readonly FrozenDictionary<string, TEnum> ValuesByName = Enum.GetValues<TEnum>()
+        .Distinct()
+        .ToFrozenDictionary(NameOf, value => value, StringComparer.Ordinal);
 
     public override TEnum Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
         if (reader.TokenType != JsonTokenType.String || !ValuesByName.TryGetValue(reader.GetString()!, out var value))
         {
-            throw new JsonException($"A {typeof(TEnum).Name} is exactly one of its defined names.");
+            throw new JsonException($"A {typeof(TEnum).Name} is exactly one of the names it is written with.");
         }
 
         return value;
     }
 
-    public override void Write(Utf8JsonWriter writer, TEnum value, JsonSerializerOptions options)
+    public override void Write(Utf8JsonWriter writer, TEnum value, JsonSerializerOptions options) =>
+        Names.Write(writer, value, options);
+
+    private static string NameOf(TEnum value)
     {
-        if (!NamesByValue.TryGetValue(value, out var name))
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer))
         {
-            throw new JsonException($"The value is not a defined {typeof(TEnum).Name}.");
+            Names.Write(writer, value, new JsonSerializerOptions());
         }
 
-        writer.WriteStringValue(name);
+        var reader = new Utf8JsonReader(buffer.WrittenSpan);
+        reader.Read();
+        return reader.GetString()!;
     }
 }
