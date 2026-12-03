@@ -34,6 +34,7 @@ public static class PoolCallCodes
 public static class PoolRequestMeta
 {
     public const string Lane = "lane";
+    public const string Binding = "binding";
 }
 
 public static class PoolCallLimits

@@ -301,16 +301,21 @@ there.
 Backend code that calls into a pool keeps no replica object. It holds the `PoolReplicaId` and calls through `PoolCalls`,
 which looks the replica up with `IPoolReplicas.Find` at each call and fails the call with `session_ended` when the
 replica is not published, or when its `Lost` token is cancelled, without touching the session. A replica that
-`IPoolReplicas.Abandon` unpublished is therefore never called, although its `Lost` token fires only after the process was
-killed. `PoolCalls` is registered once and resolves the replicas at its first call, which breaks the dependency cycle
-between the pool supervisor and the host endpoints that call back into a pool. Only `PoolCalls` and the supervisor call through a
-`PoolReplica`; a new caller takes `PoolCalls` and never a replica or a wrapper of its own.
+`IPoolReplicas.Abandon` unpublished is therefore never called, although its `Lost` token fires only after the process
+was killed. `PoolCalls` is registered once and resolves the replicas at its first call, which breaks the dependency
+cycle between the pool supervisor and the host endpoints that call back into a pool. Only `PoolCalls` and the
+supervisor call through a `PoolReplica`; a new caller takes `PoolCalls` and never a replica or a wrapper of its own.
 
 ### A host endpoint resolves its instance within the calling replica
 
 A pool performs no authorization. A `host.*` call names an instance id, and the backend resolves it only among the
 instances bound to the replica the call arrived from; any other id is refused `instance_unknown`, so a pool cannot act
-for an instance another replica or another pool runs.
+for an instance another replica or another pool runs. The instance id names the instance, not the copy of it: every
+`PooledBinding` has a `BindingId` that the backend issues and sends in `plugin.create`, the pool sends it in the
+request meta (`binding`) of every host call, and `HostEndpoints.Handle` refuses with `instance_unknown` a call whose
+binding is absent, is not a `Guid` in `N` format or is not the bound one. A copy that outlives its replacement therefore
+acts on nothing of the new copy. That check is the only one: an endpoint set never makes its own, and a new host call
+reaches the backend through `HostCalls` in the pool and `HostEndpoints.Handle` in the backend.
 
 ### What a pooled instance has open in the backend is a handle keyed by its binding
 

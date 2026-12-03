@@ -22,7 +22,7 @@ public sealed class PoolRemoteReadStreamTests
         caller.Script(StorageTargets.ReadOpen, open);
         caller.Script(StorageTargets.ReadNext, next);
         caller.Script(StorageTargets.Close, new PoolEmpty(), new PoolEmpty());
-        var storage = new PoolObjectStorage(Guid.NewGuid(), new HostCalls(Guid.NewGuid(), caller), TimeProvider.System);
+        var storage = new PoolObjectStorage(Guid.NewGuid(), new HostCalls(Guid.NewGuid(), Guid.NewGuid(), caller), TimeProvider.System);
         var stream = await storage.OpenReadAsync("key");
         return (stream!, caller);
     }

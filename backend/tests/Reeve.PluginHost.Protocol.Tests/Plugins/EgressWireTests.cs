@@ -32,7 +32,7 @@ public sealed class EgressWireTests
         Add("populated", new TlsRejectedRequest(InstanceId, "api.example.test", 443, "CN=Issuer", 6, ["PartialChain", "UntrustedRoot"], "CN=Leaf", At, At.AddDays(90), "AB12"), json.TlsRejectedRequest);
         Add("minimal", new TlsRejectedRequest(InstanceId, "api.example.test", 443, "unknown", 2, [], null, null, null, null), json.TlsRejectedRequest);
         Add("populated", new TlsAcceptedRequest(InstanceId, "api.example.test", 443), json.TlsAcceptedRequest);
-        Add("with egress", new CreateInstanceRequest(InstanceId, "reeve.demo", "/plugins/demo.dll", new Dictionary<string, string>(), "replica", ["network"], false, ["Light"], 2, ["http.egress"], Settings()), PoolPluginJson.Default.CreateInstanceRequest);
+        Add("with egress", new CreateInstanceRequest(InstanceId, Guid.NewGuid(), "reeve.demo", "/plugins/demo.dll", new Dictionary<string, string>(), "replica", ["network"], false, ["Light"], 2, ["http.egress"], Settings()), PoolPluginJson.Default.CreateInstanceRequest);
         return entries;
     }
 
@@ -65,7 +65,7 @@ public sealed class EgressWireTests
     [Fact]
     public void A_create_request_without_egress_reads_as_null()
     {
-        var request = new CreateInstanceRequest(InstanceId, "reeve.demo", "/plugins/demo.dll", new Dictionary<string, string>(), "replica", [], true, [], 2, []);
+        var request = new CreateInstanceRequest(InstanceId, Guid.NewGuid(), "reeve.demo", "/plugins/demo.dll", new Dictionary<string, string>(), "replica", [], true, [], 2, []);
         var node = JsonNode.Parse(JsonSerializer.Serialize(request, PoolPluginJson.Default.CreateInstanceRequest))!.AsObject();
         node.Remove("egress");
 

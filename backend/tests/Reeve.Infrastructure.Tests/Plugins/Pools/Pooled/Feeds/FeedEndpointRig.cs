@@ -141,7 +141,7 @@ internal sealed class FeedEndpointRig : IAsyncDisposable
             PoolFeedJson.Default.FeedSubscribeRequest,
             PoolProtocolJson.Default.PoolEmpty,
             null,
-            null,
+            BindingMeta.Of(bound.Binding),
             CancellationToken.None);
 
     public Task<PoolEmpty> UnsubscribeAsync(BoundFeeds bound, Guid subscriptionId) =>
@@ -151,7 +151,7 @@ internal sealed class FeedEndpointRig : IAsyncDisposable
             PoolFeedJson.Default.FeedUnsubscribeRequest,
             PoolProtocolJson.Default.PoolEmpty,
             null,
-            null,
+            BindingMeta.Of(bound.Binding),
             CancellationToken.None);
 
     public async ValueTask DisposeAsync()

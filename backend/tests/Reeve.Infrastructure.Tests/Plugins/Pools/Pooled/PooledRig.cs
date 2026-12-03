@@ -118,7 +118,7 @@ internal sealed class PooledRig : IAsyncDisposable
         TRequest request,
         JsonTypeInfo<TRequest> requestInfo,
         JsonTypeInfo<TResponse> responseInfo) =>
-        Pair.B.CallAsync(target, request, requestInfo, responseInfo, null, null, CancellationToken.None);
+        Pair.B.CallAsync(target, request, requestInfo, responseInfo, null, BindingMeta.For(Instances, ReplicaId, request, requestInfo), CancellationToken.None);
 
     public Task FromPoolAsync<TRequest>(string target, TRequest request, JsonTypeInfo<TRequest> requestInfo) =>
         FromPoolAsync(target, request, requestInfo, PoolProtocolJson.Default.PoolEmpty);

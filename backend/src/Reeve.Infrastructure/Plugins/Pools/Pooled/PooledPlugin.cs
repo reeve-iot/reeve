@@ -88,7 +88,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
             var created = await InvokeAsync(
                 replicaId,
                 PluginTargets.Create,
-                CreateRequest(settings),
+                CreateRequest(bound, settings),
                 PoolPluginJson.Default.CreateInstanceRequest,
                 PoolPluginJson.Default.CreateInstanceResponse,
                 PluginLifecycleCall.Budget,
@@ -304,9 +304,10 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
             new PoolCallOptions(HealthDeadline, Urgent: true),
             CancellationToken.None).ConfigureAwait(false);
 
-    private CreateInstanceRequest CreateRequest(PoolEgressSettings? settings) =>
+    private CreateInstanceRequest CreateRequest(PooledBinding bound, PoolEgressSettings? settings) =>
         new(
             InstanceId,
+            bound.BindingId,
             pluginTypeId,
             assemblyPath,
             config,

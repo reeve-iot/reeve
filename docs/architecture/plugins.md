@@ -843,7 +843,15 @@ instance's data protector. The gated targets are listed in
 [device state feeds](#a-pooled-instances-device-state-feeds), and the six lease and holder targets in
 [the connection lease](#a-pooled-plugin-holds-its-connection-lease-through-the-backend); `host.tls.roots` answers from
 the backend's TLS options. A call resolves its instance among the instances bound to the replica it arrived from; any
-other id is refused `instance_unknown`. A facade that throws fails only that call, so the session carries on, and the
+other id is refused `instance_unknown`. The backend gives every binding of an instance a binding id, `plugin.create`
+carries it, and the pool sends it as the request meta `binding` (the id in `N` format) of every host call, the log batches
+included. A call whose meta holds no binding, a value that is not a `Guid` in that format or the id of another binding of
+the same instance, such as a previous copy that is still running in the pool, is refused `instance_unknown` in the same
+place and before any handler runs, so a copy that outlives its replacement reaches none of the new copy's leases,
+handles, subscriptions or refresh context. The OAuth refresh context registered through `host.oauth.refresh-context.set`
+belongs to the binding that registered it: the clear of another binding, or the unbind of a replaced one, leaves it in
+place. In the pool, the host services of an instance are closed after its dispose: every host call made through them
+afterwards throws `ObjectDisposedException` without reaching the backend. A facade that throws fails only that call, so the session carries on, and the
 failure travels as a code with string data. `HostFaultMapping` maps `PluginPermissionDeniedException` to
 `permission_denied` (data `permission`), `PeerPluginNotAvailableException` to `peer_not_available` (data `pluginTypeId`
 and, when its message has one, `detail`), `PeerPluginAmbiguousException` to `peer_ambiguous` (data `pluginTypeId` and

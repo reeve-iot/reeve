@@ -383,13 +383,11 @@ public sealed class StorageReadEndpointsTests
         using var cancel = new CancellationTokenSource();
         try
         {
-            var next = rig.Pair.B.CallAsync(
+            var next = rig.CallAsync(
                 StorageTargets.ReadNext,
                 new StorageHandleRequest(rig.InstanceId, handleId),
                 PoolStorageJson.Default.StorageHandleRequest,
                 PoolStorageJson.Default.StorageChunkResponse,
-                null,
-                null,
                 cancel.Token);
             await stream.ReadStarted.WaitAsync(Guard);
 

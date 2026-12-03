@@ -118,7 +118,7 @@ public sealed class PoolHolderCallTests
                 break;
         }
 
-        call.Options.Should().Be(new PoolCallOptions(PoolLeaseLimits.HolderCallDeadline, null, HostCalls.HolderOwnerOf(rig.InstanceId)));
+        (call.Options with { Binding = null }).Should().Be(new PoolCallOptions(PoolLeaseLimits.HolderCallDeadline, null, HostCalls.HolderOwnerOf(rig.InstanceId)));
         call.Options.Urgent.Should().BeFalse();
         rig.Plugin.Runs.Should().BeEmpty();
     }
@@ -135,7 +135,7 @@ public sealed class PoolHolderCallTests
         var second = (await rig.Ownership.TryAcquireAsync("second-resource"))!;
         await second.DisposeAsync();
 
-        var instance = PoolHostServices.OptionsFor(rig.InstanceId).Owner;
+        var instance = rig.InstanceId.ToString("N");
         var acquire = rig.Caller.CallsTo(LeaseTargets.Acquire).First().Options;
         var check = rig.Caller.CallsTo(LeaseTargets.Check).First().Options;
         var release = rig.Caller.CallsTo(LeaseTargets.Release).Should().NotBeEmpty().And.Subject.First().Options;
@@ -179,7 +179,7 @@ public sealed class PoolHolderCallTests
         await pair.StartAsync();
         using var caller = new GatedPoolCaller(pair.A, pair.TimeA);
         var instanceId = Guid.NewGuid();
-        var calls = new HostCalls(instanceId, caller);
+        var calls = new HostCalls(instanceId, Guid.NewGuid(), caller);
         await using var ownership = new PoolConnectionOwnership(instanceId, calls, new FakeTimeProvider(), new RecordingLoggerFactory().CreateLogger("ownership"));
         var holderCalls = Enumerable.Range(0, PoolCallLimits.MaxOutstandingPerOwner)
             .Select(_ => ownership.TriggerResyncOnHolderAsync("peer-resource", CancellationToken.None))
@@ -236,7 +236,7 @@ public sealed class PoolHolderCallTests
         await pair.StartAsync();
         using var caller = new GatedPoolCaller(pair.A, pair.TimeA);
         var instanceId = Guid.NewGuid();
-        var calls = new HostCalls(instanceId, caller);
+        var calls = new HostCalls(instanceId, Guid.NewGuid(), caller);
         var facadeCalls = Enumerable.Range(0, PoolCallLimits.MaxOutstandingPerOwner)
             .Select(_ => calls.CallAsync(
                 LeaseTargets.HolderResync,
@@ -437,10 +437,10 @@ public sealed class PoolHolderCallTests
     public async Task A_plugin_attached_before_the_stub_exists_and_one_attached_after_both_run_their_own_call()
     {
         var plugin = new OwnedPlugin();
-        var request = new CreateInstanceRequest(Guid.NewGuid(), "t", "a.dll", new Dictionary<string, string>(), "r", [], true, [], 0, [HostFacades.ConnectionOwnership]);
+        var request = new CreateInstanceRequest(Guid.NewGuid(), Guid.NewGuid(), "t", "a.dll", new Dictionary<string, string>(), "r", [], true, [], 0, [HostFacades.ConnectionOwnership]);
         var caller = new ScriptedPoolCaller();
         var time = new FakeTimeProvider();
-        var calls = new HostCalls(request.InstanceId, caller);
+        var calls = new HostCalls(request.InstanceId, Guid.NewGuid(), caller);
         await using var attachedLate = new PoolFacades(request, calls, time, new RecordingLoggerFactory().CreateLogger("facades"));
         var early = attachedLate.TryGet<IPluginConnectionOwnership>();
         attachedLate.Attach(plugin);
@@ -466,8 +466,8 @@ public sealed class PoolHolderCallTests
     [Fact]
     public async Task A_facade_nobody_asked_for_creates_no_stub_when_the_plugin_is_attached()
     {
-        var request = new CreateInstanceRequest(Guid.NewGuid(), "t", "a.dll", new Dictionary<string, string>(), "r", [], true, [], 0, [HostFacades.ConnectionOwnership]);
-        await using var facades = new PoolFacades(request, new HostCalls(request.InstanceId, new ScriptedPoolCaller()), new FakeTimeProvider(), new RecordingLoggerFactory().CreateLogger("facades"));
+        var request = new CreateInstanceRequest(Guid.NewGuid(), Guid.NewGuid(), "t", "a.dll", new Dictionary<string, string>(), "r", [], true, [], 0, [HostFacades.ConnectionOwnership]);
+        await using var facades = new PoolFacades(request, new HostCalls(request.InstanceId, Guid.NewGuid(), new ScriptedPoolCaller()), new FakeTimeProvider(), new RecordingLoggerFactory().CreateLogger("facades"));
 
         facades.Attach(new OwnedPlugin());
 
@@ -492,7 +492,7 @@ public sealed class PoolHolderCallTests
         var instanceId = Guid.NewGuid();
         var ownership = new PoolConnectionOwnership(
             instanceId,
-            new HostCalls(instanceId, new ScriptedPoolCaller()),
+            new HostCalls(instanceId, Guid.NewGuid(), new ScriptedPoolCaller()),
             new FakeTimeProvider(),
             new RecordingLoggerFactory().CreateLogger("ownership"));
         var plugin = AttachNewPlugin(ownership);
@@ -644,7 +644,7 @@ public sealed class PoolHolderCallTests
         {
             Time = new FakeTimeProvider();
             Plugin = new OwnedPlugin();
-            Ownership = new PoolConnectionOwnership(instanceId, new HostCalls(instanceId, Caller), Time, new RecordingLoggerFactory().CreateLogger("ownership"));
+            Ownership = new PoolConnectionOwnership(instanceId, new HostCalls(instanceId, Guid.NewGuid(), Caller), Time, new RecordingLoggerFactory().CreateLogger("ownership"));
             Ownership.Attach(Plugin);
             Caller.Script(LeaseTargets.Release, _ => new PoolEmpty());
             foreach (var target in holderTargets)

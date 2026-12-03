@@ -101,18 +101,13 @@ internal sealed class DataHostEndpoints(HostEndpoints endpoints, PooledInstances
 
     private Task<PoolEmpty> RefreshContextSetAsync(PooledBinding binding, OAuthRefreshContextSetRequest request, CancellationToken cancellationToken)
     {
-        PooledOAuthRefreshContexts.Set(binding.InstanceId, request.Context);
-        if (!ReferenceEquals(instances.Find(binding.InstanceId, binding.ReplicaId), binding))
-        {
-            PooledOAuthRefreshContexts.Clear(binding.InstanceId);
-        }
-
+        PooledOAuthRefreshContexts.Set(instances, binding, request.Context);
         return Task.FromResult(new PoolEmpty());
     }
 
     private static Task<PoolEmpty> RefreshContextClearAsync(PooledBinding binding, InstanceRef request, CancellationToken cancellationToken)
     {
-        PooledOAuthRefreshContexts.Clear(binding.InstanceId);
+        PooledOAuthRefreshContexts.Clear(binding);
         return Task.FromResult(new PoolEmpty());
     }
 

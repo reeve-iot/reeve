@@ -301,7 +301,7 @@ public sealed class PooledPluginTests
         await using var rig = await PooledRig.StartAsync();
         var instance = rig.NewInstance();
         var request = new CreateInstanceRequest(
-            instance.InstanceId, PooledRig.FixtureTypeId, PoolFixtureAssemblies.PathOf("PluginForPool"),
+            instance.InstanceId, Guid.NewGuid(), PooledRig.FixtureTypeId, PoolFixtureAssemblies.PathOf("PluginForPool"),
             new Dictionary<string, string>(), rig.ReplicaId.Value.ToString("D"), [], true, [], 0, Facades: []);
         await rig.Calls.CallAsync(
             PluginTargets.Create, request, PoolPluginJson.Default.CreateInstanceRequest,

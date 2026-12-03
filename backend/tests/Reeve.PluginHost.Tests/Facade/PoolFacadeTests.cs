@@ -19,24 +19,26 @@ public sealed class PoolFacadeTests
     public async Task A_host_call_of_an_instance_arrives_with_its_lane_and_owner()
     {
         var id = Guid.NewGuid();
+        var bindingId = Guid.NewGuid();
         var caller = new CapturingCaller();
-        await using var services = new PoolHostServices(new CreateInstanceRequest(id, "type", "path", new Dictionary<string, string>(), "replica", [], true, [], 0, Facades: []), caller, TimeProvider.System, NullLoggerFactory.Instance);
+        await using var services = new PoolHostServices(new CreateInstanceRequest(id, bindingId, "type", "path", new Dictionary<string, string>(), "replica", [], true, [], 0, Facades: []), caller, TimeProvider.System, NullLoggerFactory.Instance);
 
         await services.AuditSink.WriteAsync("action", "entity");
 
-        caller.Options.Should().ContainSingle().Which.Should().Be(new PoolCallOptions(PoolHostServices.CallDeadline, id.ToString("N"), id.ToString("N")));
+        caller.Options.Should().ContainSingle().Which.Should().Be(new PoolCallOptions(PoolHostServices.CallDeadline, id.ToString("N"), id.ToString("N"), false, bindingId));
     }
 
     [Fact]
     public async Task A_blocking_protect_call_carries_the_owner_and_no_lane_and_is_urgent()
     {
         var id = Guid.NewGuid();
+        var bindingId = Guid.NewGuid();
         var caller = new CapturingCaller();
-        await using var services = new PoolHostServices(new CreateInstanceRequest(id, "type", "path", new Dictionary<string, string>(), "replica", [], true, [], 0, Facades: []), caller, TimeProvider.System, NullLoggerFactory.Instance);
+        await using var services = new PoolHostServices(new CreateInstanceRequest(id, bindingId, "type", "path", new Dictionary<string, string>(), "replica", [], true, [], 0, Facades: []), caller, TimeProvider.System, NullLoggerFactory.Instance);
 
         services.DataProtector.Protect([1, 2]);
 
-        caller.Options.Should().ContainSingle().Which.Should().Be(new PoolCallOptions(PoolHostServices.CallDeadline, null, id.ToString("N"), Urgent: true));
+        caller.Options.Should().ContainSingle().Which.Should().Be(new PoolCallOptions(PoolHostServices.CallDeadline, null, id.ToString("N"), Urgent: true, Binding: bindingId));
     }
 
     [Fact]
@@ -191,8 +193,8 @@ public sealed class PoolFacadeTests
     {
         var created = new List<string>();
         var facades = new PoolFacades(
-            new CreateInstanceRequest(Guid.NewGuid(), "type", "path", new Dictionary<string, string>(), "replica", [], true, [], 0, Facades: [HostFacades.Cache, HostFacades.Settings]),
-            new HostCalls(Guid.NewGuid(), new CapturingCaller()),
+            new CreateInstanceRequest(Guid.NewGuid(), Guid.NewGuid(), "type", "path", new Dictionary<string, string>(), "replica", [], true, [], 0, Facades: [HostFacades.Cache, HostFacades.Settings]),
+            new HostCalls(Guid.NewGuid(), Guid.NewGuid(), new CapturingCaller()),
             TimeProvider.System,
             NullLogger.Instance);
         facades.Add(HostFacades.Cache, () =>
@@ -234,7 +236,7 @@ public sealed class PoolFacadeTests
     public async Task A_state_that_cannot_be_carried_faults_the_returned_task_instead_of_throwing()
     {
         await using var rig = await PoolRig.StartAsync();
-        var sink = new PoolDeviceEventSink(Guid.NewGuid(), new HostCalls(Guid.NewGuid(), rig.Caller));
+        var sink = new PoolDeviceEventSink(Guid.NewGuid(), new HostCalls(Guid.NewGuid(), Guid.NewGuid(), rig.Caller));
         Task? send = null;
 
         var call = () =>
@@ -251,7 +253,7 @@ public sealed class PoolFacadeTests
     public async Task A_state_with_a_null_in_a_required_member_is_refused_as_a_value_that_is_not_carried_without_the_value()
     {
         await using var rig = await PoolRig.StartAsync();
-        var sink = new PoolDeviceEventSink(Guid.NewGuid(), new HostCalls(Guid.NewGuid(), rig.Caller));
+        var sink = new PoolDeviceEventSink(Guid.NewGuid(), new HostCalls(Guid.NewGuid(), Guid.NewGuid(), rig.Caller));
         var state = new SwitchDevice(Guid.NewGuid(), "recognisable-source", null!, true, null, []);
 
         var failure = await Assert.ThrowsAsync<HostCallFailedException>(() => sink.DeviceStateChangedAsync("source-1", state, null, CancellationToken.None));
@@ -264,7 +266,7 @@ public sealed class PoolFacadeTests
     public async Task Issue_metadata_that_cannot_be_carried_faults_the_returned_task_with_the_plugins_exception_and_sends_nothing()
     {
         var caller = new CapturingCaller();
-        var registry = new PoolIssueRegistry(Guid.NewGuid(), new HostCalls(Guid.NewGuid(), caller));
+        var registry = new PoolIssueRegistry(Guid.NewGuid(), new HostCalls(Guid.NewGuid(), Guid.NewGuid(), caller));
         var cycle = new Cycle();
         cycle.Next = cycle;
         var metadata = new Dictionary<string, object?> { ["cycle"] = cycle };
@@ -288,7 +290,7 @@ public sealed class PoolFacadeTests
     public async Task Audit_metadata_that_cannot_be_carried_faults_the_returned_task_with_the_plugins_exception_and_sends_nothing()
     {
         var caller = new CapturingCaller();
-        var sink = new PoolAuditSink(Guid.NewGuid(), new HostCalls(Guid.NewGuid(), caller));
+        var sink = new PoolAuditSink(Guid.NewGuid(), new HostCalls(Guid.NewGuid(), Guid.NewGuid(), caller));
         var cycle = new Cycle();
         cycle.Next = cycle;
         Task? written = null;

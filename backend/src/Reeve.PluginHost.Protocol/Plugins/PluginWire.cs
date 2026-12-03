@@ -22,6 +22,7 @@ public sealed record PluginTypeDescriptor(
 
 public sealed record CreateInstanceRequest(
     Guid InstanceId,
+    Guid BindingId,
     string PluginTypeId,
     string AssemblyPath,
     IReadOnlyDictionary<string, string> Config,

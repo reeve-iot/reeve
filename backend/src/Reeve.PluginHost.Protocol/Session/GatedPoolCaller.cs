@@ -4,6 +4,27 @@ namespace Reeve.PluginHost.Protocol.Session;
 
 public sealed class GatedPoolCaller : IPoolCaller, IDisposable
 {
+    private static Dictionary<string, string>? MetaOf(PoolCallOptions options)
+    {
+        if (options.Lane is null && options.Binding is null)
+        {
+            return null;
+        }
+
+        var meta = new Dictionary<string, string>(2);
+        if (options.Lane is { } lane)
+        {
+            meta[PoolRequestMeta.Lane] = lane;
+        }
+
+        if (options.Binding is { } binding)
+        {
+            meta[PoolRequestMeta.Binding] = binding.ToString("N");
+        }
+
+        return meta;
+    }
+
     private const int Waiting = 0;
     private const int Started = 1;
     private const int Abandoned = 2;
@@ -69,9 +90,7 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
             return Task.FromCanceled<TResponse>(cancellationToken);
         }
 
-        IReadOnlyDictionary<string, string>? meta = options.Lane is { } lane
-            ? new Dictionary<string, string> { [PoolRequestMeta.Lane] = lane }
-            : null;
+        var meta = MetaOf(options);
         var completion = new TaskCompletionSource<TResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
         Pending? pending = null;
         pending = new Pending(

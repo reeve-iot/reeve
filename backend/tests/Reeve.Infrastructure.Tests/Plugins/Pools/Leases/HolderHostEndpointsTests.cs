@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Pools.Leases;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
@@ -154,6 +155,7 @@ public sealed class HolderHostEndpointsTests
     {
         private readonly SessionPair pair = new();
         private readonly PoolReplica replica;
+        private readonly PooledInstances instances;
 
         private EndpointRig(IPluginConnectionOwnership ownership, bool bindToAnotherReplica)
         {
@@ -161,7 +163,7 @@ public sealed class HolderHostEndpointsTests
             var host = Substitute.For<IPluginHostServices>();
             host.TryGet<IPluginConnectionOwnership>().Returns(ownership);
             Binding = new PooledBinding(Guid.NewGuid(), bindToAnotherReplica ? PoolReplicaId.New() : replica.ReplicaId, host);
-            var instances = new PooledInstances();
+            instances = new PooledInstances();
             instances.Bind(Binding);
             new HolderHostEndpoints(new HostEndpoints(instances, NullLogger<HostEndpoints>.Instance)).Register(pair.A, replica.ReplicaId);
         }
@@ -176,7 +178,7 @@ public sealed class HolderHostEndpointsTests
         }
 
         public Task CallAsync<TRequest>(string target, TRequest request, JsonTypeInfo<TRequest> requestInfo) =>
-            pair.B.CallAsync(target, request, requestInfo, PoolProtocolJson.Default.PoolEmpty, null, null, CancellationToken.None).WaitAsync(LeaseRig.Guard);
+            pair.B.CallAsync(target, request, requestInfo, PoolProtocolJson.Default.PoolEmpty, null, BindingMeta.For(instances, replica.ReplicaId, request, requestInfo), CancellationToken.None).WaitAsync(LeaseRig.Guard);
 
         public ValueTask DisposeAsync() => pair.DisposeAsync();
     }

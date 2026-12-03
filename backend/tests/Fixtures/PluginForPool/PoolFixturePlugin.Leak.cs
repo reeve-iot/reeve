@@ -1,0 +1,44 @@
+using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.Cluster;
+
+namespace PluginForPool;
+
+public sealed partial class PoolFixturePlugin
+{
+    private void StartLeakedCalls()
+    {
+        if (Setting("leak", "") is not { Length: > 0 } gate)
+        {
+            return;
+        }
+
+        var ownership = _host.TryGet<IPluginConnectionOwnership>()!;
+        var feed = _host.TryGet<IDeviceReadAccess>()!.StateFeed;
+        var cache = _host.TryGet<IPluginDistributedCache>()!;
+        _ = Task.Run(async () =>
+        {
+            WaitForFile(gate);
+            await LeakedCallAsync("acquire", async () => await ownership.TryAcquireAsync("leaked-resource"));
+            await LeakedCallAsync("subscribe", () =>
+            {
+                feed.Subscribe((_, _) => Task.CompletedTask);
+                return Task.CompletedTask;
+            });
+            await LeakedCallAsync("cache", async () => await cache.GetAsync("leaked-key", CancellationToken.None));
+            Probe("leak-done");
+        });
+    }
+
+    private async Task LeakedCallAsync(string name, Func<Task> call)
+    {
+        try
+        {
+            await call();
+            Probe($"leak:{name}:served");
+        }
+        catch (Exception exception)
+        {
+            Probe($"leak:{name}:{exception.GetType().Name}");
+        }
+    }
+}

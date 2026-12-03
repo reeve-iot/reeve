@@ -13,6 +13,7 @@ using Reeve.Egress;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Security;
@@ -488,7 +489,7 @@ public sealed class EgressHostEndpointsTests
 
         private Task<TResponse> CallAsync<TRequest, TResponse>(
             string target, TRequest request, JsonTypeInfo<TRequest> requestInfo, JsonTypeInfo<TResponse> responseInfo) =>
-            pair.B.CallAsync(target, request, requestInfo, responseInfo, null, null, CancellationToken.None).WaitAsync(HangGuard);
+            pair.B.CallAsync(target, request, requestInfo, responseInfo, null, BindingMeta.For(instances, replicaId, request, requestInfo), CancellationToken.None).WaitAsync(HangGuard);
     }
 
     private sealed class RecordingTlsSink : ITlsRejectionSink

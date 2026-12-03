@@ -22,7 +22,7 @@ public sealed class PoolObjectStorageUploadTests
         caller.Script(StorageTargets.WriteChunk, Enumerable.Range(0, chunks).Select(_ => (object)new PoolEmpty()).ToArray());
         caller.Script(StorageTargets.WriteCommit, new PoolEmpty());
         caller.Script(StorageTargets.Close, new PoolEmpty());
-        return (new PoolObjectStorage(Guid.NewGuid(), new HostCalls(Guid.NewGuid(), caller), clock), caller);
+        return (new PoolObjectStorage(Guid.NewGuid(), new HostCalls(Guid.NewGuid(), Guid.NewGuid(), caller), clock), caller);
     }
 
     private static byte[] Sent(ScriptedStorageCaller caller) =>
@@ -131,7 +131,7 @@ public sealed class PoolObjectStorageUploadTests
     {
         var caller = new ScriptedStorageCaller();
         caller.Script(StorageTargets.ReadOpen, new StorageReadOpenResponse(true, Handle, 3, [1, 2, 3], true));
-        var storage = new PoolObjectStorage(Guid.NewGuid(), new HostCalls(Guid.NewGuid(), caller), TimeProvider.System);
+        var storage = new PoolObjectStorage(Guid.NewGuid(), new HostCalls(Guid.NewGuid(), Guid.NewGuid(), caller), TimeProvider.System);
 
         await using var stream = await storage.OpenReadAsync("k");
 
@@ -143,7 +143,7 @@ public sealed class PoolObjectStorageUploadTests
     {
         var caller = new ScriptedStorageCaller();
         caller.Script(StorageTargets.ReadOpen, new StorageReadOpenResponse(true, null, 3, [1, 2, 3], true));
-        var storage = new PoolObjectStorage(Guid.NewGuid(), new HostCalls(Guid.NewGuid(), caller), TimeProvider.System);
+        var storage = new PoolObjectStorage(Guid.NewGuid(), new HostCalls(Guid.NewGuid(), Guid.NewGuid(), caller), TimeProvider.System);
 
         await storage.GetBytesAsync("k");
 
