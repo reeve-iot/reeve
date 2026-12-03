@@ -665,7 +665,7 @@ its names only, through the strict enum converter: `FeedKind` carries it as an a
 serializer context registers it for the other enums it reaches; a number, defined or not, is a malformed payload, and a
 test finds every string enum a context reaches. A record that holds a secret overrides `PrintMembers` so that the secret
 is absent from its text: the egress settings (the proxy password), the OAuth refresh context and its set request (the
-client secret), the OAuth token set (the access and the refresh token) and the answer that carries it. The test that
+client secret), `OAuthClientTokenSet` (the access and the refresh token) and the answer that carries it. The test that
 checks that no record prints its secret also lists the records that carry one without an override of their own
 (`CreateInstanceRequest` carries the egress settings, `PushDeviceListResponse` the device tokens), and fails for a wire
 record with a member whose name says secret, password, token or credential that is not on its list.
@@ -1003,11 +1003,11 @@ and setting its OAuth refresh context. The checks the pool makes before such a c
 refresh context for another instance, protect against mistakes and are not a boundary.
 
 The proxy credentials of an instance isolate it only from other local processes: the pool holds them in memory, so
-another instance of the same pool can read them. Types that must not share a process belong in separate pools, which is
-the operator's isolation tool; the backend runs one pool, the default, so every type listed in
-`Plugins:Pools:Default:Types` shares one process and one boundary. See [known
-limitations](security/known-limitations.md)
-for the consequences for egress.
+another instance of the same pool can read them. The backend runs one pool, the default, and every type listed in
+`Plugins:Pools:Default:Types` shares that process and its boundary; no configuration separates two pooled types from
+each other. See [known limitations][pool-egress-limits] for the consequences for egress.
+
+[pool-egress-limits]: security/known-limitations.md#a-plugin-in-the-default-pool-reaches-the-network-through-the-proxy-only-by-its-vended-client
 
 ### A listed type starts through the pool
 

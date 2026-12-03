@@ -89,8 +89,8 @@ is the shared test harness.
 Run the cluster acceptance tests alone with `--filter FullyQualifiedName~Reeve.Api.IntegrationTests.ClusterAcceptance.`.
 Each acceptance scenario carries a `History` trait, for example `--filter History=Failover`.
 
-The unit-test job passes `--blame-hang-timeout 300s --blame-hang-dump-type none`: a test that hangs fails the run after
-five minutes and aborts the rest of its assembly.
+The unit-test job and each integration job pass `--blame-hang-timeout 300s --blame-hang-dump-type none`: a test that
+hangs fails the run after five minutes and aborts the rest of its assembly.
 
 CI runs `Reeve.Api.IntegrationTests` as five parallel jobs, each with its own database and Redis, split by
 `--filter` on the start of the test's full name: two jobs share the `ClusterAcceptance` classes, two take the

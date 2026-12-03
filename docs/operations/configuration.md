@@ -701,7 +701,8 @@ memory limit of the backend's container and cannot be bounded separately: every 
 processes, and a pooled plugin that leaks memory can end the container and with it the replica. Every type listed in
 `Plugins:Pools:Default:Types` shares that one process, and the process is the unit of isolation: the backend
 authenticates the pool, not the instance, so one pooled plugin can reach another's tokens, configuration, egress grant
-and leases ([why](../architecture/plugins.md#the-pool-process-is-the-unit-of-isolation)).
+and leases, and set its OAuth refresh context
+([why](../architecture/plugins.md#the-pool-process-is-the-unit-of-isolation)).
 
 Each replica runs the egress proxy of the pool whether or not a type is pooled. It listens on `127.0.0.1` on a free port,
 and the pool process shares the backend's network namespace, so it reaches the proxy there. A failure to bind the
