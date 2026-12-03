@@ -15,11 +15,14 @@ public sealed partial class PoolTypeHost(IPoolCaller host, TimeProvider timeProv
     private readonly object gate = new();
     private readonly Dictionary<Guid, PoolTypeScope> scopes = [];
     private readonly Dictionary<string, List<PoolTypeContext>> contexts = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<PoolTypeContext> live = [];
     private readonly ILogger logger = loggerFactory.CreateLogger<PoolTypeHost>();
 
     private bool stopping;
 
     internal Action<PoolPluginLoadContext>? ContextCreated { get; init; }
+
+    internal Action<string, string>? ContextRetired { get; init; }
 
     internal int ScopeCount
     {
@@ -38,7 +41,7 @@ public sealed partial class PoolTypeHost(IPoolCaller host, TimeProvider timeProv
         {
             lock (gate)
             {
-                return scopes.Values.Select(scope => scope.Type).Concat(contexts.Values.SelectMany(list => list)).Distinct().Count();
+                return live.Count;
             }
         }
     }
@@ -72,11 +75,22 @@ public sealed partial class PoolTypeHost(IPoolCaller host, TimeProvider timeProv
             open = [.. scopes.Values];
         }
 
-        await Task.WhenAll(open.Select(scope => CloseAsync(scope.BindingId, cancellationToken))).ConfigureAwait(false);
+        try
+        {
+            await Task.WhenAll(open.Select(scope => CloseAsync(scope.BindingId, cancellationToken)))
+                .WaitAsync(PoolInstanceHost.ShutdownBudget, timeProvider, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            LogShutdownBudgetExceeded(logger, PoolInstanceHost.ShutdownBudget);
+        }
+
         List<PoolTypeContext> remaining;
         lock (gate)
         {
-            remaining = [.. contexts.Values.SelectMany(list => list)];
+            remaining = [.. live];
+            live.Clear();
             contexts.Clear();
         }
 
@@ -98,7 +112,8 @@ public sealed partial class PoolTypeHost(IPoolCaller host, TimeProvider timeProv
         string target,
         JsonTypeInfo<TRequest> requestInfo,
         JsonTypeInfo<TResponse> responseInfo,
-        Func<PoolTypeScope, TRequest, CancellationToken, Task<TResponse>> handler) =>
+        Func<PoolTypeScope, TRequest, CancellationToken, Task<TResponse>> handler,
+        Func<Exception, PoolCallException?>? faultOf = null) =>
         session.Handle(target, requestInfo, responseInfo, (request, context, cancellationToken) =>
         {
             var scope = Begin(context);
@@ -108,6 +123,15 @@ public sealed partial class PoolTypeHost(IPoolCaller host, TimeProvider timeProv
                     try
                     {
                         return await handler(scope, request, token).ConfigureAwait(false);
+                    }
+                    catch (Exception exception) when (faultOf is not null && exception is not OperationCanceledException)
+                    {
+                        if (faultOf(exception) is { } mapped)
+                        {
+                            throw mapped;
+                        }
+
+                        throw;
                     }
                     finally
                     {
@@ -185,8 +209,7 @@ public sealed partial class PoolTypeHost(IPoolCaller host, TimeProvider timeProv
             other.Superseded = true;
             if (other.OpenScopes == 0)
             {
-                contexts[grant.PluginTypeId].Remove(other);
-                retired.Add(other);
+                Discard(other, retired);
             }
         }
 
@@ -208,14 +231,15 @@ public sealed partial class PoolTypeHost(IPoolCaller host, TimeProvider timeProv
         try
         {
             ContextCreated?.Invoke(loadContext);
-            var context = new PoolTypeContext(grant.PluginTypeId, grant.AssemblySha256, grant.AssemblyPath, loadContext);
-            context.Load();
+            var assembly = loadContext.LoadPluginAssembly(grant.AssemblyPath);
+            var context = new PoolTypeContext(grant.PluginTypeId, grant.AssemblySha256, assembly, loadContext);
             if (known is null)
             {
                 contexts.Add(grant.PluginTypeId, known = []);
             }
 
             known.Add(context);
+            live.Add(context);
             return context;
         }
         catch
@@ -256,17 +280,19 @@ public sealed partial class PoolTypeHost(IPoolCaller host, TimeProvider timeProv
 
     private async Task RunCloseAsync(PoolTypeScope scope, TaskCompletionSource closing)
     {
+        var drained = scope.BeginClose();
         try
         {
             try
             {
-                await scope.BeginClose().WaitAsync(PoolDeadlines.ScopeCloseWait, timeProvider).ConfigureAwait(false);
+                await drained.WaitAsync(PoolDeadlines.ScopeCloseWait, timeProvider).ConfigureAwait(false);
             }
             catch (TimeoutException)
             {
                 LogCloseWaitExceeded(logger, scope.BindingId, PoolDeadlines.ScopeCloseWait);
             }
 
+            await DisposeOwnedAsync(scope).ConfigureAwait(false);
             await scope.HostServices.DisposeAsync().ConfigureAwait(false);
         }
         catch (Exception exception)
@@ -275,33 +301,53 @@ public sealed partial class PoolTypeHost(IPoolCaller host, TimeProvider timeProv
         }
         finally
         {
+            lock (gate)
+            {
+                scopes.Remove(scope.BindingId);
+            }
+
+            if (drained.IsCompleted)
+            {
+                ReleaseClaim(scope);
+            }
+            else
+            {
+                _ = drained.ContinueWith(_ => ReleaseClaim(scope), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            }
+
+            closing.TrySetResult();
+        }
+    }
+
+    private async Task DisposeOwnedAsync(PoolTypeScope scope)
+    {
+        foreach (var owned in scope.TakeOwned())
+        {
             try
             {
-                Retire(Leave(scope));
+                await owned.DisposeAsync().ConfigureAwait(false);
             }
-            finally
+            catch (Exception exception)
             {
-                closing.TrySetResult();
+                LogOwnedDisposeFailed(logger, exception, scope.BindingId);
             }
         }
     }
 
-    private List<PoolTypeContext> Leave(PoolTypeScope scope)
+    private void ReleaseClaim(PoolTypeScope scope)
     {
         List<PoolTypeContext> retired = [];
         lock (gate)
         {
-            scopes.Remove(scope.BindingId);
             var context = scope.Type;
             context.OpenScopes--;
             if (context.OpenScopes == 0 && (context.Superseded || context.Detached))
             {
-                Forget(context);
-                retired.Add(context);
+                Discard(context, retired);
             }
         }
 
-        return retired;
+        Retire(retired);
     }
 
     private void Release(string pluginTypeId)
@@ -315,7 +361,7 @@ public sealed partial class PoolTypeHost(IPoolCaller host, TimeProvider timeProv
                 {
                     if (context.OpenScopes == 0)
                     {
-                        retired.Add(context);
+                        Discard(context, retired);
                     }
                     else
                     {
@@ -328,19 +374,34 @@ public sealed partial class PoolTypeHost(IPoolCaller host, TimeProvider timeProv
         Retire(retired);
     }
 
-    private void Forget(PoolTypeContext context)
+    private void Discard(PoolTypeContext context, List<PoolTypeContext> retired)
     {
+        if (!live.Remove(context))
+        {
+            return;
+        }
+
         if (contexts.TryGetValue(context.PluginTypeId, out var list) && list.Remove(context) && list.Count == 0)
         {
             contexts.Remove(context.PluginTypeId);
         }
+
+        retired.Add(context);
     }
 
-    private static void Retire(List<PoolTypeContext> retired)
+    private void Retire(List<PoolTypeContext> retired)
     {
         foreach (var context in retired)
         {
-            context.Retire();
+            try
+            {
+                context.Retire();
+                ContextRetired?.Invoke(context.PluginTypeId, context.AssemblySha256);
+            }
+            catch (Exception exception)
+            {
+                LogRetireFailed(logger, exception, context.PluginTypeId);
+            }
         }
     }
 
@@ -349,4 +410,13 @@ public sealed partial class PoolTypeHost(IPoolCaller host, TimeProvider timeProv
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Closing the scope {BindingId} failed.")]
     private static partial void LogCloseFailed(ILogger logger, Exception exception, Guid bindingId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Disposing an object owned by the scope {BindingId} failed.")]
+    private static partial void LogOwnedDisposeFailed(ILogger logger, Exception exception, Guid bindingId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Retiring the load context of the type {PluginTypeId} failed.")]
+    private static partial void LogRetireFailed(ILogger logger, Exception exception, string pluginTypeId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Closing the plugin type scopes did not end within {Budget}.")]
+    private static partial void LogShutdownBudgetExceeded(ILogger logger, TimeSpan budget);
 }

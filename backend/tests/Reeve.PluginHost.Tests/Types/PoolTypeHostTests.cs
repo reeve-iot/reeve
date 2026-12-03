@@ -1,11 +1,13 @@
 using System.Runtime.CompilerServices;
 using AwesomeAssertions;
+using Reeve.PluginHost.Instances;
 using Reeve.PluginHost.Loading;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginHost.Tests.Egress;
+using Reeve.Tests.Shared;
 using Xunit;
 
 namespace Reeve.PluginHost.Tests.Types;
@@ -142,17 +144,24 @@ public sealed class PoolTypeHostTests
         await services.AuditSink.WriteAsync("before", "type");
         var parking = rig.TypeProbe.Parking = new PoolRig.Hold();
         var parked = rig.ParkAsync(id);
-        await Guarded.For(parking.Entered, "the parked call to start");
+        try
+        {
+            await Guarded.For(parking.Entered, "the parked call to start");
 
-        var close = rig.CloseScopeAsync(id);
-        await Guarded.For(rig.HostTime.WhenTimerCreated(PoolDeadlines.ScopeCloseWait), "the close to wait for the running call");
+            var close = rig.CloseScopeAsync(id);
+            await Guarded.For(rig.HostTime.WhenTimerCreated(PoolDeadlines.ScopeCloseWait), "the close to wait for the running call");
 
-        close.IsCompleted.Should().BeFalse();
-        var late = await Assert.ThrowsAsync<PoolCallException>(() => rig.ProbeAsync(id));
-        late.Code.Should().Be(PluginCallCodes.InstanceUnknown);
-        parking.Release();
-        await Guarded.For(parked, "the parked call to end");
-        await Guarded.For(close, "the close to answer");
+            close.IsCompleted.Should().BeFalse();
+            var late = await Assert.ThrowsAsync<PoolCallException>(() => rig.ProbeAsync(id));
+            late.Code.Should().Be(PluginCallCodes.InstanceUnknown);
+            parking.Release();
+            await Guarded.For(parked, "the parked call to end");
+            await Guarded.For(close, "the close to answer");
+        }
+        finally
+        {
+            parking.Release();
+        }
 
         await Assert.ThrowsAsync<ObjectDisposedException>(() => services.AuditSink.WriteAsync("after", "type"));
         rig.Recorded<AuditRequest>().Should().ContainSingle(request => request.Action == "before");
@@ -265,15 +274,22 @@ public sealed class PoolTypeHostTests
         (await rig.ProbeAsync(old)).Count.Should().Be(1);
         var parking = rig.TypeProbe.Parking = new PoolRig.Hold();
         var parked = rig.ParkAsync(old);
-        await Guarded.For(parking.Entered, "the parked call to start");
-        var close = rig.CloseScopeAsync(old);
-        await Guarded.For(rig.HostTime.WhenTimerCreated(PoolDeadlines.ScopeCloseWait), "the close to wait for the running call");
-
         var reopened = Guid.NewGuid();
-        await rig.OpenScopeAsync(reopened, "sha-old");
-        parking.Release();
-        await Guarded.For(parked, "the parked call to end");
-        await Guarded.For(close, "the close to answer");
+        try
+        {
+            await Guarded.For(parking.Entered, "the parked call to start");
+            var close = rig.CloseScopeAsync(old);
+            await Guarded.For(rig.HostTime.WhenTimerCreated(PoolDeadlines.ScopeCloseWait), "the close to wait for the running call");
+
+            await rig.OpenScopeAsync(reopened, "sha-old");
+            parking.Release();
+            await Guarded.For(parked, "the parked call to end");
+            await Guarded.For(close, "the close to answer");
+        }
+        finally
+        {
+            parking.Release();
+        }
 
         (await rig.ProbeAsync(reopened)).Count.Should().Be(2);
         rig.Types.ContextCount.Should().Be(2);
@@ -335,6 +351,211 @@ public sealed class PoolTypeHostTests
         first.Code.Should().Be(PluginCallCodes.TypeNotFound);
         second.Code.Should().Be(PluginCallCodes.TypeNotFound);
         first.Message.Should().Contain("no-such-type").And.Contain("pool-fixture");
+    }
+
+    [Fact]
+    public async Task A_context_stays_loaded_until_the_last_call_ends_though_its_scope_was_closed_at_the_wait()
+    {
+        var retired = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var rig = await PoolRig.StartAsync(typeContextRetired: (_, sha) =>
+        {
+            if (sha == "sha-old")
+            {
+                retired.TrySetResult();
+            }
+        });
+        var old = Guid.NewGuid();
+        var newer = Guid.NewGuid();
+        await rig.OpenScopeAsync(old, "sha-old");
+        await rig.OpenScopeAsync(newer, "sha-new");
+        var parking = rig.TypeProbe.Parking = new PoolRig.Hold();
+        var parked = rig.ParkAsync(old);
+        try
+        {
+            await Guarded.For(parking.Entered, "the parked call to start");
+            var close = rig.CloseScopeAsync(old);
+            await Guarded.For(rig.HostTime.WhenTimerCreated(PoolDeadlines.ScopeCloseWait), "the close to wait for the running call");
+
+            rig.HostTime.Advance(PoolDeadlines.ScopeCloseWait);
+            await Guarded.For(close, "the close to answer at the close wait");
+
+            rig.Types.ScopeCount.Should().Be(1);
+            rig.Types.ContextCount.Should().Be(2);
+            retired.Task.IsCompleted.Should().BeFalse();
+            parking.Release();
+            await Guarded.For(parked, "the parked call to end");
+            await Guarded.For(retired.Task, "the context to be retired once its last call ended");
+        }
+        finally
+        {
+            parking.Release();
+        }
+
+        rig.Types.ContextCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Session_end_waits_for_running_calls_at_most_the_shutdown_budget_and_retires_every_context()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        await rig.OpenScopeAsync(id);
+        var parking = rig.TypeProbe.Parking = new PoolRig.Hold();
+        var parked = rig.ParkAsync(id);
+        try
+        {
+            await Guarded.For(parking.Entered, "the parked call to start");
+            var ending = rig.Types.CloseAllAsync(CancellationToken.None);
+            await Guarded.For(rig.HostTime.WhenTimerCreated(PoolInstanceHost.ShutdownBudget), "the session end to wait for the running call");
+
+            ending.IsCompleted.Should().BeFalse();
+            rig.HostTime.Advance(PoolInstanceHost.ShutdownBudget);
+            await Guarded.For(ending, "the session end to stop waiting at the shutdown budget");
+
+            rig.Types.ContextCount.Should().Be(0);
+        }
+        finally
+        {
+            parking.Release();
+        }
+
+        await Guarded.For(parked, "the parked call to end");
+    }
+
+    [Fact]
+    public async Task An_open_is_refused_previous_copy_running_while_the_close_of_that_binding_runs()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        await rig.OpenScopeAsync(id);
+        var parking = rig.TypeProbe.Parking = new PoolRig.Hold();
+        var parked = rig.ParkAsync(id);
+        try
+        {
+            await Guarded.For(parking.Entered, "the parked call to start");
+            var close = rig.CloseScopeAsync(id);
+            await Guarded.For(rig.HostTime.WhenTimerCreated(PoolDeadlines.ScopeCloseWait), "the close to wait for the running call");
+
+            var failure = await Assert.ThrowsAsync<PoolCallException>(() => rig.OpenScopeAsync(id));
+
+            failure.Code.Should().Be(PluginCallCodes.PreviousCopyRunning);
+            parking.Release();
+            await Guarded.For(parked, "the parked call to end");
+            await Guarded.For(close, "the close to answer");
+        }
+        finally
+        {
+            parking.Release();
+        }
+
+        await rig.OpenScopeAsync(id);
+    }
+
+    [Fact]
+    public async Task A_type_whose_registration_fails_when_the_factory_is_read_is_answered_factory_failed()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        await rig.OpenScopeAsync(id, pluginTypeId: "anything", assemblyPath: PoolFixtureAssemblies.PathOf("PluginWithThrowingFactory"));
+
+        var failure = await Assert.ThrowsAsync<PoolCallException>(() => rig.FactoryAsync(id));
+
+        failure.Code.Should().Be(PluginCallCodes.FactoryFailed);
+        failure.Message.Should().Contain("Fixture: reading this factory's id throws.");
+    }
+
+    [Fact]
+    public async Task A_registration_that_failed_is_constructed_again_by_the_next_read()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        await rig.OpenScopeAsync(id);
+        using var probe = new ProbeFile();
+        var mark = probe.Path + ".failed";
+        Environment.SetEnvironmentVariable("POOL_TYPE_FLAKY_MARK", mark);
+        try
+        {
+            var failure = await Assert.ThrowsAsync<PoolCallException>(() => rig.FlakyRegistrationAsync(id));
+            var again = await rig.FlakyRegistrationAsync(id);
+            var cached = await rig.FlakyRegistrationAsync(id);
+
+            failure.Code.Should().Be(PluginCallCodes.FactoryFailed);
+            failure.Message.Should().Contain("first construction fails");
+            again.Should().Be("1");
+            cached.Should().Be("1");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("POOL_TYPE_FLAKY_MARK", null);
+        }
+    }
+
+    [Fact]
+    public async Task A_registration_whose_constructor_parks_blocks_no_other_read_and_is_constructed_once_for_every_reader()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        await rig.OpenScopeAsync(id);
+        using var probe = new ProbeFile();
+        var go = probe.Path + ".go";
+        Environment.SetEnvironmentVariable("POOL_TYPE_PARKING_PROBE", probe.Path);
+        try
+        {
+            var first = rig.ParkingRegistrationAsync(id);
+            await probe.WaitForLineAsync("constructing");
+
+            (await Guarded.For(rig.ProbeAsync(id), "a read of another key while a constructor parks")).Count.Should().Be(1);
+            using var giveUp = new CancellationTokenSource();
+            var second = rig.ParkingRegistrationAsync(id, giveUp.Token);
+            await giveUp.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => second);
+            await File.WriteAllTextAsync(go, "go");
+
+            (await Guarded.For(first, "the first reader to see the construction")).Should().Be("1");
+            (await Guarded.For(rig.ParkingRegistrationAsync(id), "a later reader to see the construction")).Should().Be("1");
+            probe.Lines().Count(line => line == "constructing").Should().Be(1);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("POOL_TYPE_PARKING_PROBE", null);
+            await File.WriteAllTextAsync(go, "go");
+        }
+    }
+
+    [Fact]
+    public async Task A_handler_failure_is_mapped_by_fault_of_and_a_refusal_before_the_handler_is_not()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        await rig.OpenScopeAsync(id);
+
+        var mapped = await Assert.ThrowsAsync<PoolCallException>(() => rig.FaultAsync(id));
+        rig.TypeProbe.FaultMappings.Should().Be(1);
+        var unknown = await Assert.ThrowsAsync<PoolCallException>(() => rig.FaultAsync(Guid.NewGuid()));
+        var unbound = await Assert.ThrowsAsync<PoolCallException>(() => rig.FaultAsync(null));
+
+        mapped.Code.Should().Be("mapped_code");
+        mapped.Message.Should().Be("mapped boom");
+        unknown.Code.Should().Be(PluginCallCodes.InstanceUnknown);
+        unbound.Code.Should().Be(PluginCallCodes.InstanceUnknown);
+        rig.TypeProbe.FaultMappings.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Closing_a_scope_disposes_what_it_owns_in_reverse_order_before_its_host_services()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        await rig.OpenScopeAsync(id);
+        await rig.OwnAsync(id, "host-first");
+        await rig.OwnAsync(id, "throw-second");
+        await rig.OwnAsync(id, "third");
+
+        await rig.CloseScopeAsync(id);
+
+        rig.TypeProbe.Disposed.Should().Equal("third", "throw-second", "host-first");
+        rig.Recorded<AuditRequest>().Should().ContainSingle(request => request.Action == "owned-host-first");
+        rig.Types.ScopeCount.Should().Be(0);
     }
 
     [Fact]

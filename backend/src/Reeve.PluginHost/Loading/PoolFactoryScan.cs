@@ -52,7 +52,7 @@ public static class PoolFactoryScan
         var registrations = new List<IPluginFactory>();
         foreach (var type in TypesAssignableTo(assembly, typeof(IPluginRegistration)))
         {
-            registrations.AddRange(Run(type, () => ((IPluginRegistration)Activator.CreateInstance(type)!).GetPluginFactories()));
+            registrations.AddRange(Run(type, () => ((IPluginRegistration)Activator.CreateInstance(type)!).GetPluginFactories().ToArray()));
         }
 
         return registrations;

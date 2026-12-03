@@ -1,4 +1,5 @@
 using Reeve.PluginHost.Facade;
+using Reeve.PluginHost.Instances;
 
 namespace Reeve.PluginHost.Types;
 
@@ -6,6 +7,7 @@ internal sealed class PoolTypeScope(Guid bindingId, Guid subjectId, PoolTypeCont
 {
     private readonly object gate = new();
     private readonly TaskCompletionSource drained = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly List<IAsyncDisposable> owned = [];
     private int running;
     private bool closed;
 
@@ -57,5 +59,38 @@ internal sealed class PoolTypeScope(Guid bindingId, Guid subjectId, PoolTypeCont
         }
 
         return drained.Task;
+    }
+
+    public void Own(IAsyncDisposable owned)
+    {
+        lock (gate)
+        {
+            if (!closed)
+            {
+                this.owned.Add(owned);
+                return;
+            }
+        }
+
+        try
+        {
+            PluginCalls.Observed(owned.DisposeAsync().AsTask());
+        }
+        catch (Exception)
+        {
+            throw new ObjectDisposedException(nameof(PoolTypeScope), $"The scope {bindingId:N} is closed and owns nothing more.");
+        }
+
+        throw new ObjectDisposedException(nameof(PoolTypeScope), $"The scope {bindingId:N} is closed and owns nothing more.");
+    }
+
+    internal IReadOnlyList<IAsyncDisposable> TakeOwned()
+    {
+        lock (gate)
+        {
+            var taken = owned.AsEnumerable().Reverse().ToArray();
+            owned.Clear();
+            return taken;
+        }
     }
 }

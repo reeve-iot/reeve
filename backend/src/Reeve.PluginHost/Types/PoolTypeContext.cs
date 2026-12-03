@@ -1,31 +1,20 @@
 using System.Reflection;
 using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Instances;
 using Reeve.PluginHost.Loading;
 
 namespace Reeve.PluginHost.Types;
 
-internal sealed class PoolTypeContext(string pluginTypeId, string assemblySha256, string assemblyPath, PoolPluginLoadContext loadContext)
+internal sealed class PoolTypeContext(string pluginTypeId, string assemblySha256, Assembly assembly, PoolPluginLoadContext loadContext)
 {
+    private static readonly object FactoryKey = new();
+
     private readonly object gate = new();
-    private readonly Dictionary<Type, object> registrations = [];
-    private Assembly? assembly;
-    private IPluginFactory? factory;
+    private readonly Dictionary<object, Task> constructions = [];
 
     public string PluginTypeId => pluginTypeId;
 
     public string AssemblySha256 => assemblySha256;
-
-    public IPluginFactory Factory
-    {
-        get
-        {
-            lock (gate)
-            {
-                var loaded = assembly ?? throw new InvalidOperationException($"The assembly of the type {pluginTypeId} is not loaded.");
-                return factory ??= PoolFactoryScan.Find(loaded, pluginTypeId);
-            }
-        }
-    }
 
     internal int OpenScopes { get; set; }
 
@@ -33,30 +22,51 @@ internal sealed class PoolTypeContext(string pluginTypeId, string assemblySha256
 
     internal bool Detached { get; set; }
 
-    public void Load()
-    {
-        lock (gate)
-        {
-            assembly ??= loadContext.LoadPluginAssembly(assemblyPath);
-        }
-    }
+    public Task<IReadOnlyList<T>> RegistrationsAsync<T>(CancellationToken cancellationToken)
+        where T : class =>
+        Once<IReadOnlyList<T>>(
+            typeof(T),
+            () => PoolFactoryScan.TypesAssignableTo(assembly, typeof(T)).Select(PoolFactoryScan.Construct<T>).ToArray(),
+            cancellationToken);
 
-    public IReadOnlyList<T> Registrations<T>()
-        where T : class
-    {
-        lock (gate)
-        {
-            if (registrations.TryGetValue(typeof(T), out var created))
-            {
-                return (IReadOnlyList<T>)created;
-            }
-
-            var loaded = assembly ?? throw new InvalidOperationException($"The assembly of the type {pluginTypeId} is not loaded.");
-            var made = PoolFactoryScan.TypesAssignableTo(loaded, typeof(T)).Select(PoolFactoryScan.Construct<T>).ToArray();
-            registrations.Add(typeof(T), made);
-            return made;
-        }
-    }
+    public Task<IPluginFactory> FactoryAsync(CancellationToken cancellationToken) =>
+        Once(FactoryKey, () => PoolFactoryScan.Find(assembly, pluginTypeId), cancellationToken);
 
     internal void Retire() => loadContext.Retire();
+
+    private Task<TResult> Once<TResult>(object key, Func<TResult> create, CancellationToken cancellationToken)
+    {
+        Task<TResult> construction;
+        lock (gate)
+        {
+            if (constructions.TryGetValue(key, out var known))
+            {
+                construction = (Task<TResult>)known;
+            }
+            else
+            {
+                construction = PluginCalls.Observed(Task.Run(() => Construct(key, create), CancellationToken.None));
+                constructions.Add(key, construction);
+            }
+        }
+
+        return construction.WaitAsync(cancellationToken);
+    }
+
+    private TResult Construct<TResult>(object key, Func<TResult> create)
+    {
+        try
+        {
+            return create();
+        }
+        catch
+        {
+            lock (gate)
+            {
+                constructions.Remove(key);
+            }
+
+            throw;
+        }
+    }
 }
