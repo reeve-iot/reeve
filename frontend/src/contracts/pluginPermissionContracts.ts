@@ -5,7 +5,6 @@ export const PLUGIN_PERMISSION_CODES = [
   'settings',
   'oauth.client',
   'http.outbound',
-  'mqtt.outbound',
   'cache',
   'storage',
   'plugins.invoke',

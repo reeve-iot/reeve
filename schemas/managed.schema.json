@@ -162,7 +162,7 @@
         "Branch": { "type": "string", "maxLength": 200, "default": "main" },
         "Priority": { "type": "integer", "default": 0 },
         "Enabled": { "type": "boolean", "default": true },
-        "Token": { "description": "A token for a private index and its repositories. A declared official index without a token uses the optional GitHub token Plugins:OfficialIndexToken.", "type": "string" },
+        "Token": { "description": "A token for a private index and its repositories. A declared official index without a token is read anonymously.", "type": "string" },
         "Token_FILE": { "description": "A file holding the token.", "type": "string" },
         "Token_REF": { "description": "A secret reference to the token.", "type": "string" }
       },

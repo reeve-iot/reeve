@@ -58,8 +58,6 @@ namespace Reeve.Plugins.Zigbee2Mqtt
         public string DisplayName => "Zigbee2MQTT";
         public string Description => "Integrates with a Zigbee2MQTT instance over MQTT to discover and control Zigbee devices.";
         public PluginCategory Category => PluginCategory.Input;
-        public IReadOnlyList<string> RequestedPermissions => new[] { PluginPermissions.MqttOutbound };
-        public IReadOnlyList<string> RequestedHosts => new[] { "config:Host:host" };
         public IReadOnlyCollection<PluginConfigField> ConfigurationSchema =>
         [
             new("Host", "MQTT Host", PluginConfigFieldType.Text, true, false, "localhost", null),
@@ -88,8 +86,6 @@ namespace Reeve.Plugins.HaMqttDiscovery
         public string DisplayName => "Home Assistant MQTT Discovery";
         public string Description => "Automatically discovers devices via the Home Assistant MQTT Auto Discovery protocol.";
         public PluginCategory Category => PluginCategory.Input;
-        public IReadOnlyList<string> RequestedPermissions => new[] { PluginPermissions.MqttOutbound };
-        public IReadOnlyList<string> RequestedHosts => new[] { "config:Host:host" };
         public IReadOnlyCollection<PluginConfigField> ConfigurationSchema =>
         [
             new("Host", "MQTT Host", PluginConfigFieldType.Text, true, false, "localhost", null),

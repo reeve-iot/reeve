@@ -47,7 +47,6 @@ public sealed class ParseManifestHostsTests
 
     [Theory]
     [InlineData(""", "permissions": ["http.outbound"], "hosts": ["*"]""")]
-    [InlineData(""", "permissions": ["mqtt.outbound"], "hosts": ["*"]""")]
     [InlineData(""", "permissions": ["cache"]""")]
     public void A_manifest_that_still_carries_allowsPrivateHosts_parses_as_if_it_did_not(string permissions)
     {

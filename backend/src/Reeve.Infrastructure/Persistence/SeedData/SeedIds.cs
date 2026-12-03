@@ -46,7 +46,6 @@ public static class SeedIds
     public static readonly Guid SystemPluginInstanceId = Guid.Parse("5751e300-0000-4000-8000-000000000001");
     public const string SystemPluginTypeId = "system";
     public const string OfficialIndexUrl = "https://raw.githubusercontent.com/reeve-iot/reeve-index/main/index.json";
-    public static readonly Guid OfficialIndexCredentialId = Guid.Parse("0ff1c1a1-0000-4000-8000-000000000001");
     public const string OfficialPublisherPublicKeyEd25519 = "cBRVRW8USjsP1GEff8x7fynepDJlyamt4Y05VY2//I8=";
     public const string OfficialPublisherSignedBy = "reeve";
     public static readonly Guid OfficialPublisherTrustedKeyId = Guid.Parse("0ff1c1a1-0000-4000-8000-000000000002");

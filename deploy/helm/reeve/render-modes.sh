@@ -2413,12 +2413,6 @@ if grep -q 'startupProbe.enabled must remain true' <<<"$state_ref_refusal"; then
 else
   bad "(mig-17) startup-probe guard missed an OIDC state ref supplied through extraEnv"
 fi
-official_index_ref_refusal="$(helm template rel "$CHART" "${SETS[@]}" --set-json 'backend.extraEnv=[{"name":"Plugins__OfficialIndexToken_REF","value":"home:plugins/index#token"}]' --set startupProbe.enabled=false 2>&1)"
-if grep -q 'startupProbe.enabled must remain true' <<<"$official_index_ref_refusal"; then
-  ok "(mig-17) extraEnv official-index references participate in the startup-probe guard"
-else
-  bad "(mig-17) startup-probe guard missed an official-index ref supplied through extraEnv"
-fi
 startup_ref_config_case() {
   local label="$1"; shift
   local sufficient insufficient

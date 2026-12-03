@@ -8,7 +8,6 @@ SECRET_SETTINGS = (
     "Database__Password", "Redis__Password", "Authentication__Jwt__SigningKey",
     "Authentication__Oidc__StateSigningKey",
     "BootstrapAdmin__InitialPassword", "Metrics__BearerToken", "Plugins__GitHubToken",
-    "Plugins__OfficialIndexToken",
     "MatterBridge__WorkloadToken",
     "Cameras__MediaPlane__Password", "Cameras__MediaPlane__IngestSecret",
     "DataProtection__Kek", "DataProtection__KekPrevious",

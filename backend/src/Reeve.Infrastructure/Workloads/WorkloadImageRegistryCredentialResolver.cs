@@ -5,7 +5,6 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Repositories;
 using Reeve.Contracts.Workloads;
-using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Providers;
 
@@ -40,9 +39,7 @@ internal sealed class WorkloadImageRegistryCredentialResolver : IWorkloadImageRe
 
         var candidates = await candidateSource.ReadAsync(cancellationToken).ConfigureAwait(false);
 
-        var ordered = candidates
-            .OrderByDescending(c => c.CredentialId == SeedIds.OfficialIndexCredentialId)
-            .ThenBy(c => c.Slug, StringComparer.Ordinal);
+        var ordered = candidates.OrderBy(c => c.Slug, StringComparer.Ordinal);
 
         foreach (var candidate in ordered)
         {

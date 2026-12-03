@@ -306,7 +306,7 @@ public sealed class PluginsApiTests
         var adminId = await factory.CreateUserAsync("plugins-admin-resync-400", SeedIds.AdministratorRoleId, isBuiltInAdministrator: true);
         TestAuthHandler.UserId = adminId;
 
-        var instanceId = await factory.CreatePluginInstanceAsync("zigbee2mqtt", "Stopped Bridge");
+        var instanceId = await factory.CreatePluginInstanceAsync("zigbee2mqtt", "Stopped Bridge", isEnabled: false);
 
         var response = await client.PostAsync($"/api/plugins/instances/{instanceId}/resync", null);
 

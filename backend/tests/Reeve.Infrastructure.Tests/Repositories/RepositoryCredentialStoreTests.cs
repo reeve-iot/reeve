@@ -2,15 +2,12 @@ using AwesomeAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
-using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
 using Reeve.Application.Repositories;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
-using Reeve.Infrastructure.Persistence.SeedData;
-using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Repositories;
 using Reeve.Infrastructure.Observability;
 using Xunit;
@@ -36,16 +33,14 @@ public class RepositoryCredentialStoreTests : IDisposable
             .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning))
             .Options;
         db = new ReeveDbContext(options);
-        store = CreateStore(new PluginsOptions());
+        store = CreateStore();
     }
 
-    private RepositoryCredentialStore CreateStore(PluginsOptions pluginsOptions, Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>? indexes = null, KnownSecretRegistry? secrets = null, IDataProtectionProvider? protection = null, Reeve.Application.Configuration.IDeploymentCapabilities? capabilities = null)
+    private RepositoryCredentialStore CreateStore(Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>? indexes = null, KnownSecretRegistry? secrets = null, IDataProtectionProvider? protection = null, Reeve.Application.Configuration.IDeploymentCapabilities? capabilities = null)
     {
-        var monitor = Substitute.For<IOptionsMonitor<PluginsOptions>>();
-        monitor.CurrentValue.Returns(pluginsOptions);
         return new RepositoryCredentialStore(
             db, new FixedClock(DateTimeOffset.UnixEpoch), auditWriter,
-            protection ?? new EphemeralDataProtectionProvider(), monitor, secrets ?? new KnownSecretRegistry(),
+            protection ?? new EphemeralDataProtectionProvider(), secrets ?? new KnownSecretRegistry(),
             indexes ?? NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(),
             capabilities ?? Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
     }
@@ -57,7 +52,7 @@ public class RepositoryCredentialStoreTests : IDisposable
     {
         var secrets = new KnownSecretRegistry();
         var declared = new DeclaredIndexes(DeclaredIndexes.Index("acme", "test-pat-declared-token-0123456789"));
-        var managedStore = CreateStore(new PluginsOptions(), declared, secrets);
+        var managedStore = CreateStore(declared, secrets);
         var credentialId = declared.TryGet()!.Indexes.Single().CredentialId!.Value;
 
         var token = await managedStore.GetTokenAsync(credentialId);
@@ -71,67 +66,9 @@ public class RepositoryCredentialStoreTests : IDisposable
     {
         var declared = new DeclaredIndexes(DeclaredIndexes.Index("acme", "test-pat-declared-token-0123456789"));
 
-        var token = await CreateStore(new PluginsOptions(), declared).GetTokenAsync(Guid.NewGuid());
+        var token = await CreateStore(declared).GetTokenAsync(Guid.NewGuid());
 
         token.Should().BeNull();
-    }
-
-    [Fact]
-    public async Task A_declared_official_index_without_a_token_still_resolves_the_official_token()
-    {
-        var declared = new DeclaredIndexes(DeclaredIndexes.Index("official", credentialId: SeedIds.OfficialIndexCredentialId));
-        var managedStore = CreateStore(new PluginsOptions { OfficialIndexToken = "test-pat-official-index-123" }, declared);
-
-        (await managedStore.GetTokenAsync(SeedIds.OfficialIndexCredentialId)).Should().Be("test-pat-official-index-123");
-    }
-
-    [Fact]
-    public async Task GetTokenAsync_returns_env_token_for_the_official_index_sentinel()
-    {
-        var sentinelStore = CreateStore(new PluginsOptions { OfficialIndexToken = "test-pat-official-index-123" });
-
-        var token = await sentinelStore.GetTokenAsync(SeedIds.OfficialIndexCredentialId);
-
-        token.Should().Be("test-pat-official-index-123", "the sentinel resolves to the env-provided token, not the DB");
-    }
-
-    [Fact]
-    public async Task GetTokenAsync_returns_null_for_the_sentinel_when_env_token_unset()
-    {
-        var token = await store.GetTokenAsync(SeedIds.OfficialIndexCredentialId);
-
-        token.Should().BeNull();
-    }
-
-    [Fact]
-    public async Task GetTokenAsync_treats_blank_env_token_for_the_sentinel_as_null()
-    {
-        var sentinelStore = CreateStore(new PluginsOptions { OfficialIndexToken = "   " });
-
-        var token = await sentinelStore.GetTokenAsync(SeedIds.OfficialIndexCredentialId);
-
-        token.Should().BeNull("a whitespace-only token is treated as unset");
-    }
-
-    [Fact]
-    public async Task GetTokenAsync_never_returns_the_env_token_for_a_non_sentinel_id()
-    {
-        var sentinelStore = CreateStore(new PluginsOptions { OfficialIndexToken = "test-pat-official-index-123" });
-
-        var token = await sentinelStore.GetTokenAsync(Guid.NewGuid());
-
-        token.Should().BeNull("only the sentinel id resolves to the env token; a random id must not leak it");
-    }
-
-    [Fact]
-    public async Task GetTokenAsync_returns_a_real_credentials_db_token_even_when_the_env_token_is_set()
-    {
-        var sentinelStore = CreateStore(new PluginsOptions { OfficialIndexToken = "test-pat-official-index-123" });
-        var dto = await sentinelStore.CreateAsync(Guid.NewGuid(), "gitlab.com", "real", "test-pat-real-token");
-
-        var token = await sentinelStore.GetTokenAsync(dto.Id);
-
-        token.Should().Be("test-pat-real-token");
     }
 
     [Fact]
@@ -259,7 +196,7 @@ public class RepositoryCredentialStoreTests : IDisposable
     public async Task A_created_token_is_registered_for_redaction()
     {
         var secrets = new KnownSecretRegistry();
-        var secretStore = CreateStore(new PluginsOptions(), secrets: secrets);
+        var secretStore = CreateStore(secrets: secrets);
 
         await secretStore.CreateAsync(Guid.NewGuid(), "gitlab.com", "t", "test-pat-created-token-0123456789");
 
@@ -296,37 +233,12 @@ public class RepositoryCredentialStoreTests : IDisposable
     }
 
     [Fact]
-    public async Task The_official_index_token_is_registered_for_redaction_when_it_is_set()
-    {
-        var secrets = new KnownSecretRegistry();
-        var officialStore = CreateStore(new PluginsOptions { OfficialIndexToken = "test-pat-official-index-0123456789" }, secrets: secrets);
-
-        await officialStore.GetTokenAsync(SeedIds.OfficialIndexCredentialId);
-
-        secrets.Mask("log test-pat-official-index-0123456789").Should().NotContain("test-pat-official-index-0123456789");
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("         ")]
-    public async Task A_blank_official_index_token_is_neither_returned_nor_registered_for_redaction(string? token)
-    {
-        var secrets = new KnownSecretRegistry();
-        var officialStore = CreateStore(new PluginsOptions { OfficialIndexToken = token }, secrets: secrets);
-
-        (await officialStore.GetTokenAsync(SeedIds.OfficialIndexCredentialId)).Should().BeNull();
-
-        secrets.Mask("a         b").Should().Be("a         b");
-    }
-
-    [Fact]
     public async Task A_stored_token_read_back_is_registered_for_redaction_by_a_store_that_did_not_create_it()
     {
         var protection = new EphemeralDataProtectionProvider();
-        var dto = await CreateStore(new PluginsOptions(), protection: protection).CreateAsync(Guid.NewGuid(), "gitlab.com", "t", "test-pat-stored-token-0123456789");
+        var dto = await CreateStore(protection: protection).CreateAsync(Guid.NewGuid(), "gitlab.com", "t", "test-pat-stored-token-0123456789");
         var secrets = new KnownSecretRegistry();
-        var reader = CreateStore(new PluginsOptions(), secrets: secrets, protection: protection);
+        var reader = CreateStore(secrets: secrets, protection: protection);
 
         var token = await reader.GetTokenAsync(dto.Id);
 
@@ -337,7 +249,7 @@ public class RepositoryCredentialStoreTests : IDisposable
     [Fact]
     public async Task Creating_a_credential_is_refused_while_custom_repositories_is_off_and_stores_nothing()
     {
-        var off = CreateStore(new PluginsOptions(), capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.Off(Reeve.Application.Configuration.CapabilitySwitches.CustomRepositories));
+        var off = CreateStore(capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.Off(Reeve.Application.Configuration.CapabilitySwitches.CustomRepositories));
 
         var act = () => off.CreateAsync(Guid.NewGuid(), "gitlab.com", "a", "tok");
 
@@ -351,7 +263,7 @@ public class RepositoryCredentialStoreTests : IDisposable
     public async Task Deleting_a_credential_is_refused_while_custom_repositories_is_off_and_keeps_the_row()
     {
         var dto = await store.CreateAsync(Guid.NewGuid(), "gitlab.com", "a", "tok");
-        var off = CreateStore(new PluginsOptions(), capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.Off(Reeve.Application.Configuration.CapabilitySwitches.CustomRepositories));
+        var off = CreateStore(capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.Off(Reeve.Application.Configuration.CapabilitySwitches.CustomRepositories));
 
         var act = () => off.DeleteAsync(Guid.NewGuid(), dto.Id);
 
@@ -363,8 +275,8 @@ public class RepositoryCredentialStoreTests : IDisposable
     public async Task Listing_and_reading_a_token_stay_open_while_custom_repositories_is_off()
     {
         var protection = new EphemeralDataProtectionProvider();
-        var dto = await CreateStore(new PluginsOptions(), protection: protection).CreateAsync(Guid.NewGuid(), "gitlab.com", "a", "tok");
-        var off = CreateStore(new PluginsOptions(), protection: protection, capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.Off(Reeve.Application.Configuration.CapabilitySwitches.CustomRepositories));
+        var dto = await CreateStore(protection: protection).CreateAsync(Guid.NewGuid(), "gitlab.com", "a", "tok");
+        var off = CreateStore(protection: protection, capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.Off(Reeve.Application.Configuration.CapabilitySwitches.CustomRepositories));
 
         (await off.ListAsync()).Should().ContainSingle().Which.Id.Should().Be(dto.Id);
         (await off.GetTokenAsync(dto.Id)).Should().Be("tok");

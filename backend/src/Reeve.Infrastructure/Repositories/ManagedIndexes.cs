@@ -137,9 +137,7 @@ public static partial class ManagedIndexes
             var key = ManagedIndexIdentity.Normalise(index.Key!);
             var url = index.Url!.Trim();
             var token = string.IsNullOrWhiteSpace(index.Token) ? null : new IndexToken(index.Token);
-            Guid? credentialId = token is not null ? ManagedIndexIdentity.CredentialId(key)
-                : string.Equals(url, SeedIds.OfficialIndexUrl, StringComparison.OrdinalIgnoreCase) ? SeedIds.OfficialIndexCredentialId
-                : null;
+            Guid? credentialId = token is not null ? ManagedIndexIdentity.CredentialId(key) : null;
             return new IndexConfig(
                 ManagedIndexIdentity.RowId(key),
                 index.Name!.Trim(),
