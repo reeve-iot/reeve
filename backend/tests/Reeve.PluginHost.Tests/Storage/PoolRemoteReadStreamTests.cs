@@ -282,7 +282,7 @@ public sealed class PoolRemoteReadStreamTests
         var first = async () => await stream.ReadAsync(buffer);
         var second = async () => await stream.ReadAsync(buffer);
 
-        (await first.Should().ThrowAsync<IOException>()).Which.Message.Should().Be("The host closed this storage stream: it was unused for too long or the instance was restarted.");
+        (await first.Should().ThrowAsync<IOException>()).Which.Message.Should().Be("The host closed this storage stream: it was unused for too long or its binding ended.");
         await second.Should().ThrowAsync<IOException>();
         await stream.DisposeAsync();
         caller.CountOf(StorageTargets.Close).Should().Be(0);

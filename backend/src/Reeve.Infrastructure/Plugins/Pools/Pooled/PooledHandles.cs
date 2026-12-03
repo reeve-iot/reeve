@@ -53,7 +53,7 @@ internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<P
 {
     private readonly object gate = new();
 
-    [SingleNodeState("The handles the instances of this process opened in this replica. A peer replica holds its own, a restarted process starts with none, and the pool that held the other end of a handle is gone with the process.")]
+    [SingleNodeState("The handles the bindings of this process opened in this replica. A peer replica holds its own, a restarted process starts with none, and the pool that held the other end of a handle is gone with the process.")]
     private readonly Dictionary<PooledBinding, Dictionary<Guid, Entry>> table = [];
 
     private readonly HashSet<Entry> closing = [];

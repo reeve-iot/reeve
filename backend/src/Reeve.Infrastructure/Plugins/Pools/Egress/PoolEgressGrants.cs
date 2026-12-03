@@ -140,7 +140,7 @@ internal sealed class PoolEgressGrants(ILogger<PoolEgressGrants> logger) : IPool
 {
     private const int PasswordBytesLength = 32;
 
-    [SingleNodeState("The credentials of the pooled instances this process supervises, keyed by their binding. Another replica serves its own instances, and a restarted process starts with none because every start of an instance makes new ones.")]
+    [SingleNodeState("The credentials of the pooled bindings this process supervises, keyed by binding. Another replica serves its own bindings, and a restarted process starts with none because every start of an instance and every open of a scope makes new ones.")]
     private readonly ConcurrentDictionary<PooledBinding, PoolEgressGrant> grants = new();
 
     internal int Count => grants.Count;

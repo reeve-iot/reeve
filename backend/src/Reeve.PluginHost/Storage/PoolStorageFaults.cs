@@ -6,7 +6,7 @@ namespace Reeve.PluginHost.Storage;
 
 internal static class PoolStorageFaults
 {
-    public const string ClosedStreamMessage = "The host closed this storage stream: it was unused for too long or the instance was restarted.";
+    public const string ClosedStreamMessage = "The host closed this storage stream: it was unused for too long or its binding ended.";
 
     public static bool IsHostFailure(Exception exception) => exception is HostCallFailedException or HostLimitReachedException;
 

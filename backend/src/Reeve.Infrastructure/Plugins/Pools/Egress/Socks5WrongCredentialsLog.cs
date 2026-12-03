@@ -31,6 +31,6 @@ internal sealed partial class Socks5WrongCredentialsLog(TimeProvider timeProvide
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "A SOCKS5 client presented credentials that match no running instance; {Count} since the previous line.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A SOCKS5 client presented credentials that match no running binding; {Count} since the previous line.")]
     private static partial void LogWrongCredentials(ILogger logger, int count);
 }
