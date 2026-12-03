@@ -106,7 +106,8 @@ public sealed class PooledBindingEndToEndTests : PooledManagerTestBase, IAsyncLi
         host.Host.Has<IPluginConnectionOwnership>().Returns(true);
         host.Host.TryGet<IDeviceReadAccess>().Returns(Substitute.For<IDeviceReadAccess>());
         host.Host.Has<IDeviceReadAccess>().Returns(true);
-        host.Host.TryGet<IPluginDistributedCache>().Returns(Substitute.For<IPluginDistributedCache>());
+        var cache = Substitute.For<IPluginDistributedCache>();
+        host.Host.TryGet<IPluginDistributedCache>().Returns(cache);
         host.Host.Has<IPluginDistributedCache>().Returns(true);
         var probe = new ProbeFile();
         probes.Add(probe);
@@ -116,12 +117,13 @@ public sealed class PooledBindingEndToEndTests : PooledManagerTestBase, IAsyncLi
         RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard));
         await probe.WaitForLineAsync($"started {replica.ProcessId}");
         var older = instances.Find(_instanceId, replica.ReplicaId)!;
-        SetConfig(("probe", probe.Path));
+        SetConfig(("probe", probe.Path), ("hold-lease", "held-resource"), ("feed", "state"));
 
         try
         {
             RequireOk(await manager.RestartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard));
             await probe.WaitForLineAsync($"started {replica.ProcessId}", 2);
+            await probe.WaitForLineAsync("lease-held");
             var newer = instances.Find(_instanceId, replica.ReplicaId)!;
             newer.BindingId.Should().NotBe(older.BindingId);
             File.WriteAllText(gate, "go");
@@ -129,9 +131,10 @@ public sealed class PooledBindingEndToEndTests : PooledManagerTestBase, IAsyncLi
 
             var lines = probe.Lines();
             lines.Should().Contain(["leak:acquire:ObjectDisposedException", "leak:subscribe:ObjectDisposedException", "leak:cache:ObjectDisposedException"], string.Join(" | ", lines));
-            ownership.Calls.Should().Be(0);
-            leases.HeldBy(newer).Should().Be(0);
-            handles.Count<object>(newer).Should().Be(0);
+            ownership.Calls.Should().Be(1);
+            leases.HeldBy(newer).Should().Be(1);
+            handles.Count<object>(newer).Should().Be(1);
+            cache.ReceivedCalls().Should().BeEmpty();
         }
         finally
         {

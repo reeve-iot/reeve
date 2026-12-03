@@ -5,6 +5,19 @@ namespace PluginForPool;
 
 public sealed partial class PoolFixturePlugin
 {
+    private IPluginConnectionLease? _heldLease;
+
+    private async Task HoldLeaseAsync()
+    {
+        if (Setting("hold-lease", "") is not { Length: > 0 } resource)
+        {
+            return;
+        }
+
+        _heldLease = await _host.TryGet<IPluginConnectionOwnership>()!.TryAcquireAsync(resource);
+        Probe(_heldLease is null ? "lease-refused" : "lease-held");
+    }
+
     private void StartLeakedCalls()
     {
         if (Setting("leak", "") is not { Length: > 0 } gate)

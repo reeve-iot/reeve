@@ -57,6 +57,7 @@ public sealed class HostEndpointsBindingTests
         rig.Leases.HeldBy(second.Binding).Should().Be(0);
         rig.Leases.HeldBy(first.Binding).Should().Be(0);
         rig.Handles.Count<object>(second.Binding).Should().Be(0);
+        rig.Handles.Count<PooledFeedSubscription>(second.Binding).Should().Be(0);
         second.Cache.ReceivedCalls().Should().BeEmpty();
         first.Cache.ReceivedCalls().Should().BeEmpty();
         PluginOAuthRefreshContexts.TryGet(instanceId, out var kept).Should().BeTrue();
@@ -107,7 +108,7 @@ public sealed class HostEndpointsBindingTests
     }
 
     [Fact]
-    public async Task A_refresh_context_set_for_a_binding_that_was_replaced_meanwhile_is_removed()
+    public async Task A_refresh_context_set_for_a_binding_that_is_no_longer_bound_is_refused()
     {
         await using var rig = await Rig.StartAsync();
         var instanceId = Guid.NewGuid();
@@ -120,28 +121,88 @@ public sealed class HostEndpointsBindingTests
         late.Should().Throw<PoolCallException>().Which.Code.Should().Be(PluginCallCodes.InstanceUnknown);
         PluginOAuthRefreshContexts.TryGet(instanceId, out var kept).Should().BeTrue();
         kept.Should().Be(SecondContext);
-        PooledOAuthRefreshContexts.Clear(first.Binding);
-        PluginOAuthRefreshContexts.TryGet(instanceId, out kept).Should().BeTrue();
-        kept.Should().Be(SecondContext);
     }
 
     [Fact]
-    public async Task Unbinding_a_replaced_copy_leaves_the_refresh_context_of_the_new_copy()
+    public async Task A_refresh_context_of_a_replaced_copy_is_gone_when_the_replacement_has_finished()
     {
         await using var rig = await Rig.StartAsync();
         var instanceId = Guid.NewGuid();
         var first = rig.Bind(instanceId);
         await rig.CallAsync(first, HostTargets.OAuthRefreshContextSet, new OAuthRefreshContextSetRequest(instanceId, FirstContext), PoolPluginJson.Default.OAuthRefreshContextSetRequest);
-        var second = rig.Bind(instanceId);
-        PluginOAuthRefreshContexts.TryGet(instanceId, out _).Should().BeFalse();
-        await rig.CallAsync(second, HostTargets.OAuthRefreshContextSet, new OAuthRefreshContextSetRequest(instanceId, SecondContext), PoolPluginJson.Default.OAuthRefreshContextSetRequest);
+        PluginOAuthRefreshContexts.TryGet(instanceId, out _).Should().BeTrue();
 
-        rig.Instances.Unbind(first.Binding);
+        rig.Bind(instanceId);
+
+        PluginOAuthRefreshContexts.TryGet(instanceId, out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task The_cleanup_of_a_replaced_copy_leaves_the_refresh_context_the_new_copy_registered_meanwhile()
+    {
+        var hold = new HoldingCleanup();
+        await using var rig = await Rig.StartAsync(hold);
+        var instanceId = Guid.NewGuid();
+        var first = rig.Bind(instanceId);
+        await rig.CallAsync(first, HostTargets.OAuthRefreshContextSet, new OAuthRefreshContextSetRequest(instanceId, FirstContext), PoolPluginJson.Default.OAuthRefreshContextSetRequest);
+        hold.Arm();
+        var replacing = Task.Run(() => rig.Bind(instanceId));
+        await hold.Entered.WaitAsync(Guard);
+        var second = rig.Instances.Find(instanceId, rig.ReplicaId)!;
+        second.Should().NotBeSameAs(first.Binding);
+
+        PooledOAuthRefreshContexts.Set(rig.Instances, second, SecondContext);
+        var lateFromFirst = () => PooledOAuthRefreshContexts.Set(rig.Instances, first.Binding, FirstContext);
+        lateFromFirst.Should().Throw<PoolCallException>().Which.Code.Should().Be(PluginCallCodes.InstanceUnknown);
+        hold.Release();
+        await replacing.WaitAsync(Guard);
 
         PluginOAuthRefreshContexts.TryGet(instanceId, out var kept).Should().BeTrue();
         kept.Should().Be(SecondContext);
-        rig.Instances.Unbind(second.Binding);
+    }
+
+    [Fact]
+    public async Task The_cleanup_of_a_replaced_binding_removes_only_a_context_that_binding_owns()
+    {
+        await using var rig = await Rig.StartAsync();
+        var instanceId = Guid.NewGuid();
+        var first = rig.Bind(instanceId);
+        var second = rig.Bind(instanceId);
+        await rig.CallAsync(second, HostTargets.OAuthRefreshContextSet, new OAuthRefreshContextSetRequest(instanceId, SecondContext), PoolPluginJson.Default.OAuthRefreshContextSetRequest);
+
+        new OAuthRefreshContextCleanup().Unbound(first.Binding);
+
+        PluginOAuthRefreshContexts.TryGet(instanceId, out var kept).Should().BeTrue();
+        kept.Should().Be(SecondContext);
+        new OAuthRefreshContextCleanup().Unbound(second.Binding);
         PluginOAuthRefreshContexts.TryGet(instanceId, out _).Should().BeFalse();
+    }
+
+    private sealed class HoldingCleanup : IPooledInstanceCleanup
+    {
+        private readonly TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly ManualResetEventSlim release = new(false);
+        private int armed;
+
+        public Task Entered => entered.Task;
+
+        public void Arm() => Volatile.Write(ref armed, 1);
+
+        public void Release() => release.Set();
+
+        public void Unbound(PooledBinding binding)
+        {
+            if (Interlocked.Exchange(ref armed, 0) == 0)
+            {
+                return;
+            }
+
+            entered.TrySetResult();
+            if (!release.Wait(Guard))
+            {
+                throw new TimeoutException("The held cleanup was not released.");
+            }
+        }
     }
 
     private sealed class Copy(PooledBinding binding, InMemoryObjectStorage storage, Reeve.PluginAbstractions.IPluginDistributedCache cache)
@@ -159,14 +220,15 @@ public sealed class HostEndpointsBindingTests
         private readonly FakeTimeProvider clock = new();
         private readonly PoolReplicaId replicaId = PoolReplicaId.New();
         private readonly FakeHostLifetime lifetime = new();
+        private readonly List<PooledBinding> bound = [];
 
-        private Rig()
+        private Rig(IPooledInstanceCleanup? extraCleanup)
         {
             var replica = new PoolReplica(PoolIds.Default, replicaId, Environment.ProcessId, Substitute.For<IPoolCaller>(), CancellationToken.None);
             var replicas = Substitute.For<IPoolReplicas>();
             replicas.Find(replicaId).Returns(replica);
             Handles = new PooledHandles(clock, NullLogger<PooledHandles>.Instance);
-            Instances = new PooledInstances([Handles, new OAuthRefreshContextCleanup()], NullLogger<PooledInstances>.Instance);
+            Instances = new PooledInstances(extraCleanup is null ? [Handles, new OAuthRefreshContextCleanup()] : [extraCleanup, Handles, new OAuthRefreshContextCleanup()], NullLogger<PooledInstances>.Instance);
             var calls = new PoolCalls(() => replicas);
             Leases = new PooledLeases(calls, Options.Create(new ClusterMutexOptions()), clock, NullLogger<PooledLeases>.Instance, lifetime);
             var endpoints = new HostEndpoints(Instances, NullLogger<HostEndpoints>.Instance);
@@ -182,9 +244,11 @@ public sealed class HostEndpointsBindingTests
 
         public PooledLeases Leases { get; }
 
-        public static async Task<Rig> StartAsync()
+        public PoolReplicaId ReplicaId => replicaId;
+
+        public static async Task<Rig> StartAsync(IPooledInstanceCleanup? extraCleanup = null)
         {
-            var rig = new Rig();
+            var rig = new Rig(extraCleanup);
             await rig.pair.StartAsync();
             return rig;
         }
@@ -202,6 +266,7 @@ public sealed class HostEndpointsBindingTests
             host.TryGet<Reeve.PluginAbstractions.IPluginDistributedCache>().Returns(cache);
             var binding = new PooledBinding(instanceId, replicaId, host);
             Instances.Bind(binding);
+            bound.Add(binding);
             return new Copy(binding, storage, cache);
         }
 
@@ -227,6 +292,11 @@ public sealed class HostEndpointsBindingTests
         public async ValueTask DisposeAsync()
         {
             await pair.DisposeAsync();
+            foreach (var binding in bound)
+            {
+                Instances.Unbind(binding);
+            }
+
             await Handles.DisposeAsync();
             lifetime.Dispose();
         }
