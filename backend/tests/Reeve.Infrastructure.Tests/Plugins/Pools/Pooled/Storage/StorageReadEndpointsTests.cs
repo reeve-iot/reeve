@@ -280,7 +280,10 @@ public sealed class StorageReadEndpointsTests
 
         var open = () => rig.ReadOpenAsync("large");
 
-        (await open.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HostFaultCodes.LimitReached);
+        var refusal = (await open.Should().ThrowAsync<PoolCallException>()).Which;
+        refusal.Code.Should().Be(HostFaultCodes.LimitReached);
+        refusal.Data[HostFaultData.Resource].Should().Be(HostLimitResources.Handles);
+        refusal.Data[HostFaultData.Limit].Should().Be("64");
         var stream = rig.Storage.OpenedStreams.Single();
         await stream.DisposedSignal.WaitAsync(Guard);
         stream.DisposeCalls.Should().Be(1);
@@ -299,7 +302,10 @@ public sealed class StorageReadEndpointsTests
 
         var open = () => rig.ListOpenAsync();
 
-        (await open.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HostFaultCodes.LimitReached);
+        var refusal = (await open.Should().ThrowAsync<PoolCallException>()).Which;
+        refusal.Code.Should().Be(HostFaultCodes.LimitReached);
+        refusal.Data[HostFaultData.Resource].Should().Be(HostLimitResources.Handles);
+        refusal.Data[HostFaultData.Limit].Should().Be("64");
         await WaitUntilAsync(() => rig.Storage.ListingDisposals >= 1);
         rig.Storage.ListingDisposals.Should().Be(1);
         rig.Storage.SecondListingDisposal.IsCompleted.Should().BeFalse();

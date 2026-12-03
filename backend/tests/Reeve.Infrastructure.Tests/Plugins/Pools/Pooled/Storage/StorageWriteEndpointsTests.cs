@@ -264,7 +264,10 @@ public sealed class StorageWriteEndpointsTests
 
         var fifth = () => rig.WriteOpenAsync("u-fifth");
 
-        (await fifth.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HostFaultCodes.LimitReached);
+        var refusal = (await fifth.Should().ThrowAsync<PoolCallException>()).Which;
+        refusal.Code.Should().Be(HostFaultCodes.LimitReached);
+        refusal.Data[HostFaultData.Resource].Should().Be(HostLimitResources.Uploads);
+        refusal.Data[HostFaultData.Limit].Should().Be("4");
         rig.Storage.Puts.Should().NotContain(put => put.Key == "u-fifth");
         rig.Storage.Puts.Should().HaveCount(PooledHandleLimits.MaxUploadsPerInstance);
         rig.Storage.Keys.Should().BeEmpty();
@@ -420,7 +423,10 @@ public sealed class StorageWriteEndpointsTests
 
             var open = () => rig.WriteOpenAsync("refused");
 
-            (await open.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HostFaultCodes.LimitReached);
+            var refusal = (await open.Should().ThrowAsync<PoolCallException>()).Which;
+            refusal.Code.Should().Be(HostFaultCodes.LimitReached);
+            refusal.Data[HostFaultData.Resource].Should().Be(HostLimitResources.Handles);
+            refusal.Data[HostFaultData.Limit].Should().Be("64");
             rig.Storage.Puts.Should().BeEmpty();
             rig.Storage.Keys.Should().BeEmpty();
         }

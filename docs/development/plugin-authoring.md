@@ -393,7 +393,7 @@ Write a native plugin so that it does not depend on sharing a process with the h
 
 ### Limits of a pooled instance
 
-A pooled instance holds at most 64 handles in all (streams, listings and feed subscriptions), 4 uploads, 8 feed subscriptions and 256 connection leases. The call that would exceed one of them is refused with one failure whatever the resource: an `InvalidOperationException` whose message names the resource (`handles`, `uploads`, `subscriptions` or `leases`) and the limit. An object storage operation wraps it in `IOException`, as it wraps its other failures, with the `InvalidOperationException` as the inner exception. Release what you no longer use and retry; nothing else is refused this way.
+A pooled instance holds at most 64 handles in all (streams, listings and feed subscriptions), 4 uploads, 8 feed subscriptions and 256 connection leases. The call that would exceed one of them is refused with one failure whatever the resource: an `InvalidOperationException` whose message names the resource (`handles`, `uploads`, `subscriptions` or `leases`) and the limit. An object storage operation reports a reached limit as `IOException` with the `InvalidOperationException` as the inner exception. Release what you no longer use and retry; nothing else is refused this way.
 
 ## Workflow blocks are actions
 

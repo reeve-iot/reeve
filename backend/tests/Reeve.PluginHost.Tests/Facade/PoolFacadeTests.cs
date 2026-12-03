@@ -245,8 +245,7 @@ public sealed class PoolFacadeTests
         };
 
         call.Should().NotThrow();
-        var failure = await Assert.ThrowsAsync<HostCallFailedException>(() => send!);
-        failure.Code.Should().Be(PluginCallCodes.ValueNotCarried);
+        await Assert.ThrowsAsync<ArgumentException>(() => send!);
     }
 
     [Fact]
@@ -256,9 +255,8 @@ public sealed class PoolFacadeTests
         var sink = new PoolDeviceEventSink(Guid.NewGuid(), new HostCalls(Guid.NewGuid(), Guid.NewGuid(), rig.Caller));
         var state = new SwitchDevice(Guid.NewGuid(), "recognisable-source", null!, true, null, []);
 
-        var failure = await Assert.ThrowsAsync<HostCallFailedException>(() => sink.DeviceStateChangedAsync("source-1", state, null, CancellationToken.None));
+        var failure = await Assert.ThrowsAsync<ArgumentException>(() => sink.DeviceStateChangedAsync("source-1", state, null, CancellationToken.None));
 
-        failure.Code.Should().Be(PluginCallCodes.ValueNotCarried);
         failure.Message.Should().Contain("SwitchDevice").And.Contain("friendlyName").And.NotContain("recognisable-source");
     }
 
@@ -281,8 +279,8 @@ public sealed class PoolFacadeTests
         };
 
         call.Should().NotThrow();
-        (await Assert.ThrowsAsync<HostCallFailedException>(() => raised!)).Code.Should().Be(PluginCallCodes.ValueNotCarried);
-        (await Assert.ThrowsAsync<HostCallFailedException>(() => reported!)).Code.Should().Be(PluginCallCodes.ValueNotCarried);
+        await Assert.ThrowsAsync<ArgumentException>(() => raised!);
+        await Assert.ThrowsAsync<ArgumentException>(() => reported!);
         caller.Options.Should().BeEmpty();
     }
 
@@ -301,7 +299,7 @@ public sealed class PoolFacadeTests
         };
 
         call.Should().NotThrow();
-        (await Assert.ThrowsAsync<HostCallFailedException>(() => written!)).Code.Should().Be(PluginCallCodes.ValueNotCarried);
+        await Assert.ThrowsAsync<ArgumentException>(() => written!);
         caller.Options.Should().BeEmpty();
     }
 

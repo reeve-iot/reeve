@@ -25,11 +25,7 @@ public sealed class FeedHostEndpointsTests
     private static int NumberOf(StateDeliveryRequest request) =>
         JsonDocument.Parse(request.Snapshot.StateJson!).RootElement.GetProperty("n").GetInt32();
 
-    private static async Task<string> CodeOfAsync(Func<Task> action)
-    {
-        var failure = await Assert.ThrowsAsync<PoolCallException>(action);
-        return failure.Code;
-    }
+    private static async Task<string> CodeOfAsync(Func<Task> action) => (await Assert.ThrowsAsync<PoolCallException>(action)).Code;
 
     [Fact]
     public async Task A_published_state_reaches_the_pool_with_every_field()
@@ -357,11 +353,15 @@ public sealed class FeedHostEndpointsTests
             await rig.SubscribeAsync(bound, index % 2 == 0 ? FeedKind.State : FeedKind.Typed);
         }
 
-        var stateCode = await CodeOfAsync(() => rig.SubscribeAsync(bound));
-        var typedCode = await CodeOfAsync(() => rig.SubscribeAsync(bound, FeedKind.Typed));
+        var stateRefusal = await Assert.ThrowsAsync<PoolCallException>(() => rig.SubscribeAsync(bound));
+        var typedRefusal = await Assert.ThrowsAsync<PoolCallException>(() => rig.SubscribeAsync(bound, FeedKind.Typed));
 
-        stateCode.Should().Be(HostFaultCodes.LimitReached);
-        typedCode.Should().Be(HostFaultCodes.LimitReached);
+        foreach (var refusal in new[] { stateRefusal, typedRefusal })
+        {
+            refusal.Code.Should().Be(HostFaultCodes.LimitReached);
+            refusal.Data[HostFaultData.Resource].Should().Be(HostLimitResources.Subscriptions);
+            refusal.Data[HostFaultData.Limit].Should().Be(PooledFeedLimits.MaxSubscriptionsPerInstance.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
         (bound.State.Subscriptions + bound.Typed.Subscriptions).Should().Be(PooledFeedLimits.MaxSubscriptionsPerInstance);
         rig.Handles.Count<PooledFeedSubscription>(bound.Binding).Should().Be(PooledFeedLimits.MaxSubscriptionsPerInstance);
         await rig.SubscribeAsync(other);

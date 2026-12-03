@@ -364,8 +364,10 @@ public sealed class HostCallsTests
             [LeaseFaultData.ReasonCode] = "reason",
         };
         var undecided = new List<string>();
+        var codes = FaultCodes().ToList();
+        codes.Select(entry => entry.Code).Should().Contain([HostFaultCodes.LimitReached, PoolCallCodes.Busy, PluginCallCodes.InstanceUnknown, PluginCallCodes.ValueNotCarried]);
 
-        foreach (var (owner, code) in FaultCodes())
+        foreach (var (owner, code) in codes)
         {
             var mapped = HostCalls.ToPluginException(new PoolCallException(code, "failed", data), Target);
             mapped = PoolStorageFaults.ToPluginException(mapped);
@@ -381,21 +383,13 @@ public sealed class HostCallsTests
     }
 
     [Fact]
-    public void The_deliberate_list_holds_exactly_the_codes_that_reach_a_plugin_as_the_internal_failure()
+    public async Task A_value_the_host_cannot_carry_is_an_argument_exception()
     {
-        HostCalls.InternalFailureCodes.Should().BeEquivalentTo(
-        [
-            PoolCallCodes.Busy,
-            HostFaultCodes.FacadeNotGranted,
-            HostFaultCodes.HostFailed,
-            PoolCallCodes.SessionEnded,
-            PluginCallCodes.InstanceUnknown,
-            PoolCallCodes.HandlerFailed,
-            PoolCallCodes.TargetUnknown,
-            PoolCallCodes.MalformedRequest,
-            PoolCallCodes.MalformedResponse,
-            PoolCallCodes.ResponseTooLarge,
-        ]);
+        var calls = Failing(PluginCallCodes.ValueNotCarried, "The value does not bind to DeviceEventRequest.");
+
+        var failure = await Assert.ThrowsAnyAsync<ArgumentException>(() => calls.CallAsync(Target, new PoolEmpty(), Empty, Empty, CancellationToken.None));
+
+        failure.Message.Should().Contain("does not bind to DeviceEventRequest");
     }
 
     [Theory]
@@ -415,17 +409,34 @@ public sealed class HostCallsTests
     private static IEnumerable<(string Owner, string Code)> FaultCodes()
     {
         var classes = typeof(HostFaultCodes).Assembly.GetTypes()
-            .Where(type => type.IsAbstract && type.IsSealed && type.IsPublic && type.Name.EndsWith("Codes", StringComparison.Ordinal) && type != typeof(PluginCallCodes));
+            .Where(type => type.IsAbstract && type.IsSealed && type.IsPublic && type.Name.EndsWith("Codes", StringComparison.Ordinal));
         foreach (var type in classes)
         {
             foreach (var field in type.GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static).Where(field => field.IsLiteral))
             {
-                yield return (type.Name, (string)field.GetRawConstantValue()!);
+                var code = (string)field.GetRawConstantValue()!;
+                if (!BackendToPoolOnlyCodes.Contains(code))
+                {
+                    yield return (type.Name, code);
+                }
             }
         }
-
-        yield return (nameof(PluginCallCodes), PluginCallCodes.InstanceUnknown);
     }
+
+    private static readonly HashSet<string> BackendToPoolOnlyCodes =
+    [
+        PluginCallCodes.AssemblyNotLoadable,
+        PluginCallCodes.TypeNotFound,
+        PluginCallCodes.FactoryFailed,
+        PluginCallCodes.InstanceExists,
+        PluginCallCodes.PreviousCopyRunning,
+        PluginCallCodes.CapabilityMissing,
+        PluginCallCodes.PluginFailed,
+        PluginCallCodes.PluginNotSupported,
+        PluginCallCodes.PluginArgumentInvalid,
+        PluginCallCodes.PluginForwardedAgain,
+        PluginCallCodes.PoolNotRunning,
+    ];
 
     private static JsonTypeInfo<PoolEmpty> Empty => PoolProtocolJson.Default.PoolEmpty;
 
