@@ -1174,13 +1174,14 @@ calls; `PooledScope.CallAsync` takes the word and forms the owner and the work f
 with a work only while fewer than 32 calls of that work are outstanding, whichever owners they belong to, and counts by
 the work without parsing an owner string. A call held back by its work waits in its owner's queue with its deadline,
 and its owner does not hold back the owners behind it; when a call of that work ends, the owners waiting on it start in
-turn. Urgent and reserved calls ignore the work.
+turn, in the order in which they began to wait. Urgent and reserved calls ignore the work.
 The arm and the stop of a trigger and the activation and the delivery of an alert subscriber carry the plain `type:<id>`
 owner and share its 16 places with the type's host calls; each of them has a deadline, and a scope holds one arm or one
-subscriber. The 48 places of the gate are shared by every owner of a replica, but the block executions of all types hold at
-most 32 of them and the flow calls of all types at most 32, so long block executions of any number of types leave 16
-places to the calls of instances, the scope calls and the trigger arms. The blocks of some types and the flows of
-others can still fill the 48 together. The backend's `plugin.scope.open`, `plugin.scope.close` and `plugin.type.release` carry no owner, so a
+subscriber. The 48 places of the gate are shared by every owner of a replica, but the block executions of all types
+hold at most 32 of them and the flow calls of all types at most 32, so long block executions of any number of types
+leave 16 places to the calls of instances, the scope calls and the trigger arms. The blocks of some types and the flows
+of others can still fill the 48 together. The backend's `plugin.scope.open`, `plugin.scope.close` and
+`plugin.type.release` carry no owner, so a
 type whose own calls fill its 16 places still opens and closes its scopes. The owner of an instance is
 `PoolOwners.Instance`: every host service call of an instance, and the backend's command, resync, redescribe,
 notification and peer calls and state feed deliveries to it, carry it as owner, as do the camera calls (media origin,

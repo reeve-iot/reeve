@@ -66,7 +66,7 @@ internal sealed partial class PooledPluginFlows(
             new PooledScopeRequest(pluginTypeId, assemblyPath, subjectId, context.HostServices),
             deadline,
             RetryAnswer,
-            (scope, token) => SubmitCallAsync(scope, FlowTargets.ConfigSubmit, request, PoolPluginJson.Default.ConfigSubmitRequest, pluginTypeId, deadline, instanceKeyed: false, token),
+            (scope, token) => SubmitCallAsync(scope, FlowTargets.ConfigSubmit, request, PoolPluginJson.Default.ConfigSubmitRequest, deadline, instanceKeyed: false, token),
             cancellationToken);
     }
 
@@ -85,7 +85,6 @@ internal sealed partial class PooledPluginFlows(
                 FlowTargets.ConfigEnded,
                 new FlowEndedRequest(flowId, FlowWireMapping.ToWire(reason)),
                 PoolPluginJson.Default.FlowEndedRequest,
-                pluginTypeId,
                 token),
             cancellationToken);
 
@@ -132,7 +131,7 @@ internal sealed partial class PooledPluginFlows(
             new PooledScopeRequest(pluginTypeId, assemblyPath, context.PluginInstanceId, context.HostServices),
             deadline,
             RetryAnswer,
-            (scope, token) => SubmitCallAsync(scope, FlowTargets.RepairSubmit, request, PoolPluginJson.Default.RepairSubmitRequest, pluginTypeId, deadline, instanceKeyed: false, token),
+            (scope, token) => SubmitCallAsync(scope, FlowTargets.RepairSubmit, request, PoolPluginJson.Default.RepairSubmitRequest, deadline, instanceKeyed: false, token),
             cancellationToken);
     }
 
@@ -201,7 +200,7 @@ internal sealed partial class PooledPluginFlows(
             new PooledScopeRequest(pluginTypeId, resolved.Path, context.PluginInstanceId, context.HostServices),
             deadline,
             RetryAnswer,
-            (scope, token) => SubmitCallAsync(scope, FlowTargets.ActionSubmit, request, PoolPluginJson.Default.ActionSubmitRequest, pluginTypeId, deadline, instanceKeyed: true, token),
+            (scope, token) => SubmitCallAsync(scope, FlowTargets.ActionSubmit, request, PoolPluginJson.Default.ActionSubmitRequest, deadline, instanceKeyed: true, token),
             cancellationToken);
     }
 
@@ -245,7 +244,6 @@ internal sealed partial class PooledPluginFlows(
         string target,
         TRequest request,
         System.Text.Json.Serialization.Metadata.JsonTypeInfo<TRequest> requestInfo,
-        string pluginTypeId,
         TimeSpan deadline,
         bool instanceKeyed,
         CancellationToken cancellationToken)
@@ -267,7 +265,6 @@ internal sealed partial class PooledPluginFlows(
         string target,
         TRequest request,
         System.Text.Json.Serialization.Metadata.JsonTypeInfo<TRequest> requestInfo,
-        string pluginTypeId,
         CancellationToken cancellationToken)
     {
         try

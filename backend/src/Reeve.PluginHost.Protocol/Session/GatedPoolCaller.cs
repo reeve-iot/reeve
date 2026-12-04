@@ -19,7 +19,7 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
     private readonly Dictionary<string, OwnerQueue> owners = [];
     private readonly OwnerQueue ownerless = new(null);
     private readonly Dictionary<string, int> workOutstanding = [];
-    private readonly HashSet<OwnerQueue> parked = [];
+    private readonly LinkedList<OwnerQueue> parked = new();
     private int outstanding;
     private int queued;
     private bool closed;
@@ -180,6 +180,7 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
                 abandoned.AddRange(queue.Calls);
                 queue.Calls.Clear();
                 queue.ReadyNode = null;
+                queue.ParkedNode = null;
             }
 
             owners.Clear();
@@ -352,25 +353,25 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
             workOutstanding[work] = count;
         }
 
-        if (parked.Count > 0)
+        for (var node = parked.First; node is not null;)
         {
-            foreach (var queue in parked.ToArray())
-            {
-                Settle(queue);
-            }
+            var next = node.Next;
+            Settle(node.Value);
+            node = next;
         }
     }
 
     private void Settle(OwnerQueue queue)
     {
         var held = queue.Calls.Count > 0 && HasRoom(queue) && HeldByWork(queue);
-        if (held)
+        if (held && queue.ParkedNode is null)
         {
-            parked.Add(queue);
+            queue.ParkedNode = parked.AddLast(queue);
         }
-        else
+        else if (!held && queue.ParkedNode is { } parkedNode)
         {
-            parked.Remove(queue);
+            parked.Remove(parkedNode);
+            queue.ParkedNode = null;
         }
 
         var wanted = queue.Calls.Count > 0 && HasRoom(queue) && !held;
@@ -433,6 +434,7 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
         while (true)
         {
             List<Pending> batch = [];
+            List<OwnerQueue> served = [];
             lock (sync)
             {
                 foreach (var lane in lanes)
@@ -464,6 +466,11 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
                     batch.Add(head.Value);
                     ready.RemoveFirst();
                     queue.ReadyNode = null;
+                    served.Add(queue);
+                }
+
+                foreach (var queue in served)
+                {
                     Settle(queue);
                 }
 
@@ -500,6 +507,7 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
         public LinkedList<Pending> Calls { get; } = new();
         public int Outstanding;
         public LinkedListNode<OwnerQueue>? ReadyNode;
+        public LinkedListNode<OwnerQueue>? ParkedNode;
     }
 
     private sealed class Pending(string? owner, string? work, ClassLane? lane, TimeSpan? deadline, long enteredAt, Action<TimeSpan?> begin)

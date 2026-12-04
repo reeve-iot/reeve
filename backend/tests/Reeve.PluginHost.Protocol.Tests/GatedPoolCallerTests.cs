@@ -1104,7 +1104,7 @@ public sealed class GatedPoolCallerTests
     public async Task Block_executions_of_three_types_cannot_take_every_place_of_the_replica()
     {
         await using var pair = new SessionPair();
-        var peer = new GatedPeer(50);
+        var peer = new GatedPeer(51);
         peer.Register(pair.B);
         await pair.StartAsync();
         using var caller = new GatedPoolCaller(pair.A, pair.TimeA);
@@ -1115,11 +1115,12 @@ public sealed class GatedPoolCallerTests
         await EnteredAll(peer, 1, 32);
         var instance = Call(caller, 49, new PoolCallOptions(Owner: "instance:1"));
         var ownerless = Call(caller, 50);
-        await EnteredAll(peer, 49, 50);
+        var arm = Call(caller, 51, new PoolCallOptions(Owner: "type:a"));
+        await EnteredAll(peer, 49, 51);
 
-        peer.Seen.Should().BeEquivalentTo(Enumerable.Range(1, 32).Concat([49, 50]));
+        peer.Seen.Should().BeEquivalentTo(Enumerable.Range(1, 32).Concat([49, 50, 51]));
         caller.Queued.Should().Be(16);
-        await ReleaseAll(peer, 50, first, second, third, [instance, ownerless]);
+        await ReleaseAll(peer, 51, first, second, third, [instance, ownerless, arm]);
     }
 
     [Fact]
@@ -1146,6 +1147,32 @@ public sealed class GatedPoolCallerTests
 
         peer.Seen.Skip(32).Should().Equal(expected);
         await ReleaseAll(peer, 38, full, waitingC, waitingD);
+    }
+
+    [Fact]
+    public async Task Three_owners_waiting_on_a_full_work_are_served_in_turn()
+    {
+        await using var pair = new SessionPair();
+        var peer = new GatedPeer(41);
+        peer.Register(pair.B);
+        await pair.StartAsync();
+        using var caller = new GatedPoolCaller(pair.A, pair.TimeA);
+
+        var full = WorkCalls(caller, 1, 16, "type:a/blocks").Concat(WorkCalls(caller, 17, 32, "type:b/blocks")).ToList();
+        await EnteredAll(peer, 1, 32);
+        var waitingC = WorkCalls(caller, 33, 35, "type:c/blocks");
+        var waitingD = WorkCalls(caller, 36, 38, "type:d/blocks");
+        var waitingE = WorkCalls(caller, 39, 41, "type:e/blocks");
+
+        var expected = new[] { 33, 36, 39, 34, 37, 40, 35, 38, 41 };
+        for (var turn = 0; turn < expected.Length; turn++)
+        {
+            peer.Release(turn + 1);
+            await peer.Entered(expected[turn]).WaitAsync(HangGuard);
+        }
+
+        peer.Seen.Skip(32).Should().Equal(expected);
+        await ReleaseAll(peer, 41, full, waitingC, waitingD, waitingE);
     }
 
     [Fact]
