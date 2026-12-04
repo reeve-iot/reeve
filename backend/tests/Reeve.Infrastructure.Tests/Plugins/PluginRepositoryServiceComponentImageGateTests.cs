@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
 
-public sealed class PluginRepositoryServiceComponentImageOriginGateTests
+public sealed class PluginRepositoryServiceComponentImageGateTests
 {
     private static readonly IReadOnlyList<IWorkloadExtensionValidator> NoValidators = [];
 
@@ -61,7 +61,7 @@ public sealed class PluginRepositoryServiceComponentImageOriginGateTests
     }
 
     [Fact]
-    public void The_parser_accepts_image_component_regardless_of_origin()
+    public void The_parser_accepts_image_component_structurally()
     {
         using var doc = System.Text.Json.JsonDocument.Parse("""
         {

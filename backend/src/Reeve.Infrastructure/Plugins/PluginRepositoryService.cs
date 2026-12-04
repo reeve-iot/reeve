@@ -1189,6 +1189,8 @@ public sealed partial class PluginRepositoryService(
 
     internal const string BlockDeclarationRefusedReason = "block_declaration_refused";
 
+    internal const string ComponentImageRefusal = "image.component is not accepted; pin the image with image.ref and image.digest.";
+
     internal static bool DeclaresComponentImage(Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentManifest? deployment)
     {
         if (deployment is null)
@@ -2619,7 +2621,7 @@ public sealed partial class PluginRepositoryService(
                 cancellationToken);
             throw new PluginInstallFailedException(
                 reason,
-                "image.component is not accepted; pin the image with image.ref and image.digest.");
+                ComponentImageRefusal);
         }
 
         if (repo.Provider == PluginRepositoryProvider.Oci)

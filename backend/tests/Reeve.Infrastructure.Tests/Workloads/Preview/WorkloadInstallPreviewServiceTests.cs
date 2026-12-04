@@ -103,6 +103,7 @@ public sealed class WorkloadInstallPreviewServiceTests
         var result = await svc.GetPreflightAsync(RepoId, Version, KubernetesProvider.Id, parameters: null);
 
         result.Ok.Should().BeFalse("the component-image gate blocks preflight too");
+        result.Error.Should().Be("image.component is not accepted; pin the image with image.ref and image.digest.");
         result.Workloads.Should().BeEmpty();
     }
 

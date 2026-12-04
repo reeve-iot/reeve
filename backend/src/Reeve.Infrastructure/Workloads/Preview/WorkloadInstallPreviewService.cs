@@ -420,7 +420,7 @@ public sealed class WorkloadInstallPreviewService : IWorkloadInstallPreviewServi
         if (Reeve.Infrastructure.Plugins.PluginRepositoryService.DeclaresComponentImage(deployment))
         {
             return ResolvedPreview.NotOk(
-                "image.component is not accepted; pin the image with image.ref and image.digest.");
+                Reeve.Infrastructure.Plugins.PluginRepositoryService.ComponentImageRefusal);
         }
 
         var settingsResponse = await _settingsService.GetAsync(cancellationToken).ConfigureAwait(false);
