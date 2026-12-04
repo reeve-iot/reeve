@@ -776,6 +776,38 @@ public sealed class PoolTypeHostTests
     }
 
     [Fact]
+    public async Task Session_end_stops_and_disposes_the_instances_although_a_trigger_s_stop_blocks()
+    {
+        using var triggerProbe = new ProbeFile();
+        var gate = TriggerRig.GateIn(triggerProbe, "stop.gate");
+        await using var rig = await PoolRig.StartAsync();
+        var instanceProbe = rig.NewProbe();
+        var instance = Guid.NewGuid();
+        await rig.CreateAsync(rig.CreateRequest(instance, instanceProbe));
+        await rig.StartInstanceAsync(instance);
+        var binding = await rig.OpenTriggerScopeAsync();
+        await rig.ArmAsync(binding, TriggerRig.Arm(TriggerRig.Firing, ("probe", triggerProbe.Path), ("stop", $"block:{gate}")));
+        try
+        {
+            var ending = Task.Run(async () =>
+            {
+                await rig.Types.CloseAllAsync(CancellationToken.None);
+                await rig.Host.StopAllAsync(CancellationToken.None);
+            });
+            await Guarded.For(rig.HostTime.WhenTimerCreated(PoolInstanceHost.ShutdownBudget), "the session end to wait for the blocked stop");
+            rig.HostTime.Advance(PoolInstanceHost.ShutdownBudget);
+            await Guarded.For(ending, "the session end to go on to the instances");
+
+            instanceProbe.Lines().Should().Contain(["stopped", "disposed"]);
+            rig.Types.ContextCount.Should().Be(0);
+        }
+        finally
+        {
+            TriggerRig.Release(gate);
+        }
+    }
+
+    [Fact]
     public async Task Session_end_closes_every_scope_and_retires_every_context()
     {
         var created = new List<WeakReference>();

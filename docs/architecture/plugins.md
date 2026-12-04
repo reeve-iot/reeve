@@ -751,7 +751,10 @@ when the process is released.
 A handler never runs plugin code itself. `plugin.create` runs the factory and reads the contract names and the facts,
 and `plugin.describe` scans the assembly for its factory, its workflow block registrations and its trigger registrations
 and reads the getters of the factory, of every block factory and of every trigger factory, each on the thread pool, and
-the handler awaits that work with its own cancellation token. Every call into a created instance, a start, stop,
+the handler awaits that work with its own cancellation token. A scope close and the session end start every owned
+object's stop and dispose on the thread pool the same way, so a `StopAsync` or a `Dispose` that blocks its thread holds
+that thread and its scope's close, not the closing handler and not the session end. Every call into a created
+instance, a start, stop,
 dispose, resync, command, typed command, redescribe, notification, test notification and the health getter, starts on
 the thread pool and the handler awaits it with its own cancellation token. A handler therefore returns when its call is
 cancelled, whatever the plugin does: the plugin's task goes on and its later failure is observed, never left unobserved.
@@ -1058,7 +1061,9 @@ current context is the one opened last, not the one of the newest version. A sup
 again is current again. `plugin.type.release` takes the contexts of the type out of the table, so that no later open
 reaches them, and retires those that hold no claim. When the session ends the pool closes every scope, waits for them at
 most `PoolInstanceHost.ShutdownBudget` (5 s), then retires every context whatever still runs, because the process ends
-with its session, and opens no further scope, all before it stops the instances. While scopes of two hashes of one type
+with its session, and opens no further scope, all before it stops the instances. No stop or dispose of a scope runs on
+the thread that closes the scopes, so a stop that blocks its thread cannot keep the budget from starting or the
+instances from being stopped. While scopes of two hashes of one type
 are open, each open flips the current context and the context left behind is retired when its last claim ends, so a
 block or a trigger of the newer version loses its statics at each flip with a run of the older version, until that run
 ends.

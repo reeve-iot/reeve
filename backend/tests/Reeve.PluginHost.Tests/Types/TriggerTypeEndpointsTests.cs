@@ -1,6 +1,7 @@
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
+using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginHost.Tests.Egress;
@@ -13,6 +14,8 @@ namespace Reeve.PluginHost.Tests.Types;
 
 public sealed class TriggerTypeEndpointsTests
 {
+    private static readonly TimeSpan CloseDeadline = TimeSpan.FromSeconds(2);
+
     [Fact]
     public async Task An_arm_creates_the_trigger_with_its_configuration_and_starts_it()
     {
@@ -293,6 +296,70 @@ public sealed class TriggerTypeEndpointsTests
         await rig.CloseScopeAsync(binding);
 
         await probe.WaitForLineAsync("gate-cancelled");
+    }
+
+    [Fact]
+    public async Task A_trigger_whose_stop_blocks_its_thread_does_not_keep_the_close_handler_from_answering_its_cancellation()
+    {
+        using var probe = new ProbeFile();
+        var gate = GateIn(probe, "stop.gate");
+        await using var rig = await PoolRig.StartAsync();
+        var binding = await rig.OpenTriggerScopeAsync();
+        await rig.ArmAsync(binding, Arm(Firing, ("probe", probe.Path), ("stop", $"block:{gate}")));
+        try
+        {
+            var closing = rig.CloseScopeAsync(binding, CloseDeadline);
+            await probe.WaitForLineAsync("stop");
+            rig.Pair.TimeB.Advance(CloseDeadline);
+
+            var failure = await Assert.ThrowsAsync<PoolCallException>(() => Guarded.For(closing, "the close handler to answer its deadline"));
+
+            failure.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
+        }
+        finally
+        {
+            Release(gate);
+        }
+    }
+
+    [Fact]
+    public async Task A_blocked_close_frees_its_inbound_slot()
+    {
+        using var probe = new ProbeFile();
+        var gate = GateIn(probe, "stop.gate");
+        await using var rig = await PoolRig.StartAsync();
+        var binding = await rig.OpenTriggerScopeAsync();
+        var other = Guid.NewGuid();
+        await rig.OpenScopeAsync(other);
+        await rig.ArmAsync(binding, Arm(Firing, ("probe", probe.Path), ("stop", $"block:{gate}")));
+        var parking = rig.TypeProbe.Parking = new PoolRig.Hold();
+        var parks = new List<Task>();
+        try
+        {
+            var closing = rig.CloseScopeAsync(binding, CloseDeadline);
+            await probe.WaitForLineAsync("stop");
+            rig.Pair.TimeB.Advance(CloseDeadline);
+            await Assert.ThrowsAsync<PoolCallException>(() => Guarded.For(closing, "the close handler to answer its deadline"));
+
+            for (var call = 0; call < new PoolSessionOptions().MaxConcurrentInbound; call++)
+            {
+                parks.Add(rig.ParkAsync(other));
+            }
+
+            for (var call = 0; call < parks.Count; call++)
+            {
+                await Guarded.For(rig.TypeProbe.ParksEntered.WaitAsync(), "every further call to be admitted");
+            }
+
+            parks.Should().OnlyContain(park => !park.IsCompleted, "no further call is answered busy");
+        }
+        finally
+        {
+            parking.Release();
+            Release(gate);
+        }
+
+        await Guarded.For(Task.WhenAll(parks), "the further calls to end");
     }
 
     [Fact]
