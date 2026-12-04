@@ -447,7 +447,7 @@ proxy escapes the payload when it writes the call: a quotation mark and each of 
 JSON payload is well under 1 MiB.
 
 In a pool, `GetMediaOriginAsync`, `GetPlaneIngestAsync` and `CanNegotiateAsync` end after 10 s, and the open and each
-send of a WebRTC session end after 30 s, where in process none of them has a bound. `RaiseAsync` of the sink you were
+send of a WebRTC session end after 30 s and its close after 10 s, where in process none of them has a bound. `RaiseAsync` of the sink you were
 given never waits for the viewer: it returns once the backend has queued the signal, and a session with 256 signals
 waiting for its viewer drops the next ones. A restart of the pool ends every open session, and the viewer of each is
 sent one `End` signal with the reason `Unknown`.

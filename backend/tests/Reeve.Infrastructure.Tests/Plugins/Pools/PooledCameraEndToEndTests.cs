@@ -102,6 +102,7 @@ public sealed class PooledCameraEndToEndTests : PooledManagerTestBase, IAsyncLif
             Reached("burst", CameraSignalKind.Candidate, null, "from-viewer-1"),
             Reached("burst", CameraSignalKind.Candidate, null, "from-viewer-2"));
         await session.DisposeAsync().AsTask().GuardedAsync("the session to close");
+        await probe.WaitForLineAsync("webrtc-disposed:burst").GuardedAsync("the session to be closed in the pool");
     }
 
     [Fact]
@@ -124,10 +125,12 @@ public sealed class PooledCameraEndToEndTests : PooledManagerTestBase, IAsyncLif
         _ = await StartAsync(("webrtc", "open"));
         var first = await container.ReplicaAsync();
         var viewers = new[] { new RecordingSignalSink(), new RecordingSignalSink() };
+        var openings = new List<CameraWebRtcOpening>();
         foreach (var (viewer, index) in viewers.Select((viewer, index) => (viewer, index)))
         {
             var opening = await Opener.OpenAsync(_instanceId, $"plain-{index}", NoOptions, viewer, CancellationToken.None).GuardedAsync("the open");
             opening.Session.Should().NotBeNull();
+            openings.Add(opening);
         }
 
         var restarted = new TaskCompletionSource<CallResult>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -149,6 +152,11 @@ public sealed class PooledCameraEndToEndTests : PooledManagerTestBase, IAsyncLif
         {
             await viewer.WaitForAsync(1);
             viewer.Raised.Should().Equal(new CameraSignal(CameraSignalKind.End, EndReason: CameraEndReason.Unknown));
+        }
+
+        foreach (var opening in openings)
+        {
+            await opening.Session!.DisposeAsync().AsTask().GuardedAsync("the session of the lost pool to be disposed without a pool call");
         }
 
         RequireOk(await restarted.Task.GuardedAsync("the instance to restart in the relaunched pool"));
@@ -196,11 +204,18 @@ public sealed class PooledCameraEndToEndTests : PooledManagerTestBase, IAsyncLif
         await viewer.WaitForAsync(1);
         var input = manager.GetInputPlugin(_instanceId)!;
 
-        await input.SendDeviceCommandAsync(Source, "echo", "{\"on\":true}", CancellationToken.None).GuardedAsync("the command while the viewer is parked");
+        try
+        {
+            await input.SendDeviceCommandAsync(Source, "echo", "{\"on\":true}", CancellationToken.None).GuardedAsync("the command while the viewer is parked");
 
-        await host.Events.Received(1).DeviceStateChangedAsync(Source, "{\"on\":true}", Arg.Any<CancellationToken>());
-        viewer.Raised.Should().HaveCount(1);
-        park.SetResult();
+            await host.Events.Received(1).DeviceStateChangedAsync(Source, "{\"on\":true}", Arg.Any<CancellationToken>());
+            viewer.Raised.Should().HaveCount(1);
+        }
+        finally
+        {
+            park.TrySetResult();
+        }
+
         await viewer.WaitForAsync(20);
         await opening.Session!.DisposeAsync().AsTask().GuardedAsync("the session to close");
     }

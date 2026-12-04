@@ -14,6 +14,7 @@ using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.PluginAbstractions;
 using Reeve.Tests.Shared;
+using IWorkloadInstanceRepository = Reeve.Workloads.Abstractions.IWorkloadInstanceRepository;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools;
@@ -39,17 +40,19 @@ public sealed class PooledAdapterEndToEndTests : PooledManagerTestBase, IAsyncLi
         var instances = Substitute.For<IPluginInstanceManager>();
         instances.GetPlugin(Arg.Any<Guid>()).Returns(call => manager?.GetPlugin(call.Arg<Guid>()));
         instances.GetLoadedPlugin(Arg.Any<Guid>()).Returns(call => manager?.GetPlugin(call.Arg<Guid>()));
-        var resolver = Substitute.For<IWorkloadDeviceIngestionResolver>();
-        resolver.ResolveTargetAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(_ => new ValueTask<WorkloadIngestionTarget?>(new WorkloadIngestionTarget(Substitute.For<IDeviceEventSink>(), _instanceId, FixtureTypeId, WorkloadId)));
+        var rows = Substitute.For<IWorkloadInstanceRepository>();
+        rows.GetByIdAsync(WorkloadInstance, Arg.Any<CancellationToken>())
+            .Returns(_ => Reeve.Workloads.Abstractions.Domain.Entities.WorkloadInstance.Create(WorkloadInstance, _instanceId, FixtureTypeId, WorkloadId, DateTimeOffset.UtcNow));
         container = PoolHostContainer.Build(new PoolHostContainerOptions(StoredFixtureDescriptor(), [FixtureTypeId])
         {
             Replace = services =>
             {
                 services.RemoveAll<IPluginInstanceManager>();
                 services.AddSingleton(instances);
-                services.RemoveAll<IWorkloadDeviceIngestionResolver>();
-                services.AddSingleton(resolver);
+                services.RemoveAll<IWorkloadInstanceRepository>();
+                services.AddSingleton(rows);
+                services.RemoveAll<Reeve.PluginAbstractions.Alerts.ISystemAlertBus>();
+                services.AddSingleton(Substitute.For<Reeve.PluginAbstractions.Alerts.ISystemAlertBus>());
             },
         });
         manager = NewManager(pooledTypes: container.Types);
