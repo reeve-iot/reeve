@@ -64,7 +64,7 @@ reeve-plugindev watch \
 reeve-plugindev validate \
     --manifest <path-to-reeve-plugin.json> \
     --dll <path-to-plugin.dll> \
-    [--host-version <version>]
+    [--host-version <version>] [--metadata-only]
 ```
 
 - `--host-version` defaults to the Reeve version the tool was built with, so a manifest whose `minBackendVersion` is
@@ -73,12 +73,19 @@ reeve-plugindev validate \
   reasons), with a source manifest's placeholder `sha256` (`REPLACED_BY_CI`) replaced by the hash of `--dll`. It then
   runs the same `PluginPreflightValidator` the host uses against the DLL, through `MetadataLoadContext`, so no plugin
   code executes.
+- Unless `--metadata-only` is given, it then loads the plugin's code in this process with the pool host's describer, as
+  `declare` does, and compares what the code declares with the manifest's `declared` section. A build `declare` would
+  refuse is rejected with `declaration_failed`. A section the backend's reader refuses is rejected with
+  `declaration_invalid`. A section that differs from the code is rejected with `declaration_mismatch`, naming the
+  member path of the first difference and no value ("The manifest's declaration differs from the code at
+  `factory.displayName`. Pack the plugin again."). A manifest without `declared` passes when the code describes
+  successfully. `--metadata-only` skips this step, so no plugin code runs.
 - An assembly with no `IPluginFactory` passes when it exports a workflow block, trigger or alert subscriber
   registration, as a `Block` or `Trigger` plugin does. Its manifest's backend floor is still checked.
 - It refuses a `pluginTypeId` that contains `:` or is `.` or `..` (`preflight_reserved_storage_namespace`), as the
   host does at install.
 - It prints `{"status":"ok"}` on success (exit 0) or the structured `PreflightValidationFailure` JSON on rejection
-  (exit 3). It contacts no backend and uploads nothing.
+  (exit 3), for the declaration codes too. It contacts no backend and uploads nothing.
 
 ### `test`: run the plugin's test project
 

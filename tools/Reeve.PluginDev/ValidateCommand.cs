@@ -5,6 +5,9 @@ using Microsoft.Extensions.Logging;
 using Reeve.Application.Plugins.Validation;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Validation;
+using Reeve.PluginDev.Declare;
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Plugins.Declarations;
 
 namespace Reeve.PluginDev;
 
@@ -142,6 +145,13 @@ internal static class ValidateCommand
         switch (result)
         {
             case PreflightValidationResult.Success:
+                if (!parsed.ContainsKey("metadata-only") && await DeclarationRefusalAsync(manifestPath, dllPath, manifest.PluginTypeId) is { } refusedByDeclaration)
+                {
+                    log.LogWarning("Declaration rejected: {Code} — {Details}", refusedByDeclaration.Code, string.Join("; ", refusedByDeclaration.Details));
+                    Console.WriteLine(JsonSerializer.Serialize(refusedByDeclaration));
+                    return 3;
+                }
+
                 log.LogInformation("Pre-flight OK.");
                 Console.WriteLine("{\"status\":\"ok\"}");
                 return 0;
@@ -153,6 +163,40 @@ internal static class ValidateCommand
                 Console.Error.WriteLine($"Unexpected validation result: {result.GetType().Name}");
                 return 1;
         }
+    }
+
+    internal const string DeclarationInvalid = "declaration_invalid";
+    internal const string DeclarationMismatch = "declaration_mismatch";
+    internal const string DeclarationFailed = "declaration_failed";
+
+    private static async Task<PreflightValidationFailure?> DeclarationRefusalAsync(string manifestPath, string dllPath, string pluginTypeId)
+    {
+        PluginDeclaration described;
+        try
+        {
+            described = BuildDeclaration.Describe(dllPath, pluginTypeId, HostClosure.OfThisProcess());
+        }
+        catch (DeclareException ex)
+        {
+            return new PreflightValidationFailure(DeclarationFailed, new[] { ex.Message });
+        }
+
+        var manifest = JsonNode.Parse(await File.ReadAllTextAsync(manifestPath))!.AsObject();
+        if (!manifest.TryGetPropertyValue(PluginDeclarationSchema.Member, out var section))
+        {
+            return null;
+        }
+
+        var reading = PluginDeclarations.Read(JsonSerializer.SerializeToElement(section));
+        if (reading.Problem is { } problem)
+        {
+            return new PreflightValidationFailure(DeclarationInvalid, new[] { problem });
+        }
+
+        return PluginDeclarations.FirstDifference(described, reading.Declaration!) is { } path
+            ? new PreflightValidationFailure(
+                DeclarationMismatch, new[] { $"The manifest's declaration differs from the code at {path}. Pack the plugin again." })
+            : null;
     }
 
     internal const string SourceSha256Placeholder = "REPLACED_BY_CI";

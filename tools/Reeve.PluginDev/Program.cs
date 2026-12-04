@@ -56,9 +56,11 @@ Usage:
                                Rebuild on change; POST to <backend>/api/plugins/instances/{instance}/reload.
   reeve-plugindev test     --project <path>
                                Run `dotnet test` against the project's tests/ subfolder using the TestKit harness.
-  reeve-plugindev validate --manifest <path> --dll <path> [--host-version <semver>]
-                               Run the host's pre-flight validator (MetadataLoadContext only — no code execution)
-                               and print the structured result without uploading anything.
+  reeve-plugindev validate --manifest <path> --dll <path> [--host-version <semver>] [--metadata-only]
+                               Run the host's pre-flight validator (MetadataLoadContext only — no code execution),
+                               then load the plugin's code in this process, describe it and compare it with the
+                               manifest's `declared` section. --metadata-only skips the second step and runs no
+                               plugin code. Prints the structured result without uploading anything.
   reeve-plugindev deploy validate <manifest> [--schema <path>]
                                Validate the manifest's `deployment` section OFFLINE against the published
                                deployment.schema.json (embedded; --schema overrides) + the strict backend parser.

@@ -1,0 +1,152 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using AwesomeAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
+using Reeve.PluginDev.TestSupport;
+using Reeve.PluginHost.Protocol.Plugins.Declarations;
+
+namespace Reeve.PluginDev.Tests;
+
+public sealed class ValidateDeclarationTests : IDisposable
+{
+    private readonly string root = Path.Combine(Path.GetTempPath(), "Reeve PluginDev Validate " + Guid.NewGuid().ToString("N"));
+
+    public ValidateDeclarationTests() => Directory.CreateDirectory(root);
+
+    public void Dispose()
+    {
+        try { Directory.Delete(root, recursive: true); } catch (IOException) { }
+    }
+
+    [Fact]
+    public async Task Validate_accepts_a_manifest_that_declares_what_the_code_declares()
+    {
+        var manifest = Stage("PluginWithObserver", "observer-fixture");
+        await DeclareAsync(manifest);
+
+        var (exitCode, stdout) = await ValidateAsync(manifest, "PluginWithObserver");
+
+        exitCode.Should().Be(0, stdout);
+        stdout.Should().Contain("\"status\":\"ok\"");
+    }
+
+    [Fact]
+    public async Task Validate_rejects_a_declaration_that_differs_from_the_code()
+    {
+        var manifest = Stage("PluginWithObserver", "observer-fixture");
+        await DeclareAsync(manifest);
+        var node = JsonNode.Parse(File.ReadAllText(manifest))!.AsObject();
+        var factory = node["declared"]!["factory"]!.AsObject();
+        var original = factory["displayName"]!.GetValue<string>();
+        factory["displayName"] = "Edited by hand";
+        File.WriteAllText(manifest, node.ToJsonString());
+
+        var (exitCode, stdout) = await ValidateAsync(manifest, "PluginWithObserver");
+
+        exitCode.Should().Be(3);
+        stdout.Should().Contain("declaration_mismatch").And.Contain("factory.displayName")
+            .And.NotContain(original).And.NotContain("Edited by hand");
+    }
+
+    [Fact]
+    public async Task Validate_rejects_a_declaration_it_cannot_read()
+    {
+        var manifest = Stage("PluginWithObserver", "observer-fixture");
+        await DeclareAsync(manifest);
+        var node = JsonNode.Parse(File.ReadAllText(manifest))!.AsObject();
+        node["declared"]!["schemaVersion"] = 0;
+        File.WriteAllText(manifest, node.ToJsonString());
+
+        var (exitCode, stdout) = await ValidateAsync(manifest, "PluginWithObserver");
+
+        exitCode.Should().Be(3);
+        stdout.Should().Contain("declaration_invalid");
+    }
+
+    [Fact]
+    public async Task Validate_describes_the_code_of_a_manifest_without_a_declaration()
+    {
+        var manifest = Stage("PluginWithObserver", "observer-fixture");
+
+        var (exitCode, stdout) = await ValidateAsync(manifest, "PluginWithObserver");
+
+        exitCode.Should().Be(0, stdout);
+        JsonNode.Parse(File.ReadAllText(manifest))!.AsObject().ContainsKey(PluginDeclarationSchema.Member).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Validate_rejects_code_that_cannot_be_described()
+    {
+        var manifest = Stage("PluginWithThrowingFactory", "throwing");
+
+        var (exitCode, stdout) = await ValidateAsync(manifest, "PluginWithThrowingFactory");
+
+        exitCode.Should().Be(3);
+        stdout.Should().Contain("declaration_failed");
+    }
+
+    [Fact]
+    public async Task Validate_with_metadata_only_runs_no_plugin_code()
+    {
+        var manifest = Stage("PluginWithThrowingFactory", "throwing");
+
+        var (exitCode, stdout) = await ValidateAsync(manifest, "PluginWithThrowingFactory", "--metadata-only");
+
+        stdout.Should().NotContain("declaration_failed");
+        exitCode.Should().Be(0, stdout);
+    }
+
+    private string Stage(string fixture, string pluginTypeId)
+    {
+        var manifest = new JsonObject
+        {
+            ["pluginTypeId"] = pluginTypeId,
+            ["displayName"] = "Fixture",
+            ["version"] = "1.0.0",
+            ["dllAssetName"] = fixture + ".dll",
+            ["sha256"] = "REPLACED_BY_CI",
+            ["minBackendVersion"] = "1.0.0",
+        };
+        var path = Path.Combine(root, "reeve-plugin.json");
+        File.WriteAllText(path, manifest.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        foreach (var file in Directory.EnumerateFiles(FixtureBuilds.Directory(fixture)))
+        {
+            File.Copy(file, Path.Combine(root, Path.GetFileName(file)));
+        }
+
+        return path;
+    }
+
+    private static async Task DeclareAsync(string manifest)
+    {
+        var previous = Console.Error;
+        var captured = new StringWriter();
+        Console.SetError(captured);
+        try
+        {
+            (await DeclareCommand.RunAsync(["--manifest", manifest], NullLogger.Instance)).Should().Be(0, captured.ToString());
+        }
+        finally
+        {
+            Console.SetError(previous);
+        }
+    }
+
+    private async Task<(int ExitCode, string Stdout)> ValidateAsync(string manifest, string fixture, params string[] extra)
+    {
+        string[] args = ["--manifest", manifest, "--dll", Path.Combine(root, fixture + ".dll"), "--host-version", "1.0.0", .. extra];
+        using var loggerFactory = new NullLoggerFactory();
+        var captured = new StringWriter();
+        var previous = Console.Out;
+        Console.SetOut(captured);
+        try
+        {
+            var exitCode = await ValidateCommand.RunAsync(args, NullLogger.Instance, loggerFactory);
+            return (exitCode, captured.ToString());
+        }
+        finally
+        {
+            Console.SetOut(previous);
+        }
+    }
+}
