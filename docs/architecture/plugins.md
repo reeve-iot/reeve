@@ -1142,8 +1142,8 @@ backend gives every call a deadline: 30 s for lifecycle calls, dispose, commands
 peer calls, state feed deliveries, the open of a scope, the start and ended calls of a flow, discovery scans and HTTP
 endpoint requests, 10 s for the camera media origin and plane ingest reads, 30 s for the open and the sends of a WebRTC
 session, 10 s for its can-negotiate and close, and 2 s for a health refresh and for the loss notice. The calls made for
-a caller with a bound of its own (flow submits, views, diagnostics, source removal, onboarding) carry that bound plus 10
-s, at least 30 s, as the sections on the flows and on the proxies say.
+a caller with a bound of its own (flow submits, views, diagnostics, source removal, onboarding) carry that bound plus
+10 s, at least 30 s, as the sections on the flows and on the proxies say.
 
 The deadlines that both sides must agree on live in `PoolDeadlines` of the protocol library, and each side reads them
 from there: the 30 s call deadline, the 2 s health deadline, the 20 s scope close wait, and the lease check's 5 s
@@ -1533,7 +1533,8 @@ in order. A signal that finds the queue full is dropped, and the first drop of a
 without the signal. The handler of `host.camera.signal` only queues the signal and answers, so a viewer whose sink is
 slow holds no call of the binding's lane, and a throw of the viewer's sink is logged and the pump goes on. Disposing a
 sink returns at once: a sink that was never activated drops what it holds, and an activated one still hands over what is
-queued, until the close bound has passed, when its pump is cancelled.
+queued, until the close bound has passed, when its pump is cancelled through the token it hands the viewer's sink; a
+viewer's sink that ignores the token keeps the pump alive, and the pump holds no place of the instance.
 
 `SendAsync` makes one `plugin.camera.webrtc.send` call with a deadline of 30 s. The relay awaits each send, so the sends
 of a session reach the pool in order. `DisposeAsync` runs once: it sends `plugin.camera.webrtc.close` with the close

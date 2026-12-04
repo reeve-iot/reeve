@@ -96,7 +96,7 @@ public sealed class PooledWebRtcSourceTests
         request.SourceId.Should().Be("plain");
         rig.Handles.IsInUse(started.Binding, request.SessionId).Should().BeFalse();
         rig.Handles.Count<PooledSignalSink>(started.Binding).Should().Be(1);
-        await opening.Session!.DisposeAsync();
+        await opening.Session!.DisposeAsync().AsTask().GuardedAsync("the dispose");
     }
 
     [Fact]
@@ -321,7 +321,7 @@ public sealed class PooledWebRtcSourceTests
         sent.InstanceId.Should().Be(started.Instance.InstanceId);
         sent.SessionId.Should().Be(rig.Calls.RequestsTo<WebRtcOpenRequest>(CameraTargets.Open).Single().SessionId);
         rig.Calls.OptionsOf(CameraTargets.Send).Single().Deadline.Should().Be(PoolDeadlines.Call);
-        await session.DisposeAsync();
+        await session.DisposeAsync().AsTask().GuardedAsync("the dispose");
     }
 
     [Fact]
@@ -337,7 +337,7 @@ public sealed class PooledWebRtcSourceTests
         }
 
         rig.Calls.RequestsTo<WebRtcSendRequest>(CameraTargets.Send).Select(request => request.Signal.Candidate).Should().Equal("c0", "c1", "c2", "c3", "c4");
-        await session.DisposeAsync();
+        await session.DisposeAsync().AsTask().GuardedAsync("the dispose");
     }
 
     [Fact]
@@ -352,7 +352,7 @@ public sealed class PooledWebRtcSourceTests
         await viewer.WaitForAsync(1);
 
         viewer.Raised.Should().Equal(new CameraSignal(CameraSignalKind.Answer, "fixture-answer"));
-        await session.DisposeAsync();
+        await session.DisposeAsync().AsTask().GuardedAsync("the dispose");
     }
 
     [Fact]

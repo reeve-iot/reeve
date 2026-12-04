@@ -74,14 +74,13 @@ internal sealed class PooledWebRtcSource(PooledPlugin owner, PooledHandles handl
             return new CameraWebRtcOpening(null, CameraWireMapping.ToSdk(answer.Reason), PoolCallLimits.CutMessage(answer.Detail));
         }
 
-        if (binding.Ended.IsCancellationRequested)
+        if (binding.Ended.IsCancellationRequested || !pooledSink.Activate())
         {
             await handles.CloseAsync(binding, sessionId).ConfigureAwait(false);
             CloseInBackground(sessionId);
             throw PooledCallFailures.PoolNotRunning();
         }
 
-        pooledSink.Activate();
         return CameraWebRtcOpening.Open(new PooledWebRtcSession(owner, binding, sessionId, handles, sessionLogger));
     }
 

@@ -61,19 +61,25 @@ internal sealed partial class PooledSignalSink : IAsyncDisposable
         }
     }
 
-    public void Activate()
+    public bool Activate()
     {
         lock (gate)
         {
-            if (activated || disposed)
+            if (disposed)
             {
-                return;
+                return false;
+            }
+
+            if (activated)
+            {
+                return true;
             }
 
             activated = true;
         }
 
         _ = Task.Run(PumpAsync);
+        return true;
     }
 
     public void EndForLoss()

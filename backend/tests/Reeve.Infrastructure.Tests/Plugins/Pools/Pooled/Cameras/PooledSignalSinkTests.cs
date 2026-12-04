@@ -22,6 +22,14 @@ public sealed class PooledSignalSinkTests
     private static PooledSignalSink NewSink(ICameraSignalSink inner, PooledBinding binding, FakeTimeProvider? time = null, RecordingLogger? logger = null) =>
         new(inner, binding, time ?? new FakeTimeProvider(), logger ?? new RecordingLogger());
 
+    private static async Task LetAnEarlyPumpRunAsync()
+    {
+        for (var round = 0; round < 64; round++)
+        {
+            await Task.Run(() => Thread.Yield());
+        }
+    }
+
     [Fact]
     public async Task Signals_reach_the_inner_sink_in_the_order_they_were_offered()
     {
@@ -90,9 +98,10 @@ public sealed class PooledSignalSinkTests
 
         sink.Offer(Candidate(0));
         sink.Offer(Candidate(1));
+        await LetAnEarlyPumpRunAsync();
 
         inner.Raised.Should().BeEmpty();
-        sink.Activate();
+        sink.Activate().Should().BeTrue();
         await inner.WaitForAsync(2);
         await sink.DisposeAsync();
     }
@@ -106,9 +115,25 @@ public sealed class PooledSignalSinkTests
         sink.Offer(Candidate(0));
 
         await sink.DisposeAsync();
-        sink.Activate();
+        sink.Activate().Should().BeFalse();
         binding.End();
+        await LetAnEarlyPumpRunAsync();
 
+        inner.Raised.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_sink_ended_for_loss_and_disposed_before_it_was_activated_is_not_activated()
+    {
+        var inner = new RecordingSignalSink();
+        var binding = NewBinding();
+        var sink = NewSink(inner, binding);
+
+        binding.End();
+        await sink.DisposeAsync();
+
+        sink.Activate().Should().BeFalse();
+        await LetAnEarlyPumpRunAsync();
         inner.Raised.Should().BeEmpty();
     }
 
