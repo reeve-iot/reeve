@@ -314,7 +314,7 @@ public sealed class PluginDataFrameRouterTests
     }
 
     [Fact]
-    public void GetPluginVersion_reads_the_loaded_plugin_assemblys_informational_version()
+    public void An_in_process_plugin_s_version_is_read_from_its_assembly()
     {
         var manager = Substitute.For<IPluginInstanceManager>();
         var router = new PluginDataFrameRouter(manager);
@@ -349,20 +349,6 @@ public sealed class PluginDataFrameRouterTests
         reported.Should().NotBeNullOrEmpty().And.NotBe(backend);
         router.GetPluginVersion(pooled.InstanceId).Should().Be(reported);
         router.GetPluginVersion(notStarted.InstanceId).Should().BeNull();
-    }
-
-    [Fact]
-    public void An_in_process_plugin_s_version_is_read_from_its_assembly()
-    {
-        var manager = Substitute.For<IPluginInstanceManager>();
-        var router = new PluginDataFrameRouter(manager);
-        var id = Guid.NewGuid();
-        manager.GetLoadedPlugin(id).Returns(new VersionedPlugin());
-
-        var version = router.GetPluginVersion(id);
-
-        version.Should().Be(typeof(VersionedPlugin).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion);
-        version.Should().NotBeNullOrEmpty();
     }
 
     [Fact]

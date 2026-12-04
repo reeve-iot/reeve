@@ -53,10 +53,6 @@ internal sealed class PooledRig : IAsyncDisposable
         new DataHostEndpoints(new HostEndpoints(Bindings, BackendLog), Bindings).Register(Pair.A, ReplicaId);
         new WorkloadHostEndpoints(new HostEndpoints(Bindings, BackendLog)).Register(Pair.A, ReplicaId);
         new PeerHostEndpoints(new HostEndpoints(Bindings, BackendLog)).Register(Pair.A, ReplicaId);
-        foreach (var endpoints in hostSets?.Invoke(this) ?? [])
-        {
-            endpoints.Register(Pair.A, ReplicaId);
-        }
 
         Pair.A.Handle(FeedTargets.Subscribe, PoolFeedJson.Default.FeedSubscribeRequest, PoolProtocolJson.Default.PoolEmpty, (request, _, _) =>
         {
@@ -69,6 +65,10 @@ internal sealed class PooledRig : IAsyncDisposable
         var assemblyPath = PoolFixtureAssemblies.PathOf("PluginForPool");
         Descriptor = new PluginTypeDescriber().Describe(new DescribeTypeRequest(assemblyPath, FixtureTypeId));
         Factory = new PooledPluginFactory(Descriptor, assemblyPath, "sha", Replicas, new PoolCalls(() => Replicas), Bindings, Time, PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3), PooledTestBudgets.Defaults);
+        foreach (var endpoints in hostSets?.Invoke(this) ?? [])
+        {
+            endpoints.Register(Pair.A, ReplicaId);
+        }
     }
 
     public bool CopiesEndedBeforeTeardown => Volatile.Read(ref copiesEndedBeforeTeardown);
