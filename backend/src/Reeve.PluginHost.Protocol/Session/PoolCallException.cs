@@ -41,6 +41,7 @@ public static class PoolCallLimits
 {
     public const int MaxOutstanding = 48;
     public const int MaxOutstandingPerOwner = 16;
+    public const int MaxOutstandingPerWork = 32;
     public const int MaxUrgentOutstanding = 8;
     public const int MaxReservedOutstanding = 4;
     public const int MaxQueuedPerOwner = 1024;

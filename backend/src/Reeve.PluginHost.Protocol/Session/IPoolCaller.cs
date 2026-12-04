@@ -9,7 +9,7 @@ public enum PoolCallClass
     Reserved,
 }
 
-public readonly record struct PoolCallOptions(TimeSpan? Deadline = null, string? Lane = null, string? Owner = null, PoolCallClass Class = PoolCallClass.Normal, Guid? Binding = null);
+public readonly record struct PoolCallOptions(TimeSpan? Deadline = null, string? Lane = null, string? Owner = null, PoolCallClass Class = PoolCallClass.Normal, Guid? Binding = null, string? Work = null);
 
 public interface IPoolCaller
 {

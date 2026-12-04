@@ -255,10 +255,11 @@ public sealed class PooledPluginFlowsTests
         await rig.Flows.ConfigStartAsync(TypeId, rig.Path, Guid.NewGuid(), CancellationToken.None);
         await rig.Flows.ConfigEndedAsync(TypeId, rig.Path, "flow", ConfigFlowEndReason.Aborted, CancellationToken.None);
 
-        var owner = PoolOwners.TypeWork(TypeId, "flow");
+        var owner = PoolOwners.TypeWork(TypeId, PoolWork.Flow);
         rig.Scope.Calls.OwnersOf(FlowTargets.ConfigSubmit).Should().ContainSingle().Which.Should().Be(owner);
         rig.Scope.Calls.OwnersOf(FlowTargets.ConfigStart).Should().ContainSingle().Which.Should().Be(owner);
         rig.Scope.Calls.OwnersOf(FlowTargets.ConfigEnded).Should().ContainSingle().Which.Should().Be(owner);
+        rig.Scope.Calls.OptionsOf(FlowTargets.ConfigSubmit).Should().ContainSingle().Which.Work.Should().Be(PoolWork.Flow);
     }
 
     [Fact]
@@ -563,7 +564,7 @@ public sealed class PooledPluginFlowsTests
         var request = rig.Script.Requests<ActionSubmitRequest>(FlowTargets.ActionSubmit).Single();
         request.InstanceId.Should().Be(instanceId);
         request.ActionId.Should().Be("action");
-        rig.Scope.Calls.OwnersOf(FlowTargets.ActionSubmit).Should().ContainSingle().Which.Should().Be(PoolOwners.TypeWork(TypeId, "flow"));
+        rig.Scope.Calls.OwnersOf(FlowTargets.ActionSubmit).Should().ContainSingle().Which.Should().Be(PoolOwners.TypeWork(TypeId, PoolWork.Flow));
     }
 
     [Fact]

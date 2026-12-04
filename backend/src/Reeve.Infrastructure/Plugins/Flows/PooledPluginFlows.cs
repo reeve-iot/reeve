@@ -38,7 +38,7 @@ internal sealed partial class PooledPluginFlows(
                         PoolPluginJson.Default.FlowStepAnswer,
                         PoolDeadlines.Call,
                         token,
-                        FlowOwner(pluginTypeId)).ConfigureAwait(false);
+                        PoolWork.Flow).ConfigureAwait(false);
                     return answer.Step is { } step
                         ? FlowAnswer<ConfigFlowStep>.Found(FlowWireMapping.ToSdk(step))
                         : FlowAnswer<ConfigFlowStep>.Missing(FlowLookup.NoStartStep);
@@ -106,7 +106,7 @@ internal sealed partial class PooledPluginFlows(
                         PoolPluginJson.Default.FlowStepAnswer,
                         PoolDeadlines.Call,
                         token,
-                        FlowOwner(pluginTypeId)).ConfigureAwait(false);
+                        PoolWork.Flow).ConfigureAwait(false);
                     return FlowAnswer<ConfigFlowStep>.Found(
                         FlowWireMapping.ToSdk(answer.Step ?? throw PooledCallFailures.Malformed("The repair start answer has no step.")));
                 }
@@ -231,8 +231,6 @@ internal sealed partial class PooledPluginFlows(
     private static FlowAnswer<ConfigFlowResult> RetryAnswer() =>
         FlowAnswer<ConfigFlowResult>.Found(new ConfigFlowResult.Retry(RestartedMessage));
 
-    private static string FlowOwner(string pluginTypeId) => PoolOwners.TypeWork(pluginTypeId, "flow");
-
     private static FlowLookup? LookupOf(PooledPluginCallException exception, bool instanceKeyed) =>
         exception.Code switch
         {
@@ -255,7 +253,7 @@ internal sealed partial class PooledPluginFlows(
         try
         {
             var answer = await scope.CallAsync(
-                target, request, requestInfo, PoolPluginJson.Default.FlowResultWire, deadline, cancellationToken, FlowOwner(pluginTypeId)).ConfigureAwait(false);
+                target, request, requestInfo, PoolPluginJson.Default.FlowResultWire, deadline, cancellationToken, PoolWork.Flow).ConfigureAwait(false);
             return FlowAnswer<ConfigFlowResult>.Found(FlowWireMapping.ToSdk(answer));
         }
         catch (PooledPluginCallException exception) when (LookupOf(exception, instanceKeyed) is { } lookup)
@@ -275,7 +273,7 @@ internal sealed partial class PooledPluginFlows(
         try
         {
             await scope.CallAsync(
-                target, request, requestInfo, PoolProtocolJson.Default.PoolEmpty, PoolDeadlines.Call, cancellationToken, FlowOwner(pluginTypeId)).ConfigureAwait(false);
+                target, request, requestInfo, PoolProtocolJson.Default.PoolEmpty, PoolDeadlines.Call, cancellationToken, PoolWork.Flow).ConfigureAwait(false);
         }
         catch (PooledPluginCallException exception) when (LookupOf(exception, instanceKeyed: true) is not null)
         {

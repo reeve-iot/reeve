@@ -1149,7 +1149,8 @@ A host call that waits on its binding's lane holds one of the backend's inbound 
 calls at a time (`MaxConcurrentInbound`) and answers the 65th `busy`. A call that was cancelled, or whose deadline
 passed while it waited, keeps its slot until it reaches the head of its lane. Each side therefore keeps at most 48 of
 its own requests outstanding (`MaxOutstanding`) and, beside them, at most 8 urgent ones (`MaxUrgentOutstanding`) and at
-most 4 reserved ones (`MaxReservedOutstanding`). A session frees the inbound slot of a call when its handler has ended,
+most 4 reserved ones (`MaxReservedOutstanding`). Of the 48, at most 32 are for one kind of work
+(`MaxOutstandingPerWork`). A session frees the inbound slot of a call when its handler has ended,
 before it writes the response, so a caller that sends its next request as soon as it reads a response is never refused
 for a slot the finished call still held. The sum, 60, stays below the other side's 64 slots, and the 4 that are spare
 are for the calls whose slots the other side still holds when the caller has already freed its own: the caller frees the
@@ -1168,11 +1169,18 @@ a type scope carries: the config and repair flow starts, every submit and the en
 action-flow start and its ended call go through the instance and carry the instance's owner. The executions of a type's
 blocks and the flow calls through a scope each hold at most 16 places of their own and take none of the 16 of the type's
 other calls, so a scope open, a close and every host call of a scope are not delayed by slow blocks or slow flow steps.
+A call carries its work in `PoolCallOptions.Work` (`PoolWork.Blocks` for block executions, `PoolWork.Flow` for flow
+calls; `PooledScope.CallAsync` takes the word and forms the owner and the work from it). The gate starts a normal call
+with a work only while fewer than 32 calls of that work are outstanding, whichever owners they belong to, and counts by
+the work without parsing an owner string. A call held back by its work waits in its owner's queue with its deadline,
+and its owner does not hold back the owners behind it; when a call of that work ends, the owners waiting on it start in
+turn. Urgent and reserved calls ignore the work.
 The arm and the stop of a trigger and the activation and the delivery of an alert subscriber carry the plain `type:<id>`
 owner and share its 16 places with the type's host calls; each of them has a deadline, and a scope holds one arm or one
-subscriber. The 48 places of the gate are shared by every owner of a replica, so the blocks of three pooled types that
-each hold 16 long executions fill it and every instance call of that replica then waits; the blocks of one or two such
-types never do. The backend's `plugin.scope.open`, `plugin.scope.close` and `plugin.type.release` carry no owner, so a
+subscriber. The 48 places of the gate are shared by every owner of a replica, but the block executions of all types hold at
+most 32 of them and the flow calls of all types at most 32, so long block executions of any number of types leave 16
+places to the calls of instances, the scope calls and the trigger arms. The blocks of some types and the flows of
+others can still fill the 48 together. The backend's `plugin.scope.open`, `plugin.scope.close` and `plugin.type.release` carry no owner, so a
 type whose own calls fill its 16 places still opens and closes its scopes. The owner of an instance is
 `PoolOwners.Instance`: every host service call of an instance, and the backend's command, resync, redescribe,
 notification and peer calls and state feed deliveries to it, carry it as owner, as do the camera calls (media origin,
