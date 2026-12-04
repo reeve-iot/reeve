@@ -27,7 +27,7 @@ public sealed class PoolGatedStartTrigger(IReadOnlyDictionary<string, string> co
         Mark("entered");
         if (config.TryGetValue("cancelled", out var cancelledProbe))
         {
-            cancellationToken.Register(() => File.AppendAllText(cancelledProbe, "cancelled\n"));
+            cancellationToken.Register(() => FixtureProbe.Write(cancelledProbe, "cancelled"));
         }
 
         await Task.Run(() => FixtureGates.WaitForFile(config["gate"], FixtureGates.Bound), CancellationToken.None);
@@ -62,7 +62,7 @@ public sealed class PoolGatedStartTrigger(IReadOnlyDictionary<string, string> co
     {
         lock (gate)
         {
-            File.AppendAllText(config["probe"], line + "\n");
+            FixtureProbe.Write(config["probe"], line);
         }
     }
 }

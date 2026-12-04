@@ -11,4 +11,8 @@
     <ProjectReference Include="../../../src/Reeve.PluginAbstractions/Reeve.PluginAbstractions.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="..\..\Shared\Pools\FixtureProbe.cs" Link="Shared\Pools\FixtureProbe.cs" />
+  </ItemGroup>
+
 </Project>

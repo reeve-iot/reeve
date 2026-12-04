@@ -53,19 +53,6 @@ public sealed class FixtureBackground
     }
 }
 
-public static class FixtureProbe
-{
-    private static readonly Lock Gate = new();
-
-    public static void Write(string path, string line)
-    {
-        lock (Gate)
-        {
-            File.AppendAllText(path, line + Environment.NewLine);
-        }
-    }
-}
-
 public sealed class FacadeContext(IReadOnlyDictionary<string, string> config, IPluginHostServices host, CancellationToken cancellationToken, FixtureBackground? background = null)
 {
     public void Probe(string line)

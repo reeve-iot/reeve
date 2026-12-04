@@ -1,3 +1,4 @@
+using PluginForPool;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
@@ -149,7 +150,7 @@ public sealed class LeasePlugin : IInputPlugin
     {
         lock (probeGate)
         {
-            File.AppendAllText(probe, line + Environment.NewLine);
+            FixtureProbe.Write(probe, line);
         }
     }
 }

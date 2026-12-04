@@ -74,5 +74,5 @@ public sealed class PoolSubscriberBehaviorAlertSubscriber(IPluginHostServices ho
         await host.AuditSink.WriteAsync("subscriber.late", "alert");
     }
 
-    private static void Mark(string probe, string line) => File.AppendAllText(probe, line + "\n");
+    private static void Mark(string probe, string line) => FixtureProbe.Write(probe, line);
 }
