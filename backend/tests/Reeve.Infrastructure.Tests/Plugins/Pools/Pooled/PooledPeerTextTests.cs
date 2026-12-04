@@ -117,7 +117,8 @@ public sealed class PooledPeerTextTests
                 NullLoggerFactory.Instance,
                 TimeSpan.FromSeconds(3),
                 PooledTestBudgets.Defaults,
-                new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance));
+                new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance),
+                10_000);
             await plugin.StartAsync(CancellationToken.None);
             return new Rig(
                 plugin,

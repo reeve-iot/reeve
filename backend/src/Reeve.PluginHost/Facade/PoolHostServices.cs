@@ -12,13 +12,19 @@ internal sealed class PoolHostServices : IPluginHostServices, IAsyncDisposable
 {
     public static readonly TimeSpan TimedCallMargin = TimeSpan.FromSeconds(10);
 
-    private readonly PoolMemoryCache cache = new();
+    private readonly PoolMemoryCache cache;
     private readonly HostCalls calls;
     private readonly PoolLogForwarder logForwarder;
 
     public PoolHostServices(HostCallIdentity identity, ScopeGrant grant, IPoolCaller host, TimeProvider timeProvider, ILoggerFactory loggerFactory, IOutputPluginLocator? outputPlugins = null)
     {
+        if (grant.CacheMaxEntries < 1)
+        {
+            throw new PoolCallException(PluginCallCodes.PluginArgumentInvalid, "The grant allows no cache entries.");
+        }
+
         PoolFacades.RequireProxySettings(grant);
+        cache = new PoolMemoryCache(grant.CacheMaxEntries);
         calls = new HostCalls(identity, host);
         logForwarder = new PoolLogForwarder(identity.SubjectId, calls, timeProvider);
         Logger = new PoolLogger(logForwarder, (LogLevel)grant.MinimumLogLevel);

@@ -82,6 +82,22 @@ public sealed class PooledScopesTests
     }
 
     [Fact]
+    public async Task A_grant_carries_the_configured_cache_limit()
+    {
+        await using var rig = await ScopeRig.StartAsync(null, 7);
+        int? limit = null;
+        rig.OnOpen = (request, _) =>
+        {
+            limit = request.Grant.CacheMaxEntries;
+            return Task.CompletedTask;
+        };
+
+        await rig.OpenAsync();
+
+        limit.Should().Be(7);
+    }
+
+    [Fact]
     public async Task A_cancelled_open_unbinds_and_closes_the_scope_in_the_pool()
     {
         await using var rig = await ScopeRig.StartAsync();

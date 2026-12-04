@@ -100,7 +100,7 @@ internal sealed class PoolRig : IAsyncDisposable
             values["probe"] = probe.Path;
         }
 
-        return new CreateInstanceRequest(instanceId, Guid.NewGuid(), values, new ScopeGrant("pool-fixture", PoolFixtureAssemblies.PathOf("PluginForPool"), "sha", ReplicaId, [], true, [], 0, [], null));
+        return new CreateInstanceRequest(instanceId, Guid.NewGuid(), values, new ScopeGrant("pool-fixture", PoolFixtureAssemblies.PathOf("PluginForPool"), "sha", ReplicaId, [], true, [], 0, [], null, 10_000));
     }
 
     public Task<CreateInstanceResponse> CreateAsync(CreateInstanceRequest request, CancellationToken cancellationToken = default) =>
@@ -206,7 +206,7 @@ internal sealed class PoolRig : IAsyncDisposable
             cancellationToken);
 
     public ScopeGrant ScopeGrantOf(string assemblySha256, string pluginTypeId = "pool-fixture", string? assemblyPath = null) =>
-        new(pluginTypeId, assemblyPath ?? PoolFixtureAssemblies.PathOf("PluginForPool"), assemblySha256, ReplicaId, [], true, [], 0, [], null);
+        new(pluginTypeId, assemblyPath ?? PoolFixtureAssemblies.PathOf("PluginForPool"), assemblySha256, ReplicaId, [], true, [], 0, [], null, 10_000);
 
     public Task<PoolEmpty> OpenScopeAsync(Guid bindingId, string assemblySha256 = "sha-1", string pluginTypeId = "pool-fixture", string? assemblyPath = null, CancellationToken cancellationToken = default, Guid? subjectId = null, IReadOnlyList<string>? facades = null) =>
         CallAsync(

@@ -173,7 +173,7 @@ public sealed class PoolHostRunnerTests
     private static async Task StartFixtureInstanceAsync(PoolSession host, ProbeFile probe)
     {
         var id = Guid.NewGuid();
-        var request = new CreateInstanceRequest(id, Guid.NewGuid(), new Dictionary<string, string> { ["probe"] = probe.Path }, new ScopeGrant("pool-fixture", PoolFixtureAssemblies.PathOf("PluginForPool"), "sha", "replica-1", [], true, [], 0, [], null));
+        var request = new CreateInstanceRequest(id, Guid.NewGuid(), new Dictionary<string, string> { ["probe"] = probe.Path }, new ScopeGrant("pool-fixture", PoolFixtureAssemblies.PathOf("PluginForPool"), "sha", "replica-1", [], true, [], 0, [], null, 10_000));
         await host.CallAsync(LifecycleTargets.Create, request, PoolPluginJson.Default.CreateInstanceRequest, PoolPluginJson.Default.CreateInstanceResponse);
         await host.CallAsync(LifecycleTargets.Start, new InstanceRef(id), PoolPluginJson.Default.InstanceRef, PoolPluginJson.Default.StartInstanceResponse);
     }
@@ -276,7 +276,7 @@ public sealed class PoolHostRunnerTests
         var run = rig.Start(CancellationToken.None, typeEndpointSets: [new TypeProbeEndpoints()]);
         await rig.AcceptAsync(PoolBuild.Current, _ => null);
         await using var host = rig.StartHostSession(CancellationToken.None);
-        var grant = new ScopeGrant("pool-fixture", PoolFixtureAssemblies.PathOf("PluginForPool"), "sha", "replica-1", [], true, [], 0, [], null);
+        var grant = new ScopeGrant("pool-fixture", PoolFixtureAssemblies.PathOf("PluginForPool"), "sha", "replica-1", [], true, [], 0, [], null, 10_000);
         var instanceId = Guid.NewGuid();
         var bindingId = Guid.NewGuid();
         var meta = new Dictionary<string, string> { [PoolRequestMeta.Binding] = bindingId.ToString("N") };

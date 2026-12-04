@@ -61,7 +61,7 @@ public sealed class PoolConnectionOwnershipTests
     [Fact]
     public async Task A_stub_obtained_while_the_instance_is_being_created_refuses_until_the_instance_is_published()
     {
-        var request = new CreateInstanceRequest(Guid.NewGuid(), Guid.NewGuid(), new Dictionary<string, string>(), new ScopeGrant("t", "a.dll", "sha", "r", [], true, [], 0, [HostFacades.ConnectionOwnership], null));
+        var request = new CreateInstanceRequest(Guid.NewGuid(), Guid.NewGuid(), new Dictionary<string, string>(), new ScopeGrant("t", "a.dll", "sha", "r", [], true, [], 0, [HostFacades.ConnectionOwnership], null, 10_000));
         var caller = new ScriptedPoolCaller();
         caller.Script(LeaseTargets.Acquire, _ => new LeaseAcquireResponse("lease-1", 27_000));
         caller.Script(LeaseTargets.Release, _ => new PoolEmpty());
@@ -578,7 +578,7 @@ public sealed class PoolConnectionOwnershipTests
     {
         var caller = new ScriptedPoolCaller();
         var logs = new RecordingLoggerFactory();
-        var granted = new CreateInstanceRequest(Guid.NewGuid(), Guid.NewGuid(), new Dictionary<string, string>(), new ScopeGrant("type", "path", "sha", "replica", [], true, [], 0, [HostFacades.ConnectionOwnership], null));
+        var granted = new CreateInstanceRequest(Guid.NewGuid(), Guid.NewGuid(), new Dictionary<string, string>(), new ScopeGrant("type", "path", "sha", "replica", [], true, [], 0, [HostFacades.ConnectionOwnership], null, 10_000));
         var withheld = granted.With(grant => grant with { Facades = [] });
         await using var granting = TestIdentity.Services(granted, caller, TimeProvider.System, logs);
         await using var without = TestIdentity.Services(withheld, caller, TimeProvider.System, logs);
