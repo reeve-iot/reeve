@@ -153,7 +153,7 @@ public sealed class GitHubPluginProvider(
     internal static async Task<string> ReadCappedManifestAsync(HttpContent content, CancellationToken cancellationToken)
     {
         if (content.Headers.ContentLength is long len && len > PluginManifestLimits.MaxManifestBytes)
-            throw new PluginInstallFailedException("manifest_too_large", $"Manifest exceeds 1 MB ({len} bytes).");
+            throw PluginManifestLimits.TooLarge(len);
 
         await using var stream = await content.ReadAsStreamAsync(cancellationToken);
         using var buffer = new MemoryStream();
@@ -164,7 +164,7 @@ public sealed class GitHubPluginProvider(
         {
             total += read;
             if (total > PluginManifestLimits.MaxManifestBytes)
-                throw new PluginInstallFailedException("manifest_too_large", $"Manifest exceeds 1 MB ({total} bytes).");
+                throw PluginManifestLimits.TooLarge(total);
             buffer.Write(chunk, 0, read);
         }
         return System.Text.Encoding.UTF8.GetString(buffer.ToArray());

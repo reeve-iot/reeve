@@ -1362,11 +1362,12 @@ descriptor as one value, so the parts section is described once per assembly has
 A native plugin's `reeve-plugin.json` can carry a top-level member `declared`, the persisted form of the type
 descriptor: the factory section and the parts section the pool describes, under `declared.schemaVersion` (1; this build
 reads 1 and later). Its records are a published contract that grows only by members a reader can do without; a member a
-reader requires raises `PluginDeclarationSchema.Minimum`. A manifest without `declared` is read, installed and run as it
-always was, and nothing in the backend acts on a parsed declaration yet.
+reader requires raises `PluginDeclarationSchema.Minimum`. A manifest without `declared` is read, installed and run
+without regard to the section. Nothing acts on a parsed `Declared`; only the points that admit code act on a
+`DeclaredProblem`.
 
 `ParseManifest` and `InstalledPluginManifest.TryRead` read the member and never refuse the manifest because of it. The
-manifest carries either `Declared` or, beside every other member read as before, `DeclaredProblem`: for a WASM
+manifest carries either `Declared` or, beside every other member read in full, `DeclaredProblem`: for a WASM
 manifest ("A WASM plugin declares nothing in its manifest."), for the problem `PluginDeclarations.Read` reports (a
 member that is absent, null or of the wrong type, a text longer than 2048 characters, more than 256 blocks, 64 triggers,
 64 alert subscribers or 256 entries of any other list), and, for a declaration with a factory section, for the first
@@ -1374,7 +1375,7 @@ error `PluginManifestValidator.ValidateDeclared` finds. That check runs the chec
 values (the display name, the configuration field names, the discovery matchers, the requested permissions, device types
 and hosts) and leaves the OAuth check to the config flow and the `config:` host-token check to `pack` and the install
 gate. The deployment, the requested permissions, the consent judgement, the update gates, the pruner and the restore of
-a replica's files read the manifest as before, whatever `DeclaredProblem` says.
+a replica's files read the manifest whatever `DeclaredProblem` says.
 
 The points that admit code refuse on a problem. The install and update gate, which every manual, marketplace and
 automatic update goes through, refuses the release with `invalid_declaration` and the problem text, audits it as

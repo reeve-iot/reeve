@@ -112,9 +112,9 @@ public sealed class PluginRepositoryServiceComponentImageInstallGateTests : IDis
         db.SaveChanges();
     }
 
-    private PluginRepositoryService CreateService()
+    private PluginRepositoryService CreateService(string? pluginsRoot = null)
     {
-        var pluginsOptions = Options.Create(new PluginsOptions());
+        var pluginsOptions = Options.Create(new PluginsOptions { CustomPluginsDirectory = pluginsRoot });
         var hostPolicy = new RepositoryHostPolicy(Options.Create(new RepositoryHostPolicyOptions
         {
             AllowedHosts = [OciHost],
@@ -221,11 +221,23 @@ public sealed class PluginRepositoryServiceComponentImageInstallGateTests : IDis
     {
         SeedExternalRelease(ExternalRefManifestJson.Replace("\"pluginTypeId\"", "\"declared\": { \"schemaVersion\": 1 }, \"pluginTypeId\""));
 
-        var act = () => CreateService().InstallAsync(actorId, externalRepoId, Request(), CancellationToken.None);
+        var pluginsRoot = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "reeve-declgate-" + Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(pluginsRoot);
+        try
+        {
+            var act = () => CreateService(pluginsRoot).InstallAsync(actorId, externalRepoId, Request(), CancellationToken.None);
 
-        var ex = await act.Should().ThrowAsync<PluginInstallFailedException>();
-        ex.Which.Reason.Should().Be("invalid_declaration", ex.Which.Message);
-        ex.Which.Message.Should().Contain("declared");
+            var ex = await act.Should().ThrowAsync<PluginInstallFailedException>();
+            ex.Which.Reason.Should().Be("invalid_declaration");
+            ex.Which.Message.Should().Contain("declared");
+            System.IO.Directory.GetFileSystemEntries(pluginsRoot, "*", System.IO.SearchOption.AllDirectories)
+                .Should().BeEmpty("a refused install writes no files");
+        }
+        finally
+        {
+            System.IO.Directory.Delete(pluginsRoot, recursive: true);
+        }
+
         (await db.PluginInstallations.CountAsync()).Should().Be(0, "a refused install must leave no installation record");
         (await db.PluginGrants.CountAsync()).Should().Be(0, "a refused install must grant nothing");
         await auditWriter.Received(1).WriteAsync(

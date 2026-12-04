@@ -11,6 +11,9 @@ internal static class PluginManifestLimits
     {
         var bytes = Encoding.UTF8.GetByteCount(manifestJson);
         if (bytes > MaxManifestBytes)
-            throw new PluginInstallFailedException("manifest_too_large", $"Manifest exceeds 1 MB ({bytes} bytes).");
+            throw TooLarge(bytes);
     }
+
+    public static PluginInstallFailedException TooLarge(long bytes) =>
+        new("manifest_too_large", $"Manifest exceeds 1 MB ({bytes} bytes).");
 }

@@ -276,14 +276,19 @@ public sealed class InstalledPluginManifestTests : IDisposable
     [Fact]
     public void An_installed_manifest_carries_its_declaration()
     {
-        DeclaredManifests.Write(_dir, PoolFixtureAssemblies.PathOf("PluginForPool"), "pool-fixture-json");
+        var assemblyPath = PoolFixtureAssemblies.PathOf("PluginForPool");
+        var described = new Reeve.PluginHost.Loading.PluginTypeDescriber().Describe(
+            new Reeve.PluginHost.Protocol.Plugins.DescribeTypeRequest(assemblyPath, "pool-fixture-json"));
+        DeclaredManifests.Write(_dir, assemblyPath, "pool-fixture-json");
 
         var manifest = InstalledPluginManifest.TryRead(_dir);
 
         manifest.Should().NotBeNull();
         manifest!.DeclaredProblem.Should().BeNull();
         manifest.Declared.Should().NotBeNull();
-        manifest.Declared!.Factory.Should().NotBeNull();
+        Reeve.PluginHost.Protocol.Plugins.Declarations.PluginDeclarations
+            .FirstDifference(Reeve.PluginHost.Protocol.Plugins.Declarations.PluginDeclarations.Of(described), manifest.Declared!)
+            .Should().BeNull();
     }
 
     [Fact]
