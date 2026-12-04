@@ -32,7 +32,8 @@ Bring your own; see [Observability](observability.md) and [Backup and restore](b
   native sleep action, which needs 1.30. Optional pieces the chart can use: an ingress
   controller (the chart's annotations target ingress-nginx), the External Secrets Operator, the Prometheus
   Operator for the ServiceMonitor, Multus for network attachments, and a PostgreSQL operator such as CloudNativePG. Workload user namespaces need Kubernetes 1.33 or newer and a
-  runtime that supports them (idmap mounts for tmpfs need Linux 6.3 or newer).
+  runtime that supports them (idmap mounts for tmpfs need Linux 6.3 or newer). A workload with a pinned
+  `security.appArmorProfile` runs only on nodes that have AppArmor enabled and the profile loaded.
 - **Building from source.** The .NET 11 SDK and Node.js 26; see
   [Getting started](../development/getting-started.md).
 

@@ -49,6 +49,7 @@ public static class ConsentPrivilegeCatalog
         public const string DeviceGroup = "deviceGroup";
         public const string FsGroup = "fsGroup";
         public const string HostPath = "hostPath";
+        public const string AppArmorProfile = "appArmorProfile";
         public const string NodeLocalState = "nodeLocalState";
         public const string Mdns = "mdns";
         public const string Ipv6Required = "ipv6Required";
@@ -110,6 +111,11 @@ public static class ConsentPrivilegeCatalog
         "Mounts the host path {0} read-only: it can read everything under it, and can connect to any socket "
         + "there (a container runtime or D-Bus socket accepts commands through a read-only mount)");
 
+    public static readonly ConsentPrivilegeCatalogEntry AppArmorProfile = Danger(
+        Codes.AppArmorProfile,
+        "Runs under the host's AppArmor profile {0} instead of the container runtime's default: that profile, "
+        + "which the operator loads on the host, decides what the workload may reach there");
+
     public static readonly ConsentPrivilegeCatalogEntry NodeLocalState = Danger(
         Codes.NodeLocalState, "Writes persistent state to the node's filesystem ({0})");
 
@@ -133,7 +139,7 @@ public static class ConsentPrivilegeCatalog
         new[]
         {
             Privileged, RunAsRoot, HostNetwork, HostDbus, TunDevice, CallsBackendRest, Capability,
-            Device, DeviceGroup, FsGroup, HostPath, NodeLocalState, Mdns, Ipv6Required,
+            Device, DeviceGroup, FsGroup, HostPath, AppArmorProfile, NodeLocalState, Mdns, Ipv6Required,
             NetworkModeOperatorNetwork, NetworkUnfiltered,
         }.ToDictionary(e => e.CodeTemplate, e => e, StringComparer.Ordinal);
 
@@ -176,6 +182,9 @@ public static class ConsentPrivilegeCatalog
 
         foreach (var path in profile.HostPaths.OrderBy(p => p, StringComparer.Ordinal))
             items.Add(HostPath.RenderWith(path));
+
+        if (profile.AppArmorProfile is { Length: > 0 } appArmorProfile)
+            items.Add(AppArmorProfile.RenderWith(appArmorProfile));
 
         if (profile.NodeLocalState is { } nls)
             items.Add(NodeLocalState.RenderWith(CriticalityToken(nls.Criticality)));

@@ -708,6 +708,7 @@ public sealed class WorkloadInstallPreviewServiceTests
                 "resources.limits.memory",
                 "nodeSelector",
                 "security.userNamespace",
+                "security.appArmorProfile",
                 "port.api.hostPort",
                 "existingClaim.data",
                 "volumeSize.data",
@@ -728,6 +729,7 @@ public sealed class WorkloadInstallPreviewServiceTests
             .Should().Be(WorkloadParameterType.NetworkAttachment);
         descriptors.Single(d => d.Name == "port.api.hostPort").Type.Should().Be(WorkloadParameterType.Integer);
         descriptors.Single(d => d.Name == "dbusHostPath").Type.Should().Be(WorkloadParameterType.Text);
+        descriptors.Single(d => d.Name == "security.appArmorProfile").Type.Should().Be(WorkloadParameterType.Text);
         descriptors.Single(d => d.Name == "resources.limits.memory").Type.Should().Be(WorkloadParameterType.Text);
         descriptors.Single(d => d.Name == "existingClaim.data").Type.Should().Be(WorkloadParameterType.Text);
     }
@@ -743,8 +745,9 @@ public sealed class WorkloadInstallPreviewServiceTests
         var descriptors = result.Workloads.Should().ContainSingle().Subject.ReservedParameters;
 
         descriptors.Where(d => d.Renderable).Select(d => d.Name).Should().BeEquivalentTo(
-            ["network.mode", "network.attachments", "nodeSelector"],
-            "placement joined the two network names: a field the operator cannot see is a placement the author decides");
+            ["network.mode", "network.attachments", "nodeSelector", "security.appArmorProfile"],
+            "placement and the AppArmor profile joined the two network names: a field the operator cannot see is a "
+            + "choice the author makes");
 
         foreach (var name in new[] { "resources.limits.memory", "port.api.hostPort", "existingClaim.data", "volumeSize.data" })
         {
@@ -765,8 +768,8 @@ public sealed class WorkloadInstallPreviewServiceTests
         descriptors.Should().NotContain(d => d.Name == "network.mode");
         descriptors.Should().NotContain(d => d.Name == "network.attachments");
         descriptors.Where(d => d.Renderable).Select(d => d.Name).Should().BeEquivalentTo(
-            ["nodeSelector", "security.userNamespace"],
-            "placement and user namespace join any applicable network controls for a plain workload");
+            ["nodeSelector", "security.userNamespace", "security.appArmorProfile"],
+            "placement, user namespace and the AppArmor profile join any applicable network controls for a plain workload");
     }
 
     [Fact]

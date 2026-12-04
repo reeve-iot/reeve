@@ -89,7 +89,8 @@ public static class WorkloadConsentGate
             || desired.DbusPaths.Count > 0
             || desired.HostPaths.Count > 0
             || desired.NodeLocalState is not null
-            || desired.FsGroup is not null;
+            || desired.FsGroup is not null
+            || desired.AppArmorProfile is not null;
     }
 
     public static bool IsPrivileged(WorkloadManifest workload)

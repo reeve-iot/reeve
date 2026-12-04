@@ -1072,7 +1072,9 @@ public sealed partial class PluginRepositoryService(
             !(submitted.ContainsKey(Reeve.Workloads.Domain.Network.WorkloadNetworkAttachmentGrammar.NetworkModeParameter)
                 && submitted.ContainsKey(Reeve.Workloads.Domain.Network.WorkloadNetworkAttachmentGrammar.NetworkAttachmentsParameter))
             && deployment.Workloads.Any(ReservesTheReservedNetworkParameters);
-        if (!networkNeedsStored && submitted.ContainsKey(userNamespaceKey))
+        if (!networkNeedsStored
+            && submitted.ContainsKey(userNamespaceKey)
+            && submitted.ContainsKey(Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolver.AppArmorProfileParameterName))
             return submitted;
         if (targetInstance is null)
             return submitted;
@@ -1086,7 +1088,43 @@ public sealed partial class PluginRepositoryService(
             : submitted;
         var declaredWorkloadIds = deployment.Workloads.Select(workload => workload.Id).ToHashSet(StringComparer.Ordinal);
         var currentStored = stored.Where(row => declaredWorkloadIds.Contains(row.WorkloadId)).ToList();
-        return ReseedOmittedUserNamespaceParameter(currentStored, reseeded, logger);
+        return ReseedOmittedAppArmorProfileParameter(
+            currentStored, ReseedOmittedUserNamespaceParameter(currentStored, reseeded, logger), logger);
+    }
+
+    internal static IReadOnlyDictionary<string, string?> ReseedOmittedAppArmorProfileParameter(
+        IReadOnlyList<(string WorkloadId, IReadOnlyDictionary<string, string?> Stored)> storedByWorkloadId,
+        IReadOnlyDictionary<string, string?> submitted,
+        ILogger logger)
+    {
+        ArgumentNullException.ThrowIfNull(storedByWorkloadId);
+        ArgumentNullException.ThrowIfNull(submitted);
+        ArgumentNullException.ThrowIfNull(logger);
+
+        const string key = Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolver.AppArmorProfileParameterName;
+        if (submitted.ContainsKey(key))
+        {
+            return submitted;
+        }
+
+        var values = storedByWorkloadId
+            .Select(row => NullIfBlank(row.Stored.GetValueOrDefault(key))?.Trim())
+            .OfType<string>()
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        if (values.Count == 0)
+        {
+            return submitted;
+        }
+
+        if (values.Count > 1)
+        {
+            logger.LogWarning("Not re-seeding {Key}: the deployment's workloads stored different values.", key);
+            return submitted;
+        }
+
+        logger.LogInformation("Carried forward {Key} from the instance's stored resolved parameters.", key);
+        return new Dictionary<string, string?>(submitted, StringComparer.Ordinal) { [key] = values[0] };
     }
 
     internal static IReadOnlyDictionary<string, string?> ReseedOmittedUserNamespaceParameter(

@@ -29,17 +29,17 @@
     <PackageVersion Include="Reeve.Cluster.AspNetCore" Version="1.1.0" />
     <PackageVersion Include="Reeve.Cluster.EntityFrameworkCore" Version="1.1.0" />
     <PackageVersion Include="Reeve.Cluster.Redis" Version="1.1.0" />
-    <PackageVersion Include="Reeve.Workloads.Abstractions" Version="1.4.0" />
-    <PackageVersion Include="Reeve.Workloads.Core" Version="1.4.0" />
-    <PackageVersion Include="Reeve.Workloads.Domain" Version="1.4.0" />
-    <PackageVersion Include="Reeve.Workloads.DeploymentFixtures" Version="1.4.0" />
-    <PackageVersion Include="Reeve.Workloads.EntityFrameworkCore" Version="1.4.0" />
-    <PackageVersion Include="Reeve.Workloads.EntityFrameworkCore.PostgreSql" Version="1.4.0" />
-    <PackageVersion Include="Reeve.Workloads.Manifest" Version="1.4.0" />
-    <PackageVersion Include="Reeve.Workloads.Providers.Docker" Version="1.4.0" />
-    <PackageVersion Include="Reeve.Workloads.Providers.Kubernetes" Version="1.4.0" />
-    <PackageVersion Include="Reeve.Workloads.Providers.Manual" Version="1.4.0" />
-    <PackageVersion Include="Reeve.Workloads.Testing" Version="1.4.0" />
+    <PackageVersion Include="Reeve.Workloads.Abstractions" Version="1.5.0" />
+    <PackageVersion Include="Reeve.Workloads.Core" Version="1.5.0" />
+    <PackageVersion Include="Reeve.Workloads.Domain" Version="1.5.0" />
+    <PackageVersion Include="Reeve.Workloads.DeploymentFixtures" Version="1.5.0" />
+    <PackageVersion Include="Reeve.Workloads.EntityFrameworkCore" Version="1.5.0" />
+    <PackageVersion Include="Reeve.Workloads.EntityFrameworkCore.PostgreSql" Version="1.5.0" />
+    <PackageVersion Include="Reeve.Workloads.Manifest" Version="1.5.0" />
+    <PackageVersion Include="Reeve.Workloads.Providers.Docker" Version="1.5.0" />
+    <PackageVersion Include="Reeve.Workloads.Providers.Kubernetes" Version="1.5.0" />
+    <PackageVersion Include="Reeve.Workloads.Providers.Manual" Version="1.5.0" />
+    <PackageVersion Include="Reeve.Workloads.Testing" Version="1.5.0" />
     <PackageVersion Include="ReeveWorkflow.Abstractions" Version="1.2.0" />
     <PackageVersion Include="ReeveWorkflow.Blocks" Version="1.2.0" />
     <PackageVersion Include="ReeveWorkflow.AspNetCore" Version="1.2.0" />

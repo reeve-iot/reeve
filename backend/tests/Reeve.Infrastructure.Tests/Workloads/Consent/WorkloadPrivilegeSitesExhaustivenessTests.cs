@@ -110,6 +110,15 @@ public sealed class WorkloadPrivilegeSitesExhaustivenessTests
         TypeWorkloadRequirementsJoin.Join(left, right).Should().BeNull();
     }
 
+    [Fact]
+    public void The_type_join_cannot_express_two_different_apparmor_profiles_as_one()
+    {
+        var left = Baseline() with { AppArmorProfile = "profile-a" };
+
+        TypeWorkloadRequirementsJoin.Join(left, Baseline() with { AppArmorProfile = "profile-b" }).Should().BeNull();
+        TypeWorkloadRequirementsJoin.Join(left, left)!.AppArmorProfile.Should().Be("profile-a");
+    }
+
     [Theory]
     [MemberData(nameof(PrivilegeProperties))]
     public void The_recorded_consent_reads_back_every_requirement(string propertyName)
