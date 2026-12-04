@@ -29,6 +29,7 @@ public sealed class HostClosureTests
     [InlineData("Reeve.Infrastructure")]
     [InlineData("Reeve.Application")]
     [InlineData("reeve-plugindev")]
+    [InlineData("Tmds.LibC")]
     public void The_host_does_not_provide_the_tool_s_own_assemblies(string assemblyName) =>
         Host.Provides(assemblyName).Should().BeFalse();
 

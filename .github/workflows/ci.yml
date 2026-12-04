@@ -561,6 +561,7 @@ jobs:
               - *dotnet
               - 'templates/**'
               - 'tools/Reeve.PluginDev/**'
+              - 'schemas/**'
               - 'tools/Directory.Build.targets'
               - 'backend/Directory.Build.*'
               - 'backend/src/**'

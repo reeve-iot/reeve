@@ -37,6 +37,18 @@ internal static class ValidateCommand
             return 2;
         }
 
+        try
+        {
+            PluginManifestLimits.Refuse(await File.ReadAllTextAsync(manifestPath));
+        }
+        catch (Reeve.Application.Plugins.PluginInstallFailedException ex)
+        {
+            var tooLarge = new PreflightValidationFailure(ex.Reason, new[] { ex.Message });
+            log.LogWarning("Pre-flight rejected: {Code} — {Details}", tooLarge.Code, string.Join("; ", tooLarge.Details));
+            Console.WriteLine(JsonSerializer.Serialize(tooLarge));
+            return 3;
+        }
+
         PreflightManifest manifest;
         try
         {

@@ -98,7 +98,24 @@ public static class PluginDeclarations
     private static string PathOf(string? jsonPath)
     {
         var rest = string.IsNullOrEmpty(jsonPath) ? string.Empty : jsonPath.TrimStart('$');
-        return PluginDeclarationSchema.Member + rest;
+        var cut = rest.Length;
+        foreach (var dictionary in DictionaryMembers)
+        {
+            var at = 0;
+            while ((at = rest.IndexOf("." + dictionary, at, StringComparison.Ordinal)) >= 0)
+            {
+                var end = at + 1 + dictionary.Length;
+                if (end == rest.Length || rest[end] is '.' or '[')
+                {
+                    cut = Math.Min(cut, end);
+                    break;
+                }
+
+                at = end;
+            }
+        }
+
+        return PluginDeclarationSchema.Member + rest[..cut];
     }
 
     private static JsonDocument Tree(PluginDeclaration declaration) =>

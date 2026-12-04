@@ -38,12 +38,11 @@ internal sealed class HostClosure
             }
         }
 
-        var ownDirectory = Path.GetFullPath(baseDirectory);
+        var ownDirectory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(baseDirectory)) + Path.DirectorySeparatorChar;
         var platform = (string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") ?? string.Empty;
         foreach (var path in platform.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
         {
-            var directory = Path.GetDirectoryName(Path.GetFullPath(path));
-            if (!string.Equals(directory?.TrimEnd(Path.DirectorySeparatorChar), ownDirectory.TrimEnd(Path.DirectorySeparatorChar), StringComparison.Ordinal))
+            if (!Path.GetFullPath(path).StartsWith(ownDirectory, StringComparison.Ordinal))
             {
                 names.Add(Path.GetFileNameWithoutExtension(path));
             }

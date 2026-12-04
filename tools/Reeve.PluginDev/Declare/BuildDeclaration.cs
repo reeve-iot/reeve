@@ -52,7 +52,7 @@ internal static partial class BuildDeclaration
         var declaration = PluginDeclarations.Of(descriptor!);
         if (PluginDeclarationRules.Refusal(declaration) is { } refusal)
         {
-            throw new DeclareException(refusal);
+            throw new DeclareException($"invalid_declaration: {refusal}");
         }
 
         PluginDeclarationReading reading;
@@ -62,12 +62,12 @@ internal static partial class BuildDeclaration
         }
         catch (JsonException exception)
         {
-            throw new DeclareException($"The build's declaration cannot be written at {MemberPath(exception.Path)}.");
+            throw new DeclareException($"invalid_declaration: The build's declaration cannot be written at {MemberPath(exception.Path)}.");
         }
 
         if (reading.Problem is not null)
         {
-            throw new DeclareException("The build's declaration would be refused by the readers: " + reading.Problem);
+            throw new DeclareException("invalid_declaration: " + reading.Problem);
         }
 
         if (declaration.Factory is { } factory

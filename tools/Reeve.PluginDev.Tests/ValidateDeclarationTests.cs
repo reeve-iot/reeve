@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
+using Reeve.Infrastructure.Plugins;
 using Reeve.PluginDev.TestSupport;
 using Reeve.PluginHost.Protocol.Plugins.Declarations;
 
@@ -91,6 +92,22 @@ public sealed class ValidateDeclarationTests : IDisposable
 
         exitCode.Should().Be(3);
         stdout.Should().Contain("declaration_invalid").And.Contain("DisplayName must not be empty.");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Validate_rejects_a_manifest_over_the_size_cap_before_it_parses_it(bool metadataOnly)
+    {
+        var manifest = Stage("PluginWithObserver", "observer-fixture");
+        var node = JsonNode.Parse(File.ReadAllText(manifest))!.AsObject();
+        node["padding"] = new string('x', (int)PluginManifestLimits.MaxManifestBytes);
+        File.WriteAllText(manifest, node.ToJsonString());
+
+        var (exitCode, stdout) = await ValidateAsync(manifest, "PluginWithObserver", metadataOnly ? ["--metadata-only"] : []);
+
+        exitCode.Should().Be(3);
+        stdout.Should().Contain("\"Code\":\"manifest_too_large\"");
     }
 
     [Fact]

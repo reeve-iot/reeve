@@ -69,6 +69,8 @@ reeve-plugindev validate \
 
 - `--host-version` defaults to the Reeve version the tool was built with, so a manifest whose `minBackendVersion` is
   that version or lower passes the version check.
+- A manifest over 1 MiB is rejected first, in both modes, with `manifest_too_large` and exit code 3, the cap the
+  install applies.
 - It runs the manifest through the parser the backend's install uses (`invalid_manifest` and the other install
   reasons), with a source manifest's placeholder `sha256` (`REPLACED_BY_CI`) replaced by the hash of `--dll`. It then
   runs the same `PluginPreflightValidator` the host uses against the DLL, through `MetadataLoadContext`, so no plugin
@@ -130,8 +132,10 @@ reeve-plugindev declare --manifest <path>
   file is written indented with a final newline, and it is not touched when the text does not change.
 - It refuses, with `declare: <reason>` on stderr and exit code 1, a build that needs an assembly that is neither among
   its files nor provided by the plugin host (the message names it), an assembly that exports more than one plugin type,
-  a plugin type id that differs from the manifest's, a factory that fails to describe itself, a build whose types do not
-  all load, and a declaration the backend's readers would refuse. A `wasm` manifest declares nothing and is refused.
+  a plugin type id that differs from the manifest's, a build that references a newer `Reeve.PluginAbstractions` than the
+  tool carries, a factory that fails to describe itself, a build whose types do not all load, and a declaration the
+  backend's readers or install check would refuse, which the message starts with `invalid_declaration:`. A `wasm`
+  manifest declares nothing and is refused.
 - What the plugin host provides is computed from `Reeve.PluginHost.deps.json`, which ships beside the tool, and from
   the shared frameworks the tool runs on. A tool package without that file refuses every build.
 
@@ -161,11 +165,14 @@ reeve-plugindev pack \
   that declares does not run inside it. After publishing and stripping each build it describes the entry assembly
   with the pool host's describer, as `declare` does, and refuses what `declare` refuses (an assembly it does not ship
   and the plugin host does not provide, a newer `Reeve.PluginAbstractions` than the tool's own, several exported plugin
-  types, a factory whose type id is not the manifest's, a describer failure, a declaration the readers refuse). Loading
-  runs the build's code: its `IPluginRegistration`, the factory's properties and any static constructors they reach.
+  types, a factory whose type id is not the manifest's, a describer failure, a declaration the readers refuse, which the
+  message starts with `invalid_declaration:`). Loading runs the build's code: its `IPluginRegistration`, the factory's
+  properties and any static constructors they reach.
 - The builds of one release must declare the same thing. `pack` writes that declaration as the manifest's `declared`
   section and refuses frameworks that differ, naming both and the member path of the first difference
-  (`factory.description`) but no value. The source manifest is never written.
+  (`factory.description`) but no value. Every framework is described in one process, so only code that differs between
+  frameworks is caught; a text read from the environment or the runtime is recorded as the packing machine answers it.
+  The source manifest is never written.
 - The written manifest is parsed as the backend parses it. A problem in `declared` is refused as
   `invalid_declaration`, and a manifest over 1 MiB, measured as written (indented), as `manifest_too_large`.
 - From the declared factory `pack` applies the install check to the manifest's `hosts` and the factory's

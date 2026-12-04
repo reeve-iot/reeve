@@ -155,6 +155,7 @@ public sealed class DeclareCommandTests : IDisposable
         var dependency = Path.Combine(shelf, "Missing.Dependency.dll");
         File.WriteAllBytes(dependency, CompiledAssemblies.Compile("Missing.Dependency", "namespace Missing { public static class Dependency { public static string Name => \"x\"; } }"));
         var manifest = WriteManifest("needy", "needy.dll");
+        var before = File.ReadAllText(manifest);
         File.WriteAllBytes(Path.Combine(root, "needy.dll"), CompiledAssemblies.Compile("needy",
             Plugin("needy", "Needy", description: "Missing.Dependency.Name"), extraReferences: [dependency]));
 
@@ -162,12 +163,14 @@ public sealed class DeclareCommandTests : IDisposable
 
         exitCode.Should().Be(1);
         error.Should().Contain("Missing.Dependency").And.Contain("neither among its files nor provided by the plugin host");
+        File.ReadAllText(manifest).Should().Be(before);
     }
 
     [Fact]
     public async Task Declare_refuses_a_build_that_needs_an_assembly_only_the_tool_has()
     {
         var manifest = WriteManifest("tool-bound", "tool-bound.dll");
+        var before = File.ReadAllText(manifest);
         File.WriteAllBytes(Path.Combine(root, "tool-bound.dll"), CompiledAssemblies.Compile("tool-bound",
             Plugin("tool-bound", "Tool bound", members: "public object Probe => new Reeve.Infrastructure.Plugins.PluginsOptions();")));
 
@@ -175,6 +178,7 @@ public sealed class DeclareCommandTests : IDisposable
 
         exitCode.Should().Be(1);
         error.Should().Contain("Reeve.Infrastructure").And.Contain("neither among its files nor provided by the plugin host");
+        File.ReadAllText(manifest).Should().Be(before);
     }
 
     [Fact]
@@ -235,7 +239,22 @@ public sealed class DeclareCommandTests : IDisposable
         var (exitCode, error) = await DeclareAsync(manifest);
 
         exitCode.Should().Be(1);
-        error.Should().Contain("cannot be written").And.Contain("declared.factory.description");
+        error.Should().Contain("invalid_declaration: ").And.Contain("cannot be written").And.Contain("declared.factory.description");
+        File.ReadAllText(manifest).Should().Be(before);
+    }
+
+    [Fact]
+    public async Task Declare_refuses_a_declaration_over_a_bound_with_the_code()
+    {
+        var manifest = WriteManifest("verbose", "verbose.dll");
+        File.WriteAllBytes(Path.Combine(root, "verbose.dll"), CompiledAssemblies.Compile("verbose",
+            Plugin("verbose", "Verbose", description: "new string('x', 5000)")));
+        var before = File.ReadAllText(manifest);
+
+        var (exitCode, error) = await DeclareAsync(manifest);
+
+        exitCode.Should().Be(1);
+        error.Should().Contain("invalid_declaration: declared.factory.description");
         File.ReadAllText(manifest).Should().Be(before);
     }
 

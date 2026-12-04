@@ -171,6 +171,19 @@ public sealed class PluginDeclarationsTests
         reading.Problem.Should().StartWith("declared.factory.discoveryMatchers[0].criteria").And.NotContain("secretkey");
     }
 
+    [Theory]
+    [InlineData("criteria")]
+    [InlineData("prefill")]
+    public void A_wrong_kind_of_dictionary_value_is_a_problem_that_names_the_dictionary_and_no_key(string dictionary)
+    {
+        var section = Edited(DeclarationSamples.Full(), node => node["factory"]!["discoveryMatchers"]![0]![dictionary]!["secretkey"] = 7);
+
+        var reading = PluginDeclarations.Read(section);
+
+        reading.Declaration.Should().BeNull();
+        reading.Problem.Should().Be($"The declaration is malformed at declared.factory.discoveryMatchers[0].{dictionary}.");
+    }
+
     [Fact]
     public void A_wrong_kind_of_member_is_a_problem_that_names_its_path_and_no_value()
     {
