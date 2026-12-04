@@ -15,6 +15,7 @@ internal static class DeclareCommand
     private static readonly JsonSerializerOptions Indented = new()
     {
         WriteIndented = true,
+        NewLine = "\n",
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
@@ -55,7 +56,7 @@ internal static class DeclareCommand
 
             return 0;
         }
-        catch (Exception ex) when (ex is DeclareException or JsonException or IOException or UnauthorizedAccessException or InvalidOperationException)
+        catch (Exception ex) when (ex is DeclareException or JsonException or IOException or UnauthorizedAccessException)
         {
             Console.Error.WriteLine($"declare: {ex.Message}");
             return 1;

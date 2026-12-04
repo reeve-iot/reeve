@@ -59,9 +59,9 @@ internal static partial class BuildDeclaration
         {
             reading = PluginDeclarations.Read(JsonSerializer.SerializeToElement(PluginDeclarations.ToNode(declaration)));
         }
-        catch (Exception exception) when (exception is JsonException or InvalidOperationException)
+        catch (JsonException exception)
         {
-            throw new DeclareException("The build's declaration cannot be written: " + exception.Message);
+            throw new DeclareException($"The build's declaration cannot be written at {MemberPath(exception.Path)}.");
         }
 
         if (reading.Problem is not null)
@@ -128,6 +128,13 @@ internal static partial class BuildDeclaration
         }
     }
 
+    private static string MemberPath(string? jsonPath)
+    {
+        var segments = (jsonPath ?? string.Empty).TrimStart('$').Split('.', StringSplitOptions.RemoveEmptyEntries)
+            .Select(segment => char.ToLowerInvariant(segment[0]) + segment[1..]);
+        return string.Join('.', segments.Prepend(PluginDeclarationSchema.Member));
+    }
+
     private static void RefuseNewerSdk(string entryDllPath)
     {
         var depsPath = Path.ChangeExtension(entryDllPath, ".deps.json");
@@ -143,13 +150,15 @@ internal static partial class BuildDeclaration
         }
 
         var prefix = AbstractionsPackage + "/";
-        var library = libraries.EnumerateObject().FirstOrDefault(entry => entry.Name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
-        if (library.Name is null)
+        var library = libraries.EnumerateObject()
+            .Select(entry => entry.Name)
+            .FirstOrDefault(name => name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+        if (library is null)
         {
             return;
         }
 
-        var sdk = library.Name[prefix.Length..];
+        var sdk = library[prefix.Length..];
         var tool = typeof(IPluginFactory).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
             ?? throw new DeclareException("This reeve-plugindev carries a Reeve.PluginAbstractions without a version.");
         if (!SemVer.TryParse(sdk, out var sdkVersion) || !SemVer.TryParse(tool, out var toolVersion))

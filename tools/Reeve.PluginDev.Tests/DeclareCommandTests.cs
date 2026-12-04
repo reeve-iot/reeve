@@ -125,11 +125,13 @@ public sealed class DeclareCommandTests : IDisposable
     public async Task Declare_refuses_a_type_id_the_assembly_does_not_export()
     {
         var manifest = CopyFixture("PluginWithObserver", "no-such-type");
+        var before = File.ReadAllText(manifest);
 
         var (exitCode, error) = await DeclareAsync(manifest);
 
         exitCode.Should().Be(1);
         error.Should().Contain("type_not_found");
+        File.ReadAllText(manifest).Should().Be(before);
     }
 
     [Fact]
@@ -172,7 +174,7 @@ public sealed class DeclareCommandTests : IDisposable
         var (exitCode, error) = await DeclareAsync(manifest);
 
         exitCode.Should().Be(1);
-        error.Should().Contain("Reeve.Infrastructure");
+        error.Should().Contain("Reeve.Infrastructure").And.Contain("neither among its files nor provided by the plugin host");
     }
 
     [Fact]
@@ -233,9 +235,38 @@ public sealed class DeclareCommandTests : IDisposable
         var (exitCode, error) = await DeclareAsync(manifest);
 
         exitCode.Should().Be(1);
-        error.Should().Contain("cannot be written").And.Contain("Description");
+        error.Should().Contain("cannot be written").And.Contain("declared.factory.description");
         File.ReadAllText(manifest).Should().Be(before);
     }
+
+    [Fact]
+    public async Task Declare_refuses_a_build_that_references_a_newer_sdk_than_the_tool_carries()
+    {
+        var manifest = CopyFixture("PluginWithObserver", "observer-fixture");
+        File.WriteAllText(Path.Combine(root, "PluginWithObserver.deps.json"), DepsWith("Reeve.PluginAbstractions/999.0.0"));
+        var before = File.ReadAllText(manifest);
+
+        var (exitCode, error) = await DeclareAsync(manifest);
+
+        exitCode.Should().Be(1);
+        error.Should().Contain("references Reeve.PluginAbstractions 999.0.0").And.Contain("Update reeve-plugindev to 999.0.0 or later.");
+        File.ReadAllText(manifest).Should().Be(before);
+    }
+
+    [Fact]
+    public async Task Declare_describes_a_build_whose_deps_file_does_not_name_the_sdk()
+    {
+        var manifest = CopyFixture("PluginWithObserver", "observer-fixture");
+        File.WriteAllText(Path.Combine(root, "PluginWithObserver.deps.json"), DepsWith("Other.Library/1.0.0"));
+
+        var (exitCode, error) = await DeclareAsync(manifest);
+
+        exitCode.Should().Be(0, error);
+        ReadDeclared(manifest).Factory.Should().NotBeNull();
+    }
+
+    private static string DepsWith(string library) =>
+        $$"""{ "runtimeTarget": { "name": ".NETCoreApp,Version=v11.0" }, "targets": { ".NETCoreApp,Version=v11.0": {} }, "libraries": { "{{library}}": { "type": "package", "serviceable": true, "sha512": "", "path": "x" } } }""";
 
     [Fact]
     public async Task Declare_refuses_a_wasm_manifest()
