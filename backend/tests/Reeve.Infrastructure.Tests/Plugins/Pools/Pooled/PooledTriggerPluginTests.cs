@@ -387,7 +387,7 @@ public sealed class PooledTriggerPluginTests
     }
 
     [Fact]
-    public async Task A_start_whose_binding_vanished_before_the_arm_asks_for_a_sync_when_a_replica_is_published()
+    public async Task A_start_whose_pool_died_during_the_open_asks_for_a_sync_when_a_replica_is_published()
     {
         await using var rig = await PooledTriggerRig.StartAsync();
         using var requests = rig.Scopes.Reloader.SubscribeSyncRequests();
@@ -434,6 +434,7 @@ public sealed class PooledTriggerPluginTests
         await rig.Scopes.ReplicaWaits.WaitedAsync(1);
 
         rig.Scopes.Lifetime.Stop();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => rig.Scopes.ReplicaWaits.Returned.Single().WaitAsync(Guard));
         await ReplaceReplicaAsync(rig, 2);
 
         requests.TryTake().Should().BeFalse();

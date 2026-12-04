@@ -289,6 +289,9 @@ internal sealed class ScopeRig : IAsyncDisposable
 
         private readonly object gate = new();
         private readonly List<(int Count, TaskCompletionSource Signal)> waiters = [];
+        private readonly ConcurrentQueue<Task<PoolReplica>> returned = new();
+
+        public IReadOnlyCollection<Task<PoolReplica>> Returned => returned;
 
         public int Waits => Volatile.Read(ref waits);
 
@@ -323,7 +326,9 @@ internal sealed class ScopeRig : IAsyncDisposable
                 }
             }
 
-            return inner.WaitForLocalAsync(poolId, cancellationToken);
+            var wait = inner.WaitForLocalAsync(poolId, cancellationToken);
+            returned.Enqueue(wait);
+            return wait;
         }
 
         public void Abandon(PoolReplicaId replicaId, string reason) => inner.Abandon(replicaId, reason);

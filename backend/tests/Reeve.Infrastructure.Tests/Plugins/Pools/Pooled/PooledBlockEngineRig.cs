@@ -158,14 +158,15 @@ internal sealed partial class PooledBlockEngineRig : IAsyncDisposable
             await rig.Registrar.RegisterAtBootAsync(CancellationToken.None).WaitAsync(Guard);
             return rig;
         }
-        catch
+        catch (Exception startFailure)
         {
             try
             {
                 await rig.DisposeAsync();
             }
-            catch (Exception)
+            catch (Exception teardownFailure)
             {
+                throw new AggregateException(startFailure, teardownFailure);
             }
 
             throw;

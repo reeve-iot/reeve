@@ -760,6 +760,29 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         manager.RequiresRestartReasons.Should().ContainSingle().Which.Should().Contain("alert subscribers after restart").And.Contain("boom");
     }
 
+    [Fact]
+    public async Task The_install_door_needs_no_restart_for_a_pooled_plugin_whose_only_parts_are_triggers()
+    {
+        var manager = new RecordingInstanceManager();
+        var swap = new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTriggerSwap(
+            "com.example.native", Target, [], refusal: false,
+            new Reeve.Infrastructure.Automations.TriggerPluginRegistry([], []),
+            new Reeve.Infrastructure.Automations.AutomationTriggerReloader(), NullLogger.Instance);
+        var registration = new NativeRegisterOutcome(false, "com.example.native", "no_plugin_factory")
+        {
+            Instanceless = true,
+            Triggers = swap,
+        };
+
+        var result = await PluginRepositoryService.HotLoadNativeInstancesAsync(
+            manager, [], [], "com.example.native", Target, registration.Call, NullLogger.Instance,
+            CancellationToken.None, bootOnlyPartsPending: registration.BootOnlyPartsPending,
+            pendingBootOnlyParts: registration.PendingBootOnlyPartKinds,
+            afterLoads: loads => NativeActivationTail.AfterAsync(registration, registration.Call, loads, CancellationToken.None));
+
+        result.Remedy.Should().Be(Rt.ActivationRemedy.None);
+    }
+
     private const string SwapBlock = "com.example.block";
 
     private static (Reeve.Infrastructure.Automations.WorkflowBlockRegistry Registry, ReeveWorkflow.Abstractions.IWorkflowBlockFactory Booted, NativeRegisterOutcome Registration)

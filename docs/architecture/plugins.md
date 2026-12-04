@@ -2007,7 +2007,7 @@ stand-in:
 | The registrar registers the trigger type from the pool's description, the runner arms it, and a fire starts a run with the payload the plugin sent | `An_armed_fixture_trigger_fires_a_run` |
 | The fires of one arm start their runs in the order the plugin made them | `Twenty_fires_start_runs_in_their_order` |
 | A killed pool is relaunched and the trigger is armed again by the next sync, without an unarmed alert | `Killing_the_pool_re_arms_the_trigger_after_the_relaunch_without_an_unarmed_alert` |
-| After a kill the fires that start runs are the fire of the process that was killed, made before it died, and the fire of the relaunched process, made once; the killed process made no fire after its death | `No_fire_of_the_killed_process_starts_a_run` |
+| After a kill the runs that start are the one for the fire the killed process made before it died and the one for the fire of the relaunched process | `A_kill_leaves_one_run_for_the_fire_of_each_process` |
 | A fire the plugin makes while the backend stops its arm starts no run | `A_fire_made_while_the_arm_is_stopping_starts_no_run` |
 | A start that outlasts the runner's bound times out there, the pool stops and disposes the trigger when the start returns, and a fire the trigger makes right after its start returned starts no run | `A_trigger_whose_start_hangs_times_out_in_the_runner_and_is_stopped_in_the_pool_when_it_returns` |
 | An update re-arms the trigger on the new assembly in a new context, the old arms are stopped and disposed, and the old context is unloaded | `An_updated_assembly_s_trigger_is_re_armed_on_the_new_code_and_the_old_context_is_retired` |

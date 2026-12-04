@@ -66,9 +66,7 @@ internal sealed record NativeActivationTail(
         var completed = await prepared.AfterInstanceCallsAsync(
             [registration, .. loads], RegistryCommits.Immediate, cancellationToken: cancellationToken).ConfigureAwait(false);
         return new(
-            completed.BlocksOutcome is { Swapped: true } || completed.AlertSubscribersOutcome is { Swapped: true }
-                ? completed.Call
-                : registration,
+            completed.Call,
             completed.BootOnlyPartsPending,
             completed.PendingBootOnlyPartKinds,
             completed.BlocksOutcome,

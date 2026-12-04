@@ -77,7 +77,7 @@ public sealed class PooledTriggerEndToEndTests
     }
 
     [Fact]
-    public async Task No_fire_of_the_killed_process_starts_a_run()
+    public async Task A_kill_leaves_one_run_for_the_fire_of_each_process()
     {
         await using var rig = await PooledBlockEngineRig.StartLiveAsync();
         var live = rig.Live!;
@@ -96,7 +96,7 @@ public sealed class PooledTriggerEndToEndTests
         relaunched.ProcessId.Should().NotBe(killed.ProcessId);
         live.Runs.Select(run => Convert.ToInt32(run.Fire!.Payload["process"])).Should().Equal(
             [killed.ProcessId, relaunched.ProcessId],
-            "one run for the fire of each process, and the killed process made none after it was killed");
+            "one run for the fire the killed process made before it died and one for the fire of the relaunched process");
         probe.Lines().Count(line => line == "stop").Should().Be(0, "the killed process never ran the old arm's stop");
     }
 
