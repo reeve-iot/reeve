@@ -57,11 +57,14 @@ export async function ensureVirtualDevicesPlugin(
   const types = await json<Array<{ pluginTypeId: string }>>(await api.get('/api/plugins/types'), 'get plugin types')
   expect(types.map((type) => type.pluginTypeId), 'loaded plugin types').toContain('virtual-devices')
 
-  const instances = await json<Array<{ id: string; pluginTypeId: string; displayName: string }>>(
+  const instances = await json<Array<{ id: string; pluginTypeId: string; displayName: string; isEnabled: boolean }>>(
     await api.get('/api/plugins/instances'),
     'get plugin instances',
   )
   const existing = instances.find((instance) => instance.pluginTypeId === 'virtual-devices')
+
+  const startsOnEnable = !existing?.isEnabled
+  const sessionsBeforeStart = startsOnEnable ? await readSimulatorSessionIds(api) : new Set<string>()
 
   const instanceId = existing
     ? existing.id
@@ -80,7 +83,38 @@ export async function ensureVirtualDevicesPlugin(
   ).toBeOK()
 
   await publishSimulatorPort(api, options.portWaitMs)
+  if (startsOnEnable) {
+    await waitForSimulatorSessionAfterStart(api, sessionsBeforeStart)
+  }
   return instanceId
+}
+
+async function readSimulatorSessionIds(api: APIRequestContext) {
+  const workloads = await json<{ instances: Array<{ id: string; workloadId: string }> }>(
+    await api.get('/api/workloads'),
+    'get workloads',
+  )
+  const simulator = workloads.instances.find((instance) => instance.workloadId === 'simulator')
+  if (!simulator) {
+    return new Set<string>()
+  }
+
+  const status = await json<{ liveSessions: Array<{ instanceId: string; sessionId: string }> }>(
+    await api.get('/api/integrations/workload-orchestrator/gateway-status'),
+    'get the workload gateway status',
+  )
+  return new Set(
+    status.liveSessions
+      .filter((session) => session.instanceId === simulator.id)
+      .map((session) => session.sessionId),
+  )
+}
+
+async function waitForSimulatorSessionAfterStart(api: APIRequestContext, sessionsBeforeStart: ReadonlySet<string>) {
+  await waitFor('a simulator gateway session that connected after the plugin instance started', async () => {
+    const current = await readSimulatorSessionIds(api)
+    return [...current].some((sessionId) => !sessionsBeforeStart.has(sessionId))
+  }, SESSION_RECONNECT_WAIT_MS)
 }
 
 async function ensureDeviceSourceInstalled(api: APIRequestContext) {
