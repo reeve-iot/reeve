@@ -997,7 +997,7 @@ These are shared between builds by name and are never renamed or reshaped outsid
 - bus channels, hub types and method names
 - the required fields of the `reeve` status section, the process-identity keys and the Data Protection purposes
 
-A replacement is a new name, gated, and the old one goes by a contract step. A renamed unit kind runs twice, a renamed slot key excludes nothing, and a renamed hub type splits the backplane. Nothing compares the names automatically. The host roll harness (see [end-to-end testing](../development/e2e-testing.md)) covers a mixed fleet.
+A replacement is a new name, gated, and the old one goes by a contract step. An owned-unit kind whose work no build needs any more is the exception: it is removed without a step, because the placer places a kind only on replicas that register it. Replicas of the earlier release keep it among themselves until the roll ends, and its row in `reeve_cluster.owned` stays behind. The host roll harness lists such a kind as removed (`REMOVED_UNIT_KINDS`). A renamed unit kind runs twice, a renamed slot key excludes nothing, and a renamed hub type splits the backplane. Nothing compares the names automatically. The host roll harness (see [end-to-end testing](../development/e2e-testing.md)) covers a mixed fleet.
 
 ### Releases and libraries
 

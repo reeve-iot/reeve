@@ -112,6 +112,15 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   release installed earlier still loads, and the code in its manifest and stored grant wires nothing, as it already
   did since 1.2.0. The official Zigbee2MQTT, Home Assistant MQTT discovery and Frigate detections releases from 1.2.0
   request no MQTT code.
+- **Breaking (plugin SDK):** `IPluginFactory.IsSystem` and `IPluginFactory.DeploymentManifestJson` are gone from
+  Reeve.PluginAbstractions, with the boot hook that granted, consented, created and deployed a flagged plugin on its
+  own; the instance response has no `isSystem` and the plugins page shows no System badge. A plugin declares its
+  workloads in the `deployment` member of its manifest. No released plugin set either member. A plugin built against
+  an earlier SDK that declares them as ordinary members still loads, and they are ignored; one that implements either
+  explicitly no longer loads and must delete the member. A release whose deployment uses `image.component` is refused
+  at install and in the install preview, whatever its repository, with the text "image.component is not accepted; pin
+  the image with image.ref and image.digest." During a rolling upgrade a replica of the earlier release may still hold
+  the unit kind `system-plugin-bootstrap`, which does nothing there.
 
 ### Fixed
 

@@ -182,7 +182,7 @@ Once the last old replica has drained, a gate may have raised the floor above th
 
 ### Frozen names
 
-Change-log types, owned-unit kinds, placer capability names, Ask kinds, bus channels and SignalR hub methods must stay the same between an old and a new build for a roll to work. A release that has to remove or rename one adds a new name and keeps the old one through a contract step, or becomes a full-stop release by raising `ReeveRollFrom` to its own core. The [host roll harness](../development/e2e-testing.md#host-roll-harness) rolls forwards and back between the release a build's `ReeveRollFrom` names and the candidate.
+Change-log types, owned-unit kinds, placer capability names, Ask kinds, bus channels and SignalR hub methods must stay the same between an old and a new build for a roll to work. A release that renames one adds a new name and keeps the old one through a contract step, or becomes a full-stop release by raising `ReeveRollFrom` to its own core. An owned-unit kind whose work no build needs any more is removed without a step: the placer places a kind only on replicas that register it, so replicas of the earlier release keep it among themselves until the roll ends, and its row in `reeve_cluster.owned` stays behind. The [host roll harness](../development/e2e-testing.md#host-roll-harness) rolls forwards and back between the release a build's `ReeveRollFrom` names and the candidate.
 
 ## The full stop
 
