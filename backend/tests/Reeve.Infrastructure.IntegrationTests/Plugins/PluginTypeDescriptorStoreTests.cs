@@ -38,7 +38,6 @@ public sealed class PluginTypeDescriptorStoreTests
         ["devices.read"],
         ["Switch"],
         ["example.org"],
-        null,
         false),
         new PluginPartsDescriptor([], [], []));
 

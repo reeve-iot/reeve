@@ -1333,8 +1333,11 @@ A pooled plugin appears to the backend as an ordinary `IPluginFactory` and `IRee
 type descriptor the pool produced and makes no pool call to create a plugin.
 
 The type descriptor has two sections. The factory section holds what the plugin factory declares: the display name,
-description, category, configuration schema, discovery matchers, requested permissions, device types and hosts, the
-deployment manifest and the system flag. The parts section holds the workflow blocks, the workflow triggers and the
+description, category, configuration schema, discovery matchers, requested permissions, device types and hosts, and
+whether the factory supports the config flow, that is whether it is an `IConfigFlowFactory` with a start step. The
+backend lists a pooled type with that answer. The describe answers the blocks ordered by block type id, the triggers by
+trigger type id and the alert subscribers by class name, each in ordinal order, whatever order the registrations list
+them in. The parts section holds the workflow blocks, the workflow triggers and the
 alert subscribers of the assembly. A block entry is one per block factory with every member of `IWorkflowBlockFactory`
 except `Create()`: the ports, the configuration fields, the flags, the type parameters and the sub-canvases with their
 ports. A port type travels as the text the block declared, and a port that holds secret values travels as `Sensitive`. A

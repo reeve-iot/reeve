@@ -17,8 +17,7 @@ public sealed record PluginFactoryDescriptor(
     IReadOnlyList<string> RequestedPermissions,
     IReadOnlyList<string> RequestedDeviceTypes,
     IReadOnlyList<string> RequestedHosts,
-    string? DeploymentManifestJson,
-    bool IsSystem);
+    bool SupportsConfigFlow);
 
 public sealed record ScopeGrant(
     string PluginTypeId,

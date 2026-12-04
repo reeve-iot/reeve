@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.Configuration;
 using Reeve.PluginAbstractions.Discovery;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
@@ -30,6 +31,20 @@ public sealed class PluginTypeDescriber(ILogger? logger = null)
         }
     }
 
+    public IReadOnlyList<string> ExportedTypeIds(string assemblyPath)
+    {
+        var context = CreateContext(assemblyPath);
+        try
+        {
+            ContextUsed?.Invoke(context);
+            return TypeIdsIn(context, assemblyPath);
+        }
+        finally
+        {
+            context.Retire();
+        }
+    }
+
     private static PoolPluginLoadContext CreateContext(string assemblyPath)
     {
         try
@@ -43,25 +58,36 @@ public sealed class PluginTypeDescriber(ILogger? logger = null)
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private PluginTypeDescriptor DescribeIn(PoolPluginLoadContext context, DescribeTypeRequest request)
+    private IReadOnlyList<string> TypeIdsIn(PoolPluginLoadContext context, string assemblyPath)
     {
-        Assembly assembly;
+        var assembly = Load(context, assemblyPath);
+        PoolFactoryScan.ReportPartialLoad(assembly, logger);
+        return PoolFactoryScan.TypeIds(assembly);
+    }
+
+    private static Assembly Load(PoolPluginLoadContext context, string assemblyPath)
+    {
         try
         {
-            assembly = context.LoadFromAssemblyPath(Path.GetFullPath(request.AssemblyPath));
+            return context.LoadFromAssemblyPath(Path.GetFullPath(assemblyPath));
         }
         catch (Exception exception) when (exception is IOException or BadImageFormatException or UnauthorizedAccessException or ArgumentException)
         {
-            throw NotLoadable(request.AssemblyPath, exception);
+            throw NotLoadable(assemblyPath, exception);
         }
+    }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private PluginTypeDescriptor DescribeIn(PoolPluginLoadContext context, DescribeTypeRequest request)
+    {
+        var assembly = Load(context, request.AssemblyPath);
         PoolFactoryScan.ReportPartialLoad(assembly, logger);
 
         var factory = PoolFactoryScan.FindOrNone(assembly, request.PluginTypeId);
         var parts = new PluginPartsDescriptor(
-            PoolFactoryScan.BlockFactories(assembly).Select(Copy).ToList(),
-            PoolFactoryScan.TriggerFactories(assembly).Select(Copy).ToList(),
-            PoolFactoryScan.AlertSubscriberTypes(assembly).Select(type => new AlertSubscriberDescriptor(type.FullName!)).ToList());
+            PoolFactoryScan.BlockFactories(assembly).Select(Copy).OrderBy(block => block.BlockTypeId, StringComparer.Ordinal).ToList(),
+            PoolFactoryScan.TriggerFactories(assembly).Select(Copy).OrderBy(trigger => trigger.TriggerTypeId, StringComparer.Ordinal).ToList(),
+            PoolFactoryScan.AlertSubscriberTypes(assembly).Select(type => new AlertSubscriberDescriptor(type.FullName!)).OrderBy(subscriber => subscriber.TypeName, StringComparer.Ordinal).ToList());
         return factory is null
             ? new PluginTypeDescriptor(request.PluginTypeId, null, parts)
             : new PluginTypeDescriptor(factory.PluginTypeId, Copy(factory), parts);
@@ -157,8 +183,7 @@ public sealed class PluginTypeDescriber(ILogger? logger = null)
                 factory.RequestedPermissions.ToList(),
                 factory.RequestedDeviceTypes.ToList(),
                 factory.RequestedHosts.ToList(),
-                factory.DeploymentManifestJson,
-                factory.IsSystem);
+                factory is IConfigFlowFactory { StartStep: not null });
         }
         catch (Exception exception)
         {
