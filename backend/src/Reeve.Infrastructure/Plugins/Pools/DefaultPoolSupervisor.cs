@@ -72,7 +72,7 @@ internal sealed partial class DefaultPoolSupervisor(
         TaskCompletionSource signal;
         lock (gate)
         {
-            if (current is not { } replica || replica.ReplicaId != replicaId || abandoned is not { } pending)
+            if (Live() is not { } replica || replica.ReplicaId != replicaId || abandoned is not { } pending)
             {
                 return;
             }

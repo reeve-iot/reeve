@@ -701,17 +701,18 @@ backend, and it ends through `Environment.Exit`, so a thread of a plugin that ne
 the backend sees the session end it removes the replica from the published set and kills the process. A replica counts
 as published only while its session has not ended: from the moment the session ends, no lookup finds it and no call is
 sent to it, even before the supervisor has finished unpublishing it, so a caller that sees `session_ended` from a
-pending call also sees the replica as not running. It waits up to 5 s for the process to exit and signals the replica's
-`Lost` token when it has exited or the wait has passed, so a lease is released for a lost replica only once its process
-has exited, with one exception: a process that has not exited within the 5 s is logged at Error and its leases are
-released anyway, the one case in which a release can come while the process could still run. It starts another process
-after `RestartDelay`. `IPoolReplicas.Abandon` ends a published replica the same way when the backend decides the pool
-cannot be trusted: the replica's session is ended at once, so calls through the replica fail with `session_ended` and
-the pool's requests are no longer served, and the kill, the exit wait and the `Lost` signal follow. It returns without
-waiting and does nothing for a replica that is not published, which includes one whose supervisor is stopping: the
-supervisor unpublishes it before the stop. Each further consecutive failed start or early end doubles the delay up to
-`RestartDelayMax`; a session that was published for at least `StableAfter` before it ended resets the delay. A launcher
-or process failure is logged and counts as a failed start; it never stops the backend. The settings are in
+pending call also sees the replica as not running. The backend waits up to 5 s for the process to exit and signals the
+replica's `Lost` token when it has exited or the wait has passed, so a lease is released for a lost replica only once
+its process has exited, with one exception: a process that has not exited within the 5 s is logged at Error and its
+leases are released anyway, the one case in which a release can come while the process could still run. It starts
+another process after `RestartDelay`. `IPoolReplicas.Abandon` ends a published replica the same way when the backend
+decides the pool cannot be trusted: the replica's session is ended at once, so calls through the replica fail with
+`session_ended` and the pool's requests are no longer served, and the kill, the exit wait and the `Lost` signal follow.
+It returns without waiting and does nothing for a replica that is not published, which includes one whose session has
+ended and one whose supervisor is stopping: the supervisor unpublishes it before the stop. Each further consecutive
+failed start or early end doubles the delay up to `RestartDelayMax`; a session that was published for at least
+`StableAfter` before it ended resets the delay. A launcher or process failure is logged and counts as a failed start; it
+never stops the backend. The settings are in
 [configuration](../operations/configuration.md#the-default-pool-process).
 
 The session never runs plugin code on the thread that reads frames. A handler's cancellation token is cancelled

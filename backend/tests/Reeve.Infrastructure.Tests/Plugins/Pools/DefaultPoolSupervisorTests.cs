@@ -297,6 +297,34 @@ public sealed class DefaultPoolSupervisorTests
     }
 
     [Fact]
+    public async Task Abandoning_a_replica_whose_session_ended_does_nothing()
+    {
+        await using var rig = new SupervisorRig(options => options.HeartbeatSeconds = 30);
+        var livenessTimeout = TimeSpan.FromSeconds(90);
+        using var hold = rig.Time.HoldTimerDisposal(livenessTimeout);
+        await rig.StartAsync();
+        var (process, pool, replica) = await rig.PublishAsync(1);
+        var call = replica.Caller.CallAsync(
+            FakePool.ParkTarget,
+            new PoolEmpty(),
+            PoolProtocolJson.Default.PoolEmpty,
+            PoolProtocolJson.Default.PoolEmpty,
+            new PoolCallOptions(),
+            CancellationToken.None);
+        await pool.WaitForParkedAsync(1).WaitAsync(HangGuard);
+        process.ClosePoolSide();
+        await call.Invoking(task => task.WaitAsync(HangGuard)).Should().ThrowAsync<PoolCallException>();
+
+        rig.Supervisor.Abandon(replica.ReplicaId, "the lease check failed");
+        var lostYet = replica.Lost.IsCancellationRequested;
+
+        lostYet.Should().BeFalse();
+        rig.Logs.Entries.Should().NotContain(entry => entry.Message.Contains("is abandoned"));
+        hold.Dispose();
+        await LostAsync(replica);
+    }
+
+    [Fact]
     public async Task Abandoning_a_replica_twice_does_nothing_the_second_time()
     {
         await using var rig = new SupervisorRig();

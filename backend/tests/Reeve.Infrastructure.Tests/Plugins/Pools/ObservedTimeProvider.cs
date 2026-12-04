@@ -65,10 +65,7 @@ internal sealed class ObservedTimeProvider : FakeTimeProvider
                 waiters.Remove(waiter);
                 waiter.Signal.TrySetResult();
             }
-        }
 
-        lock (gate)
-        {
             return holds.TryGetValue(dueTime, out var hold) ? new HeldTimer(timer, hold) : timer;
         }
     }
