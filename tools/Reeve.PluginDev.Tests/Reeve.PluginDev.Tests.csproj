@@ -32,6 +32,9 @@
     <ProjectReference Include="..\Reeve.PluginDev\Reeve.PluginDev.csproj" />
     <ProjectReference Include="..\..\backend\tests\Fixtures\PluginWithObserver\PluginWithObserver.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\..\backend\tests\Fixtures\PluginWithObserverNoCheckpoint\PluginWithObserverNoCheckpoint.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\backend\tests\Fixtures\PluginForPool\PluginForPool.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\backend\tests\Fixtures\PluginWithBlocksOnly\PluginWithBlocksOnly.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\backend\tests\Fixtures\PluginWithThrowingFactory\PluginWithThrowingFactory.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <ItemGroup>

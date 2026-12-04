@@ -44,6 +44,8 @@ internal sealed class PooledPluginFactory(
 
     public IReadOnlyList<string> RequestedHosts => factory.RequestedHosts;
 
+    public bool SupportsConfigFlow => factory.SupportsConfigFlow;
+
     public IReevePlugin Create(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host) =>
         new PooledPlugin(instanceId, descriptor.PluginTypeId, assemblyPath, assemblySha256, config, host, replicas, calls, bindings, timeProvider, egress, loggerFactory, contractBound, budgets, handles);
 

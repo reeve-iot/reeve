@@ -92,6 +92,7 @@
     <Compile Include="..\Shared\ObservationTestPlugin.cs" Link="Shared\ObservationTestPlugin.cs" />
     <Compile Include="..\Shared\Pools\ProbeFile.cs" Link="Shared\Pools\ProbeFile.cs" />
     <Compile Include="..\Shared\Pools\PoolFixtureAssemblies.cs" Link="Shared\Pools\PoolFixtureAssemblies.cs" />
+    <Compile Include="..\Shared\Pools\DeclaredManifests.cs" Link="Shared\Pools\DeclaredManifests.cs" />
     <Compile Include="..\Reeve.Infrastructure.Tests\Plugins\Pools\Pooled\PoolHostFakes.cs" Link="Shared\Pools\PoolHostFakes.cs" />
     <Compile Include="..\Reeve.Infrastructure.Tests\Plugins\Pools\Pooled\RecordingLogger.cs" Link="Shared\Pools\RecordingLogger.cs" />
     <Compile Include="..\Reeve.Infrastructure.Tests\Plugins\Pools\Pooled\CapturingPoolLauncher.cs" Link="Shared\Pools\CapturingPoolLauncher.cs" />

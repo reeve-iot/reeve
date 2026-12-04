@@ -62,9 +62,8 @@ internal sealed class PooledRig : IAsyncDisposable
         backendCaller = new GatedPoolCaller(Pair.A, Time);
         Calls = new RecordingPoolCaller(backendCaller);
         Replicas = new FixedReplicas(new PoolReplica(PoolIds.Default, ReplicaId, Environment.ProcessId, Calls, lost.Token));
-        var assemblyPath = PoolFixtureAssemblies.PathOf("PluginForPool");
-        Descriptor = new PluginTypeDescriber().Describe(new DescribeTypeRequest(assemblyPath, FixtureTypeId));
-        Factory = new PooledPluginFactory(Descriptor, assemblyPath, "sha", Replicas, new PoolCalls(() => Replicas), Bindings, Time, PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3), PooledTestBudgets.Defaults, Handles);
+        Descriptor = new PluginTypeDescriber().Describe(new DescribeTypeRequest(PoolFixtureAssemblies.PathOf("PluginForPool"), FixtureTypeId));
+        Factory = FactoryOf(Descriptor);
         foreach (var endpoints in hostSets?.Invoke(this) ?? [])
         {
             endpoints.Register(Pair.A, ReplicaId);
@@ -100,6 +99,9 @@ internal sealed class PooledRig : IAsyncDisposable
     public PluginTypeDescriptor Descriptor { get; }
 
     public PooledPluginFactory Factory { get; }
+
+    public PooledPluginFactory FactoryOf(PluginTypeDescriptor descriptor) =>
+        new(descriptor, PoolFixtureAssemblies.PathOf("PluginForPool"), "sha", Replicas, new PoolCalls(() => Replicas), Bindings, Time, PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3), PooledTestBudgets.Defaults, Handles);
 
     public static async Task<PooledRig> StartAsync(PoolSessionOptions? sessionOptions = null, IPooledBindingCleanup? cleanup = null, Func<PooledRig, IEnumerable<IPoolHostEndpoints>>? hostSets = null)
     {

@@ -286,6 +286,14 @@ ordinally, and a different build is refused. The pool executable therefore ships
 and nothing outside the repository may launch it or talk to it. A change to a frame or message needs no
 compatibility shim, because the two sides are never different builds.
 
+One part of what the protocol carries is a contract. The records `PluginDeclaration` holds, the factory descriptor, the
+parts descriptor and every record they reach, are persisted in a native plugin's `reeve-plugin.json` under
+`declared.schemaVersion`, and a plugin author's tool writes them for a release that is read long after the build that
+wrote it. These records grow only by members a reader can do without, and the strict reader, which requires every
+member of schema version 1, exempts such a member from its required set when the member is added. A member a reader
+needs raises `PluginDeclarationSchema.Minimum`, so a reader refuses a section packed before the change instead of
+misreading it.
+
 ### A pool retires a load context, it never only unloads it
 
 Pool code ends a `PoolPluginLoadContext` through `Retire`, which unloads the context and releases `System.Text.Json`'s

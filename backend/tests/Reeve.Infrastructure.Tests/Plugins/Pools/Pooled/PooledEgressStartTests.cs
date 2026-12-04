@@ -346,7 +346,7 @@ public sealed class PooledEgressStartTests
         }
 
         private static PluginTypeDescriptor Descriptor() =>
-            new("p.type", new PluginFactoryDescriptor("Fixture", "A fixture", PluginCategory.InputOutput, [], [], [], [], []), new PluginPartsDescriptor([], [], []));
+            new("p.type", new PluginFactoryDescriptor("Fixture", "A fixture", PluginCategory.InputOutput, [], [], [], [], [], false), new PluginPartsDescriptor([], [], []));
     }
 
     private sealed class Replica(PoolReplica current) : IPoolReplicas

@@ -5,6 +5,9 @@ using Microsoft.Extensions.Logging;
 using Reeve.Application.Plugins.Validation;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Validation;
+using Reeve.PluginDev.Declare;
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Plugins.Declarations;
 
 namespace Reeve.PluginDev;
 
@@ -32,6 +35,18 @@ internal static class ValidateCommand
         {
             log.LogError("DLL not found: {Path}", dllPath);
             return 2;
+        }
+
+        try
+        {
+            PluginManifestLimits.Refuse(await File.ReadAllTextAsync(manifestPath));
+        }
+        catch (Reeve.Application.Plugins.PluginInstallFailedException ex)
+        {
+            var tooLarge = new PreflightValidationFailure(ex.Reason, new[] { ex.Message });
+            log.LogWarning("Pre-flight rejected: {Code} — {Details}", tooLarge.Code, string.Join("; ", tooLarge.Details));
+            Console.WriteLine(JsonSerializer.Serialize(tooLarge));
+            return 3;
         }
 
         PreflightManifest manifest;
@@ -129,10 +144,19 @@ internal static class ValidateCommand
             return 3;
         }
 
-        if (await InstallerRefusalAsync(manifestPath, dllPath) is { } refusedByInstaller)
+        var (refusedByInstaller, document) = await InstallerRefusalAsync(manifestPath, dllPath);
+        if (refusedByInstaller is not null)
         {
             log.LogWarning("Pre-flight rejected: {Code} — {Details}", refusedByInstaller.Code, string.Join("; ", refusedByInstaller.Details));
             Console.WriteLine(JsonSerializer.Serialize(refusedByInstaller));
+            return 3;
+        }
+
+        if (document!.DeclaredProblem is { } declaredProblem)
+        {
+            var invalid = new PreflightValidationFailure(DeclarationInvalid, new[] { declaredProblem });
+            log.LogWarning("Declaration rejected: {Code} — {Details}", invalid.Code, string.Join("; ", invalid.Details));
+            Console.WriteLine(JsonSerializer.Serialize(invalid));
             return 3;
         }
 
@@ -142,6 +166,13 @@ internal static class ValidateCommand
         switch (result)
         {
             case PreflightValidationResult.Success:
+                if (!parsed.ContainsKey("metadata-only") && DeclarationRefusal(dllPath, manifest.PluginTypeId, document.Declared) is { } refusedByDeclaration)
+                {
+                    log.LogWarning("Declaration rejected: {Code} — {Details}", refusedByDeclaration.Code, string.Join("; ", refusedByDeclaration.Details));
+                    Console.WriteLine(JsonSerializer.Serialize(refusedByDeclaration));
+                    return 3;
+                }
+
                 log.LogInformation("Pre-flight OK.");
                 Console.WriteLine("{\"status\":\"ok\"}");
                 return 0;
@@ -155,9 +186,31 @@ internal static class ValidateCommand
         }
     }
 
+    internal const string DeclarationInvalid = "declaration_invalid";
+    internal const string DeclarationMismatch = "declaration_mismatch";
+    internal const string DeclarationFailed = "declaration_failed";
+
+    private static PreflightValidationFailure? DeclarationRefusal(string dllPath, string pluginTypeId, PluginDeclaration? declared)
+    {
+        PluginDeclaration described;
+        try
+        {
+            described = BuildDeclaration.Describe(dllPath, pluginTypeId, HostClosure.OfThisProcess());
+        }
+        catch (DeclareException ex)
+        {
+            return new PreflightValidationFailure(DeclarationFailed, new[] { ex.Message });
+        }
+
+        return declared is not null && PluginDeclarations.FirstDifference(described, declared) is { } path
+            ? new PreflightValidationFailure(
+                DeclarationMismatch, new[] { $"The manifest's declaration differs from the code at {path}. Pack the plugin again." })
+            : null;
+    }
+
     internal const string SourceSha256Placeholder = "REPLACED_BY_CI";
 
-    private static async Task<PreflightValidationFailure?> InstallerRefusalAsync(string manifestPath, string dllPath)
+    private static async Task<(PreflightValidationFailure? Refusal, PluginRepositoryService.ManifestDocument? Document)> InstallerRefusalAsync(string manifestPath, string dllPath)
     {
         var manifest = JsonNode.Parse(await File.ReadAllTextAsync(manifestPath))!.AsObject();
         if (!manifest.ContainsKey("builds") && manifest["sha256"] is JsonValue placeholder
@@ -168,12 +221,11 @@ internal static class ValidateCommand
 
         try
         {
-            PluginRepositoryService.ParseManifest(manifest.ToJsonString());
-            return null;
+            return (null, PluginRepositoryService.ParseManifest(manifest.ToJsonString()));
         }
         catch (Reeve.Application.Plugins.PluginInstallFailedException ex)
         {
-            return new PreflightValidationFailure(ex.Reason, new[] { ex.Message });
+            return (new PreflightValidationFailure(ex.Reason, new[] { ex.Message }), null);
         }
     }
 }

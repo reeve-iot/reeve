@@ -9,8 +9,10 @@ can install through the marketplace UI. The kit has three parts:
 2. **A reload loop.** `reeve-plugindev watch` rebuilds on file change and drives the host's existing reload endpoint,
    so the development loop matches the production reload path.
 3. **Pre-flight validation.** The host runs it before it loads a candidate, and `reeve-plugindev validate` runs it
-   locally. It uses `MetadataLoadContext` and never executes plugin code, so it catches a missing factory, a manifest
-   mismatch or a version mismatch before the running instance is stopped.
+   locally. Its pre-flight uses `MetadataLoadContext`, and its default mode then loads the plugin in the tool's own
+   process to compare the manifest's `declared` section with the code; `--metadata-only` runs no plugin code. It
+   catches a missing factory, a manifest mismatch, a version mismatch or a stale declaration before the running
+   instance is stopped.
 
 ## Prerequisites
 
@@ -51,9 +53,15 @@ whose `capabilities[]` is already populated.
 ```bash
 dotnet new reeve-plugin --kind=Input --name=MyWeatherInput --companyName=Acme
 cd MyWeatherInput
+dotnet tool restore
 dotnet build
 dotnet test tests/
 ```
+
+The generated project pins `Reeve.PluginDev` in `.config/dotnet-tools.json`, and every build runs
+`reeve-plugindev declare` on the copy of `reeve-plugin.json` in the build output. That copy gains the `declared`
+section the backend reads from your code; the manifest in the project is not written. A build without the restored
+tool fails and names `dotnet tool restore`.
 
 The project builds `Reeve.Plugins.MyWeatherInput.dll`. The smoke test under `tests/` uses the `PluginHarness`
 (from `Reeve.PluginAuthoring.TestKit`) to load your DLL in-process, in a load context of its own, and assert that
@@ -62,14 +70,15 @@ commands below run from the `MyWeatherInput` folder.
 
 ## Step 3 — Hot-reload against a running backend
 
-Install the dev tool, at the version of the SDK the plugin builds against (the `Reeve.PluginAbstractions` version in
-`MyWeatherInput.csproj`) or newer:
+The generated project pins the dev tool in `.config/dotnet-tools.json`, at a version no older than the SDK the plugin
+builds against, and the `dotnet tool restore` of Step 2 installed it. Run it through the project's tool manifest:
 
 ```bash
-dotnet tool install -g Reeve.PluginDev
+dotnet tool run reeve-plugindev --help
 ```
 
-To pin it per repository instead, see [the CLI reference](plugin-dev-cli.md#install).
+The commands below are written as `reeve-plugindev ...`; run each as `dotnet tool run reeve-plugindev ...` in the
+project. To install the tool globally instead, see [the CLI reference](plugin-dev-cli.md#install).
 
 `watch` rebuilds your project and asks the backend to reload the instance from the DLL the backend itself
 loaded, so the backend has to load your build output. Run it from source with its bundled plugin directory
@@ -115,9 +124,11 @@ reeve-plugindev validate \
 
 The validator runs the manifest through the parser the backend's install uses, then the same
 `MetadataLoadContext`-based pre-flight the host's reload runs, so "passes locally" implies that the install
-accepts the manifest and that the reload pre-flight passes. A source manifest's placeholder `sha256` (`REPLACED_BY_CI`) is replaced
-by the hash of `--dll` before the parse. A `Trigger` or `Block` plugin, which has no `IPluginFactory`, passes when
-it exports its registration.
+accepts the manifest and that the reload pre-flight passes. A source manifest's placeholder `sha256`
+(`REPLACED_BY_CI`) is replaced by the hash of `--dll` before the parse. A `declared` section the install refuses is
+refused in both modes. By default the tool also loads the plugin in its own process, describes it and compares the
+result with the section (`declaration_mismatch`, `declaration_failed`); add `--metadata-only` to run no plugin code.
+A `Trigger` or `Block` plugin, which has no `IPluginFactory`, passes when it exports its registration.
 
 ## Step 5 — Publish to an OCI registry
 

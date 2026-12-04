@@ -37,7 +37,8 @@ public sealed class PluginTypeDescriptorStoreTests
         [new PluginDiscoveryMatcher("mdns", new Dictionary<string, string> { ["service"] = "_acme._tcp" }, null)],
         ["devices.read"],
         ["Switch"],
-        ["example.org"]),
+        ["example.org"],
+        false),
         new PluginPartsDescriptor([], [], []));
 
     private static PluginTypeDescriptorRecord OtherBuildRow(PluginTypeDescriptor descriptor) => new()

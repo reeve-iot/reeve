@@ -35,6 +35,43 @@ public sealed class PluginTypeDescriberTests : IDisposable
         factory.RequestedPermissions.Should().Equal("devices.read");
         factory.RequestedDeviceTypes.Should().Equal("Switch");
         factory.RequestedHosts.Should().Equal("example.org");
+        factory.SupportsConfigFlow.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Parts_are_described_in_id_order()
+    {
+        var parts = new PluginTypeDescriber().Describe(new DescribeTypeRequest(PoolFixtureAssemblies.PathOf("PluginForPool"), "pool-fixture")).Parts;
+
+        parts.Blocks.Should().HaveCountGreaterThan(1);
+        parts.Triggers.Should().HaveCountGreaterThan(1);
+        parts.AlertSubscribers.Should().HaveCountGreaterThan(1);
+        parts.Blocks.Select(block => block.BlockTypeId).Should().BeInAscendingOrder(StringComparer.Ordinal);
+        parts.Triggers.Select(trigger => trigger.TriggerTypeId).Should().BeInAscendingOrder(StringComparer.Ordinal);
+        parts.AlertSubscribers.Select(subscriber => subscriber.TypeName).Should().BeInAscendingOrder(StringComparer.Ordinal);
+    }
+
+    [Fact]
+    public void A_factory_with_a_start_step_supports_the_config_flow_and_one_without_does_not()
+    {
+        var path = PoolFixtureAssemblies.PathOf("PluginForPool");
+
+        new PluginTypeDescriber().Describe(new DescribeTypeRequest(path, "pool-fixture")).Factory!.SupportsConfigFlow.Should().BeTrue();
+        new PluginTypeDescriber().Describe(new DescribeTypeRequest(path, "pool-fixture-no-flows")).Factory!.SupportsConfigFlow.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Exported_type_ids_lists_every_factory_of_the_assembly()
+    {
+        var ids = new PluginTypeDescriber().ExportedTypeIds(PoolFixtureAssemblies.PathOf("PluginForPool"));
+
+        ids.Should().Equal("pool-fixture", "pool-fixture-json", "pool-fixture-bare", "pool-fixture-no-flows", "pool-fixture-repair");
+    }
+
+    [Fact]
+    public void Exported_type_ids_is_empty_for_an_assembly_without_a_registration()
+    {
+        new PluginTypeDescriber().ExportedTypeIds(PoolFixtureAssemblies.PathOf("PluginWithBlocksOnly")).Should().BeEmpty();
     }
 
     [Fact]

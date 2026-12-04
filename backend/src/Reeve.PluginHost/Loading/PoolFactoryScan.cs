@@ -30,6 +30,9 @@ public static partial class PoolFactoryScan
             $"The assembly {assembly.GetName().Name} exports no plugin type '{pluginTypeId}'. Exported types: {names}.");
     }
 
+    public static IReadOnlyList<string> TypeIds(Assembly assembly) =>
+        Factories(assembly).Select(ReadId).ToList();
+
     public static IPluginFactory? FindOrNone(Assembly assembly, string pluginTypeId) =>
         TypesAssignableTo(assembly, typeof(IPluginRegistration)).Length == 0 ? null : Find(assembly, pluginTypeId);
 

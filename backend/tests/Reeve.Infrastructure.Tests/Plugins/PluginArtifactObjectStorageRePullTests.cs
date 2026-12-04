@@ -378,6 +378,24 @@ public sealed class PluginArtifactObjectStorageRePullTests : IDisposable
         await ociClient.DidNotReceiveWithAnyArgs().PullBlobAsync(default!, default!, default, default, default);
     }
 
+    [Fact]
+    public async Task A_replica_restores_an_installed_version_whose_declaration_has_a_problem()
+    {
+        var manifest = ManifestJson(Version, ModuleDigest).Replace("\"loader\"", "\"declared\": { \"schemaVersion\": 1 }, \"loader\"", StringComparison.Ordinal);
+        SeedRepository(PluginRepositoryProvider.Oci, OciSlug());
+        SeedRelease(Version, manifest, OciReference(), LayerBlobDigest);
+        SeedInstallation(Version, LayerBlobDigest, manifest);
+        await StoreAsync(LayerBlobDigest, LayerBlob);
+
+        var directory = await CreateService().EnsureArtifactPresentAsync(repoId, Version, CancellationToken.None);
+
+        (await ReadModuleAsync(directory)).Should().Equal(Module);
+        var restored = InstalledPluginManifest.TryRead(directory);
+        restored.Should().NotBeNull();
+        restored!.Declared.Should().BeNull();
+        restored.DeclaredProblem.Should().NotBeNullOrEmpty();
+    }
+
     private sealed class CountingTrustedKeysSource(TrustedKeysConfig config) : ITrustedKeysSource
     {
         public int Reads { get; private set; }
