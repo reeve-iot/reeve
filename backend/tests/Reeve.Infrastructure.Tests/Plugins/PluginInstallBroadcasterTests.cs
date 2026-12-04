@@ -517,6 +517,56 @@ public sealed class PluginInstallBroadcasterTests
     }
 
     [Fact]
+    public async Task A_late_commit_that_races_a_peer_uninstall_leaves_no_block_of_the_uninstalled_type_registered()
+    {
+        var hangGuard = TimeSpan.FromSeconds(60);
+        const string blockTypeId = "pool-fixture.echo";
+        using var root = new InstallRootFixture("orphan-driver");
+        var state = new TestTombstoneReader("orphan-driver");
+        var wasm = Substitute.For<IWasmRegistryReconciler>();
+        wasm.IsRegisteredFromDirectory("orphan-driver", root.TypeDirectory).Returns(true);
+        var deleter = Substitute.For<IPluginInstalledArtifactDeleter>();
+        deleter.TryDeleteInstalledArtifactsBefore("orphan-driver", Arg.Any<DateTimeOffset>()).Returns(1);
+        using var rig = new Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.PooledPartsRig("orphan-driver");
+        rig.Types.Parts = (_, _, _) => Task.FromResult(
+            Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.PooledPartsRig.Parts(
+                Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.PooledPartsRig.FixtureBlock(blockTypeId)));
+        var registrar = rig.Registrar([rig.Owner("orphan-driver")]);
+        var liveRuns = new Reeve.Tests.Shared.TestBlockRetirements.ScriptedLiveRuns([]) { Gate = new TaskCompletionSource() };
+        var records = Reeve.Tests.Shared.TestPluginRuntimeRecords.Create();
+        var activationGate = new PluginTypeActivationGate();
+        var retirements = Reeve.Tests.Shared.TestBlockRetirements.Create(rig.Blocks, records, liveRuns, gate: activationGate);
+        var removed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        records.Changed += typeId =>
+        {
+            if (records.Read(typeId).Retirement?.Result == BlockRetirementResult.Removed)
+                removed.TrySetResult();
+        };
+        var release = new HeldRelease(rig.Release(
+            rig.Types, new Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.RecordingScopes(), registrar,
+            NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeRelease>.Instance), hangGuard);
+        var broadcaster = Build(reconciler: wasm, scopeFactory: ScopeFactoryWithTombstoneReader(state),
+            lockProvider: GrantingLockProvider(), artifactDeleter: deleter, pluginsOptions: root.Options, runtimeRecords: records,
+            activationGate: activationGate, blockRetirements: retirements, pooledTypeRelease: release);
+
+        var commitEntry = await rig.Gate.EnterAsync("orphan-driver", CancellationToken.None);
+        var commit = Task.Run(() => registrar.RegisterAtBootAsync(CancellationToken.None));
+        var sweep = Task.Run(() => Sweep(broadcaster, state));
+        await release.Reached.WaitAsync(hangGuard);
+
+        commitEntry.Dispose();
+        await commit.WaitAsync(hangGuard);
+        release.Proceed();
+        await sweep.WaitAsync(hangGuard);
+
+        retirements.RetiringOwnerOf(blockTypeId).Should().Be(
+            "orphan-driver", "the commit finished before the owner was forgotten, so the retirement has to find its block");
+        liveRuns.Gate.SetResult();
+        await removed.Task.WaitAsync(hangGuard);
+        rig.Blocks.Find(blockTypeId).Should().BeNull();
+    }
+
+    [Fact]
     public async Task A_sweep_whose_lock_was_lost_deletes_nothing_and_asks_to_be_retried()
     {
         using var root = new InstallRootFixture("orphan-driver");
@@ -1051,6 +1101,25 @@ public sealed class PluginInstallBroadcasterTests
         var factory = Substitute.For<IServiceScopeFactory>();
         factory.CreateScope().Returns(scope);
         return factory;
+    }
+
+    private sealed class HeldRelease(Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledTypeRelease inner, TimeSpan hangGuard)
+        : Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledTypeRelease
+    {
+        private readonly TaskCompletionSource reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly ManualResetEventSlim proceed = new();
+
+        public Task Reached => reached.Task;
+
+        public void Proceed() => proceed.Set();
+
+        public void Release(string pluginTypeId)
+        {
+            reached.TrySetResult();
+                if (!proceed.Wait(hangGuard))
+                throw new TimeoutException("The test never let the held release go on.");
+            inner.Release(pluginTypeId);
+        }
     }
 
     private sealed class TestTombstoneReader(params string[] typeIds) : IPluginUninstallTombstoneReader
