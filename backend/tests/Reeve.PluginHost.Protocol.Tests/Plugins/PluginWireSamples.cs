@@ -110,6 +110,10 @@ internal static class PluginWireSamples
         Add("populated", new BlockSecretRevealRequest(InstanceId, InstanceId, "Headers"), json.BlockSecretRevealRequest);
         Add("populated", new BlockSecretRevealResponse(new Dictionary<string, string> { ["Authorization"] = "plain" }), json.BlockSecretRevealResponse);
         Add("unchanged", new BlockSecretRevealResponse(null), json.BlockSecretRevealResponse);
+        Add("populated", new TriggerArmRequest("reeve.demo.trigger", InstanceId, new Dictionary<string, string> { ["host"] = "x" }), json.TriggerArmRequest);
+        Add("unconfigured", new TriggerArmRequest("reeve.demo.trigger", InstanceId, new Dictionary<string, string>()), json.TriggerArmRequest);
+        Add("populated", new TriggerFireRequest(InstanceId, "event:cam|obs:1", blockInputs), json.TriggerFireRequest);
+        Add("bare", new TriggerFireRequest(InstanceId, null, null), json.TriggerFireRequest);
         return entries;
     }
 }

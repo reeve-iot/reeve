@@ -822,28 +822,29 @@ type's metadata.
 
 ### A type scope is the pool's home of code that is not an instance
 
-A type scope is where the pool runs plugin code of a listed type that is not an instance. The configuration, repair
-and action flow steps of a listed type run in the pool through type scopes ([flows of a pooled
+A type scope is where the pool runs plugin code of a listed type that is not an instance. The configuration, repair and
+action flow steps of a listed type run in the pool through type scopes ([flows of a pooled
 type](#flows-of-a-pooled-type)), and so do its workflow blocks
 ([registration](#the-workflow-blocks-of-a-pooled-type-are-registered-from-the-description),
 [execution](#a-workflow-block-executes-in-a-type-scope)): `PoolEndpointSets.Types`, the list of endpoint sets that may
-call into scopes, holds `FlowTypeEndpoints` and `BlockTypeEndpoints`. The workflow trigger types of a listed type are
-registered in the backend from the pool's description ([registration][trigger-registration]), and the trigger such a
-type creates fails its start. The alert subscribers of a listed type run in the backend. The
-pool answers no target that runs the code of a trigger or of an alert subscriber through a scope. The backend opens and
-closes a scope with three targets, each answered `PoolEmpty`: `plugin.scope.open` carries an `OpenScopeRequest` of the
-binding id, the subject id and a `ScopeGrant`, `plugin.scope.close` carries a `ScopeRef` of the binding id, and
-`plugin.type.release` carries a `TypeReleaseRequest` of the plugin type id. A scope is addressed by its binding id, as
-an instance is, and its host services are built from the grant for the owner `PoolOwners.Type` of the plugin type,
-with an identity that is not an instance's (`HostCallIdentity.ForInstance` is false). An endpoint set registers its
-targets through `PoolTypeHost.Handle` and is given the session's instance host beside the type host, so that a handler
-can find the running instance whose id a scope has as its subject. `Handle` takes an optional function that maps an
-exception of the handler to the failure the caller gets; it never sees the refusals made before the handler runs. A
-scope can own objects (`PoolTypeScope.OwnAsync`, for something that lives as long as the scope, such as a subscriber):
-at close they are disposed in reverse order, each once, after the running calls ended or the wait elapsed and before
-the host services are disposed, and one that fails is logged and stops no other. `OwnAsync` on a closed scope awaits
-the object's dispose, logs a failure of it, and then throws `ObjectDisposedException`, once; the handler that calls it
-is a counted call, so the scope's claim covers the dispose.
+call into scopes, holds `FlowTypeEndpoints`, `BlockTypeEndpoints` and `TriggerTypeEndpoints`. The workflow trigger types
+of a listed type are registered in the backend from the pool's description ([registration][trigger-registration]), and
+the pool arms and stops a trigger under a scope ([a workflow trigger runs in a type scope][trigger-scope]); the backend
+does not call those targets, so the trigger a pooled factory creates fails its start. The alert subscribers of a listed
+type run in the backend, and the pool answers no target that runs the code of an alert subscriber through a scope. The
+backend opens and closes a scope with three targets, each answered `PoolEmpty`: `plugin.scope.open` carries an
+`OpenScopeRequest` of the binding id, the subject id and a `ScopeGrant`, `plugin.scope.close` carries a `ScopeRef` of
+the binding id, and `plugin.type.release` carries a `TypeReleaseRequest` of the plugin type id. A scope is addressed by
+its binding id, as an instance is, and its host services are built from the grant for the owner `PoolOwners.Type` of the
+plugin type, with an identity that is not an instance's (`HostCallIdentity.ForInstance` is false). An endpoint set
+registers its targets through `PoolTypeHost.Handle` and is given the session's instance host beside the type host, so
+that a handler can find the running instance whose id a scope has as its subject. `Handle` takes an optional function
+that maps an exception of the handler to the failure the caller gets; it never sees the refusals made before the handler
+runs. A scope can own objects (`PoolTypeScope.OwnAsync`, for something that lives as long as the scope, such as a
+subscriber): at close they are disposed in reverse order, each once, after the running calls ended or the wait elapsed
+and before the host services are disposed, and one that fails is logged and stops no other. `OwnAsync` on a closed scope
+awaits the object's dispose, logs a failure of it, and then throws `ObjectDisposedException`, once; the handler that
+calls it is a counted call, so the scope's claim covers the dispose.
 
 The flow targets are the eight names of `FlowTargets`. Six run under a type scope: `plugin.config.start`,
 `plugin.config.submit` and `plugin.config.ended`, `plugin.repair.start` and `plugin.repair.submit`, and
@@ -1308,6 +1309,7 @@ each other. See [known limitations][pool-egress-limits] for the consequences for
 
 [pool-egress-limits]: security/known-limitations.md#a-plugin-in-the-default-pool-reaches-the-network-through-the-proxy-only-by-its-vended-client
 [trigger-registration]: #the-workflow-trigger-types-of-a-pooled-type-are-registered-from-the-description
+[trigger-scope]: #a-workflow-trigger-runs-in-a-type-scope
 
 ### A listed type starts through the pool
 
@@ -1716,6 +1718,7 @@ The remaining contracts are proven on one side of the boundary, with the other s
 | Execution holds no more than sixteen places per type, opens one scope per run and type, and is not cut by a deadline | `PooledWorkflowBlockPluginTests` |
 | The pool converts inputs by their port types and writes outputs as JSON | `PoolBlockValuesTests` |
 | The failure kinds, the secret reveal and the block's context are the ones in this section | `BlockTypeEndpointsTests`, `BlockHostEndpointsTests` |
+| A trigger arms, fires and stops in a type scope as [a workflow trigger runs in a type scope][trigger-scope] describes | `TriggerTypeEndpointsTests`, `TriggerWireTests` |
 | No workflow starts, resumes or recovers while the boot pass holds | `ReeveWorkflowExecutionGateTests`, `BootHeldRecoveryStoreTests` |
 
 ### The workflow trigger types of a pooled type are registered from the description
@@ -1757,6 +1760,61 @@ lanes to sync, which stops every arm whose type is no longer registered. An upda
 the next sync, not at once. Until the registrar has registered a pooled owner's trigger types, because the boot pass has
 not reached it or its describe failed, the ids are unknown to the registry: a save of an automation that uses one is
 refused, and its stored configuration is shown as stored.
+
+### A workflow trigger runs in a type scope
+
+`plugin.trigger.arm` creates a trigger in a type scope and starts it, and `plugin.trigger.stop` stops it. Both are
+answered by `TriggerTypeEndpoints` of `PoolEndpointSets.Types`, run under the scope's binding and count as one call of
+the scope. The arm carries a `TriggerArmRequest` of the trigger type id, the owner's user id and the trigger's
+configuration, which the backend has already decrypted: the request prints the trigger type id, the owner and the
+configuration's key names, never a value. Both targets answer `PoolEmpty`. There is no dispose target: closing the scope
+disposes the trigger.
+
+The pool reads the trigger factories of a context once, as it reads block factories: `TriggerTypeEndpoints` keeps them
+in a `ConditionalWeakTable` keyed by the context, read from every `ITriggerPluginRegistration` of the assembly. A
+registration that throws while it lists its triggers fails the call `factory_failed`, naming the registration class,
+and stores nothing, so the next call reads again. A trigger type id none of the factories has is answered
+`trigger_unknown`. A failure of the plugin is answered as every plugin failure is (`plugin_failed`,
+`plugin_not_supported` or `plugin_argument_invalid`, by the exception's type), its message cut with
+`PoolCallLimits.CutMessage`.
+
+A scope holds at most one arm. A second arm of a binding, also while the first one is still starting, is refused
+`plugin_argument_invalid`; an arm that failed or was cancelled leaves the binding free to arm again, and a trigger that
+was stopped does not (the next arm of that binding is refused until the scope is closed). The handler calls
+`Create(config)` of the factory, builds the engine's `TriggerContext` with the owner's id and the fire callback below,
+and awaits `StartAsync(context, lifetime)`. A trigger whose `Create` or `StartAsync` throws is disposed without a stop,
+because it never started.
+
+The `lifetime` token is the arm's own, not the call's. It is cancelled when the arm is stopped or disposed, and by the
+arm call's token only while the arm call runs, so a trigger that keeps the token for its timers and loops finds it live
+after the arm was answered. In the backend the token a trigger's `StartAsync` receives is linked to the trigger lane
+and is not cancelled when the trigger is stopped; in the pool it is, before `StopAsync` is called. The pool cancels a
+token the way the session cancels its own: the cancellation runs on the thread pool and a failure of it is logged.
+
+When `StartAsync` returns and the call's token was not cancelled meanwhile, the arm is handed to the scope with
+`OwnAsync`. When the call was cancelled meanwhile, the pool stops and disposes the trigger at once, as soon as the
+plugin's `StartAsync` returned, and keeps no arm. An arm that finishes starting after its scope closed is disposed by
+`OwnAsync` the same way, and the handler then does nothing more.
+
+`plugin.trigger.stop` cancels the lifetime and calls the trigger's `StopAsync` once; a second stop awaits the first and
+calls nothing, and a binding without an arm answers success. A scope close runs `StopAsync` before `DisposeAsync` on a
+trigger that was not stopped and runs `DisposeAsync` alone on one that was. A failure of one step is logged through the
+scope's logger and does not skip the next.
+
+The fire callback is what the plugin calls through `TriggerContext.FireAsync`, from any thread and from the moment the
+context exists, also while `StartAsync` is still running. It writes the payload and sends `host.trigger.fire` with a
+`TriggerFireRequest` of the scope's subject id, the fire key and the payload, which prints the subject id and the
+payload's key names and never a key or a value. The call is ordered on the binding's lane, so the fires of one arm reach
+the backend in the order the plugin made them, as an in-process fire enqueues synchronously. A payload is written by
+the rules of the in-process bounds as far as the pool can apply them: a `DateTime` or a `DateTimeOffset` value is
+dropped and logged at Warning naming the key (a date does not survive a wait; the woken run carries no note of it,
+unlike the note the bounds write in process), every other value is written with `PluginValues.ToElement`, and one it
+refuses is dropped and logged at Warning naming the key and the CLR type. A date inside a nested object crosses as its
+ISO text. The backend applies `TriggerPayloadBounds` to what arrives.
+
+The callback completes normally whatever the host call did, except that the caller's own cancelled token is thrown on: a
+fire the backend refused, a fire over the one-call limit and a fire after the scope closed are dropped, and where the
+scope's logger still works a Warning with the reason is logged, never the payload.
 
 ### A pooled plugin's host services
 

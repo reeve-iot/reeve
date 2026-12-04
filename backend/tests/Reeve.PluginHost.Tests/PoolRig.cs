@@ -317,6 +317,13 @@ internal sealed class PoolRig : IAsyncDisposable
         return answers;
     }
 
+    public TriggerFireAnswers AnswerTriggerFires()
+    {
+        var answers = new TriggerFireAnswers();
+        Pair.A.Handle(TriggerHostTargets.Fire, PoolPluginJson.Default.TriggerFireRequest, PoolProtocolJson.Default.PoolEmpty, (request, _, _) => answers.AnswerAsync(request));
+        return answers;
+    }
+
     public Hold HoldDeviceEvents() => heldDeviceEvents = new Hold();
 
     public Hold HoldLogs() => heldLogs = new Hold();

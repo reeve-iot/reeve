@@ -118,6 +118,8 @@ namespace Reeve.PluginHost.Protocol.Plugins;
 [JsonSerializable(typeof(BlockExecuteResponse))]
 [JsonSerializable(typeof(BlockSecretRevealRequest))]
 [JsonSerializable(typeof(BlockSecretRevealResponse))]
+[JsonSerializable(typeof(TriggerArmRequest))]
+[JsonSerializable(typeof(TriggerFireRequest))]
 [JsonSerializable(typeof(StartInstanceResponse))]
 [JsonSerializable(typeof(InstanceMenu))]
 [JsonSerializable(typeof(MenuNavEntry))]
