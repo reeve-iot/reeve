@@ -2287,8 +2287,8 @@ The pool creates a stub at the first call, answers the same object afterwards an
 The interface `IOutputPluginLocator` needs no grant and is answered by the pool itself for an instance and for a type
 scope: it reads the pool's instance table at each call and returns the plugin objects of the running instances of the
 caller's own plugin type, an instance pinned to another version of the type included. Unlike the backend's locator it
-asks neither whether the replica is eligible nor whether an instance is admitted to dispatch, so on a fenced or
-draining replica it still returns the instances that run in its pool. `IHostTlsTrust` (facade `tls.trust`) is carried
+asks neither whether the replica is eligible nor whether an instance is admitted to dispatch, so on a fenced
+replica it still returns the instances that run in its pool. `IHostTlsTrust` (facade `tls.trust`) is carried
 for every binding whose backend host services hold the interface, and `IHttpEgress` only when the grant holds
 `http.outbound`, as [a pooled plugin's HTTP egress](#a-pooled-plugins-http-egress) describes; their four `host.*`
 targets are not in the table below.

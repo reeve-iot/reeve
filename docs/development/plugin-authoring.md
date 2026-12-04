@@ -272,7 +272,7 @@ subscriber but in another load context: use them inside the delivery that locate
 cross to them only through SDK interfaces such as `INotificationSink`, never by casting to a type of your own assembly.
 An instance pinned to another version of the type is returned too; to pick instances by class, compare
 `GetType().FullName`. Unlike in the backend, the pool's locator does not check whether the replica is eligible, so on
-a fenced or draining replica it still returns the instances that run in its pool.
+a fenced replica it still returns the instances that run in its pool.
 
 `IHostTlsTrust` is also baseline. A plugin that opens its own TLS connection passes its `ValidationCallback` (or `IsTrusted`, for a client that takes a predicate), so the connection trusts the system roots and then the operator's `Tls__TrustedCaCertificates` list. A wrong host name is never rescued by the list. The `http.outbound` client already applies it.
 
