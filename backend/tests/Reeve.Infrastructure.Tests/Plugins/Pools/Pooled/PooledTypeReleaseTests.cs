@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.PluginAbstractions;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
@@ -36,16 +37,53 @@ public sealed class PooledTypeReleaseTests : IDisposable
     [Fact]
     public async Task A_type_that_runs_in_a_pool_is_released_in_the_pool()
     {
-        new PooledTypeRelease(new FakePooledTypes("pool-fixture"), scopes, rig.Registrar(), log).Release("pool-fixture");
+        rig.Release(new FakePooledTypes("pool-fixture"), scopes, rig.Registrar(), log).Release("pool-fixture");
 
         (await scopes.Released.WaitAsync(HangGuard)).Should().Be("pool-fixture");
+    }
+
+    [Fact]
+    public async Task A_release_unregisters_the_owner_s_trigger_types_before_it_releases_the_context()
+    {
+        var factory = new PooledTriggerFactory(
+            rig.Owner(), PooledTriggerFactoryTests.Descriptor("pool-fixture.one"), InertTriggerServices.Create());
+        rig.TriggerTypes.TryRegisterOwned("pool-fixture", factory, out _);
+        rig.TriggerTypes.Register(new PlainTriggerFactory("plain.one"));
+        using var sync = rig.Reloader.SubscribeSyncRequests();
+        ITriggerPluginFactory? heldWhenReleased = factory;
+        var syncRequestedBeforeRelease = false;
+        var checking = new CheckingScopes(() =>
+        {
+            heldWhenReleased = rig.TriggerTypes.Find("pool-fixture.one");
+            syncRequestedBeforeRelease = sync.TryTake();
+        });
+
+        rig.Release(new FakePooledTypes("pool-fixture"), checking, rig.Registrar(), log).Release("pool-fixture");
+
+        await checking.Released.WaitAsync(HangGuard);
+        heldWhenReleased.Should().BeNull("the arms of the type must stop before its context is released");
+        rig.TriggerTypes.Find("plain.one").Should().NotBeNull();
+        syncRequestedBeforeRelease.Should().BeTrue("the lanes must be asked to sync before the context is released");
+    }
+
+    [Fact]
+    public void A_release_of_a_type_that_does_not_run_in_a_pool_leaves_the_trigger_registry_alone()
+    {
+        rig.TriggerTypes.TryRegisterOwned(
+            "elsewhere", new PlainTriggerFactory("elsewhere.one"), out _);
+        using var sync = rig.Reloader.SubscribeSyncRequests();
+
+        rig.Release(new FakePooledTypes("pool-fixture"), scopes, rig.Registrar(), log).Release("elsewhere");
+
+        rig.TriggerTypes.Find("elsewhere.one").Should().NotBeNull();
+        sync.TryTake().Should().BeFalse();
     }
 
     [Fact]
     public async Task The_release_of_an_uninstalled_type_reaches_the_pool_the_type_runs_in()
     {
         await using var pool = await ScopeRig.StartAsync();
-        var release = new PooledTypeRelease(new FakePooledTypes(ScopeRig.TypeId), pool.Scopes, rig.Registrar(), log);
+        var release = rig.Release(new FakePooledTypes(ScopeRig.TypeId), pool.Scopes, rig.Registrar(), log);
 
         release.Release(ScopeRig.TypeId);
 
@@ -55,7 +93,7 @@ public sealed class PooledTypeReleaseTests : IDisposable
     [Fact]
     public async Task An_uninstall_of_a_type_that_does_not_run_in_a_pool_releases_nothing()
     {
-        var release = new PooledTypeRelease(new FakePooledTypes("pool-fixture"), scopes, rig.Registrar(), log);
+        var release = rig.Release(new FakePooledTypes("pool-fixture"), scopes, rig.Registrar(), log);
         release.Release("elsewhere");
         release.Release("pool-fixture");
 
@@ -66,7 +104,7 @@ public sealed class PooledTypeReleaseTests : IDisposable
     public async Task A_release_that_fails_is_logged_and_does_not_fail_the_uninstall()
     {
         scopes.ReleaseFault = () => new InvalidOperationException("the pool is gone");
-        var release = new PooledTypeRelease(new FakePooledTypes("pool-fixture"), scopes, rig.Registrar(), log);
+        var release = rig.Release(new FakePooledTypes("pool-fixture"), scopes, rig.Registrar(), log);
 
         var act = () => release.Release("pool-fixture");
 
@@ -75,5 +113,35 @@ public sealed class PooledTypeReleaseTests : IDisposable
         await log.WhenLoggedAsync(LogLevel.Warning).WaitAsync(HangGuard);
 
         log.At(LogLevel.Warning).Should().ContainSingle().Which.Should().Contain("pool-fixture");
+    }
+
+    private sealed class CheckingScopes(Action onRelease) : IPooledScopes
+    {
+        private readonly TaskCompletionSource released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Released => released.Task;
+
+        public Task<PooledScope> OpenAsync(PooledScopeRequest request, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task ReleaseTypeAsync(string pluginTypeId, CancellationToken cancellationToken)
+        {
+            onRelease();
+            released.TrySetResult();
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class PlainTriggerFactory(string id) : ITriggerPluginFactory
+    {
+        public string TriggerTypeId { get; } = id;
+
+        public string DisplayName => TriggerTypeId;
+
+        public string Description => string.Empty;
+
+        public IReadOnlyCollection<PluginConfigField> ConfigurationSchema => [];
+
+        public ITriggerPlugin Create(IReadOnlyDictionary<string, string> config) => throw new NotSupportedException();
     }
 }

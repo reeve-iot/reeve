@@ -1,0 +1,14 @@
+namespace Reeve.PluginHost.Tests.Loading;
+
+internal sealed class EnvironmentMark : IDisposable
+{
+    private readonly string name;
+
+    public EnvironmentMark(string name, string value = "set")
+    {
+        this.name = name;
+        Environment.SetEnvironmentVariable(name, value);
+    }
+
+    public void Dispose() => Environment.SetEnvironmentVariable(name, null);
+}

@@ -328,11 +328,17 @@ Its `IPluginDrainable` works in a pool (see [limits of a pooled instance](#limit
 does `CanNegotiateAsync`; an open and a send of a WebRTC session end after 30 s and its close after 10 s (see [limits of
 a pooled instance](#limits-of-a-pooled-instance)). A signal you raise before `OpenWebRtcSessionAsync` returns reaches
 the viewer only when the open returns a session: the host hands nothing of a refused or failed open to the viewer. When
-the pool is lost the viewer of each open session is sent one `End` signal with the reason `Unknown`. The triggers and
-alert subscribers of a pooled type load and run in the backend, not in the pool; its workflow blocks (see [blocks of a
-pooled type](#blocks-of-a-pooled-type)), configuration flows, repair flows and instance action flows run in the pool,
-and a flow step there sees the same host services as in process except the ones that belong to an instance (see
-"Multi-step configuration"). Keep long-lived connections in the instance.
+the pool is lost the viewer of each open session is sent one `End` signal with the reason `Unknown`. The alert
+subscribers of a pooled type do not load in the backend: the pool describes them and each runs in a type scope of the
+pool, built from the host services, a logger factory and a logger only. The bus queues an alert for it instead of
+awaiting the subscriber, so `PublishAsync` has returned before the subscriber ran, order per subscriber is kept, and an
+alert is lost when the pool is down, 64 alerts already wait or the slot is replaced while they wait. Its trigger types
+are registered in the backend from the pool's description, under the rule that the id of a trigger type is its plugin's
+own (see [Triggers](../reference/automation-and-workflows.md#triggers)), and its triggers (see [triggers of a pooled
+type](#triggers-of-a-pooled-type)), workflow blocks (see [blocks of a pooled type](#blocks-of-a-pooled-type)),
+configuration flows, repair flows and instance action flows run in the pool. A flow step there sees the same host
+services as in process except the ones that belong to an instance (see "Multi-step configuration"). Keep long-lived
+connections in the instance.
 
 ### Reporting plugin issues
 
@@ -548,6 +554,55 @@ description the pool reads, so they differ from the same blocks in the backend i
 - One block whose shape is invalid, with a port type the platform does not know, an alias or a reserved name, keeps all
   blocks of the plugin out, as it does in the backend, while a block the block registry refuses, such as one that
   controls flow, or one whose input and output ports share a name, is refused alone.
+
+### Triggers of a pooled type
+
+The triggers of a plugin listed in `Plugins:Pools:Default:Types` run in the pool: the backend registers their types from
+the description the pool reads and arms each trigger in a scope of its own, so they differ from the same triggers in the
+backend in these ways.
+
+- The `CancellationToken` your `StartAsync` receives lives until the trigger is stopped or its scope closes. In the
+  backend it is not cancelled when the trigger is stopped; in the pool it is cancelled before `StopAsync` is called.
+- Your `ILogger` is the only host service of the scope: there is no facade, no egress gate and no other capability, as
+  in a WASM trigger, and its category is `WorkflowTrigger.<plugin type id>`. A client your trigger builds itself reaches
+  the network from the pool process, as it does from the backend.
+- The runner gives your `StartAsync` its usual 5 s. With no pool running the arm fails at once, and a pool that
+  restarts has each of its triggers armed again with a new `Create` and `StartAsync`, without an alert while it comes
+  back. A `StartAsync` that never returns is tried again at every pass and each try stays in the pool until it restarts.
+- After a pool restart the old trigger's `StopAsync` is never called, because its process died, and the new trigger is
+  created and started without it. Whatever your `StartAsync` registers elsewhere, such as a subscription at a remote
+  service, must tolerate being registered a second time.
+- A fire after the stop began is dropped and the call returns normally. Fires of one trigger reach the backend in the
+  order you made them.
+- A `DateTime` or `DateTimeOffset` value in a fire payload is dropped and logged at Warning naming the key, and the run
+  it wakes carries no note of it (in the backend the payload bounds write the reason into the run). Send a date as an
+  ISO string or a number. A date inside a nested object crosses as its ISO text.
+- A number in a fire payload arrives in the backend as a 64-bit integer when it is one and as a `double` otherwise, and
+  a payload fits one call of about a mebibyte of JSON.
+- A fire that cannot be delivered, because the backend refused it, it is over the limit or its scope closed, is dropped
+  and `FireAsync` returns normally with a Warning in the log, and only your own cancelled token is thrown on.
+- A fire made after a start of the backend starts a run that is skipped, not queued, until the backend has finished
+  registering the blocks, trigger types and alert subscribers of every pooled plugin, not only yours. A pooled plugin
+  whose description failed is registered later and is not waited for.
+- A trigger type id must be your plugin's own: an id that a built-in, WASM or in-process type or another plugin holds
+  is refused for your plugin alone and its other trigger types are registered.
+- An update of your plugin restarts its armed triggers on the new version at the next sync, without a restart of the
+  backend, and an uninstall stops them.
+
+### Alert subscribers of a pooled type
+
+The alert subscribers of a plugin listed in `Plugins:Pools:Default:Types` run in the pool, each in a scope of its own
+that the pool activates when the first alert reaches it, so they differ from the same subscribers in the backend in
+these ways.
+
+- Delivery is queued: `PublishAsync` returns before your subscriber ran, and the alerts of one subscriber reach it in
+  the order they were raised.
+- At most 64 alerts wait for one subscriber, and one delivery has 30 seconds.
+- An alert raised while the pool is down, while the queue is full or while the subscriber is replaced does not reach it.
+- The constructor is chosen as in the backend, from the host services, a logger factory and a logger, and both loggers
+  write under the category of the alert bus whatever category your class asks for.
+- A subscriber that is disposable is disposed when its slot is replaced or withdrawn, which the backend never does to
+  an in-process subscriber.
 
 ## Adapter frames on every replica
 

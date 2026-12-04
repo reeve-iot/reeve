@@ -33,6 +33,8 @@ public sealed class WireSecretsTests
         [typeof(BlockExecuteRequest)] = () => new BlockExecuteRequest(
             "reeve.demo.block", new Dictionary<string, JsonElement> { ["Headers"] = JsonDocument.Parse($"{{\"k\":\"{Secret}\"}}").RootElement.Clone() }, "node", Guid.NewGuid(), Guid.NewGuid(), ["Out"], Guid.NewGuid()),
         [typeof(BlockExecuteResponse)] = () => new BlockExecuteResponse(new Dictionary<string, JsonElement> { ["Out"] = JsonDocument.Parse($"\"{Secret}\"").RootElement.Clone() }),
+        [typeof(TriggerArmRequest)] = () => new TriggerArmRequest("reeve.demo.trigger", Guid.NewGuid(), new Dictionary<string, string> { ["Token"] = Secret }),
+        [typeof(TriggerFireRequest)] = () => new TriggerFireRequest(Guid.NewGuid(), Secret, new Dictionary<string, JsonElement> { ["Zone"] = JsonDocument.Parse($"\"{Secret}\"").RootElement.Clone() }),
         [typeof(BlockSecretRevealResponse)] = () => new BlockSecretRevealResponse(new Dictionary<string, string> { ["Authorization"] = Secret }),
         [typeof(OAuthTokensResponse)] = () => new OAuthTokensResponse(new OAuthClientTokenSet(Secret, Secret + "-refresh", DateTimeOffset.UnixEpoch, "read")),
         [typeof(OAuth2Wire)] = () => FlowOAuth2(),

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json.Serialization;
+using Reeve.PluginAbstractions.Alerts;
 using Reeve.PluginAbstractions.Views;
 using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Instances;
@@ -23,9 +24,12 @@ internal sealed class TypeProbeEndpoints : IPoolTypeEndpoints
     public const string Own = "test.type.own";
     public const string OwnLate = "test.type.own-late";
     public const string ParkedRegistration = "test.type.parked-registration";
+    public const string Types = "test.type.types";
+    public const string ParkedTypes = "test.type.parked-types";
     public const string ViewContract = "test.instance.view-contract";
 
     private readonly List<object> factories = [];
+    private readonly List<object> typeLists = [];
     private readonly List<string> disposed = [];
     private int faultMappings;
 
@@ -125,11 +129,32 @@ internal sealed class TypeProbeEndpoints : IPoolTypeEndpoints
         });
         session.Handle(ViewContract, PoolPluginJson.Default.InstanceRef, answer, (request, _, _) =>
             Task.FromResult(new ProbeAnswer(instances.ContractOf<IPluginViewProvider>(request.InstanceId).GetType().Name)));
+        types.Handle(session, Types, empty, answer, async (scope, _, token) => TypesAnswer(await scope.Type.TypesAsync<ISystemAlertSubscriber>(token)));
+        types.Handle(session, ParkedTypes, empty, answer, async (scope, _, token) =>
+        {
+            await Parking!.PassAsync();
+            return TypesAnswer(await scope.Type.TypesAsync<ICustomFormatter>(token));
+        });
         types.Handle(session, ParkedRegistration, empty, answer, async (scope, _, token) =>
         {
             await Parking!.PassAsync();
             return new ProbeAnswer((await scope.Type.RegistrationsAsync<IFormatProvider>(token)).Count.ToString(CultureInfo.InvariantCulture));
         });
+    }
+
+    private ProbeAnswer TypesAnswer(IReadOnlyList<Type> found)
+    {
+        lock (typeLists)
+        {
+            var index = typeLists.FindIndex(known => ReferenceEquals(known, found));
+            if (index < 0)
+            {
+                typeLists.Add(found);
+                index = typeLists.Count - 1;
+            }
+
+            return new ProbeAnswer(string.Join(",", found.Select(type => type.FullName)) + ":" + index.ToString(CultureInfo.InvariantCulture));
+        }
     }
 
     private sealed class GatedOwned(PoolRig.Hold gate) : IAsyncDisposable

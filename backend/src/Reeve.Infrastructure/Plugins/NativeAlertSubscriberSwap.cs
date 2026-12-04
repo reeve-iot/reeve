@@ -12,6 +12,7 @@ public sealed class NativeAlertSubscriberSwap
     private readonly NativeBootLedger _ledger;
     private readonly PluginRuntimeRecords _records;
     private readonly ILogger _logger;
+    private readonly string? _refusal;
 
     private NativeAlertSubscriberSwap(
         string pluginTypeId,
@@ -21,8 +22,10 @@ public sealed class NativeAlertSubscriberSwap
         IAlertSubscriberSlots slots,
         NativeBootLedger ledger,
         PluginRuntimeRecords records,
-        ILogger logger)
+        ILogger logger,
+        string? refusal = null)
     {
+        _refusal = refusal;
         PluginTypeId = pluginTypeId;
         Version = version;
         _types = types;
@@ -49,6 +52,20 @@ public sealed class NativeAlertSubscriberSwap
             ? null
             : new NativeAlertSubscriberSwap(
                 pluginTypeId, version, load.AlertSubscribers, load.BootOnlyParts, slots, ledger, records, logger);
+
+    internal static NativeAlertSubscriberSwap? PreparePooled(
+        string pluginTypeId,
+        string? version,
+        IReadOnlyList<PluginAlertSubscriberType> entries,
+        BootOnlyPartKinds declared,
+        IAlertSubscriberSlots slots,
+        NativeBootLedger ledger,
+        PluginRuntimeRecords records,
+        ILogger logger,
+        string? refusal = null) =>
+        entries.Count == 0 && !slots.HoldsSlotsOf(pluginTypeId)
+            ? null
+            : new NativeAlertSubscriberSwap(pluginTypeId, version, entries, declared, slots, ledger, records, logger, refusal);
 
     internal async Task<AlertSubscriberSwapOutcome?> CompleteAsync(
         IReadOnlyList<ActivationCall> calls, string? hostFailure, RegistryCommit commit, CancellationToken cancellationToken)
@@ -81,7 +98,9 @@ public sealed class NativeAlertSubscriberSwap
             _ledger.RecordPartsUnloaded(PluginTypeId, BootOnlyPartKinds.AlertSubscribers);
         else
             _ledger.RecordPartsLoaded(PluginTypeId, BootOnlyPartKinds.AlertSubscribers, Version);
-        return Record(AlertSubscriberSwapOutcome.Live(Version));
+        return Record(_refusal is { } refusal
+            ? AlertSubscriberSwapOutcome.NotSwapped(Version, refusal)
+            : AlertSubscriberSwapOutcome.Live(Version));
     }
 
     internal BootOnlyPartsVerdict Verdict() =>

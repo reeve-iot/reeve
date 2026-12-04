@@ -52,7 +52,10 @@ public sealed class PluginTypeDescriber
         }
 
         var factory = PoolFactoryScan.FindOrNone(assembly, request.PluginTypeId);
-        var parts = new PluginPartsDescriptor(PoolFactoryScan.BlockFactories(assembly).Select(Copy).ToList());
+        var parts = new PluginPartsDescriptor(
+            PoolFactoryScan.BlockFactories(assembly).Select(Copy).ToList(),
+            PoolFactoryScan.TriggerFactories(assembly).Select(Copy).ToList(),
+            PoolFactoryScan.AlertSubscriberTypes(assembly).Select(type => new AlertSubscriberDescriptor(type.FullName!)).ToList());
         return factory is null
             ? new PluginTypeDescriptor(request.PluginTypeId, null, parts)
             : new PluginTypeDescriptor(factory.PluginTypeId, Copy(factory), parts);
@@ -93,6 +96,25 @@ public sealed class PluginTypeDescriber
             throw new PoolCallException(
                 PluginCallCodes.FactoryFailed,
                 $"The block factory {factory.GetType().FullName} failed to describe itself: {exception.GetBaseException().Message}");
+        }
+    }
+
+    private static TriggerTypeDescriptor Copy(ITriggerPluginFactory factory)
+    {
+        try
+        {
+            return new TriggerTypeDescriptor(
+                factory.TriggerTypeId,
+                factory.DisplayName,
+                factory.Description,
+                factory.ConfigurationSchema.Select(CopyField).ToList(),
+                factory.FirePayloadSchema.Select(field => new TriggerPayloadFieldDescriptor(field.Name, field.Type, field.Description)).ToList());
+        }
+        catch (Exception exception)
+        {
+            throw new PoolCallException(
+                PluginCallCodes.FactoryFailed,
+                $"The trigger factory {factory.GetType().FullName} failed to describe itself: {exception.GetBaseException().Message}");
         }
     }
 

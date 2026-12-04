@@ -32,7 +32,7 @@ public sealed class PluginWireTests
                 new PluginConfigField("token", "Token", PluginConfigFieldType.Password, true, true, null, null),
             ],
             [new PluginDiscoveryMatcher("mdns", new Dictionary<string, string> { ["service"] = "_demo._tcp" }, new Dictionary<string, string> { ["host"] = "x" })],
-            ["network"], ["Light"], ["*.example.com"], "{\"image\":\"demo\"}", false), new PluginPartsDescriptor([]));
+            ["network"], ["Light"], ["*.example.com"], "{\"image\":\"demo\"}", false), new PluginPartsDescriptor([], [], []));
 
         var read = RoundTrip(descriptor);
 
@@ -51,6 +51,19 @@ public sealed class PluginWireTests
         read.Factory.Should().BeNull();
         read.Parts.Should().BeEquivalentTo(((PluginTypeDescriptor)descriptor).Parts, options => options.ComparingRecordsByMembers());
         read.Parts.Blocks.Single().Inputs.Single().Sensitive.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Triggers_and_alert_subscribers_round_trip_with_their_schema()
+    {
+        var descriptor = (PluginTypeDescriptor)PluginWireSamples.Entries()["PluginTypeDescriptor/populated"].Value;
+
+        var read = RoundTrip(descriptor);
+
+        read.Parts.Triggers.Should().ContainSingle().Which.Should().BeEquivalentTo(descriptor.Parts.Triggers.Single(), options => options.ComparingRecordsByMembers());
+        read.Parts.Triggers[0].ConfigurationSchema[1].Options.Should().ContainSingle();
+        read.Parts.Triggers[0].FirePayloadSchema.Should().ContainSingle().Which.Name.Should().Be("deviceId");
+        read.Parts.AlertSubscribers.Should().ContainSingle().Which.TypeName.Should().Be("Demo.AlertSubscriber");
     }
 
     [Theory]

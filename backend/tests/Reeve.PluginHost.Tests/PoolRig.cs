@@ -261,6 +261,12 @@ internal sealed class PoolRig : IAsyncDisposable
     public Task<ProbeAnswer> OwnLateAsync(Guid bindingId) =>
         Pair.A.CallAsync(TypeProbeEndpoints.OwnLate, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, TypeProbeJson.Default.ProbeAnswer, null, BindingMeta(bindingId), CancellationToken.None);
 
+    public async Task<string> TypesAsync(Guid bindingId) =>
+        (await Pair.A.CallAsync(TypeProbeEndpoints.Types, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, TypeProbeJson.Default.ProbeAnswer, null, BindingMeta(bindingId), CancellationToken.None)).Text;
+
+    public Task<ProbeAnswer> ParkedTypesAsync(Guid bindingId) =>
+        Pair.A.CallAsync(TypeProbeEndpoints.ParkedTypes, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, TypeProbeJson.Default.ProbeAnswer, null, BindingMeta(bindingId), CancellationToken.None);
+
     public Task<ProbeAnswer> ParkedRegistrationAsync(Guid bindingId) =>
         Pair.A.CallAsync(TypeProbeEndpoints.ParkedRegistration, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, TypeProbeJson.Default.ProbeAnswer, null, BindingMeta(bindingId), CancellationToken.None);
 
@@ -310,6 +316,13 @@ internal sealed class PoolRig : IAsyncDisposable
     {
         var answers = new RevealAnswers();
         Pair.A.Handle(BlockHostTargets.RevealSecret, PoolPluginJson.Default.BlockSecretRevealRequest, PoolPluginJson.Default.BlockSecretRevealResponse, (request, _, cancellationToken) => answers.AnswerAsync(request, cancellationToken));
+        return answers;
+    }
+
+    public TriggerFireAnswers AnswerTriggerFires()
+    {
+        var answers = new TriggerFireAnswers();
+        Pair.A.Handle(TriggerHostTargets.Fire, PoolPluginJson.Default.TriggerFireRequest, PoolProtocolJson.Default.PoolEmpty, (request, _, _) => answers.AnswerAsync(request));
         return answers;
     }
 

@@ -456,6 +456,8 @@ public sealed class HostCallsTests
         PluginCallCodes.PluginForwardedAgain,
         PluginCallCodes.PoolNotRunning,
         PluginCallCodes.FlowUnknown,
+        PluginCallCodes.TriggerUnknown,
+        PluginCallCodes.SubscriberUnknown,
         PluginCallCodes.SessionUnknown,
     ];
 

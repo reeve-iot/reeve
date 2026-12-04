@@ -15,7 +15,7 @@ internal sealed class PooledWorkflowBlockFactory : IPluginScopedBlockFactory
     private readonly IReadOnlyDictionary<string, SubCanvasPorts> subCanvases;
     private readonly IReadOnlySet<string> sensitiveInputs;
 
-    public PooledWorkflowBlockFactory(PooledBlockOwner owner, BlockTypeDescriptor descriptor)
+    public PooledWorkflowBlockFactory(PooledPartsOwner owner, BlockTypeDescriptor descriptor)
     {
         ArgumentNullException.ThrowIfNull(owner);
         ArgumentNullException.ThrowIfNull(descriptor);
@@ -32,7 +32,7 @@ internal sealed class PooledWorkflowBlockFactory : IPluginScopedBlockFactory
             StringComparer.Ordinal);
     }
 
-    public PooledBlockOwner Owner { get; }
+    public PooledPartsOwner Owner { get; }
 
     public string OwnerPluginTypeId => Owner.PluginTypeId;
 

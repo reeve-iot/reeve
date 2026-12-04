@@ -14,13 +14,24 @@ internal sealed record PluginLoadResult(
     IReadOnlyList<ITriggerPluginRegistration> TriggerPluginRegistrations,
     IReadOnlySet<string> InstancelessPluginTypeIds)
 {
-    public IReadOnlyList<Pools.Pooled.PooledBlockOwner> PooledBlockOwners { get; init; } = [];
+    public IReadOnlyList<Pools.Pooled.PooledPartsOwner> PooledPartsOwners { get; init; } = [];
 }
 
 internal sealed record PluginAlertSubscriberType(
     Type Type,
     string OwnerPluginTypeId,
-    PluginManifestPermissions RequestedFallback);
+    PluginManifestPermissions RequestedFallback)
+{
+    private readonly string? name;
+
+    public string Name
+    {
+        get => name ?? Type.FullName ?? Type.Name;
+        init => name = value;
+    }
+
+    internal Pools.Pooled.PooledPartsOwner? Pooled { get; init; }
+}
 
 internal sealed class PluginBootFactories(IReadOnlyDictionary<string, IPluginFactory> factories)
 {

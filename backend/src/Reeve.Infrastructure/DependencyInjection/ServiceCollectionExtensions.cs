@@ -744,14 +744,18 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<IPluginAssemblyPaths>(),
             sp.GetRequiredService<ReeveWorkflow.Core.Compilation.IWorkflowTypeRegistry>(),
             sp.GetRequiredService<WorkflowBlockRegistry>(),
+            sp.GetRequiredService<TriggerPluginRegistry>(),
+            sp.GetRequiredService<AutomationTriggerReloader>(),
             sp.GetRequiredService<NativeBootLedger>(),
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Runtime.PluginRuntimeRecords>(),
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolReplicas>(),
             sp.GetRequiredService<Reeve.Application.Bootstrap.ISafeModeState>(),
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.PluginTypeActivationGate>(),
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTriggerServices>(),
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Repairs.IAlertSubscriberSlots>(),
             sp.GetRequiredService<ILogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsRegistrar>>(),
-            sp.GetRequiredService<PluginLoadResult>().PooledBlockOwners));
+            sp.GetRequiredService<PluginLoadResult>().PooledPartsOwners));
         services.AddSingleton<Reeve.Infrastructure.Automations.Seams.IWorkflowBootHold>(
             sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsRegistrar>());
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledTypeRelease, Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeRelease>();
@@ -2394,7 +2398,7 @@ public static class ServiceCollectionExtensions
                 workflowBlockRegistrations, systemAlertSubscriberTypes, triggerPluginRegistrations,
                 instancelessPluginTypeIds)
             {
-                PooledBlockOwners = loader.PooledBlockOwners,
+                PooledPartsOwners = loader.PooledPartsOwners,
             };
         });
         services.AddSingleton<PluginRegistry>(sp =>

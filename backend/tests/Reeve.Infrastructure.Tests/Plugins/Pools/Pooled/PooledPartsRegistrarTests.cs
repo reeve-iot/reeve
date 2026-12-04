@@ -5,12 +5,14 @@ using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Bootstrap;
 using Reeve.Application.Versioning;
+using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginAbstractions;
 using Reeve.Tests.Shared;
 using Xunit;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
@@ -371,7 +373,7 @@ public sealed class PooledPartsRegistrarTests : IDisposable
         await rig.Types.WaitForCallAsync(HangGuard);
         var newer = rig.Owner(path: PooledPartsRig.BlocksOnlyPath, version: "2.0.0");
         var swap = await registrar.PrepareAsync(newer, "2.0.0", BootOnlyPartKinds.None, CancellationToken.None);
-        swap!.Complete([], null, RegistryCommits.Immediate);
+        swap.Blocks!.Complete([], null, RegistryCommits.Immediate);
         staleAnswer.SetResult(echo);
         await late.WaitAsync(HangGuard);
 
@@ -546,9 +548,189 @@ public sealed class PooledPartsRegistrarTests : IDisposable
         rig.Records.Read(PooledPartsRig.FixtureTypeId).Blocks!.Reason.Should().NotContain(longText);
     }
 
+    [Fact]
+    public async Task A_pooled_owner_registers_its_trigger_types_from_the_description_and_asks_for_a_sync()
+    {
+        var owner = rig.Owner();
+        rig.Types.Parts = (_, _, _) => Task.FromResult(TriggerParts(Trigger("pool-fixture.one"), Trigger("pool-fixture.two")));
+        using var sync = rig.Reloader.SubscribeSyncRequests();
+
+        await rig.Registrar([owner]).RegisterAtBootAsync(CancellationToken.None);
+
+        rig.TriggerTypes.Find("pool-fixture.one").Should().BeOfType<PooledTriggerFactory>().Which.Owner.Should().Be(owner);
+        rig.TriggerTypes.Find("pool-fixture.two").Should().BeOfType<PooledTriggerFactory>();
+        sync.TryTake().Should().BeTrue("the arms of the new types do not wait for the backstop");
+        rig.Reloader.DrainTypeRestarts().Should().BeEquivalentTo("pool-fixture.one", "pool-fixture.two");
+    }
+
+    [Fact]
+    public async Task A_refused_trigger_id_is_logged_and_the_owner_s_other_types_are_registered()
+    {
+        var owner = rig.Owner();
+        var builtIn = new TakenTriggerFactory("pool-fixture.taken");
+        rig.TriggerTypes.Register(builtIn);
+        rig.Types.Parts = (_, _, _) => Task.FromResult(TriggerParts(Trigger("pool-fixture.taken"), Trigger("pool-fixture.free")));
+
+        await rig.Registrar([owner]).RegisterAtBootAsync(CancellationToken.None);
+
+        rig.TriggerTypes.Find("pool-fixture.taken").Should().BeSameAs(builtIn);
+        rig.TriggerTypes.Find("pool-fixture.free").Should().BeOfType<PooledTriggerFactory>();
+        rig.Log.At(LogLevel.Error).Should().ContainSingle().Which.Should().Contain("pool-fixture.taken").And.Contain("without an owner");
+        rig.Reloader.DrainTypeRestarts().Should().Equal("pool-fixture.free");
+    }
+
+    [Fact]
+    public async Task A_refused_block_shape_withholds_the_blocks_and_still_registers_the_triggers()
+    {
+        var owner = rig.Owner();
+        var unregistered = PooledPartsRig.FixtureBlock(EchoId) with
+        {
+            BlockTypeId = "pool-fixture.unregistered",
+            Inputs = [PooledPartsRig.FixtureBlock(EchoId).Inputs[0] with { Type = "Gadget" }],
+        };
+        rig.Types.Parts = (_, _, _) => Task.FromResult(
+            new PluginPartsDescriptor([PooledPartsRig.FixtureBlock(EchoId), unregistered], [Trigger("pool-fixture.one")], []));
+
+        await rig.Registrar([owner]).RegisterAtBootAsync(CancellationToken.None);
+
+        rig.Blocks.Find(EchoId).Should().BeNull();
+        rig.Records.Read(PooledPartsRig.FixtureTypeId).Blocks!.Result.Should().Be(PartSwapResult.NotSwapped);
+        rig.TriggerTypes.Find("pool-fixture.one").Should().BeOfType<PooledTriggerFactory>();
+    }
+
+    [Fact]
+    public async Task An_update_restarts_the_described_trigger_ids_and_removes_the_ones_it_dropped()
+    {
+        var owner = rig.Owner();
+        var registrar = rig.Registrar();
+        rig.Types.Parts = (_, _, _) => Task.FromResult(TriggerParts(Trigger("pool-fixture.one"), Trigger("pool-fixture.two")));
+        await CompleteAsync(registrar, owner);
+        rig.Reloader.DrainTypeRestarts();
+        using var sync = rig.Reloader.SubscribeSyncRequests();
+        rig.Types.Parts = (_, _, _) => Task.FromResult(TriggerParts(Trigger("pool-fixture.two"), Trigger("pool-fixture.three")));
+
+        await CompleteAsync(registrar, owner with { Version = "3.0.0" });
+
+        rig.TriggerTypes.Find("pool-fixture.one").Should().BeNull();
+        rig.TriggerTypes.Find("pool-fixture.two").Should().BeOfType<PooledTriggerFactory>();
+        rig.TriggerTypes.Find("pool-fixture.three").Should().BeOfType<PooledTriggerFactory>();
+        rig.Reloader.DrainTypeRestarts().Should().BeEquivalentTo("pool-fixture.two", "pool-fixture.three");
+        sync.TryTake().Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task An_owner_registered_late_asks_for_a_sync_then()
+    {
+        var owner = rig.Owner();
+        var registrar = rig.Registrar([owner]);
+        rig.Types.Parts = (_, _, _) => Task.FromException<PluginPartsDescriptor>(PooledCallFailures.PoolNotRunning());
+        using var sync = rig.Reloader.SubscribeSyncRequests();
+        await registrar.RegisterAtBootAsync(CancellationToken.None);
+        sync.TryTake().Should().BeFalse("nothing was registered");
+        rig.TriggerTypes.Find("pool-fixture.one").Should().BeNull();
+
+        rig.Types.Parts = (_, _, _) => Task.FromResult(TriggerParts(Trigger("pool-fixture.one")));
+        rig.Replicas.Publish();
+        await registrar.RegisterLateAsync(CancellationToken.None).WaitAsync(HangGuard);
+
+        rig.TriggerTypes.Find("pool-fixture.one").Should().BeOfType<PooledTriggerFactory>();
+        sync.TryTake().Should().BeTrue();
+        rig.Reloader.DrainTypeRestarts().Should().Equal("pool-fixture.one");
+    }
+
+    public static TheoryData<string> OwnerRefusals => new() { "selection", PluginCallCodes.FactoryFailed, PluginCallCodes.TypeNotFound };
+
+    [Theory]
+    [MemberData(nameof(OwnerRefusals))]
+    public async Task A_refused_owner_loses_its_trigger_types_and_is_not_retried(string refusal)
+    {
+        var owner = rig.Owner();
+        var registrar = rig.Registrar();
+        rig.Types.Parts = (_, _, _) => Task.FromResult(TriggerParts(Trigger("pool-fixture.one")));
+        await CompleteAsync(registrar, owner);
+        rig.Reloader.DrainTypeRestarts();
+        using var sync = rig.Reloader.SubscribeSyncRequests();
+        if (refusal == "selection")
+        {
+            rig.Paths.Select(owner.PluginTypeId, new PluginAssemblyPathSelection.Missing(false));
+        }
+        else
+        {
+            rig.Types.Parts = (_, _, _) => Task.FromException<PluginPartsDescriptor>(new PooledPluginCallException(refusal, "the pool refused"));
+        }
+
+        await CompleteAsync(registrar, owner with { Version = "3.0.0" });
+
+        rig.TriggerTypes.Find("pool-fixture.one").Should().BeNull();
+        sync.TryTake().Should().BeTrue("the arms of the removed type stop at the next sync");
+        registrar.IsLate(PooledPartsRig.FixtureTypeId).Should().BeFalse();
+        rig.Reloader.DrainTypeRestarts().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_describe_failure_keeps_the_owner_s_trigger_types_and_goes_late()
+    {
+        var owner = rig.Owner();
+        var registrar = rig.Registrar();
+        rig.Types.Parts = (_, _, _) => Task.FromResult(TriggerParts(Trigger("pool-fixture.one")));
+        await CompleteAsync(registrar, owner);
+        rig.Types.Parts = (_, _, _) => Task.FromException<PluginPartsDescriptor>(PooledCallFailures.PoolNotRunning());
+
+        await CompleteAsync(registrar, owner with { Version = "3.0.0" });
+
+        rig.TriggerTypes.Find("pool-fixture.one").Should().BeOfType<PooledTriggerFactory>();
+        registrar.IsLate(PooledPartsRig.FixtureTypeId).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_trigger_registration_is_written_only_while_its_owner_is_current()
+    {
+        var owner = rig.Owner();
+        var registrar = rig.Registrar([owner]);
+        var answer = new TaskCompletionSource<PluginPartsDescriptor>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var fails = true;
+        rig.Types.Parts = (_, _, _) => fails ? Task.FromException<PluginPartsDescriptor>(PooledCallFailures.PoolNotRunning()) : answer.Task;
+        await registrar.RegisterAtBootAsync(CancellationToken.None);
+        await rig.Types.WaitForCallAsync(HangGuard);
+        fails = false;
+        rig.Replicas.Publish();
+        var late = registrar.RegisterLateAsync(CancellationToken.None);
+        await rig.Types.WaitForCallAsync(HangGuard);
+
+        Uninstall(registrar);
+        answer.SetResult(TriggerParts(Trigger("pool-fixture.one")));
+        await late.WaitAsync(HangGuard);
+
+        rig.TriggerTypes.Find("pool-fixture.one").Should().BeNull();
+        rig.Reloader.DrainTypeRestarts().Should().BeEmpty();
+    }
+
+    private static TriggerTypeDescriptor Trigger(string triggerTypeId) => PooledTriggerFactoryTests.Descriptor(triggerTypeId);
+
+    private static PluginPartsDescriptor TriggerParts(params TriggerTypeDescriptor[] triggers) => new([], triggers, []);
+
+    private static async Task CompleteAsync(PooledPartsRegistrar registrar, PooledPartsOwner owner)
+    {
+        var prepared = await registrar.PrepareAsync(owner, owner.Version, BootOnlyPartKinds.None, CancellationToken.None);
+        _ = prepared.Triggers?.Complete([], null, RegistryCommits.Immediate);
+    }
+
+    private sealed class TakenTriggerFactory(string id) : ITriggerPluginFactory
+    {
+        public string TriggerTypeId { get; } = id;
+
+        public string DisplayName => TriggerTypeId;
+
+        public string Description => string.Empty;
+
+        public IReadOnlyCollection<PluginConfigField> ConfigurationSchema => [];
+
+        public ITriggerPlugin Create(IReadOnlyDictionary<string, string> config) => throw new NotSupportedException();
+    }
+
     private void Uninstall(PooledPartsRegistrar registrar)
     {
-        new PooledTypeRelease(rig.Types, new RecordingScopes(), registrar, new RecordingLog<PooledTypeRelease>())
+        rig.Release(rig.Types, new RecordingScopes(), registrar, new RecordingLog<PooledTypeRelease>())
             .Release(PooledPartsRig.FixtureTypeId);
         rig.Records.ForgetPartSwaps(PooledPartsRig.FixtureTypeId);
     }

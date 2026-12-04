@@ -1,5 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras;
 using Reeve.Infrastructure.Plugins.Pools.Pooled.Feeds;
 using Reeve.Infrastructure.Plugins.Pools.Pooled.Storage;
@@ -24,6 +26,23 @@ internal static class PoolStreamsRegistration
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILogger<FeedHostEndpoints>>()));
         services.AddSingleton<IPoolHostEndpoints>(sp => sp.GetRequiredService<FeedHostEndpoints>());
+        services.AddSingleton(sp => new PooledTriggerArms(
+            sp.GetRequiredService<IPoolReplicas>,
+            sp.GetRequiredService<AutomationTriggerReloader>(),
+            sp.GetRequiredService<IHostApplicationLifetime>(),
+            sp.GetRequiredService<ILogger<PooledTriggerArms>>()));
+        services.AddSingleton(sp => new PooledTriggerServices(
+            sp.GetRequiredService<IPooledScopes>(),
+            sp.GetRequiredService<PooledBindings>(),
+            sp.GetRequiredService<IPoolReplicas>(),
+            sp.GetRequiredService<PooledTriggerArms>(),
+            sp.GetRequiredService<ILoggerFactory>()));
+        services.AddSingleton(sp => new PooledAlertSubscribers(
+            sp.GetRequiredService<IPooledScopes>(),
+            sp.GetRequiredService<IPoolReplicas>,
+            sp.GetRequiredService<ILoggerFactory>()));
+        services.AddSingleton<TriggerHostEndpoints>();
+        services.AddSingleton<IPoolHostEndpoints>(sp => sp.GetRequiredService<TriggerHostEndpoints>());
         services.AddSingleton(sp => new CameraHostEndpoints(
             sp.GetRequiredService<HostEndpoints>(),
             sp.GetRequiredService<PooledHandles>()));

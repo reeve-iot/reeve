@@ -3,6 +3,7 @@ using System.Text.Json.Serialization.Metadata;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.Alerts;
 using Reeve.PluginAbstractions.Repairs;
 using Reeve.PluginAbstractions.Views;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -27,6 +28,18 @@ internal static class PluginWireSamples
             true, true, true, "workflow");
     }
 
+    private static TriggerTypeDescriptor Trigger() =>
+        new(
+            "reeve.demo.trigger", "Trigger", "A trigger",
+            [
+                new PluginConfigField("host", "Host", PluginConfigFieldType.Text, true, false, "localhost", "The host"),
+                new PluginConfigField("mode", "Mode", PluginConfigFieldType.Select, false, false, "a", null)
+                {
+                    Options = [new PluginConfigFieldOption("a", "Alpha")],
+                },
+            ],
+            [new TriggerPayloadFieldDescriptor("deviceId", "String", "The device")]);
+
     public static Dictionary<string, (object Value, JsonTypeInfo Info)> Entries()
     {
         var entries = new Dictionary<string, (object, JsonTypeInfo)>();
@@ -37,13 +50,13 @@ internal static class PluginWireSamples
         var descriptor = new PluginTypeDescriptor("reeve.demo", new PluginFactoryDescriptor(
             "Demo", "A demo plugin", PluginCategory.InputOutput,
             [new PluginConfigField("host", "Host", PluginConfigFieldType.Text, true, false, "localhost", "The host")],
-            [], ["network"], ["Light"], ["*.example.com"], "{\"image\":\"demo\"}", false), new PluginPartsDescriptor([Block()]));
+            [], ["network"], ["Light"], ["*.example.com"], "{\"image\":\"demo\"}", false), new PluginPartsDescriptor([Block()], [Trigger()], [new AlertSubscriberDescriptor("Demo.AlertSubscriber")]));
         var fan = new FanDevice(InstanceId, "src", "Fan", true, At, true) { ReportedKeys = new HashSet<string> { "isOn" } };
         var command = new DeviceCommand(DeviceType.Light, [DeviceCommandValue.Toggle("isOn", true)]);
 
         Add("populated", new DescribeTypeRequest("/plugins/demo.dll", "reeve.demo"), json.DescribeTypeRequest);
         Add("populated", descriptor, json.PluginTypeDescriptor);
-        Add("blocks-only", new PluginTypeDescriptor("reeve.demo", null, new PluginPartsDescriptor([Block()])), json.PluginTypeDescriptor);
+        Add("blocks-only", new PluginTypeDescriptor("reeve.demo", null, new PluginPartsDescriptor([Block()], [], [])), json.PluginTypeDescriptor);
         Add("populated", new ScopeGrant("reeve.demo", "/plugins/demo.dll", "ab12", "replica", ["network"], false, ["Light"], 2, ["devices"], null), json.ScopeGrant);
         Add("populated", new CreateInstanceRequest(InstanceId, Guid.NewGuid(), new Dictionary<string, string> { ["host"] = "x" }, new ScopeGrant("reeve.demo", "/plugins/demo.dll", "ab12", "replica", ["network"], false, ["Light"], 2, ["devices"], null)), json.CreateInstanceRequest);
         var facts = new InstanceFacts("mdns", "matter", "Matter", ["alpha", "beta"], 5, "1.2.3");
@@ -98,6 +111,13 @@ internal static class PluginWireSamples
         Add("populated", new BlockSecretRevealRequest(InstanceId, InstanceId, "Headers"), json.BlockSecretRevealRequest);
         Add("populated", new BlockSecretRevealResponse(new Dictionary<string, string> { ["Authorization"] = "plain" }), json.BlockSecretRevealResponse);
         Add("unchanged", new BlockSecretRevealResponse(null), json.BlockSecretRevealResponse);
+        Add("populated", new TriggerArmRequest("reeve.demo.trigger", InstanceId, new Dictionary<string, string> { ["host"] = "x" }), json.TriggerArmRequest);
+        Add("unconfigured", new TriggerArmRequest("reeve.demo.trigger", InstanceId, new Dictionary<string, string>()), json.TriggerArmRequest);
+        Add("populated", new TriggerFireRequest(InstanceId, "event:cam|obs:1", blockInputs), json.TriggerFireRequest);
+        Add("bare", new TriggerFireRequest(InstanceId, null, null), json.TriggerFireRequest);
+        Add("populated", new AlertActivateRequest("Demo.AlertSubscriber"), json.AlertActivateRequest);
+        Add("populated", new AlertDeliveryRequest(new RepairsIssueRaisedEvent(InstanceId, InstanceId, "code", "Warning", "message", "hint", "flow", At)), json.AlertDeliveryRequest);
+        Add("minimal", new AlertDeliveryRequest(new RepairsIssueRaisedEvent(InstanceId, InstanceId, "code", "Info", "message", null, null, At)), json.AlertDeliveryRequest);
         return entries;
     }
 }

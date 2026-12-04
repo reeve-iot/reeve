@@ -12,12 +12,14 @@ namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 public sealed class PooledPartsHotInstallTests : IDisposable
 {
     private const string BlocksOnlyId = "blocks-only";
+    private const string TriggerOnlyId = "trigger-only";
+    private const string FixtureTriggerId = "fixture.trigger";
     private const string Counting = "blocks-only.counting";
     private const string Naming = "blocks-only.naming";
     private const string Target = "3.1.0";
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
-    private readonly PooledPartsRig rig = new(BlocksOnlyId, "lazy-dependency", "discovery-matcher-fixture");
+    private readonly PooledPartsRig rig = new(BlocksOnlyId, "lazy-dependency", "discovery-matcher-fixture", TriggerOnlyId);
 
     public void Dispose() => rig.Dispose();
 
@@ -63,7 +65,7 @@ public sealed class PooledPartsHotInstallTests : IDisposable
         var parts = await DescribeAsync(directory, BlocksOnlyId);
         var counting = parts.Blocks.Single(block => block.BlockTypeId == Counting);
         var changed = counting with { Inputs = [counting.Inputs[0] with { Type = "String" }] };
-        rig.Types.Parts = (_, _, _) => Task.FromResult(new PluginPartsDescriptor([changed, .. parts.Blocks.Where(block => block != counting)]));
+        rig.Types.Parts = (_, _, _) => Task.FromResult(new PluginPartsDescriptor([changed, .. parts.Blocks.Where(block => block != counting)], parts.Triggers, parts.AlertSubscribers));
 
         var outcome = await native.RegisterFromDirectoryAsync(directory, "2.1.0", CancellationToken.None);
         var completed = await outcome.AfterInstanceCallsAsync([], RegistryCommits.Immediate);
@@ -85,7 +87,7 @@ public sealed class PooledPartsHotInstallTests : IDisposable
         var parts = await DescribeAsync(directory, BlocksOnlyId);
         var counting = parts.Blocks.Single(block => block.BlockTypeId == Counting);
         var unreadable = counting with { Inputs = [counting.Inputs[0] with { Type = "NotAType" }] };
-        rig.Types.Parts = (_, _, _) => Task.FromResult(new PluginPartsDescriptor([unreadable, .. parts.Blocks.Where(block => block != counting)]));
+        rig.Types.Parts = (_, _, _) => Task.FromResult(new PluginPartsDescriptor([unreadable, .. parts.Blocks.Where(block => block != counting)], parts.Triggers, parts.AlertSubscribers));
 
         var outcome = await native.RegisterFromDirectoryAsync(directory, "2.1.0", CancellationToken.None);
         var completed = await outcome.AfterInstanceCallsAsync([], RegistryCommits.Immediate);
@@ -207,7 +209,7 @@ public sealed class PooledPartsHotInstallTests : IDisposable
         var plainDirectory = rig.StageInstall("PluginWithDiscoveryMatcher", "PluginWithDiscoveryMatcher.dll", typeId);
         var plainPath = Path.GetFullPath(Path.Combine(plainDirectory, "PluginWithDiscoveryMatcher.dll"));
         rig.Paths.Select(typeId, new PluginAssemblyPathSelection.Resolved(plainPath, "2.0.0", false));
-        rig.Types.Parts = (_, _, _) => Task.FromResult(new PluginPartsDescriptor([]));
+        rig.Types.Parts = (_, _, _) => Task.FromResult(new PluginPartsDescriptor([], [], []));
         var outcome = await native.RegisterFromDirectoryAsync(plainDirectory, "2.0.0", CancellationToken.None);
         var completed = await outcome.AfterInstanceCallsAsync([], RegistryCommits.Immediate);
 
@@ -265,6 +267,117 @@ public sealed class PooledPartsHotInstallTests : IDisposable
         completed.BlocksOutcome.Should().Be(BlockSwapOutcome.Live(Target));
         rig.Blocks.Find(Counting).Should().BeAssignableTo<IPluginScopedBlockFactory>().Which.Should().NotBeOfType<PooledWorkflowBlockFactory>();
         rig.Types.PartsCalls.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_hot_install_of_a_pooled_owner_with_triggers_and_no_block_or_subscriber_registers_them_when_its_commit_runs()
+    {
+        var directory = Stage(TriggerOnlyId, "PluginWithTrigger", "PluginWithTrigger.dll");
+        var native = rig.NativeRegistrar(rig.Loader(TriggerOnlyId), rig.Registrar());
+        using var sync = rig.Reloader.SubscribeSyncRequests();
+
+        var outcome = await native.RegisterFromDirectoryAsync(directory, Target, CancellationToken.None);
+
+        outcome.Blocks.Should().BeNull();
+        outcome.AlertSubscribers.Should().BeNull();
+        outcome.SwapsParts.Should().BeTrue();
+        rig.TriggerTypes.Find(FixtureTriggerId).Should().BeNull("the types are written by the install's commit");
+
+        var completed = await outcome.AfterInstanceCallsAsync([], RegistryCommits.Immediate);
+
+        rig.TriggerTypes.Find(FixtureTriggerId).Should().BeOfType<PooledTriggerFactory>();
+        completed.Result.Should().Be(new CallResult.Ok(Target));
+        completed.BootOnlyPartsPending.Should().BeFalse();
+        completed.PendingBootOnlyPartKinds.Should().Be(BootOnlyPartKinds.None);
+        sync.TryTake().Should().BeTrue();
+        rig.Reloader.DrainTypeRestarts().Should().Equal(FixtureTriggerId);
+    }
+
+    [Fact]
+    public async Task A_superseded_hot_install_registers_no_trigger_type()
+    {
+        var directory = Stage(TriggerOnlyId, "PluginWithTrigger", "PluginWithTrigger.dll");
+        var native = rig.NativeRegistrar(rig.Loader(TriggerOnlyId), rig.Registrar());
+        var outcome = await native.RegisterFromDirectoryAsync(directory, Target, CancellationToken.None);
+
+        var completed = await outcome.AfterInstanceCallsAsync([], _ => false);
+
+        rig.TriggerTypes.Find(FixtureTriggerId).Should().BeNull();
+        rig.Reloader.DrainTypeRestarts().Should().BeEmpty();
+        completed.Result.Should().Be(new CallResult.NotApplicable());
+    }
+
+    [Fact]
+    public async Task An_activation_shortfall_registers_no_trigger_type()
+    {
+        var directory = Stage(TriggerOnlyId, "PluginWithTrigger", "PluginWithTrigger.dll");
+        var native = rig.NativeRegistrar(rig.Loader(TriggerOnlyId), rig.Registrar());
+        var outcome = await native.RegisterFromDirectoryAsync(directory, Target, CancellationToken.None);
+        var failed = new ActivationCall(CallKind.Registration, new FaultSubject.Registration(TriggerOnlyId), new CallResult.Failed("boom", Target));
+
+        _ = await outcome.AfterInstanceCallsAsync([failed], RegistryCommits.Immediate);
+
+        rig.TriggerTypes.Find(FixtureTriggerId).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task An_update_to_an_assembly_with_no_part_removes_the_old_trigger_types_without_asking_the_pool()
+    {
+        const string typeId = "discovery-matcher-fixture";
+        var directory = Stage(typeId, "PluginWithTrigger", "PluginWithTrigger.dll");
+        var native = rig.NativeRegistrar(rig.Loader(typeId), rig.Registrar());
+        await (await native.RegisterFromDirectoryAsync(directory, "1.0.0", CancellationToken.None)).AfterInstanceCallsAsync([], RegistryCommits.Immediate);
+        rig.TriggerTypes.Find(FixtureTriggerId).Should().NotBeNull();
+        var callsBefore = rig.Types.PartsCalls.Count;
+
+        var plainDirectory = rig.StageInstall("PluginWithDiscoveryMatcher", "PluginWithDiscoveryMatcher.dll", typeId);
+        var plainPath = Path.GetFullPath(Path.Combine(plainDirectory, "PluginWithDiscoveryMatcher.dll"));
+        rig.Paths.Select(typeId, new PluginAssemblyPathSelection.Resolved(plainPath, "2.0.0", false));
+        var outcome = await native.RegisterFromDirectoryAsync(plainDirectory, "2.0.0", CancellationToken.None);
+        await outcome.AfterInstanceCallsAsync([], RegistryCommits.Immediate);
+
+        rig.TriggerTypes.Find(FixtureTriggerId).Should().BeNull();
+        rig.Types.PartsCalls.Should().HaveCount(callsBefore);
+    }
+
+    [Fact]
+    public async Task A_hot_install_of_a_pooled_owner_swaps_its_described_subscribers_in_when_its_commit_runs()
+    {
+        const string typeId = "lazy-dependency";
+        var directory = Stage(typeId, "PluginWithLazyDependency", "PluginWithLazyDependency.dll");
+        var native = rig.NativeRegistrar(rig.Loader(typeId), rig.Registrar());
+
+        var outcome = await native.RegisterFromDirectoryAsync(directory, Target, CancellationToken.None);
+
+        outcome.AlertSubscribers.Should().NotBeNull();
+        rig.AlertSubscribers.Replacements.Should().BeEmpty("the slots are replaced by the install's commit");
+
+        var completed = await outcome.AfterInstanceCallsAsync([], RegistryCommits.Immediate);
+
+        completed.AlertSubscribersOutcome.Should().Be(AlertSubscriberSwapOutcome.Live(Target));
+        var swapped = rig.AlertSubscribers.Replacements.Should().ContainSingle().Subject.Types;
+        swapped.Should().ContainSingle().Which.Should().Match<PluginAlertSubscriberType>(entry =>
+            entry.Type == typeof(PooledAlertSubscriber) && entry.Name.EndsWith("LazyDependencyAlertSubscriber") && entry.Pooled!.PluginTypeId == typeId);
+        completed.BootOnlyPartsPending.Should().BeFalse();
+        completed.PendingBootOnlyPartKinds.Should().Be(BootOnlyPartKinds.None);
+    }
+
+    [Fact]
+    public async Task An_update_with_no_part_withdraws_the_slots_a_pooled_owner_holds()
+    {
+        const string typeId = "discovery-matcher-fixture";
+        rig.AlertSubscribers.Holding.Add(typeId);
+        var plainDirectory = rig.StageInstall("PluginWithDiscoveryMatcher", "PluginWithDiscoveryMatcher.dll", typeId);
+        var plainPath = Path.GetFullPath(Path.Combine(plainDirectory, "PluginWithDiscoveryMatcher.dll"));
+        rig.Paths.Select(typeId, new PluginAssemblyPathSelection.Resolved(plainPath, Target, false));
+        var native = rig.NativeRegistrar(rig.Loader(typeId), rig.Registrar());
+
+        var outcome = await native.RegisterFromDirectoryAsync(plainDirectory, Target, CancellationToken.None);
+        var completed = await outcome.AfterInstanceCallsAsync([], RegistryCommits.Immediate);
+
+        rig.Types.PartsCalls.Should().BeEmpty();
+        rig.AlertSubscribers.Replacements.Should().ContainSingle().Which.Types.Should().BeEmpty();
+        completed.AlertSubscribersOutcome.Should().Be(AlertSubscriberSwapOutcome.Live(Target));
     }
 
     private string Stage(string typeId, string fixture = "PluginWithBlocksOnly", string dll = "PluginWithBlocksOnly.dll")

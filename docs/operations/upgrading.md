@@ -324,6 +324,9 @@ Removing a repository deletes the repository's cached release metadata and unins
 
 A hot native install reads `Requires restart` when the installed version's workflow blocks, triggers or alert subscribers have not been loaded at that version, or when the ones the booted version registered are still loaded.
 
+The blocks, triggers and alert subscribers of a plugin that runs in a pool are never among them: the backend registers
+them from the pool's description.
+
 **Workflow blocks.** Each replica swaps them live when every block it has registered for the plugin is exported again with an equal shape and the instance reload succeeded. A replica logs one of:
 - `blocks swapped live`
 - `blocks after restart: <reason>` (a changed or dropped block)
