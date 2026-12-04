@@ -20,7 +20,6 @@ public sealed class PoolGatedStartTriggerFactory : ITriggerPluginFactory
 
 public sealed class PoolGatedStartTrigger(IReadOnlyDictionary<string, string> config) : ITriggerPlugin
 {
-
     public async Task StartAsync(TriggerContext context, CancellationToken cancellationToken)
     {
         Mark("entered");
