@@ -81,6 +81,7 @@ public sealed partial class PoolFixturePlugin : IAdapterTelemetryIngestor, IAdap
     {
         Probe($"checkpoint-restore:{instance.WorkloadId}:{checkpointJson.Length}");
         await AdapterStepAsync("checkpoint", cancellationToken);
+        Probe($"checkpoint-restored:{instance.WorkloadId}");
     }
 
     private Task AdapterStepAsync(string key, CancellationToken cancellationToken)

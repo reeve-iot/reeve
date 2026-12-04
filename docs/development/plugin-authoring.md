@@ -439,12 +439,12 @@ failure is logged, as one that throws is, and the adapter session stays open. Th
 dispatch closes a session only when one envelope's dispatch outlasts it, for example a snapshot whose frames each wait
 their 30 s. Each frame call that waits holds one of the instance's 16 places until it answers or its 30 s end, one per
 adapter session, so a plugin that hangs in its ingest with many adapter sessions delays its own commands by up to 30 s.
-An observation, a gap notice and a checkpoint call hold a place the same way, for up to 30 s, and a checkpoint call for up
-to the handover drain timeout plus 10 s, at least 30 s.
-The payload of a data frame crosses as a string and must fit one 1 MiB call once JSON has escaped it: a frame that
-does not is refused before it reaches you and dropped the same way. The backend's proxy escapes the payload when it
-writes the call: a quotation mark grows sixfold, and under the default encoder non-ASCII and HTML-sensitive characters
-also grow, by less, so the practical ceiling of a JSON payload is well under 1 MiB.
+An observation and a gap notice hold a place the same way, for up to 30 s, and a checkpoint call for up to the handover
+drain timeout plus 10 s, at least 30 s. The payload of a data frame crosses as a string and must fit one 1 MiB call once
+JSON has escaped it: a frame that does not is refused before it reaches you and dropped the same way. The backend's
+proxy escapes the payload when it writes the call: a quotation mark and each of the HTML-sensitive characters `<`, `>`,
+`&` and `'` grow sixfold under the default encoder, and non-ASCII characters grow by less, so the practical ceiling of a
+JSON payload is well under 1 MiB.
 
 In a pool, a discovery scan (`DiscoverAsync`) and an HTTP endpoint request (`HandleRequestAsync`) end after 30 s, and
 the backend cancels the token you were given, where in the backend neither has a bound of its own. A scan that ends so
@@ -547,8 +547,7 @@ Every other replica's copy of your plugin hears nothing. If your plugin builds s
 
 ### Opting in: `IAdapterObservationConsumer`
 
-`ObservedDataKinds` lists your private `DATA` kinds to replicate, and `ObservedTelemetry` the well-known frames (`State`, `Discovered`, `Snapshot`), each a separate opt-in. Both are read once per session and must be constant for a plugin version. In a pool they are read once, when the instance is created, and not again until it is created again. A replica whose plugin version opts into something else reports the instance as not replicated. In a pool the version is
-the one of your plugin's assembly, as the pool reports it, not the backend's. A kind you do not list never leaves the owner's process, so never list a correlated reply or a frame carrying a secret, such as a key-value store, credentials or signalling.
+`ObservedDataKinds` lists your private `DATA` kinds to replicate, and `ObservedTelemetry` the well-known frames (`State`, `Discovered`, `Snapshot`), each a separate opt-in. Both are read once per session and must be constant for a plugin version. In a pool they are read once, when the instance is created, and not again until it is created again. A replica whose plugin version opts into something else reports the instance as not replicated. In a pool the version is the one of your plugin's assembly, as the pool reports it, not the backend's. A kind you do not list never leaves the owner's process, so never list a correlated reply or a frame carrying a secret, such as a key-value store, credentials or signalling.
 
 `ObserveAsync` is state application only. It receives the frames on every replica except the owner, in stream order, never concurrently with this instance's ingestor or observer.
 
@@ -558,9 +557,7 @@ the one of your plugin's assembly, as the pool reports it, not the backend's. A 
 
 Extract the state application from your ingestor and call it from both. The ingestor applies state and then acts, and the observer applies state and stops. Two copies drift, and the replicas then disagree with the owner silently.
 
-An observer that throws has that one frame skipped and logged, and it is reported as a gap, `ObserverFailed`: your state now lacks a frame, so this replica's view of the instance reads incomplete until a checkpoint holding the frame is restored. A slow one fills its queue, which is reported as `ReaderOverflow`. In a pool an observation or a gap notice that takes
-more than 30 s, or that does not fit one 1 MiB call once JSON has escaped it, counts as a failed observer in the same
-way.
+An observer that throws has that one frame skipped and logged, and it is reported as a gap, `ObserverFailed`: your state now lacks a frame, so this replica's view of the instance reads incomplete until a checkpoint holding the frame is restored. A slow one fills its queue, which is reported as `ReaderOverflow`. In a pool an observation or a gap notice that takes more than 30 s, or that does not fit one 1 MiB call once JSON has escaped it, counts as a failed observer in the same way.
 
 ### What a gap means
 
@@ -568,10 +565,9 @@ way.
 
 ### Checkpoints: `IAdapterObservationCheckpointSource`
 
-`CreateCheckpointAsync` runs on the owner after a handover, every `CheckpointIntervalSeconds` when something new was ingested, and when a replica asks. Return your state for the instance as JSON, and `Complete = true` only if you vouch that it is whole. The owner's own incompleteness overrides your claim. The host records its position before calling you, so the checkpoint must contain everything ingested up to then, and it may contain more. Serialise it against your own state application. Never put a secret in it, because checkpoints are stored in Redis. One larger than half the instance's share is rejected. After `OwnerIncomplete`, the owner stays incomplete until you return `Complete = true` from a checkpoint created after that notification.
+`CreateCheckpointAsync` runs on the owner after a handover, every `CheckpointIntervalSeconds` when something new was ingested, and when a replica asks. Return your state for the instance as JSON, and `Complete = true` only if you vouch that it is whole. The owner's own incompleteness overrides your claim. The host records its position before calling you, so the checkpoint must contain everything ingested up to then, and it may contain more. Serialise it against your own state application. Never put a secret in it, because checkpoints are stored in Redis. One larger than half the instance's share is rejected. In a pool a create also ends after the handover drain timeout plus 10 s, at least 30 s, where in process it has no bound. After `OwnerIncomplete`, the owner stays incomplete until you return `Complete = true` from a checkpoint created after that notification.
 
-`RestoreCheckpointAsync` replaces this replica's state for the instance. It is never called while this process holds a live session for the instance, nor concurrently with its ingestor or observer, and replay continues from the checkpoint's position. It has the handover drain timeout to return. Past it the token is cancelled, the restore counts as failed and is retried with back-off once your call returns, and the instance's observations wait until then, so honour the token. In a pool the call has that timeout plus 10 s, and at least 30 s, before the pool call ends, so the
-timeout above is always the one that applies to you.
+`RestoreCheckpointAsync` replaces this replica's state for the instance. It is never called while this process holds a live session for the instance, nor concurrently with its ingestor or observer, and replay continues from the checkpoint's position. It has the handover drain timeout to return. Past it the token is cancelled, the restore counts as failed and is retried with back-off once your call returns, and the instance's observations wait until then, so honour the token. In a pool the backend's call has that timeout plus 10 s, and at least 30 s, so the timeout above is always the one that applies to you, and at that timeout the backend stops waiting: the instance's observations then go on at once, and the retry may call restore again while your first call is still running. The token is cancelled in the pool too, but a restore that ignores it keeps running there, concurrently with those observations and with the retry, so in a pool a restore that does not honour its token can see what in process it never does.
 
 Without a checkpoint source, a gap on a replica never closes: its view stays incomplete, and your command paths stay on their fallback.
 

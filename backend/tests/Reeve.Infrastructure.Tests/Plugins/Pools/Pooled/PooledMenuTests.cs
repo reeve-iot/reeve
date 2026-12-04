@@ -1,13 +1,14 @@
+using System.Reflection;
 using System.Text.Json.Serialization.Metadata;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using Reeve.Infrastructure.Plugins.Pools;
-using Reeve.Infrastructure.Tests.Plugins.Pools;
-using Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
 using NSubstitute;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.Infrastructure.Tests.Plugins.Pools;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
 using Reeve.Infrastructure.Tests.Workloads.Gateway.Observation;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Infrastructure.Workloads.Gateway.Observation;
@@ -254,7 +255,7 @@ public sealed class PooledMenuTests
         owner = newer.Plugin.InstanceId;
         var second = await resolver.ResolveAsync(instance, CancellationToken.None);
 
-        var backend = System.Reflection.CustomAttributeExtensions.GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(typeof(PluginDataFrameRouter).Assembly)?.InformationalVersion;
+        var backend = typeof(PluginDataFrameRouter).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
         var kinds = new HashSet<string> { "reading" };
         first.Opt.Should().Be(ObservationOptIn.From(kinds, ObservedTelemetry.State, "acme/adapter", "1.0.0").Opt);
         second.Opt.Should().Be(ObservationOptIn.From(kinds, ObservedTelemetry.State, "acme/adapter", "2.0.0").Opt);
