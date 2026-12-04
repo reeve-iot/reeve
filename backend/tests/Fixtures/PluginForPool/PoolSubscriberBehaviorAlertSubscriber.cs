@@ -12,6 +12,7 @@ public sealed class PoolSubscriberBehaviorAlertSubscriber(IPluginHostServices ho
     public const string Log = "log";
     public const string Throw = "throw";
     public const string WaitForCancel = "wait-for-cancel";
+    public const string Shared = "shared";
 
     public async Task OnAlertRaisedAsync(RepairsIssueRaisedEvent alert, CancellationToken ct)
     {
@@ -34,6 +35,9 @@ public sealed class PoolSubscriberBehaviorAlertSubscriber(IPluginHostServices ho
                 throw new InvalidOperationException("Fixture: this subscriber throws, secret-in-the-message.");
             case WaitForCancel:
                 await WaitForCancelAsync(alert.Message, ct);
+                break;
+            case Shared:
+                await host.AuditSink.WriteAsync($"subscriber.shared-{PoolSharedCounter.Next()}", "alert", cancellationToken: ct);
                 break;
         }
     }

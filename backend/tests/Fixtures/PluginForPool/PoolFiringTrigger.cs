@@ -47,6 +47,11 @@ public sealed class PoolFiringTrigger(IReadOnlyDictionary<string, string> config
         Mark($"factory:{factorySerial}");
         Mark($"config:{string.Join(",", config.Keys.Order(StringComparer.Ordinal))}");
         Mark($"owner:{context.OwnerId:N}");
+        if (Setting("shared") == "true")
+        {
+            Mark($"shared:{PoolSharedCounter.Next()}");
+        }
+
         if (Setting("start") == "throw")
         {
             throw new InvalidOperationException("Fixture: this trigger's start throws.");

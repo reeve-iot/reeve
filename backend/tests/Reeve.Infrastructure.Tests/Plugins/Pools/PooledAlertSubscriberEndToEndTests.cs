@@ -1,0 +1,103 @@
+using System.Text.Json;
+using AwesomeAssertions;
+using NSubstitute;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
+using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.Alerts;
+using Xunit;
+
+namespace Reeve.Infrastructure.Tests.Plugins.Pools;
+
+public sealed class PooledAlertSubscriberEndToEndTests
+{
+    private const string FixtureTypeId = PooledBlockEngineRig.FixtureTypeId;
+
+    private static readonly TimeSpan Guard = PooledBlockEngineRig.Guard;
+
+    [Fact]
+    public async Task A_raised_issue_reaches_the_fixture_subscriber_and_its_later_work_reaches_a_granted_facade()
+    {
+        await using var rig = await PooledBlockEngineRig.StartLiveAsync();
+        var bus = rig.Live!.Bus;
+        var gate = rig.NewGate();
+        var alert = PooledAlertRig.Alert("echo", "The door is open.", "Close it.");
+
+        await bus.PublishAsync(alert);
+        await rig.Audit.WaitForAsync("subscriber.echo");
+
+        var members = JsonSerializer.SerializeToElement(rig.Audit.Entries.Single(entry => entry.Action == "subscriber.echo").Metadata);
+        members.GetProperty("IssueId").GetString().Should().Be(alert.IssueId.ToString());
+        members.GetProperty("PluginInstanceId").GetString().Should().Be(alert.PluginInstanceId.ToString());
+        members.GetProperty("Code").GetString().Should().Be("echo");
+        members.GetProperty("Severity").GetString().Should().Be("Error");
+        members.GetProperty("Message").GetString().Should().Be("The door is open.");
+        members.GetProperty("FixHint").GetString().Should().Be("Close it.");
+
+        await bus.PublishAsync(PooledAlertRig.Alert("audit-after-return", gate));
+        await bus.PublishAsync(PooledAlertRig.Alert("audit", "marker"));
+        await rig.Audit.WaitForAsync("subscriber.marker");
+        rig.Audit.Actions.Should().NotContain("subscriber.late", "the work after the delivery returned waits for its gate");
+        PooledBlockEngineRig.Open(gate);
+        await rig.Audit.WaitForAsync("subscriber.late");
+    }
+
+    [Fact]
+    public async Task An_issue_raised_by_a_pooled_instance_answers_while_a_subscriber_delivery_is_parked()
+    {
+        await using var rig = await PooledBlockEngineRig.StartLiveAsync();
+        var bus = rig.Live!.Bus;
+        var parked = rig.NewProbe();
+        await bus.PublishAsync(PooledAlertRig.Alert("wait-for-cancel", parked.Path));
+        await parked.WaitForLineAsync("entered");
+        var instanceId = Guid.NewGuid();
+        var fakes = PoolHostFakes.Create();
+        fakes.Host.IssueRegistry.Returns(rig.IssueRegistryFor(instanceId));
+        var factory = await rig.Container.Types.ResolveAsync(FixtureTypeId, PooledBlockEngineRig.FixturePath, CancellationToken.None).WaitAsync(Guard);
+        var plugin = (PooledPlugin)factory.Create(instanceId, new Dictionary<string, string> { ["emit"] = "issue" }, fakes.Host);
+        try
+        {
+            await plugin.StartAsync(CancellationToken.None).WaitAsync(Guard);
+
+            parked.Lines().Should().Contain("entered").And.NotContain("cancelled");
+            rig.Live.Alerts.Rows.Should().ContainSingle(row => row.Payload.Message == "fixture issue", "the raise completed");
+        }
+        finally
+        {
+            await plugin.StopAsync(CancellationToken.None).WaitAsync(Guard);
+            await plugin.DisposeAsync().AsTask().WaitAsync(Guard);
+        }
+    }
+
+    [Fact]
+    public async Task After_the_pool_is_killed_the_next_alert_is_delivered_on_the_relaunched_pool()
+    {
+        await using var rig = await PooledBlockEngineRig.StartLiveAsync();
+        var bus = rig.Live!.Bus;
+        await bus.PublishAsync(PooledAlertRig.Alert("audit", "before"));
+        await rig.Audit.WaitForAsync("subscriber.before");
+        var first = await rig.Container.ReplicaAsync();
+
+        var relaunched = await rig.KillAndAwaitRelaunchAsync();
+        await bus.PublishAsync(PooledAlertRig.Alert("audit", "after"));
+        await rig.Audit.WaitForAsync("subscriber.after");
+
+        relaunched.ReplicaId.Should().NotBe(first.ReplicaId);
+        rig.Container.Launcher.Launched.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task A_static_a_subscriber_and_a_trigger_of_one_assembly_share_is_one_object()
+    {
+        await using var rig = await PooledBlockEngineRig.StartLiveAsync();
+        var probe = rig.NewProbe();
+        await rig.AddTriggerAsync(PooledLiveParts.FiringTriggerTypeId, ("probe", probe.Path), ("shared", "true"));
+        await rig.SyncAsync();
+        probe.Lines().Should().Contain("shared:1");
+
+        await rig.Live!.Bus.PublishAsync(PooledAlertRig.Alert("shared"));
+        await rig.Audit.WaitForAsync("subscriber.shared-2");
+
+        rig.Audit.Actions.Should().Contain("subscriber.shared-2", "the subscriber counted in the static the trigger counted in");
+    }
+}

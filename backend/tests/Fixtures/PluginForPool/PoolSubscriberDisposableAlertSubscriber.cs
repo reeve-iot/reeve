@@ -8,8 +8,12 @@ public sealed class PoolSubscriberDisposableAlertSubscriber : ISystemAlertSubscr
 
     public Task OnAlertRaisedAsync(RepairsIssueRaisedEvent alert, CancellationToken ct)
     {
-        probe = alert.Message;
-        File.AppendAllText(probe, "delivered\n");
+        if (Path.IsPathRooted(alert.Message))
+        {
+            probe = alert.Message;
+            File.AppendAllText(probe, "delivered\n");
+        }
+
         return Task.CompletedTask;
     }
 
