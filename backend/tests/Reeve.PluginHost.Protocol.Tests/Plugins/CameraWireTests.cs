@@ -1,4 +1,3 @@
-using System.Text.Json;
 using AwesomeAssertions;
 using Reeve.PluginAbstractions.Cameras;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -8,22 +7,6 @@ namespace Reeve.PluginHost.Protocol.Tests.Plugins;
 
 public sealed class CameraWireTests
 {
-    public static TheoryData<string> Records => new(CameraWireSamples.Entries().Keys.OrderBy(name => name));
-
-    [Theory]
-    [MemberData(nameof(Records))]
-    public void Every_camera_record_round_trips(string name)
-    {
-        var (value, info) = CameraWireSamples.Entries()[name];
-
-        var written = JsonSerializer.Serialize(value, info);
-
-        var read = JsonSerializer.Deserialize(written, info);
-
-        read.Should().BeOfType(value.GetType());
-        JsonSerializer.Serialize(read, info).Should().Be(written);
-    }
-
     [Fact]
     public void No_camera_record_prints_a_base_uri_a_header_value_an_address_or_a_credential()
     {

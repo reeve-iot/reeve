@@ -93,7 +93,7 @@ public sealed class PooledCameraSourcesTests
 
         var read = async () => await source.GetMediaOriginAsync("cam-1", CancellationToken.None);
 
-        var failure = (await read.Should().ThrowAsync<PooledPluginCallException>()).Which;
+        var failure = (await read.Should().ThrowAsync<PooledPluginCallException>().GuardedAsync("the read to fail")).Which;
         failure.Code.Should().Be(PoolCallCodes.MalformedResponse);
         failure.Message.Should().Contain("BaseUri").And.NotContain("not-absolute");
     }
@@ -129,7 +129,7 @@ public sealed class PooledCameraSourcesTests
 
         var read = async () => await source.GetPlaneIngestAsync("cam-1", CancellationToken.None);
 
-        var failure = (await read.Should().ThrowAsync<PooledPluginCallException>()).Which;
+        var failure = (await read.Should().ThrowAsync<PooledPluginCallException>().GuardedAsync("the read to fail")).Which;
         failure.Code.Should().Be(PoolCallCodes.MalformedResponse);
         failure.Message.Should().Contain("Address").And.NotContain("not-absolute");
         var missing = () => PooledCameraReads.ToSdk(new PlaneIngestWire(PlaneIngestKindWire.Pull, null, "viewer", "fixture-secret"));
@@ -149,8 +149,8 @@ public sealed class PooledCameraSourcesTests
         var origin = async () => await media.GetMediaOriginAsync("cam-1", CancellationToken.None);
         var plane = async () => await ingest.GetPlaneIngestAsync("cam-1", CancellationToken.None);
 
-        (await origin.Should().ThrowAsync<PooledPluginCallException>()).Which.Code.Should().Be(PluginCallCodes.PluginFailed);
-        (await plane.Should().ThrowAsync<PooledPluginCallException>()).Which.Code.Should().Be(PluginCallCodes.PluginFailed);
+        (await origin.Should().ThrowAsync<PooledPluginCallException>().GuardedAsync("the origin read to fail")).Which.Code.Should().Be(PluginCallCodes.PluginFailed);
+        (await plane.Should().ThrowAsync<PooledPluginCallException>().GuardedAsync("the ingest read to fail")).Which.Code.Should().Be(PluginCallCodes.PluginFailed);
     }
 
     [Fact]

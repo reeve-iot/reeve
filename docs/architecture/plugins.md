@@ -1441,15 +1441,17 @@ In process neither read has a bound. The origin is read for every snapshot and s
 one of the instance's sixteen places, which its commands share, so a pooled read that the plugin does not answer fails
 with a `TimeoutException` after 10 s. The callers keep their own handling: the origin resolver and the plane paths log
 the failure at warning level and answer as for a camera that declares nothing, so a viewer's snapshot or stream request
-is answered 503 and the media plane is not used for that negotiation. Nothing is cached. A null answer of the plugin crosses as null.
+is answered 503 and the media plane is not used for that negotiation. Nothing is cached. A null answer of the
+plugin crosses as null.
 
 The origin crosses as `MediaOriginWire`, which holds every member of `CameraMediaOrigin`: the base URI as its original
 string, the snapshot and stream paths, the headers and the two event path templates. The plane ingest crosses as
 `PlaneIngestWire`: its kind (`PlaneIngestKindWire` has a member for each `CameraPlaneIngestKind`), and for a pull the
 address, the user name and the password. The backend rebuilds the SDK records and refuses an origin whose base URI, or a
 pull whose address, is not an absolute URI, with a malformed-response failure that names the member and carries no
-value. The base URI, the header values, the address and the credentials are never logged or put into an error, and the
-mirrors print only the header names, which paths are set and the kind of the ingest. The resolution of a path against
+value. The proxies and the mirrors never log, print or put into an error the base URI, the header values, the address
+or the credentials: the mirrors print only the header names, which paths are set and the kind of the ingest. The
+refusal `CameraMediaOrigin` raises for a path outside the origin names the path and never the base URI. The resolution of a path against
 the base stays in the backend, as in process. After a pool loss both members fail with the pool-not-running failure
 without a call.
 
