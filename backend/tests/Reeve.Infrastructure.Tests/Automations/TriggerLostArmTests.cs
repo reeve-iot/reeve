@@ -19,7 +19,7 @@ public sealed class TriggerLostArmTests
     }
 
     [Fact]
-    public async Task A_lost_arm_is_stopped_locally_and_started_again_in_one_pass()
+    public async Task A_lost_arm_is_stopped_and_disposed_and_started_again_in_one_pass()
     {
         await using var h = await TriggerStartHarness.CreateAsync(1);
         var lost = await ArmAsync(h, 0);
@@ -28,6 +28,7 @@ public sealed class TriggerLostArmTests
 
         var pass = h.Runner.RunCycleAsync(CancellationToken.None);
         await successor.Entered.Task.WaitAsync(WaitBound);
+        lost.DisposeCalls.Should().Be(1, "the lost arm is gone before its successor starts");
         successor.Finish();
         await pass.WaitAsync(WaitBound);
 

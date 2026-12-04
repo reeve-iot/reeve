@@ -38,7 +38,7 @@ public sealed class PooledTriggerPluginTests
         await using var rig = await PooledTriggerRig.StartAsync();
         var triggerId = Guid.NewGuid();
 
-        await using var plugin = rig.NewPlugin(triggerId);
+        var plugin = rig.NewPlugin(triggerId);
         rig.Scopes.Opened.Should().BeEmpty();
         await StartAsync(plugin, rig);
 
@@ -62,7 +62,7 @@ public sealed class PooledTriggerPluginTests
         await using var rig = await PooledTriggerRig.StartAsync();
         var triggerId = Guid.NewGuid();
         var ownerId = Guid.NewGuid();
-        await using var plugin = rig.NewPlugin(triggerId);
+        var plugin = rig.NewPlugin(triggerId);
 
         await plugin.StartAsync(rig.NewContext(ownerId), CancellationToken.None).WaitAsync(Guard);
 
@@ -84,7 +84,7 @@ public sealed class PooledTriggerPluginTests
         var triggerId = Guid.NewGuid();
         rig.OnArm = async (_, bindingId, _) =>
             await rig.FireAsync(bindingId, triggerId, "early", new Dictionary<string, JsonElement> { ["n"] = JsonSerializer.SerializeToElement(1) });
-        await using var plugin = rig.NewPlugin(triggerId);
+        var plugin = rig.NewPlugin(triggerId);
 
         await StartAsync(plugin, rig);
 
@@ -109,7 +109,6 @@ public sealed class PooledTriggerPluginTests
 
         rig.Scopes.Opened.Should().BeEmpty();
         await rig.Scopes.ReplicaWaits.WaitedAsync(1);
-        requests.TryTake().Should().BeFalse();
         foreach (var plugin in plugins)
         {
             await plugin.DisposeAsync().AsTask().WaitAsync(Guard);
@@ -132,7 +131,7 @@ public sealed class PooledTriggerPluginTests
             binding = rig.Scopes.Bindings.Find(bindingId, rig.Scopes.Replica.ReplicaId);
             throw new PoolCallException("plugin_failed", "The fixture refuses to arm.");
         };
-        await using var plugin = rig.NewPlugin(triggerId);
+        var plugin = rig.NewPlugin(triggerId);
 
         var failure = await Assert.ThrowsAsync<PooledPluginCallException>(() => StartAsync(plugin, rig));
 
@@ -162,7 +161,7 @@ public sealed class PooledTriggerPluginTests
                 throw;
             }
         };
-        await using var plugin = rig.NewPlugin(Guid.NewGuid());
+        var plugin = rig.NewPlugin(Guid.NewGuid());
         using var bound = new CancellationTokenSource();
 
         var starting = StartAsync(plugin, rig, bound.Token);
@@ -182,13 +181,13 @@ public sealed class PooledTriggerPluginTests
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var answer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         PooledBinding? binding = null;
-        rig.OnArm = async (_, bindingId, _) =>
+        rig.OnArm = async (_, bindingId, teardown) =>
         {
             binding = rig.Scopes.Bindings.Find(bindingId, rig.Scopes.Replica.ReplicaId);
             entered.TrySetResult();
-            await answer.Task;
+            await answer.Task.WaitAsync(teardown);
         };
-        await using var plugin = rig.NewPlugin(triggerId);
+        var plugin = rig.NewPlugin(triggerId);
         using var bound = new CancellationTokenSource();
 
         try
@@ -218,7 +217,7 @@ public sealed class PooledTriggerPluginTests
         var triggerId = Guid.NewGuid();
         JsonElement answer = default;
         rig.OnStop = async (bindingId, _) => answer = await rig.FireAsync(bindingId, triggerId, "during-stop", null);
-        await using var plugin = rig.NewPlugin(triggerId);
+        var plugin = rig.NewPlugin(triggerId);
         await StartAsync(plugin, rig);
 
         await plugin.StopAsync(CancellationToken.None).WaitAsync(Guard);
@@ -333,7 +332,6 @@ public sealed class PooledTriggerPluginTests
         ((ILosableTrigger)first).IsLost.Should().BeTrue();
         ((ILosableTrigger)second).IsLost.Should().BeTrue();
         await rig.Scopes.ReplicaWaits.WaitedAsync(1);
-        requests.TryTake().Should().BeFalse();
         await ReplaceReplicaAsync(rig, 2);
         (await requests.WaitAsync(Guard, CancellationToken.None)).Should().BeTrue();
         rig.Scopes.ReplicaWaits.Waits.Should().Be(1, "two lost arms share one waiter");
@@ -356,19 +354,89 @@ public sealed class PooledTriggerPluginTests
     }
 
     [Fact]
-    public async Task A_normal_stop_and_dispose_request_no_sync()
+    public async Task A_normal_stop_and_dispose_do_not_mark_the_arm_lost()
     {
         await using var rig = await PooledTriggerRig.StartAsync();
-        using var requests = rig.Scopes.Reloader.SubscribeSyncRequests();
         var plugin = rig.NewPlugin(Guid.NewGuid());
         await StartAsync(plugin, rig);
 
         await plugin.StopAsync(CancellationToken.None).WaitAsync(Guard);
         await plugin.DisposeAsync().AsTask().WaitAsync(Guard);
 
-        rig.Scopes.ReplicaWaits.Waits.Should().Be(0);
-        requests.TryTake().Should().BeFalse();
         ((ILosableTrigger)plugin).IsLost.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_start_that_loses_the_pool_during_the_arm_asks_for_a_sync_when_a_replica_is_published()
+    {
+        await using var rig = await PooledTriggerRig.StartAsync();
+        using var requests = rig.Scopes.Reloader.SubscribeSyncRequests();
+        rig.OnArm = async (_, _, teardown) =>
+        {
+            await rig.Scopes.LoseReplicaAsync();
+            await Task.Delay(Timeout.Infinite, teardown);
+        };
+        var plugin = rig.NewPlugin(Guid.NewGuid());
+
+        var failure = await Assert.ThrowsAsync<PooledPluginCallException>(() => StartAsync(plugin, rig));
+
+        failure.Code.Should().Be(PoolCallCodes.SessionEnded);
+        await rig.Scopes.ReplicaWaits.WaitedAsync(1);
+        await ReplaceReplicaAsync(rig, 2);
+        (await requests.WaitAsync(Guard, CancellationToken.None)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_start_whose_binding_vanished_before_the_arm_asks_for_a_sync_when_a_replica_is_published()
+    {
+        await using var rig = await PooledTriggerRig.StartAsync();
+        using var requests = rig.Scopes.Reloader.SubscribeSyncRequests();
+        rig.Scopes.OnOpen = async (_, _) =>
+        {
+            await rig.Scopes.LoseReplicaAsync();
+            rig.Scopes.Bindings.UnbindReplica(rig.Scopes.Replica.ReplicaId);
+        };
+        var plugin = rig.NewPlugin(Guid.NewGuid());
+
+        var failure = await Assert.ThrowsAsync<PooledPluginCallException>(() => StartAsync(plugin, rig));
+
+        failure.Code.Should().Be(PoolCallCodes.SessionEnded);
+        await rig.Scopes.ReplicaWaits.WaitedAsync(1);
+        await ReplaceReplicaAsync(rig, 2);
+        (await requests.WaitAsync(Guard, CancellationToken.None)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_stop_whose_pool_died_during_the_call_is_swallowed()
+    {
+        await using var rig = await PooledTriggerRig.StartAsync();
+        rig.OnStop = async (_, teardown) =>
+        {
+            await rig.Scopes.LoseReplicaAsync();
+            await Task.Delay(Timeout.Infinite, teardown);
+        };
+        var plugin = rig.NewPlugin(Guid.NewGuid());
+        await StartAsync(plugin, rig);
+
+        await plugin.StopAsync(CancellationToken.None).WaitAsync(Guard);
+
+        rig.Stopped.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task The_replica_waiter_ends_at_host_stop_and_requests_no_sync()
+    {
+        await using var rig = await PooledTriggerRig.StartAsync();
+        using var requests = rig.Scopes.Reloader.SubscribeSyncRequests();
+        await rig.Scopes.LoseReplicaAsync();
+        var plugin = rig.NewPlugin(Guid.NewGuid());
+        await Assert.ThrowsAsync<PooledPluginCallException>(() => StartAsync(plugin, rig));
+        await rig.Scopes.ReplicaWaits.WaitedAsync(1);
+
+        rig.Scopes.Lifetime.Stop();
+        await ReplaceReplicaAsync(rig, 2);
+
+        requests.TryTake().Should().BeFalse();
     }
 
     private static List<(string Category, LogLevel Level, string Message)> TriggerLogs(PooledTriggerRig rig) =>

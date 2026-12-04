@@ -18,7 +18,7 @@ public sealed class TriggerHostEndpointsTests
     {
         await using var rig = await PooledTriggerRig.StartAsync();
         var triggerId = Guid.NewGuid();
-        await using var plugin = rig.NewPlugin(triggerId);
+        var plugin = rig.NewPlugin(triggerId);
         await plugin.StartAsync(rig.NewContext(), CancellationToken.None).WaitAsync(Guard);
         var bindingId = rig.Scopes.Opened.Single().BindingId;
 
@@ -50,7 +50,7 @@ public sealed class TriggerHostEndpointsTests
     {
         await using var rig = await PooledTriggerRig.StartAsync();
         var triggerId = Guid.NewGuid();
-        await using var plugin = rig.NewPlugin(triggerId);
+        var plugin = rig.NewPlugin(triggerId);
         await plugin.StartAsync(rig.NewContext(), CancellationToken.None).WaitAsync(Guard);
 
         await rig.FireAsync(rig.Scopes.Opened.Single().BindingId, triggerId, null, null);
@@ -83,13 +83,18 @@ public sealed class TriggerHostEndpointsTests
         var binding = new PooledBinding(PooledBindingKind.Instance, ScopeRig.TypeId, subject, rig.Scopes.Replica.ReplicaId, PoolHostFakes.Create().Host);
         rig.Scopes.Bindings.Bind(binding);
         rig.Scopes.Arms.Add(binding, rig.NewContext());
+        try
+        {
+            var call = () => rig.FireAsync(binding.BindingId, subject, null, null);
 
-        var call = () => rig.FireAsync(binding.BindingId, subject, null, null);
-
-        (await call.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HostFaultCodes.FacadeNotGranted);
-        rig.Fires.Should().BeEmpty();
-        rig.Scopes.Arms.Remove(binding);
-        rig.Scopes.Bindings.Unbind(binding);
+            (await call.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(HostFaultCodes.FacadeNotGranted);
+            rig.Fires.Should().BeEmpty();
+        }
+        finally
+        {
+            rig.Scopes.Arms.Remove(binding);
+            rig.Scopes.Bindings.Unbind(binding);
+        }
     }
 
     [Fact]
@@ -97,7 +102,7 @@ public sealed class TriggerHostEndpointsTests
     {
         await using var rig = await PooledTriggerRig.StartAsync();
         var triggerId = Guid.NewGuid();
-        await using var plugin = rig.NewPlugin(triggerId);
+        var plugin = rig.NewPlugin(triggerId);
         await plugin.StartAsync(rig.NewContext(), CancellationToken.None).WaitAsync(Guard);
 
         var call = () => rig.FireAsync(rig.Scopes.Opened.Single().BindingId, Guid.NewGuid(), null, null);

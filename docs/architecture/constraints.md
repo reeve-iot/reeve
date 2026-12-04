@@ -125,8 +125,10 @@ is published only through `TryRegister` or `TryArm` with the generation it began
 
 ### No lock is held across a plugin's `StartAsync` or `StopAsync`
 
-A plugin controls how long those calls take. Code that calls them holds no lock or semaphore across the call,
-and the instance gate is never held across an await, a plugin call or a database read. Instance lifecycle runs as operations on the instance's lane, and a caller that needs the outcome waits for it.
+A plugin controls how long those calls take. Code that calls them holds no lock or semaphore across the call, with
+one exception: the trigger sync lane holds its pass lock across a trigger's `StartAsync` and `StopAsync`, bounded as
+described in [the backend never blocks on a pool call](#the-backend-never-blocks-on-a-pool-call). The instance gate is
+never held across an await, a plugin call or a database read. Instance lifecycle runs as operations on the instance's lane, and a caller that needs the outcome waits for it.
 
 ### Boot never waits unbounded for one plugin's start
 

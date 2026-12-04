@@ -524,7 +524,10 @@ backend in these ways.
   the network from the pool process, as it does from the backend.
 - The runner gives your `StartAsync` its usual 5 s. With no pool running the arm fails at once, and a pool that
   restarts has each of its triggers armed again with a new `Create` and `StartAsync`, without an alert while it comes
-  back.
+  back. A `StartAsync` that never returns is tried again at every pass and each try stays in the pool until it restarts.
+- After a pool restart the old trigger's `StopAsync` is never called, because its process died, and the new trigger is
+  created and started without it. Whatever your `StartAsync` registers elsewhere, such as a subscription at a remote
+  service, must tolerate being registered a second time.
 - A fire after the stop began is dropped and the call returns normally. Fires of one trigger reach the backend in the
   order you made them.
 - A `DateTime` or `DateTimeOffset` value in a fire payload is dropped and logged at Warning naming the key, and the run

@@ -828,13 +828,11 @@ type](#flows-of-a-pooled-type)), and so do its workflow blocks
 ([registration](#the-workflow-blocks-of-a-pooled-type-are-registered-from-the-description),
 [execution](#a-workflow-block-executes-in-a-type-scope)): `PoolEndpointSets.Types`, the list of endpoint sets that may
 call into scopes, holds `FlowTypeEndpoints`, `BlockTypeEndpoints`, `TriggerTypeEndpoints` and `AlertTypeEndpoints`. The
-workflow trigger types
-of a listed type are registered in the backend from the pool's description ([registration][trigger-registration]), and
-the pool arms and stops a trigger under a scope ([a workflow trigger runs in a type scope][trigger-scope]), which the
+workflow trigger types of a listed type are registered in the backend from the pool's description
+([registration][trigger-registration]), and the pool arms and stops a trigger under a scope ([a workflow trigger runs in a type scope][trigger-scope]), which the
 backend's trigger lane calls for the trigger a pooled factory creates ([the backend arms a pooled
 trigger][trigger-backend]). The pool activates an alert subscriber of a listed type in a scope and calls it ([an alert
-subscriber runs in a type scope][alert-scope]). The
-backend opens and closes a scope with three targets, each answered `PoolEmpty`: `plugin.scope.open` carries an
+subscriber runs in a type scope][alert-scope]). The backend opens and closes a scope with three targets, each answered `PoolEmpty`: `plugin.scope.open` carries an
 `OpenScopeRequest` of the binding id, the subject id and a `ScopeGrant`, `plugin.scope.close` carries a `ScopeRef` of
 the binding id, and `plugin.type.release` carries a `TypeReleaseRequest` of the plugin type id. A scope is addressed by
 its binding id, as an instance is, and its host services are built from the grant for the owner `PoolOwners.Type` of the
@@ -1857,9 +1855,15 @@ scope closes.
 The factory of a pooled trigger type creates a `PooledTriggerPlugin` for each arm the trigger sync lane builds. `Create`
 opens nothing; `StartAsync` is the arm. The lane's 5 s start bound, the abandon of a late start, the grant checks and
 the arm alert (`automation.trigger_unarmed`, after 30 s and two passes) apply to it as to any trigger. When the default
-pool has no published replica, `StartAsync` fails at once as `pool_not_running` and never waits for one. One waiter per
-pool asks the lanes for a sync when a replica is published; it outlives the arm that started it and ends when the host
-stops, so a relaunch re-arms the triggers without an alert.
+pool has no published replica, `StartAsync` fails at once with `session_ended` and the text "The pool process that ran
+this plugin is not running." and never waits for one; a start that fails because the pool ended while it ran fails the
+same way. One waiter per pool asks the lane for a sync when a replica is published; it outlives the arm that started it
+and ends when the host stops, so a relaunch re-arms the triggers without an alert.
+
+A pooled trigger whose `StartAsync` never returns does not stay unarmed as an in-process one does. At the lane's 5 s
+bound the backend's arm call is cancelled, the plugin is disposed and the next pass arms the trigger again, so the
+trigger is retried at every pass and each try leaves its hung start in the pool until the pool restarts. The arm alert
+names it after 30 s.
 
 An armed trigger holds one type scope of its plugin type, opened with the owner's assembly path and the trigger's id as
 the scope's subject (the `__triggerId` of the configuration the lane passes). The scope's host services hold a logger

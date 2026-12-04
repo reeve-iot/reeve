@@ -37,6 +37,8 @@ internal sealed class PooledTriggerRig : IAsyncDisposable
     private readonly List<(string? Key, IReadOnlyDictionary<string, object?>? Payload)> fires = [];
     private readonly List<(int Count, TaskCompletionSource Signal)> waiting = [];
     private readonly object gate = new();
+    private readonly List<ITriggerPlugin> plugins = [];
+    private readonly CancellationTokenSource teardown = new();
 
     private PooledTriggerRig()
     {
@@ -87,7 +89,16 @@ internal sealed class PooledTriggerRig : IAsyncDisposable
         ["Token"] = "decrypted-token",
     };
 
-    public ITriggerPlugin NewPlugin(Guid triggerId) => Factory().Create(Config(triggerId));
+    public ITriggerPlugin NewPlugin(Guid triggerId)
+    {
+        var plugin = Factory().Create(Config(triggerId));
+        lock (gate)
+        {
+            plugins.Add(plugin);
+        }
+
+        return plugin;
+    }
 
     public TriggerContext NewContext(Guid? ownerId = null) =>
         new(ownerId ?? Guid.NewGuid(), async (key, payload, token) =>
@@ -130,7 +141,23 @@ internal sealed class PooledTriggerRig : IAsyncDisposable
             PoolPluginJson.Default.TriggerFireRequest,
             bindingId);
 
-    public ValueTask DisposeAsync() => Scopes.DisposeAsync();
+    public async ValueTask DisposeAsync()
+    {
+        await teardown.CancelAsync();
+        ITriggerPlugin[] held;
+        lock (gate)
+        {
+            held = [.. plugins];
+        }
+
+        foreach (var plugin in held)
+        {
+            await plugin.DisposeAsync().AsTask().WaitAsync(Guard);
+        }
+
+        await Scopes.DisposeAsync().AsTask().WaitAsync(Guard);
+        teardown.Dispose();
+    }
 
     private void RegisterTargets(PoolSession session)
     {
@@ -141,7 +168,8 @@ internal sealed class PooledTriggerRig : IAsyncDisposable
             Armed.Enqueue((request, bindingId));
             if (OnArm is { } hook)
             {
-                await hook(request, bindingId, cancellationToken);
+                using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, teardown.Token);
+                await hook(request, bindingId, linked.Token);
             }
 
             return new PoolEmpty();
@@ -152,7 +180,8 @@ internal sealed class PooledTriggerRig : IAsyncDisposable
             Stopped.Enqueue(bindingId);
             if (OnStop is { } hook)
             {
-                await hook(bindingId, cancellationToken);
+                using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, teardown.Token);
+                await hook(bindingId, linked.Token);
             }
 
             return new PoolEmpty();

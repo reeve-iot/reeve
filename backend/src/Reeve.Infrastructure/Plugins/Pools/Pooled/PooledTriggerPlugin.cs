@@ -42,13 +42,24 @@ internal sealed class PooledTriggerPlugin(
 
         var triggerId = TriggerIdOf(config);
         var logger = services.Loggers.CreateLogger($"WorkflowTrigger.{owner.PluginTypeId}");
-        var opened = await services.Scopes
-            .OpenAsync(new PooledScopeRequest(owner.PluginTypeId, owner.AssemblyPath, triggerId, new PooledTriggerHostServices(triggerId, logger)), cancellationToken)
-            .ConfigureAwait(false);
+        PooledScope opened;
+        try
+        {
+            opened = await services.Scopes
+                .OpenAsync(new PooledScopeRequest(owner.PluginTypeId, owner.AssemblyPath, triggerId, new PooledTriggerHostServices(triggerId, logger)), cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (PooledPluginCallException exception) when (exception.Code == PoolCallCodes.SessionEnded)
+        {
+            services.Arms.AwaitReplica();
+            throw;
+        }
+
         scope = opened;
         var bound = services.Bindings.Find(opened.BindingId, opened.ReplicaId);
         if (bound is null)
         {
+            services.Arms.AwaitReplica();
             ObserveDisposal();
             throw PooledCallFailures.PoolNotRunning();
         }
@@ -70,10 +81,15 @@ internal sealed class PooledTriggerPlugin(
                 PoolDeadlines.Call,
                 cancellationToken).ConfigureAwait(false);
         }
-        catch
+        catch (Exception exception)
         {
             Retire();
             ObserveDisposal();
+            if (exception is PooledPluginCallException { Code: PoolCallCodes.SessionEnded } || !opened.IsRunning)
+            {
+                services.Arms.AwaitReplica();
+            }
+
             throw;
         }
     }
