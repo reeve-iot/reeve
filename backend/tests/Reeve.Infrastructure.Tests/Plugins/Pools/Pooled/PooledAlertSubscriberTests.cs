@@ -153,24 +153,102 @@ public sealed class PooledAlertSubscriberTests
     }
 
     [Fact]
-    public async Task An_alert_published_while_no_replica_is_published_is_dropped_with_one_warning()
+    public async Task An_alert_raised_while_no_replica_is_published_is_delivered_when_one_is_published()
     {
         await using var rig = await PooledAlertRig.StartAsync();
         var subscriber = rig.NewSubscriber();
         await rig.Scopes.LoseReplicaAsync();
+        var armed = rig.Scopes.Time.CreatedCount(PooledAlertSubscriber.DeliveryBound);
+
+        await PublishAsync(subscriber, "waiting");
+        await rig.Scopes.Time.WaitForTimerAsync(PooledAlertSubscriber.DeliveryBound, armed + 1);
+        rig.Scopes.Opened.Should().BeEmpty();
+        await rig.Scopes.Time.WaitForTimerAsync(TimeSpan.FromSeconds(1), 1);
+        rig.Scopes.Time.Advance(TimeSpan.FromSeconds(1));
+        await rig.Scopes.PublishAsync(2);
+        await rig.WaitForDeliveriesAsync(1);
+
+        CodesOf(rig).Should().Equal("waiting");
+        rig.Log.At(LogLevel.Warning).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Alerts_raised_while_no_replica_is_published_are_delivered_in_order()
+    {
+        await using var rig = await PooledAlertRig.StartAsync();
+        var subscriber = rig.NewSubscriber();
+        await rig.Scopes.LoseReplicaAsync();
+        var armed = rig.Scopes.Time.CreatedCount(PooledAlertSubscriber.DeliveryBound);
+        var codes = Enumerable.Range(0, 5).Select(index => $"code-{index}").ToArray();
+
+        foreach (var code in codes)
+        {
+            await PublishAsync(subscriber, code);
+        }
+
+        await rig.Scopes.Time.WaitForTimerAsync(PooledAlertSubscriber.DeliveryBound, armed + 1);
+        await rig.Scopes.Time.WaitForTimerAsync(TimeSpan.FromSeconds(1), 1);
+        rig.Scopes.Time.Advance(TimeSpan.FromSeconds(1));
+        await rig.Scopes.PublishAsync(2);
+        await rig.WaitForDeliveriesAsync(codes.Length);
+
+        CodesOf(rig).Should().Equal(codes);
+        rig.Scopes.Opened.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task An_alert_is_dropped_when_no_replica_is_published_within_the_delivery_bound()
+    {
+        await using var rig = await PooledAlertRig.StartAsync();
+        var subscriber = rig.NewSubscriber();
+        await rig.Scopes.LoseReplicaAsync();
+        var armed = rig.Scopes.Time.CreatedCount(PooledAlertSubscriber.DeliveryBound);
 
         await PublishAsync(subscriber, "lost");
+        await rig.Scopes.Time.WaitForTimerAsync(PooledAlertSubscriber.DeliveryBound, armed + 1);
+        await rig.Scopes.Time.WaitForTimerAsync(TimeSpan.FromSeconds(1), 1);
+        rig.Scopes.Time.Advance(PooledAlertSubscriber.DeliveryBound);
         await rig.Log.WhenLoggedAsync(LogLevel.Warning).WaitAsync(Guard);
 
         rig.Scopes.Opened.Should().BeEmpty();
         rig.Log.At(LogLevel.Warning).Should().ContainSingle().Which
             .Should().Contain("lost").And.Contain(ScopeRig.TypeId).And.Contain(PooledAlertRig.SubscriberName);
-        await rig.Scopes.Time.WaitForTimerAsync(TimeSpan.FromSeconds(1), 1);
-        rig.Scopes.Time.Advance(TimeSpan.FromSeconds(1));
         await rig.Scopes.PublishAsync(2);
         await PublishAsync(subscriber, "later");
         await rig.WaitForDeliveriesAsync(1);
         CodesOf(rig).Should().Equal("later");
+    }
+
+    [Fact]
+    public async Task A_retired_subscriber_stops_waiting_for_a_replica()
+    {
+        await using var rig = await PooledAlertRig.StartAsync();
+        var subscriber = rig.NewSubscriber();
+        await rig.Scopes.LoseReplicaAsync();
+        var armed = rig.Scopes.Time.CreatedCount(PooledAlertSubscriber.DeliveryBound);
+        await PublishAsync(subscriber, "waiting");
+        await rig.Scopes.Time.WaitForTimerAsync(PooledAlertSubscriber.DeliveryBound, armed + 1);
+
+        await subscriber.DisposeAsync().AsTask().WaitAsync(Guard);
+
+        rig.Scopes.Opened.Should().BeEmpty();
+        rig.Log.At(LogLevel.Warning).Should().BeEmpty("a retired subscriber does not report a drop");
+        CodesOf(rig).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task PublishAsync_returns_while_the_pump_waits_for_a_replica()
+    {
+        await using var rig = await PooledAlertRig.StartAsync();
+        var subscriber = rig.NewSubscriber();
+        await rig.Scopes.LoseReplicaAsync();
+        var armed = rig.Scopes.Time.CreatedCount(PooledAlertSubscriber.DeliveryBound);
+
+        var published = PublishAsync(subscriber, "waiting");
+        await rig.Scopes.Time.WaitForTimerAsync(PooledAlertSubscriber.DeliveryBound, armed + 1);
+
+        published.IsCompletedSuccessfully.Should().BeTrue();
+        CodesOf(rig).Should().BeEmpty();
     }
 
     [Fact]

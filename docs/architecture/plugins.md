@@ -2178,14 +2178,19 @@ last segment of its full name.
 A slot of a pooled type holds a `PooledAlertSubscriber` built on the slot's facade. Building it calls no pool.
 `OnAlertRaisedAsync` puts the alert into the subscriber's queue and returns, so a publish never waits for a pool and
 the other slots are reached at once. This differs from a subscriber in process, whose delivery has happened when
-`PublishAsync` returned: an alert of a pooled subscriber is lost when the pool is down, when the queue holds 64 alerts
-(the new one is dropped and a Warning names the owner, the class and the issue code, never the message) or when the slot
-is replaced or withdrawn while alerts wait. Alerts of one slot are delivered in the order they were published.
+`PublishAsync` returned: an alert of a pooled subscriber is lost when the queue holds 64 alerts (the new one is dropped
+and a Warning names the owner, the class and the issue code, never the message), when no replica is published within
+30 s of the pump taking it, or when the slot is replaced or withdrawn while alerts wait. A delivery that was in flight
+when the pool died, one that fails and one that times out are not retried: an alert reaches the class at most once.
+Alerts of one slot are delivered in the order they were published.
 
 The first alert starts the slot's pump, which takes one alert at a time. With no scope, or with one that is no longer
 running, it opens a type scope for the owner with the slot's facade and activates the class (`plugin.alert.activate`),
 once for the scope, and then delivers (`plugin.alert.deliver`); each of the three calls is bound by 30 s and the pump's
-calls share one token. When no replica of the default pool is published the alert is dropped with a Warning. A failed
+calls share one token. When no replica of the default pool is published, for example between a pool's loss and its
+relaunch, the pump waits for one for at most `PooledAlertSubscriber.DeliveryBound` (30 s, measured with the
+subscriber's `TimeProvider`) for that alert, while the alerts behind it stay queued; the wait ends when the subscriber
+is retired. When the bound passes with no replica the alert is dropped with a Warning. A failed
 open, activation or delivery drops that alert and logs a Warning with the owner, the class, the issue code, the
 failure's code and the exception's type, never the pool's message, which is the subscriber's exception text and can
 quote the alert; the next alert tries again, with a new scope when the activation failed or the pool was lost. An ended

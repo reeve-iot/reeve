@@ -320,7 +320,7 @@ context or commission carry the caller's bound plus 10 s and at least 30 s (for 
 operator's collect timeout, for the onboarding calls the service's context and commission timeouts). The arm of a
 workflow trigger and `host.trigger.fire` carry 30 s, and the stop of a trigger the lifecycle budget of 30 s plus 10 s.
 The activation and the delivery of an alert to a pooled subscriber carry 30 s each, and a publish never waits for them:
-it queues the alert. The description of a source removal carries its 2 s bound plus 10 s and at least 30 s, its
+it queues the alert, and the pump behind it waits at most 30 s per alert for a published replica. The description of a source removal carries its 2 s bound plus 10 s and at least 30 s, its
 delivery 30 s plus 10 s, and a health refresh and the loss notice of a connection lease 2 s. The one call without a
 deadline of its own is the execution of a workflow block, which the node's timeout cancels, and the end of a workflow
 run starts the close of its pool scopes without waiting for them. No `.Result`, `.Wait()` or

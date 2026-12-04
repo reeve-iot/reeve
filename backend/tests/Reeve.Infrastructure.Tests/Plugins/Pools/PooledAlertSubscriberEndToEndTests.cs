@@ -87,6 +87,25 @@ public sealed class PooledAlertSubscriberEndToEndTests
     }
 
     [Fact]
+    public async Task An_alert_raised_between_the_kill_and_the_relaunch_is_delivered_after_the_relaunch()
+    {
+        await using var rig = await PooledBlockEngineRig.StartLiveAsync();
+        var bus = rig.Live!.Bus;
+        await bus.PublishAsync(PooledAlertRig.Alert("audit", "before"));
+        await rig.Audit.WaitForAsync("subscriber.before");
+        var killed = await rig.Container.ReplicaAsync();
+        var lost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        killed.Lost.Register(() => lost.TrySetResult());
+
+        PooledBlockEngineRig.KillPool(killed);
+        await lost.Task.WaitAsync(Guard);
+        await bus.PublishAsync(PooledAlertRig.Alert("audit", "between"));
+        await rig.Audit.WaitForAsync("subscriber.between");
+
+        (await rig.Container.ReplicaAsync()).ReplicaId.Should().NotBe(killed.ReplicaId);
+    }
+
+    [Fact]
     public async Task A_static_a_subscriber_and_a_trigger_of_one_assembly_share_is_one_object()
     {
         await using var rig = await PooledBlockEngineRig.StartLiveAsync();
