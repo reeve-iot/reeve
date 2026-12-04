@@ -89,6 +89,7 @@ public sealed class PooledPartTextBoundTests : IDisposable
         described.Blocks.Select(block => block.BlockTypeId).Should().Equal("pool-fixture.echo");
         described.Triggers.Select(trigger => trigger.TriggerTypeId).Should().Equal(GoodId);
         described.AlertSubscribers.Should().Equal("Good");
+        described.Refused.Should().BeEquivalentTo("(null entry)", "pool-fixture.hollow");
         rig.Log.At(LogLevel.Error).Should().HaveCount(5);
     }
 

@@ -1787,12 +1787,12 @@ type that does not read, or a describe the pool answers `factory_failed` or `typ
 because waiting for a replica cannot change it: it is logged once, removes the blocks the type had registered live, so
 the code of the previous version never runs under the new version's pin, and is recorded as `blocks not swapped` with
 the reason and not retried. A block whose port is both an input and an output, a block with a missing text in its
-description, a null entry of the described list, or a block with any text of its description (an id, a name, a type text, a label, a default value, an
-allowed value, a description) longer than `PoolCallLimits.MaxErrorMessageLength`, is refused alone with the cut text:
-the other blocks register and the outcome is live with the refused block named. The late pass waits for the local
-replica, tries the owners on the late list, and when owners remain waits for that replica to be lost before it waits for
-the next one. A failure the pass does not expect is logged and the pass tries again after ten seconds; it does not end
-before the next start.
+description, a null entry of the described list, or a block with any text of its description (an id, a name, a type
+text, a label, a default value, an allowed value, a description) longer than `PoolCallLimits.MaxErrorMessageLength`, is
+refused alone with the cut text: the other blocks register and the outcome is live with the refused block named. The
+late pass waits for the local replica, tries the owners on the late list, and when owners remain waits for that replica
+to be lost before it waits for the next one. A failure the pass does not expect is logged and the pass tries again after
+ten seconds; it does not end before the next start.
 
 The backend commits a boot or late registration only while its owner is still the current one of the type, under the
 type's activation gate. A hot install or update of the type makes its own owner the current one and drops the type's
@@ -2060,8 +2060,9 @@ backstop.
 The trigger registry knows the owner of a trigger type id. A pooled owner's id that is registered without an owner (a
 built-in, a WASM or an in-process type) or by another owner is refused alone, logged at Error naming the id and who
 holds it, and the owner's other trigger types are registered. A plain registration of an id that an owner holds is
-refused with an `InvalidOperationException` naming the id and the holder, and the owner keeps the id. A trigger type id of a plugin must therefore be its own: two plugins that describe the same id
-refuse the second.
+refused with an `InvalidOperationException` naming the id and the holder, and the owner keeps the id. A WASM install
+whose trigger type id a pooled owner takes between the check for a holder and the registration fails with that error. A
+trigger type id of a plugin must therefore be its own: two plugins that describe the same id refuse the second.
 
 A text of a trigger description (its own, and those of its configuration fields, their options and its fire payload
 fields) that is missing, or longer than `PoolCallLimits.MaxErrorMessageLength`, refuses that trigger type alone with an
@@ -2240,24 +2241,25 @@ nothing. The lane runs the arm, the stop and the close under its pass lock, as i
 never blocks on a pool call](constraints.md#the-backend-never-blocks-on-a-pool-call) names it as the one serialized
 pass a pool call runs in.
 
-`TriggerHostEndpoints` answers `host.trigger.fire` through `HostEndpoints.Handle` for type bindings, with the subject
-id of the request as the subject, and finds the arm by the binding object. A binding that is not an armed trigger is
+`TriggerHostEndpoints` answers `host.trigger.fire` through `HostEndpoints.Handle` for type bindings, with the subject id
+of the request as the subject, and finds the arm by the binding object. A binding that is not an armed trigger is
 refused `facade_not_granted` (the binding is not an armed trigger), and an instance binding is refused by the endpoint's
 kind check. A fire key longer than `PoolCallLimits.MaxErrorMessageLength` is refused `malformed_request` before the arm
-is looked up; the key is part of the deduplication key. A fire of an arm marked stopped is answered as a success and runs nothing. Otherwise the payload is read
-with `PoolJsonValues.ToClr` (a number is a `long` when it fits and a `double` otherwise, a null stays null) and the
-handler awaits the `TriggerContext.FireAsync` the lane built, which applies the lane's checks (abandon, eligibility,
-the owner's view, deduplication and the run gate) and the payload bounds. The handler takes no lock of the lane.
+is looked up; the key is part of the deduplication key. A fire of an arm marked stopped is answered as a success and
+runs nothing. Otherwise the payload is read with `PoolJsonValues.ToClr` (a number is a `long` when it fits and a
+`double` otherwise, a null stays null) and the handler awaits the `TriggerContext.FireAsync` the lane built, which
+applies the lane's checks (abandon, eligibility, the owner's view, deduplication and the run gate) and the payload
+bounds. The handler takes no lock of the lane.
 
 A lost or replaced pool replica ends the scope: loss recovery unbinds the bindings of the replica and cancels the
 scope's `Ended` token. The callback marks the arm lost (`ILosableTrigger.IsLost`), asks the waiter above to wait for a
 replica and returns at once. A trigger also reports itself lost while its scope no longer runs (its replica is not
-published, or its `Ended` token is cancelled) and it was not retired by a failed start or a dispose, so an arm whose binding the recovery
-missed is still restarted. At its next pass the lane treats an active arm that reports itself lost as an arm whose
-identity changed: it stops it (locally), disposes it and starts it again in the same pass. A restart that fails because
-the pool is not back yet is recorded as any failed start, is tried again at the next pass and raises its alert only
-after the existing bound; each such pass logs the failed start at Error until the waiter's sync finds the pool
-published.
+published, or its `Ended` token is cancelled) and it was not retired by a failed start or a dispose, so an arm whose
+binding the recovery missed is still restarted. At its next pass the lane treats an active arm that reports itself lost
+as an arm whose identity changed: it stops it (locally), disposes it and starts it again in the same pass. A restart
+that fails because the pool is not back yet is recorded as any failed start, is tried again at the next pass and raises
+its alert only after the existing bound; each such pass logs the failed start at Error until the waiter's sync finds the
+pool published.
 
 ### A pooled plugin's host services
 

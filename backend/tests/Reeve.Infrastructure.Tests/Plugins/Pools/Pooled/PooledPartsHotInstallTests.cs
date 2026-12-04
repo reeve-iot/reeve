@@ -321,7 +321,7 @@ public sealed class PooledPartsHotInstallTests : IDisposable
     }
 
     [Fact]
-    public async Task A_refused_update_reports_the_same_activation_shortfall_for_triggers_as_for_subscribers()
+    public async Task A_refused_update_with_an_activation_shortfall_keeps_the_installed_trigger_types()
     {
         var directory = Stage(TriggerOnlyId, "PluginWithTrigger", "PluginWithTrigger.dll");
         var native = rig.NativeRegistrar(rig.Loader(TriggerOnlyId), rig.Registrar());
