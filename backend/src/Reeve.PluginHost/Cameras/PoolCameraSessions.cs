@@ -7,7 +7,7 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.PluginHost.Cameras;
 
-internal sealed partial class PoolCameraSessions(Guid instanceId, HostCalls calls, ILogger logger) : IAsyncDisposable
+internal sealed partial class PoolCameraSessions(Guid instanceId, HostCalls calls, ILogger logger)
 {
     private readonly object gate = new();
     private readonly Dictionary<Guid, Entry> entries = [];
@@ -82,7 +82,7 @@ internal sealed partial class PoolCameraSessions(Guid instanceId, HostCalls call
         }
     }
 
-    public async ValueTask DisposeAsync()
+    public async ValueTask DisposeAsync(TeardownClock clock)
     {
         List<(Guid SessionId, Entry Entry)> held;
         lock (gate)
@@ -97,6 +97,7 @@ internal sealed partial class PoolCameraSessions(Guid instanceId, HostCalls call
             entries.Clear();
         }
 
+        clock.Enter("the WebRTC sessions");
         foreach (var (_, entry) in held)
         {
             entry.Sink.End();

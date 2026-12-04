@@ -66,7 +66,8 @@ public sealed class PoolConnectionOwnershipTests
         caller.Script(LeaseTargets.Acquire, _ => new LeaseAcquireResponse("lease-1", 27_000));
         caller.Script(LeaseTargets.Release, _ => new PoolEmpty());
         var calls = new HostCalls(TestIdentity.Of(request.InstanceId, Guid.NewGuid()), caller);
-        await using var creating = TestIdentity.Facades(request, calls, new FakeTimeProvider(), new RecordingLoggerFactory().CreateLogger("facades"));
+        var creating = TestIdentity.Facades(request, calls, new FakeTimeProvider(), new RecordingLoggerFactory().CreateLogger("facades"));
+        await using var creatingDisposal = creating.Disposing();
         var early = creating.TryGet<IPluginConnectionOwnership>()!;
 
         var refused = () => early.TryAcquireAsync("resource-1").WaitAsync(Guard);
@@ -76,7 +77,8 @@ public sealed class PoolConnectionOwnershipTests
 
         await using var lease = await early.TryAcquireAsync("resource-1");
         lease.Should().NotBeNull();
-        await using var published = TestIdentity.Facades(request, calls, new FakeTimeProvider(), new RecordingLoggerFactory().CreateLogger("facades"));
+        var published = TestIdentity.Facades(request, calls, new FakeTimeProvider(), new RecordingLoggerFactory().CreateLogger("facades"));
+        await using var publishedDisposal = published.Disposing();
         published.MarkPublished();
         await using var late = await published.TryGet<IPluginConnectionOwnership>()!.TryAcquireAsync("resource-2");
         late.Should().NotBeNull();

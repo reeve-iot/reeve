@@ -170,7 +170,7 @@ internal sealed class PooledRig : IAsyncDisposable
         PoolFixtureGates.ReleaseAll(gates);
         var timers = HostTime.CreatedCount(PoolInstanceHost.ShutdownBudget);
         var ending = Host.InstanceIds.Where(id => !hungInstances.Contains(id)).Select(Host.WhenCopyEnded).ToList();
-        var stopping = Host.StopAllAsync(CancellationToken.None);
+        var stopping = Host.StopAllAsync(new TeardownClock(PoolInstanceHost.ShutdownBudget, HostTime));
         using var guard = new CancellationTokenSource();
         var expired = Task.Delay(HangGuard, guard.Token);
         while (!stopping.IsCompleted)

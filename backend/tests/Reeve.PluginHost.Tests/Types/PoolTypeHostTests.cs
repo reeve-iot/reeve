@@ -461,7 +461,7 @@ public sealed class PoolTypeHostTests
         try
         {
             await Guarded.For(parking.Entered, "the parked call to start");
-            var ending = rig.Types.CloseAllAsync(CancellationToken.None);
+            var ending = rig.Types.CloseAllAsync(rig.SessionEnd());
             await Guarded.For(rig.HostTime.WhenTimerCreated(PoolInstanceHost.ShutdownBudget), "the session end to wait for the running call");
 
             ending.IsCompleted.Should().BeFalse();
@@ -643,7 +643,7 @@ public sealed class PoolTypeHostTests
             var reading = rig.ParkingRegistrationAsync(id);
             await probe.WaitForLineAsync("constructing");
             await rig.ReleaseTypeAsync("pool-fixture");
-            var ending = rig.Types.CloseAllAsync(CancellationToken.None);
+            var ending = rig.Types.CloseAllAsync(rig.SessionEnd());
             await Guarded.For(rig.HostTime.WhenTimerCreated(PoolInstanceHost.ShutdownBudget), "the session end to wait for the running call");
 
             rig.HostTime.Advance(PoolInstanceHost.ShutdownBudget);
@@ -653,7 +653,7 @@ public sealed class PoolTypeHostTests
             Volatile.Read(ref retirements).Should().Be(1);
             await File.WriteAllTextAsync(go, "go");
             await Guarded.For(reading, "the reading call to end");
-            await Guarded.For(rig.Types.CloseAllAsync(CancellationToken.None), "the second session end");
+            await Guarded.For(rig.Types.CloseAllAsync(rig.SessionEnd()), "the second session end");
             Volatile.Read(ref retirements).Should().Be(1);
         }
         finally
@@ -719,7 +719,7 @@ public sealed class PoolTypeHostTests
         try
         {
             await Guarded.For(parking.Entered, "the call to start");
-            var ending = rig.Types.CloseAllAsync(CancellationToken.None);
+            var ending = rig.Types.CloseAllAsync(rig.SessionEnd());
             await Guarded.For(rig.HostTime.WhenTimerCreated(PoolInstanceHost.ShutdownBudget), "the session end to wait for the running call");
             rig.HostTime.Advance(PoolInstanceHost.ShutdownBudget);
             await Guarded.For(ending, "the session end to stop waiting at the shutdown budget");
@@ -789,16 +789,18 @@ public sealed class PoolTypeHostTests
         await rig.ArmAsync(binding, TriggerRig.Arm(TriggerRig.Firing, ("probe", triggerProbe.Path), ("stop", $"block:{gate}")));
         try
         {
+            var sessionEnd = rig.SessionEnd();
             var ending = Task.Run(async () =>
             {
-                await rig.Types.CloseAllAsync(CancellationToken.None);
-                await rig.Host.StopAllAsync(CancellationToken.None);
+                await rig.Types.CloseAllAsync(sessionEnd);
+                await rig.Host.StopAllAsync(sessionEnd);
             });
             await Guarded.For(rig.HostTime.WhenTimerCreated(PoolInstanceHost.ShutdownBudget), "the session end to wait for the blocked stop");
             rig.HostTime.Advance(PoolInstanceHost.ShutdownBudget);
             await Guarded.For(ending, "the session end to go on to the instances");
+            await Guarded.For(instanceProbe.WaitForLineAsync("stopped"), "the instance to be stopped");
+            await Guarded.For(instanceProbe.WaitForLineAsync("disposed"), "the instance to be disposed");
 
-            instanceProbe.Lines().Should().Contain(["stopped", "disposed"]);
             rig.Types.ContextCount.Should().Be(0);
         }
         finally
@@ -818,7 +820,7 @@ public sealed class PoolTypeHostTests
         await rig.OpenScopeAsync(second, "sha-b");
         var services = rig.Types.HostServicesOf(first)!;
 
-        await Guarded.For(rig.Types.CloseAllAsync(CancellationToken.None), "the pool to close every scope");
+        await Guarded.For(rig.Types.CloseAllAsync(rig.SessionEnd()), "the pool to close every scope");
 
         rig.Types.ScopeCount.Should().Be(0);
         rig.Types.ContextCount.Should().Be(0);
@@ -840,5 +842,70 @@ public sealed class PoolTypeHostTests
         }
 
         return !context.IsAlive;
+    }
+
+    [Fact]
+    public async Task A_scope_close_waits_one_budget_for_calls_owned_objects_and_host_services()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        await rig.OpenScopeAsync(id);
+        var ownedDispose = rig.TypeProbe.OwnDispose = new PoolRig.Hold();
+        await rig.OwnAsync(id, "gated");
+        var parking = rig.TypeProbe.Parking = new PoolRig.Hold();
+        var parked = rig.ParkAsync(id);
+        try
+        {
+            await Guarded.For(parking.Entered, "the parked call to start");
+            var close = rig.CloseScopeAsync(id);
+            await Guarded.For(rig.HostTime.WhenTimerCreated(PoolDeadlines.ScopeCloseWait), "the close to wait for the running call");
+
+            rig.HostTime.Advance(PoolDeadlines.ScopeCloseWait);
+            await Guarded.For(ownedDispose.Entered, "the close to reach the owned object");
+            close.IsCompleted.Should().BeFalse();
+            rig.HostTime.Advance(PoolDeadlines.Teardown - PoolDeadlines.ScopeCloseWait - TimeSpan.FromSeconds(1));
+            close.IsCompleted.Should().BeFalse("the owned object and the call share one budget");
+            rig.HostTime.Advance(TimeSpan.FromSeconds(1));
+            var failure = await Assert.ThrowsAsync<PoolCallException>(() => Guarded.For(close, "the close to answer at the budget"));
+
+            failure.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
+        }
+        finally
+        {
+            ownedDispose.Release();
+            parking.Release();
+        }
+
+        await Guarded.For(parked.ContinueWith(_ => { }, TaskScheduler.Default), "the parked call to end");
+    }
+
+    [Fact]
+    public async Task An_owned_object_that_never_disposes_does_not_hold_the_close_beyond_the_budget()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        await rig.OpenScopeAsync(id);
+        var ownedDispose = rig.TypeProbe.OwnDispose = new PoolRig.Hold();
+        await rig.OwnAsync(id, "gated");
+        try
+        {
+            var close = rig.CloseScopeAsync(id);
+            await Guarded.For(ownedDispose.Entered, "the close to reach the owned object");
+
+            rig.HostTime.Advance(PoolDeadlines.Teardown);
+            var failure = await Assert.ThrowsAsync<PoolCallException>(() => Guarded.For(close, "the close to answer at the budget"));
+            var reopened = await Assert.ThrowsAsync<PoolCallException>(() => rig.OpenScopeAsync(id));
+            ownedDispose.Release();
+            await Guarded.For(rig.CloseScopeAsync(id), "the close to end once the owned object disposed");
+
+            failure.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
+            failure.Message.Should().Be($"The teardown of the scope {id:N} did not end within 25 s at an object owned by the scope; it continues in the pool.");
+            reopened.Code.Should().Be(PluginCallCodes.PreviousCopyRunning);
+            rig.Types.ScopeCount.Should().Be(0);
+        }
+        finally
+        {
+            ownedDispose.Release();
+        }
     }
 }

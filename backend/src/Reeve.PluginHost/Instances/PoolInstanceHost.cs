@@ -6,6 +6,7 @@ using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Repairs;
 using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Loading;
+using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
@@ -23,6 +24,7 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
     private readonly ILogger logger = loggerFactory.CreateLogger<PoolInstanceHost>();
 
     private bool stopping;
+    private TeardownClock? shutdownClock;
 
     internal Action<PoolPluginLoadContext>? ContextCreated { get; init; }
 
@@ -49,7 +51,7 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
         {
             if (slots.TryGetValue(request.InstanceId, out var slot))
             {
-                await DisposeSlotAsync(slot, token).ConfigureAwait(false);
+                await DisposeSlotAsync(slot, new TeardownClock(PoolDeadlines.Teardown, timeProvider), token).ConfigureAwait(false);
             }
 
             return new PoolEmpty();
@@ -87,26 +89,24 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
             (request, _, token) => Find(request.InstanceId).TestNotifyAsync(request, token));
     }
 
-    public async Task StopAllAsync(CancellationToken cancellationToken)
+    internal async Task StopAllAsync(TeardownClock clock)
     {
+        Volatile.Write(ref shutdownClock, clock);
         Volatile.Write(ref stopping, true);
-        var ending = slots.Values.Where(slot => slot.TryClaimShutdown()).Select(slot => StopAndDisposeAsync(slot, cancellationToken)).ToList();
+        var ending = slots.Values.Where(slot => slot.TryClaimShutdown()).Select(slot => StopAndDisposeAsync(slot, clock)).ToList();
         if (ending.Count == 0)
         {
             return;
         }
 
-        try
+        if (!await clock.WaitAsync(Task.WhenAll(ending)).ConfigureAwait(false))
         {
-            await Task.WhenAll(ending).WaitAsync(ShutdownBudget, timeProvider, cancellationToken).ConfigureAwait(false);
-        }
-        catch (TimeoutException)
-        {
-            LogShutdownBudgetExceeded(logger, ShutdownBudget);
+            LogShutdownBudgetExceeded(logger, clock.Budget);
         }
     }
 
-    public async ValueTask DisposeAsync() => await StopAllAsync(CancellationToken.None).ConfigureAwait(false);
+    public async ValueTask DisposeAsync() =>
+        await StopAllAsync(Volatile.Read(ref shutdownClock) ?? new TeardownClock(ShutdownBudget, timeProvider)).ConfigureAwait(false);
 
     internal IReadOnlyCollection<Guid> InstanceIds => slots.Keys.ToArray();
 
@@ -148,35 +148,44 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
     internal Task WhenCopyEnded(Guid instanceId) =>
         slots.TryGetValue(instanceId, out var slot) ? slot.Ended : Task.CompletedTask;
 
-    private async Task StopAndDisposeAsync(PoolInstanceSlot slot, CancellationToken cancellationToken)
+    private async Task StopAndDisposeAsync(PoolInstanceSlot slot, TeardownClock clock)
     {
         try
         {
-            await slot.Creation.WaitAsync(cancellationToken).ConfigureAwait(false);
+            await slot.Creation.ConfigureAwait(false);
             if (slot.TryLive() is { } live)
             {
-                await live.StopAsync(cancellationToken).ConfigureAwait(false);
+                await live.StopAsync(CancellationToken.None).ConfigureAwait(false);
             }
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (Exception exception)
         {
             LogStopFailed(logger, exception, slot.InstanceId);
         }
 
         try
         {
-            await DisposeSlotAsync(slot, cancellationToken).ConfigureAwait(false);
-            await slot.Ended.WaitAsync(cancellationToken).ConfigureAwait(false);
+            await DisposeSlotAsync(slot, clock, CancellationToken.None).ConfigureAwait(false);
+            await slot.Ended.ConfigureAwait(false);
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (Exception exception) when (exception is not PoolCallException { Code: PoolCallCodes.DeadlineExceeded })
         {
             LogDisposeFailed(logger, exception, slot.InstanceId);
         }
     }
 
-    private async Task DisposeSlotAsync(PoolInstanceSlot slot, CancellationToken cancellationToken)
+    private async Task DisposeSlotAsync(PoolInstanceSlot slot, TeardownClock clock, CancellationToken cancellationToken)
     {
-        await slot.Creation.WaitAsync(cancellationToken).ConfigureAwait(false);
+        clock.Enter("the creation of the instance");
+        var creation = slot.Creation.WaitAsync(cancellationToken);
+        if (!await clock.WaitAsync(creation).ConfigureAwait(false))
+        {
+            var overran = clock.Overran($"the instance {slot.InstanceId:N}");
+            LogTeardownOverran(logger, overran.Message);
+            throw overran;
+        }
+
+        await creation.ConfigureAwait(false);
         if (slot.BeginDispose() is not { } ticket)
         {
             return;
@@ -188,14 +197,14 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
             return;
         }
 
-        await DisposeTicketAsync(slot, ticket.Instance, ticket.Call!, Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false);
+        await DisposeTicketAsync(slot, ticket.Instance, ticket.Call!, clock, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task DisposeTicketAsync(PoolInstanceSlot slot, PoolInstance instance, LifecycleCall call, TimeSpan stopBudget, CancellationToken cancellationToken)
+    private async Task DisposeTicketAsync(PoolInstanceSlot slot, PoolInstance instance, LifecycleCall call, TeardownClock clock, CancellationToken cancellationToken)
     {
         try
         {
-            await instance.DisposeAsync(call, timeProvider, stopBudget, logger, cancellationToken).ConfigureAwait(false);
+            await instance.DisposeAsync(call, clock, logger, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -208,9 +217,9 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
         try
         {
             await Task.WhenAll(ticket.InFlight.Select(call => call.Ended)).ConfigureAwait(false);
-            await DisposeTicketAsync(slot, ticket.Instance, slot.ContinueDispose(), LateStopBudget, CancellationToken.None).ConfigureAwait(false);
+            await DisposeTicketAsync(slot, ticket.Instance, slot.ContinueDispose(), new TeardownClock(LateStopBudget, timeProvider), CancellationToken.None).ConfigureAwait(false);
         }
-        catch (Exception exception)
+        catch (Exception exception) when (exception is not PoolCallException { Code: PoolCallCodes.DeadlineExceeded })
         {
             LogDisposeFailed(logger, exception, slot.InstanceId);
         }
@@ -336,6 +345,9 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
 
     private static PoolCallException InstanceExists(Guid instanceId) =>
         new(PluginCallCodes.InstanceExists, $"The instance {instanceId:N} already exists in this pool.");
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Text}")]
+    private static partial void LogTeardownOverran(ILogger logger, string text);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Stopping the plugin instances did not end within {Budget}.")]
     private static partial void LogShutdownBudgetExceeded(ILogger logger, TimeSpan budget);

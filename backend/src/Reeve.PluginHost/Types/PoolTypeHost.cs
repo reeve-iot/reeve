@@ -19,6 +19,7 @@ public sealed partial class PoolTypeHost(IPoolCaller host, PoolInstanceHost inst
     private readonly ILogger logger = loggerFactory.CreateLogger<PoolTypeHost>();
 
     private bool stopping;
+    private TeardownClock? shutdownClock;
 
     internal Action<PoolPluginLoadContext>? ContextCreated { get; init; }
 
@@ -56,7 +57,7 @@ public sealed partial class PoolTypeHost(IPoolCaller host, PoolInstanceHost inst
         });
         session.Handle(ScopeTargets.Close, PoolPluginJson.Default.ScopeRef, empty, async (request, _, token) =>
         {
-            await CloseAsync(request.BindingId, token).ConfigureAwait(false);
+            await CloseAsync(request.BindingId, new TeardownClock(PoolDeadlines.Teardown, timeProvider), token).ConfigureAwait(false);
             return new PoolEmpty();
         });
         session.Handle(ScopeTargets.Release, PoolPluginJson.Default.TypeReleaseRequest, empty, (request, _, _) =>
@@ -66,24 +67,20 @@ public sealed partial class PoolTypeHost(IPoolCaller host, PoolInstanceHost inst
         });
     }
 
-    public async Task CloseAllAsync(CancellationToken cancellationToken)
+    internal async Task CloseAllAsync(TeardownClock clock)
     {
         PoolTypeScope[] open;
         lock (gate)
         {
             stopping = true;
+            shutdownClock = clock;
             open = [.. scopes.Values];
         }
 
-        try
+        var closing = Task.WhenAll(open.Select(scope => BeginClose(scope.BindingId, clock)).OfType<Task>());
+        if (!await clock.WaitAsync(closing).ConfigureAwait(false))
         {
-            await Task.WhenAll(open.Select(scope => CloseAsync(scope.BindingId, cancellationToken)))
-                .WaitAsync(PoolInstanceHost.ShutdownBudget, timeProvider, cancellationToken)
-                .ConfigureAwait(false);
-        }
-        catch (TimeoutException)
-        {
-            LogShutdownBudgetExceeded(logger, PoolInstanceHost.ShutdownBudget);
+            LogShutdownBudgetExceeded(logger, clock.Budget);
         }
 
         List<PoolTypeContext> remaining;
@@ -97,7 +94,16 @@ public sealed partial class PoolTypeHost(IPoolCaller host, PoolInstanceHost inst
         Retire(remaining);
     }
 
-    public async ValueTask DisposeAsync() => await CloseAllAsync(CancellationToken.None).ConfigureAwait(false);
+    public async ValueTask DisposeAsync()
+    {
+        TeardownClock? clock;
+        lock (gate)
+        {
+            clock = shutdownClock;
+        }
+
+        await CloseAllAsync(clock ?? new TeardownClock(PoolInstanceHost.ShutdownBudget, timeProvider)).ConfigureAwait(false);
+    }
 
     internal PoolHostServices? HostServicesOf(Guid bindingId)
     {
@@ -263,7 +269,25 @@ public sealed partial class PoolTypeHost(IPoolCaller host, PoolInstanceHost inst
         }
     }
 
-    private async Task CloseAsync(Guid bindingId, CancellationToken cancellationToken)
+    private async Task CloseAsync(Guid bindingId, TeardownClock clock, CancellationToken cancellationToken)
+    {
+        if (BeginClose(bindingId, clock) is not { } closing)
+        {
+            return;
+        }
+
+        var waiting = closing.WaitAsync(cancellationToken);
+        if (!await clock.WaitAsync(waiting).ConfigureAwait(false))
+        {
+            var overran = clock.Overran($"the scope {bindingId:N}");
+            LogTeardownOverran(logger, overran.Message);
+            throw overran;
+        }
+
+        await waiting.ConfigureAwait(false);
+    }
+
+    private Task? BeginClose(Guid bindingId, TeardownClock clock)
     {
         TaskCompletionSource closing;
         PoolTypeScope scope;
@@ -272,7 +296,7 @@ public sealed partial class PoolTypeHost(IPoolCaller host, PoolInstanceHost inst
         {
             if (!scopes.TryGetValue(bindingId, out scope!))
             {
-                return;
+                return null;
             }
 
             if (scope.Closing is null)
@@ -286,28 +310,22 @@ public sealed partial class PoolTypeHost(IPoolCaller host, PoolInstanceHost inst
 
         if (owner)
         {
-            _ = RunCloseAsync(scope, closing);
+            _ = RunCloseAsync(scope, closing, clock);
         }
 
-        await closing.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+        return closing.Task;
     }
 
-    private async Task RunCloseAsync(PoolTypeScope scope, TaskCompletionSource closing)
+    private async Task RunCloseAsync(PoolTypeScope scope, TaskCompletionSource closing, TeardownClock clock)
     {
         var drained = scope.BeginClose();
         try
         {
-            try
-            {
-                await drained.WaitAsync(PoolDeadlines.ScopeCloseWait, timeProvider).ConfigureAwait(false);
-            }
-            catch (TimeoutException)
-            {
-                LogCloseWaitExceeded(logger, scope.BindingId, PoolDeadlines.ScopeCloseWait);
-            }
-
-            await scope.DisposeOwnedAsync().ConfigureAwait(false);
-            await scope.HostServices.DisposeAsync().ConfigureAwait(false);
+            clock.Enter("the calls running in the scope");
+            await clock.WaitAsync(WaitForCallsAsync(scope, drained)).ConfigureAwait(false);
+            await scope.DisposeOwnedAsync(clock).ConfigureAwait(false);
+            clock.Enter("the host services of the scope");
+            await scope.HostServices.DisposeAsync(clock).ConfigureAwait(false);
         }
         catch (Exception exception)
         {
@@ -330,6 +348,18 @@ public sealed partial class PoolTypeHost(IPoolCaller host, PoolInstanceHost inst
             }
 
             closing.TrySetResult();
+        }
+    }
+
+    private async Task WaitForCallsAsync(PoolTypeScope scope, Task drained)
+    {
+        try
+        {
+            await drained.WaitAsync(PoolDeadlines.ScopeCloseWait, timeProvider).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            LogCloseWaitExceeded(logger, scope.BindingId, PoolDeadlines.ScopeCloseWait);
         }
     }
 
@@ -418,6 +448,9 @@ public sealed partial class PoolTypeHost(IPoolCaller host, PoolInstanceHost inst
             }
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Text}")]
+    private static partial void LogTeardownOverran(ILogger logger, string text);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The scope {BindingId} still had calls running after {Wait}; its host services are closed.")]
     private static partial void LogCloseWaitExceeded(ILogger logger, Guid bindingId, TimeSpan wait);

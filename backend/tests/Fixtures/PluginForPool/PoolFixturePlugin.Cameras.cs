@@ -167,6 +167,11 @@ public sealed partial class PoolFixturePlugin : ICameraWebRtcSource, ICameraMedi
                 await owner.RaiseFixtureAsync(sink, new CameraSignal(CameraSignalKind.Candidate, Candidate: "late-candidate"), "dispose");
             }
 
+            if (source == "dispose-waits")
+            {
+                await Task.Run(() => WaitForFile(owner._config["camera-gate"]));
+            }
+
             if (source.StartsWith("dispose-throws", StringComparison.Ordinal))
             {
                 throw new InvalidOperationException("webrtc dispose refused");

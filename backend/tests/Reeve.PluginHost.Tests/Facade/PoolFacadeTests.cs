@@ -227,7 +227,7 @@ public sealed class PoolFacadeTests
             return new SettingsStub();
         });
         var stub = facades.TryGet<CacheStub>();
-        await facades.DisposeAsync();
+        await facades.DisposeAsync(new TeardownClock(PoolDeadlines.Teardown, TimeProvider.System));
 
         var afterwards = () => (facades.TryGet<CacheStub>(), facades.TryGet<SettingsStub>(), facades.TryGet<string>());
 

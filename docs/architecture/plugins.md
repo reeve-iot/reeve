@@ -820,15 +820,23 @@ only moves in that order: a start that returns moves it to started, and a `StopA
 it to stopped. A stop that began before a start returned does not count, so a start that succeeds after the backend
 gave up on it, even after a stop ran, is stopped before it is disposed. Whichever way a dispose runs, it calls
 `StopAsync` first for a started instance and never repeats a stop that began after the start returned. An inline
-dispose shares the dispose call's own deadline and cancellation between the stop and the dispose: the stop has no
-budget of its own and the dispose call's cancellation cuts it off. A dispose that waited for other calls to end bounds
-the stop by `LateStopBudget` (30 s). A start that failed or was cancelled is not stopped, and a stop that fails or
-overruns is logged with its cause, the budget or the dispose call's cancellation, though an overrunning stop is still
-waited for before the dispose runs. The slot is removed when the last call and the dispose have ended. When the
-session ends, the pool stops every live slot, waits for the slots that are ending, and disposes all of them, including
-those still being created, and creates no further instance. `ShutdownBudget` (5 s) bounds how long the pool waits for
-those stops and disposes. It does not cancel them, so a stop or dispose still running after the budget goes on until
-the process exits. One health getter runs per instance at a time; a refresh that arrives while it runs awaits the same
+dispose runs under one clock, `PoolDeadlines.Teardown` (25 s), that starts when the `plugin.dispose` handler starts. The stop of a started instance, the plugin's `DisposeAsync` and then
+the dispose of the host services (the facades, the WebRTC sessions and the log flush, whose last batches get what the
+clock has left) run in that order, and the clock ends the wait for them, never the work: plugin code cannot be
+cancelled. When the clock ends in one of these steps the handler answers `deadline_exceeded` with "The teardown of the
+instance <id> did not end within 25 s at <step>; it continues in the pool.", and the pool logs the same text once. The
+steps go on in the pool in their order, each when the one before it has ended, so the host services close and the load
+context is retired only after the plugin's `DisposeAsync` returned, and a failure of a step that was left behind is
+logged. The slot stays ending until the teardown has ended, so a create for the same instance is refused
+`previous_copy_running` meanwhile. A stop that overruns the clock is cancelled through its token and still waited for
+before the dispose runs. A dispose that waited for other calls to end answers at once and tears down in the background
+on a clock of its own of `LateStopBudget` (30 s), which cancels a stop that overruns it. A start that failed or was
+cancelled is not stopped, and a stop that fails is logged with its cause. The slot is removed when the last call and the
+dispose have ended. When the session ends, the pool stops every live slot, waits for the slots that are ending, and
+disposes all of them, including those still being created, and creates no further instance. One clock of
+`ShutdownBudget` (5 s) covers the close of every scope and then the stop and dispose of every instance, so a scope that
+uses the budget leaves none for the instances. The budget ends the wait and does not cancel the work, so a stop or
+dispose still running after it goes on until the process exits. One health getter runs per instance at a time; a refresh that arrives while it runs awaits the same
 read.
 
 The pool retires a load context: it unloads it and then releases `System.Text.Json`'s type caches, by invoking the
@@ -1014,10 +1022,15 @@ close is still running `previous_copy_running`.
 `plugin.scope.close` marks the scope closed, so that no call starts any more, and waits for the calls that were running
 for at most `PoolDeadlines.ScopeCloseWait` (20 s, read through the pool's `TimeProvider`). It then disposes what the
 scope owns and its host services, whose host calls close last: every later host call made through them throws
-`ObjectDisposedException` without reaching the backend. The close answers when that is done, so it can outlast the
-wait by the time those disposals take; the backend unbinds the scope whatever the close answers. The scope leaves the
-table at that point, but it keeps its claim on its context until its last call has ended: a call that outlives the wait
-goes on in a context that stays loaded. Closing a binding that is not open answers success, and a second close of a
+`ObjectDisposedException` without reaching the backend. The whole close runs under one clock, `PoolDeadlines.Teardown`
+(25 s), that starts when the handler starts: the wait for the calls, the owned objects and the host services share it,
+so the disposals after a full wait have the 5 s that are left. The close answers success when they end inside the clock.
+When the clock ends in a dispose step, the close answers `deadline_exceeded` with "The teardown of the scope <id> did
+not end within 25 s at <step>; it continues in the pool.", the pool logs the same text once, and the disposals go on in
+the pool in their order, each when the one before it has ended; the scope stays in the table, so an open of the same
+binding is refused `previous_copy_running`, until the last of them has ended. The backend unbinds the scope whatever
+the close answers. The scope leaves the table when its disposals have ended, but it keeps its claim on its context until
+its last call has ended: a call that outlives the wait goes on in a context that stays loaded. Closing a binding that is not open answers success, and a second close of a
 scope that is closing awaits the first.
 
 The backend opens, calls and ends a scope through `IPooledScopes`, a singleton. The backend code that opens a scope is
@@ -1060,7 +1073,7 @@ published, the call fails with the pool-not-running failure of a lost instance, 
 not restarted when its pool is lost: it ends, and the code that opened it opens another when it needs one.
 
 `DisposeAsync` runs once. It sends `plugin.scope.close` while the replica is published, and waits up to
-`PoolDeadlines.Call` for the answer because a close can take the 20 s close wait and the disposals after it; it then
+`PoolDeadlines.Call` for the answer, which contains the pool's 25 s teardown clock; it then
 unbinds whatever the close answered. Any failure of the close is logged at Warning and never thrown. `ReleaseTypeAsync`
 sends `plugin.type.release` to the published local replica and does nothing when there is none, because a pool that is
 not running holds no context; a failed release is logged and not thrown. The pool takes the contexts of the type out of
@@ -1081,8 +1094,9 @@ one of its type: every other context of the type is marked superseded and retire
 current context is the one opened last, not the one of the newest version. A superseded context that an open reaches
 again is current again. `plugin.type.release` takes the contexts of the type out of the table, so that no later open
 reaches them, and retires those that hold no claim. When the session ends the pool closes every scope, waits for them at
-most `PoolInstanceHost.ShutdownBudget` (5 s), then retires every context whatever still runs, because the process ends
-with its session, and opens no further scope, all before it stops the instances. No stop or dispose of a scope runs on
+most `PoolInstanceHost.ShutdownBudget` (5 s) on the one clock that the stop of the instances then shares, so a close that
+uses the budget cuts the wait for the instances, then retires every context whatever still runs, because the process
+ends with its session, and opens no further scope, all before it stops the instances. No stop or dispose of a scope runs on
 the thread that closes the scopes, so a stop that blocks its thread cannot keep the budget from starting or the
 instances from being stopped. While scopes of two hashes of one type are open, each open flips the current context and
 the context left behind is retired when its last claim ends, so a block or a trigger of the newer version loses its
@@ -1231,9 +1245,9 @@ process, such as the frames of one adapter session one after the other, hold in 
 its token.
 
 The deadlines that both sides must agree on live in `PoolDeadlines` of the protocol library, and each side reads them
-from there: the 30 s call deadline, the 2 s health deadline, the 20 s scope close wait, and the lease check's 5 s
-interval and 5 s deadline with its 2 s margin. The backend's close of a type scope has the 30 s call deadline, which
-covers the 20 s close wait. A deadline only one side uses stays beside the code that uses it. The payload limits live in
+from there: the 30 s call deadline, the 2 s health deadline, the 20 s scope close wait, the 25 s teardown clock, and the
+lease check's 5 s interval and 5 s deadline with its 2 s margin. The backend's close of a type scope and its dispose of
+an instance have the 30 s call deadline, which covers the 25 s teardown clock. A deadline only one side uses stays beside the code that uses it. The payload limits live in
 `PoolPayloadLimits`: the body of an HTTP endpoint request is at most 512 KiB (`MaxEndpointBodyBytes`).
 
 A failed answer carries a code, a message and optionally error data. The sender cuts the code to 128 characters, the
@@ -1275,9 +1289,9 @@ level the entry carries. The pool gives the plugin's logger the lowest level the
 enabled when the instance was created or the scope opened, and does not follow a later change. That logger is not
 enabled for `LogLevel.None` or for a level `LogLevel` does not define, so such an entry is never queued. A batch that
 cannot be sent is counted as dropped, and the next batch reports the count. When an instance is disposed or a scope is
-closed its pending entries are flushed for at most the 30 s facade call deadline. Data protection blocks the calling
-thread, because the plugin contract is synchronous. When the session ends the pool waits at most 5 s for its instances
-to stop and dispose before it exits.
+closed its pending entries are flushed for at most what its teardown clock has left, and nothing is waited for once the
+clock has ended. Data protection blocks the calling thread, because the plugin contract is synchronous. When the
+session ends the pool waits at most 5 s for its scopes and instances together to stop and dispose before it exits.
 
 ### The backend answers the pool's host calls and stands in for the plugin
 
@@ -2813,8 +2827,8 @@ using a replica that is going away; unlike a lost session, it does not wait for 
 once whatever the urgent and ordinary calls hold; only 4 outstanding reserved calls make it wait, and its deadline
 counts the time it waits. A call that is still waiting when the deadline passes is never sent: the pool is not asked,
 the backend logs that the shutdown was not acknowledged and carries on. The backend then ends its session and closes its
-pipe ends, which lets the pool exit. It waits up to `ShutdownTimeout` for the process to exit and kills it when it has
-not. The pool service is registered before the plugin host, so it stops after it and the pooled instances are stopped
+pipe ends, which lets the pool exit. It waits up to `ShutdownTimeout` (15 s by default, the pool's 5 s session-end budget and the session's 5 s drain with
+a margin) for the process to exit and kills it when it has not. The pool service is registered before the plugin host, so it stops after it and the pooled instances are stopped
 while the pool still runs, inside the host's shared shutdown budget (`Hosting:ShutdownTimeoutSeconds`). When the host
 gives up first, the backend exits, the pipes close and the pool exits by itself. Nothing is launched after the stop
 begins.

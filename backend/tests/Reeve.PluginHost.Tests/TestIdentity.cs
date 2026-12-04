@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Reeve.PluginHost.Facade;
+using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 
@@ -21,9 +22,16 @@ internal static class TestIdentity
     public static PoolFacades Facades(CreateInstanceRequest request, HostCalls calls, TimeProvider timeProvider, ILogger logger, ILogger? pluginLogger = null) =>
         new(Of(request), request.Grant, calls, timeProvider, logger, pluginLogger);
 
+    public static IAsyncDisposable Disposing(this PoolFacades facades) => new FacadesDisposal(facades);
+
     public static CreateInstanceRequest With(this CreateInstanceRequest request, Func<ScopeGrant, ScopeGrant> change) =>
         request with { Grant = change(request.Grant) };
 
     public static ScopeGrant GrantOf(IReadOnlyList<string> facades, PoolEgressSettings? egress = null, string pluginTypeId = "type", string assemblyPath = "path") =>
         new(pluginTypeId, assemblyPath, "sha", "replica", [], true, [], 0, facades, egress, 10_000);
+
+    private sealed class FacadesDisposal(PoolFacades facades) : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync() => facades.DisposeAsync(new TeardownClock(PoolDeadlines.Teardown, TimeProvider.System));
+    }
 }

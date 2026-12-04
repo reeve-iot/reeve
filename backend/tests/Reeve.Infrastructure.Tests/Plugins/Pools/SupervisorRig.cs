@@ -35,6 +35,18 @@ internal sealed class SupervisorRig : IAsyncDisposable
 
     public Task StopAsync() => Supervisor.StopAsync(CancellationToken.None).WaitAsync(HangGuard);
 
+    public async Task AdvanceShutdownTimersUntilKilledAsync(FakePoolProcess process)
+    {
+        var shutdown = new DefaultPoolOptions().ShutdownTimeout;
+        await Time.WaitForTimerAsync(shutdown).WaitAsync(HangGuard);
+        while (!process.Killed.IsCompleted)
+        {
+            var seen = Time.CreatedCount(shutdown);
+            Time.Advance(shutdown);
+            await Task.WhenAny(process.Killed, Time.WaitForTimerAsync(shutdown, seen + 1)).WaitAsync(HangGuard);
+        }
+    }
+
     public async Task<(FakePoolProcess Process, FakePool Pool, PoolReplica Replica)> PublishAsync(int launchNumber, Action<PoolSession>? register = null)
     {
         var process = await Launcher.LaunchNumberAsync(launchNumber).WaitAsync(HangGuard);
