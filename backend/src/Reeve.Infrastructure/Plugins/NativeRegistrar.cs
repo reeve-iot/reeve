@@ -23,7 +23,9 @@ public sealed record NativeRegisterOutcome(bool Registered, string PluginTypeId,
 
     public AlertSubscriberSwapOutcome? AlertSubscribersOutcome { get; init; }
 
-    public bool SwapsParts => Blocks is not null || AlertSubscribers is not null;
+    internal Pools.Pooled.PooledTriggerSwap? Triggers { get; init; }
+
+    public bool SwapsParts => Blocks is not null || AlertSubscribers is not null || Triggers is not null;
 
     public async Task<NativeRegisterOutcome> AfterInstanceCallsAsync(
         IReadOnlyList<ActivationCall> calls, RegistryCommit commit, string? hostFailure = null,
@@ -36,22 +38,25 @@ public sealed record NativeRegisterOutcome(bool Registered, string PluginTypeId,
         var alertSubscribers = AlertSubscribers is { } subscriberSwap
             ? await subscriberSwap.CompleteAsync(calls, hostFailure, commit, cancellationToken).ConfigureAwait(false)
             : null;
+        var triggersWritten = Triggers?.Complete(calls, hostFailure, commit);
         var completed = this with
         {
             Blocks = null,
             AlertSubscribers = null,
+            Triggers = null,
             BlocksOutcome = blocks,
             AlertSubscribersOutcome = alertSubscribers,
         };
-        if (blocks is null && alertSubscribers is null)
+        if (blocks is null && alertSubscribers is null && triggersWritten is not true)
             return completed;
 
-        var verdict = Blocks?.Verdict() ?? AlertSubscribers!.Verdict();
+        var verdict = Blocks?.Verdict() ?? AlertSubscribers?.Verdict() ?? default;
         var swapped = (Blocks is null || blocks is { Swapped: true })
-            && (AlertSubscribers is null || alertSubscribers is { Swapped: true });
+            && (AlertSubscribers is null || alertSubscribers is { Swapped: true })
+            && (Triggers is null || triggersWritten is true);
         return completed with
         {
-            Result = Instanceless && swapped ? new CallResult.Ok(Blocks?.Version ?? AlertSubscribers!.Version) : Result,
+            Result = Instanceless && swapped ? new CallResult.Ok(Blocks?.Version ?? AlertSubscribers?.Version ?? Triggers!.Version) : Result,
             BootOnlyPartsPending = verdict.Pending,
             PendingBootOnlyPartKinds = verdict.NamedKinds,
         };
@@ -141,14 +146,17 @@ internal sealed class NativeRegistrar(
                     return Declined(manifest.PluginTypeId, failed.Reason, failed.Version, failed.RepeatsOnBoot);
                 }
 
-                return commit(() => pluginRegistry.MarkInstanceless(manifest.PluginTypeId, version))
-                    ? new NativeRegisterOutcome(false, manifest.PluginTypeId, reason)
-                    {
-                        Instanceless = true,
-                        Blocks = await PrepareBlocksAsync(manifest.PluginTypeId, version, load, cancellationToken).ConfigureAwait(false),
-                        AlertSubscribers = PrepareAlertSubscribers(manifest.PluginTypeId, version, load),
-                    }
-                    : Superseded(manifest.PluginTypeId);
+                if (!commit(() => pluginRegistry.MarkInstanceless(manifest.PluginTypeId, version)))
+                    return Superseded(manifest.PluginTypeId);
+
+                var prepared = await PreparePartsAsync(manifest.PluginTypeId, version, load, cancellationToken).ConfigureAwait(false);
+                return new NativeRegisterOutcome(false, manifest.PluginTypeId, reason)
+                {
+                    Instanceless = true,
+                    Blocks = prepared.Blocks,
+                    Triggers = prepared.Triggers,
+                    AlertSubscribers = PrepareAlertSubscribers(manifest.PluginTypeId, version, load),
+                };
             }
 
             return Declined(manifest.PluginTypeId, reason, load.JudgesArtifact ? version : null, load.RepeatsOnBoot);
@@ -178,31 +186,36 @@ internal sealed class NativeRegistrar(
             "Hot-registered native plugin type '{PluginTypeId}' ({DisplayName}) version {Version} from '{Directory}'; it is usable without a restart.",
             manifest.PluginTypeId, factory.DisplayName, manifest.Version ?? "?", manifest.DirectoryPath);
         var bootOnlyParts = BootOnlyPartsFunction.Decide(load.BootOnlyParts, bootLedger.BootOnlyPartsOf(manifest.PluginTypeId), version);
+        var preparedParts = await PreparePartsAsync(manifest.PluginTypeId, version, load, cancellationToken).ConfigureAwait(false);
         return new NativeRegisterOutcome(true, manifest.PluginTypeId, null)
         {
             Result = new CallResult.Ok(version),
             BootOnlyPartsPending = bootOnlyParts.Pending,
             PendingBootOnlyPartKinds = bootOnlyParts.NamedKinds,
-            Blocks = await PrepareBlocksAsync(manifest.PluginTypeId, version, load, cancellationToken).ConfigureAwait(false),
+            Blocks = preparedParts.Blocks,
+            Triggers = preparedParts.Triggers,
             AlertSubscribers = PrepareAlertSubscribers(manifest.PluginTypeId, version, load),
         };
     }
 
-    private Task<NativeBlockSwap?> PrepareBlocksAsync(
+    private async Task<Reeve.Infrastructure.Plugins.Pools.Pooled.PreparedPooledParts> PreparePartsAsync(
         string pluginTypeId, string? version, PluginLoader.NativeFactoryLoadResult load, CancellationToken cancellationToken)
     {
-        if (load.PooledBlocks is not { } pooledOwner)
-            return Task.FromResult(NativeBlockSwap.Prepare(pluginTypeId, version, load, blockRegistry, bootLedger, runtimeRecords, logger));
-
-        var registrar = pooledParts ?? throw new InvalidOperationException("The pooled blocks of a plugin type need the pooled parts registrar.");
-        if (!load.DeclaresPooledBlocks)
+        if (load.PooledOwner is not { } pooledOwner)
         {
-            registrar.Forget(pluginTypeId);
-            return Task.FromResult(
-                NativeBlockSwap.PreparePooled(pluginTypeId, version, [], [], load.BootOnlyParts, blockRegistry, bootLedger, runtimeRecords, logger));
+            return new(NativeBlockSwap.Prepare(pluginTypeId, version, load, blockRegistry, bootLedger, runtimeRecords, logger), null);
         }
 
-        return registrar.PrepareAsync(pooledOwner with { Version = version }, version, load.BootOnlyParts, cancellationToken);
+        var registrar = pooledParts ?? throw new InvalidOperationException("The pooled parts of a plugin type need the pooled parts registrar.");
+        if (!load.DeclaresPooledParts)
+        {
+            registrar.Forget(pluginTypeId);
+            return new(
+                NativeBlockSwap.PreparePooled(pluginTypeId, version, [], [], load.BootOnlyParts, blockRegistry, bootLedger, runtimeRecords, logger),
+                registrar.PrepareTriggerRemoval(pluginTypeId, version));
+        }
+
+        return await registrar.PrepareAsync(pooledOwner with { Version = version }, version, load.BootOnlyParts, cancellationToken).ConfigureAwait(false);
     }
 
     private NativeAlertSubscriberSwap? PrepareAlertSubscribers(

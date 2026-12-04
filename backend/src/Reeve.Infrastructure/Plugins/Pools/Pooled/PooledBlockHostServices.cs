@@ -4,11 +4,11 @@ using ReeveWorkflow.Abstractions;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
-internal sealed class PooledBlockHostServices(WorkflowBlockFacadeScope scope, PooledBlockOwner owner, IPluginHostServices facade) : IWorkflowHostServices
+internal sealed class PooledBlockHostServices(WorkflowBlockFacadeScope scope, PooledPartsOwner owner, IPluginHostServices facade) : IWorkflowHostServices
 {
     public WorkflowBlockFacadeScope Scope => scope;
 
-    public PooledBlockOwner Owner => owner;
+    public PooledPartsOwner Owner => owner;
 
     public IPluginHostServices Facade => facade;
 

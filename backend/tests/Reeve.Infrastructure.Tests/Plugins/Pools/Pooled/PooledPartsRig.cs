@@ -145,6 +145,10 @@ internal sealed class PooledPartsRig : IDisposable
 
     public WorkflowBlockRegistry Blocks { get; }
 
+    public TriggerPluginRegistry TriggerTypes { get; } = new([], []);
+
+    public AutomationTriggerReloader Reloader { get; } = new();
+
     public NativeBootLedger Ledger { get; } = new();
 
     public PluginRuntimeRecords Records { get; } = TestPluginRuntimeRecords.Create();
@@ -163,17 +167,17 @@ internal sealed class PooledPartsRig : IDisposable
 
     public static PluginPartsDescriptor Parts(params BlockTypeDescriptor[] blocks) => new(blocks, [], []);
 
-    public PooledBlockOwner Owner(string pluginTypeId = FixtureTypeId, string? path = null, string? version = Version)
+    public PooledPartsOwner Owner(string pluginTypeId = FixtureTypeId, string? path = null, string? version = Version)
     {
-        var owner = new PooledBlockOwner(pluginTypeId, path ?? FixturePath, version, PluginManifestPermissions.Empty);
+        var owner = new PooledPartsOwner(pluginTypeId, path ?? FixturePath, version, PluginManifestPermissions.Empty);
         Paths.Select(pluginTypeId, new PluginAssemblyPathSelection.Resolved(owner.AssemblyPath, version, false));
         return owner;
     }
 
     public PooledPartsRegistrar Registrar(
-        IReadOnlyList<PooledBlockOwner>? bootOwners = null, IPooledPluginTypes? types = null, bool safeMode = false) =>
+        IReadOnlyList<PooledPartsOwner>? bootOwners = null, IPooledPluginTypes? types = null, bool safeMode = false) =>
         new(
-            types ?? Types, Paths, TestTypeRegistry.Create(), Blocks, Ledger, Records, Replicas,
+            types ?? Types, Paths, TestTypeRegistry.Create(), Blocks, TriggerTypes, Reloader, Ledger, Records, Replicas,
             new SafeModeState(safeMode, safeMode ? "test" : null), Time, Gate, Log, bootOwners ?? []);
 
     public PluginLoader Loader(params string[] pooledTypes) =>
@@ -185,6 +189,9 @@ internal sealed class PooledPartsRig : IDisposable
             hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current,
             trustedKeysSource: new DatabaseTrustedKeysSource(Substitute.For<IServiceScopeFactory>()),
             pooledTypes: pooledTypes.Length == 0 ? null : new FakePooledTypes(pooledTypes));
+
+    public PooledTypeRelease Release(IPooledPluginTypes types, IPooledScopes scopes, PooledPartsRegistrar registrar, ILogger<PooledTypeRelease> log) =>
+        new(types, scopes, registrar, TriggerTypes, Reloader, log);
 
     public NativeRegistrar NativeRegistrar(PluginLoader loader, PooledPartsRegistrar? parts) =>
         new(loader, Plugins, NullLogger<NativeRegistrar>.Instance, new FakeTargetableTypes(), Records, Ledger, Blocks, AlertSubscribers,

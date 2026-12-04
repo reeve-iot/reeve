@@ -26,7 +26,7 @@ public sealed class PooledWorkflowBlockFactoryTests : IDisposable
         var inProcess = registrations.SelectMany(registration => registration.GetWorkflowBlockFactories())
             .Single(block => block.BlockTypeId == EchoId);
         var manifest = InstalledPluginManifest.ScanInstallRoot(root).Single();
-        var owner = new PooledBlockOwner(manifest.PluginTypeId, Path.Combine(manifest.DirectoryPath, "PluginForPool.dll"), manifest.Version, manifest.Permissions);
+        var owner = new PooledPartsOwner(manifest.PluginTypeId, Path.Combine(manifest.DirectoryPath, "PluginForPool.dll"), manifest.Version, manifest.Permissions);
 
         var pooled = new PooledWorkflowBlockFactory(owner, PooledPartsRig.FixtureBlock(EchoId));
 

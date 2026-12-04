@@ -31,7 +31,7 @@ internal sealed class PooledBlockRig : IAsyncDisposable
     private PooledBlockRig(ScopeRig scopes)
     {
         Scopes = scopes;
-        Owner = new PooledBlockOwner(ScopeRig.TypeId, scopes.NewAssembly([1, 2, 3]), "1.0.0", PluginManifestPermissions.Empty);
+        Owner = new PooledPartsOwner(ScopeRig.TypeId, scopes.NewAssembly([1, 2, 3]), "1.0.0", PluginManifestPermissions.Empty);
         var hostFactory = Substitute.For<IPluginHostServicesFactory>();
         hostFactory.CreateAsync(Arg.Any<PluginHostServicesContext>(), Arg.Any<CancellationToken>())
             .Returns(call =>
@@ -61,7 +61,7 @@ internal sealed class PooledBlockRig : IAsyncDisposable
 
     public ScopeRig Scopes { get; }
 
-    public PooledBlockOwner Owner { get; }
+    public PooledPartsOwner Owner { get; }
 
     public Action<string>? HostBuilt { get; set; }
 
@@ -93,7 +93,7 @@ internal sealed class PooledBlockRig : IAsyncDisposable
     public static BlockPortDescriptor Port(string name, string type, bool sensitive = false) =>
         new(name, name, type, false, null, [], sensitive);
 
-    public PooledWorkflowBlockFactory Factory(BlockTypeDescriptor? descriptor = null, PooledBlockOwner? owner = null) =>
+    public PooledWorkflowBlockFactory Factory(BlockTypeDescriptor? descriptor = null, PooledPartsOwner? owner = null) =>
         new(owner ?? Owner, descriptor ?? Block());
 
     public AsyncServiceScope NewRun() => provider.CreateAsyncScope();

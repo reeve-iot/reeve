@@ -45,7 +45,7 @@ internal sealed class PooledBlockEngineRig : IAsyncDisposable
     private readonly List<IPluginHostServices> facades = [];
     private readonly Guid userId = Guid.NewGuid();
 
-    private PooledBlockEngineRig(PoolHostContainer container, IReadOnlyList<PooledBlockOwner> owners)
+    private PooledBlockEngineRig(PoolHostContainer container, IReadOnlyList<PooledPartsOwner> owners)
     {
         Container = container;
         Owners = owners;
@@ -91,7 +91,7 @@ internal sealed class PooledBlockEngineRig : IAsyncDisposable
 
     public PoolHostContainer Container { get; }
 
-    public IReadOnlyList<PooledBlockOwner> Owners { get; }
+    public IReadOnlyList<PooledPartsOwner> Owners { get; }
 
     public WorkflowBlockRegistry Registry { get; }
 
@@ -124,7 +124,7 @@ internal sealed class PooledBlockEngineRig : IAsyncDisposable
         var store = Substitute.For<IPluginTypeDescriptorStore>();
         var container = PoolHostContainer.Build(new PoolHostContainerOptions(store, [.. chosen.Select(owner => owner.TypeId)]));
         var rig = new PooledBlockEngineRig(
-            container, [.. chosen.Select(owner => new PooledBlockOwner(owner.TypeId, owner.AssemblyPath, "1.0.0", PluginManifestPermissions.Empty))]);
+            container, [.. chosen.Select(owner => new PooledPartsOwner(owner.TypeId, owner.AssemblyPath, "1.0.0", PluginManifestPermissions.Empty))]);
         try
         {
             foreach (var owner in rig.Owners)
@@ -145,17 +145,17 @@ internal sealed class PooledBlockEngineRig : IAsyncDisposable
         }
     }
 
-    public PooledBlockOwner Owner(string typeId, string assemblyPath, string version)
+    public PooledPartsOwner Owner(string typeId, string assemblyPath, string version)
     {
-        var owner = new PooledBlockOwner(typeId, assemblyPath, version, PluginManifestPermissions.Empty);
+        var owner = new PooledPartsOwner(typeId, assemblyPath, version, PluginManifestPermissions.Empty);
         Paths.Select(typeId, new PluginAssemblyPathSelection.Resolved(assemblyPath, version, false));
         return owner;
     }
 
-    public async Task InstallAsync(PooledBlockOwner owner)
+    public async Task InstallAsync(PooledPartsOwner owner)
     {
         var swap = await Registrar.PrepareAsync(owner, owner.Version, BootOnlyPartKinds.None, CancellationToken.None).WaitAsync(Guard);
-        swap!.Complete([], null, RegistryCommits.Immediate);
+        swap.Blocks!.Complete([], null, RegistryCommits.Immediate);
     }
 
     public ProbeFile NewProbe()
@@ -228,9 +228,9 @@ internal sealed class PooledBlockEngineRig : IAsyncDisposable
     private static void IgnoreTransactions(WarningsConfigurationBuilder warnings) =>
         warnings.Ignore(InMemoryEventId.TransactionIgnoredWarning);
 
-    private PooledPartsRegistrar NewRegistrar(IReadOnlyList<PooledBlockOwner> owners) =>
+    private PooledPartsRegistrar NewRegistrar(IReadOnlyList<PooledPartsOwner> owners) =>
         new(
-            new DescribedTypes(Container.Types, parts => Described(parts)), Paths, TestTypeRegistry.Create(), Registry, new NativeBootLedger(), TestPluginRuntimeRecords.Create(),
+            new DescribedTypes(Container.Types, parts => Described(parts)), Paths, TestTypeRegistry.Create(), Registry, new TriggerPluginRegistry([], []), new AutomationTriggerReloader(), new NativeBootLedger(), TestPluginRuntimeRecords.Create(),
             Container.Replicas, new SafeModeState(false, null), TimeProvider.System, new PluginTypeActivationGate(),
             NullLogger<PooledPartsRegistrar>.Instance, owners);
 

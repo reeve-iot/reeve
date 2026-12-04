@@ -14,7 +14,7 @@ internal sealed record PluginLoadResult(
     IReadOnlyList<ITriggerPluginRegistration> TriggerPluginRegistrations,
     IReadOnlySet<string> InstancelessPluginTypeIds)
 {
-    public IReadOnlyList<Pools.Pooled.PooledBlockOwner> PooledBlockOwners { get; init; } = [];
+    public IReadOnlyList<Pools.Pooled.PooledPartsOwner> PooledPartsOwners { get; init; } = [];
 }
 
 internal sealed record PluginAlertSubscriberType(

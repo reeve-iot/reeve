@@ -31,8 +31,8 @@ has no list.
 
 No backend project references a plugin project or package (`REEVE0003`). Plugins live in separate repositories
 and reach the host only through the plugin loader. Workflow blocks and alert subscribers are discovered from
-loaded assemblies, the blocks of a pooled type from the pool's description of its assembly, and the workflow engine
-dispatches by block-type string and references no device, room or scene type.
+loaded assemblies, the blocks and trigger types of a pooled type from the pool's description of its assembly, and the
+workflow engine dispatches by block-type string and references no device, room or scene type.
 
 ### The plugin reference set
 

@@ -6,7 +6,7 @@ using ReeveWorkflow.Abstractions;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
-internal sealed class PooledWorkflowBlockPlugin(PooledBlockOwner owner, string blockTypeId, IReadOnlySet<string> sensitiveInputs) : IWorkflowBlockPlugin
+internal sealed class PooledWorkflowBlockPlugin(PooledPartsOwner owner, string blockTypeId, IReadOnlySet<string> sensitiveInputs) : IWorkflowBlockPlugin
 {
     public async Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
         IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken)

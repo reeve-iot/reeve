@@ -4,6 +4,7 @@ using Reeve.Application.Bootstrap;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Automations.Seams;
 using Reeve.Infrastructure.Plugins.Runtime;
+using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using ReeveWorkflow.Abstractions;
@@ -11,10 +12,17 @@ using ReeveWorkflow.Core.Compilation;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
-internal sealed record PooledBlocks(IReadOnlyList<IWorkflowBlockFactory> Factories, string? Refusal)
+internal sealed record PooledParts(
+    IReadOnlyList<IWorkflowBlockFactory> Blocks,
+    IReadOnlyList<TriggerTypeDescriptor> Triggers,
+    IReadOnlyList<string> AlertSubscribers,
+    string? Refusal,
+    string? BlockRefusal)
 {
     public IReadOnlyList<string> Refused { get; init; } = [];
 }
+
+internal sealed record PreparedPooledParts(NativeBlockSwap? Blocks, PooledTriggerSwap? Triggers);
 
 internal sealed class PooledPartsRegistrar : IWorkflowBootHold
 {
@@ -22,16 +30,18 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
     private readonly IPluginAssemblyPaths assemblyPaths;
     private readonly IWorkflowTypeRegistry typeRegistry;
     private readonly WorkflowBlockRegistry blockRegistry;
+    private readonly TriggerPluginRegistry triggerRegistry;
+    private readonly AutomationTriggerReloader triggerReloader;
     private readonly NativeBootLedger ledger;
     private readonly PluginRuntimeRecords records;
     private readonly IPoolReplicas replicas;
     private readonly TimeProvider timeProvider;
     private readonly PluginTypeActivationGate activationGate;
     private readonly ILogger<PooledPartsRegistrar> logger;
-    private readonly IReadOnlyList<PooledBlockOwner> bootOwners;
+    private readonly IReadOnlyList<PooledPartsOwner> bootOwners;
     private readonly Lock sync = new();
-    private readonly Dictionary<string, PooledBlockOwner> current = new(StringComparer.OrdinalIgnoreCase);
-    private readonly ConcurrentDictionary<string, PooledBlockOwner> late = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, PooledPartsOwner> current = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, PooledPartsOwner> late = new(StringComparer.OrdinalIgnoreCase);
     private readonly SemaphoreSlim lateAdded = new(0);
     private volatile bool bootPassEnded;
 
@@ -40,6 +50,8 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
         IPluginAssemblyPaths assemblyPaths,
         IWorkflowTypeRegistry typeRegistry,
         WorkflowBlockRegistry blockRegistry,
+        TriggerPluginRegistry triggerRegistry,
+        AutomationTriggerReloader triggerReloader,
         NativeBootLedger ledger,
         PluginRuntimeRecords records,
         IPoolReplicas replicas,
@@ -47,12 +59,14 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
         TimeProvider timeProvider,
         PluginTypeActivationGate activationGate,
         ILogger<PooledPartsRegistrar> logger,
-        IReadOnlyList<PooledBlockOwner> bootOwners)
+        IReadOnlyList<PooledPartsOwner> bootOwners)
     {
         this.types = types;
         this.assemblyPaths = assemblyPaths;
         this.typeRegistry = typeRegistry;
         this.blockRegistry = blockRegistry;
+        this.triggerRegistry = triggerRegistry;
+        this.triggerReloader = triggerReloader;
         this.ledger = ledger;
         this.records = records;
         this.replicas = replicas;
@@ -74,18 +88,20 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
 
     internal bool IsLate(string pluginTypeId) => late.ContainsKey(pluginTypeId);
 
-    public async Task<PooledBlocks> DescribeAsync(PooledBlockOwner owner, CancellationToken cancellationToken)
+    public async Task<PooledParts> DescribeAsync(PooledPartsOwner owner, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(owner);
         if (SelectionRefusal(owner) is { } selectionRefusal)
         {
             logger.LogError(
-                "The workflow blocks of the pooled plugin type '{PluginTypeId}' are not registered: {Refusal}.",
+                "The workflow blocks, trigger types and alert subscribers of the pooled plugin type '{PluginTypeId}' are not registered: {Refusal}.",
                 owner.PluginTypeId, selectionRefusal);
-            return new PooledBlocks([], selectionRefusal);
+            return new PooledParts([], [], [], selectionRefusal, null);
         }
 
         var parts = await types.ResolvePartsAsync(owner.PluginTypeId, owner.AssemblyPath, cancellationToken).ConfigureAwait(false);
+        var triggers = DescribedTriggers(owner, parts.Triggers);
+        var alertSubscribers = DescribedAlertSubscribers(owner, parts.AlertSubscribers);
         var factories = new List<IWorkflowBlockFactory>();
         var refused = new List<string>();
         foreach (var descriptor in parts.Blocks)
@@ -121,20 +137,25 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
                 logger.LogError(
                     "The workflow blocks of the pooled plugin type '{PluginTypeId}' are not registered: {Refusal}.",
                     owner.PluginTypeId, refusal);
-                return new PooledBlocks([], refusal);
+                return new PooledParts([], triggers, alertSubscribers, null, refusal);
             }
         }
 
-        return new PooledBlocks(factories, null) { Refused = refused };
+        return new PooledParts(factories, triggers, alertSubscribers, null, null) { Refused = refused };
     }
 
-    public async Task<NativeBlockSwap?> PrepareAsync(
-        PooledBlockOwner owner, string? version, BootOnlyPartKinds declared, CancellationToken cancellationToken)
+    public async Task<PreparedPooledParts> PrepareAsync(
+        PooledPartsOwner owner, string? version, BootOnlyPartKinds declared, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(owner);
         MakeCurrent(owner);
-        return (await PrepareCurrentAsync(owner, version, declared, cancellationToken).ConfigureAwait(false)).Swap;
+        return (await PrepareCurrentAsync(owner, version, declared, cancellationToken).ConfigureAwait(false)).Prepared;
     }
+
+    public PooledTriggerSwap? PrepareTriggerRemoval(string pluginTypeId, string? version) =>
+        triggerRegistry.OwnedBy(pluginTypeId).Count == 0
+            ? null
+            : new PooledTriggerSwap(pluginTypeId, version, [], refusal: false, triggerRegistry, triggerReloader, logger);
 
     public void Forget(string pluginTypeId)
     {
@@ -181,44 +202,63 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
     public Task WaitForLateOwnersAsync(CancellationToken cancellationToken) =>
         late.IsEmpty ? lateAdded.WaitAsync(cancellationToken) : Task.CompletedTask;
 
-    private async Task<(NativeBlockSwap? Swap, bool DescribeFailed)> PrepareCurrentAsync(
-        PooledBlockOwner owner, string? version, BootOnlyPartKinds declared, CancellationToken cancellationToken)
+    private async Task<(PreparedPooledParts Prepared, bool DescribeFailed)> PrepareCurrentAsync(
+        PooledPartsOwner owner, string? version, BootOnlyPartKinds declared, CancellationToken cancellationToken)
     {
-        PooledBlocks described;
+        PooledParts described;
         try
         {
             described = await DescribeAsync(owner, cancellationToken).ConfigureAwait(false);
         }
         catch (PooledPluginCallException exception) when (exception.Code is PluginCallCodes.FactoryFailed or PluginCallCodes.TypeNotFound)
         {
-            var poolRefusal = $"the pool refused to describe the blocks: {Cut(exception.Message)}";
+            var poolRefusal = $"the pool refused to describe the parts: {Cut(exception.Message)}";
             logger.LogError(
-                "The workflow blocks of the pooled plugin type '{PluginTypeId}' are not registered: {Refusal}.",
+                "The workflow blocks, trigger types and alert subscribers of the pooled plugin type '{PluginTypeId}' are not registered: {Refusal}.",
                 owner.PluginTypeId, poolRefusal);
-            return (NativeBlockSwap.PooledRefusal(owner.PluginTypeId, version, poolRefusal, declared, blockRegistry, ledger, records, logger, retiresOwnedBlocks: true), false);
+            return (RefusedParts(owner, version, poolRefusal, declared), false);
         }
         catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             var reason = exception is OperationCanceledException
-                ? "the pool did not describe the blocks in time"
-                : $"the pool could not describe the blocks: {Cut(exception.Message)}";
+                ? "the pool did not describe the parts in time"
+                : $"the pool could not describe the parts: {Cut(exception.Message)}";
             logger.LogError(
-                "The workflow blocks of the pooled plugin type '{PluginTypeId}' are not registered yet: {Reason}. They are registered when a pool replica is published.",
+                "The workflow blocks, trigger types and alert subscribers of the pooled plugin type '{PluginTypeId}' are not registered yet: {Reason}. They are registered when a pool replica is published.",
                 owner.PluginTypeId, reason);
             AddLateIfCurrent(owner);
-            return (NativeBlockSwap.PooledRefusal(owner.PluginTypeId, version, reason, declared, blockRegistry, ledger, records, logger, retiresOwnedBlocks: false), true);
+            return (new PreparedPooledParts(
+                NativeBlockSwap.PooledRefusal(owner.PluginTypeId, version, reason, declared, blockRegistry, ledger, records, logger, retiresOwnedBlocks: false),
+                null), true);
         }
 
         if (described.Refusal is { } refusal)
         {
-            return (NativeBlockSwap.PooledRefusal(owner.PluginTypeId, version, refusal, declared, blockRegistry, ledger, records, logger, retiresOwnedBlocks: true), false);
+            return (RefusedParts(owner, version, refusal, declared), false);
         }
 
-        return (NativeBlockSwap.PreparePooled(
-            owner.PluginTypeId, version, described.Factories, described.Refused, declared, blockRegistry, ledger, records, logger), false);
+        var blocks = described.BlockRefusal is { } blockRefusal
+            ? NativeBlockSwap.PooledRefusal(owner.PluginTypeId, version, blockRefusal, declared, blockRegistry, ledger, records, logger, retiresOwnedBlocks: true)
+            : NativeBlockSwap.PreparePooled(
+                owner.PluginTypeId, version, described.Blocks, described.Refused, declared, blockRegistry, ledger, records, logger);
+        var triggerServices = new PooledTriggerServices();
+        var triggerFactories = described.Triggers
+            .Select(descriptor => new PooledTriggerFactory(owner, descriptor, triggerServices))
+            .ToArray();
+        var triggers = triggerFactories.Length == 0 && triggerRegistry.OwnedBy(owner.PluginTypeId).Count == 0
+            ? null
+            : new PooledTriggerSwap(owner.PluginTypeId, version, triggerFactories, refusal: false, triggerRegistry, triggerReloader, logger);
+        return (new PreparedPooledParts(blocks, triggers), false);
     }
 
-    private async Task RegisterAtBootOneAsync(PooledBlockOwner owner, CancellationToken passToken, CancellationToken stopping)
+    private PreparedPooledParts RefusedParts(PooledPartsOwner owner, string? version, string refusal, BootOnlyPartKinds declared) =>
+        new(
+            NativeBlockSwap.PooledRefusal(owner.PluginTypeId, version, refusal, declared, blockRegistry, ledger, records, logger, retiresOwnedBlocks: true),
+            triggerRegistry.OwnedBy(owner.PluginTypeId).Count == 0
+                ? null
+                : new PooledTriggerSwap(owner.PluginTypeId, version, [], refusal: true, triggerRegistry, triggerReloader, logger));
+
+    private async Task RegisterAtBootOneAsync(PooledPartsOwner owner, CancellationToken passToken, CancellationToken stopping)
     {
         try
         {
@@ -239,28 +279,30 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
         }
     }
 
-    private async Task RegisterOneAsync(PooledBlockOwner owner, CancellationToken cancellationToken)
+    private async Task RegisterOneAsync(PooledPartsOwner owner, CancellationToken cancellationToken)
     {
         if (!IsCurrent(owner))
         {
             return;
         }
 
-        var (swap, describeFailed) = await PrepareCurrentAsync(owner, owner.Version, BootOnlyPartKinds.None, cancellationToken).ConfigureAwait(false);
+        var (prepared, describeFailed) = await PrepareCurrentAsync(owner, owner.Version, BootOnlyPartKinds.None, cancellationToken).ConfigureAwait(false);
         using var lease = await activationGate.EnterAsync(owner.PluginTypeId, cancellationToken).ConfigureAwait(false);
         if (!IsCurrent(owner))
         {
             return;
         }
 
-        _ = swap?.Complete([], null, CommitWhileCurrent(owner));
+        var commit = CommitWhileCurrent(owner);
+        _ = prepared.Blocks?.Complete([], null, commit);
+        _ = prepared.Triggers?.Complete([], null, commit);
         if (!describeFailed)
         {
             RemoveLate(owner);
         }
     }
 
-    private void MakeCurrent(PooledBlockOwner owner)
+    private void MakeCurrent(PooledPartsOwner owner)
     {
         lock (sync)
         {
@@ -269,7 +311,7 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
         }
     }
 
-    private void RemoveLate(PooledBlockOwner owner)
+    private void RemoveLate(PooledPartsOwner owner)
     {
         lock (sync)
         {
@@ -280,7 +322,7 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
         }
     }
 
-    private bool IsCurrent(PooledBlockOwner owner)
+    private bool IsCurrent(PooledPartsOwner owner)
     {
         lock (sync)
         {
@@ -288,10 +330,10 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
         }
     }
 
-    private bool IsCurrentLocked(PooledBlockOwner owner) =>
+    private bool IsCurrentLocked(PooledPartsOwner owner) =>
         current.TryGetValue(owner.PluginTypeId, out var held) && ReferenceEquals(held, owner);
 
-    private bool AddLateIfCurrent(PooledBlockOwner owner, Action? whileHeld = null)
+    private bool AddLateIfCurrent(PooledPartsOwner owner, Action? whileHeld = null)
     {
         lock (sync)
         {
@@ -310,7 +352,7 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
         }
     }
 
-    private RegistryCommit CommitWhileCurrent(PooledBlockOwner owner) => write =>
+    private RegistryCommit CommitWhileCurrent(PooledPartsOwner owner) => write =>
     {
         lock (sync)
         {
@@ -326,7 +368,7 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
 
     private static string Cut(string text) => PoolCallLimits.CutMessage(text)!;
 
-    private string? SelectionRefusal(PooledBlockOwner owner)
+    private string? SelectionRefusal(PooledPartsOwner owner)
     {
         var selection = assemblyPaths.Resolve(owner.PluginTypeId);
         return selection switch
@@ -341,9 +383,59 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
     private static bool SamePath(string left, string right) =>
         string.Equals(Path.GetFullPath(left), Path.GetFullPath(right), OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
 
-    private static string? TextRefusal(BlockTypeDescriptor descriptor)
+    private IReadOnlyList<TriggerTypeDescriptor> DescribedTriggers(PooledPartsOwner owner, IReadOnlyList<TriggerTypeDescriptor> descriptors)
     {
-        foreach (var text in TextsOf(descriptor))
+        var accepted = new List<TriggerTypeDescriptor>();
+        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var descriptor in descriptors)
+        {
+            var triggerTypeId = Cut(descriptor.TriggerTypeId ?? "(no id)");
+            if (TextRefusal(TextsOf(descriptor)) is { } textRefusal)
+            {
+                logger.LogError(
+                    "Refusing the pooled trigger type '{TriggerTypeId}' of '{PluginTypeId}': {Refusal}. The plugin's other trigger types are registered.",
+                    triggerTypeId, owner.PluginTypeId, textRefusal);
+                continue;
+            }
+
+            if (!ids.Add(descriptor.TriggerTypeId))
+            {
+                logger.LogError(
+                    "Refusing the pooled trigger type '{TriggerTypeId}' of '{PluginTypeId}': the description carries the id twice. The plugin's other trigger types are registered.",
+                    triggerTypeId, owner.PluginTypeId);
+                continue;
+            }
+
+            accepted.Add(descriptor);
+        }
+
+        return accepted;
+    }
+
+    private IReadOnlyList<string> DescribedAlertSubscribers(PooledPartsOwner owner, IReadOnlyList<AlertSubscriberDescriptor> descriptors)
+    {
+        var accepted = new List<string>();
+        foreach (var descriptor in descriptors)
+        {
+            if (TextRefusal([descriptor.TypeName]) is { } textRefusal)
+            {
+                logger.LogError(
+                    "Refusing a pooled alert subscriber of '{PluginTypeId}': {Refusal}. The plugin's other alert subscribers are registered.",
+                    owner.PluginTypeId, textRefusal);
+                continue;
+            }
+
+            accepted.Add(descriptor.TypeName);
+        }
+
+        return accepted;
+    }
+
+    private static string? TextRefusal(BlockTypeDescriptor descriptor) => TextRefusal(TextsOf(descriptor));
+
+    private static string? TextRefusal(IEnumerable<string?> texts)
+    {
+        foreach (var text in texts)
         {
             if (text is null)
             {
@@ -357,6 +449,40 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
         }
 
         return null;
+    }
+
+    private static IEnumerable<string?> TextsOf(TriggerTypeDescriptor descriptor)
+    {
+        yield return descriptor.TriggerTypeId;
+        yield return descriptor.DisplayName;
+        yield return descriptor.Description;
+        foreach (var field in descriptor.ConfigurationSchema)
+        {
+            yield return field.Name;
+            yield return field.Label;
+            if (field.DefaultValue is { } defaultValue)
+            {
+                yield return defaultValue;
+            }
+
+            if (field.Description is { } description)
+            {
+                yield return description;
+            }
+
+            foreach (var option in field.Options ?? [])
+            {
+                yield return option.Value;
+                yield return option.Label;
+            }
+        }
+
+        foreach (var field in descriptor.FirePayloadSchema)
+        {
+            yield return field.Name;
+            yield return field.Type;
+            yield return field.Description;
+        }
     }
 
     private static IEnumerable<string?> TextsOf(BlockTypeDescriptor descriptor)

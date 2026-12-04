@@ -356,7 +356,9 @@ An install that leaves the committed version inactive on the serving replica rep
 when the version declares a host floor this backend is below, or *Rejected* when the replica refused the
 artifact's registration for a reason the next boot would repeat. One classifier reads the activation both
 lanes build, so a WASM start that fails in a host step and a native version whose boot-only parts load only at
-the next boot both read *Requires restart*. A WASM start that fails in the version's own code reads no
+the next boot both read *Requires restart*. A pooled type has no boot-only workflow block or workflow trigger,
+because the pool describes them and the backend registers them from the description, so an install never reads
+*Requires restart* because of either. A WASM start that fails in the version's own code reads no
 outcome: it stays the instance's health, which the recovery sweep retries. A WASM call its caller cancels is a
 cancellation, decided from the call's token, because the runtime reports a cancel with the text its own
 timeout uses. The remedy is classified from the call results, not from the activation verdict: once the
@@ -825,8 +827,10 @@ and action flow steps of a listed type run in the pool through type scopes ([flo
 type](#flows-of-a-pooled-type)), and so do its workflow blocks
 ([registration](#the-workflow-blocks-of-a-pooled-type-are-registered-from-the-description),
 [execution](#a-workflow-block-executes-in-a-type-scope)): `PoolEndpointSets.Types`, the list of endpoint sets that may
-call into scopes, holds `FlowTypeEndpoints` and `BlockTypeEndpoints`. The triggers and alert subscribers of a listed
-type run in the backend, and the pool answers no target that runs their code through a scope. The backend opens and
+call into scopes, holds `FlowTypeEndpoints` and `BlockTypeEndpoints`. The workflow trigger types of a listed type are
+registered in the backend from the pool's description ([registration][trigger-registration]), and the trigger such a
+type creates fails its start. The alert subscribers of a listed type run in the backend. The
+pool answers no target that runs the code of a trigger or of an alert subscriber through a scope. The backend opens and
 closes a scope with three targets, each answered `PoolEmpty`: `plugin.scope.open` carries an `OpenScopeRequest` of the
 binding id, the subject id and a `ScopeGrant`, `plugin.scope.close` carries a `ScopeRef` of the binding id, and
 `plugin.type.release` carries a `TypeReleaseRequest` of the plugin type id. A scope is addressed by its binding id, as
@@ -1303,6 +1307,7 @@ plugin code in the same pool can read them. The backend runs one pool, the defau
 each other. See [known limitations][pool-egress-limits] for the consequences for egress.
 
 [pool-egress-limits]: security/known-limitations.md#a-plugin-in-the-default-pool-reaches-the-network-through-the-proxy-only-by-its-vended-client
+[trigger-registration]: #the-workflow-trigger-types-of-a-pooled-type-are-registered-from-the-description
 
 ### A listed type starts through the pool
 
@@ -1332,8 +1337,9 @@ The backend reads the capabilities of a plugin object through `PluginCapabilitie
 it. The proxy answers `IInputPlugin`, `INotificationSink`, `IOutputPlugin`, `IPeerCallHandler`, `IPluginViewProvider`,
 `IPluginNavigationProvider`, `IPluginDiagnostics`, `IPluginDiagnosticsView`, `IDeviceSourceRemovalHandler`,
 `IDiscoveryProvider`, `IDeviceOnboardingProvider` and `IHttpEndpointPlugin` from the contract names `plugin.create`
-reported, and answers null for every other interface. The triggers and alert subscribers of a pooled type load and run
-in the backend. Its configuration, options, repair and action flows run in the pool ([flows of a pooled
+reported, and answers null for every other interface. The alert subscribers of a pooled type load and run in the
+backend, and its trigger types are registered from the pool's description ([the workflow trigger types of a pooled
+type](#the-workflow-trigger-types-of-a-pooled-type-are-registered-from-the-description)). Its configuration, options, repair and action flows run in the pool ([flows of a pooled
 type](#flows-of-a-pooled-type)), and its workflow blocks do not load in the backend: the pool describes them and the
 backend registers them from the description ([the workflow blocks of a pooled
 type](#the-workflow-blocks-of-a-pooled-type-are-registered-from-the-description)).
@@ -1456,10 +1462,12 @@ the loader names today: the plugin type id of the installed manifest whose entry
 the assembly's file name when there is no manifest. An owner is pooled when `IPooledPluginTypes.RunsInPool` says so for
 that id. For a pooled owner the loader constructs no `IWorkflowBlockRegistration` and reads no block declaration, at
 boot, at a hot install and in the install gate, so a block of such a plugin never runs a constructor or a getter in the
-backend. It records a `PooledBlockOwner` (the owner id, the full path of the assembly it chose, the version and the
-permissions the manifest requests) and still marks a type without a plugin factory instanceless. The block kind is
-left out of the boot-only parts it records and of the parts a hot install declares, so a pooled type's blocks are never
-named as waiting for a restart.
+backend. It records a `PooledPartsOwner` (the owner id, the full path of the assembly it chose, the version and the
+permissions the manifest requests) and still marks a type without a plugin factory instanceless. The owner is recorded
+when the assembly holds a block registration, a trigger registration or an alert subscriber class, so a pooled plugin
+with triggers and no block is described too. The block kind and the trigger kind are left out of the boot-only parts
+the loader records and of the parts a hot install declares, so a pooled type's blocks and trigger types are never named
+as waiting for a restart.
 
 The install gate therefore does not refuse an install whose block cannot be described. The defect shows when the blocks
 are registered: it is logged at Error and recorded as the type's block outcome (`blocks not swapped`), and the plugin
@@ -1700,11 +1708,53 @@ The remaining contracts are proven on one side of the boundary, with the other s
 | The backend constructs no block registration of a pooled owner, at boot, at a hot install or in the install gate | `PooledPartsLoaderTests` |
 | The registrar's refusals (shape, shared port name, over-long text, installed-assembly outcome) and its boot and late passes | `PooledPartsRegistrarTests`, `PooledBlockTextBoundTests` |
 | A hot install or update swaps the blocks without a restart, an assembly without registrations removes them, and a refused update removes the previous blocks | `PooledPartsHotInstallTests` |
-| An uninstall releases the type's context in the pool | `PooledTypeReleaseTests` |
+| An uninstall releases the type's context in the pool and removes its trigger types first | `PooledTypeReleaseTests` |
+| The trigger registry's owner rules | `TriggerPluginRegistryTests` |
+| A pooled factory answers every trigger member from its description, the loader constructs no trigger registration of a pooled owner and records no trigger kind | `PooledTriggerFactoryTests`, `PooledPartsLoaderTests` |
+| The registrar registers, replaces, refuses and removes trigger types at boot, late and at a hot install, and refuses a text that is missing or too long | `PooledPartsRegistrarTests`, `PooledPartsHotInstallTests`, `PooledPartTextBoundTests` |
 | Execution holds no more than sixteen places per type, opens one scope per run and type, and is not cut by a deadline | `PooledWorkflowBlockPluginTests` |
 | The pool converts inputs by their port types and writes outputs as JSON | `PoolBlockValuesTests` |
 | The failure kinds, the secret reveal and the block's context are the ones in this section | `BlockTypeEndpointsTests`, `BlockHostEndpointsTests` |
 | No workflow starts, resumes or recovers while the boot pass holds | `ReeveWorkflowExecutionGateTests`, `BootHeldRecoveryStoreTests` |
+
+### The workflow trigger types of a pooled type are registered from the description
+
+The backend builds no trigger registration of a pooled owner from the assembly it loaded. For a pooled owner, as for its
+blocks, the loader constructs no `ITriggerPluginRegistration`, at boot and at a hot install, so a trigger of such a
+plugin never runs a constructor or a getter in the backend. It still counts the owner as the owner of a registration,
+which keeps a plugin without a plugin factory marked instanceless.
+
+`PooledPartsRegistrar` registers the trigger types of an owner from the same description that carries its blocks, in
+the same places and under the same rules: the boot pass, a hot install or update, and the late list. One description
+serves both, and the owner's refusals are shared. A refusal of the owner (the installed-assembly outcome, or a describe
+the pool answers `factory_failed` or `type_not_found`) registers no trigger type, removes the trigger types the owner
+held and is not retried, and a failed describe keeps the registered trigger types and puts the owner on the late list. A
+block shape that is refused withholds the blocks only: the trigger types of that description are registered.
+
+The write runs where the block swap runs, inside the same registry commit and under the type's activation gate, and
+only while the owner is the current one of the type. At boot and late that is the registrar's own commit; at a hot
+install it is the install's commit, so an install that a newer one superseded, or whose activation fell short, registers
+no trigger type. A pooled type with trigger types and neither blocks nor alert subscribers is swapped the same way. The
+write registers one factory per described trigger type through the registry's owner rule, removes the trigger type ids
+the owner held and the new description lacks, and then asks the trigger lanes to restart the arms of every described
+type id and to sync, so the arms move to the new assembly and a boot does not wait for the 30 s backstop.
+
+The trigger registry knows the owner of a trigger type id. A pooled owner's id that is registered without an owner (a
+built-in, a WASM or an in-process type) or by another owner is refused alone, logged at Error naming the id and who holds
+it, and the owner's other trigger types are registered. A plain registration of an id that an owner holds replaces it
+and clears the owner. A trigger type id of a plugin must therefore be its own: two plugins that describe the same id
+refuse the second.
+
+A text of a trigger description (its own, and those of its configuration fields, their options and its fire payload
+fields) that is missing, or longer than `PoolCallLimits.MaxErrorMessageLength`, refuses that trigger type alone with an
+Error log of the cut text, and so does an id that the description carries twice. The alert subscriber names of the
+description are checked the same way and refused alone.
+
+An uninstall removes the owner's trigger types before it releases the type's context in the pool and asks the trigger
+lanes to sync, which stops every arm whose type is no longer registered. An update and an uninstall act on the arms at
+the next sync, not at once. Until the registrar has registered a pooled owner's trigger types, because the boot pass has
+not reached it or its describe failed, the ids are unknown to the registry: a save of an automation that uses one is
+refused, and its stored configuration is shown as stored.
 
 ### A pooled plugin's host services
 

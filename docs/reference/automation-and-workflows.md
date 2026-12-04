@@ -161,6 +161,11 @@ A script-started run that parks on a wait before reaching an ending (`WaitForTri
 
 Each trigger type is a plugin registered under a string id. Triggers run off the request thread.
 
+A plugin's trigger type id must be its own. A plugin that runs in a pool describes its trigger types, and the backend
+registers them from that description: an id that is already registered by a built-in, WASM or in-process type, or by
+another plugin, is refused for that plugin alone, logged, and the plugin's other trigger types are registered. A
+plugin's types follow its installed version and are removed when it is uninstalled.
+
 **Where they run.** `Cron`, `Sun`, `Webhook` and every third-party or WASM trigger type run on **one** replica, the
 one that holds the `trigger-host` role. When that replica drains or loses the role, its triggers stop firing. The other
 types (`StateChange`, `DeviceEvent`, the geofence and camera types) are armed on **every** replica, so the replica that

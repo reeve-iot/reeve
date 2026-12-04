@@ -42,14 +42,14 @@ public sealed class PooledBlockResumeTests : IAsyncLifetime
     private readonly SelectedPaths paths = new();
     private PoolHostContainer container = null!;
     private WorkflowBlockFacadeScope facadeScope = null!;
-    private PooledBlockOwner owner = null!;
+    private PooledPartsOwner owner = null!;
 
     public async ValueTask InitializeAsync()
     {
         container = PoolHostContainer.Build(new PoolHostContainerOptions(Substitute.For<IPluginTypeDescriptorStore>(), [FixtureTypeId]));
         await container.StartAsync();
         await container.ReplicaAsync();
-        owner = new PooledBlockOwner(
+        owner = new PooledPartsOwner(
             FixtureTypeId, PoolFixtureAssemblies.PathOf("PluginForPool"), "1.0.0", PluginManifestPermissions.Empty);
         paths.Select(FixtureTypeId, new PluginAssemblyPathSelection.Resolved(owner.AssemblyPath, owner.Version, false));
         facadeScope = new WorkflowBlockFacadeScope(
@@ -164,7 +164,7 @@ public sealed class PooledBlockResumeTests : IAsyncLifetime
     {
         same = registry;
         return new PooledPartsRegistrar(
-            container.Types, paths, TestTypeRegistry.Create(), registry, new NativeBootLedger(), TestPluginRuntimeRecords.Create(),
+            container.Types, paths, TestTypeRegistry.Create(), registry, new TriggerPluginRegistry([], []), new AutomationTriggerReloader(), new NativeBootLedger(), TestPluginRuntimeRecords.Create(),
             container.Replicas, new SafeModeState(false, null), TimeProvider.System, new PluginTypeActivationGate(),
             NullLogger<PooledPartsRegistrar>.Instance, [owner]);
     }
