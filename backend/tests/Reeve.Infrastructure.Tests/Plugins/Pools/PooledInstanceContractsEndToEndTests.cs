@@ -1,17 +1,21 @@
 using System.Diagnostics;
 using AwesomeAssertions;
 using NSubstitute;
+using Reeve.Adapters.Protocol;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.Cameras;
 using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.Cameras;
 using Reeve.PluginAbstractions.Devices;
 using Reeve.PluginAbstractions.Diagnostics;
 using Reeve.PluginAbstractions.Discovery;
 using Reeve.PluginAbstractions.Navigation;
 using Reeve.PluginAbstractions.Onboarding;
+using Reeve.PluginAbstractions.Reload;
 using Reeve.PluginAbstractions.Views;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Messages;
@@ -27,6 +31,7 @@ public sealed class PooledInstanceContractsEndToEndTests : PooledManagerTestBase
     private const string FixtureTypeId = "pool-fixture";
     private const string Passcode = "20202021-passcode-marker";
     private static readonly TimeSpan Guard = PoolHostContainer.Guard;
+    private static readonly WorkloadInstanceRef Workload = new(Guid.Parse("0f3c8a54-7d21-4b6e-9a10-5c2e8d7b4f63"), "wl-1");
     private static readonly Guid Actor = Guid.Parse("5d0c7a1e-3b24-4f8e-9a61-2c7e8b4d1f03");
     private static readonly OnboardingResult Result = new(new NetworkLocation("192.0.2.10", 5540), Passcode, new DeviceDescriptor(4660, 22, 257));
 
@@ -260,6 +265,18 @@ public sealed class PooledInstanceContractsEndToEndTests : PooledManagerTestBase
             () => plugin.TryGetCapability<IDeviceOnboardingProvider>()!.GetContextAsync(CancellationToken.None),
             () => plugin.TryGetCapability<IDeviceOnboardingProvider>()!.CompleteOnboardingAsync(Result, new OnboardingContext(), CancellationToken.None),
             () => plugin.TryGetCapability<IHttpEndpointPlugin>()!.HandleRequestAsync(new HttpEndpointRequest("GET", "/", null, new Dictionary<string, string>(), null), CancellationToken.None),
+            () => plugin.TryGetCapability<ICameraMediaSource>()!.GetMediaOriginAsync("cam-7", CancellationToken.None).AsTask(),
+            () => plugin.TryGetCapability<ICameraPlaneIngestSource>()!.GetPlaneIngestAsync("cam-7", CancellationToken.None).AsTask(),
+            () => plugin.TryGetCapability<ICameraWebRtcSource>()!.CanNegotiateAsync("plain", CancellationToken.None).AsTask(),
+            () => plugin.TryGetCapability<ICameraWebRtcSource>()!.OpenWebRtcSessionAsync("plain", new CameraWebRtcSessionOptions(), new RecordingSignalSink(), CancellationToken.None).AsTask(),
+            () => plugin.TryGetCapability<IAdapterTelemetryIngestor>()!.IngestDiscoveredDeviceAsync(new DiscoveredDeviceMessage("dev-1", "Acme"), CancellationToken.None),
+            () => plugin.TryGetCapability<IAdapterDataFrameIngestor>()!.IngestAdapterDataFrameAsync("vendor.frame", "{}", CancellationToken.None),
+            () => plugin.TryGetCapability<IAdapterObservationConsumer>()!.ObserveAsync(new AdapterObservation(Workload, Guid.NewGuid(), 1, "vendor.frame", "{}", null, DateTimeOffset.UnixEpoch), CancellationToken.None).AsTask(),
+            () => plugin.TryGetCapability<IAdapterObservationConsumer>()!.OnObservationGapAsync(new AdapterObservationGap(Workload, ObservationGapReason.OwnerIncomplete), CancellationToken.None).AsTask(),
+            () => plugin.TryGetCapability<IAdapterObservationCheckpointSource>()!.CreateCheckpointAsync(Workload, CancellationToken.None).AsTask(),
+            () => plugin.TryGetCapability<IAdapterObservationCheckpointSource>()!.RestoreCheckpointAsync(Workload, "{}", CancellationToken.None).AsTask(),
+            () => plugin.TryGetCapability<IPluginDrainable>()!.CaptureStateAsync(CancellationToken.None),
+            () => plugin.TryGetCapability<IPluginDrainable>()!.RestoreStateAsync([1], CancellationToken.None),
         ];
         foreach (var call in calls)
         {

@@ -364,7 +364,7 @@ Each instance's share is `min(PerStreamBudgetBytes, total / instances)`.
 | `WriterQueueBytes` / `WriterQueueProcessBytes` | 16 MiB / 64 MiB | The owner's queue between the socket and Redis, per session and per process. Overflow drops frames and records the drop |
 | `HandoverBufferBytes` / `HandoverBufferProcessBytes` | 16 MiB / 64 MiB | Frames a new owner holds back while it replays its predecessor's tail. When full it stops waiting and reports itself incomplete |
 | `HandoverGraceMilliseconds` | `5000` | How long a new owner waits for the previous session to close before opening anyway and recording the end as unclean. 1-300000 |
-| `HandoverDrainTimeoutSeconds` | unset (grace + 5 s) | Longest a handover, or a wait on an instance's dispatch gate, holds up the owner's own ingestion. 1-600. Not shorter than the grace |
+| `HandoverDrainTimeoutSeconds` | unset (grace + 5 s) | Longest a handover, or a wait on an instance's dispatch gate, holds up the owner's own ingestion. 1-600. Not shorter than the grace. A checkpoint call to a plugin in a pool carries this timeout plus 10 s, at least 30 s |
 | `HeartbeatIntervalMilliseconds` | `1000` | Longest the owner goes without refreshing its high-water mark when nothing is appended. 10-60000 |
 | `OpenRetryMilliseconds` | `200` | How often a new owner retries its open while the previous session is still open. 10-60000 |
 | `CloseFlushMilliseconds` | `1000` | How long a closing session may spend flushing its queue. Frames it could not append are a gap. 0-60000 |

@@ -17,6 +17,14 @@ public static class InstanceContracts
     public const string Onboarding = "onboarding";
     public const string HttpEndpoint = "http-endpoint";
     public const string SourceRemoval = "source-removal";
+    public const string CameraWebRtc = "camera.webrtc";
+    public const string CameraMedia = "camera.media";
+    public const string CameraPlaneIngest = "camera.plane-ingest";
+    public const string AdapterTelemetry = "adapter.telemetry";
+    public const string AdapterDataFrames = "adapter.data-frames";
+    public const string Observation = "adapter.observation";
+    public const string ObservationCheckpoints = "adapter.observation-checkpoints";
+    public const string Drain = "drain";
 
     public static IReadOnlySet<string> All { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
@@ -35,5 +43,13 @@ public static class InstanceContracts
         Onboarding,
         HttpEndpoint,
         SourceRemoval,
+        CameraWebRtc,
+        CameraMedia,
+        CameraPlaneIngest,
+        AdapterTelemetry,
+        AdapterDataFrames,
+        Observation,
+        ObservationCheckpoints,
+        Drain,
     };
 }

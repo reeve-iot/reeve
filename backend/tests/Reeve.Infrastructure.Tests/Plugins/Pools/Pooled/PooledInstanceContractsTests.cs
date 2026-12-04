@@ -299,7 +299,8 @@ public sealed class PooledInstanceContractsTests
             PooledEgressParts.WithoutGates,
             NullLoggerFactory.Instance,
             Options.Create(new PluginsOptions { Diagnostics = new PluginDiagnosticsOptions { CollectTimeoutSeconds = (int)operatorBound.TotalSeconds } }),
-            PooledTestBudgets.Defaults);
+            PooledTestBudgets.Defaults,
+            rig.Handles);
         var factory = await types.ResolveAsync(PooledRig.FixtureTypeId, PoolFixtureAssemblies.PathOf("PluginForPool"), CancellationToken.None).GuardedAsync("the type to resolve");
         var plugin = (PooledPlugin)factory.Create(Guid.NewGuid(), new Dictionary<string, string>(), PoolHostFakes.Create().Host);
         await plugin.StartAsync(CancellationToken.None).GuardedAsync("the instance to start");

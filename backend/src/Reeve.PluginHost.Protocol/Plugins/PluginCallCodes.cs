@@ -16,4 +16,5 @@ public static class PluginCallCodes
     public const string PluginForwardedAgain = "plugin_forwarded_again";
     public const string PoolNotRunning = "pool_not_running";
     public const string FlowUnknown = "flow_unknown";
+    public const string SessionUnknown = "session_unknown";
 }

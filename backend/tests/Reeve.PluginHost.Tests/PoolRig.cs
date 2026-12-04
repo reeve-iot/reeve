@@ -52,6 +52,7 @@ internal sealed class PoolRig : IAsyncDisposable
 
         TypeProbe.Register(Pair.B, Types, Host);
         RegisterBackend();
+        RegisterSignals();
     }
 
     public SessionPair Pair { get; }
@@ -61,6 +62,7 @@ internal sealed class PoolRig : IAsyncDisposable
     public PoolInstanceHost Host { get; }
     public PoolTypeHost Types { get; }
     public TypeProbeEndpoints TypeProbe { get; } = new();
+    public Func<CameraSignalRequest, string?> SignalRefusal { get; set; } = _ => null;
 
     public static async Task<PoolRig> StartAsync(
         Action<PoolPluginLoadContext>? contextCreated = null,
@@ -430,6 +432,15 @@ internal sealed class PoolRig : IAsyncDisposable
             return Task.FromResult(new ProtectResponse(request.Data.AsEnumerable().Reverse().ToArray()));
         });
     }
+
+    private void RegisterSignals() =>
+        Pair.A.Handle(CameraHostTargets.Signal, PoolPluginJson.Default.CameraSignalRequest, PoolProtocolJson.Default.PoolEmpty, (request, _, _) =>
+        {
+            Record(request);
+            return SignalRefusal(request) is { } code
+                ? Task.FromException<PoolEmpty>(new PoolCallException(code, "The backend refused the signal."))
+                : Task.FromResult(new PoolEmpty());
+        });
 
     private void RegisterRecording<TRequest>(string target, JsonTypeInfo<TRequest> requestInfo)
         where TRequest : notnull =>

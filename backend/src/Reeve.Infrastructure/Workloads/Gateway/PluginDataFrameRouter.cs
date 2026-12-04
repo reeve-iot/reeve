@@ -1,6 +1,6 @@
-using System.Reflection;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Protocol.Plugins;
 
 namespace Reeve.Infrastructure.Workloads.Gateway;
 
@@ -24,8 +24,6 @@ public sealed class PluginDataFrameRouter(IPluginInstanceManager pluginInstanceM
     public string? GetPluginVersion(Guid pluginInstanceId)
     {
         if (pluginInstanceManager.GetLoadedPlugin(pluginInstanceId) is not { } plugin) return null;
-        var assembly = plugin.GetType().Assembly;
-        return assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
-               ?? assembly.GetName().Version?.ToString();
+        return plugin is IPluginVersionFact fact ? fact.PluginVersion : PluginAssemblyVersion.Of(plugin.GetType().Assembly);
     }
 }

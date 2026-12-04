@@ -98,7 +98,7 @@ On every `.cs` save the tool runs `dotnet build` and, on success, POSTs to
 `/api/plugins/instances/{id}/reload` — the same endpoint the admin UI's "Reload"
 button uses. The reload runs the pre-flight validator, drains any in-flight state
 (if your plugin implements `IPluginDrainable`), swaps the assembly, and replays
-state into the new instance.
+state into the new instance. Drain state does not survive a pool restart.
 
 If pre-flight rejects the candidate (factory missing, type-id mismatch, capability
 not declared, min-version unmet) the backend returns HTTP 422 with a structured
