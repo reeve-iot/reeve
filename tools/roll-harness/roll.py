@@ -31,7 +31,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 WASM = os.path.join(REPO, "backend", "tests", "Fixtures", "wasm")
 SWITCH_KEY = "switch.channels[1].isOn"
-REMOVED_UNIT_KINDS = {"system-plugin-bootstrap"}
 SWITCH_PLUGIN = "roll.switch-endpoint"
 SWITCH_SOURCE = "endpoint-switch-1"
 COMPOSE_FILES = ["deploy/docker-compose.yml", "deploy/docker-compose.multi.yml", "deploy/docker-compose.roll.yml"]
@@ -40,6 +39,7 @@ REPLICA_IDS = ["reeve-backend", "reeve-backend-2", "reeve-backend-3"]
 TRIGGER_ARM_SECONDS = 35
 LAST_RELEASE_WITHOUT_ASK_KEY = (1, 0, 1)
 SETTLE_SECONDS = 15
+REMOVED_UNIT_KINDS = {"system-plugin-bootstrap"}
 CHECKS = {1: "sign-in and config write", 2: "event fires once", 3: "one owner per unit kind",
           4: "plugin update refused, then accepted", 5: "parameter encryption", 6: "outsider refused with reason"}
 

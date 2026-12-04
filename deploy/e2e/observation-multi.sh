@@ -231,13 +231,14 @@ done
 CALL_BODY=""
 CALL_STATUS="000"
 call() {
-  local method="$1" replica="$2" path="$3" body="${4:-}" out="${WORK_DIR}/call.body"
+  local method="$1" replica="$2" path="$3" body="${4:-}" out="${WORK_DIR}/call.body" err="${WORK_DIR}/call.err"
   local args=(-sS -m 120 -o "${out}" -w '%{http_code}' -b "${JAR}" -X "${method}" -H 'Content-Type: application/json')
   if [[ -n "${body}" ]]; then args+=(-d "${body}"); fi
   : >"${out}"
-  CALL_STATUS="$(curl "${args[@]}" "$(api "${replica}")${path}" 2>/dev/null || true)"
+  CALL_STATUS="$(curl "${args[@]}" "$(api "${replica}")${path}" 2>"${err}" || true)"
   CALL_STATUS="${CALL_STATUS:-000}"
   CALL_BODY="$(cat "${out}")"
+  if [[ "${CALL_STATUS}" == "000" ]]; then CALL_BODY="$(cat "${err}")"; fi
 }
 expect_status() {
   [[ "${CALL_STATUS}" == "$1" ]] || fail "$2: HTTP ${CALL_STATUS}, expected $1: ${CALL_BODY}"
