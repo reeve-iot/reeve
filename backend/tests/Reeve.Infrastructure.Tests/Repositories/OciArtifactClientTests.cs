@@ -5,6 +5,7 @@ using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Repositories;
+using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Repositories;
 using Xunit;
 
@@ -410,6 +411,22 @@ public class OciArtifactClientTests
         desc.LayerMediaType.Should().Be("application/vnd.reeve.plugin.layer.v1.tar");
         desc.ManifestDigest.Should().Be(Digest(Encoding.UTF8.GetBytes(manifestJson)),
             "the digest an index is compared with is the hash of the manifest served, not the one the registry reports");
+    }
+
+    [Fact]
+    public async Task GetPluginDescriptor_refuses_a_config_blob_over_the_manifest_cap()
+    {
+        var configBlob = new byte[(int)PluginManifestLimits.MaxManifestBytes + 1];
+        var configDigest = Digest(configBlob);
+        var tar = Encoding.UTF8.GetBytes("TAR-BYTES");
+        var manifestJson = ManifestWithConfig(configDigest, configBlob.Length, Digest(tar), tar.Length);
+
+        var act = () => Client(DescriptorRegistry(manifestJson, configDigest, configBlob))
+            .GetPluginDescriptorAsync("ghcr.io/acme/plugin:1.0.0", "t");
+
+        var refusal = (await act.Should().ThrowAsync<OciBlobTooLargeException>()).Which;
+        refusal.MaxBytes.Should().Be(PluginManifestLimits.MaxManifestBytes);
+        refusal.SizeBytes.Should().Be(configBlob.Length);
     }
 
     [Fact]

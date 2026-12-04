@@ -63,6 +63,11 @@ with a plugin's load context: `Reeve.PluginAbstractions`, `ReeveWorkflow.Abstrac
 isolated in the plugin's own context, and if that type also appears on the shared host facade, the identity split
 throws a missing-method error the first time the plugin touches it.
 
+A build may rely on an assembly it does not ship only when the plugin host provides it: the assemblies the plugin host
+itself loads (its `Reeve.PluginHost.deps.json`) and the shared frameworks. `reeve-plugindev declare` and `pack` (and
+`validate`, as `declaration_failed`) refuse a build that references any other assembly statically and does not ship it,
+and name the assembly.
+
 A plugin must not reference a newer version of a shared assembly than the host provides. Pre-flight refuses it
 (`preflight_assembly_missing`), so a plugin built against a newer SDK package needs a newer host. Pre-flight also
 refuses a plugin that uses a type of a shared assembly the host does not provide, such as a contract a later release
@@ -335,8 +340,9 @@ spelling of an IPv4 address (`127.1`, `0x7f.1`, `3221226004`) and, in `host` mod
 schema (a native factory's `ConfigurationSchema`, or the schema a WASM module describes). A field that appears only in
 a config-flow step does not count. Two tokens that differ only in case, or that read one field in both modes, are
 refused. The install loads the staged artifact to check this and refuses a token that names no declared field, more
-than one field or a field of another type as `invalid_manifest`. `reeve-plugindev pack` runs the same check before a
-release is published ([CLI reference](../development/plugin-dev-cli.md#pack-publish-one-build-per-target-framework)).
+than one field or a field of another type as `invalid_manifest`. `reeve-plugindev pack` runs the same check on the
+factory it declares before a release is published
+([CLI reference](../development/plugin-dev-cli.md#pack-publish-one-build-per-target-framework)).
 
 **Resolution.** When an instance starts, each token the type's grant holds is resolved against that instance's stored
 config, with a Password field decrypted and a secret reference resolved. The resolved hosts join the instance's fixed

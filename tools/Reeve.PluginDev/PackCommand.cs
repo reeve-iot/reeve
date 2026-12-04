@@ -1,8 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Formats.Tar;
-using System.Reflection;
-using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -12,7 +10,9 @@ using Microsoft.Extensions.Logging;
 using NSec.Cryptography;
 using Reeve.Application.Versioning;
 using Reeve.Infrastructure.Plugins;
-using Reeve.PluginAbstractions;
+using Reeve.PluginDev.Declare;
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Plugins.Declarations;
 
 namespace Reeve.PluginDev;
 
@@ -20,7 +20,6 @@ internal sealed class PackException(string message) : Exception(message);
 
 internal static partial class PackCommand
 {
-    private const int UnloadCollections = 10;
     private const string StagingPrefix = ".pack-staging-";
     private static readonly SignatureAlgorithm Ed25519 = SignatureAlgorithm.Ed25519;
     internal delegate Task<string> ProcessRunner(string file, IEnumerable<string> arguments, string workingDirectory);
@@ -76,6 +75,7 @@ internal static partial class PackCommand
                 throw new PackException("A list manifest cannot carry a compatibility block; keep this plugin on a flat manifest.");
             var committedFloor = manifest["minBackendVersion"]?.GetValue<string>()
                 ?? throw new PackException("The plugin manifest requires a committed minimum backend version.");
+            var pluginTypeId = RequiredString(manifest, "pluginTypeId");
             var entryName = RequiredString(manifest, "dllAssetName");
             if (entryName != Path.GetFileName(entryName))
                 throw new PackException("dllAssetName must be a file name without directory components.");
@@ -103,12 +103,13 @@ internal static partial class PackCommand
             Directory.CreateDirectory(staging);
             var plugin = Path.GetFileNameWithoutExtension(entryName);
             var builds = new JsonArray();
-            var sdkVersions = new Dictionary<string, string>(StringComparer.Ordinal);
+            var described = new List<(string Framework, PluginDeclaration Declaration)>();
+            var host = HostClosure.OfThisProcess();
             foreach (var framework in frameworks)
             {
                 var publishDir = Path.Combine(staging, framework);
                 await RunProcessAsync("dotnet", ["publish", project, "--configuration", "Release", "--framework", framework,
-                    "--output", publishDir, "-p:EnableDynamicLoading=true", "-p:ReeveStripHostSharedOnPublish=true",
+                    "--output", publishDir, "-p:EnableDynamicLoading=true", "-p:ReeveStripHostSharedOnPublish=true", "-p:ReeveDeclareOnBuild=false",
                     "-p:Version=" + version, "-p:InformationalVersion=" + version], projectDir, processRunner);
                 var frameworkEvaluation = await EvaluateAsync(project, framework, processRunner, includeFrameworkAssemblies: true);
                 var sharedPath = frameworkEvaluation.Properties.GetValueOrDefault("ReeveHostSharedAssembliesFile");
@@ -138,7 +139,8 @@ internal static partial class PackCommand
                 var dllPath = Path.Combine(publishDir, entryName);
                 if (!File.Exists(dllPath)) throw new PackException($"Publish for {framework} did not produce {entryName}.");
                 var sdkVersion = FindSdkVersion(deps.RootElement);
-                sdkVersions[framework] = sdkVersion;
+                try { described.Add((framework, BuildDeclaration.Describe(dllPath, pluginTypeId, host))); }
+                catch (DeclareException ex) { throw new PackException($"The {framework} build: {ex.Message}"); }
                 var hash = Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(dllPath))).ToLowerInvariant();
                 var build = new JsonObject
                 {
@@ -159,18 +161,29 @@ internal static partial class PackCommand
             manifest["version"] = version;
             if (signedBy is not null) manifest["signedBy"] = signedBy;
             manifest["builds"] = builds;
+            var declaration = BuildDeclaration.Same(described);
+            manifest[PluginDeclarationSchema.Member] = PluginDeclarations.ToNode(declaration);
             var manifestJson = manifest.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+            var manifestText = manifestJson + Environment.NewLine;
+            if (Encoding.UTF8.GetByteCount(manifestText) > PluginManifestLimits.MaxManifestBytes)
+                throw new PackException($"manifest_too_large: the manifest pack writes exceeds the {PluginManifestLimits.MaxManifestBytes} byte limit of the backend.");
             PluginRepositoryService.ManifestDocument written;
             try { written = PluginRepositoryService.ParseManifest(manifestJson); }
             catch (Reeve.Application.Plugins.PluginInstallFailedException ex)
             {
                 throw new PackException($"The backend would refuse the written manifest ({ex.Reason}): {ex.Message}");
             }
+            if (written.DeclaredProblem is { } declaredProblem)
+                throw new PackException($"invalid_declaration: {declaredProblem}");
             if (PluginConfigHostToken.AnyIn(written.Permissions.Hosts))
-                foreach (var framework in frameworks)
-                    CheckConfigHostFields(Path.Combine(staging, framework, entryName), framework, sdkVersions[framework], written, log);
+            {
+                var faults = PluginConfigHostToken.DeclaredFaults(declaration.Factory, written.PluginTypeId, written.Permissions.Hosts);
+                if (faults.Count > 0)
+                    throw new PackException("The backend would refuse the build (invalid_manifest): Manifest 'hosts': "
+                        + string.Join("; ", faults.Select(f => $"{f.Code}: {f.Message}")));
+            }
             var stagedManifest = Path.Combine(staging, "reeve-plugin.json");
-            await File.WriteAllTextAsync(stagedManifest, manifestJson + Environment.NewLine);
+            await File.WriteAllTextAsync(stagedManifest, manifestText);
             var stagedTar = Path.Combine(staging, "layer.tar");
             await WriteLayerTarAsync(staging, frameworks, stagedManifest, stagedTar);
             var cap = new PluginsOptions().MaxAssetSizeBytes;
@@ -187,7 +200,7 @@ internal static partial class PackCommand
         }
         catch (Exception ex) when (ex is PackException or ArgumentException or FormatException or JsonException or IOException
             or InvalidOperationException or KeyNotFoundException or CryptographicException or UnauthorizedAccessException or Win32Exception
-            or Reeve.Application.Versioning.PluginBuildDigestException)
+            or Reeve.Application.Versioning.PluginBuildDigestException or DeclareException)
         {
             Console.Error.WriteLine($"pack: {ex.Message}");
             return 1;
@@ -196,48 +209,6 @@ internal static partial class PackCommand
         {
             if (staging is not null) TryDelete(staging);
             if (createdOutput && Directory.Exists(output) && !Directory.EnumerateFileSystemEntries(output).Any()) TryDelete(output);
-        }
-    }
-
-    private static void CheckConfigHostFields(string dllPath, string framework, string sdkVersion,
-        PluginRepositoryService.ManifestDocument manifest, Microsoft.Extensions.Logging.ILogger log)
-    {
-        var toolSdkVersion = typeof(IPluginFactory).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
-            ?? throw new PackException("This reeve-plugindev carries a Reeve.PluginAbstractions without a version.");
-        if (CompareVersions(sdkVersion, toolSdkVersion) > 0)
-            throw new PackException($"The {framework} build references Reeve.PluginAbstractions {sdkVersion}, newer than the {toolSdkVersion} this reeve-plugindev "
-                + $"carries, so pack cannot load it to check its config: host tokens. Update reeve-plugindev to {sdkVersion} or later.");
-        var (faults, context) = InspectBuild(dllPath, manifest, log);
-        for (var collection = 0; context is { IsAlive: true } && collection < UnloadCollections; collection++)
-        {
-            GC.Collect();
-            GC.WaitForPendingFinalizers();
-        }
-        if (faults.Count > 0)
-            throw new PackException($"The backend would refuse the {framework} build (invalid_manifest): Manifest 'hosts': "
-                + string.Join("; ", faults.Select(f => $"{f.Code}: {f.Message}")));
-    }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static (IReadOnlyList<PluginConfigHostFault> Faults, WeakReference? Context) InspectBuild(
-        string dllPath, PluginRepositoryService.ManifestDocument manifest, Microsoft.Extensions.Logging.ILogger log)
-    {
-        PluginLoadContext? context = null;
-        try
-        {
-            context = new PluginLoadContext(dllPath, "pack-" + Guid.NewGuid().ToString("N"));
-            var assembly = context.LoadFromAssemblyPath(dllPath);
-            var scan = PluginFactoryDiscovery.ScanAssembly(assembly, dllPath, log);
-            return (PluginLoader.ConfigHostFaults(scan, manifest.PluginTypeId, manifest.Permissions.Hosts),
-                new WeakReference(context));
-        }
-        catch (Exception ex)
-        {
-            return ([PluginConfigHostFault.UninspectableArtifact(ex)], context is null ? null : new WeakReference(context));
-        }
-        finally
-        {
-            context?.Unload();
         }
     }
 

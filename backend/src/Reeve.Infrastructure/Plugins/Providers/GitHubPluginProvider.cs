@@ -15,7 +15,6 @@ public sealed class GitHubPluginProvider(
 {
     private const string ManifestAssetName = "reeve-plugin.json";
     private const string GitHubRepositoryUrl = "https://github.com/";
-    internal const long MaxManifestBytes = 1L * 1024 * 1024;
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
@@ -153,8 +152,8 @@ public sealed class GitHubPluginProvider(
 
     internal static async Task<string> ReadCappedManifestAsync(HttpContent content, CancellationToken cancellationToken)
     {
-        if (content.Headers.ContentLength is long len && len > MaxManifestBytes)
-            throw new PluginInstallFailedException("manifest_too_large", $"Manifest exceeds 1 MB ({len} bytes).");
+        if (content.Headers.ContentLength is long len && len > PluginManifestLimits.MaxManifestBytes)
+            throw PluginManifestLimits.TooLarge(len);
 
         await using var stream = await content.ReadAsStreamAsync(cancellationToken);
         using var buffer = new MemoryStream();
@@ -164,8 +163,8 @@ public sealed class GitHubPluginProvider(
         while ((read = await stream.ReadAsync(chunk, cancellationToken)) > 0)
         {
             total += read;
-            if (total > MaxManifestBytes)
-                throw new PluginInstallFailedException("manifest_too_large", $"Manifest exceeds 1 MB ({total} bytes).");
+            if (total > PluginManifestLimits.MaxManifestBytes)
+                throw PluginManifestLimits.TooLarge(total);
             buffer.Write(chunk, 0, read);
         }
         return System.Text.Encoding.UTF8.GetString(buffer.ToArray());

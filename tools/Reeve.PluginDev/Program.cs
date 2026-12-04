@@ -34,6 +34,7 @@ public static class Program
                 "validate" => await ValidateCommand.RunAsync(args[1..], log, loggerFactory),
                 "deploy" => await DeployCommand.RunAsync(args[1..], log),
                 "pack" => await PackCommand.RunAsync(args[1..], log),
+                "declare" => await DeclareCommand.RunAsync(args[1..], log),
                 "observe" => await ObserveCommand.RunAsync(args[1..], log),
                 "--help" or "-h" or "help" => PrintUsage(),
                 _ => UnknownCommand(args[0]),
@@ -55,9 +56,11 @@ Usage:
                                Rebuild on change; POST to <backend>/api/plugins/instances/{instance}/reload.
   reeve-plugindev test     --project <path>
                                Run `dotnet test` against the project's tests/ subfolder using the TestKit harness.
-  reeve-plugindev validate --manifest <path> --dll <path> [--host-version <semver>]
-                               Run the host's pre-flight validator (MetadataLoadContext only — no code execution)
-                               and print the structured result without uploading anything.
+  reeve-plugindev validate --manifest <path> --dll <path> [--host-version <semver>] [--metadata-only]
+                               Run the host's pre-flight validator (MetadataLoadContext only — no code execution),
+                               then load the plugin's code in this process, describe it and compare it with the
+                               manifest's `declared` section. --metadata-only skips the second step and runs no
+                               plugin code. Prints the structured result without uploading anything.
   reeve-plugindev deploy validate <manifest> [--schema <path>]
                                Validate the manifest's `deployment` section OFFLINE against the published
                                deployment.schema.json (embedded; --schema overrides) + the strict backend parser.
@@ -71,6 +74,9 @@ Usage:
                                encode line breaks as literal \n).
   reeve-plugindev pack --project <path> [--manifest <path>] [--out <dir>] (--key <pem> [--signed-by <label>] | --unsigned) [--version <version>]
                                Publish every evaluated target framework into an OCI layer.
+  reeve-plugindev declare --manifest <path>
+                               Describe the plugin build beside the manifest (or every build under builds) the way the
+                               plugin host would and write the result into the manifest's declared section.
   reeve-plugindev observe replay --plugin <dll> --frames <frames.jsonl> --redis <host:port>
                                [--instance <guid>] [--timeout-seconds 30] [--batch-interval-ms 5] [--poll-ms 20]
                                [--allow-shared-redis]

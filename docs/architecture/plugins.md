@@ -1274,7 +1274,7 @@ cut but refuses that part alone: every text of a described block, trigger type o
 longer than the bound, logged at Error. A text that is an identifier the backend keys on refuses the answer as
 malformed: a flow step id longer than the bound fails the call, and so does an observed data kind that is null or longer
 than the bound in the create answer. The factory section of a description (display name, description, configuration
-schema, discovery matchers, requested permissions, device types and hosts) and the counts
+schema, discovery matchers, requested permissions, device types and hosts, and the deployment manifest) and the counts
 of blocks, ports and options have no bound of their own beyond the frame of 1 MiB.
 
 The baseline host services call the backend through `host.log`, `host.audit`, `host.device-event`, `host.issue.raise`,
@@ -1367,9 +1367,12 @@ A pooled plugin appears to the backend as an ordinary `IPluginFactory` and `IRee
 type descriptor the pool produced and makes no pool call to create a plugin.
 
 The type descriptor has two sections. The factory section holds what the plugin factory declares: the display name,
-description, category, configuration schema, discovery matchers, requested permissions, device types and hosts. The
-parts section holds the workflow blocks, the workflow triggers and the
-alert subscribers of the assembly. A block entry is one per block factory with every member of `IWorkflowBlockFactory`
+description, category, configuration schema, discovery matchers, requested permissions, device types and hosts, and
+whether the factory supports the config flow, that is whether it is an `IConfigFlowFactory` with a start step. The
+backend lists a pooled type with that answer. The parts section holds the workflow blocks, the workflow triggers and the
+alert subscribers of the assembly, ordered by block type id, trigger type id and class name, each in ordinal order,
+whatever order the registrations list them in. A block entry is one per block factory with
+every member of `IWorkflowBlockFactory`
 except `Create()`: the ports, the configuration fields, the flags, the type parameters and the sub-canvases with their
 ports. A port type travels as the text the block declared, and a port that holds secret values travels as `Sensitive`. A
 trigger entry is one per trigger factory of every `ITriggerPluginRegistration` with every member of
@@ -1400,6 +1403,37 @@ backend's preflight runs the same check before a reload. The pool checks host ty
 this host build has not described: a descriptor that this build stored for the assembly's hash is not described again,
 so the check runs again only for an assembly of another hash or under a host of another build. An assembly that cannot
 be read is answered `assembly_not_loadable` with its file name.
+
+### The manifest holds the declaration of a native plugin's code
+
+A native plugin's `reeve-plugin.json` can carry a top-level member `declared`, the persisted form of the type
+descriptor: the factory section and the parts section the pool describes, under `declared.schemaVersion` (1; this build
+reads 1 and later). Its records are a published contract that grows only by members a reader can do without; a member a
+reader requires raises `PluginDeclarationSchema.Minimum`. A manifest without `declared` is read, installed and run
+without regard to the section. Nothing acts on a parsed `Declared`; only the points that admit code act on a
+`DeclaredProblem`.
+
+`ParseManifest` and `InstalledPluginManifest.TryRead` read the member and never refuse the manifest because of it. The
+manifest carries either `Declared` or, beside every other member read in full, `DeclaredProblem`: for a WASM
+manifest ("A WASM plugin declares nothing in its manifest."), for the problem `PluginDeclarations.Read` reports (a
+member that is absent, null or of the wrong type, a text longer than 2048 characters, more than 256 blocks, 64 triggers,
+64 alert subscribers or 256 entries of any other list), and, for a declaration with a factory section, for the first
+error `PluginManifestValidator.ValidateDeclared` finds. That check runs the checks of `Validate` on the described
+values (the display name, the configuration field names, the discovery matchers, the requested permissions, device types
+and hosts) and leaves the OAuth check to the config flow and the `config:` host-token check to `pack` and the install
+gate. The deployment, the requested permissions, the consent judgement, the update gates, the pruner and the restore of
+a replica's files read the manifest whatever `DeclaredProblem` says.
+
+The points that admit code refuse on a problem. The install and update gate, which every manual, marketplace and
+automatic update goes through, refuses the release with `invalid_declaration` and the problem text, audits it as
+`plugin.install.failed` (an automatic update as `plugin.autoupdate.applied` with `success=false`) and writes nothing.
+The GitHub and GitLab sync and the OCI walk skip such a release as they skip any release they cannot use: it is logged
+and never recorded in the repository's last sync error, an OCI tag is rejected, and a row synced earlier stays as it
+was. The re-pull and the restore from the artifact store do not look at the problem: the artifact was admitted once.
+
+A manifest of more than `PluginManifestLimits.MaxManifestBytes` (1 MiB) of UTF-8 is refused with `manifest_too_large`
+by the same points, before they parse it. The GitHub and GitLab downloads and the OCI client's read of the config blob
+stop at the same cap. The two readers check no size, so a manifest that was admitted stays readable.
 
 The backend cuts the following texts a pool answers to 2048 characters, the limit of an error message: the kind and
 the reason of a redescribe result, the message of the health report from a start and from a health read, and the channel
@@ -3038,8 +3072,10 @@ architecture rests on three rules.
   section offline with the parser and renderer registry the backend wires, against the published deployment
   schema embedded in the tool; the schema cannot express uniqueness, cross-field or path-policy rules, so the
   parser is the authority for those. `validate` runs the host's pre-flight over manifest and DLL through a
-  metadata-only load context, so no plugin code executes and nothing uploads, and it grades the floor of the
-  selected build. `pack` writes the per-framework layout above, strips what is reachable only through
+  metadata-only load context and refuses a `declared` section the install refuses; unless `--metadata-only` is
+  given it then loads the plugin in the tool's own process and compares the section with the code, so only
+  `--metadata-only` runs no plugin code. Nothing uploads, and it grades the floor of the selected build.
+  `pack` writes the per-framework layout above, strips what is reachable only through
   host-shared assemblies, and verifies the IL closure.
 - It mints nothing real. A deployment rendered at authoring time carries a documented placeholder token,
   and specs hold secret references, never raw tokens.

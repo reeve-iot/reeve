@@ -336,6 +336,15 @@ jobs:
             echo "--- Packing $proj ---"
             dotnet pack "$proj" -c Release -o "$feed" -p:Version="$version" -p:ContinuousIntegrationBuild=true
           done
+          tool_version=$(sed -n 's/.*"version": "\([^"]*\)".*/\1/p' \
+            templates/Reeve.PluginTemplate/content/Input/.config/dotnet-tools.json)
+          test -n "$tool_version"
+          for kind in Output Trigger Block Notification; do
+            test "$(sed -n 's/.*"version": "\([^"]*\)".*/\1/p' \
+              "templates/Reeve.PluginTemplate/content/$kind/.config/dotnet-tools.json")" = "$tool_version"
+          done
+          echo "--- Packing the tool at $tool_version ---"
+          dotnet pack tools/Reeve.PluginDev/Reeve.PluginDev.csproj -c Release -o "$feed" -p:Version="$tool_version" -p:ContinuousIntegrationBuild=true
           ls -l "$feed"
       - name: Write the NuGet configuration for the generated projects
         run: |
@@ -359,6 +368,7 @@ jobs:
                 <package pattern="Reeve.Adapters.Protocol" />
                 <package pattern="Reeve.Adapters.Protocol.MockGateway" />
                 <package pattern="Reeve.MatterBridge.Protocol" />
+                <package pattern="Reeve.PluginDev" />
               </packageSource>
               <packageSource key="nuget.org">
                 <package pattern="*" />
@@ -373,10 +383,19 @@ jobs:
           cd "$RUNNER_TEMP/plugin-test"
           for kind in Input Output Trigger Block Notification; do
             echo "--- Building and testing kind=$kind ---"
-            rm -rf "TestPlugin_$kind"
-            dotnet new reeve-plugin -n "TestPlugin_$kind" --kind="$kind"
-            dotnet build "TestPlugin_$kind/TestPlugin_$kind.csproj" -c Release
-            dotnet test "TestPlugin_$kind/tests" -c Release
+            dir="TestPlugin_$kind"
+            if [ "$kind" = "Block" ]; then dir="with space/TestPlugin_$kind"; fi
+            rm -rf "$dir"
+            dotnet new reeve-plugin -n "TestPlugin_$kind" --kind="$kind" -o "$dir"
+            test -f "$dir/.config/dotnet-tools.json"
+            (cd "$dir" && dotnet tool restore)
+            dotnet build "$dir/TestPlugin_$kind.csproj" -c Release
+            dotnet test "$dir/tests" -c Release
+            out="$PWD/$dir/bin/Release/net11.0"
+            (cd "$dir" && dotnet tool run reeve-plugindev validate \
+              --manifest "$out/reeve-plugin.json" --dll "$out/Reeve.Plugins.TestPlugin_$kind.dll")
+            jq -e '.declared.schemaVersion == 1' "$out/reeve-plugin.json"
+            jq -e 'has("declared") | not' "$dir/reeve-plugin.json"
           done
 
   contracts-codegen:
@@ -541,6 +560,9 @@ jobs:
               - *workflows
               - *dotnet
               - 'templates/**'
+              - 'tools/Reeve.PluginDev/**'
+              - 'schemas/**'
+              - 'tools/Directory.Build.targets'
               - 'backend/Directory.Build.*'
               - 'backend/src/**'
               - 'services/adapter-protocol/**'

@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Discovery;
+using Reeve.PluginHost.Protocol.Plugins;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
 
@@ -245,6 +246,60 @@ public sealed class PluginManifestValidationTests
 
         PluginManifestValidator.Validate(factory)
             .Should().ContainSingle(e => e.Contains("Thermostat") && e.Contains("device-type"));
+    }
+
+    private static PluginConfigField Field(string name) =>
+        new(name, "Label", PluginConfigFieldType.Text, false, false, null, null);
+
+    private static PluginDiscoveryMatcher Matcher(string type, params (string Key, string Value)[] criteria) =>
+        new(type, criteria.ToDictionary(pair => pair.Key, pair => pair.Value));
+
+    private static readonly Dictionary<string, Func<IPluginFactory>> DeclaredCases = new()
+    {
+        ["blank display name"] = () => new StubPluginFactory("my-plugin", " ", []),
+        ["empty field name"] = () => new StubPluginFactory("my-plugin", "My Plugin", [Field("")]),
+        ["duplicate field names"] = () => new StubPluginFactory("my-plugin", "My Plugin", [Field("host"), Field("HOST")]),
+        ["unknown matcher type"] = () => new StubPluginFactory("my-plugin", "My Plugin", [],
+            matchers: [Matcher("zigbee", ("service", "_x._tcp"))]),
+        ["blank criterion"] = () => new StubPluginFactory("my-plugin", "My Plugin", [],
+            matchers: [Matcher("mdns")]),
+        ["unknown permission"] = () => new StubPluginFactory("my-plugin", "My Plugin", [],
+            requestedPermissions: ["mqtt.outbound", " "]),
+        ["unknown device type"] = () => new StubPluginFactory("my-plugin", "My Plugin", [],
+            requestedDeviceTypes: ["Light", "Thermostat", ""]),
+        ["invalid host pattern"] = () => new StubPluginFactory("my-plugin", "My Plugin", [],
+            requestedPermissions: [PluginPermissions.HttpOutbound], requestedHosts: ["bad host!", "a,b", " "]),
+        ["any host mixed with a host"] = () => new StubPluginFactory("my-plugin", "My Plugin", [],
+            requestedPermissions: [PluginPermissions.HttpOutbound], requestedHosts: ["*", "example.org"]),
+        ["hosts without the permission"] = () => new StubPluginFactory("my-plugin", "My Plugin", [],
+            requestedHosts: ["example.org"]),
+        ["the permission without hosts"] = () => new StubPluginFactory("my-plugin", "My Plugin", [],
+            requestedPermissions: [PluginPermissions.HttpOutbound]),
+    };
+
+    public static TheoryData<string> DeclaredCaseNames => new(DeclaredCases.Keys);
+
+    [Theory]
+    [MemberData(nameof(DeclaredCaseNames))]
+    public void The_declared_values_get_the_errors_the_live_factory_gets(string name)
+    {
+        var factory = DeclaredCases[name]();
+        var described = new PluginFactoryDescriptor(
+            factory.DisplayName,
+            factory.Description,
+            factory.Category,
+            [.. factory.ConfigurationSchema],
+            [.. factory.DiscoveryMatchers],
+            [.. factory.RequestedPermissions],
+            [.. factory.RequestedDeviceTypes],
+            [.. factory.RequestedHosts],
+            false);
+
+        var live = PluginManifestValidator.Validate(factory);
+        var declared = PluginManifestValidator.ValidateDeclared(factory.PluginTypeId, described);
+
+        live.Should().NotBeEmpty();
+        declared.Should().Equal(live);
     }
 
     private sealed class StubPluginFactory(

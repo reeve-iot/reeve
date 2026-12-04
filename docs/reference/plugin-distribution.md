@@ -269,7 +269,7 @@ anomaly set, and triggers a full re-verification. There are no blanket acknowled
 acknowledgement ever weakens an earlier check.
 
 Hardening applied on the way in: the artifact is streamed and hashed in one pass with a size cap
-enforced as it goes; a manifest over one megabyte is rejected; `dllAssetName` must match a strict
+enforced as it goes; a manifest over one megabyte is rejected before it is parsed; `dllAssetName` must match a strict
 filename pattern with no path separators; tar extraction is path-containment checked and size-capped,
 skips debug symbols, and unlinks an existing file before rewrite so overwriting a loaded assembly
 does not fail with a sharing violation; and the artifact must be a genuine managed assembly (PE
@@ -488,9 +488,11 @@ or a proxy that cuts the request: the tail (parameters, consent re-judge, hot lo
 install count, the auto-update bookkeeping) runs to the end, also while the backend stops, where only the host's shutdown
 budget (`Hosting:ShutdownTimeoutSeconds`) and the orchestrator's kill deadline bound it, because nothing would redo it. A rolling deploy abandons the
 passes of the draining replica this way.
-A release that fails manifest validation is skipped and logged — one poisoned release must never
-abort a whole sync or a whole index materialization. An OCI tag whose manifest was rejected is remembered
-in process memory by its manifest digest; later syncs skip it, without a pull or a warning, until the tag is
+A release that fails manifest validation is skipped and logged — one poisoned release must never abort a whole sync or a
+whole index materialization. That holds for a manifest over one megabyte and for a `declared` section the install
+refuses as `invalid_declaration`: the sync checks the size before it parses, logs the release and records nothing about
+it on the repository, so the repository's last sync error does not name it. An OCI tag whose manifest was rejected is
+remembered in process memory by its manifest digest; later syncs skip it, without a pull or a warning, until the tag is
 re-pushed or the backend restarts. This needs the registry to report `Docker-Content-Digest`; without it the tag
 is evaluated on every sync. An OCI tag whose manifest digest contradicts the one its owning index names is
 skipped and logged the same way (`index_digest_mismatch`), its recorded release is withdrawn, and the repository
@@ -545,7 +547,8 @@ it flags the instance for re-authorisation (`plugin.oauth.reauth_required`) or c
 | `artifact_digest_mismatch` | The downloaded bytes do not hash to the digest the release declared, so the cluster's copy could not be stored under it. |
 | `artifact_not_stored` | The cluster's copy was written and did not read back. The install is refused rather than recorded. |
 | `artifact_store_migrating` | An object-storage backend migration is blocking writes. The only transient reason in this table: it answers 503, and the same request succeeds once the migration finishes. |
-| `manifest_too_large` | The manifest exceeds one megabyte. |
+| `manifest_too_large` | The manifest exceeds one megabyte (1 MiB of UTF-8). The install and update gate and the syncs check it before they parse; a sync skips such a release and an OCI sync stops reading the config blob at the cap. |
+| `invalid_declaration` | The manifest's `declared` section cannot be read or fails the checks the backend runs on a plugin factory: it is not valid for this build's schema, a list or text is over its bound, the plugin is a WASM plugin, or a described value is refused (an unknown permission, a duplicate configuration field, hosts without the host-scoped permission). The detail names the member or the check that failed. The install is refused and audited (422); a sync skips the release. |
 | `signature_required` | Signatures are required and the artifact is unsigned or failed verification. |
 | `rate_limited` | The upstream provider returned a rate-limit response outside the retry budget. |
 

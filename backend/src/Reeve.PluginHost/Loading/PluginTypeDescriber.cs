@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.Configuration;
 using Reeve.PluginAbstractions.Discovery;
 using Reeve.PluginHost.Instances;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -17,12 +18,18 @@ public sealed class PluginTypeDescriber(ILogger? logger = null)
 
     internal Action<PoolPluginLoadContext>? ContextUsed { get; init; }
 
-    public PluginTypeDescriptor Describe(DescribeTypeRequest request)
+    public PluginTypeDescriptor Describe(DescribeTypeRequest request) =>
+        InContext(request.AssemblyPath, context => DescribeIn(context, request));
+
+    public IReadOnlyList<string> ExportedTypeIds(string assemblyPath) =>
+        InContext(assemblyPath, context => TypeIdsIn(context, assemblyPath));
+
+    private T InContext<T>(string assemblyPath, Func<PoolPluginLoadContext, T> work)
     {
         PoolPluginLoadContext? context = null;
         try
         {
-            var missing = HostTypeCheck.Missing(request.AssemblyPath);
+            var missing = HostTypeCheck.Missing(assemblyPath);
             if (missing.Count > 0)
             {
                 throw new PoolCallException(
@@ -30,9 +37,9 @@ public sealed class PluginTypeDescriber(ILogger? logger = null)
                     $"The plugin uses {string.Join(", ", missing)}, which this host does not provide; install a release built for this host.");
             }
 
-            context = PoolPluginLoadContext.Open(request.AssemblyPath, "describe-" + Guid.NewGuid().ToString("N"));
+            context = PoolPluginLoadContext.Open(assemblyPath, "describe-" + Guid.NewGuid().ToString("N"));
             ContextUsed?.Invoke(context);
-            return DescribeIn(context, request);
+            return work(context);
         }
         catch (PoolCallException exception) when (PoolFactoryScan.LogIfNotLoadable(exception, logger))
         {
@@ -45,6 +52,14 @@ public sealed class PluginTypeDescriber(ILogger? logger = null)
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
+    private IReadOnlyList<string> TypeIdsIn(PoolPluginLoadContext context, string assemblyPath)
+    {
+        var assembly = context.LoadPluginAssembly(assemblyPath);
+        PoolFactoryScan.ReportPartialLoad(assembly, logger);
+        return PoolFactoryScan.TypeIds(assembly);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private PluginTypeDescriptor DescribeIn(PoolPluginLoadContext context, DescribeTypeRequest request)
     {
         var assembly = context.LoadPluginAssembly(request.AssemblyPath);
@@ -52,9 +67,9 @@ public sealed class PluginTypeDescriber(ILogger? logger = null)
 
         var factory = PoolFactoryScan.FindOrNone(assembly, request.PluginTypeId);
         var parts = new PluginPartsDescriptor(
-            PoolFactoryScan.BlockFactories(assembly).Select(Copy).ToList(),
-            PoolFactoryScan.TriggerFactories(assembly).Select(Copy).ToList(),
-            PoolFactoryScan.AlertSubscriberTypes(assembly).Select(type => new AlertSubscriberDescriptor(type.FullName!)).ToList());
+            PoolFactoryScan.BlockFactories(assembly).Select(Copy).OrderBy(block => block.BlockTypeId, StringComparer.Ordinal).ToList(),
+            PoolFactoryScan.TriggerFactories(assembly).Select(Copy).OrderBy(trigger => trigger.TriggerTypeId, StringComparer.Ordinal).ToList(),
+            PoolFactoryScan.AlertSubscriberTypes(assembly).Select(type => new AlertSubscriberDescriptor(type.FullName!)).OrderBy(subscriber => subscriber.TypeName, StringComparer.Ordinal).ToList());
         return factory is null
             ? new PluginTypeDescriptor(request.PluginTypeId, null, parts)
             : new PluginTypeDescriptor(factory.PluginTypeId, Copy(factory), parts);
@@ -149,7 +164,8 @@ public sealed class PluginTypeDescriber(ILogger? logger = null)
                 factory.DiscoveryMatchers.Select(CopyMatcher).ToList(),
                 factory.RequestedPermissions.ToList(),
                 factory.RequestedDeviceTypes.ToList(),
-                factory.RequestedHosts.ToList());
+                factory.RequestedHosts.ToList(),
+                factory is IConfigFlowFactory { StartStep: not null });
         }
         catch (Exception exception)
         {

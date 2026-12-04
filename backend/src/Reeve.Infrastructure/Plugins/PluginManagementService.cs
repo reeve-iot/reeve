@@ -31,6 +31,7 @@ using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Application.Secrets;
 using Reeve.Application.Generations;
 using Reeve.Infrastructure.Plugins.Cluster;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 namespace Reeve.Infrastructure.Plugins;
 
@@ -125,8 +126,9 @@ public sealed class PluginManagementService(
         var responses = new List<PluginTypeResponse>();
         foreach (var factory in factories)
         {
-            var configFlowFactory = PluginCapabilities.Of<IConfigFlowFactory>(factory);
-            var supportsConfigFlow = configFlowFactory?.StartStep is not null;
+            var supportsConfigFlow = factory is PooledPluginFactory pooled
+                ? pooled.SupportsConfigFlow
+                : PluginCapabilities.Of<IConfigFlowFactory>(factory)?.StartStep is not null;
             instanceSummaries.TryGetValue(factory.PluginTypeId, out var summary);
             var verified = IsVerified(installations, factory.PluginTypeId, trustedKeys);
 

@@ -112,6 +112,19 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   left behind. The pool's session end runs one 5 s budget over the scopes and the instances together, so
   `Plugins:Pools:Default:ShutdownTimeout` defaults to 15 s: the budget and the session's 5 s drain end before the
   backend kills the pool.
+- The manifest of a native plugin can carry a generated `declared` section: what the backend reads from the plugin's
+  code (the factory and the workflow blocks, triggers and alert subscribers), under `declared.schemaVersion` 1. The
+  records it holds are a published contract that grows only by members a reader can do without. A manifest without it
+  installs and runs as before, and a section the backend cannot read is refused at install and update as
+  `invalid_declaration` and skipped by the syncs. See
+  [the declaration](docs/development/plugin-authoring.md#the-declaration).
+- `reeve-plugindev declare` writes what a build declares into its manifest's `declared` section, and
+  `reeve-plugindev validate` compares the section with the code (`declaration_mismatch`, `declaration_failed`);
+  it refuses a section the install refuses as `declaration_invalid`.
+  See [the CLI reference](docs/development/plugin-dev-cli.md#declare-write-what-a-build-declares-into-its-manifest).
+- A project generated from the plugin template pins `Reeve.PluginDev` in `.config/dotnet-tools.json` and declares itself
+  on every build into the copy of `reeve-plugin.json` in the build output. A build without the restored tool fails
+  with a message that names `dotnet tool restore`.
 
 ### Changed
 
@@ -121,6 +134,13 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 - The warnings about resolving an installed plugin's assembly, such as "Part 1: could not resolve DB-pinned installed
   version", are written under the log category `Reeve.Infrastructure.Plugins.InstalledAssemblyPaths` instead of
   `Reeve.Infrastructure.Plugins.PluginInstanceManager`.
+- `reeve-plugindev pack` loads every build with the plugin host's describer and writes the result as the manifest's
+  `declared` section. It refuses a build that needs an assembly it does not ship and the plugin host does not provide
+  (naming the assembly), an assembly that exports several plugin types, and frameworks that declare differently
+  (naming both and the member path). `reeve-plugindev validate` loads the plugin in the tool's own process to compare
+  the declaration unless `--metadata-only` is given, and only that flag runs no plugin code.
+- A manifest over 1 MiB is refused at install and at update as `manifest_too_large`, and skipped by the GitHub, GitLab
+  and OCI syncs, before it is parsed. The OCI client reads the config blob up to the same cap.
 
 ### Removed
 
@@ -147,6 +167,8 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 - A native plugin instance whose start fails no longer stays in memory when the plugin, or the host on its behalf,
   serialized one of the plugin's types with `System.Text.Json` before the failure. Before, every failed attempt of an
   instance that kept failing to start stayed loaded until a native plugin instance next stopped.
+- A plugin type that runs in the default pool is listed with its config flow, as a type in the backend is. Before, the
+  listing showed no config flow for it.
 
 ## [1.2.0] - 2026-12-01
 

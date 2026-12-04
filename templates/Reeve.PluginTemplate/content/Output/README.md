@@ -7,9 +7,12 @@ Generated from `dotnet new reeve-plugin --kind=Output`.
 This project consumes the Reeve SDK (`Reeve.PluginAbstractions`, `Reeve.PluginAuthoring.TestKit`) as `PackageReference`s from nuget.org. No repository checkout, private feed or `nuget.config` is needed:
 
 ```bash
+dotnet tool restore
 dotnet build
 dotnet test ./tests
 ```
+
+The first command restores the tools of the project. The project pins `Reeve.PluginDev` in `.config/dotnet-tools.json`, and every build runs `reeve-plugindev declare`, which writes what the backend reads from your code (`declared`) into the copy of `reeve-plugin.json` in the build output. The file in the project stays as you wrote it. A build without the restored tool fails and says so; `-p:ReeveDeclareOnBuild=false` skips the step.
 
 Implement `MyPlugin.cs` to forward commands from the host (workflows, automations, scenes) to the device or service. Use `hostServices.AuditSink` to record actions the operator should see.
 
