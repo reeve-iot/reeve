@@ -51,18 +51,23 @@ public sealed class PooledTypeReleaseTests : IDisposable
         rig.TriggerTypes.Register(new PlainTriggerFactory("plain.one"));
         using var sync = rig.Reloader.SubscribeSyncRequests();
         ITriggerPluginFactory? heldWhenReleased = factory;
-        var checking = new CheckingScopes(() => heldWhenReleased = rig.TriggerTypes.Find("pool-fixture.one"));
+        var syncRequestedBeforeRelease = false;
+        var checking = new CheckingScopes(() =>
+        {
+            heldWhenReleased = rig.TriggerTypes.Find("pool-fixture.one");
+            syncRequestedBeforeRelease = sync.TryTake();
+        });
 
         rig.Release(new FakePooledTypes("pool-fixture"), checking, rig.Registrar(), log).Release("pool-fixture");
 
         await checking.Released.WaitAsync(HangGuard);
         heldWhenReleased.Should().BeNull("the arms of the type must stop before its context is released");
         rig.TriggerTypes.Find("plain.one").Should().NotBeNull();
-        sync.TryTake().Should().BeTrue();
+        syncRequestedBeforeRelease.Should().BeTrue("the lanes must be asked to sync before the context is released");
     }
 
     [Fact]
-    public async Task A_release_of_a_type_that_does_not_run_in_a_pool_leaves_the_trigger_registry_alone()
+    public void A_release_of_a_type_that_does_not_run_in_a_pool_leaves_the_trigger_registry_alone()
     {
         rig.TriggerTypes.TryRegisterOwned(
             "elsewhere", new PlainTriggerFactory("elsewhere.one"), out _);
@@ -72,7 +77,6 @@ public sealed class PooledTypeReleaseTests : IDisposable
 
         rig.TriggerTypes.Find("elsewhere.one").Should().NotBeNull();
         sync.TryTake().Should().BeFalse();
-        await Task.CompletedTask;
     }
 
     [Fact]

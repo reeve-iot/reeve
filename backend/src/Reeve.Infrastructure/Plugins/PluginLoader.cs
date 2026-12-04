@@ -413,12 +413,12 @@ public sealed class PluginLoader(
                 {
                     var owner = manifestByEntryDll.GetValueOrDefault(assemblyPath);
                     var ownerPluginTypeId = owner?.PluginTypeId ?? Path.GetFileNameWithoutExtension(assemblyPath);
+                    var requestedFallback = owner?.Permissions ?? PluginManifestPermissions.Empty;
                     if (OwnerRunsInPool(ownerPluginTypeId))
                     {
                         pooledPartsOwners.TryAdd(
                             ownerPluginTypeId,
-                            new PooledPartsOwner(
-                                ownerPluginTypeId, Path.GetFullPath(assemblyPath), pin, owner?.Permissions ?? PluginManifestPermissions.Empty));
+                            new PooledPartsOwner(ownerPluginTypeId, Path.GetFullPath(assemblyPath), pin, requestedFallback));
                         registrationOwnerTypeIds.Add(ownerPluginTypeId);
                         logger.LogInformation(
                             "The trigger registration '{Type}' of '{Assembly}' is not loaded in the backend: its owner plugin '{Owner}' runs in a pool.",

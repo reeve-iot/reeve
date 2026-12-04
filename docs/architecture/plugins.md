@@ -1339,7 +1339,8 @@ it. The proxy answers `IInputPlugin`, `INotificationSink`, `IOutputPlugin`, `IPe
 `IDiscoveryProvider`, `IDeviceOnboardingProvider` and `IHttpEndpointPlugin` from the contract names `plugin.create`
 reported, and answers null for every other interface. The alert subscribers of a pooled type load and run in the
 backend, and its trigger types are registered from the pool's description ([the workflow trigger types of a pooled
-type](#the-workflow-trigger-types-of-a-pooled-type-are-registered-from-the-description)). Its configuration, options, repair and action flows run in the pool ([flows of a pooled
+type](#the-workflow-trigger-types-of-a-pooled-type-are-registered-from-the-description)). Its configuration, options,
+repair and action flows run in the pool ([flows of a pooled
 type](#flows-of-a-pooled-type)), and its workflow blocks do not load in the backend: the pool describes them and the
 backend registers them from the description ([the workflow blocks of a pooled
 type](#the-workflow-blocks-of-a-pooled-type-are-registered-from-the-description)).
@@ -1736,13 +1737,14 @@ only while the owner is the current one of the type. At boot and late that is th
 install it is the install's commit, so an install that a newer one superseded, or whose activation fell short, registers
 no trigger type. A pooled type with trigger types and neither blocks nor alert subscribers is swapped the same way. The
 write registers one factory per described trigger type through the registry's owner rule, removes the trigger type ids
-the owner held and the new description lacks, and then asks the trigger lanes to restart the arms of every described
-type id and to sync, so the arms move to the new assembly and a boot does not wait for the 30 s backstop.
+the owner held and the new description lacks, and then asks the trigger lanes to restart the arms of every trigger
+type id it registered and to sync, so the arms move to the new assembly and a boot does not wait for the 30 s
+backstop.
 
 The trigger registry knows the owner of a trigger type id. A pooled owner's id that is registered without an owner (a
-built-in, a WASM or an in-process type) or by another owner is refused alone, logged at Error naming the id and who holds
-it, and the owner's other trigger types are registered. A plain registration of an id that an owner holds replaces it
-and clears the owner. A trigger type id of a plugin must therefore be its own: two plugins that describe the same id
+built-in, a WASM or an in-process type) or by another owner is refused alone, logged at Error naming the id and who
+holds it, and the owner's other trigger types are registered. A plain registration of an id that an owner holds replaces
+it and clears the owner. A trigger type id of a plugin must therefore be its own: two plugins that describe the same id
 refuse the second.
 
 A text of a trigger description (its own, and those of its configuration fields, their options and its fire payload

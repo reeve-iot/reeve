@@ -322,10 +322,10 @@ marker and a removal shows no notice, and its delivery is logged as failed and n
 A pooled instance offers no camera or WebRTC source, no adapter ingest or observation and no drain, so a type that
 needs one stays off the pool list. The alert subscribers of a pooled type load and run in the backend, not in the
 pool, and its trigger types are registered in the backend from the pool's description, under the rule that the id of a
-trigger type is its plugin's own (see [Triggers](../reference/automation-and-workflows.md#triggers)); its workflow blocks (see [blocks of a pooled type](#blocks-of-a-pooled-type)), configuration flows,
-repair flows and instance action flows run in the pool, and a flow step there sees the same host services as in
-process except the ones that belong to an instance (see "Multi-step configuration"). Keep long-lived connections in
-the instance.
+trigger type is its plugin's own (see [Triggers](../reference/automation-and-workflows.md#triggers)); its workflow
+blocks (see [blocks of a pooled type](#blocks-of-a-pooled-type)), configuration flows, repair flows and instance
+action flows run in the pool, and a flow step there sees the same host services as in process except the ones that
+belong to an instance (see "Multi-step configuration"). Keep long-lived connections in the instance.
 
 ### Reporting plugin issues
 
