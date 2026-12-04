@@ -34,6 +34,7 @@ public static class Program
                 "validate" => await ValidateCommand.RunAsync(args[1..], log, loggerFactory),
                 "deploy" => await DeployCommand.RunAsync(args[1..], log),
                 "pack" => await PackCommand.RunAsync(args[1..], log),
+                "declare" => await DeclareCommand.RunAsync(args[1..], log),
                 "observe" => await ObserveCommand.RunAsync(args[1..], log),
                 "--help" or "-h" or "help" => PrintUsage(),
                 _ => UnknownCommand(args[0]),
@@ -71,6 +72,9 @@ Usage:
                                encode line breaks as literal \n).
   reeve-plugindev pack --project <path> [--manifest <path>] [--out <dir>] (--key <pem> [--signed-by <label>] | --unsigned) [--version <version>]
                                Publish every evaluated target framework into an OCI layer.
+  reeve-plugindev declare --manifest <path>
+                               Describe the plugin build beside the manifest (or every build under builds) the way the
+                               plugin host would and write the result into the manifest's declared section.
   reeve-plugindev observe replay --plugin <dll> --frames <frames.jsonl> --redis <host:port>
                                [--instance <guid>] [--timeout-seconds 30] [--batch-interval-ms 5] [--poll-ms 20]
                                [--allow-shared-redis]

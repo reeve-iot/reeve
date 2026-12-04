@@ -695,17 +695,9 @@ public sealed class PackCommandTests : IAsyncLifetime
                     {{(registrationThrows ? "throw new System.InvalidOperationException(\"registration fault\")" : "[new HostTokenFactory()]")}};
             }
             """;
-        var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-            .Split(Path.PathSeparator)
-            .Select(path => MetadataReference.CreateFromFile(path));
-        var compilation = CSharpCompilation.Create("FixturePlugin", [CSharpSyntaxTree.ParseText(source)], references,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, platform: foreignPlatform
-                ? System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.X86 ? Platform.X64 : Platform.X86
-                : Platform.AnyCpu));
-        using var stream = new MemoryStream();
-        var emitted = compilation.Emit(stream);
-        emitted.Success.Should().BeTrue(string.Join('\n', emitted.Diagnostics));
-        return stream.ToArray();
+        return CompiledAssemblies.Compile("FixturePlugin", source, foreignPlatform
+            ? System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.X86 ? Platform.X64 : Platform.X86
+            : Platform.AnyCpu);
     }
 
     private sealed class MockPack

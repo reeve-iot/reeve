@@ -108,6 +108,25 @@ the `Tls__TrustedCaCertificates` environment variable as a single-line PEM with 
 Replays a frame file into two copies of your plugin over a real Redis and compares what the follower builds with what
 the owner builds. See [proving your observer](plugin-authoring.md#proving-your-observer-reeve-plugindev-observe-replay).
 
+### `declare`: write what a build declares into its manifest
+
+```bash
+reeve-plugindev declare --manifest <path>
+```
+
+- The manifest's directory is the root. Without `builds` the tool describes `<root>/<dllAssetName>`; with `builds` it
+  describes `<root>/<targetFramework>/<dllAssetName>` for every entry and refuses builds that declare different
+  things, naming both frameworks and the member path of the first difference.
+- It loads the build the way the plugin host does, reads the factory, the workflow blocks, the triggers and the alert
+  subscribers, and writes the result into the manifest's `declared` section. Every other member keeps its place. The
+  file is written indented with a final newline, and it is not touched when the text does not change.
+- It refuses, with `declare: <reason>` on stderr and exit code 1, a build that needs an assembly that is neither among
+  its files nor provided by the plugin host (the message names it), an assembly that exports more than one plugin type,
+  a plugin type id that differs from the manifest's, a factory that fails to describe itself, a build whose types do not
+  all load, and a declaration the backend's readers would refuse. A `wasm` manifest declares nothing and is refused.
+- What the plugin host provides is computed from `Reeve.PluginHost.deps.json`, which ships beside the tool, and from
+  the shared frameworks the tool runs on. A tool package without that file refuses every build.
+
 ### `pack`: publish one build per target framework
 
 ```bash
@@ -215,8 +234,8 @@ DLL's lowercase-hex SHA-256, which is the value of a flat manifest's `signature`
 | Code | Meaning |
 | --- | --- |
 | 0 | Success |
-| 1 | Unexpected error (logged with stack trace), including a missing required flag; a `pack` refusal; or `deploy validate` found the manifest invalid |
-| 2 | No subcommand or an unknown one, a project, manifest or DLL path that does not exist, a missing `deploy` argument, or an `observe replay` run that could not certify anything |
+| 1 | Unexpected error (logged with stack trace), including a missing required flag; a `pack` or `declare` refusal; or `deploy validate` found the manifest invalid |
+| 2 | No subcommand or an unknown one, a project, manifest or DLL path that does not exist (a `declare` manifest included), a missing `deploy` argument, or an `observe replay` run that could not certify anything |
 | 3 | Pre-flight validation rejected the candidate (`validate`), or an `observe replay` verdict of failure |
 
 ## Auth header for protected backends
