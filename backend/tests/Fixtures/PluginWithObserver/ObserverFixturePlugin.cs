@@ -27,10 +27,6 @@ public sealed class ObserverFixtureFactory : IPluginFactory
     public PluginCategory Category => PluginCategory.Input;
     public IReadOnlyCollection<PluginConfigField> ConfigurationSchema => [];
 
-    // The end-to-end tier needs the instance and its token without an operator clicking through consent, which
-    // is what IsSystem plus a bundled deployment buys; the image is never pulled under the manual provider.
-    public bool IsSystem => true;
-
     public IReadOnlyList<string> RequestedPermissions =>
         [PluginPermissions.WorkloadsDeploy, PluginPermissions.WorkloadsCommand, PluginPermissions.HttpEndpoints];
 
