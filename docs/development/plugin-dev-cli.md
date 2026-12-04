@@ -64,21 +64,31 @@ reeve-plugindev watch \
 reeve-plugindev validate \
     --manifest <path-to-reeve-plugin.json> \
     --dll <path-to-plugin.dll> \
-    [--host-version <version>]
+    [--host-version <version>] [--metadata-only]
 ```
 
 - `--host-version` defaults to the Reeve version the tool was built with, so a manifest whose `minBackendVersion` is
   that version or lower passes the version check.
+- A manifest over 1 MiB is rejected first, in both modes, with `manifest_too_large` and exit code 3, the cap the
+  install applies.
 - It runs the manifest through the parser the backend's install uses (`invalid_manifest` and the other install
   reasons), with a source manifest's placeholder `sha256` (`REPLACED_BY_CI`) replaced by the hash of `--dll`. It then
   runs the same `PluginPreflightValidator` the host uses against the DLL, through `MetadataLoadContext`, so no plugin
   code executes.
+- Unless `--metadata-only` is given, it then loads the plugin's code in this process with the pool host's describer, as
+  `declare` does, and compares what the code declares with the manifest's `declared` section. A build `declare` would
+  refuse is rejected with `declaration_failed`. A section the backend's install reader refuses is rejected with
+  `declaration_invalid` with the reader's reason, in both modes. A section that differs from the code is rejected with
+  `declaration_mismatch`, naming the member path of the first difference and no
+  value ("The manifest's declaration differs from the code at `factory.displayName`. Pack the plugin again.").
+  A manifest without `declared` passes when the code describes successfully.
+  `--metadata-only` skips this step, so no plugin code runs.
 - An assembly with no `IPluginFactory` passes when it exports a workflow block, trigger or alert subscriber
   registration, as a `Block` or `Trigger` plugin does. Its manifest's backend floor is still checked.
 - It refuses a `pluginTypeId` that contains `:` or is `.` or `..` (`preflight_reserved_storage_namespace`), as the
   host does at install.
 - It prints `{"status":"ok"}` on success (exit 0) or the structured `PreflightValidationFailure` JSON on rejection
-  (exit 3). It contacts no backend and uploads nothing.
+  (exit 3), for the declaration codes too. It contacts no backend and uploads nothing.
 
 ### `test`: run the plugin's test project
 
@@ -108,6 +118,27 @@ the `Tls__TrustedCaCertificates` environment variable as a single-line PEM with 
 Replays a frame file into two copies of your plugin over a real Redis and compares what the follower builds with what
 the owner builds. See [proving your observer](plugin-authoring.md#proving-your-observer-reeve-plugindev-observe-replay).
 
+### `declare`: write what a build declares into its manifest
+
+```bash
+reeve-plugindev declare --manifest <path>
+```
+
+- The manifest's directory is the root. Without `builds` the tool describes `<root>/<dllAssetName>`; with `builds` it
+  describes `<root>/<targetFramework>/<dllAssetName>` for every entry and refuses builds that declare different
+  things, naming both frameworks and the member path of the first difference.
+- It loads the build the way the plugin host does, reads the factory, the workflow blocks, the triggers and the alert
+  subscribers, and writes the result into the manifest's `declared` section. Every other member keeps its place. The
+  file is written indented with a final newline, and it is not touched when the text does not change.
+- It refuses, with `declare: <reason>` on stderr and exit code 1, a build that needs an assembly that is neither among
+  its files nor provided by the plugin host (the message names it), an assembly that exports more than one plugin type,
+  a plugin type id that differs from the manifest's, a build that references a newer `Reeve.PluginAbstractions` than the
+  tool carries, a factory that fails to describe itself, a build whose types do not all load, and a declaration the
+  backend's readers or install check would refuse, which the message starts with `invalid_declaration:`. A `wasm`
+  manifest declares nothing and is refused.
+- What the plugin host provides is computed from `Reeve.PluginHost.deps.json`, which ships beside the tool, and from
+  the shared frameworks the tool runs on. A tool package without that file refuses every build.
+
 ### `pack`: publish one build per target framework
 
 ```bash
@@ -130,15 +161,25 @@ reeve-plugindev pack \
   `signedBy` is kept, and with neither, `--key` is refused. The host compares the label with the one on the trusted
   key and flags a release whose label differs from the previous one, so a repository that signs with the `reeve` key
   passes `--signed-by reeve` on every release.
-- After publishing, `pack` loads each build's entry assembly, as the backend's install gate does, and applies the
-  install check to the factory for the manifest's `pluginTypeId`. Each token in the manifest's `hosts` or the
-  factory's `RequestedHosts` must name exactly one `Text` or `Password` field of its `ConfigurationSchema`. Loading
-  runs the build's code: its `IPluginRegistration`, the factory's properties and any static constructors they reach.
-  A build that references a newer `Reeve.PluginAbstractions` than the tool's own is refused before it is loaded, so
-  update `reeve-plugindev`. A refusal names the fault code (`UndeclaredField`, `AmbiguousField`,
-  `UnsupportedFieldType`, `ConflictingModes` for one field read as both a URL and a host, `NoFactory`,
-  `RegistrationFailed`, `Uninspectable`) and writes nothing to `--out`. A malformed token or an unknown mode is
-  refused as `invalid_manifest` by the manifest parser.
+- `pack` needs `pluginTypeId` in the source manifest and publishes with `-p:ReeveDeclareOnBuild=false`, so a build step
+  that declares does not run inside it. After publishing and stripping each build it describes the entry assembly
+  with the pool host's describer, as `declare` does, and refuses what `declare` refuses (an assembly it does not ship
+  and the plugin host does not provide, a newer `Reeve.PluginAbstractions` than the tool's own, several exported plugin
+  types, a factory whose type id is not the manifest's, a describer failure, a declaration the readers refuse, which the
+  message starts with `invalid_declaration:`). Loading runs the build's code: its `IPluginRegistration`, the factory's
+  properties and any static constructors they reach.
+- The builds of one release must declare the same thing. `pack` writes that declaration as the manifest's `declared`
+  section and refuses frameworks that differ, naming both and the member path of the first difference
+  (`factory.description`) but no value. Every framework is described in one process, so only code that differs between
+  frameworks is caught; a text read from the environment or the runtime is recorded as the packing machine answers it.
+  The source manifest is never written.
+- The written manifest is parsed as the backend parses it. A problem in `declared` is refused as
+  `invalid_declaration`, and a manifest over 1 MiB, measured as written (indented), as `manifest_too_large`.
+- From the declared factory `pack` applies the install check to the manifest's `hosts` and the factory's
+  `RequestedHosts`: each token must name exactly one `Text` or `Password` field of its `ConfigurationSchema`. A refusal
+  names the fault code (`UndeclaredField`, `AmbiguousField`, `UnsupportedFieldType`, `ConflictingModes` for one field
+  read as both a URL and a host, `NoFactory` for a declaration without a factory) and writes nothing to `--out`. A
+  malformed token or an unknown mode is refused as `invalid_manifest` by the manifest parser.
 - The host's rules for tokens are in [config host tokens](../reference/plugins.md#config-host-tokens).
 - `--out` is created if absent and replaced only when it holds a previous `pack` output. Any other content makes
   `pack` refuse before it publishes. Every refusal exits with code 1. The
@@ -215,8 +256,8 @@ DLL's lowercase-hex SHA-256, which is the value of a flat manifest's `signature`
 | Code | Meaning |
 | --- | --- |
 | 0 | Success |
-| 1 | Unexpected error (logged with stack trace), including a missing required flag; a `pack` refusal; or `deploy validate` found the manifest invalid |
-| 2 | No subcommand or an unknown one, a project, manifest or DLL path that does not exist, a missing `deploy` argument, or an `observe replay` run that could not certify anything |
+| 1 | Unexpected error (logged with stack trace), including a missing required flag; a `pack` or `declare` refusal; or `deploy validate` found the manifest invalid |
+| 2 | No subcommand or an unknown one, a project, manifest or DLL path that does not exist (a `declare` manifest included), a missing `deploy` argument, or an `observe replay` run that could not certify anything |
 | 3 | Pre-flight validation rejected the candidate (`validate`), or an `observe replay` verdict of failure |
 
 ## Auth header for protected backends
@@ -232,3 +273,11 @@ manager directly, never bypasses authentication and never bypasses pre-flight. A
 `reeve-plugindev watch` goes through the same pipeline as one reloaded by an admin clicking the button: pre-flight
 through `MetadataLoadContext`, drain capture (if the running instance implements `IPluginDrainable`), stop, unload of
 the load context, reload, and restore (if drained).
+
+Some commands run the plugin's own code in the tool's process, with the permissions of the user who runs them: `declare`
+and `pack` load each build to describe it (its registration, the factory's properties and the static constructors they
+reach), `validate` does so unless `--metadata-only` is given, and `test` and `observe replay` run the plugin's tests and
+the plugin itself. `deploy` runs none, and `watch` runs none itself but builds the project, and a build can run any step
+the project defines. Run `declare`, `pack` and the default `validate` only on source you trust, in a disposable
+environment such as a CI job when the source is a third party's, and use `validate --metadata-only` to inspect an
+artifact without running it.

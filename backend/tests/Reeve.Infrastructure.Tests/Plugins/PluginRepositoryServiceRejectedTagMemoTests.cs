@@ -448,6 +448,54 @@ public sealed class PluginRepositoryServiceRejectedTagMemoTests : IDisposable
         ManifestInvalidWarnings.Should().Be(2);
     }
 
+    private static string WithDeclaration(string manifestJson, string section) =>
+        manifestJson.Replace("\"displayName\"", $"\"declared\": {section}, \"displayName\"", StringComparison.Ordinal);
+
+    [Fact]
+    public async Task An_oci_sync_skips_a_tag_whose_declaration_has_a_problem()
+    {
+        RegistryServes(ValidManifest, DigestA);
+        await SyncAsync();
+        RegistryServes(WithDeclaration(ValidManifest, """{ "schemaVersion": 1 }"""), DigestB);
+
+        await SyncAsync();
+
+        ManifestInvalidWarnings.Should().Be(1);
+        logger.Entries.Single(e => e.Level == LogLevel.Warning && e.Message.Contains("invalid manifest", StringComparison.Ordinal))
+            .Message.Should().Contain("invalid_declaration");
+        var release = await db.PluginRepositoryReleases.AsNoTracking().SingleAsync(r => r.Version == Tag);
+        JsonDocument.Parse(release.ManifestJson).RootElement.TryGetProperty("declared", out _).Should().BeFalse(
+            "a row synced earlier stays as it was");
+    }
+
+    [Fact]
+    public async Task An_oci_sync_skips_a_tag_whose_manifest_is_over_one_mebibyte()
+    {
+        var padding = new string('p', (int)PluginManifestLimits.MaxManifestBytes + 1);
+        RegistryServes(ValidManifest.Replace("\"displayName\"", $"\"padding\": \"{padding}\", \"displayName\"", StringComparison.Ordinal), DigestA);
+
+        await SyncAsync();
+
+        ManifestInvalidWarnings.Should().Be(1);
+        logger.Entries.Single(e => e.Level == LogLevel.Warning && e.Message.Contains("invalid manifest", StringComparison.Ordinal))
+            .Message.Should().Contain("manifest_too_large");
+        (await db.PluginRepositoryReleases.AsNoTracking().CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task An_oci_sync_skips_a_tag_whose_config_blob_the_client_stopped_reading_at_the_cap()
+    {
+        ociClient.GetPluginDescriptorAsync($"{Slug}:{Tag}", Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns<Task<OciPluginDescriptor>>(_ => throw new OciBlobTooLargeException(PluginManifestLimits.MaxManifestBytes + 1, PluginManifestLimits.MaxManifestBytes));
+
+        await SyncAsync();
+
+        ManifestInvalidWarnings.Should().Be(1);
+        logger.Entries.Single(e => e.Level == LogLevel.Warning && e.Message.Contains("invalid manifest", StringComparison.Ordinal))
+            .Message.Should().Contain("manifest_too_large");
+        (await db.PluginRepositoryReleases.AsNoTracking().CountAsync()).Should().Be(0);
+    }
+
     private sealed class CapturingLogger : ILogger<PluginRepositoryService>
     {
         public List<(LogLevel Level, string Message)> Entries { get; } = [];

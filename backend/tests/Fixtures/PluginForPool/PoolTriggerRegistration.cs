@@ -18,5 +18,5 @@ public sealed class PoolTriggerRegistration : ITriggerPluginRegistration
     public IReadOnlyCollection<ITriggerPluginFactory> GetTriggerPluginFactories() =>
         Environment.GetEnvironmentVariable(ListingMark) is not null
             ? throw new InvalidOperationException("Fixture: listing this trigger registration's factories throws.")
-            : [new PoolDescribedTriggerFactory(), new PoolFlakyMetadataTriggerFactory()];
+            : [new PoolFlakyMetadataTriggerFactory(), new PoolDescribedTriggerFactory()];
 }

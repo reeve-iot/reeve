@@ -18,7 +18,9 @@ public sealed record InstalledPluginManifest(
     string? Version = null,
     Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentManifest? Deployment = null,
     IReadOnlyList<string>? DeploymentErrors = null,
-    string? RawManifestJson = null)
+    string? RawManifestJson = null,
+    Reeve.PluginHost.Protocol.Plugins.PluginDeclaration? Declared = null,
+    string? DeclaredProblem = null)
 {
     public const string FileName = "reeve-plugin.json";
 
@@ -108,10 +110,13 @@ public sealed record InstalledPluginManifest(
                     deploymentErrors = deployErrors.Select(e => e.ToString()).ToList();
             }
 
+            var declaration = PluginManifestDeclaration.Read(root, loaderKind == PluginLoaderKind.Native, pluginTypeId);
+
             return new InstalledPluginManifest(
                 pluginTypeId, dllAssetName, directory, loaderKind, moduleAssetName,
                 manifestSignature, manifestSignedBy, manifestPublicKey,
-                ParsePermissions(root), abiVersion, version, deployment, deploymentErrors, rawManifestJson);
+                ParsePermissions(root), abiVersion, version, deployment, deploymentErrors, rawManifestJson,
+                declaration.Declaration, declaration.Problem);
         }
         catch (Exception)
         {

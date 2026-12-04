@@ -311,7 +311,7 @@ uncertain or unconfigured.
 
 ### Two size caps, and they are not the same setting
 
-An oversized install refuses under one of two codes. They name different settings, and acting on the
+An oversized artifact refuses under one of two codes. They name different settings, and acting on the
 wrong one changes a number that cannot help.
 
 | Code | Cap it names | Where it is configured | Default |
@@ -327,6 +327,11 @@ is `db` and both caps are then 50 MB, so the same situation reports different co
 An OCI install refuses on the declared `Content-Length` before the body is read, and hard-stops
 mid-stream if the header understated the size. The streaming providers are handed a stream with no
 declared length, so a running total is the only check available to them.
+
+A manifest is capped separately, `PluginManifestLimits.MaxManifestBytes` (1 MiB of UTF-8, not configurable). The
+install and update gate, both syncs and `reeve-plugindev pack` check it before they parse, and a manifest over it is
+refused as `manifest_too_large` (a sync skips the release). The OCI client stops reading the config blob at the same
+cap, as the GitHub and GitLab downloads stop reading the manifest.
 
 ### The record names its own artifact
 

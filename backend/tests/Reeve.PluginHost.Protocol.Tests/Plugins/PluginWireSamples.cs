@@ -7,6 +7,7 @@ using Reeve.PluginAbstractions.Alerts;
 using Reeve.PluginAbstractions.Repairs;
 using Reeve.PluginAbstractions.Views;
 using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Plugins.Declarations;
 
 namespace Reeve.PluginHost.Protocol.Tests.Plugins;
 
@@ -50,12 +51,13 @@ internal static class PluginWireSamples
         var descriptor = new PluginTypeDescriptor("reeve.demo", new PluginFactoryDescriptor(
             "Demo", "A demo plugin", PluginCategory.InputOutput,
             [new PluginConfigField("host", "Host", PluginConfigFieldType.Text, true, false, "localhost", "The host")],
-            [], ["network"], ["Light"], ["*.example.com"]), new PluginPartsDescriptor([Block()], [Trigger()], [new AlertSubscriberDescriptor("Demo.AlertSubscriber")]));
+            [], ["network"], ["Light"], ["*.example.com"], true), new PluginPartsDescriptor([Block()], [Trigger()], [new AlertSubscriberDescriptor("Demo.AlertSubscriber")]));
         var fan = new FanDevice(InstanceId, "src", "Fan", true, At, true) { ReportedKeys = new HashSet<string> { "isOn" } };
         var command = new DeviceCommand(DeviceType.Light, [DeviceCommandValue.Toggle("isOn", true)]);
 
         Add("populated", new DescribeTypeRequest("/plugins/demo.dll", "reeve.demo"), json.DescribeTypeRequest);
         Add("populated", descriptor, json.PluginTypeDescriptor);
+        Add("populated", PluginDeclarations.Of(descriptor), PluginDeclarationJsonContext.Default.PluginDeclaration);
         Add("blocks-only", new PluginTypeDescriptor("reeve.demo", null, new PluginPartsDescriptor([Block()], [], [])), json.PluginTypeDescriptor);
         Add("populated", new ScopeGrant("reeve.demo", "/plugins/demo.dll", "ab12", "replica", ["network"], false, ["Light"], 2, ["devices"], null), json.ScopeGrant);
         Add("populated", new CreateInstanceRequest(InstanceId, Guid.NewGuid(), new Dictionary<string, string> { ["host"] = "x" }, new ScopeGrant("reeve.demo", "/plugins/demo.dll", "ab12", "replica", ["network"], false, ["Light"], 2, ["devices"], null)), json.CreateInstanceRequest);

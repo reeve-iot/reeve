@@ -7,9 +7,12 @@ Generated from `dotnet new reeve-plugin --kind=Input`.
 This project consumes the Reeve SDK (`Reeve.PluginAbstractions`, `Reeve.PluginAuthoring.TestKit`) as `PackageReference`s from nuget.org. No repository checkout, private feed or `nuget.config` is needed:
 
 ```bash
+dotnet tool restore
 dotnet build
 dotnet test ./tests
 ```
+
+The first command restores the tools of the project. The project pins `Reeve.PluginDev` in `.config/dotnet-tools.json`, and every build runs `reeve-plugindev declare`, which writes what the backend reads from your code (`declared`) into the copy of `reeve-plugin.json` in the build output. The file in the project stays as you wrote it. A build without the restored tool fails and says so; `-p:ReeveDeclareOnBuild=false` skips the step.
 
 ## 15-minute path
 
@@ -17,7 +20,7 @@ dotnet test ./tests
 2. Implement the integration in `MyPlugin.cs`. `StartAsync` connects, `SendDeviceCommandAsync` forwards commands to the device and `TriggerResyncAsync` repeats discovery.
 3. Use `hostServices.DeviceEvents` to publish discovered devices and state changes, and `hostServices.IssueRegistry` to surface repair issues to the operator.
 4. Run `dotnet test ./tests`. The smoke test loads your DLL with the TestKit harness in the test process and asserts that the factory is wired correctly. It does not use the host's load context; `reeve-plugindev validate` runs the host's pre-flight checks on a built DLL.
-5. Hot-reload against a backend run from source: `reeve-plugindev watch --project . --backend http://localhost:5299 --instance <pluginInstanceId> --auth-header "Bearer <token>"` rebuilds on save and asks the backend to reload the instance. Install the tool first with `dotnet tool install -g Reeve.PluginDev`. The [contribution kit](https://github.com/reeve-iot/reeve/blob/main/docs/development/plugin-contribution-kit.md) shows how the backend loads your build.
+5. Hot-reload against a backend run from source: `reeve-plugindev watch --project . --backend http://localhost:5299 --instance <pluginInstanceId> --auth-header "Bearer <token>"` rebuilds on save and asks the backend to reload the instance. Run it as `dotnet tool run reeve-plugindev`: the tool is pinned in `.config/dotnet-tools.json`. The [contribution kit](https://github.com/reeve-iot/reeve/blob/main/docs/development/plugin-contribution-kit.md) shows how the backend loads your build.
 6. Push a `v*` tag. The included workflow packs the plugin with `reeve-plugindev pack` and pushes it to the repository's container registry, where operators add it as an OCI repository.
 
 ## Layout

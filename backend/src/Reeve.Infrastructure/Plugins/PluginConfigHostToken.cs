@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Reeve.Application.Versioning;
 using Reeve.Infrastructure.Security;
 using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Protocol.Plugins;
 
 namespace Reeve.Infrastructure.Plugins;
 
@@ -91,13 +92,20 @@ public sealed record PluginConfigHostToken(string Key, PluginConfigHostMode Mode
             .ToList();
 
     public static IReadOnlyList<PluginConfigHostFault> FactoryFaults(IPluginFactory factory, IEnumerable<string>? manifestHosts) =>
-        FieldFaults(
-            (factory.RequestedHosts ?? Array.Empty<string>())
-                .Concat(manifestHosts ?? Array.Empty<string>())
-                .Where(h => !string.IsNullOrWhiteSpace(h))
-                .Select(h => h.Trim())
-                .Distinct(StringComparer.Ordinal),
-            factory.ConfigurationSchema);
+        FieldFaults(Requested(factory.RequestedHosts, manifestHosts), factory.ConfigurationSchema);
+
+    public static IReadOnlyList<PluginConfigHostFault> DeclaredFaults(
+        PluginFactoryDescriptor? factory, string pluginTypeId, IEnumerable<string>? manifestHosts) =>
+        factory is null
+            ? [PluginConfigHostFault.NoFactoryFor(pluginTypeId)]
+            : FieldFaults(Requested(factory.RequestedHosts, manifestHosts), factory.ConfigurationSchema);
+
+    private static IEnumerable<string> Requested(IEnumerable<string>? factoryHosts, IEnumerable<string>? manifestHosts) =>
+        (factoryHosts ?? Array.Empty<string>())
+            .Concat(manifestHosts ?? Array.Empty<string>())
+            .Where(h => !string.IsNullOrWhiteSpace(h))
+            .Select(h => h.Trim())
+            .Distinct(StringComparer.Ordinal);
 
     public static IReadOnlyList<PluginConfigHostFault> FieldFaults(IEnumerable<string> hosts, IReadOnlyCollection<PluginConfigField> schema)
     {

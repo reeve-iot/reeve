@@ -2585,7 +2585,9 @@ public sealed partial class PluginRepositoryService(
         ManifestDocument manifest;
         try
         {
+            PluginManifestLimits.Refuse(release.ManifestJson);
             manifest = ParseManifest(release.ManifestJson, logger);
+            RefuseDeclarationProblem(manifest);
         }
         catch (PluginInstallFailedException ex)
         {
@@ -4356,7 +4358,9 @@ public sealed partial class PluginRepositoryService(
                     {
                         var manifestToken = CredentialFor(repo, release.ManifestAssetUrl, token);
                         manifestJson = await provider.DownloadManifestAsync(release.ManifestAssetUrl, manifestToken, cancellationToken);
+                        PluginManifestLimits.Refuse(manifestJson);
                         manifest = ParseManifest(manifestJson, logger);
+                        RefuseDeclarationProblem(manifest);
                         RefuseBuildsOutsideOci(manifest, repo.Provider);
                     }
                     catch (PluginInstallFailedException ex)
@@ -4630,7 +4634,9 @@ public sealed partial class PluginRepositoryService(
                     continue;
                 }
                 manifestJson = System.Text.Encoding.UTF8.GetString(descriptor.ConfigBlob);
+                PluginManifestLimits.Refuse(manifestJson);
                 manifest = ParseManifest(manifestJson, logger);
+                RefuseDeclarationProblem(manifest);
                 rejectedOciTags.Forget(repo.Slug, tag);
 
                 var layerDigest = descriptor.LayerDigest;
@@ -4657,6 +4663,12 @@ public sealed partial class PluginRepositoryService(
                 invalidTags.Add((tag, ex.Reason, ex.Message));
                 if (!string.IsNullOrEmpty(descriptor?.ManifestDigest))
                     rejectedOciTags.Reject(repo.Slug, tag, descriptor.ManifestDigest);
+                continue;
+            }
+            catch (Reeve.Application.Repositories.OciBlobTooLargeException ex)
+            {
+                logger.LogDebug("Plugin OCI sync: repo {Slug} tag {Tag} manifest too large: {Detail} Skipping.", repo.Slug, tag, ex.Message);
+                invalidTags.Add((tag, "manifest_too_large", ex.Message));
                 continue;
             }
             catch (Reeve.Application.Repositories.OciPullException ex)
@@ -4926,7 +4938,11 @@ public sealed partial class PluginRepositoryService(
 
         bool PluginTypeIdWasPadded = false,
 
-        IReadOnlyList<Reeve.Application.Versioning.PluginBuildDeclaration>? Builds = null);
+        IReadOnlyList<Reeve.Application.Versioning.PluginBuildDeclaration>? Builds = null,
+
+        Reeve.PluginHost.Protocol.Plugins.PluginDeclaration? Declared = null,
+
+        string? DeclaredProblem = null);
 
     private static IReadOnlyList<string>? BuildEntries(ManifestDocument manifest) =>
         manifest.Builds?.Select(build => $"{build.TargetFramework}/{manifest.DllAssetName}").ToList();
@@ -4940,6 +4956,12 @@ public sealed partial class PluginRepositoryService(
     {
         if (manifest.Builds is not null && provider != PluginRepositoryProvider.Oci)
             throw new PluginInstallFailedException("invalid_build", $"A {provider} release downloads one DLL and cannot declare 'builds'.");
+    }
+
+    internal static void RefuseDeclarationProblem(ManifestDocument manifest)
+    {
+        if (manifest.DeclaredProblem is { } problem)
+            throw new PluginInstallFailedException("invalid_declaration", problem);
     }
 
     internal static ManifestDocument ParseManifest(string json, ILogger? logger = null)
@@ -5082,6 +5104,8 @@ public sealed partial class PluginRepositoryService(
                         + "would make the host resolve a secret of the publisher's choosing into the workload.");
             }
 
+            var declaration = PluginManifestDeclaration.Read(root, loader == Reeve.PluginAbstractions.PluginLoaderKind.Native, pluginTypeId);
+
             return new ManifestDocument(
                 pluginTypeId,
                 version,
@@ -5098,7 +5122,9 @@ public sealed partial class PluginRepositoryService(
                 abiVersion,
                 deployment,
                 pluginTypeIdWasPadded,
-                declaresBuilds ? buildsReading.Builds : null);
+                declaresBuilds ? buildsReading.Builds : null,
+                declaration.Declaration,
+                declaration.Problem);
         }
     }
 
