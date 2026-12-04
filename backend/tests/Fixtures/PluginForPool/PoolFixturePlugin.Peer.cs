@@ -32,6 +32,10 @@ public sealed partial class PoolFixturePlugin : IPeerCallHandler
                     {
                         released.TrySetCanceled(token);
                     }
+                    catch (TimeoutException exception)
+                    {
+                        released.TrySetException(exception);
+                    }
 
                     return Task.CompletedTask;
                 });
