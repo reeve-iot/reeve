@@ -64,8 +64,9 @@ isolated in the plugin's own context, and if that type also appears on the share
 throws a missing-method error the first time the plugin touches it.
 
 A build may rely on an assembly it does not ship only when the plugin host provides it: the assemblies the plugin host
-itself loads (its `Reeve.PluginHost.deps.json`) and the shared frameworks. `reeve-plugindev declare` and `pack` refuse
-a build that references any other assembly statically and does not ship it, and name the assembly.
+itself loads (its `Reeve.PluginHost.deps.json`) and the shared frameworks. `reeve-plugindev declare` and `pack` (and
+`validate`, as `declaration_failed`) refuse a build that references any other assembly statically and does not ship it,
+and name the assembly.
 
 A plugin must not reference a newer version of a shared assembly than the host provides. Pre-flight refuses it
 (`preflight_assembly_missing`), so a plugin built against a newer SDK package needs a newer host. Pre-flight also

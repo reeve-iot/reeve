@@ -486,12 +486,11 @@ or a proxy that cuts the request: the tail (parameters, consent re-judge, hot lo
 install count, the auto-update bookkeeping) runs to the end, also while the backend stops, where only the host's shutdown
 budget (`Hosting:ShutdownTimeoutSeconds`) and the orchestrator's kill deadline bound it, because nothing would redo it. A rolling deploy abandons the
 passes of the draining replica this way.
-A release that fails manifest validation is skipped and logged — one poisoned release must never
-abort a whole sync or a whole index materialization. That holds for a manifest over one megabyte and for a `declared`
-section the install refuses as `invalid_declaration`: the sync checks the size before it parses, logs the release and
-records nothing about it on the repository, so the repository's last sync error does not name it. An OCI tag whose
-manifest was rejected is remembered
-in process memory by its manifest digest; later syncs skip it, without a pull or a warning, until the tag is
+A release that fails manifest validation is skipped and logged — one poisoned release must never abort a whole sync or a
+whole index materialization. That holds for a manifest over one megabyte and for a `declared` section the install
+refuses as `invalid_declaration`: the sync checks the size before it parses, logs the release and records nothing about
+it on the repository, so the repository's last sync error does not name it. An OCI tag whose manifest was rejected is
+remembered in process memory by its manifest digest; later syncs skip it, without a pull or a warning, until the tag is
 re-pushed or the backend restarts. This needs the registry to report `Docker-Content-Digest`; without it the tag
 is evaluated on every sync. An OCI tag whose manifest digest contradicts the one its owning index names is
 skipped and logged the same way (`index_digest_mismatch`), its recorded release is withdrawn, and the repository

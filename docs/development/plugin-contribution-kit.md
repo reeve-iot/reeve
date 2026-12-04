@@ -70,8 +70,8 @@ commands below run from the `MyWeatherInput` folder.
 
 ## Step 3 — Hot-reload against a running backend
 
-The generated project pins the dev tool in `.config/dotnet-tools.json`, at the version of the SDK the plugin builds
-against, and the `dotnet tool restore` of Step 2 installed it. Run it through the project's tool manifest:
+The generated project pins the dev tool in `.config/dotnet-tools.json`, at a version no older than the SDK the plugin
+builds against, and the `dotnet tool restore` of Step 2 installed it. Run it through the project's tool manifest:
 
 ```bash
 dotnet tool run reeve-plugindev --help

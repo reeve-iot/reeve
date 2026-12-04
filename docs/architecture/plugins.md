@@ -1337,10 +1337,10 @@ description, category, configuration schema, discovery matchers, requested permi
 whether the factory supports the config flow, that is whether it is an `IConfigFlowFactory` with a start step. The
 backend lists a pooled type with that answer. The parts section holds the workflow blocks, the workflow triggers and the
 alert subscribers of the assembly, ordered by block type id, trigger type id and class name, each in ordinal order,
-whatever order the registrations list them in. A block entry is one per block factory with every member of
-`IWorkflowBlockFactory` except `Create()`: the ports, the configuration fields, the flags, the type parameters and the
-sub-canvases with their ports. A port type travels as the text the block declared, and a port that holds secret values
-travels as `Sensitive`. A
+whatever order the registrations list them in. A block entry is one per block factory with
+every member of `IWorkflowBlockFactory`
+except `Create()`: the ports, the configuration fields, the flags, the type parameters and the sub-canvases with their
+ports. A port type travels as the text the block declared, and a port that holds secret values travels as `Sensitive`. A
 trigger entry is one per trigger factory of every `ITriggerPluginRegistration` with every member of
 `ITriggerPluginFactory` except `Create()`: the trigger type id, the display name, the description, the configuration
 schema (the plugin configuration fields, a sensitive field travelling as `Sensitive`) and the fire payload schema (name,

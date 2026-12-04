@@ -181,16 +181,16 @@ it from the build, `pack` writes it into the packed manifest, and `validate` com
 - **Where it lives.** In the packed manifest of a release, which is the manifest the backend installs, and in the copy
   of `reeve-plugin.json` in a build output when `declare` runs there (a generated project's build does). The manifest
   you commit does not hold it: `pack` never writes the source manifest.
-- **One plugin type per assembly.** The entry assembly exports exactly one plugin type, and its type id is the
-  manifest's `pluginTypeId`. `declare` and `pack` refuse an assembly with several, and a build that references an
-  assembly it does not ship and the plugin host does not provide.
+- **One plugin type per assembly.** The entry assembly exports at most one plugin type (a block-only or trigger-only
+  plugin exports none), and its type id is the manifest's `pluginTypeId`. `declare` and `pack` refuse an assembly with
+  several, and a build that references an assembly it does not ship and the plugin host does not provide.
 - **The schema version.** `declared.schemaVersion` is 1, and a backend reads a section whose version is at least
   `PluginDeclarationSchema.Minimum` (1); a lower one is refused with the advice to pack again. The records the section
-  holds grow only by members a reader can do without; a member a reader requires raises that minimum, so a release
-  packed before the change must be packed again.
+  holds grow only by members a reader can do without, which the strict reader exempts from its required set when they
+  are added; a member a reader needs raises that minimum, so a release packed before the change must be packed again.
 - **The bounds.** At most 256 blocks, 64 triggers, 64 alert subscribers and 256 entries in any other list, 2048
   characters in any text, and 1 MiB for the whole manifest. A refusal names the member path
-  (`parts.blocks[1].inputs[0].type`) and never a value.
+  (`declared.parts.blocks[1].inputs[0].type`) and never a value.
 - **What stays hand-written.** Everything else in the manifest: the identity and version fields, `capabilities`,
   `permissions`, `deviceTypes`, `hosts`, `deployment`, `discoveryMatchers` and the compatibility range.
 

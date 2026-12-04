@@ -267,11 +267,10 @@ manager directly, never bypasses authentication and never bypasses pre-flight. A
 through `MetadataLoadContext`, drain capture (if the running instance implements `IPluginDrainable`), stop, unload of
 the load context, reload, and restore (if drained).
 
-Some commands run the plugin's own code in the tool's process, with the permissions of the user who runs them:
-`declare` and `pack` load each build to describe it (its registration, the factory's properties and the static
-constructors they reach), `validate` does so unless `--metadata-only` is given, and `test` and `observe replay` run
-the plugin's tests and the plugin itself. `deploy` runs none, and `watch` runs none itself but builds the project, and a
-build can
-run any step the project defines. Run `declare`, `pack` and the default `validate` only on source you trust, in a
-disposable environment such as a CI job when the source is a third party's, and use `validate --metadata-only` to
-inspect an artifact without running it.
+Some commands run the plugin's own code in the tool's process, with the permissions of the user who runs them: `declare`
+and `pack` load each build to describe it (its registration, the factory's properties and the static constructors they
+reach), `validate` does so unless `--metadata-only` is given, and `test` and `observe replay` run the plugin's tests and
+the plugin itself. `deploy` runs none, and `watch` runs none itself but builds the project, and a build can run any step
+the project defines. Run `declare`, `pack` and the default `validate` only on source you trust, in a disposable
+environment such as a CI job when the source is a third party's, and use `validate --metadata-only` to inspect an
+artifact without running it.

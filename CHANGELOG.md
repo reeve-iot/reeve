@@ -102,8 +102,8 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   `invalid_declaration` and skipped by the syncs. See
   [the declaration](docs/development/plugin-authoring.md#the-declaration).
 - `reeve-plugindev declare` writes what a build declares into its manifest's `declared` section, and
-  `reeve-plugindev validate` compares the section with the code (`declaration_mismatch`, `declaration_failed`,
-  `declaration_invalid`).
+  `reeve-plugindev validate` compares the section with the code (`declaration_mismatch`, `declaration_failed`);
+  it refuses a section the install refuses as `declaration_invalid`.
   See [the CLI reference](docs/development/plugin-dev-cli.md#declare-write-what-a-build-declares-into-its-manifest).
 - A project generated from the plugin template pins `Reeve.PluginDev` in `.config/dotnet-tools.json` and declares itself
   on every build into the copy of `reeve-plugin.json` in the build output. A build without the restored tool fails
