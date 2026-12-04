@@ -829,10 +829,11 @@ type](#flows-of-a-pooled-type)), and so do its workflow blocks
 [execution](#a-workflow-block-executes-in-a-type-scope)): `PoolEndpointSets.Types`, the list of endpoint sets that may
 call into scopes, holds `FlowTypeEndpoints`, `BlockTypeEndpoints`, `TriggerTypeEndpoints` and `AlertTypeEndpoints`. The
 workflow trigger types of a listed type are registered in the backend from the pool's description
-([registration][trigger-registration]), and the pool arms and stops a trigger under a scope ([a workflow trigger runs in a type scope][trigger-scope]), which the
-backend's trigger lane calls for the trigger a pooled factory creates ([the backend arms a pooled
-trigger][trigger-backend]). The pool activates an alert subscriber of a listed type in a scope and calls it ([an alert
-subscriber runs in a type scope][alert-scope]). The backend opens and closes a scope with three targets, each answered `PoolEmpty`: `plugin.scope.open` carries an
+([registration][trigger-registration]), and the pool arms and stops a trigger under a scope
+([a workflow trigger runs in a type scope][trigger-scope]), which the backend's trigger lane calls for the trigger a
+pooled factory creates ([the backend arms a pooled trigger][trigger-backend]). The pool activates an alert subscriber of
+a listed type in a scope and calls it ([an alert subscriber runs in a type scope][alert-scope]).
+The backend opens and closes a scope with three targets, each answered `PoolEmpty`: `plugin.scope.open` carries an
 `OpenScopeRequest` of the binding id, the subject id and a `ScopeGrant`, `plugin.scope.close` carries a `ScopeRef` of
 the binding id, and `plugin.type.release` carries a `TypeReleaseRequest` of the plugin type id. A scope is addressed by
 its binding id, as an instance is, and its host services are built from the grant for the owner `PoolOwners.Type` of the
@@ -1824,10 +1825,10 @@ scope's logger still works a Warning with the reason is logged, never the payloa
 ### An alert subscriber runs in a type scope
 
 `plugin.alert.activate` constructs the alert subscriber of a scope and `plugin.alert.deliver` hands it an alert. Both
-are answered by `AlertTypeEndpoints` of `PoolEndpointSets.Types`, run under the scope's binding and count as one call of the
-scope. `AlertActivateRequest` carries the full name of the subscriber class, which must be one of the concrete classes
-of the scope's assembly that implement `ISystemAlertSubscriber` (the scan that `plugin.describe` lists); an unknown name
-is refused `subscriber_unknown`. A scope holds one subscriber: a second activation is refused
+are answered by `AlertTypeEndpoints` of `PoolEndpointSets.Types`, run under the scope's binding and count as one call
+of the scope. `AlertActivateRequest` carries the full name of the subscriber class, which must be one of the concrete
+classes of the scope's assembly that implement `ISystemAlertSubscriber` (the scan that `plugin.describe` lists); an
+unknown name is refused `subscriber_unknown`. A scope holds one subscriber: a second activation is refused
 `plugin_argument_invalid`, also while the first is under construction, and a failed activation leaves the scope free to
 activate again.
 
@@ -1840,7 +1841,9 @@ loggers of their own: every line a subscriber writes through either goes through
 category of the slot the backend gave the subscriber, whatever category the class asks for (in process `ILogger<T>`
 keeps `T`). A factory refuses `AddProvider`. A class the activator cannot construct (no public constructor whose
 parameters the provider answers) is refused `factory_failed` with the class name and the type of the activator's
-exception; a constructor that throws is answered as a plugin failure, as any exception of plugin code is.
+exception. An exception is the activator's refusal when no frame of its stack trace belongs to the subscriber's load
+context; a constructor that throws, also through a helper of another assembly, is answered as a plugin failure, as any
+exception of plugin code is.
 
 The scope owns the subscriber (`PoolTypeScope.OwnAsync`): at close the pool disposes it, through `DisposeAsync` when it
 is `IAsyncDisposable` and `Dispose` otherwise, which the in-process bus never does. `AlertDeliveryRequest` carries the

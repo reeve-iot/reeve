@@ -21,19 +21,8 @@ internal sealed partial class TriggerTypeEndpoints : IPoolTypeEndpoints
     {
         var json = PoolPluginJson.Default;
         var empty = PoolProtocolJson.Default.PoolEmpty;
-        types.Handle(session, TriggerTargets.Arm, json.TriggerArmRequest, empty, ArmAsync, FaultOf);
-        types.Handle(session, TriggerTargets.Stop, empty, empty, StopAsync, FaultOf);
-    }
-
-    private static PoolCallException? FaultOf(Exception exception)
-    {
-        if (exception is PoolCallException)
-        {
-            return null;
-        }
-
-        var call = PluginFailures.ToCallException(exception);
-        return new PoolCallException(call.Code, PoolCallLimits.CutMessage(call.Message));
+        types.Handle(session, TriggerTargets.Arm, json.TriggerArmRequest, empty, ArmAsync, TypeFailures.FaultOf);
+        types.Handle(session, TriggerTargets.Stop, empty, empty, StopAsync, TypeFailures.FaultOf);
     }
 
     private static async Task FireAsync(PoolTypeScope scope, string? key, IReadOnlyDictionary<string, object?>? payload, CancellationToken cancellationToken)

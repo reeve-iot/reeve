@@ -12,7 +12,7 @@ namespace Reeve.PluginHost.Tests.Types;
 public sealed class AlertTypeEndpointsTests
 {
     [Fact]
-    public async Task A_subscriber_is_activated_with_the_scope_s_host_services_and_loggers()
+    public async Task A_subscriber_is_activated_with_the_scope_s_host_services()
     {
         await using var rig = await PoolRig.StartAsync();
         var subject = Guid.NewGuid();
@@ -64,6 +64,18 @@ public sealed class AlertTypeEndpointsTests
 
         failure.Code.Should().Be(PluginCallCodes.PluginFailed);
         failure.Message.Should().Contain("constructor throws");
+    }
+
+    [Fact]
+    public async Task A_constructor_that_throws_from_the_activator_s_own_assembly_is_answered_as_a_plugin_failure()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var binding = Guid.NewGuid();
+        await rig.OpenScopeAsync(binding);
+
+        var failure = await rig.ActivationFailureAsync(binding, ActivatorThrowing);
+
+        failure.Code.Should().Be(PluginCallCodes.PluginFailed);
     }
 
     [Fact]
@@ -200,6 +212,19 @@ public sealed class AlertTypeEndpointsTests
         await rig.CloseScopeAsync(binding);
 
         probe.Lines().Should().Equal("delivered", "dispose");
+    }
+
+    [Fact]
+    public async Task A_subscriber_that_is_async_disposable_is_disposed_asynchronously_once_when_its_scope_closes()
+    {
+        using var probe = new ProbeFile();
+        await using var rig = await PoolRig.StartAsync();
+        var binding = await rig.OpenActivatedAsync(AsyncDisposable);
+        await rig.DeliverAsync(binding, Alert("any", probe.Path));
+
+        await rig.CloseScopeAsync(binding);
+
+        probe.Lines().Should().Equal("delivered", "dispose-async");
     }
 
     [Fact]

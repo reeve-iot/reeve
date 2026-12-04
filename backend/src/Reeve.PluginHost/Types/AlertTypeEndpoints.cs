@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
+using System.Runtime.Loader;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Reeve.PluginAbstractions;
@@ -12,27 +14,14 @@ namespace Reeve.PluginHost.Types;
 
 internal sealed class AlertTypeEndpoints : IPoolTypeEndpoints
 {
-    private static readonly System.Reflection.Assembly ActivatorAssembly = typeof(ActivatorUtilities).Assembly;
-
     private readonly ConditionalWeakTable<PoolTypeScope, SubscriberSlot> slots = new();
 
     public void Register(PoolSession session, PoolTypeHost types, PoolInstanceHost instances)
     {
         var json = PoolPluginJson.Default;
         var empty = PoolProtocolJson.Default.PoolEmpty;
-        types.Handle(session, AlertTargets.Activate, json.AlertActivateRequest, empty, ActivateAsync, FaultOf);
-        types.Handle(session, AlertTargets.Deliver, json.AlertDeliveryRequest, empty, DeliverAsync, FaultOf);
-    }
-
-    private static PoolCallException? FaultOf(Exception exception)
-    {
-        if (exception is PoolCallException)
-        {
-            return null;
-        }
-
-        var call = PluginFailures.ToCallException(exception);
-        return new PoolCallException(call.Code, PoolCallLimits.CutMessage(call.Message));
+        types.Handle(session, AlertTargets.Activate, json.AlertActivateRequest, empty, ActivateAsync, TypeFailures.FaultOf);
+        types.Handle(session, AlertTargets.Deliver, json.AlertDeliveryRequest, empty, DeliverAsync, TypeFailures.FaultOf);
     }
 
     private async Task<PoolEmpty> ActivateAsync(PoolTypeScope scope, AlertActivateRequest request, CancellationToken cancellationToken)
@@ -81,12 +70,19 @@ internal sealed class AlertTypeEndpoints : IPoolTypeEndpoints
         {
             return (ISystemAlertSubscriber)ActivatorUtilities.CreateInstance(provider, type);
         }
-        catch (Exception exception) when (exception.TargetSite?.Module.Assembly == ActivatorAssembly)
+        catch (Exception exception) when (!ReachedPluginCode(exception, type))
         {
             throw new PoolCallException(
                 PluginCallCodes.FactoryFailed,
                 PoolCallLimits.CutMessage($"The alert subscriber {type.FullName} cannot be constructed from the host services, a logger factory and a typed logger ({exception.GetType().Name})."));
         }
+    }
+
+    private static bool ReachedPluginCode(Exception exception, Type type)
+    {
+        var context = AssemblyLoadContext.GetLoadContext(type.Assembly);
+        return new StackTrace(exception).GetFrames().Any(frame => frame.GetMethod()?.Module.Assembly is { } assembly
+            && AssemblyLoadContext.GetLoadContext(assembly) == context);
     }
 
     private async Task<PoolEmpty> DeliverAsync(PoolTypeScope scope, AlertDeliveryRequest request, CancellationToken cancellationToken)
