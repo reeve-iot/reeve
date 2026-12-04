@@ -1148,8 +1148,8 @@ and the delivery of an alert subscriber carry the plain `type:<id>` owner and sh
 calls; each of them has a deadline, and a scope holds one arm or one subscriber. The 48 places of the gate are shared by
 every owner of a replica, so the blocks of three pooled types that each hold 16 long executions fill it and every
 instance call of that replica then waits; the blocks of one or two such types never do. The backend's
-`plugin.scope.open`, `plugin.scope.close` and
-`plugin.type.release` carry no owner, so a type whose own calls fill its 16 places still opens and closes its scopes.
+`plugin.scope.open`, `plugin.scope.close` and `plugin.type.release` carry no owner, so a type whose own calls fill its
+16 places still opens and closes its scopes.
 The owner of an instance is `PoolOwners.Instance`: every host service call of an instance, and the backend's command,
 resync, redescribe, notification and peer calls and state feed deliveries to it, carry it as owner, as do the camera
 calls (media origin, plane ingest, WebRTC open, send, can-negotiate and close), the adapter frame calls
@@ -1186,18 +1186,17 @@ outstanding is not tracked. The backend gives every call a deadline: 30 s for li
 resync, redescribe, notifications, peer calls, state feed deliveries, the open of a scope, the start and ended calls of
 a flow, the menu read, discovery scans and HTTP endpoint requests, the arm of a workflow trigger and the activation and
 the delivery of an alert subscriber, 40 s for the stop of a trigger, 10 s for the camera media origin and plane ingest
-reads, 30 s for
-the open and the sends of a WebRTC session, 10 s for its can-negotiate and close, 30 s for an adapter telemetry or data
-frame, 30 s for the restore of drain state and 2 s for a health refresh and for the loss notice. The calls made for a
-caller with a bound of its own (flow submits, views, diagnostics, source removal, onboarding, the capture of drain
-state) carry that bound plus 10 s, at least 30 s, as the sections on
-the flows and on the proxies say. The one exception is a block execution (`plugin.block.execute`): it carries no
-deadline of its own, because the node's timeout in the workflow engine, which every leaf node has and which is at most a
-day, cancels the call's token. At a call's deadline, or when its caller cancels it, the backend goes on and the pool
-stops waiting for the plugin's member, but the member keeps running unless it honours its token. A member that ignores
-its token therefore runs on in the pool and can run concurrently with the next call of the same contract, so the order
-and the non-concurrency the backend gives a plugin in process, such as the frames of one adapter session one after the
-other, hold in a pool only for a plugin that honours its token.
+reads, 30 s for the open and the sends of a WebRTC session, 10 s for its can-negotiate and close, 30 s for an adapter
+telemetry or data frame, 30 s for the restore of drain state and 2 s for a health refresh and for the loss notice. The
+calls made for a caller with a bound of its own (flow submits, views, diagnostics, source removal, onboarding, the
+capture of drain state) carry that bound plus 10 s, at least 30 s, as the sections on the flows and on the proxies say.
+The one exception is a block execution (`plugin.block.execute`): it carries no deadline of its own, because the node's
+timeout in the workflow engine, which every leaf node has and which is at most a day, cancels the call's token. At a
+call's deadline, or when its caller cancels it, the backend goes on and the pool stops waiting for the plugin's member,
+but the member keeps running unless it honours its token. A member that ignores its token therefore runs on in the pool
+and can run concurrently with the next call of the same contract, so the order and the non-concurrency the backend gives
+a plugin in process, such as the frames of one adapter session one after the other, hold in a pool only for a plugin
+that honours its token.
 
 The deadlines that both sides must agree on live in `PoolDeadlines` of the protocol library, and each side reads them
 from there: the 30 s call deadline, the 2 s health deadline, the 20 s scope close wait, and the lease check's 5 s
@@ -1217,14 +1216,14 @@ written, and the session carries on; an answer that does not fit fails with `res
 A text that a pool sends beyond a failed answer meets one of three policies, by what the backend does with it. A text
 the backend logs, shows or stores is cut to `PoolCallLimits.MaxErrorMessageLength` (2048 characters) without a notice:
 the menu entries (views and navigation), the instance facts (the discovery provider type, the onboarding kind and
-display name), the candidates of a discovery scan, the message of a health report, the retry and error messages of a
-flow result and the entries of an action list. A text that names a part the backend registers is not cut but refuses
-that part alone: every text of a described block, trigger type or alert subscriber that is missing or longer than the
-bound, logged at Error. A text that is an identifier the backend keys on refuses the answer as malformed: a flow step id
-longer than the bound fails the call, and so does an observed data kind that is null or longer than the bound in the
-create answer. The factory section of a description (display name, description, configuration schema, discovery
-matchers, requested permissions, device types and hosts, and the deployment manifest) and the counts of blocks, ports
-and options have no bound of their own beyond the frame of 1 MiB.
+display name, and the plugin version), the candidates of a discovery scan, the message of a health report, the retry and
+error messages of a flow result and the entries of an action list. A text that names a part the backend registers is not
+cut but refuses that part alone: every text of a described block, trigger type or alert subscriber that is missing or
+longer than the bound, logged at Error. A text that is an identifier the backend keys on refuses the answer as
+malformed: a flow step id longer than the bound fails the call, and so does an observed data kind that is null or longer
+than the bound in the create answer. The factory section of a description (display name, description, configuration
+schema, discovery matchers, requested permissions, device types and hosts, and the deployment manifest) and the counts
+of blocks, ports and options have no bound of their own beyond the frame of 1 MiB.
 
 The baseline host services call the backend through `host.log`, `host.audit`, `host.device-event`, `host.issue.raise`,
 `host.issue.clear`, `host.protect` and `host.unprotect`; each of these calls carries a 30 s deadline and the owner of
@@ -1504,7 +1503,7 @@ drain):
 | Drain state | `plugin.drain.capture`, `plugin.drain.restore` | `A_reload_carries_drain_state_across_the_real_process` |
 | Adapter data frame | `plugin.adapter.data-frame` | `A_data_frame_an_observation_and_a_gap_notice_reach_the_plugin` |
 | Adapter frames after a pool kill | `plugin.adapter.data-frame` | `After_the_pool_is_killed_frames_are_dropped_through_the_sink_s_log_and_flow_again_after_the_relaunch` |
-| The proxies of the 6b, camera, adapter and drain contracts after a pool kill (the callers' own handling is proved by the proxy tests) | `plugin.view.build`, `plugin.diagnostics.collect`, `plugin.diagnostics.view`, `plugin.source.describe-removal`, `plugin.source.removed`, `plugin.discovery.discover`, `plugin.onboarding.context`, `plugin.onboarding.complete`, `plugin.http.handle`, `plugin.camera.media-origin`, `plugin.camera.plane-ingest`, `plugin.camera.webrtc.can-negotiate`, `plugin.camera.webrtc.open`, `plugin.adapter.discovered`, `plugin.adapter.data-frame`, `plugin.adapter.observe`, `plugin.adapter.gap`, `plugin.adapter.checkpoint.create`, `plugin.adapter.checkpoint.restore`, `plugin.drain.capture`, `plugin.drain.restore` | `After_the_pool_is_killed_every_proxy_fails_session_ended_without_waiting_and_works_again_after_the_relaunch` |
+| The proxies of the view, diagnostics, source removal, discovery, onboarding, HTTP endpoint, camera, adapter and drain contracts after a pool kill (the callers' own handling is proved by the proxy tests) | `plugin.view.build`, `plugin.diagnostics.collect`, `plugin.diagnostics.view`, `plugin.source.describe-removal`, `plugin.source.removed`, `plugin.discovery.discover`, `plugin.onboarding.context`, `plugin.onboarding.complete`, `plugin.http.handle`, `plugin.camera.media-origin`, `plugin.camera.plane-ingest`, `plugin.camera.webrtc.can-negotiate`, `plugin.camera.webrtc.open`, `plugin.adapter.discovered`, `plugin.adapter.data-frame`, `plugin.adapter.observe`, `plugin.adapter.gap`, `plugin.adapter.checkpoint.create`, `plugin.adapter.checkpoint.restore`, `plugin.drain.capture`, `plugin.drain.restore` | `After_the_pool_is_killed_every_proxy_fails_session_ended_without_waiting_and_works_again_after_the_relaunch` |
 | Configuration start | `plugin.config.start` | `A_config_flow_runs_from_start_to_finish_in_the_pool` |
 | Configuration submit | `plugin.config.submit` | `A_config_flow_runs_from_start_to_finish_in_the_pool` and `A_flow_continues_after_the_pool_is_killed_between_two_steps` |
 | Configuration ended | `plugin.config.ended` | `An_end_hook_reaches_the_type_s_factory` |
@@ -2466,8 +2465,8 @@ backend.
 ### A pooled plugin's HTTP egress
 
 A binding whose host services hold `IHttpEgress`, which is to say whose grant holds `http.outbound`, has the vended
-client in the pool. `plugin.create` for an instance and `plugin.scope.open` for a type scope name `tls.trust` and, when
-the host services hold `IHttpEgress`, `http.egress` among the facades and carry the binding's proxy settings: the
+client in the pool. `plugin.create` for an instance and `plugin.scope.open` for a type scope name `http.egress` among
+the facades, and `tls.trust` when the host services hold `IHostTlsTrust`, and carry the binding's proxy settings: the
 proxy's host and port, the user name (the binding's subject id: the instance id or the scope's subject id), the
 password, the connect timeout and the cap of the client's response buffer. The backend opens the credentials before it
 binds, so no host call and no plugin code runs before they exist, and every way a start or an open ends without a

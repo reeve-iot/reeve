@@ -8,6 +8,17 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 
 ### Added
 
+- Each backend replica starts a `Reeve.PluginHost` child process, the default pool, talks to it over two anonymous
+  pipes and restarts it with a growing delay when it ends. It runs no plugin unless a type is listed in
+  `Plugins:Pools:Default:Types`, described in the next entry. The backend refuses to start when
+  `Reeve.PluginHost.dll` is missing from its directory or a `Plugins:Pools:Default` setting is out of range; the
+  image ships the file and the defaults need no configuration. See
+  [configuration](docs/operations/configuration.md#the-default-pool-process).
+- `Plugins:Pools:Default:Types` names plugin types whose instances run in the default pool instead of the backend. A
+  pooled instance has the baseline host services (logging, audit, device events, issues, data protection) and is
+  restarted when the pool process is lost; the entries below list what else a pooled type carries. Nothing is listed by
+  default, so every plugin loads into the backend as before. See
+  [the default pool process](docs/architecture/plugins.md#the-default-pool-process).
 - A plugin that runs in the default pool has the host facades its grant holds: device read, control and event
   contribution, scenes, settings, OAuth tokens and refresh context, the distributed cache, push devices, workload
   commands, observation and endpoint resolution, and peer calls in both directions. `TryGet<T>()` answers `null`
@@ -92,9 +103,7 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   changes for a plugin in the backend as for one in the pool.
 - The warnings about resolving an installed plugin's assembly, such as "Part 1: could not resolve DB-pinned installed
   version", are written under the log category `Reeve.Infrastructure.Plugins.InstalledAssemblyPaths` instead of
-  `Reeve.Infrastructure.Plugins.PluginInstanceManager`. The pool's log lines about egress limits, host calls and handles
-  say "the binding subject" where they said "the plugin instance", because a type scope has a subject that is not an
-  instance.
+  `Reeve.Infrastructure.Plugins.PluginInstanceManager`.
 
 ### Removed
 
@@ -139,20 +148,6 @@ Upgrading from 1.1.0:
   `restricted` Pod Security Standard refuses them; `baseline` allows them.
 - Pre-flight refuses a plugin build that uses a type of a host-shared assembly the host does not provide, with
   `preflight_host_type_missing` naming each type, instead of letting it fail with a `TypeLoadException` at first use.
-
-- Each backend replica starts a `Reeve.PluginHost` child process, the default pool, talks to it over two anonymous
-  pipes and restarts it with a growing delay when it ends. It runs no plugin unless a type is listed in
-  `Plugins:Pools:Default:Types`, described in the next entry. The backend refuses to start when
-  `Reeve.PluginHost.dll` is missing from its directory or a `Plugins:Pools:Default` setting is out of range; the
-  image ships the file and the defaults need no configuration. See
-  [configuration](docs/operations/configuration.md#the-default-pool-process).
-- `Plugins:Pools:Default:Types` names plugin types whose instances run in the default pool instead of the backend. A
-  pooled instance has the baseline host services (logging, audit, device events, issues, data protection) and is
-  restarted when the pool process is lost. This release carries only its driver, output and notification capabilities:
-  it does not drain state across a reload, and discovery, onboarding, peer calls, HTTP endpoints, views, flows, drain
-  and camera sources of a listed type are not available. Nothing is listed by default, so every plugin loads into the
-  backend as before. See
-  [the default pool process](docs/architecture/plugins.md#the-default-pool-process).
 
 ### Changed
 

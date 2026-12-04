@@ -567,10 +567,10 @@ backend in these ways.
   in a WASM trigger, and its category is `WorkflowTrigger.<plugin type id>`. A client your trigger builds itself reaches
   the network from the pool process, as it does from the backend.
 - The runner gives your `StartAsync` its usual 5 s, and in a pool they also cover the opening of your scope, so the
-  first arm after a pool restart, which loads your assembly in the new process, can run out of them and is tried
-  again at the next pass. With no pool running the arm fails at once, and a pool that
-  restarts has each of its triggers armed again with a new `Create` and `StartAsync`, without an alert while it comes
-  back. A `StartAsync` that never returns is tried again at every pass and each try stays in the pool until it restarts.
+  first arm after a pool restart, which loads your assembly in the new process, can run out of them and is tried again
+  at the next pass. With no pool running the arm fails at once, and a pool that restarts has each of its triggers armed
+  again with a new `Create` and `StartAsync`, without an alert while it comes back. A `StartAsync` that never returns is
+  tried again at every pass and each try stays in the pool until it restarts.
 - After a pool restart the old trigger's `StopAsync` is never called, because its process died, and the new trigger is
   created and started without it. Whatever your `StartAsync` registers elsewhere, such as a subscription at a remote
   service, must tolerate being registered a second time.
