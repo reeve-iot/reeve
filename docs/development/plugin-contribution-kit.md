@@ -51,9 +51,15 @@ whose `capabilities[]` is already populated.
 ```bash
 dotnet new reeve-plugin --kind=Input --name=MyWeatherInput --companyName=Acme
 cd MyWeatherInput
+dotnet tool restore
 dotnet build
 dotnet test tests/
 ```
+
+The generated project pins `Reeve.PluginDev` in `.config/dotnet-tools.json`, and every build runs
+`reeve-plugindev declare` on the copy of `reeve-plugin.json` in the build output. That copy gains the `declared`
+section the backend reads from your code; the manifest in the project is not written. A build without the restored
+tool fails and names `dotnet tool restore`.
 
 The project builds `Reeve.Plugins.MyWeatherInput.dll`. The smoke test under `tests/` uses the `PluginHarness`
 (from `Reeve.PluginAuthoring.TestKit`) to load your DLL in-process, in a load context of its own, and assert that
