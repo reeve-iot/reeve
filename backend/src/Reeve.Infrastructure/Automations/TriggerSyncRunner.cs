@@ -293,7 +293,8 @@ public sealed class TriggerSyncRunner(
                 if (_activeTriggers.TryGetValue(trigger.Id, out var existing))
                 {
                     if (existing.Identity == new ArmedTriggerIdentity(trigger.TriggerTypeId, trigger.ConfigurationJson)
-                        && triggerRegistry.Find(trigger.TriggerTypeId) is not null)
+                        && triggerRegistry.Find(trigger.TriggerTypeId) is not null
+                        && existing.Plugin is not ILosableTrigger { IsLost: true })
                     {
                         existing.LastKnownRun = trigger.RunParameters;
                         continue;

@@ -178,7 +178,7 @@ internal sealed class PooledPartsRig : IDisposable
         IReadOnlyList<PooledPartsOwner>? bootOwners = null, IPooledPluginTypes? types = null, bool safeMode = false) =>
         new(
             types ?? Types, Paths, TestTypeRegistry.Create(), Blocks, TriggerTypes, Reloader, Ledger, Records, Replicas,
-            new SafeModeState(safeMode, safeMode ? "test" : null), Time, Gate, Log, bootOwners ?? []);
+            new SafeModeState(safeMode, safeMode ? "test" : null), Time, Gate, InertTriggerServices.Create(), Log, bootOwners ?? []);
 
     public PluginLoader Loader(params string[] pooledTypes) =>
         new(

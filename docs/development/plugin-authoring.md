@@ -321,11 +321,12 @@ marker and a removal shows no notice, and its delivery is logged as failed and n
 
 A pooled instance offers no camera or WebRTC source, no adapter ingest or observation and no drain, so a type that
 needs one stays off the pool list. The alert subscribers of a pooled type load and run in the backend, not in the
-pool, and its trigger types are registered in the backend from the pool's description, under the rule that the id of a
-trigger type is its plugin's own (see [Triggers](../reference/automation-and-workflows.md#triggers)); its workflow
-blocks (see [blocks of a pooled type](#blocks-of-a-pooled-type)), configuration flows, repair flows and instance
-action flows run in the pool, and a flow step there sees the same host services as in process except the ones that
-belong to an instance (see "Multi-step configuration"). Keep long-lived connections in the instance.
+pool. Its trigger types are registered in the backend from the pool's description, under the rule that the id of a
+trigger type is its plugin's own (see [Triggers](../reference/automation-and-workflows.md#triggers)), and its triggers
+(see [triggers of a pooled type](#triggers-of-a-pooled-type)), workflow blocks (see [blocks of a pooled
+type](#blocks-of-a-pooled-type)), configuration flows, repair flows and instance action flows run in the pool. A flow
+step there sees the same host services as in process except the ones that belong to an instance (see "Multi-step
+configuration"). Keep long-lived connections in the instance.
 
 ### Reporting plugin issues
 
@@ -509,6 +510,26 @@ description the pool reads, so they differ from the same blocks in the backend i
 - One block whose shape is invalid, with a port type the platform does not know, an alias or a reserved name, keeps all
   blocks of the plugin out, as it does in the backend, while a block the block registry refuses, such as one that
   controls flow, or one whose input and output ports share a name, is refused alone.
+
+### Triggers of a pooled type
+
+The triggers of a plugin listed in `Plugins:Pools:Default:Types` run in the pool: the backend registers their types from
+the description the pool reads and arms each trigger in a scope of its own, so they differ from the same triggers in the
+backend in these ways.
+
+- The `CancellationToken` your `StartAsync` receives lives until the trigger is stopped or its scope closes. In the
+  backend it is not cancelled when the trigger is stopped; in the pool it is cancelled before `StopAsync` is called.
+- Your `ILogger` is the only host service of the scope: there is no facade, no egress gate and no other capability, as
+  in a WASM trigger, and its category is `WorkflowTrigger.<plugin type id>`. A client your trigger builds itself reaches
+  the network from the pool process, as it does from the backend.
+- The runner gives your `StartAsync` its usual 5 s. With no pool running the arm fails at once, and a pool that
+  restarts has each of its triggers armed again with a new `Create` and `StartAsync`, without an alert while it comes
+  back.
+- A fire after the stop began is dropped and the call returns normally. Fires of one trigger reach the backend in the
+  order you made them.
+- A `DateTime` or `DateTimeOffset` value in a fire payload is dropped and logged at Warning naming the key, and the run
+  it wakes carries no note of it (in the backend the payload bounds write the reason into the run). Send a date as an
+  ISO string or a number. A date inside a nested object crosses as its ISO text.
 
 ## Adapter frames on every replica
 

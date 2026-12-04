@@ -220,6 +220,12 @@ Each trigger's `StartAsync` gets 5 s. A start that throws or times out writes an
 abandoned start is never armed and cannot fire an automation. A start that never finishes leaves the trigger unarmed
 until the process restarts, and System status shows `automation.trigger_unarmed` (see [Traps](#traps)).
 
+A trigger of a plugin that runs in a pool is armed again after its pool restarted. The restart ends the trigger's scope
+in the pool, and the next sync after a pool is published again stops the lost trigger and starts a new one in the same
+pass. A start while no pool is published fails at once instead of waiting for one, so a restart that outlasts a pass
+leaves the trigger unarmed until the pass after the pool is back, and System status shows `automation.trigger_unarmed`
+only under the same bound as any failed start (30 s and two passes).
+
 ### Trigger types
 
 | Trigger | Fires on |

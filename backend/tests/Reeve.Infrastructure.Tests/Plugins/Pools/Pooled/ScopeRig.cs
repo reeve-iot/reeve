@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
+using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
@@ -52,19 +53,34 @@ internal sealed class ScopeRig : IAsyncDisposable
         loggers = LoggerFactory.Create(builder => builder.AddProvider(Logs).SetMinimumLevel(LogLevel.Trace));
         replicas = new ObservedReplicas(() => Supervisor.Supervisor, target => CallFault?.Invoke(target));
         var calls = new PoolCalls(() => replicas);
-        var leases = new PooledLeases(calls, Options.Create(new ClusterMutexOptions()), new FakeTimeProvider(), NullLogger<PooledLeases>.Instance, new FakeHostLifetime());
+        var leases = new PooledLeases(calls, Options.Create(new ClusterMutexOptions()), new FakeTimeProvider(), NullLogger<PooledLeases>.Instance, Lifetime);
         var hostEndpoints = new HostEndpoints(Bindings, NullLogger<HostEndpoints>.Instance);
+        ReplicaWaits = new CountingReplicas(replicas);
+        Arms = new PooledTriggerArms(() => ReplicaWaits, Reloader, Lifetime, NullLogger<PooledTriggerArms>.Instance);
         Supervisor = new SupervisorRig(
             options => options.HeartbeatSeconds = SessionHeartbeatSeconds,
             new LeaseHostEndpoints(hostEndpoints, leases),
             new DataHostEndpoints(hostEndpoints, Bindings),
             new DeviceHostEndpoints(hostEndpoints),
             new StorageHostEndpoints(hostEndpoints, Handles),
-            new BlockHostEndpoints(hostEndpoints, Handles));
+            new BlockHostEndpoints(hostEndpoints, Handles),
+            new TriggerHostEndpoints(hostEndpoints, Arms));
         Scopes = new PooledScopes(new ListedTypes(listed), replicas, calls, Bindings, parts.Access, loggers.CreateLogger<PooledScopes>());
     }
 
     public SupervisorRig Supervisor { get; }
+
+    public FakeHostLifetime Lifetime { get; } = new();
+
+    public AutomationTriggerReloader Reloader { get; } = new();
+
+    public PooledTriggerArms Arms { get; }
+
+    public CountingReplicas ReplicaWaits { get; }
+
+    public IPoolReplicas Replicas => replicas;
+
+    public ILoggerFactory Loggers => loggers;
 
     public PooledEgressParts Parts { get; }
 
@@ -197,7 +213,9 @@ internal sealed class ScopeRig : IAsyncDisposable
             await CloseAsync(scope);
         }
 
+        Lifetime.Stop();
         await Supervisor.DisposeAsync();
+        Lifetime.Dispose();
         await Handles.DisposeAsync();
         await Parts.DisposeAsync();
         loggers.Dispose();
@@ -263,6 +281,52 @@ internal sealed class ScopeRig : IAsyncDisposable
 
         public Task<PluginPartsDescriptor> ResolvePartsAsync(string pluginTypeId, string assemblyPath, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
+    }
+
+    internal sealed class CountingReplicas(IPoolReplicas inner) : IPoolReplicas
+    {
+        private int waits;
+
+        private readonly object gate = new();
+        private readonly List<(int Count, TaskCompletionSource Signal)> waiters = [];
+
+        public int Waits => Volatile.Read(ref waits);
+
+        public Task WaitedAsync(int count)
+        {
+            lock (gate)
+            {
+                if (Waits >= count)
+                {
+                    return Task.CompletedTask;
+                }
+
+                var signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                waiters.Add((count, signal));
+                return signal.Task.WaitAsync(HangGuard);
+            }
+        }
+
+        public PoolReplica? TryGetLocal(string poolId) => inner.TryGetLocal(poolId);
+
+        public PoolReplica? Find(PoolReplicaId replicaId) => inner.Find(replicaId);
+
+        public Task<PoolReplica> WaitForLocalAsync(string poolId, CancellationToken cancellationToken)
+        {
+            lock (gate)
+            {
+                var reached = Interlocked.Increment(ref waits);
+                foreach (var waiter in waiters.Where(waiter => reached >= waiter.Count).ToList())
+                {
+                    waiters.Remove(waiter);
+                    waiter.Signal.TrySetResult();
+                }
+            }
+
+            return inner.WaitForLocalAsync(poolId, cancellationToken);
+        }
+
+        public void Abandon(PoolReplicaId replicaId, string reason) => inner.Abandon(replicaId, reason);
     }
 
     private sealed class ObservedReplicas(Func<IPoolReplicas> inner, Func<string, Exception?> fault) : IPoolReplicas

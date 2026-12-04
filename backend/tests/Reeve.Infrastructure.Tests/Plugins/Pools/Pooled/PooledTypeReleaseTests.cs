@@ -46,7 +46,7 @@ public sealed class PooledTypeReleaseTests : IDisposable
     public async Task A_release_unregisters_the_owner_s_trigger_types_before_it_releases_the_context()
     {
         var factory = new PooledTriggerFactory(
-            rig.Owner(), PooledTriggerFactoryTests.Descriptor("pool-fixture.one"), new PooledTriggerServices());
+            rig.Owner(), PooledTriggerFactoryTests.Descriptor("pool-fixture.one"), InertTriggerServices.Create());
         rig.TriggerTypes.TryRegisterOwned("pool-fixture", factory, out _);
         rig.TriggerTypes.Register(new PlainTriggerFactory("plain.one"));
         using var sync = rig.Reloader.SubscribeSyncRequests();

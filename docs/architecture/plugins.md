@@ -829,9 +829,10 @@ type](#flows-of-a-pooled-type)), and so do its workflow blocks
 [execution](#a-workflow-block-executes-in-a-type-scope)): `PoolEndpointSets.Types`, the list of endpoint sets that may
 call into scopes, holds `FlowTypeEndpoints`, `BlockTypeEndpoints` and `TriggerTypeEndpoints`. The workflow trigger types
 of a listed type are registered in the backend from the pool's description ([registration][trigger-registration]), and
-the pool arms and stops a trigger under a scope ([a workflow trigger runs in a type scope][trigger-scope]); the backend
-does not call those targets, so the trigger a pooled factory creates fails its start. The alert subscribers of a listed
-type run in the backend, and the pool answers no target that runs the code of an alert subscriber through a scope. The
+the pool arms and stops a trigger under a scope ([a workflow trigger runs in a type scope][trigger-scope]), which the
+backend's trigger lane calls for the trigger a pooled factory creates ([the backend arms a pooled
+trigger][trigger-backend]). The alert subscribers of a listed type run in the backend, and the pool answers no target
+that runs the code of an alert subscriber through a scope. The
 backend opens and closes a scope with three targets, each answered `PoolEmpty`: `plugin.scope.open` carries an
 `OpenScopeRequest` of the binding id, the subject id and a `ScopeGrant`, `plugin.scope.close` carries a `ScopeRef` of
 the binding id, and `plugin.type.release` carries a `TypeReleaseRequest` of the plugin type id. A scope is addressed by
@@ -1310,6 +1311,7 @@ each other. See [known limitations][pool-egress-limits] for the consequences for
 [pool-egress-limits]: security/known-limitations.md#a-plugin-in-the-default-pool-reaches-the-network-through-the-proxy-only-by-its-vended-client
 [trigger-registration]: #the-workflow-trigger-types-of-a-pooled-type-are-registered-from-the-description
 [trigger-scope]: #a-workflow-trigger-runs-in-a-type-scope
+[trigger-backend]: #the-backend-arms-a-pooled-trigger-in-a-type-scope
 
 ### A listed type starts through the pool
 
@@ -1340,8 +1342,9 @@ it. The proxy answers `IInputPlugin`, `INotificationSink`, `IOutputPlugin`, `IPe
 `IPluginNavigationProvider`, `IPluginDiagnostics`, `IPluginDiagnosticsView`, `IDeviceSourceRemovalHandler`,
 `IDiscoveryProvider`, `IDeviceOnboardingProvider` and `IHttpEndpointPlugin` from the contract names `plugin.create`
 reported, and answers null for every other interface. The alert subscribers of a pooled type load and run in the
-backend, and its trigger types are registered from the pool's description ([the workflow trigger types of a pooled
-type](#the-workflow-trigger-types-of-a-pooled-type-are-registered-from-the-description)). Its configuration, options,
+backend. Its trigger types are registered from the pool's description ([the workflow trigger types of a pooled
+type](#the-workflow-trigger-types-of-a-pooled-type-are-registered-from-the-description)) and its triggers run in the
+pool ([the backend arms a pooled trigger][trigger-backend]). Its configuration, options,
 repair and action flows run in the pool ([flows of a pooled
 type](#flows-of-a-pooled-type)), and its workflow blocks do not load in the backend: the pool describes them and the
 backend registers them from the description ([the workflow blocks of a pooled
@@ -1817,6 +1820,50 @@ type, never the exception message. A date inside a nested object crosses as its 
 The callback completes normally whatever the host call did, except that the caller's own cancelled token is thrown on: a
 fire the backend refused, a fire over the one-call limit and a fire after the scope closed are dropped, and where the
 scope's logger still works a Warning with the reason is logged, never the payload.
+
+### The backend arms a pooled trigger in a type scope
+
+The factory of a pooled trigger type creates a `PooledTriggerPlugin` for each arm the trigger sync lane builds. `Create`
+opens nothing; `StartAsync` is the arm. The lane's 5 s start bound, the abandon of a late start, the grant checks and
+the arm alert (`automation.trigger_unarmed`, after 30 s and two passes) apply to it as to any trigger. When the default
+pool has no published replica, `StartAsync` fails at once as `pool_not_running` and never waits for one. One waiter per
+pool asks the lanes for a sync when a replica is published; it outlives the arm that started it and ends when the host
+stops, so a relaunch re-arms the triggers without an alert.
+
+An armed trigger holds one type scope of its plugin type, opened with the owner's assembly path and the trigger's id as
+the scope's subject (the `__triggerId` of the configuration the lane passes). The scope's host services hold a logger
+only, with the category `WorkflowTrigger.<plugin type id>`: no facade and no egress gate, and every other member answers
+as the host services of a WASM trigger do, with a message that names a workflow trigger. A client the trigger builds
+itself reaches the network from the pool process, as it does from the backend. The plugin records the arm (the
+binding and the lane's `TriggerContext`) before it sends anything, because a trigger may fire before its arm call
+returns, and then sends `plugin.trigger.arm` with the decrypted configuration, the owner's user id, the owner
+`PoolOwners.Type` and a deadline of 30 s. A failed or cancelled arm call removes the record and starts the close of the
+scope, which stops and disposes whatever the pool kept, also an arm the pool answered after the lane gave up ([a
+workflow trigger runs in a type scope][trigger-scope]); the plugin keeps that one close, and its dispose awaits it,
+because the lane awaits an old arm's dispose before it starts the successor.
+
+`StopAsync` marks the arm stopped first and then sends `plugin.trigger.stop` with the same owner and a deadline of the
+lane's 30 s lifecycle budget plus 10 s. `DisposeAsync` removes the record and awaits the close of the scope. On a scope
+that is not running (it ended, or its replica is no longer published), both do their local part, send nothing and log
+nothing. The lane runs the arm, the stop and the close under its pass lock, as it does for every trigger; [the backend
+never blocks on a pool call](constraints.md#the-backend-never-blocks-on-a-pool-call) names it as the one serialized
+pass a pool call runs in.
+
+`TriggerHostEndpoints` answers `host.trigger.fire` through `HostEndpoints.Handle` for type bindings, with the subject
+id of the request as the subject, and finds the arm by the binding object. A binding that is not an armed trigger is
+refused `facade_not_granted` (the binding is not an armed trigger), and an instance binding is refused by the endpoint's
+kind check. A fire of an arm marked stopped is answered as a success and runs nothing. Otherwise the payload is read
+with `PoolJsonValues.ToClr` (a number is a `long` when it fits and a `double` otherwise, a null stays null) and the
+handler awaits the `TriggerContext.FireAsync` the lane built, which applies the lane's checks (abandon, eligibility,
+the owner's view, deduplication and the run gate) and the payload bounds. The handler takes no lock of the lane.
+
+A lost or replaced pool replica ends the scope: loss recovery unbinds the bindings of the replica and cancels the
+scope's `Ended` token. The callback marks the arm lost (`ILosableTrigger.IsLost`), asks the waiter above to wait for a
+replica and returns at once. At its next pass the lane treats an active arm that reports itself lost as an arm whose
+identity changed: it stops it (locally), disposes it and starts it again in the same pass. A restart that fails because
+the pool is not back yet is recorded as any failed start, is tried again at the next pass and raises its alert only
+after the existing bound; each such pass logs the failed start at Error until the waiter's sync finds the pool
+published.
 
 ### A pooled plugin's host services
 

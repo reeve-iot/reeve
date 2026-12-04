@@ -752,6 +752,7 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<Reeve.Application.Bootstrap.ISafeModeState>(),
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.PluginTypeActivationGate>(),
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTriggerServices>(),
             sp.GetRequiredService<ILogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsRegistrar>>(),
             sp.GetRequiredService<PluginLoadResult>().PooledPartsOwners));
         services.AddSingleton<Reeve.Infrastructure.Automations.Seams.IWorkflowBootHold>(

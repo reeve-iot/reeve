@@ -37,6 +37,7 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
     private readonly IPoolReplicas replicas;
     private readonly TimeProvider timeProvider;
     private readonly PluginTypeActivationGate activationGate;
+    private readonly PooledTriggerServices triggerServices;
     private readonly ILogger<PooledPartsRegistrar> logger;
     private readonly IReadOnlyList<PooledPartsOwner> bootOwners;
     private readonly Lock sync = new();
@@ -58,6 +59,7 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
         ISafeModeState safeMode,
         TimeProvider timeProvider,
         PluginTypeActivationGate activationGate,
+        PooledTriggerServices triggerServices,
         ILogger<PooledPartsRegistrar> logger,
         IReadOnlyList<PooledPartsOwner> bootOwners)
     {
@@ -72,6 +74,7 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
         this.replicas = replicas;
         this.timeProvider = timeProvider;
         this.activationGate = activationGate;
+        this.triggerServices = triggerServices;
         this.logger = logger;
         this.bootOwners = bootOwners;
         foreach (var owner in bootOwners)
@@ -241,7 +244,6 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
             ? NativeBlockSwap.PooledRefusal(owner.PluginTypeId, version, blockRefusal, declared, blockRegistry, ledger, records, logger, retiresOwnedBlocks: true)
             : NativeBlockSwap.PreparePooled(
                 owner.PluginTypeId, version, described.Blocks, described.Refused, declared, blockRegistry, ledger, records, logger);
-        var triggerServices = new PooledTriggerServices();
         var triggerFactories = described.Triggers
             .Select(descriptor => new PooledTriggerFactory(owner, descriptor, triggerServices))
             .ToArray();

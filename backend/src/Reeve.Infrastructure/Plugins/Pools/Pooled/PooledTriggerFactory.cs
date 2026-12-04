@@ -1,10 +1,11 @@
+using Microsoft.Extensions.Logging;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Plugins;
 using ReeveWorkflow.Abstractions;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
-internal sealed record PooledTriggerServices;
+internal sealed record PooledTriggerServices(IPooledScopes Scopes, PooledBindings Bindings, IPoolReplicas Replicas, PooledTriggerArms Arms, ILoggerFactory Loggers);
 
 internal sealed class PooledTriggerFactory : ITriggerPluginFactory
 {
@@ -38,15 +39,6 @@ internal sealed class PooledTriggerFactory : ITriggerPluginFactory
 
     public IReadOnlyCollection<TriggerPayloadField> FirePayloadSchema => firePayloadSchema;
 
-    public ITriggerPlugin Create(IReadOnlyDictionary<string, string> config) => new UnavailableTrigger();
-
-    private sealed class UnavailableTrigger : ITriggerPlugin
-    {
-        public Task StartAsync(TriggerContext context, CancellationToken cancellationToken) =>
-            throw new NotSupportedException("A trigger of a plugin type that runs in a pool cannot be armed yet.");
-
-        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-    }
+    public ITriggerPlugin Create(IReadOnlyDictionary<string, string> config) =>
+        new PooledTriggerPlugin(Owner, TriggerTypeId, config, Services);
 }

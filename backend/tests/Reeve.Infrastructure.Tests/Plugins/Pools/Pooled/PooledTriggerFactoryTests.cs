@@ -36,7 +36,7 @@ public sealed class PooledTriggerFactoryTests
     {
         var descriptor = Descriptor();
 
-        var factory = new PooledTriggerFactory(Owner, descriptor, new PooledTriggerServices());
+        var factory = new PooledTriggerFactory(Owner, descriptor, InertTriggerServices.Create());
 
         factory.Owner.Should().BeSameAs(Owner);
         factory.TriggerTypeId.Should().Be(descriptor.TriggerTypeId);
@@ -52,7 +52,7 @@ public sealed class PooledTriggerFactoryTests
     public void The_sensitive_field_names_the_config_protector_reads_come_from_the_description()
     {
         var registry = new TriggerPluginRegistry([], []);
-        registry.TryRegisterOwned(Owner.PluginTypeId, new PooledTriggerFactory(Owner, Descriptor(), new PooledTriggerServices()), out _);
+        registry.TryRegisterOwned(Owner.PluginTypeId, new PooledTriggerFactory(Owner, Descriptor(), InertTriggerServices.Create()), out _);
         var protector = new TriggerConfigProtector(
             new EphemeralDataProtectionProvider(), registry, NullLogger<TriggerConfigProtector>.Instance, new KnownSecretRegistry());
 
