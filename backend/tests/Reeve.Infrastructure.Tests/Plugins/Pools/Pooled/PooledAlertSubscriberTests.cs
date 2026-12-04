@@ -237,7 +237,7 @@ public sealed class PooledAlertSubscriberTests
     }
 
     [Fact]
-    public async Task PublishAsync_returns_while_the_pump_waits_for_a_replica()
+    public async Task OnAlertRaisedAsync_returns_while_the_pump_waits_for_a_replica()
     {
         await using var rig = await PooledAlertRig.StartAsync();
         var subscriber = rig.NewSubscriber();

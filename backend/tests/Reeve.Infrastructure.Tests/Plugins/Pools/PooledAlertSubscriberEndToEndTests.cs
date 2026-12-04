@@ -89,19 +89,29 @@ public sealed class PooledAlertSubscriberEndToEndTests
     [Fact]
     public async Task An_alert_raised_between_the_kill_and_the_relaunch_is_delivered_after_the_relaunch()
     {
-        await using var rig = await PooledBlockEngineRig.StartLiveAsync();
+        var clock = new ObservedTimeProvider();
+        await using var rig = await PooledBlockEngineRig.StartLiveAsync(clock);
         var bus = rig.Live!.Bus;
-        await bus.PublishAsync(PooledAlertRig.Alert("audit", "before"));
+        await bus.PublishAsync(PooledAlertRig.Alert("audit", "before")).WaitAsync(Guard);
         await rig.Audit.WaitForAsync("subscriber.before");
         var killed = await rig.Container.ReplicaAsync();
         var lost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         killed.Lost.Register(() => lost.TrySetResult());
+        var restartTimers = clock.CreatedCount(PoolHostContainer.RestartDelay);
 
         PooledBlockEngineRig.KillPool(killed);
         await lost.Task.WaitAsync(Guard);
-        await bus.PublishAsync(PooledAlertRig.Alert("audit", "between"));
-        await rig.Audit.WaitForAsync("subscriber.between");
+        await clock.WaitForTimerAsync(PoolHostContainer.RestartDelay, restartTimers + 1);
+        var boundTimers = clock.CreatedCount(PooledAlertSubscriber.DeliveryBound);
+        await bus.PublishAsync(PooledAlertRig.Alert("audit", "between")).WaitAsync(Guard);
+        await clock.WaitForTimerAsync(PooledAlertSubscriber.DeliveryBound, boundTimers + 1);
+        rig.Audit.Actions.Should().NotContain("subscriber.between", "no replica is published before the restart delay ends");
+        clock.Advance(PoolHostContainer.RestartDelay);
+        await bus.PublishAsync(PooledAlertRig.Alert("audit", "after")).WaitAsync(Guard);
+        await rig.Audit.WaitForAsync("subscriber.after");
 
+        rig.Audit.Actions.Where(action => action.StartsWith("subscriber.", StringComparison.Ordinal)).Should().Equal(
+            ["subscriber.before", "subscriber.between", "subscriber.after"]);
         (await rig.Container.ReplicaAsync()).ReplicaId.Should().NotBe(killed.ReplicaId);
     }
 

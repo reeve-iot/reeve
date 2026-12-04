@@ -598,7 +598,8 @@ these ways.
 - Delivery is queued: `PublishAsync` returns before your subscriber ran, and the alerts of one subscriber reach it in
   the order they were raised.
 - At most 64 alerts wait for one subscriber, and one delivery has 30 seconds.
-- An alert raised while the pool is down waits for the pool's relaunch for up to 30 seconds and is dropped after that.
+- An alert raised before a pool replica is published waits for one, up to 30 seconds once it is next in line, and is
+  dropped after that.
   An alert raised while the queue is full or while the subscriber is replaced does not reach it.
 - An alert reaches your subscriber at most once: a delivery that was running when the pool died, one that threw and one
   that took longer than 30 seconds are not repeated.

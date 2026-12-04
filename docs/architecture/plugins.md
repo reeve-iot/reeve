@@ -2192,12 +2192,12 @@ running, it opens a type scope for the owner with the slot's facade and activate
 once for the scope, and then delivers (`plugin.alert.deliver`); each of the three calls is bound by 30 s and the pump's
 calls share one token. When no replica of the default pool is published, for example between a pool's loss and its
 relaunch, the pump waits for one for at most `PooledAlertSubscriber.DeliveryBound` (30 s, measured with the
-subscriber's `TimeProvider`) for that alert, while the alerts behind it stay queued; the wait ends when the subscriber
-is retired. When the bound passes with no replica the alert is dropped with a Warning. A failed
-open, activation or delivery drops that alert and logs a Warning with the owner, the class, the issue code, the
-failure's code and the exception's type, never the pool's message, which is the subscriber's exception text and can
-quote the alert; the next alert tries again, with a new scope when the activation failed or the pool was lost. An ended
-scope is closed in the background.
+subscriber's `TimeProvider`) for that alert, while the alerts behind it stay queued; the bound covers the wait until a
+replica is published, and the wait ends when the subscriber is retired. When the bound passes with no replica the alert
+is dropped with a Warning. A failed open, activation or delivery drops that alert and logs a Warning with the owner, the
+class, the issue code, the failure's code and the exception's type, never the pool's message, which is the subscriber's
+exception text and can quote the alert; the next alert tries again, with a new scope when the activation failed or the
+pool was lost. An ended scope is closed in the background.
 
 When the slot's built subscriber is retired, by a replace, a permission rebuild, a withdrawal or the bus's disposal, the
 bus waits for the deliveries in progress on the slot, which for a pooled slot are the enqueues, then awaits the

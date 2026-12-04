@@ -128,16 +128,19 @@ internal sealed partial class PooledBlockEngineRig : IAsyncDisposable
     }
 
     public static Task<PooledBlockEngineRig> StartAsync(params (string TypeId, string AssemblyPath)[] owners) =>
-        StartAsync(false, owners);
+        StartAsync(false, null, owners);
 
     public static Task<PooledBlockEngineRig> StartLiveAsync(params (string TypeId, string AssemblyPath)[] owners) =>
-        StartAsync(true, owners);
+        StartAsync(true, null, owners);
 
-    private static async Task<PooledBlockEngineRig> StartAsync(bool live, (string TypeId, string AssemblyPath)[] owners)
+    public static Task<PooledBlockEngineRig> StartLiveAsync(TimeProvider clock, params (string TypeId, string AssemblyPath)[] owners) =>
+        StartAsync(true, clock, owners);
+
+    private static async Task<PooledBlockEngineRig> StartAsync(bool live, TimeProvider? clock, (string TypeId, string AssemblyPath)[] owners)
     {
         var chosen = owners.Length == 0 ? [(FixtureTypeId, FixturePath)] : owners;
         var store = Substitute.For<IPluginTypeDescriptorStore>();
-        var container = PoolHostContainer.Build(new PoolHostContainerOptions(store, [.. chosen.Select(owner => owner.TypeId)]));
+        var container = PoolHostContainer.Build(new PoolHostContainerOptions(store, [.. chosen.Select(owner => owner.TypeId)]) { Clock = clock });
         var rig = new PooledBlockEngineRig(
             container, [.. chosen.Select(owner => new PooledPartsOwner(owner.TypeId, owner.AssemblyPath, "1.0.0", PluginManifestPermissions.Empty))], live);
         try
