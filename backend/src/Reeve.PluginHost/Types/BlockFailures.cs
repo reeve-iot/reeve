@@ -64,6 +64,6 @@ internal static class BlockFailures
             data[BlockFaults.WorkflowCodeKey] = workflowCode;
         }
 
-        return new PoolCallException(BlockFaults.Failed, PoolCallLimits.CutMessage(exception.Message), data);
+        return new PoolCallException(BlockFaults.Failed, exception.Message, data);
     }
 }

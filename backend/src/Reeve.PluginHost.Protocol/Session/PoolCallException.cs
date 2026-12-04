@@ -6,8 +6,8 @@ public sealed class PoolCallException : Exception
 {
     private static readonly IReadOnlyDictionary<string, string> NoData = new Dictionary<string, string>();
 
-    public PoolCallException(string code, string message, IReadOnlyDictionary<string, string>? data = null)
-        : base(message)
+    public PoolCallException(string code, string message, IReadOnlyDictionary<string, string>? data = null, Exception? innerException = null)
+        : base(message, innerException)
     {
         Code = code;
         Data = data is { Count: > 0 } ? new Dictionary<string, string>(data) : NoData;

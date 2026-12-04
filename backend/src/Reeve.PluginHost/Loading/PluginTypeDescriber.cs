@@ -18,51 +18,35 @@ public sealed class PluginTypeDescriber(ILogger? logger = null)
 
     public PluginTypeDescriptor Describe(DescribeTypeRequest request)
     {
-        var missing = HostTypeCheck.Missing(request.AssemblyPath);
-        if (missing.Count > 0)
-        {
-            throw new PoolCallException(
-                PluginCallCodes.HostTypeMissing,
-                $"The plugin uses {string.Join(", ", missing)}, which this host does not provide; install a release built for this host.");
-        }
-
-        var context = CreateContext(request.AssemblyPath);
+        PoolPluginLoadContext? context = null;
         try
         {
+            var missing = HostTypeCheck.Missing(request.AssemblyPath);
+            if (missing.Count > 0)
+            {
+                throw new PoolCallException(
+                    PluginCallCodes.HostTypeMissing,
+                    $"The plugin uses {string.Join(", ", missing)}, which this host does not provide; install a release built for this host.");
+            }
+
+            context = PoolPluginLoadContext.Open(request.AssemblyPath, "describe-" + Guid.NewGuid().ToString("N"));
             ContextUsed?.Invoke(context);
             return DescribeIn(context, request);
         }
+        catch (PoolCallException exception) when (PoolFactoryScan.ReportNotLoadable(exception, logger))
+        {
+            throw;
+        }
         finally
         {
-            context.Retire();
-        }
-    }
-
-    private static PoolPluginLoadContext CreateContext(string assemblyPath)
-    {
-        try
-        {
-            return new PoolPluginLoadContext(assemblyPath, "describe-" + Guid.NewGuid().ToString("N"));
-        }
-        catch (Exception exception)
-        {
-            throw NotLoadable(assemblyPath, exception);
+            context?.Retire();
         }
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private PluginTypeDescriptor DescribeIn(PoolPluginLoadContext context, DescribeTypeRequest request)
     {
-        Assembly assembly;
-        try
-        {
-            assembly = context.LoadFromAssemblyPath(Path.GetFullPath(request.AssemblyPath));
-        }
-        catch (Exception exception) when (exception is IOException or BadImageFormatException or UnauthorizedAccessException or ArgumentException)
-        {
-            throw NotLoadable(request.AssemblyPath, exception);
-        }
-
+        var assembly = context.LoadPluginAssembly(request.AssemblyPath);
         PoolFactoryScan.ReportPartialLoad(assembly, logger);
 
         var factory = PoolFactoryScan.FindOrNone(assembly, request.PluginTypeId);
@@ -184,7 +168,4 @@ public sealed class PluginTypeDescriber(ILogger? logger = null)
             matcher.Type,
             new Dictionary<string, string>(matcher.Criteria),
             matcher.Prefill is null ? null : new Dictionary<string, string>(matcher.Prefill));
-
-    private static PoolCallException NotLoadable(string assemblyPath, Exception exception) =>
-        new(PluginCallCodes.AssemblyNotLoadable, $"The assembly {assemblyPath} cannot be loaded: {exception.Message}");
 }

@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Instances;
+using Reeve.PluginHost.Loading;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using ReeveWorkflow.Abstractions;
@@ -74,9 +75,7 @@ internal sealed class BlockTypeEndpoints : IPoolTypeEndpoints
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
-                throw new PoolCallException(
-                    PluginCallCodes.FactoryFailed,
-                    PoolCallLimits.CutMessage($"The registration {registration.GetType().FullName} of the plugin type {context.PluginTypeId} failed to list its blocks: {exception.GetBaseException().Message}"));
+                throw PoolFactoryScan.RegistrationFailed(registration.GetType(), exception);
             }
         }
 

@@ -121,10 +121,21 @@ public static partial class PoolFactoryScan
         }
         catch (Exception exception)
         {
-            throw new PoolCallException(
-                PluginCallCodes.FactoryFailed,
-                $"The registration {type.FullName} failed: {exception.GetBaseException().Message}");
+            throw RegistrationFailed(type, exception);
         }
+    }
+
+    internal static PoolCallException RegistrationFailed(Type registration, Exception exception) =>
+        new(PluginCallCodes.FactoryFailed, $"The registration {registration.FullName} failed: {exception.GetBaseException().Message}");
+
+    internal static bool ReportNotLoadable(PoolCallException exception, ILogger logger)
+    {
+        if (exception.Code == PluginCallCodes.AssemblyNotLoadable && exception.InnerException is { } cause)
+        {
+            LogNotLoadable(logger, cause, exception.Message);
+        }
+
+        return false;
     }
 
     private static string ReadId(IPluginFactory factory)
@@ -140,6 +151,9 @@ public static partial class PoolFactoryScan
                 $"The factory {factory.GetType().FullName} failed to report its type id: {exception.GetBaseException().Message}");
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Refusal}")]
+    private static partial void LogNotLoadable(ILogger logger, Exception exception, string refusal);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "partial type load: {Count} type(s) could not be loaded in {Assembly} ({Cause})")]
     private static partial void LogPartialTypeLoad(ILogger logger, int count, string? assembly, string cause);

@@ -234,9 +234,10 @@ public sealed partial class PoolTypeHost(IPoolCaller host, PoolInstanceHost inst
             return found;
         }
 
-        var loadContext = PoolPluginLoadContext.Open(grant.AssemblyPath, $"Plugin.{grant.PluginTypeId}.type.{grant.AssemblySha256}");
+        PoolPluginLoadContext? loadContext = null;
         try
         {
+            loadContext = PoolPluginLoadContext.Open(grant.AssemblyPath, $"Plugin.{grant.PluginTypeId}.type.{grant.AssemblySha256}");
             ContextCreated?.Invoke(loadContext);
             var assembly = loadContext.LoadPluginAssembly(grant.AssemblyPath);
             PoolFactoryScan.ReportPartialLoad(assembly, logger);
@@ -251,9 +252,13 @@ public sealed partial class PoolTypeHost(IPoolCaller host, PoolInstanceHost inst
             created = true;
             return context;
         }
+        catch (PoolCallException exception) when (PoolFactoryScan.ReportNotLoadable(exception, logger))
+        {
+            throw;
+        }
         catch
         {
-            loadContext.Retire();
+            loadContext?.Retire();
             throw;
         }
     }

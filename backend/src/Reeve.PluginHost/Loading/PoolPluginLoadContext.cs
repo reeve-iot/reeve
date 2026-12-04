@@ -56,8 +56,11 @@ public sealed class PoolPluginLoadContext : AssemblyLoadContext
         FrameworkTypeCaches.Release();
     }
 
-    private static PoolCallException NotLoadable(string assemblyPath, Exception exception) =>
-        new(PluginCallCodes.AssemblyNotLoadable, $"The assembly {assemblyPath} cannot be loaded: {exception.Message}");
+    internal static PoolCallException NotLoadable(string assemblyPath, Exception exception) =>
+        new(
+            PluginCallCodes.AssemblyNotLoadable,
+            $"The assembly '{Path.GetFileName(assemblyPath)}' cannot be loaded ({exception.GetType().Name}).",
+            innerException: exception);
 
     protected override Assembly? Load(AssemblyName assemblyName)
     {

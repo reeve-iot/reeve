@@ -49,9 +49,7 @@ internal static class HostTypeCheck
         }
         catch (Exception exception) when (exception is IOException or BadImageFormatException or UnauthorizedAccessException or InvalidOperationException)
         {
-            throw new PoolCallException(
-                PluginCallCodes.AssemblyNotLoadable,
-                $"The assembly {Path.GetFileName(assemblyPath)} cannot be loaded.");
+            throw PoolPluginLoadContext.NotLoadable(assemblyPath, exception);
         }
 
         return missing.ToList();

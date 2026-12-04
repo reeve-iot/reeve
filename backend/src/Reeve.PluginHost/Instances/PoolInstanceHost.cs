@@ -305,6 +305,10 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
             services.Facades.Attach(plugin);
             return new PoolInstance(request.InstanceId, request.Grant.PluginTypeId, factory, plugin, context, services, slot, services.RefreshContexts.Forward, capabilities);
         }
+        catch (PoolCallException exception) when (PoolFactoryScan.ReportNotLoadable(exception, logger))
+        {
+            throw;
+        }
         catch
         {
             context?.Retire();

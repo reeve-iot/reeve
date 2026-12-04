@@ -88,6 +88,16 @@ public sealed class PluginTypeDescriberTests : IDisposable
     }
 
     [Fact]
+    public void A_missing_file_is_refused_by_its_file_name_and_no_directory()
+    {
+        var refusal = Assert.Throws<PoolCallException>(() =>
+            new PluginTypeDescriber().Describe(new DescribeTypeRequest(Path.Combine(_directory, "missing.dll"), "pool-fixture")));
+
+        refusal.Code.Should().Be(PluginCallCodes.AssemblyNotLoadable);
+        refusal.Message.Should().Be("The assembly 'missing.dll' cannot be loaded (FileNotFoundException).");
+    }
+
+    [Fact]
     public void A_file_that_is_not_an_assembly_is_refused()
     {
         var path = Path.Combine(_directory, "text.dll");

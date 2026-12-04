@@ -995,7 +995,11 @@ first open of such a pair loads the grant's assembly path into a new collectible
 and a load failure is answered as it is for an instance, `assembly_not_loadable`, and leaves no context behind. An
 assembly in which only some types cannot be loaded is not a load failure: as in the backend, the pool goes on with the
 types that loaded and logs the number of those that did not once per load; only an assembly none of whose types load is
-refused. Later opens of the pair reuse the context, so the scopes of one type share its statics and its registrations,
+refused. A text the pool sends names a file by its file name and an assembly by its simple name, never by a directory of the
+server: a file that cannot be loaded is answered `The assembly '<file name>' cannot be loaded (<exception type>).` and the
+exception itself is logged in the pool. A registration that fails reads `The registration <type> failed: <message>` for
+plugin types, blocks and triggers alike, and an alert subscriber that cannot be constructed names the subscriber and the
+cause. Later opens of the pair reuse the context, so the scopes of one type share its statics and its registrations,
 and an instance never uses a type context. The context creates each non-abstract class of the plugin's assembly that is
 assignable to a requested type once, with its parameterless constructor, and returns the same objects to every later
 request. A type context holds one factory object for its type, as the in-process loader does: it is found with the scan
