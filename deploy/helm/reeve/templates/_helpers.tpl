@@ -342,10 +342,6 @@ template:
           {{- if .Values.postgresql.external.useCnpgSecret }}
           {{- include "reeve.postgresql.cnpgEnv" . | nindent 10 }}
           {{- end }}
-          {{- /* No ProductImages entry is emitted here any more. The only component that ever needed one was
-                 device-discovery-helper, an image whose entire Dockerfile was `FROM busybox` plus a `USER`
-                 line; the probe now asks for upstream busybox by tag and sets the uid in the container config
-                 itself. The seam is still there for a component that actually carries Reeve code. */}}
           {{- include "reeve.backend.hostSecretEnv" (dict "root" . "serving" true) | trim | nindent 10 }}
           {{- if include "reeve.redis.passwordEnabled" . }}
           - name: Redis__Password_FILE

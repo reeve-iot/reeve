@@ -1189,9 +1189,9 @@ public sealed partial class PluginRepositoryService(
 
     internal const string BlockDeclarationRefusedReason = "block_declaration_refused";
 
-    internal static bool ShouldRejectReservedComponentImage(Guid repositoryId, Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentManifest? deployment)
+    internal static bool DeclaresComponentImage(Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentManifest? deployment)
     {
-        if (repositoryId == PluginGrant.BundledRepositoryId || deployment is null)
+        if (deployment is null)
         {
             return false;
         }
@@ -2610,7 +2610,7 @@ public sealed partial class PluginRepositoryService(
             await providerSwitchGate.EnsureNoneAsync(cancellationToken);
         }
 
-        if (ShouldRejectReservedComponentImage(repositoryId, manifest.Deployment))
+        if (DeclaresComponentImage(manifest.Deployment))
         {
             var reason = "invalid_manifest";
             await auditWriter.WriteAsync(
@@ -2619,7 +2619,7 @@ public sealed partial class PluginRepositoryService(
                 cancellationToken);
             throw new PluginInstallFailedException(
                 reason,
-                "image.component is reserved for bundled product workloads; an external plugin must pin its image via image.ref + image.digest.");
+                "image.component is not accepted; pin the image with image.ref and image.digest.");
         }
 
         if (repo.Provider == PluginRepositoryProvider.Oci)

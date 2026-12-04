@@ -27,7 +27,6 @@ const instance: PluginInstanceResponse = buildPluginInstance({
   instanceActions: [],
   views: [],
   manifestJson: null,
-  isSystem: false,
   installedVersion: '2.11.7',
 })
 

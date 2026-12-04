@@ -133,7 +133,6 @@ function stubInstance(overrides: { manifestJson?: string | null } = {}) {
     replicaId: null,
     createdAtUtc: new Date('2026-01-01').toISOString(),
     config: { LOG_LEVEL: 'info', devicePath: '/dev/ttyUSB0' },
-    isSystem: false,
     installedVersion: null,
     healthReplicaId: null,
     updateAvailable: false,

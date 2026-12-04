@@ -1,7 +1,5 @@
 using AwesomeAssertions;
-using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Workloads;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
 using Reeve.Workloads.Manifest;
 using Xunit;
@@ -12,10 +10,8 @@ public sealed class PluginRepositoryServiceComponentImageOriginGateTests
 {
     private static readonly IReadOnlyList<IWorkloadExtensionValidator> NoValidators = [];
 
-    private static readonly Guid ExternalRepositoryId = new("11111111-1111-1111-1111-111111111111");
-
     [Fact]
-    public void External_repository_with_component_image_is_REJECTED()
+    public void Release_with_component_image_is_REJECTED()
     {
         var deployment = new DeploymentManifest
         {
@@ -23,12 +19,12 @@ public sealed class PluginRepositoryServiceComponentImageOriginGateTests
             Workloads = [MakeComponentWorkload("agent", component: "discovery-host")],
         };
 
-        PluginRepositoryService.ShouldRejectReservedComponentImage(ExternalRepositoryId, deployment)
-            .Should().BeTrue("image.component is reserved for bundled product workloads — an external plugin declaring it must be rejected at install.");
+        PluginRepositoryService.DeclaresComponentImage(deployment)
+            .Should().BeTrue("no release may declare image.component; it must be rejected at install.");
     }
 
     [Fact]
-    public void External_repository_with_component_on_ANY_workload_is_REJECTED()
+    public void Release_with_component_on_ANY_workload_is_REJECTED()
     {
         var deployment = new DeploymentManifest
         {
@@ -40,25 +36,12 @@ public sealed class PluginRepositoryServiceComponentImageOriginGateTests
             ],
         };
 
-        PluginRepositoryService.ShouldRejectReservedComponentImage(ExternalRepositoryId, deployment)
-            .Should().BeTrue("a single workload using the reserved product-image form taints the external deployment.");
+        PluginRepositoryService.DeclaresComponentImage(deployment)
+            .Should().BeTrue("a single workload using the component image form taints the deployment.");
     }
 
     [Fact]
-    public void Bundled_repository_with_component_image_is_ALLOWED()
-    {
-        var deployment = new DeploymentManifest
-        {
-            SchemaVersion = 1,
-            Workloads = [MakeComponentWorkload("agent", component: "discovery-host")],
-        };
-
-        PluginRepositoryService.ShouldRejectReservedComponentImage(PluginGrant.BundledRepositoryId, deployment)
-            .Should().BeFalse("image.component is the intended form for bundled/system product workloads.");
-    }
-
-    [Fact]
-    public void External_repository_without_component_image_is_ALLOWED()
+    public void Release_without_component_image_is_ALLOWED()
     {
         var deployment = new DeploymentManifest
         {
@@ -66,14 +49,14 @@ public sealed class PluginRepositoryServiceComponentImageOriginGateTests
             Workloads = [MakeExternalWorkload("web")],
         };
 
-        PluginRepositoryService.ShouldRejectReservedComponentImage(ExternalRepositoryId, deployment)
-            .Should().BeFalse("an external plugin that pins its image via ref+digest is unaffected by the origin gate.");
+        PluginRepositoryService.DeclaresComponentImage(deployment)
+            .Should().BeFalse("a release that pins its image via ref+digest is unaffected by the gate.");
     }
 
     [Fact]
     public void A_non_deployment_plugin_is_ALLOWED()
     {
-        PluginRepositoryService.ShouldRejectReservedComponentImage(ExternalRepositoryId, deployment: null)
+        PluginRepositoryService.DeclaresComponentImage(deployment: null)
             .Should().BeFalse("a plugin with no deployment section has no workload image to gate.");
     }
 
@@ -98,7 +81,7 @@ public sealed class PluginRepositoryServiceComponentImageOriginGateTests
 
         var parsed = DeploymentManifestParser.Parse(doc.RootElement, NoValidators, out var errors);
 
-        errors.Should().BeEmpty("the parser is context-free — it accepts image.component structurally for both the bundled and external forms; the origin decision belongs to the install choke point.");
+        errors.Should().BeEmpty("the parser is context-free — it accepts image.component structurally; refusing it belongs to the install and the preview.");
         parsed!.Workloads[0].Image.Component.Should().Be("discovery-host");
         parsed.Workloads[0].Image.Ref.Should().BeEmpty();
     }

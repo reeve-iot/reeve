@@ -31,6 +31,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 WASM = os.path.join(REPO, "backend", "tests", "Fixtures", "wasm")
 SWITCH_KEY = "switch.channels[1].isOn"
+REMOVED_UNIT_KINDS = {"system-plugin-bootstrap"}
 SWITCH_PLUGIN = "roll.switch-endpoint"
 SWITCH_SOURCE = "endpoint-switch-1"
 COMPOSE_FILES = ["deploy/docker-compose.yml", "deploy/docker-compose.multi.yml", "deploy/docker-compose.roll.yml"]
@@ -403,9 +404,11 @@ class Run:
             rows = self.stack.psql("SELECT DISTINCT kind FROM reeve_cluster.owned")
             self.owned_baseline = {r for r in rows.splitlines() if r}
             return True, f"baseline: {len(self.old_caps)} unit capabilities, {len(self.owned_baseline)} owned kinds"
+        removed = {f"unit:{kind}" for kind in REMOVED_UNIT_KINDS}
+        expected = self.old_caps - removed
         for rid, c in caps.items():
-            if members[rid][1] == new_stamp and not self.old_caps <= c:
-                return False, f"{rid} lacks {sorted(self.old_caps - c)}"
+            if members[rid][1] == new_stamp and not expected <= c:
+                return False, f"{rid} lacks {sorted(expected - c)}"
         rows = self.stack.psql("SELECT kind, key, owner_replica FROM reeve_cluster.owned")
         seen = set()
         for row in filter(None, rows.splitlines()):
@@ -413,9 +416,13 @@ class Run:
             if (kind, key) in seen:
                 return False, f"two rows for {kind}/{key}"
             seen.add((kind, key))
+            if kind in REMOVED_UNIT_KINDS:
+                continue
             if kind in self.owned_baseline and owner and (owner not in caps or f"unit:{kind}" not in caps[owner]):
                 return False, f"{kind}/{key} is owned by {owner}, a member without that capability"
-        return True, "capabilities additive; every owned kind has an owner holding its capability"
+        held = sorted(REMOVED_UNIT_KINDS & {c.removeprefix("unit:") for c in self.old_caps} | REMOVED_UNIT_KINDS & self.owned_baseline)
+        suffix = f"; removed kinds the baseline held: {', '.join(held)}" if held else ""
+        return True, "capabilities additive; every owned kind has an owner holding its capability" + suffix
 
     def check4(self, mixed: bool, leg: str, replica_pair: tuple[str, str]) -> tuple[bool, str]:
         repo = "roll/p1" if leg == "forward" else "roll/p2"
