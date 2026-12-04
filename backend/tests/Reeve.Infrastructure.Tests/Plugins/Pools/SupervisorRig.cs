@@ -1,3 +1,4 @@
+using AwesomeAssertions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -39,12 +40,15 @@ internal sealed class SupervisorRig : IAsyncDisposable
     {
         var shutdown = new DefaultPoolOptions().ShutdownTimeout;
         await Time.WaitForTimerAsync(shutdown).WaitAsync(HangGuard);
+        var started = Time.GetUtcNow();
         while (!process.Killed.IsCompleted)
         {
             var seen = Time.CreatedCount(shutdown);
             Time.Advance(shutdown);
             await Task.WhenAny(process.Killed, Time.WaitForTimerAsync(shutdown, seen + 1)).WaitAsync(HangGuard);
         }
+
+        (Time.GetUtcNow() - started).Should().Be(shutdown * 2, "the kill follows the request deadline and then the exit window");
     }
 
     public async Task<(FakePoolProcess Process, FakePool Pool, PoolReplica Replica)> PublishAsync(int launchNumber, Action<PoolSession>? register = null)

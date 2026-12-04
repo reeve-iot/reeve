@@ -77,7 +77,7 @@ public sealed partial class PoolTypeHost(IPoolCaller host, PoolInstanceHost inst
             open = [.. scopes.Values];
         }
 
-        var closing = Task.WhenAll(open.Select(scope => BeginClose(scope.BindingId, clock)).OfType<Task>());
+        var closing = Task.WhenAll(open.Select(scope => BeginClose(scope.BindingId, clock)?.Closing).OfType<Task>());
         if (!await clock.WaitAsync(closing).ConfigureAwait(false))
         {
             LogShutdownBudgetExceeded(logger, clock.Budget);
@@ -271,15 +271,15 @@ public sealed partial class PoolTypeHost(IPoolCaller host, PoolInstanceHost inst
 
     private async Task CloseAsync(Guid bindingId, TeardownClock clock, CancellationToken cancellationToken)
     {
-        if (BeginClose(bindingId, clock) is not { } closing)
+        if (BeginClose(bindingId, clock) is not { } begun)
         {
             return;
         }
 
-        var waiting = closing.WaitAsync(cancellationToken);
+        var waiting = begun.Closing.WaitAsync(cancellationToken);
         if (!await clock.WaitAsync(waiting).ConfigureAwait(false))
         {
-            var overran = clock.Overran($"the scope {bindingId:N}");
+            var overran = begun.Clock.Overran($"the binding {bindingId:N}");
             LogTeardownOverran(logger, overran.Message);
             throw overran;
         }
@@ -287,7 +287,7 @@ public sealed partial class PoolTypeHost(IPoolCaller host, PoolInstanceHost inst
         await waiting.ConfigureAwait(false);
     }
 
-    private Task? BeginClose(Guid bindingId, TeardownClock clock)
+    private (Task Closing, TeardownClock Clock)? BeginClose(Guid bindingId, TeardownClock clock)
     {
         TaskCompletionSource closing;
         PoolTypeScope scope;
@@ -302,6 +302,7 @@ public sealed partial class PoolTypeHost(IPoolCaller host, PoolInstanceHost inst
             if (scope.Closing is null)
             {
                 scope.Closing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                scope.ClosingClock = clock.Fork();
                 owner = true;
             }
 
@@ -310,10 +311,10 @@ public sealed partial class PoolTypeHost(IPoolCaller host, PoolInstanceHost inst
 
         if (owner)
         {
-            _ = RunCloseAsync(scope, closing, clock);
+            _ = RunCloseAsync(scope, closing, scope.ClosingClock!);
         }
 
-        return closing.Task;
+        return (closing.Task, scope.ClosingClock!);
     }
 
     private async Task RunCloseAsync(PoolTypeScope scope, TaskCompletionSource closing, TeardownClock clock)

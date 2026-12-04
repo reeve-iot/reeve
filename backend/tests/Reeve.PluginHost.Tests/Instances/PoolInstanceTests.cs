@@ -33,6 +33,7 @@ public sealed class PoolInstanceTests
         var failure = await Assert.ThrowsAsync<PoolCallException>(() => instance.DisposeAsync(call, new TeardownClock(PoolDeadlines.Teardown, TimeProvider.System), NullLogger.Instance, CancellationToken.None));
 
         failure.Message.Should().Contain("plugin refused");
+        failure.Code.Should().Be(PluginCallCodes.PluginFailed);
         unloaded.Should().BeTrue();
         await Assert.ThrowsAsync<ObjectDisposedException>(() => services.AuditSink.WriteAsync("after", "type"));
     }

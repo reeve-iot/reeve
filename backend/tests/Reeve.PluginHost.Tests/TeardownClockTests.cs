@@ -106,4 +106,22 @@ public sealed class TeardownClockTests
 
         overran.Message.Should().Be("The teardown of the instance 0123 did not end within 25 s at the plugin's DisposeAsync; it continues in the pool.");
     }
+
+    [Fact]
+    public void Teardowns_on_one_clock_name_their_own_steps_and_end_together()
+    {
+        var time = new FakeTimeProvider();
+        var clock = new TeardownClock(Budget, time);
+        var first = clock.Fork();
+        var second = clock.Fork();
+
+        first.Enter("the first step");
+        second.Enter("the second step");
+        time.Advance(Budget);
+
+        first.Overran("one").Message.Should().Contain("at the first step");
+        second.Overran("two").Message.Should().Contain("at the second step");
+        first.Ended.Should().BeTrue();
+        second.Ended.Should().BeTrue();
+    }
 }

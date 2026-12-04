@@ -1334,4 +1334,32 @@ public sealed class PoolInstanceHostTests
             await File.WriteAllTextAsync(releaseDispose, "go");
         }
     }
+
+    [Fact]
+    public async Task A_dispose_during_a_creation_that_outlives_the_clock_is_answered_and_the_instance_is_disposed_when_the_creation_ends()
+    {
+        var unloaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var rig = await PoolRig.StartAsync(contextCreated: context => context.Unloading += _ => unloaded.TrySetResult());
+        var id = Guid.NewGuid();
+        var probe = rig.NewProbe();
+        var releaseCreate = Path.Combine(Path.GetDirectoryName(probe.Path)!, "release-create");
+        var request = rig.CreateRequest(id, probe, ("create", "wait:" + releaseCreate));
+        var create = rig.CreateAsync(request);
+        await Guarded.For(probe.WaitForLineAsync("creating"), "the creation to start");
+        var dispose = rig.DisposeInstanceAsync(id);
+        await Guarded.For(rig.HostTime.WhenTimerCreated(PoolDeadlines.Teardown), "the teardown clock to start");
+
+        rig.HostTime.Advance(PoolDeadlines.Teardown);
+        var failure = await Assert.ThrowsAsync<PoolCallException>(() => Guarded.For(dispose, "the dispose to answer at the budget"));
+        var whileCreating = await Assert.ThrowsAsync<PoolCallException>(() => rig.CreateAsync(rig.CreateRequest(id)));
+        await File.WriteAllTextAsync(releaseCreate, "go");
+        await Guarded.For(create, "the creation to end");
+        await Guarded.For(probe.WaitForLineAsync("disposed"), "the instance to be disposed after its creation");
+        await Guarded.For(unloaded.Task, "the load context to be retired");
+        await Guarded.For(rig.Host.WhenCopyEnded(id), "the copy to end");
+
+        failure.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
+        failure.Message.Should().Contain("the creation of the instance");
+        whileCreating.Code.Should().Be(PluginCallCodes.PreviousCopyRunning);
+    }
 }

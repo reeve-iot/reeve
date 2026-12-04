@@ -168,18 +168,24 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
             await DisposeSlotAsync(slot, clock, CancellationToken.None).ConfigureAwait(false);
             await slot.Ended.ConfigureAwait(false);
         }
-        catch (Exception exception) when (exception is not PoolCallException { Code: PoolCallCodes.DeadlineExceeded })
+        catch (PoolCallException exception) when (exception.Code == PoolCallCodes.DeadlineExceeded)
+        {
+        }
+        catch (Exception exception)
         {
             LogDisposeFailed(logger, exception, slot.InstanceId);
         }
     }
 
-    private async Task DisposeSlotAsync(PoolInstanceSlot slot, TeardownClock clock, CancellationToken cancellationToken)
+    private async Task DisposeSlotAsync(PoolInstanceSlot slot, TeardownClock shared, CancellationToken cancellationToken)
     {
+        var clock = shared.Fork();
         clock.Enter("the creation of the instance");
         var creation = slot.Creation.WaitAsync(cancellationToken);
         if (!await clock.WaitAsync(creation).ConfigureAwait(false))
         {
+            slot.WantDispose();
+            _ = DisposeAfterCreationAsync(slot);
             var overran = clock.Overran($"the instance {slot.InstanceId:N}");
             LogTeardownOverran(logger, overran.Message);
             throw overran;
@@ -212,6 +218,22 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
         }
     }
 
+    private async Task DisposeAfterCreationAsync(PoolInstanceSlot slot)
+    {
+        try
+        {
+            await slot.Creation.ConfigureAwait(false);
+            await DisposeSlotAsync(slot, new TeardownClock(LateStopBudget, timeProvider), CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (PoolCallException exception) when (exception.Code == PoolCallCodes.DeadlineExceeded)
+        {
+        }
+        catch (Exception exception)
+        {
+            LogDisposeFailed(logger, exception, slot.InstanceId);
+        }
+    }
+
     private async Task DisposeWhenCallsEndedAsync(PoolInstanceSlot slot, DisposalTicket ticket)
     {
         try
@@ -219,7 +241,10 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
             await Task.WhenAll(ticket.InFlight.Select(call => call.Ended)).ConfigureAwait(false);
             await DisposeTicketAsync(slot, ticket.Instance, slot.ContinueDispose(), new TeardownClock(LateStopBudget, timeProvider), CancellationToken.None).ConfigureAwait(false);
         }
-        catch (Exception exception) when (exception is not PoolCallException { Code: PoolCallCodes.DeadlineExceeded })
+        catch (PoolCallException exception) when (exception.Code == PoolCallCodes.DeadlineExceeded)
+        {
+        }
+        catch (Exception exception)
         {
             LogDisposeFailed(logger, exception, slot.InstanceId);
         }

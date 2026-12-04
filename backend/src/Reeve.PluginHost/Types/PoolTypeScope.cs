@@ -22,6 +22,8 @@ internal sealed partial class PoolTypeScope(Guid bindingId, Guid subjectId, Pool
 
     internal TaskCompletionSource? Closing { get; set; }
 
+    internal TeardownClock? ClosingClock { get; set; }
+
     public bool TryBeginCall()
     {
         lock (gate)

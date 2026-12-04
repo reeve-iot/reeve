@@ -899,7 +899,7 @@ public sealed class PoolTypeHostTests
             await Guarded.For(rig.CloseScopeAsync(id), "the close to end once the owned object disposed");
 
             failure.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
-            failure.Message.Should().Be($"The teardown of the scope {id:N} did not end within 25 s at an object owned by the scope; it continues in the pool.");
+            failure.Message.Should().Be($"The teardown of the binding {id:N} did not end within 25 s at an object owned by the scope; it continues in the pool.");
             reopened.Code.Should().Be(PluginCallCodes.PreviousCopyRunning);
             rig.Types.ScopeCount.Should().Be(0);
         }
