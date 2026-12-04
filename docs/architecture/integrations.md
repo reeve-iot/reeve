@@ -85,7 +85,8 @@ The host has no broker settings and hands no broker or credentials to a plugin o
 permission code, and a manifest that requests `mqtt.outbound` is refused as an unknown code. A plugin's broker
 connection is its own socket, so the plugin egress
 host list and address check do not cover it ([only the vended HTTP client is gated](constraints.md#only-the-vended-http-client-is-gated)).
-A plugin build that still uses the removed `IMqttEgress` is refused at start with `preflight_host_type_missing`.
+A plugin build that still uses the removed `IMqttEgress` is refused with `preflight_host_type_missing`: the backend's
+preflight refuses it at a reload, and the pool refuses it when it first describes the build.
 
 A plugin that talks to a broker follows these rules, because every replica loads it:
 

@@ -66,7 +66,8 @@ throws a missing-method error the first time the plugin touches it.
 A plugin must not reference a newer version of a shared assembly than the host provides. Pre-flight refuses it
 (`preflight_assembly_missing`), so a plugin built against a newer SDK package needs a newer host. Pre-flight also
 refuses a plugin that uses a type of a shared assembly the host does not provide, such as a contract a later
-release removed (`preflight_host_type_missing`, naming each type). A manifest's
+release removed (`preflight_host_type_missing`, naming each type); a pool runs the same check when it describes the
+build. A manifest's
 `minBackendVersion` states the lowest host the plugin accepts, and the host refuses to install or load it on an
 older one; see [version compatibility](plugin-distribution.md#version-compatibility).
 

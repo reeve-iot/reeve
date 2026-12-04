@@ -366,10 +366,12 @@ A manifest states which hosts it runs on in three places, and the host checks al
   A plugin built against a newer SDK package than the host therefore needs a host upgrade, even if it declares no
   `minBackendVersion`.
 - A plugin must not use a type of a shared SDK assembly that the host does not provide. Pre-flight reads every type
-  the plugin references in a shared assembly and refuses the start when one is missing
-  (`preflight_host_type_missing`: "The plugin uses X, which this host does not provide"). A release built against a
-  contract a later host removed, `IMqttEgress` for example, needs a rebuild against the current SDK. Publishers should set `minBackendVersion` to the host release that ships the SDK version they
-  compiled against.
+  the plugin references in a shared assembly and refuses the plugin when one is missing
+  (`preflight_host_type_missing`: "The plugin uses X, which this host does not provide"). The backend runs it before a
+  reload, and the pool runs the same check when it first describes a plugin build that it has not described before.
+  A release built against a contract a later host removed, `IMqttEgress` for example, needs a rebuild against the
+  current SDK. Publishers should set `minBackendVersion` to the host release that ships the SDK version they compiled
+  against.
 
 `Repositories:CompatibilityEnforcement` selects `Enforce` (the default) or `Warn`. A plugin outside its range is not
 loaded in `Enforce` mode and the refusal is audited, naming the range. The check runs at install, at reload and at
