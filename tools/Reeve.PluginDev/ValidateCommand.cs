@@ -132,10 +132,19 @@ internal static class ValidateCommand
             return 3;
         }
 
-        if (await InstallerRefusalAsync(manifestPath, dllPath) is { } refusedByInstaller)
+        var (refusedByInstaller, document) = await InstallerRefusalAsync(manifestPath, dllPath);
+        if (refusedByInstaller is not null)
         {
             log.LogWarning("Pre-flight rejected: {Code} — {Details}", refusedByInstaller.Code, string.Join("; ", refusedByInstaller.Details));
             Console.WriteLine(JsonSerializer.Serialize(refusedByInstaller));
+            return 3;
+        }
+
+        if (document!.DeclaredProblem is { } declaredProblem)
+        {
+            var invalid = new PreflightValidationFailure(DeclarationInvalid, new[] { declaredProblem });
+            log.LogWarning("Declaration rejected: {Code} — {Details}", invalid.Code, string.Join("; ", invalid.Details));
+            Console.WriteLine(JsonSerializer.Serialize(invalid));
             return 3;
         }
 
@@ -145,7 +154,7 @@ internal static class ValidateCommand
         switch (result)
         {
             case PreflightValidationResult.Success:
-                if (!parsed.ContainsKey("metadata-only") && await DeclarationRefusalAsync(manifestPath, dllPath, manifest.PluginTypeId) is { } refusedByDeclaration)
+                if (!parsed.ContainsKey("metadata-only") && DeclarationRefusal(dllPath, manifest.PluginTypeId, document.Declared) is { } refusedByDeclaration)
                 {
                     log.LogWarning("Declaration rejected: {Code} — {Details}", refusedByDeclaration.Code, string.Join("; ", refusedByDeclaration.Details));
                     Console.WriteLine(JsonSerializer.Serialize(refusedByDeclaration));
@@ -169,7 +178,7 @@ internal static class ValidateCommand
     internal const string DeclarationMismatch = "declaration_mismatch";
     internal const string DeclarationFailed = "declaration_failed";
 
-    private static async Task<PreflightValidationFailure?> DeclarationRefusalAsync(string manifestPath, string dllPath, string pluginTypeId)
+    private static PreflightValidationFailure? DeclarationRefusal(string dllPath, string pluginTypeId, PluginDeclaration? declared)
     {
         PluginDeclaration described;
         try
@@ -181,19 +190,7 @@ internal static class ValidateCommand
             return new PreflightValidationFailure(DeclarationFailed, new[] { ex.Message });
         }
 
-        var manifest = JsonNode.Parse(await File.ReadAllTextAsync(manifestPath))!.AsObject();
-        if (!manifest.TryGetPropertyValue(PluginDeclarationSchema.Member, out var section))
-        {
-            return null;
-        }
-
-        var reading = PluginDeclarations.Read(JsonSerializer.SerializeToElement(section));
-        if (reading.Problem is { } problem)
-        {
-            return new PreflightValidationFailure(DeclarationInvalid, new[] { problem });
-        }
-
-        return PluginDeclarations.FirstDifference(described, reading.Declaration!) is { } path
+        return declared is not null && PluginDeclarations.FirstDifference(described, declared) is { } path
             ? new PreflightValidationFailure(
                 DeclarationMismatch, new[] { $"The manifest's declaration differs from the code at {path}. Pack the plugin again." })
             : null;
@@ -201,7 +198,7 @@ internal static class ValidateCommand
 
     internal const string SourceSha256Placeholder = "REPLACED_BY_CI";
 
-    private static async Task<PreflightValidationFailure?> InstallerRefusalAsync(string manifestPath, string dllPath)
+    private static async Task<(PreflightValidationFailure? Refusal, PluginRepositoryService.ManifestDocument? Document)> InstallerRefusalAsync(string manifestPath, string dllPath)
     {
         var manifest = JsonNode.Parse(await File.ReadAllTextAsync(manifestPath))!.AsObject();
         if (!manifest.ContainsKey("builds") && manifest["sha256"] is JsonValue placeholder
@@ -212,12 +209,11 @@ internal static class ValidateCommand
 
         try
         {
-            PluginRepositoryService.ParseManifest(manifest.ToJsonString());
-            return null;
+            return (null, PluginRepositoryService.ParseManifest(manifest.ToJsonString()));
         }
         catch (Reeve.Application.Plugins.PluginInstallFailedException ex)
         {
-            return new PreflightValidationFailure(ex.Reason, new[] { ex.Message });
+            return (new PreflightValidationFailure(ex.Reason, new[] { ex.Message }), null);
         }
     }
 }

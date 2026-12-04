@@ -64,6 +64,36 @@ public sealed class ValidateDeclarationTests : IDisposable
     }
 
     [Fact]
+    public async Task Validate_with_metadata_only_rejects_a_declaration_it_cannot_read()
+    {
+        var manifest = Stage("PluginWithObserver", "observer-fixture");
+        await DeclareAsync(manifest);
+        var node = JsonNode.Parse(File.ReadAllText(manifest))!.AsObject();
+        node["declared"]!["schemaVersion"] = 0;
+        File.WriteAllText(manifest, node.ToJsonString());
+
+        var (exitCode, stdout) = await ValidateAsync(manifest, "PluginWithObserver", "--metadata-only");
+
+        exitCode.Should().Be(3);
+        stdout.Should().Contain("declaration_invalid");
+    }
+
+    [Fact]
+    public async Task Validate_rejects_a_declaration_the_install_reader_refuses_with_the_readers_reason()
+    {
+        var manifest = Stage("PluginWithObserver", "observer-fixture");
+        await DeclareAsync(manifest);
+        var node = JsonNode.Parse(File.ReadAllText(manifest))!.AsObject();
+        node["declared"]!["factory"]!["displayName"] = "";
+        File.WriteAllText(manifest, node.ToJsonString());
+
+        var (exitCode, stdout) = await ValidateAsync(manifest, "PluginWithObserver");
+
+        exitCode.Should().Be(3);
+        stdout.Should().Contain("declaration_invalid").And.Contain("DisplayName must not be empty.");
+    }
+
+    [Fact]
     public async Task Validate_describes_the_code_of_a_manifest_without_a_declaration()
     {
         var manifest = Stage("PluginWithObserver", "observer-fixture");

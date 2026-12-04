@@ -3009,8 +3009,10 @@ architecture rests on three rules.
   section offline with the parser and renderer registry the backend wires, against the published deployment
   schema embedded in the tool; the schema cannot express uniqueness, cross-field or path-policy rules, so the
   parser is the authority for those. `validate` runs the host's pre-flight over manifest and DLL through a
-  metadata-only load context, so no plugin code executes and nothing uploads, and it grades the floor of the
-  selected build. `pack` writes the per-framework layout above, strips what is reachable only through
+  metadata-only load context and refuses a `declared` section the install refuses; unless `--metadata-only` is
+  given it then loads the plugin in the tool's own process and compares the section with the code, so only
+  `--metadata-only` runs no plugin code. Nothing uploads, and it grades the floor of the selected build.
+  `pack` writes the per-framework layout above, strips what is reachable only through
   host-shared assemblies, and verifies the IL closure.
 - It mints nothing real. A deployment rendered at authoring time carries a documented placeholder token,
   and specs hold secret references, never raw tokens.

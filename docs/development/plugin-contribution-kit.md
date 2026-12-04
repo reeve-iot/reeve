@@ -9,8 +9,10 @@ can install through the marketplace UI. The kit has three parts:
 2. **A reload loop.** `reeve-plugindev watch` rebuilds on file change and drives the host's existing reload endpoint,
    so the development loop matches the production reload path.
 3. **Pre-flight validation.** The host runs it before it loads a candidate, and `reeve-plugindev validate` runs it
-   locally. It uses `MetadataLoadContext` and never executes plugin code, so it catches a missing factory, a manifest
-   mismatch or a version mismatch before the running instance is stopped.
+   locally. Its pre-flight uses `MetadataLoadContext`, and its default mode then loads the plugin in the tool's own
+   process to compare the manifest's `declared` section with the code; `--metadata-only` runs no plugin code. It
+   catches a missing factory, a manifest mismatch, a version mismatch or a stale declaration before the running
+   instance is stopped.
 
 ## Prerequisites
 
@@ -121,9 +123,11 @@ reeve-plugindev validate \
 
 The validator runs the manifest through the parser the backend's install uses, then the same
 `MetadataLoadContext`-based pre-flight the host's reload runs, so "passes locally" implies that the install
-accepts the manifest and that the reload pre-flight passes. A source manifest's placeholder `sha256` (`REPLACED_BY_CI`) is replaced
-by the hash of `--dll` before the parse. A `Trigger` or `Block` plugin, which has no `IPluginFactory`, passes when
-it exports its registration.
+accepts the manifest and that the reload pre-flight passes. A source manifest's placeholder `sha256`
+(`REPLACED_BY_CI`) is replaced by the hash of `--dll` before the parse. A `declared` section the install refuses is
+refused in both modes. By default the tool also loads the plugin in its own process, describes it and compares the
+result with the section (`declaration_mismatch`, `declaration_failed`); add `--metadata-only` to run no plugin code.
+A `Trigger` or `Block` plugin, which has no `IPluginFactory`, passes when it exports its registration.
 
 ## Step 5 — Publish to an OCI registry
 

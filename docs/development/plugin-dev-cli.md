@@ -75,11 +75,12 @@ reeve-plugindev validate \
   code executes.
 - Unless `--metadata-only` is given, it then loads the plugin's code in this process with the pool host's describer, as
   `declare` does, and compares what the code declares with the manifest's `declared` section. A build `declare` would
-  refuse is rejected with `declaration_failed`. A section the backend's reader refuses is rejected with
-  `declaration_invalid`. A section that differs from the code is rejected with `declaration_mismatch`, naming the
-  member path of the first difference and no value ("The manifest's declaration differs from the code at
-  `factory.displayName`. Pack the plugin again."). A manifest without `declared` passes when the code describes
-  successfully. `--metadata-only` skips this step, so no plugin code runs.
+  refuse is rejected with `declaration_failed`. A section the backend's install reader refuses is rejected with
+  `declaration_invalid` with the reader's reason, in both modes. A section that differs from the code is rejected with
+  `declaration_mismatch`, naming the member path of the first difference and no
+  value ("The manifest's declaration differs from the code at `factory.displayName`. Pack the plugin again.").
+  A manifest without `declared` passes when the code describes successfully.
+  `--metadata-only` skips this step, so no plugin code runs.
 - An assembly with no `IPluginFactory` passes when it exports a workflow block, trigger or alert subscriber
   registration, as a `Block` or `Trigger` plugin does. Its manifest's backend floor is still checked.
 - It refuses a `pluginTypeId` that contains `:` or is `.` or `..` (`preflight_reserved_storage_namespace`), as the
