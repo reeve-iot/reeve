@@ -14,7 +14,7 @@ public sealed class PoolBlockParkingRegistration : IWorkflowBlockRegistration
             return;
         }
 
-        File.AppendAllText(probe, "constructing\n");
+        FixtureProbe.Write(probe, "constructing");
         FixtureGates.WaitForFile(probe + ".go", FixtureGates.Bound);
     }
 

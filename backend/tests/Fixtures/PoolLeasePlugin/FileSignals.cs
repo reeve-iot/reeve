@@ -31,6 +31,7 @@ internal static class FileSignals
         watcher.Created += (_, _) => changed.TrySetResult();
         watcher.Changed += (_, _) => changed.TrySetResult();
         watcher.Renamed += (_, _) => changed.TrySetResult();
+        watcher.Error += (_, _) => changed.TrySetResult();
         watcher.EnableRaisingEvents = true;
         while (true)
         {

@@ -4,11 +4,13 @@ namespace PluginForPool;
 
 public sealed class PoolSubscriberBlockingDisposeAlertSubscriber : ISystemAlertSubscriber, IDisposable
 {
+    public const string Code = "blocking-dispose";
+
     private string? probe;
 
     public Task OnAlertRaisedAsync(RepairsIssueRaisedEvent alert, CancellationToken ct)
     {
-        if (Path.IsPathRooted(alert.Message))
+        if (alert.Code == Code)
         {
             probe = alert.Message;
         }
@@ -20,7 +22,7 @@ public sealed class PoolSubscriberBlockingDisposeAlertSubscriber : ISystemAlertS
     {
         if (probe is not null)
         {
-            File.AppendAllText(probe, "dispose-entered\n");
+            FixtureProbe.Write(probe, "dispose-entered");
             FixtureGates.WaitForFile(probe + ".gate", FixtureGates.Bound);
         }
     }

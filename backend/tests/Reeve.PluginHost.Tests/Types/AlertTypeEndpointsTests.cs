@@ -207,12 +207,52 @@ public sealed class AlertTypeEndpointsTests
         using var probe = new ProbeFile();
         await using var rig = await PoolRig.StartAsync();
         var binding = await rig.OpenActivatedAsync(Disposable);
-        await rig.DeliverAsync(binding, Alert("any", probe.Path));
+        await rig.DeliverAsync(binding, Alert(PoolSubscriberCodes.Disposable, probe.Path));
         probe.Lines().Should().Equal("delivered");
 
         await rig.CloseScopeAsync(binding);
 
         probe.Lines().Should().Equal("delivered", "dispose");
+    }
+
+    [Fact]
+    public async Task A_disposable_subscriber_ignores_an_alert_that_is_not_addressed_to_it()
+    {
+        using var probe = new ProbeFile();
+        await using var rig = await PoolRig.StartAsync();
+        var binding = await rig.OpenActivatedAsync(Disposable);
+        await rig.DeliverAsync(binding, Alert(PoolSubscriberCodes.WaitForCancel, probe.Path));
+
+        await rig.CloseScopeAsync(binding);
+
+        probe.Lines().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_async_disposable_subscriber_ignores_an_alert_that_is_not_addressed_to_it()
+    {
+        using var probe = new ProbeFile();
+        await using var rig = await PoolRig.StartAsync();
+        var binding = await rig.OpenActivatedAsync(AsyncDisposable);
+        await rig.DeliverAsync(binding, Alert(PoolSubscriberCodes.WaitForCancel, probe.Path));
+
+        await rig.CloseScopeAsync(binding);
+
+        probe.Lines().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_subscriber_whose_dispose_blocks_ignores_an_alert_that_is_not_addressed_to_it()
+    {
+        using var probe = new ProbeFile();
+        await File.WriteAllTextAsync(probe.Path + ".gate", string.Empty);
+        await using var rig = await PoolRig.StartAsync();
+        var binding = await rig.OpenActivatedAsync(BlockingDispose);
+        await rig.DeliverAsync(binding, Alert(PoolSubscriberCodes.WaitForCancel, probe.Path));
+
+        await rig.CloseScopeAsync(binding);
+
+        probe.Lines().Should().BeEmpty();
     }
 
     [Fact]
@@ -223,7 +263,7 @@ public sealed class AlertTypeEndpointsTests
         var deadline = TimeSpan.FromSeconds(2);
         await using var rig = await PoolRig.StartAsync();
         var binding = await rig.OpenActivatedAsync(BlockingDispose);
-        await rig.DeliverAsync(binding, Alert("any", probe.Path));
+        await rig.DeliverAsync(binding, Alert(PoolSubscriberCodes.BlockingDispose, probe.Path));
         try
         {
             var closing = rig.CloseScopeAsync(binding, deadline);
@@ -246,7 +286,7 @@ public sealed class AlertTypeEndpointsTests
         using var probe = new ProbeFile();
         await using var rig = await PoolRig.StartAsync();
         var binding = await rig.OpenActivatedAsync(AsyncDisposable);
-        await rig.DeliverAsync(binding, Alert("any", probe.Path));
+        await rig.DeliverAsync(binding, Alert(PoolSubscriberCodes.AsyncDisposable, probe.Path));
 
         await rig.CloseScopeAsync(binding);
 
@@ -290,4 +330,7 @@ internal static class PoolSubscriberCodes
     public const string Log = "log";
     public const string Throw = "throw";
     public const string WaitForCancel = "wait-for-cancel";
+    public const string Disposable = "disposable";
+    public const string BlockingDispose = "blocking-dispose";
+    public const string AsyncDisposable = "async-disposable";
 }

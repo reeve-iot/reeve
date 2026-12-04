@@ -4,14 +4,16 @@ namespace PluginForPool;
 
 public sealed class PoolSubscriberDisposableAlertSubscriber : ISystemAlertSubscriber, IDisposable
 {
+    public const string Code = "disposable";
+
     private string? probe;
 
     public Task OnAlertRaisedAsync(RepairsIssueRaisedEvent alert, CancellationToken ct)
     {
-        if (Path.IsPathRooted(alert.Message))
+        if (alert.Code == Code)
         {
             probe = alert.Message;
-            File.AppendAllText(probe, "delivered\n");
+            FixtureProbe.Write(probe, "delivered");
         }
 
         return Task.CompletedTask;
@@ -21,7 +23,7 @@ public sealed class PoolSubscriberDisposableAlertSubscriber : ISystemAlertSubscr
     {
         if (probe is not null)
         {
-            File.AppendAllText(probe, "dispose\n");
+            FixtureProbe.Write(probe, "dispose");
         }
     }
 }
