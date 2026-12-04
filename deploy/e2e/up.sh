@@ -3,7 +3,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
-COMPOSE_FILE="${REPO_ROOT}/deploy/docker-compose.e2e.yml"
+export COMPOSE_FILE="${COMPOSE_FILE:-${REPO_ROOT}/deploy/docker-compose.e2e.yml}"
 
 : "${DOCKER_GID:=$(stat -c '%g' /var/run/docker.sock 2>/dev/null || getent group docker | cut -d: -f3)}"
 export DOCKER_GID
@@ -24,15 +24,15 @@ done
 "${SCRIPT_DIR}/mirror-artifacts.sh"
 
 echo "==> docker compose up"
-docker compose -f "${COMPOSE_FILE}" up -d "${COMPOSE_BUILD_ARGS[@]}"
+docker compose up -d "${COMPOSE_BUILD_ARGS[@]}"
 
 echo
 echo "==> waiting for the backend to answer on 127.0.0.1:${BACKEND_PORT:-5000}"
 deadline=$((SECONDS + ${E2E_UP_TIMEOUT_S:-600}))
 until curl -sf -o /dev/null -m 5 "http://127.0.0.1:${BACKEND_PORT:-5000}/api/auth/login-options"; do
-  if [ -z "$(docker compose -f "${COMPOSE_FILE}" ps -q --status running backend)" ]; then
+  if [ -z "$(docker compose ps -q --status running backend)" ]; then
     echo 'backend container is not running' >&2
-    docker compose -f "${COMPOSE_FILE}" logs --no-color --tail 60 backend >&2 || true
+    docker compose logs --no-color --tail 60 backend >&2 || true
     exit 1
   fi
   if (( SECONDS >= deadline )); then echo "backend readiness timed out after ${E2E_UP_TIMEOUT_S:-600} seconds" >&2; exit 1; fi

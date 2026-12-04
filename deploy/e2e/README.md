@@ -79,6 +79,16 @@ on exit, never on the command line.
 image, runs `deploy/e2e/up.sh`, and sets `E2E_COMPOSE_NETWORK` and `E2E_WORKLOAD_GATEWAY_URL` so the orchestrator
 places workloads on the stack's network.
 
+The job has two legs, `full` and `pooled`, each on its own runner with its own compose project, network and report
+artifact (`e2e-reports-full`, `e2e-reports-pooled`). Both run the same suite against the same stack. The `pooled` leg
+adds `deploy/docker-compose.e2e.pooled.yml`, which sets `Plugins__Pools__Default__Types__0` and `__1` on the backend
+to `virtual-devices` and `notifications`, so the two plugin types the stack installs run in the pool process
+(`Reeve.PluginHost`) of the published e2e image instead of in the backend. It proves that the released builds of both
+plugins load in the pool and that install, start, device commands, notifications and uninstall work through it.
+`up.sh` and the log and teardown steps take the compose files from `COMPOSE_FILE`, which defaults to
+`deploy/docker-compose.e2e.yml`; set it to `deploy/docker-compose.e2e.yml:deploy/docker-compose.e2e.pooled.yml` to run
+the pooled stack by hand.
+
 The full suite is started by hand (Actions, E2E). It does not run on pull requests, so run it before a change that
 affects the stack.
 
