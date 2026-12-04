@@ -32,7 +32,7 @@ internal static class PluginWireSamples
         Add("populated", descriptor, json.PluginTypeDescriptor);
         Add("populated", new ScopeGrant("reeve.demo", "/plugins/demo.dll", "ab12", "replica", ["network"], false, ["Light"], 2, ["devices"], null), json.ScopeGrant);
         Add("populated", new CreateInstanceRequest(InstanceId, Guid.NewGuid(), new Dictionary<string, string> { ["host"] = "x" }, new ScopeGrant("reeve.demo", "/plugins/demo.dll", "ab12", "replica", ["network"], false, ["Light"], 2, ["devices"], null)), json.CreateInstanceRequest);
-        var facts = new InstanceFacts("mdns", "matter", "Matter");
+        var facts = new InstanceFacts("mdns", "matter", "Matter", ["alpha", "beta"], 5, "1.2.3");
         var menu = new InstanceMenu(
             [new PluginViewDescriptor("status", "Status")],
             [new MenuNavEntry("Status", "status", "chart")],
@@ -42,7 +42,7 @@ internal static class PluginWireSamples
 
         Add("populated", new CreateInstanceResponse(new InstanceCapabilities([InstanceContracts.Input, InstanceContracts.Views, InstanceContracts.Onboarding], facts)), json.CreateInstanceResponse);
         Add("populated", new InstanceCapabilities([InstanceContracts.Discovery], facts), json.InstanceCapabilities);
-        Add("none", new InstanceCapabilities([], new InstanceFacts(null, null, null)), json.InstanceCapabilities);
+        Add("none", new InstanceCapabilities([], new InstanceFacts(null, null, null, null, null, null)), json.InstanceCapabilities);
         Add("populated", facts, json.InstanceFacts);
         Add("populated", new StartInstanceResponse(health, menu), json.StartInstanceResponse);
         Add("populated", menu, json.InstanceMenu);

@@ -978,7 +978,7 @@ public sealed class PooledPluginFlowsTests
 
         public static async Task<InstanceRig> StartAsync(string[] contracts, InstanceMenu menu)
         {
-            var rig = new InstanceRig(new InstanceCapabilities(contracts, new InstanceFacts(null, null, null)), menu);
+            var rig = new InstanceRig(new InstanceCapabilities(contracts, new InstanceFacts(null, null, null, null, null, null)), menu);
             await rig.Plugin.StartAsync(CancellationToken.None);
             return rig;
         }

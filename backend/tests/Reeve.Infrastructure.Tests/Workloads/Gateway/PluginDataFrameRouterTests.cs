@@ -12,6 +12,8 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Workloads;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
+using Reeve.Tests.Shared;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.PluginAbstractions;
 using Reeve.Workloads.Abstractions;
@@ -327,6 +329,40 @@ public sealed class PluginDataFrameRouterTests
         expected.Should().NotBeNullOrEmpty();
         router.GetPluginVersion(loadedId).Should().Be(expected);
         router.GetPluginVersion(notLoadedId).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_pooled_instance_s_version_is_the_one_its_pool_reported()
+    {
+        await using var rig = await PooledRig.StartAsync();
+        var pooled = rig.NewInstance();
+        var notStarted = rig.NewInstance();
+        await pooled.Plugin.StartAsync(CancellationToken.None);
+        var manager = Substitute.For<IPluginInstanceManager>();
+        var router = new PluginDataFrameRouter(manager);
+        manager.GetLoadedPlugin(pooled.InstanceId).Returns(pooled.Plugin);
+        manager.GetLoadedPlugin(notStarted.InstanceId).Returns(notStarted.Plugin);
+
+        var reported = System.Diagnostics.FileVersionInfo.GetVersionInfo(PoolFixtureAssemblies.PathOf("PluginForPool")).ProductVersion;
+        var backend = typeof(PluginDataFrameRouter).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+
+        reported.Should().NotBeNullOrEmpty().And.NotBe(backend);
+        router.GetPluginVersion(pooled.InstanceId).Should().Be(reported);
+        router.GetPluginVersion(notStarted.InstanceId).Should().BeNull();
+    }
+
+    [Fact]
+    public void An_in_process_plugin_s_version_is_read_from_its_assembly()
+    {
+        var manager = Substitute.For<IPluginInstanceManager>();
+        var router = new PluginDataFrameRouter(manager);
+        var id = Guid.NewGuid();
+        manager.GetLoadedPlugin(id).Returns(new VersionedPlugin());
+
+        var version = router.GetPluginVersion(id);
+
+        version.Should().Be(typeof(VersionedPlugin).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion);
+        version.Should().NotBeNullOrEmpty();
     }
 
     [Fact]

@@ -27,10 +27,38 @@ public sealed class PoolInstanceHostTests
 
         full.Capabilities.Contracts.Should().BeEquivalentTo(
             InstanceContracts.All.Where(name => name != InstanceContracts.PeerCalls));
-        full.Capabilities.Facts.Should().Be(new InstanceFacts("fixture-mdns", "fixture-kind", "Fixture onboarding"));
+        full.Capabilities.Facts.Should().BeEquivalentTo(new InstanceFacts("fixture-mdns", "fixture-kind", "Fixture onboarding", [], 0, FixtureVersion()));
         bare.Capabilities.Contracts.Should().BeEmpty();
-        bare.Capabilities.Facts.Should().Be(new InstanceFacts(null, null, null));
+        bare.Capabilities.Facts.Should().BeEquivalentTo(new InstanceFacts(null, null, null, null, null, FixtureVersion()));
     }
+
+    [Fact]
+    public async Task A_create_answers_the_observation_facts_of_the_plugin()
+    {
+        await using var rig = await PoolRig.StartAsync();
+
+        var created = await rig.CreateAsync(rig.CreateRequest(Guid.NewGuid(), null, ("observed-kinds", "alpha,beta"), ("observed-telemetry", "5")));
+
+        created.Capabilities.Contracts.Should().Contain(InstanceContracts.Observation);
+        created.Capabilities.Facts.ObservedDataKinds.Should().BeEquivalentTo(["alpha", "beta"]);
+        created.Capabilities.Facts.ObservedTelemetry.Should().Be((int)(ObservedTelemetry.State | ObservedTelemetry.Snapshot));
+    }
+
+    [Fact]
+    public async Task The_plugin_version_is_the_plugin_assembly_s()
+    {
+        await using var rig = await PoolRig.StartAsync();
+
+        var full = await rig.CreateAsync(rig.CreateRequest(Guid.NewGuid()));
+        var bare = await rig.CreateAsync(rig.BareCreateRequest(Guid.NewGuid()));
+
+        var backendVersion = PluginAssemblyVersion.Of(typeof(PoolInstance).Assembly);
+        full.Capabilities.Facts.PluginVersion.Should().Be(FixtureVersion()).And.NotBe(backendVersion);
+        bare.Capabilities.Facts.PluginVersion.Should().Be(FixtureVersion());
+    }
+
+    private static string? FixtureVersion() =>
+        System.Diagnostics.FileVersionInfo.GetVersionInfo(PoolFixtureAssemblies.PathOf("PluginForPool")).ProductVersion;
 
     [Fact]
     public async Task A_plugin_that_exposes_peer_calls_lists_the_name()
@@ -55,13 +83,15 @@ public sealed class PoolInstanceHostTests
         await rig.MenuAsync(id);
         await rig.MenuAsync(id);
 
-        readAtCreate.Should().Be(3);
+        readAtCreate.Should().Be(5);
         probe.Lines().Count(line => line == "fact-read").Should().Be(readAtCreate);
     }
 
     [Theory]
     [InlineData("facts")]
     [InlineData("capability")]
+    [InlineData("observed-kinds")]
+    [InlineData("observed-telemetry")]
     public async Task A_fact_or_capability_getter_that_throws_fails_the_create_as_factory_failed(string setting)
     {
         await using var rig = await PoolRig.StartAsync();

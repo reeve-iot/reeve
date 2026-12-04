@@ -21,7 +21,7 @@ public sealed class PooledMenuTests
 
     private static readonly InstanceCapabilities WithMenu = new(
         [InstanceContracts.Views, InstanceContracts.Navigation, InstanceContracts.Actions],
-        new InstanceFacts(null, null, null));
+        new InstanceFacts(null, null, null, null, null, null));
 
     [Fact]
     public async Task A_menu_read_returns_the_last_menu_and_refreshes_once()
@@ -64,7 +64,7 @@ public sealed class PooledMenuTests
     [Fact]
     public async Task An_instance_without_a_menu_contract_is_never_asked_for_its_menu()
     {
-        await using var rig = await Rig.StartAsync(new InstanceCapabilities([InstanceContracts.Input], new InstanceFacts(null, null, null)), new InstanceMenu(null, null, null, []));
+        await using var rig = await Rig.StartAsync(new InstanceCapabilities([InstanceContracts.Input], new InstanceFacts(null, null, null, null, null, null)), new InstanceMenu(null, null, null, []));
 
         var first = rig.Plugin.Menu.Read();
         var second = rig.Plugin.Menu.Read();
@@ -111,7 +111,7 @@ public sealed class PooledMenuTests
     [Fact]
     public async Task A_create_answer_with_an_unknown_contract_name_is_refused()
     {
-        await using var rig = await Rig.CreateAsync(new InstanceCapabilities([InstanceContracts.Input, "teleport"], new InstanceFacts(null, null, null)), MenuOf("first"));
+        await using var rig = await Rig.CreateAsync(new InstanceCapabilities([InstanceContracts.Input, "teleport"], new InstanceFacts(null, null, null, null, null, null)), MenuOf("first"));
 
         var start = () => rig.Plugin.StartAsync(CancellationToken.None);
 
@@ -125,7 +125,7 @@ public sealed class PooledMenuTests
     [Fact]
     public async Task A_create_answer_with_a_contract_name_twice_is_refused()
     {
-        await using var rig = await Rig.CreateAsync(new InstanceCapabilities([InstanceContracts.Input, InstanceContracts.Input], new InstanceFacts(null, null, null)), MenuOf("first"));
+        await using var rig = await Rig.CreateAsync(new InstanceCapabilities([InstanceContracts.Input, InstanceContracts.Input], new InstanceFacts(null, null, null, null, null, null)), MenuOf("first"));
 
         var start = () => rig.Plugin.StartAsync(CancellationToken.None);
 
@@ -137,22 +137,29 @@ public sealed class PooledMenuTests
     public async Task The_facts_of_the_create_answer_are_kept_and_cut_to_the_limit()
     {
         var oversized = new string('k', 100_000);
-        await using var rig = await Rig.StartAsync(new InstanceCapabilities([InstanceContracts.Discovery], new InstanceFacts("mdns", oversized, "Matter")), new InstanceMenu(null, null, null, []));
+        await using var rig = await Rig.StartAsync(new InstanceCapabilities([InstanceContracts.Discovery], new InstanceFacts("mdns", oversized, "Matter", null, null, oversized)), new InstanceMenu(null, null, null, []));
 
         rig.Plugin.Facts.DiscoveryProviderType.Should().Be("mdns");
         rig.Plugin.Facts.OnboardingKind.Should().HaveLength(PoolCallLimits.MaxErrorMessageLength);
         rig.Plugin.Facts.OnboardingDisplayName.Should().Be("Matter");
+        rig.Plugin.Facts.PluginVersion.Should().HaveLength(PoolCallLimits.MaxErrorMessageLength);
         rig.Plugin.Has(InstanceContracts.Discovery).Should().BeTrue();
         rig.Plugin.Has(InstanceContracts.Views).Should().BeFalse();
     }
 
     [Theory]
-    [InlineData(InstanceContracts.Discovery, null, "kind", "name")]
-    [InlineData(InstanceContracts.Onboarding, "mdns", null, "name")]
-    [InlineData(InstanceContracts.Onboarding, "mdns", "kind", null)]
-    public async Task A_create_answer_that_lists_a_contract_without_its_fact_is_refused(string contract, string? providerType, string? kind, string? displayName)
+    [InlineData(InstanceContracts.Discovery, null, "kind", "name", null)]
+    [InlineData(InstanceContracts.Onboarding, "mdns", null, "name", null)]
+    [InlineData(InstanceContracts.Onboarding, "mdns", "kind", null, null)]
+    [InlineData(InstanceContracts.Observation, null, null, null, "both-missing")]
+    [InlineData(InstanceContracts.Observation, null, null, null, "kinds-missing")]
+    [InlineData(InstanceContracts.Observation, null, null, null, "telemetry-missing")]
+    [InlineData(InstanceContracts.Observation, null, null, null, "null-kind")]
+    [InlineData(InstanceContracts.Observation, null, null, null, "oversized-kind")]
+    public async Task A_create_answer_that_lists_a_contract_without_its_fact_is_refused(string contract, string? providerType, string? kind, string? displayName, string? observation)
     {
-        await using var rig = await Rig.CreateAsync(new InstanceCapabilities([contract], new InstanceFacts(providerType, kind, displayName)), MenuOf("first"));
+        var facts = new InstanceFacts(providerType, kind, displayName, ObservedKindsFor(observation), ObservedTelemetryFor(observation), null);
+        await using var rig = await Rig.CreateAsync(new InstanceCapabilities([contract], facts), MenuOf("first"));
 
         var start = () => rig.Plugin.StartAsync(CancellationToken.None);
 
@@ -162,13 +169,59 @@ public sealed class PooledMenuTests
         rig.Caller.Targets.Should().Contain(LifecycleTargets.Dispose).And.NotContain(LifecycleTargets.Start);
     }
 
+    [Theory]
+    [InlineData(8)]
+    [InlineData(9)]
+    [InlineData(64)]
+    [InlineData(-1)]
+    [InlineData(int.MinValue)]
+    public async Task A_telemetry_fact_with_an_undefined_bit_is_refused(int telemetry)
+    {
+        var facts = new InstanceFacts(null, null, null, [], telemetry, null);
+        await using var rig = await Rig.CreateAsync(new InstanceCapabilities([InstanceContracts.Observation], facts), MenuOf("first"));
+
+        var start = () => rig.Plugin.StartAsync(CancellationToken.None);
+
+        var failure = await start.Should().ThrowAsync<PooledPluginCallException>();
+        failure.Which.Code.Should().Be(PoolCallCodes.MalformedResponse);
+        rig.Plugin.Has(InstanceContracts.Observation).Should().BeFalse();
+        rig.Caller.Targets.Should().NotContain(LifecycleTargets.Start);
+    }
+
+    [Fact]
+    public async Task Every_combination_of_the_sdk_s_telemetry_flags_round_trips_through_the_fact()
+    {
+        var defined = Enum.GetValues<ObservedTelemetry>().Where(flag => flag != ObservedTelemetry.None).ToList();
+        for (var mask = 0; mask < 1 << defined.Count; mask++)
+        {
+            var combination = defined.Where((_, index) => (mask & (1 << index)) != 0).Aggregate(ObservedTelemetry.None, (all, flag) => all | flag);
+            var facts = new InstanceFacts(null, null, null, ["alpha", "beta"], (int)combination, null);
+            await using var rig = await Rig.StartAsync(new InstanceCapabilities([InstanceContracts.Observation], facts), MenuOf("first"));
+
+            ((ObservedTelemetry)rig.Plugin.Facts.ObservedTelemetry!.Value).Should().Be(combination);
+            rig.Plugin.Facts.ObservedDataKinds.Should().Equal("alpha", "beta");
+            rig.Plugin.Has(InstanceContracts.Observation).Should().BeTrue();
+        }
+    }
+
     [Fact]
     public async Task A_fact_without_its_contract_is_not_an_error()
     {
-        await using var rig = await Rig.StartAsync(new InstanceCapabilities([InstanceContracts.Views], new InstanceFacts(null, null, null)), MenuOf("first"));
+        await using var rig = await Rig.StartAsync(new InstanceCapabilities([InstanceContracts.Views], new InstanceFacts(null, null, null, null, null, null)), MenuOf("first"));
 
         rig.Plugin.Has(InstanceContracts.Views).Should().BeTrue();
     }
+
+    private static IReadOnlyList<string>? ObservedKindsFor(string? observation) => observation switch
+    {
+        "both-missing" or "kinds-missing" => null,
+        "null-kind" => [null!],
+        "oversized-kind" => [new string('k', PoolCallLimits.MaxErrorMessageLength + 1)],
+        _ => [],
+    };
+
+    private static int? ObservedTelemetryFor(string? observation) =>
+        observation is "both-missing" or "telemetry-missing" ? null : 0;
 
     private static InstanceMenu MenuOf(string label) =>
         new([new PluginViewDescriptor("status", label)], [new MenuNavEntry(label, "status", null)], [new ActionFlowEntry("pair", label, null)], []);

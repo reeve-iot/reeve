@@ -474,7 +474,7 @@ Every other replica's copy of your plugin hears nothing. If your plugin builds s
 
 ### Opting in: `IAdapterObservationConsumer`
 
-`ObservedDataKinds` lists your private `DATA` kinds to replicate, and `ObservedTelemetry` the well-known frames (`State`, `Discovered`, `Snapshot`), each a separate opt-in. Both are read once per session and must be constant for a plugin version. A replica whose plugin version opts into something else reports the instance as not replicated. A kind you do not list never leaves the owner's process, so never list a correlated reply or a frame carrying a secret, such as a key-value store, credentials or signalling.
+`ObservedDataKinds` lists your private `DATA` kinds to replicate, and `ObservedTelemetry` the well-known frames (`State`, `Discovered`, `Snapshot`), each a separate opt-in. Both are read once per session and must be constant for a plugin version. In a pool they are read once, when the instance is created, and not again until it is created again. A replica whose plugin version opts into something else reports the instance as not replicated. A kind you do not list never leaves the owner's process, so never list a correlated reply or a frame carrying a secret, such as a key-value store, credentials or signalling.
 
 `ObserveAsync` is state application only. It receives the frames on every replica except the owner, in stream order, never concurrently with this instance's ingestor or observer.
 

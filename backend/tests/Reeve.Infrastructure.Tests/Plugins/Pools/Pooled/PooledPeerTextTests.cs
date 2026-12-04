@@ -20,7 +20,7 @@ public sealed class PooledPeerTextTests
 
     private static readonly InstanceCapabilities Everything = new(
         [InstanceContracts.Input, InstanceContracts.InputTypedCommands, InstanceContracts.InputRedescribe, InstanceContracts.Output, InstanceContracts.NotificationSink],
-        new InstanceFacts(null, null, null));
+        new InstanceFacts(null, null, null, null, null, null));
 
     [Fact]
     public async Task An_unknown_redescribe_kind_is_cut_in_the_failure_message()

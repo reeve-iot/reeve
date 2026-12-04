@@ -1017,17 +1017,25 @@ session meets.
 
 `plugin.create` runs the plugin factory synchronously in its handler. A constructor that hangs holds one pool thread,
 and the backend's start fails at the 30 s lifecycle budget. The answer to `plugin.create` names the contracts of the
-created plugin and carries three facts. A name is one of the `InstanceContracts` constants: `input`,
+created plugin and carries six facts. A name is one of the `InstanceContracts` constants: `input`,
 `input.typed-commands`, `input.redescribe`, `output`, `notification-sink`, `peer-calls`, `views`, `navigation`,
-`actions`, `diagnostics`, `diagnostics-view`, `discovery`, `onboarding`, `http-endpoint` and `source-removal`. The pool
-lists a name when the plugin object has the capability, by the rule for each of the first six
-(`input.typed-commands` needs `SupportsTypedCommands`, `input.redescribe` needs `SupportsRedescribe`, `peer-calls` needs
-`ExposesPeerCalls`) and by the implemented interface for the other nine. The facts are the `ProviderType` of the
-discovery provider and the `OnboardingKind` and `DisplayName` of the onboarding provider, each null when the plugin has
-no such provider. The names and the facts are read once, right after the factory returned, and a getter among them that
-throws fails the create as `factory_failed`. The backend refuses a create answer that holds a name outside
-`InstanceContracts.All` or the same name twice, or that lists `discovery` without a provider type or `onboarding`
-without a kind or a display name, as `malformed_response` and disposes the created instance.
+`actions`, `diagnostics`, `diagnostics-view`, `discovery`, `onboarding`, `http-endpoint`, `source-removal`,
+`camera.webrtc`, `camera.media`, `camera.plane-ingest`, `adapter.telemetry`, `adapter.data-frames`,
+`adapter.observation`, `adapter.observation-checkpoints` and `drain`. The pool lists a name when the plugin object has
+the capability, by the rule for each of the first six (`input.typed-commands` needs `SupportsTypedCommands`,
+`input.redescribe` needs `SupportsRedescribe`, `peer-calls` needs `ExposesPeerCalls`) and by the implemented interface
+for the other seventeen. The facts are the `ProviderType` of the discovery provider and the `OnboardingKind` and
+`DisplayName` of the onboarding provider, each null when the plugin has no such provider; the `ObservedDataKinds` and
+`ObservedTelemetry` of an `IAdapterObservationConsumer`, null when the plugin has none, the telemetry flags crossing as
+a number because the strict enum converter refuses a combined value; and the `PluginVersion`, the informational version
+of the plugin object's assembly or its assembly version, set for every instance. The names and the facts are read once,
+right after the factory returned, and a getter among them that throws fails the create as `factory_failed`. The backend
+refuses a create answer that holds a name outside `InstanceContracts.All` or the same name twice, that lists
+`discovery` without a provider type, `onboarding` without a kind or a display name, or `adapter.observation` without
+its observed kinds or its observed telemetry, that holds an observed kind that is null or longer than
+`PoolCallLimits.MaxErrorMessageLength`, or whose observed telemetry has a bit `ObservedTelemetry` does not define, as
+`malformed_response` and disposes the created instance. The opt-in hash of an instance that observes adapter frames
+uses the plugin version the pool reported, not the backend's.
 
 `plugin.start` answers the plugin's health and its menu, each read once the start returned and each bounded by
 `PoolDeadlines.Health` (2 s, read through the pool's `TimeProvider`). A health getter that throws, or does not return
@@ -1249,7 +1257,8 @@ message. The backend cuts the identifiers and texts of the view, navigation and 
 limit. A refresh that fails keeps the last menu. Each failure of a refreshed menu is logged at Warning with the
 instance id, the member and the exception type, cut to `PoolCallLimits.MaxErrorMessageLength`. An instance with none of
 the three contracts is never asked for its menu. The backend keeps the facts of the create answer, cut to the same
-limit, and a change of them is not seen until the instance is created again.
+limit (the observed kinds kept whole, as they are refused over it), and a change of them is not seen until the instance
+is created again.
 
 ### The pool process is the unit of isolation
 

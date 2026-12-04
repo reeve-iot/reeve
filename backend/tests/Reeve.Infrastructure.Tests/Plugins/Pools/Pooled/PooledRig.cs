@@ -34,9 +34,10 @@ internal sealed class PooledRig : IAsyncDisposable
     private bool copiesEndedBeforeTeardown;
     private bool plugsHang;
 
-    private PooledRig(PoolSessionOptions? sessionOptions, IPooledBindingCleanup? cleanup)
+    private PooledRig(PoolSessionOptions? sessionOptions, IPooledBindingCleanup? cleanup, Func<PooledRig, IEnumerable<IPoolHostEndpoints>>? hostSets)
     {
-        Bindings = cleanup is null ? new PooledBindings() : new PooledBindings([cleanup], NullLogger<PooledBindings>.Instance);
+        Handles = new PooledHandles(Time, NullLogger<PooledHandles>.Instance);
+        Bindings = new PooledBindings(cleanup is null ? [Handles] : [Handles, cleanup], NullLogger<PooledBindings>.Instance);
         Pair = new SessionPair(sessionOptions, Time);
         poolCaller = new GatedPoolCaller(Pair.B, Pair.TimeB);
         PoolCalls = new RecordingPoolCaller(poolCaller);
@@ -52,6 +53,11 @@ internal sealed class PooledRig : IAsyncDisposable
         new DataHostEndpoints(new HostEndpoints(Bindings, BackendLog), Bindings).Register(Pair.A, ReplicaId);
         new WorkloadHostEndpoints(new HostEndpoints(Bindings, BackendLog)).Register(Pair.A, ReplicaId);
         new PeerHostEndpoints(new HostEndpoints(Bindings, BackendLog)).Register(Pair.A, ReplicaId);
+        foreach (var endpoints in hostSets?.Invoke(this) ?? [])
+        {
+            endpoints.Register(Pair.A, ReplicaId);
+        }
+
         Pair.A.Handle(FeedTargets.Subscribe, PoolFeedJson.Default.FeedSubscribeRequest, PoolProtocolJson.Default.PoolEmpty, (request, _, _) =>
         {
             FeedSubscribes.Enqueue(request);
@@ -77,6 +83,8 @@ internal sealed class PooledRig : IAsyncDisposable
 
     public ObservedTimeProvider HostTime { get; } = new();
 
+    public PooledHandles Handles { get; }
+
     public PooledBindings Bindings { get; }
 
     public PoolReplicaId ReplicaId { get; } = PoolReplicaId.New();
@@ -93,9 +101,9 @@ internal sealed class PooledRig : IAsyncDisposable
 
     public PooledPluginFactory Factory { get; }
 
-    public static async Task<PooledRig> StartAsync(PoolSessionOptions? sessionOptions = null, IPooledBindingCleanup? cleanup = null)
+    public static async Task<PooledRig> StartAsync(PoolSessionOptions? sessionOptions = null, IPooledBindingCleanup? cleanup = null, Func<PooledRig, IEnumerable<IPoolHostEndpoints>>? hostSets = null)
     {
-        var rig = new PooledRig(sessionOptions, cleanup);
+        var rig = new PooledRig(sessionOptions, cleanup, hostSets);
         await rig.Pair.StartAsync();
         return rig;
     }
@@ -178,6 +186,7 @@ internal sealed class PooledRig : IAsyncDisposable
         await stopping;
         await Task.WhenAll(ending).GuardedAsync("every pool instance copy to end");
         Volatile.Write(ref copiesEndedBeforeTeardown, ending.All(copy => copy.IsCompleted));
+        await Handles.DisposeAsync();
         poolCaller.Dispose();
         backendCaller.Dispose();
         await Pair.DisposeAsync();

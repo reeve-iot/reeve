@@ -109,8 +109,46 @@ public sealed class PooledPluginTests
             instance.Plugin.Has(contract).Should().BeTrue(contract);
         }
 
-        instance.Plugin.Facts.Should().Be(new InstanceFacts("fixture-mdns", "fixture-kind", "Fixture onboarding"));
+        instance.Plugin.Facts.Should().BeEquivalentTo(new InstanceFacts("fixture-mdns", "fixture-kind", "Fixture onboarding", [], 0, FixtureVersion()));
         instance.Plugin.Menu.Current.Views.Should().ContainSingle().Which.ViewId.Should().Be("status");
+    }
+
+    private static string? FixtureVersion() =>
+        System.Diagnostics.FileVersionInfo.GetVersionInfo(PoolFixtureAssemblies.PathOf("PluginForPool")).ProductVersion;
+
+    [Fact]
+    public async Task The_binding_is_null_until_the_start_answered_and_is_the_ended_one_after_a_loss()
+    {
+        await using var rig = await PooledRig.StartAsync();
+        var instance = rig.NewInstance();
+        instance.Plugin.Binding.Should().BeNull();
+
+        await instance.Plugin.StartAsync(CancellationToken.None);
+
+        var bound = instance.Plugin.Binding;
+        bound.Should().NotBeNull().And.BeSameAs(instance.Binding);
+        bound!.Ended.IsCancellationRequested.Should().BeFalse();
+
+        await rig.LoseReplica();
+        rig.Bindings.UnbindReplica(rig.ReplicaId);
+
+        instance.Plugin.Binding.Should().BeSameAs(bound);
+        bound.Ended.IsCancellationRequested.Should().BeTrue();
+
+        await instance.Plugin.DisposeAsync();
+        instance.Plugin.Binding.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task The_binding_stays_null_when_the_start_failed()
+    {
+        await using var rig = await PooledRig.StartAsync();
+        var instance = rig.NewInstance(("start", "throw"));
+
+        var start = () => instance.Plugin.StartAsync(CancellationToken.None);
+
+        await start.Should().ThrowAsync<PooledPluginCallException>();
+        instance.Plugin.Binding.Should().BeNull();
     }
 
     [Fact]
@@ -125,7 +163,7 @@ public sealed class PooledPluginTests
         instance.Plugin.TryGetCapability<IOutputPlugin>().Should().BeNull();
         instance.Plugin.TryGetCapability<INotificationSink>().Should().BeNull();
         InstanceContracts.All.Should().OnlyContain(contract => !instance.Plugin.Has(contract));
-        instance.Plugin.Facts.Should().Be(new InstanceFacts(null, null, null));
+        instance.Plugin.Facts.Should().BeEquivalentTo(new InstanceFacts(null, null, null, null, null, FixtureVersion()));
         instance.Plugin.Menu.Current.Should().BeEquivalentTo(new InstanceMenu(null, null, null, []));
     }
 

@@ -2,11 +2,13 @@ using Microsoft.Extensions.Logging;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Actions;
+using Reeve.PluginAbstractions.Cameras;
 using Reeve.PluginAbstractions.Devices;
 using Reeve.PluginAbstractions.Diagnostics;
 using Reeve.PluginAbstractions.Discovery;
 using Reeve.PluginAbstractions.Navigation;
 using Reeve.PluginAbstractions.Onboarding;
+using Reeve.PluginAbstractions.Reload;
 using Reeve.PluginAbstractions.Views;
 using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Loading;
@@ -65,8 +67,25 @@ internal sealed partial class PoolInstance(
         Add(plugin is IDeviceOnboardingProvider, InstanceContracts.Onboarding);
         Add(plugin is IHttpEndpointPlugin, InstanceContracts.HttpEndpoint);
         Add(plugin is IDeviceSourceRemovalHandler, InstanceContracts.SourceRemoval);
+        Add(plugin is ICameraWebRtcSource, InstanceContracts.CameraWebRtc);
+        Add(plugin is ICameraMediaSource, InstanceContracts.CameraMedia);
+        Add(plugin is ICameraPlaneIngestSource, InstanceContracts.CameraPlaneIngest);
+        Add(plugin is IAdapterTelemetryIngestor, InstanceContracts.AdapterTelemetry);
+        Add(plugin is IAdapterDataFrameIngestor, InstanceContracts.AdapterDataFrames);
+        Add(plugin is IAdapterObservationConsumer, InstanceContracts.Observation);
+        Add(plugin is IAdapterObservationCheckpointSource, InstanceContracts.ObservationCheckpoints);
+        Add(plugin is IPluginDrainable, InstanceContracts.Drain);
         var onboarding = plugin as IDeviceOnboardingProvider;
-        return new InstanceCapabilities(contracts, new InstanceFacts((plugin as IDiscoveryProvider)?.ProviderType, onboarding?.OnboardingKind, onboarding?.DisplayName));
+        var observation = plugin as IAdapterObservationConsumer;
+        return new InstanceCapabilities(
+            contracts,
+            new InstanceFacts(
+                (plugin as IDiscoveryProvider)?.ProviderType,
+                onboarding?.OnboardingKind,
+                onboarding?.DisplayName,
+                observation?.ObservedDataKinds.ToList(),
+                (int?)observation?.ObservedTelemetry,
+                PluginAssemblyVersion.Of(plugin.GetType().Assembly)));
     }
 
     public T Contract<T>()

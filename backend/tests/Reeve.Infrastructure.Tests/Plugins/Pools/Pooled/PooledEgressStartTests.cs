@@ -467,7 +467,7 @@ public sealed class PooledEgressStartTests
 
             object answer = target switch
             {
-                LifecycleTargets.Create => new CreateInstanceResponse(new InstanceCapabilities([], new InstanceFacts(null, null, null))),
+                LifecycleTargets.Create => new CreateInstanceResponse(new InstanceCapabilities([], new InstanceFacts(null, null, null, null, null, null))),
                 LifecycleTargets.Start => new StartInstanceResponse(new PluginHealthReport(PluginHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch), new InstanceMenu(null, null, null, [])),
                 LifecycleTargets.Health => new PluginHealthReport(PluginHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch),
                 _ => new PoolEmpty(),

@@ -23,7 +23,7 @@ public sealed class PoolInstanceTests
         var unloaded = false;
         context.Unloading += _ => unloaded = true;
         var slot = new PoolInstanceSlot(Guid.NewGuid(), _ => { });
-        var instance = new PoolInstance(slot.InstanceId, new StubPlugin(), context, new FailingServices(), slot, _ => { }, new InstanceCapabilities([], new InstanceFacts(null, null, null)));
+        var instance = new PoolInstance(slot.InstanceId, new StubPlugin(), context, new FailingServices(), slot, _ => { }, new InstanceCapabilities([], new InstanceFacts(null, null, null, null, null, null)));
         slot.Publish(instance);
         var call = slot.ContinueDispose();
 
@@ -38,7 +38,7 @@ public sealed class PoolInstanceTests
     {
         var context = new PoolPluginLoadContext(PoolFixtureAssemblies.PathOf("PluginForPool"), "pool-slot-test");
         var slot = new PoolInstanceSlot(Guid.NewGuid(), _ => { });
-        var instance = new PoolInstance(slot.InstanceId, new StubPlugin(), context, new QuietServices(), slot, _ => { }, new InstanceCapabilities([], new InstanceFacts(null, null, null)));
+        var instance = new PoolInstance(slot.InstanceId, new StubPlugin(), context, new QuietServices(), slot, _ => { }, new InstanceCapabilities([], new InstanceFacts(null, null, null, null, null, null)));
         slot.Publish(instance);
         var running = slot.BeginCall(LifecycleKind.Start);
         var presenceBefore = slot.Presence;
@@ -72,7 +72,7 @@ public sealed class PoolInstanceTests
             await using var services = TestIdentity.Services(request, caller, TimeProvider.System, NullLoggerFactory.Instance);
             var ownership = services.Facades.TryGet<IPluginConnectionOwnership>()!;
             var slot = new PoolInstanceSlot(request.InstanceId, _ => { });
-            var instance = new PoolInstance(slot.InstanceId, new StubPlugin(), context, new QuietServices(), slot, _ => { }, new InstanceCapabilities([], new InstanceFacts(null, null, null)));
+            var instance = new PoolInstance(slot.InstanceId, new StubPlugin(), context, new QuietServices(), slot, _ => { }, new InstanceCapabilities([], new InstanceFacts(null, null, null, null, null, null)));
             var watching = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var handler = Task.Run(async () =>
             {
