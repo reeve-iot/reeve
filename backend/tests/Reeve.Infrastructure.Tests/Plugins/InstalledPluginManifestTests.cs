@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
 
@@ -252,5 +253,74 @@ public sealed class InstalledPluginManifestTests : IDisposable
 
         manifest!.Permissions.Codes.Should().BeEquivalentTo(new[] { "cache", "network.http" });
         manifest.Permissions.RequiredCodes.Should().BeEquivalentTo(new[] { "network.http" });
+    }
+
+    private const string DeploymentAndPermissions = """
+          "permissions": ["http.outbound"],
+          "hosts": ["example.org"],
+          "deployment": {
+            "schemaVersion": 1,
+            "workloads": [
+              {
+                "id": "agent",
+                "displayName": "Agent",
+                "image": { "ref": "registry.example.com/acme/agent", "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000" },
+                "kind": "service",
+                "health": { "mode": "container" },
+                "extensions": { "reeve": { "protocol": { "version": "1", "minSupported": "1" } } }
+              }
+            ]
+          }
+        """;
+
+    [Fact]
+    public void An_installed_manifest_carries_its_declaration()
+    {
+        DeclaredManifests.Write(_dir, PoolFixtureAssemblies.PathOf("PluginForPool"), "pool-fixture-json");
+
+        var manifest = InstalledPluginManifest.TryRead(_dir);
+
+        manifest.Should().NotBeNull();
+        manifest!.DeclaredProblem.Should().BeNull();
+        manifest.Declared.Should().NotBeNull();
+        manifest.Declared!.Factory.Should().NotBeNull();
+    }
+
+    [Fact]
+    public void An_installed_manifest_without_a_declaration_reads_as_before()
+    {
+        WriteManifest(_dir, ValidJson);
+
+        var manifest = InstalledPluginManifest.TryRead(_dir);
+
+        manifest.Should().NotBeNull();
+        manifest!.Declared.Should().BeNull();
+        manifest.DeclaredProblem.Should().BeNull();
+    }
+
+    [Fact]
+    public void An_installed_manifest_with_an_unreadable_declaration_keeps_its_deployment_and_permissions_and_carries_the_problem()
+    {
+        WriteManifest(_dir, $$"""
+            {
+              "pluginTypeId": "acme-foo",
+              "version": "1.2.3",
+              "displayName": "Acme Foo",
+              "dllAssetName": "AcmeFoo.dll",
+              "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+              "declared": { "schemaVersion": 1 },
+            {{DeploymentAndPermissions}}
+            }
+            """);
+
+        var manifest = InstalledPluginManifest.TryRead(_dir);
+
+        manifest.Should().NotBeNull();
+        manifest!.Declared.Should().BeNull();
+        manifest.DeclaredProblem.Should().NotBeNullOrEmpty();
+        manifest.Deployment.Should().NotBeNull();
+        manifest.DeploymentErrors.Should().BeNull();
+        manifest.Permissions.Codes.Should().Equal("http.outbound");
+        manifest.Permissions.Hosts.Should().Equal("example.org");
     }
 }

@@ -1357,6 +1357,36 @@ trigger's description: it constructs the trigger registration, and the trigger r
 factories and their trigger type ids when it is built, with no guard per registration. The backend stores and reads the
 descriptor as one value, so the parts section is described once per assembly hash and type id.
 
+### The manifest holds the declaration of a native plugin's code
+
+A native plugin's `reeve-plugin.json` can carry a top-level member `declared`, the persisted form of the type
+descriptor: the factory section and the parts section the pool describes, under `declared.schemaVersion` (1; this build
+reads 1 and later). Its records are a published contract that grows only by members a reader can do without; a member a
+reader requires raises `PluginDeclarationSchema.Minimum`. A manifest without `declared` is read, installed and run as it
+always was, and nothing in the backend acts on a parsed declaration yet.
+
+`ParseManifest` and `InstalledPluginManifest.TryRead` read the member and never refuse the manifest because of it. The
+manifest carries either `Declared` or, beside every other member read as before, `DeclaredProblem`: for a WASM
+manifest ("A WASM plugin declares nothing in its manifest."), for the problem `PluginDeclarations.Read` reports (a
+member that is absent, null or of the wrong type, a text longer than 2048 characters, more than 256 blocks, 64 triggers,
+64 alert subscribers or 256 entries of any other list), and, for a declaration with a factory section, for the first
+error `PluginManifestValidator.ValidateDeclared` finds. That check runs the checks of `Validate` on the described
+values (the display name, the configuration field names, the discovery matchers, the requested permissions, device types
+and hosts) and leaves the OAuth check to the config flow and the `config:` host-token check to `pack` and the install
+gate. The deployment, the requested permissions, the consent judgement, the update gates, the pruner and the restore of
+a replica's files read the manifest as before, whatever `DeclaredProblem` says.
+
+The points that admit code refuse on a problem. The install and update gate, which every manual, marketplace and
+automatic update goes through, refuses the release with `invalid_declaration` and the problem text, audits it as
+`plugin.install.failed` (an automatic update as `plugin.autoupdate.applied` with `success=false`) and writes nothing.
+The GitHub and GitLab sync and the OCI walk skip such a release as they skip any release they cannot use: it is logged
+and never recorded in the repository's last sync error, an OCI tag is rejected, and a row synced earlier stays as it
+was. The re-pull and the restore from the artifact store do not look at the problem: the artifact was admitted once.
+
+A manifest of more than `PluginManifestLimits.MaxManifestBytes` (1 MiB) of UTF-8 is refused with `manifest_too_large`
+by the same points, before they parse it. The GitHub and GitLab downloads and the OCI client's read of the config blob
+stop at the same cap. The two readers check no size, so a manifest that was admitted stays readable.
+
 The backend cuts the following texts a pool answers to 2048 characters, the limit of an error message: the kind and
 the reason of a redescribe result, the message of the health report from a start and from a health read, and the channel
 name and error message of a test notification result, and the type, the identifier and the suggested plugin type of a
