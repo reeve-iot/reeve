@@ -307,7 +307,8 @@ keeps a pool process alive to wait for the other.
 
 Every call into a pool is awaited with a deadline and a cancellation token, and the deadline covers the time the call
 waits for a free place at the gate: lifecycle, dispose, driver, notification, peer and state feed delivery calls, the
-open of a scope, the start and ended calls of a flow, a discovery scan and an HTTP endpoint request carry 30 s. The
+open of a scope, the start and ended calls of a flow, the menu read, a discovery scan and an HTTP endpoint request carry
+30 s. The
 camera media origin and plane ingest reads carry 10 s, which the token of their caller still precedes. The open and the
 sends of a WebRTC session carry 30 s, and its can-negotiate and its close 10 s. An adapter telemetry or data frame
 carries 30 s and its failure leaves the session open, and the gateway's own bound on a stalled dispatch closes a session
