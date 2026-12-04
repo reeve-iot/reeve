@@ -16,7 +16,7 @@ public sealed class CountingBlockFactory : IWorkflowBlockFactory
     public string Category => "Fixture";
     public IReadOnlyCollection<BlockPortDefinition> Inputs => [new("Count", "Count", PortValueType.Int, false)];
     public IReadOnlyCollection<BlockPortDefinition> Outputs => [];
-    public IWorkflowBlockPlugin Create() => throw new NotSupportedException("Fixture only.");
+    public IWorkflowBlockPlugin Create() => new EmptyAnswerBlock();
 }
 
 public sealed class NamingBlockFactory : IWorkflowBlockFactory
@@ -27,5 +27,12 @@ public sealed class NamingBlockFactory : IWorkflowBlockFactory
     public string Category => "Fixture";
     public IReadOnlyCollection<BlockPortDefinition> Inputs => [new("Name", "Name", PortValueType.String, false)];
     public IReadOnlyCollection<BlockPortDefinition> Outputs => [];
-    public IWorkflowBlockPlugin Create() => throw new NotSupportedException("Fixture only.");
+    public IWorkflowBlockPlugin Create() => new EmptyAnswerBlock();
+}
+
+public sealed class EmptyAnswerBlock : IWorkflowBlockPlugin
+{
+    public Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
+        IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyDictionary<string, object?>>(new Dictionary<string, object?>());
 }

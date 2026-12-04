@@ -18,6 +18,7 @@ internal static class PluginPoolHostedServices
     internal static IServiceCollection AddPluginPoolHostedServices(this IServiceCollection services)
     {
         services.AddHostedService(sp => sp.GetRequiredService<DefaultPoolSupervisor>());
+        services.AddHostedService<PooledPartsBootPass>();
         services.AddHostedService<PluginHostedService>();
         services.AddHostedService<PoolLossRecovery>();
         return services;

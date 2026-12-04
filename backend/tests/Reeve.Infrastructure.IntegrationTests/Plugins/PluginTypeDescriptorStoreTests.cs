@@ -23,6 +23,7 @@ public sealed class PluginTypeDescriptorStoreTests
 
     private static PluginTypeDescriptor Descriptor(string typeId = "acme.fixture") => new(
         typeId,
+        new PluginFactoryDescriptor(
         "Acme fixture",
         "A plugin used by the tests.",
         PluginCategory.InputOutput,
@@ -38,7 +39,8 @@ public sealed class PluginTypeDescriptorStoreTests
         ["Switch"],
         ["example.org"],
         null,
-        false);
+        false),
+        new PluginPartsDescriptor([]));
 
     private static PluginTypeDescriptorRecord OtherBuildRow(PluginTypeDescriptor descriptor) => new()
     {
@@ -85,7 +87,7 @@ public sealed class PluginTypeDescriptorStoreTests
         var found = await store.FindAsync(PoolIds.Default, "acme.fixture", Hash, CancellationToken.None);
 
         found.Should().BeEquivalentTo(Descriptor());
-        found!.ConfigurationSchema[0].Options.Should().BeEquivalentTo(
+        found!.Factory!.ConfigurationSchema[0].Options.Should().BeEquivalentTo(
             [new PluginConfigFieldOption("fast", "Fast"), new PluginConfigFieldOption("slow", "Slow")]);
     }
 
@@ -131,13 +133,13 @@ public sealed class PluginTypeDescriptorStoreTests
     {
         var (db, store) = await StartAsync(nameof(Two_builds_keep_their_own_rows_for_one_type_and_hash));
         await using var _ = db;
-        db.PluginTypeDescriptorRecords.Add(OtherBuildRow(Descriptor() with { DisplayName = "Another build" }));
+        db.PluginTypeDescriptorRecords.Add(OtherBuildRow(Descriptor() with { Factory = Descriptor().Factory! with { DisplayName = "Another build" } }));
         await db.SaveChangesAsync();
 
         await store.SaveAsync(PoolIds.Default, Descriptor(), Hash, CancellationToken.None);
         var found = await store.FindAsync(PoolIds.Default, "acme.fixture", Hash, CancellationToken.None);
 
-        found!.DisplayName.Should().Be("Acme fixture");
+        found!.Factory!.DisplayName.Should().Be("Acme fixture");
         (await db.PluginTypeDescriptorRecords.AsNoTracking().CountAsync()).Should().Be(2);
     }
 

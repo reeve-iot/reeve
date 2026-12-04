@@ -10,7 +10,7 @@ internal static class PooledCallFailures
         PluginCallCodes.PluginNotSupported => new NotSupportedException(exception.Message),
         PoolCallCodes.DeadlineExceeded => new TimeoutException(exception.Message),
         PoolCallCodes.SessionEnded => PoolNotRunning(),
-        _ => new PooledPluginCallException(exception.Code, exception.Message),
+        _ => new PooledPluginCallException(exception.Code, exception.Message, exception.Data),
     };
 
     public static PooledPluginCallException Malformed(string message) => new(PoolCallCodes.MalformedResponse, message);

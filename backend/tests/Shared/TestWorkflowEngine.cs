@@ -50,7 +50,7 @@ internal static class TestWorkflowEngine
             scopeFactory, blockRegistry, loggerFactory,
             new ReeveWorkflowMetrics(domainMetrics), executionNotifier, workflowOptions,
             helperResolver,
-            safeModeState == null ? null : new ReeveWorkflowExecutionGate(safeModeState),
+            safeModeState == null ? null : new ReeveWorkflowExecutionGate(safeModeState, NeverHeld.Instance),
             runState, debugSessions, suspensions, runLock, slotGate, isMultiReplica, fireDedup,
             restartGenerations, clusterSignal, runScopes, suspensionService, answerUnnamedClusterSeams, auditSink,
             hostStopping, handOverRunsOnStop, compilerBlocks, timeProvider);
@@ -118,7 +118,7 @@ internal static class TestWorkflowEngine
             scopeFactory, blockRegistry, loggerFactory,
             new ReeveWorkflowMetrics(domainMetrics), executionNotifier, workflowOptions,
             helperResolver,
-            safeModeState == null ? null : new ReeveWorkflowExecutionGate(safeModeState),
+            safeModeState == null ? null : new ReeveWorkflowExecutionGate(safeModeState, NeverHeld.Instance),
             runState, suspensions, runScopes, suspensionService, auditSink, coordinators);
 
     public static WorkflowRunResumer Resumer(
@@ -248,7 +248,7 @@ internal static class TestWorkflowEngine
             Compiler = readsWorkflows
                 ? new WorkflowCompilationService(compilerBlocks ?? blockRegistry, scopes, HostCompilationOptionsFor(helperResolver))
                 : CompilerOver(blockRegistry),
-            ExecutionGate = executionGate ?? new ReeveWorkflowExecutionGate(new SafeModeState(false, null)),
+            ExecutionGate = executionGate ?? new ReeveWorkflowExecutionGate(new SafeModeState(false, null), NeverHeld.Instance),
             Metrics = metrics,
             NodeObserver = nodeObserver,
             BlockSandbox = new ReeveWorkflowBlockSandbox(loggerFactory),
@@ -418,4 +418,11 @@ internal static class TestWorkflowEngine
         private static NotSupportedException Refused() =>
             new("This compiler has no workflow store; a definition that calls another workflow needs one.");
     }
+}
+
+internal sealed class NeverHeld : IWorkflowBootHold
+{
+    public static readonly NeverHeld Instance = new();
+
+    public bool IsHolding => false;
 }

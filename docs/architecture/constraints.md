@@ -31,8 +31,8 @@ has no list.
 
 No backend project references a plugin project or package (`REEVE0003`). Plugins live in separate repositories
 and reach the host only through the plugin loader. Workflow blocks and alert subscribers are discovered from
-loaded assemblies, and the workflow engine dispatches by block-type string and references no device, room or
-scene type.
+loaded assemblies, the blocks of a pooled type from the pool's description of its assembly, and the workflow engine
+dispatches by block-type string and references no device, room or scene type.
 
 ### The plugin reference set
 
@@ -305,12 +305,14 @@ keeps a pool process alive to wait for the other.
 Every call into a pool is awaited with a deadline and a cancellation token, and the deadline covers the time the call
 waits for a free place at the gate: lifecycle, dispose, driver, notification, peer and state feed delivery calls, the
 open of a scope, the start and ended calls of a flow, a discovery scan and an HTTP endpoint request carry 30 s. A
-flow's submit, a view build, a diagnostics collection, a diagnostics view and an onboarding context or commission carry
-the caller's bound plus 10 s and at least 30 s (for the diagnostics calls the bound is the operator's collect timeout,
-for the onboarding calls the service's context and commission timeouts). The description of a source removal carries
-its 2 s bound plus 10 s and at least 30 s, its delivery 30 s plus 10 s, and a health refresh and the loss notice of a
-connection lease 2 s. No `.Result`, `.Wait()` or `GetAwaiter().GetResult()` in the backend waits for one, and no lock
-is held across a pool call or across a plugin's `StartAsync` and `StopAsync`. The pool blocks in eight places, the data
+flow's submit, a view build, a diagnostics collection, a diagnostics view and an onboarding context or commission
+carry the caller's bound plus 10 s and at least 30 s (for the diagnostics calls the bound is the operator's collect
+timeout, for the onboarding calls the service's context and commission timeouts). The description of a source removal
+carries its 2 s bound plus 10 s and at least 30 s, its delivery 30 s plus 10 s, and a health refresh and the loss
+notice of a connection lease 2 s. The one call without a deadline of its own is the execution of a workflow block,
+which the node's timeout cancels, and the end of a workflow run starts the close of its pool scopes without waiting
+for them. No `.Result`, `.Wait()` or `GetAwaiter().GetResult()` in the backend waits for one, and no lock is held
+across a pool call or across a plugin's `StartAsync` and `StopAsync`. The pool blocks in eight places, the data
 protector, `IPeerPluginInvoke.GetPeers()`, `OAuthRefreshContextRegistry.Register` and `Remove`, `Subscribe` of the two
 device state feeds, `Limits` of the object storage, the synchronous `Read` of a storage read stream, which waits for
 the next chunk under the deadline of a call and fails with `IOException`, and the fetch of the operator's trusted CA

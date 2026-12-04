@@ -518,7 +518,8 @@ public static class ServiceCollectionExtensions
             workflows.Seams.NodeValidator.Use<Automations.Seams.ReeveWorkflowNodeValidator>();
             workflows.Seams.StartArgumentValidator.Use<Automations.Seams.ReeveWorkflowStartArgumentValidator>();
             workflows.Seams.ExecutionGate.Use(sp => new Automations.Seams.ReeveWorkflowExecutionGate(
-                sp.GetRequiredService<Reeve.Application.Bootstrap.ISafeModeState>()));
+                sp.GetRequiredService<Reeve.Application.Bootstrap.ISafeModeState>(),
+                sp.GetRequiredService<Automations.Seams.IWorkflowBootHold>()));
             workflows.Seams.Blocks.Use(sp => sp.GetRequiredService<Automations.WorkflowBlockRegistry>());
             workflows.Seams.RunSlotGate.Use(sp => new Automations.Seams.ReeveRunSlotGate(
                 sp.GetRequiredService<Reeve.Infrastructure.Cluster.Mutex.ClusterMutexProvider>(),
@@ -527,8 +528,10 @@ public static class ServiceCollectionExtensions
             workflows.Seams.RunStateStore.Use(sp =>
                 sp.GetRequiredService<Reeve.Infrastructure.Workflows.WorkflowExecutionStateStore>());
             workflows.Seams.RunRecoveryStore.Use(sp =>
-                new Reeve.Infrastructure.Workflows.ReeveWorkflowRunRecoveryStore(
-                    sp.GetRequiredService<IServiceScopeFactory>()));
+                new Automations.Seams.BootHeldRecoveryStore(
+                    new Reeve.Infrastructure.Workflows.ReeveWorkflowRunRecoveryStore(
+                        sp.GetRequiredService<IServiceScopeFactory>()),
+                    sp.GetRequiredService<Automations.Seams.IWorkflowBootHold>()));
             workflows.Defaults.ResolveTimeZoneAsync = (services, cancellationToken) =>
                 Automations.Seams.ReeveHomeTimeZone.ResolveAsync(
                     services.GetRequiredService<Reeve.Infrastructure.Household.Reconciling.HomeConfigProvider>(),
@@ -736,6 +739,22 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<IHostApplicationLifetime>(),
             sp.GetRequiredService<ILogger<Reeve.Infrastructure.Plugins.NativeBlockRetirements>>(),
             sp.GetRequiredService<IOptions<Reeve.Cluster.ClusterOptions>>().Value.ActionTimeBudget));
+        services.AddSingleton(sp => new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsRegistrar(
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes>(),
+            sp.GetRequiredService<IPluginAssemblyPaths>(),
+            sp.GetRequiredService<ReeveWorkflow.Core.Compilation.IWorkflowTypeRegistry>(),
+            sp.GetRequiredService<WorkflowBlockRegistry>(),
+            sp.GetRequiredService<NativeBootLedger>(),
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Runtime.PluginRuntimeRecords>(),
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolReplicas>(),
+            sp.GetRequiredService<Reeve.Application.Bootstrap.ISafeModeState>(),
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.PluginTypeActivationGate>(),
+            sp.GetRequiredService<ILogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsRegistrar>>(),
+            sp.GetRequiredService<PluginLoadResult>().PooledBlockOwners));
+        services.AddSingleton<Reeve.Infrastructure.Automations.Seams.IWorkflowBootHold>(
+            sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsRegistrar>());
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledTypeRelease, Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeRelease>();
         services.AddSingleton<NativeRegistrar>();
         services.AddSingleton<INativePluginTypeRegistrar>(sp => sp.GetRequiredService<NativeRegistrar>());
         services.AddSingleton<Reeve.Infrastructure.Plugins.Wasm.WasmRegistrar>();
@@ -2025,7 +2044,8 @@ public static class ServiceCollectionExtensions
                 pluginsOptions: sp.GetRequiredService<IOptions<Reeve.Infrastructure.Plugins.PluginsOptions>>(),
                 installGate: sp.GetRequiredService<Reeve.Infrastructure.Plugins.IPluginInstallGate>(),
                 alertSubscribers: sp.GetRequiredService<Reeve.Infrastructure.Plugins.Repairs.IAlertSubscriberWithdrawal>(),
-                blockRetirements: sp.GetRequiredService<Reeve.Infrastructure.Plugins.NativeBlockRetirements>()));
+                blockRetirements: sp.GetRequiredService<Reeve.Infrastructure.Plugins.NativeBlockRetirements>(),
+                pooledTypeRelease: sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledTypeRelease>()));
         services.AddSingleton<Reeve.Infrastructure.Plugins.IPluginTypeApplier>(
             sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.PluginInstallBroadcaster>());
         services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.IPluginTypeUpdateProbe,
@@ -2371,7 +2391,10 @@ public static class ServiceCollectionExtensions
                  instancelessPluginTypeIds) = loader.Load(roots, sp.GetRequiredService<NativeBootLedger>());
             return new PluginLoadResult(new PluginBootFactories(factories), matcherIndex,
                 workflowBlockRegistrations, systemAlertSubscriberTypes, triggerPluginRegistrations,
-                instancelessPluginTypeIds);
+                instancelessPluginTypeIds)
+            {
+                PooledBlockOwners = loader.PooledBlockOwners,
+            };
         });
         services.AddSingleton<PluginRegistry>(sp =>
         {

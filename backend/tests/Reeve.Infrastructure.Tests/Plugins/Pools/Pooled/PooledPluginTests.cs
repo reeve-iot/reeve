@@ -42,7 +42,7 @@ public sealed class PooledPluginTests
 
         factory.PluginTypeId.Should().Be("pool-fixture");
         factory.DisplayName.Should().Be("Pool fixture");
-        factory.Description.Should().Be(rig.Descriptor.Description);
+        factory.Description.Should().Be(rig.Descriptor.Factory!.Description);
         factory.Category.Should().Be(PluginCategory.InputOutput);
         factory.ConfigurationSchema.Select(field => field.Name).Should().Equal("mode", "token");
         factory.DiscoveryMatchers.Should().ContainSingle().Which.Type.Should().Be("mdns");

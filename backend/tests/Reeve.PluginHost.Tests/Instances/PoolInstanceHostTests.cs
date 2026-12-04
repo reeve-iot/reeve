@@ -276,7 +276,7 @@ public sealed class PoolInstanceHostTests
             CancellationToken.None);
 
         descriptor.PluginTypeId.Should().Be("pool-fixture");
-        descriptor.DisplayName.Should().Be("Pool fixture");
+        descriptor.Factory!.DisplayName.Should().Be("Pool fixture");
     }
 
     [Fact]

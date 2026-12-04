@@ -30,6 +30,10 @@ public sealed class WireSecretsTests
         [typeof(OAuthRefreshContextSetRequest)] = () => new OAuthRefreshContextSetRequest(Guid.NewGuid(), new OAuthRefreshContext("https://t.example/token", "client", Secret)),
         [typeof(OAuthClientTokenSet)] = () => new OAuthClientTokenSet(Secret, Secret + "-refresh", DateTimeOffset.UnixEpoch, "read"),
         [typeof(PushDeviceListResponse)] = () => new PushDeviceListResponse([new PushDeviceInfo { Id = Guid.NewGuid(), Platform = "android", Token = Secret }]),
+        [typeof(BlockExecuteRequest)] = () => new BlockExecuteRequest(
+            "reeve.demo.block", new Dictionary<string, JsonElement> { ["Headers"] = JsonDocument.Parse($"{{\"k\":\"{Secret}\"}}").RootElement.Clone() }, "node", Guid.NewGuid(), Guid.NewGuid(), ["Out"], Guid.NewGuid()),
+        [typeof(BlockExecuteResponse)] = () => new BlockExecuteResponse(new Dictionary<string, JsonElement> { ["Out"] = JsonDocument.Parse($"\"{Secret}\"").RootElement.Clone() }),
+        [typeof(BlockSecretRevealResponse)] = () => new BlockSecretRevealResponse(new Dictionary<string, string> { ["Authorization"] = Secret }),
         [typeof(OAuthTokensResponse)] = () => new OAuthTokensResponse(new OAuthClientTokenSet(Secret, Secret + "-refresh", DateTimeOffset.UnixEpoch, "read")),
         [typeof(OAuth2Wire)] = () => FlowOAuth2(),
         [typeof(FlowStep)] = () => FlowStepOf(FlowOAuth2()),
