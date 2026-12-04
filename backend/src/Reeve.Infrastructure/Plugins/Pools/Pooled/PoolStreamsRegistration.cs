@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Automations;
+using Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras;
 using Reeve.Infrastructure.Plugins.Pools.Pooled.Feeds;
 using Reeve.Infrastructure.Plugins.Pools.Pooled.Storage;
 
@@ -42,6 +43,10 @@ internal static class PoolStreamsRegistration
             sp.GetRequiredService<ILoggerFactory>()));
         services.AddSingleton<TriggerHostEndpoints>();
         services.AddSingleton<IPoolHostEndpoints>(sp => sp.GetRequiredService<TriggerHostEndpoints>());
+        services.AddSingleton(sp => new CameraHostEndpoints(
+            sp.GetRequiredService<HostEndpoints>(),
+            sp.GetRequiredService<PooledHandles>()));
+        services.AddSingleton<IPoolHostEndpoints>(sp => sp.GetRequiredService<CameraHostEndpoints>());
         return services;
     }
 }

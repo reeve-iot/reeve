@@ -18,4 +18,5 @@ public static class PluginCallCodes
     public const string FlowUnknown = "flow_unknown";
     public const string TriggerUnknown = "trigger_unknown";
     public const string SubscriberUnknown = "subscriber_unknown";
+    public const string SessionUnknown = "session_unknown";
 }

@@ -179,7 +179,8 @@ public sealed class PluginFlowsRoutingTests
             PooledEgressParts.WithoutGates,
             NullLoggerFactory.Instance,
             TimeSpan.FromSeconds(3),
-            PooledTestBudgets.Defaults);
+            PooledTestBudgets.Defaults,
+            new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance));
     }
 
     private static InstanceActionContext ActionContext(Guid instanceId) => new()
@@ -223,7 +224,7 @@ public sealed class PluginFlowsRoutingTests
             var menu = new InstanceMenu(null, null, [new ActionFlowEntry("action", "Action", null)], []);
             object reply = target switch
             {
-                LifecycleTargets.Create => new CreateInstanceResponse(new InstanceCapabilities([InstanceContracts.Actions], new InstanceFacts(null, null, null))),
+                LifecycleTargets.Create => new CreateInstanceResponse(new InstanceCapabilities([InstanceContracts.Actions], new InstanceFacts(null, null, null, null, null, null))),
                 LifecycleTargets.Start => new StartInstanceResponse(new PluginHealthReport(PluginHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch), menu),
                 LifecycleTargets.Menu => menu,
                 FlowTargets.ActionStart => new FlowStepAnswer(new FlowStep("first", "First", null, FlowStepMode.InfoMessage, null, null, null, false, null, null, null)),

@@ -22,7 +22,7 @@ public sealed class PooledBlockDescribeFaultTests
         var store = Substitute.For<IPluginTypeDescriptorStore>();
         var types = new PooledPluginTypes(
             store, rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time,
-            Options.Create(new PluginPoolsOptions { Default = { Types = [PooledRig.FixtureTypeId] } }), PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, Options.Create(new PluginsOptions()), PooledTestBudgets.Defaults);
+            Options.Create(new PluginPoolsOptions { Default = { Types = [PooledRig.FixtureTypeId] } }), PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, Options.Create(new PluginsOptions()), PooledTestBudgets.Defaults, rig.Handles);
         var path = PoolFixtureAssemblies.PathOf("PluginForPool");
         Environment.SetEnvironmentVariable("POOL_BLOCK_METADATA_MARK", "set");
         try

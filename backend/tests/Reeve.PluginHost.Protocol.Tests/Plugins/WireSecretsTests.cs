@@ -55,7 +55,35 @@ public sealed class WireSecretsTests
         [typeof(HttpRequestWire)] = () => new HttpRequestWire("POST", "/hook", Secret, new Dictionary<string, string> { ["x-token"] = Secret }, Secret),
         [typeof(HttpHandleRequest)] = () => new HttpHandleRequest(Guid.NewGuid(), new HttpRequestWire("POST", "/hook", Secret, new Dictionary<string, string> { ["x-token"] = Secret }, Secret)),
         [typeof(HttpResponseWire)] = () => new HttpResponseWire(200, new Dictionary<string, string> { ["x-token"] = Secret }, Secret),
+        [typeof(MediaOriginWire)] = () => MediaOrigin(),
+        [typeof(MediaOriginAnswer)] = () => new MediaOriginAnswer(MediaOrigin()),
+        [typeof(PlaneIngestWire)] = () => PlaneIngest(),
+        [typeof(PlaneIngestAnswer)] = () => new PlaneIngestAnswer(PlaneIngest()),
+        [typeof(SignalWire)] = () => CameraSignal(),
+        [typeof(WebRtcSendRequest)] = () => new WebRtcSendRequest(Guid.NewGuid(), Guid.NewGuid(), CameraSignal()),
+        [typeof(CameraSignalRequest)] = () => new CameraSignalRequest(Guid.NewGuid(), Guid.NewGuid(), CameraSignal()),
+        [typeof(AdapterMessageRequest)] = () => new AdapterMessageRequest(Guid.NewGuid(), JsonSerializer.SerializeToElement(new { token = Secret })),
+        [typeof(AdapterDataFrameRequest)] = () => new AdapterDataFrameRequest(Guid.NewGuid(), "vendor.frame", $"{{\"password\":\"{Secret}\"}}"),
+        [typeof(ObservationWire)] = () => Observation(),
+        [typeof(ObserveRequest)] = () => new ObserveRequest(Guid.NewGuid(), Observation()),
+        [typeof(CheckpointWire)] = () => new CheckpointWire($"{{\"token\":\"{Secret}\"}}", true),
+        [typeof(CheckpointAnswer)] = () => new CheckpointAnswer(new CheckpointWire($"{{\"token\":\"{Secret}\"}}", true)),
+        [typeof(CheckpointRestoreRequest)] = () => new CheckpointRestoreRequest(Guid.NewGuid(), new WorkloadInstanceRef(Guid.NewGuid(), "wl-1"), $"{{\"token\":\"{Secret}\"}}"),
+        [typeof(DrainState)] = () => new DrainState(System.Text.Encoding.UTF8.GetBytes(Secret)),
+        [typeof(DrainRestoreRequest)] = () => new DrainRestoreRequest(Guid.NewGuid(), System.Text.Encoding.UTF8.GetBytes(Secret)),
     };
+
+    private static ObservationWire Observation() =>
+        new(new WorkloadInstanceRef(Guid.NewGuid(), "wl-1"), Guid.NewGuid(), 1, "vendor.frame", $"{{\"password\":\"{Secret}\"}}", "msg-7", DateTimeOffset.UnixEpoch);
+
+    private static MediaOriginWire MediaOrigin() =>
+        new($"http://user:{Secret}@192.0.2.9:1984/", "/snapshot.jpg", "/stream.mp4", new Dictionary<string, string> { ["x-token"] = Secret }, "/events/{eventId}/snapshot.jpg", "/events/{eventId}/clip.mp4");
+
+    private static SignalWire CameraSignal() =>
+        new(CameraSignalKindWire.Answer, $"v=0 {Secret}", $"candidate:{Secret}", Secret, 0, Secret, CameraEndReasonWire.IceFailed, "media-plane");
+
+    private static PlaneIngestWire PlaneIngest() =>
+        new(PlaneIngestKindWire.Pull, $"rtsp://user:{Secret}@192.0.2.9:554/live", Secret, Secret);
 
     private static OnboardingResultWire OnboardingResult() =>
         new(new NetworkLocationWire("192.0.2.10", 5540), Secret, new DeviceDescriptorWire(1, 2, 3));

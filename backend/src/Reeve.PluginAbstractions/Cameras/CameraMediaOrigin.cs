@@ -110,7 +110,7 @@ public sealed record CameraMediaOrigin(
         if (!path.StartsWith('/') || path.StartsWith("//", StringComparison.Ordinal) || HasUpwardSegment(path))
         {
             throw new InvalidCameraMediaOriginException(
-                $"Media path '{path}' is not a rooted path within the declared origin {BaseUri}.");
+                $"Media path '{path}' is not a rooted path within the declared origin.");
         }
 
         if (!Uri.TryCreate(BaseUri, path, out var candidate))
@@ -123,7 +123,7 @@ public sealed record CameraMediaOrigin(
             || candidate.Port != BaseUri.Port)
         {
             throw new InvalidCameraMediaOriginException(
-                $"Media path '{path}' resolves outside the declared origin {BaseUri}.");
+                $"Media path '{path}' resolves outside the declared origin.");
         }
 
         return candidate;

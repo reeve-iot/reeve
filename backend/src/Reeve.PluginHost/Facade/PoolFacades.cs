@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
+using Reeve.PluginHost.Cameras;
 using Reeve.PluginHost.Egress;
 using Reeve.PluginHost.Feeds;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -43,6 +44,8 @@ internal sealed partial class PoolFacades : IAsyncDisposable
         if (identity.ForInstance)
         {
             Add<PoolStateFeeds>(HostFacades.DevicesRead, () => new PoolStateFeeds(identity.SubjectId, calls, pluginLogger ?? logger));
+            CameraSessions = new PoolCameraSessions(identity.SubjectId, calls, pluginLogger ?? logger);
+            Own(CameraSessions);
         }
     }
 
@@ -53,6 +56,8 @@ internal sealed partial class PoolFacades : IAsyncDisposable
             throw new InvalidOperationException("The backend granted http.egress without proxy settings.");
         }
     }
+
+    internal PoolCameraSessions? CameraSessions { get; }
 
     public T? TryGet<T>()
         where T : class

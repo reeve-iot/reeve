@@ -937,7 +937,8 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Egress.PoolEgressAccess>(),
             sp.GetRequiredService<ILoggerFactory>(),
             sp.GetRequiredService<IOptions<Reeve.Infrastructure.Plugins.PluginsOptions>>(),
-            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledCallBudgets>()));
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledCallBudgets>(),
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledHandles>()));
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledCallBudgets>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.BaselineHostEndpoints>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolHostEndpoints>(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.BaselineHostEndpoints>());

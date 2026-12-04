@@ -194,9 +194,9 @@ public sealed class PluginWireTests
     public void The_contract_names_and_facts_of_an_instance_round_trip()
     {
         var created = new CreateInstanceResponse(new InstanceCapabilities(
-            [InstanceContracts.Input, InstanceContracts.InputTypedCommands, InstanceContracts.Onboarding],
-            new InstanceFacts("mdns", "matter", "Matter")));
-        var bare = new CreateInstanceResponse(new InstanceCapabilities([], new InstanceFacts(null, null, null)));
+            [InstanceContracts.Input, InstanceContracts.InputTypedCommands, InstanceContracts.Onboarding, InstanceContracts.Observation, InstanceContracts.Drain],
+            new InstanceFacts("mdns", "matter", "Matter", ["alpha", "beta"], 5, "1.2.3")));
+        var bare = new CreateInstanceResponse(new InstanceCapabilities([], new InstanceFacts(null, null, null, null, null, null)));
 
         RoundTrip(created).Should().BeEquivalentTo(created, options => options.ComparingRecordsByMembers());
         RoundTrip(bare).Should().BeEquivalentTo(bare, options => options.ComparingRecordsByMembers());

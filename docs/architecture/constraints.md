@@ -307,26 +307,33 @@ keeps a pool process alive to wait for the other.
 
 Every call into a pool is awaited with a deadline and a cancellation token, and the deadline covers the time the call
 waits for a free place at the gate: lifecycle, dispose, driver, notification, peer and state feed delivery calls, the
-open of a scope, the start and ended calls of a flow, a discovery scan and an HTTP endpoint request carry 30 s. A flow's
-submit, a view build, a diagnostics collection, a diagnostics view and an onboarding context or commission carry the
-caller's bound plus 10 s and at least 30 s (for the diagnostics calls the bound is the operator's collect timeout, for
-the onboarding calls the service's context and commission timeouts). The arm of a workflow trigger and
-`host.trigger.fire` carry 30 s, and the stop of a trigger the lifecycle budget of 30 s plus 10 s. The activation and the
-delivery of an alert to a pooled subscriber carry 30 s each, and a publish never waits for them: it queues the alert.
-The description of a source removal carries its 2 s bound plus 10 s and at least 30 s, its delivery 30 s plus 10 s, and
-a health refresh and the loss notice of a connection lease 2 s. The one call without a deadline of its own is the
-execution of a workflow block, which the node's timeout cancels, and the end of a workflow run starts the close of its
-pool scopes without waiting for them. No `.Result`, `.Wait()` or `GetAwaiter().GetResult()` in the backend waits for
-one, and no lock is held across a pool call. The one serialized pass a pool call runs in is the trigger sync lane, which
-holds its pass lock across the arm and the stop of every trigger, in process, WASM or pooled, as it holds it across a
-plugin's `StartAsync` and `StopAsync`. A pooled arm is bounded there by the lane's 5 s start bound and a stop and a
-close by its 30 s lifecycle budget, and an arm never waits for a pool: with no replica published it fails at once, and a
-waiter asks for a sync when one is published. No host call a trigger scope can make takes that lock, since a fire only
-enqueues. The pool blocks in eight places, the data protector, `IPeerPluginInvoke.GetPeers()`,
-`OAuthRefreshContextRegistry.Register` and `Remove`, `Subscribe` of the two device state feeds, `Limits` of the object
-storage, the synchronous `Read` of a storage read stream, which waits for the next chunk under the deadline of a call
-and fails with `IOException`, and the fetch of the operator's trusted CA roots by `IHostTlsTrust`, because the plugin
-contract is synchronous there.
+open of a scope, the start and ended calls of a flow, a discovery scan and an HTTP endpoint request carry 30 s. The
+camera media origin and plane ingest reads carry 10 s, which the token of their caller still precedes. The open and the
+sends of a WebRTC session carry 30 s, and its can-negotiate and its close 10 s. An adapter telemetry or data frame
+carries 30 s and its failure leaves the session open, and the gateway's own bound on a stalled dispatch closes a session
+only when one envelope's dispatch outlasts it. An observation and a gap notice carry 30 s, and a failure of either is
+recorded by the reader as a failed observer. A checkpoint create or restore carries the handover drain timeout plus 10 s
+and at least 30 s, so the proxy never reports a timeout before the bound its caller waits. The capture of drain state
+carries the manager's capture budget plus 10 s and at least 30 s, its restore 30 s, and either failing leaves the reload
+going without the state. A flow's submit, a view build, a diagnostics collection, a diagnostics view and an onboarding
+context or commission carry the caller's bound plus 10 s and at least 30 s (for the diagnostics calls the bound is the
+operator's collect timeout, for the onboarding calls the service's context and commission timeouts). The arm of a
+workflow trigger and `host.trigger.fire` carry 30 s, and the stop of a trigger the lifecycle budget of 30 s plus 10 s.
+The activation and the delivery of an alert to a pooled subscriber carry 30 s each, and a publish never waits for them:
+it queues the alert. The description of a source removal carries its 2 s bound plus 10 s and at least 30 s, its
+delivery 30 s plus 10 s, and a health refresh and the loss notice of a connection lease 2 s. The one call without a
+deadline of its own is the execution of a workflow block, which the node's timeout cancels, and the end of a workflow
+run starts the close of its pool scopes without waiting for them. No `.Result`, `.Wait()` or
+`GetAwaiter().GetResult()` in the backend waits for one, and no lock is held across a pool call. The one serialized pass
+a pool call runs in is the trigger sync lane, which holds its pass lock across the arm and the stop of every trigger, in
+process, WASM or pooled, as it holds it across a plugin's `StartAsync` and `StopAsync`. A pooled arm is bounded there by
+the lane's 5 s start bound and a stop and a close by its 30 s lifecycle budget, and an arm never waits for a pool: with
+no replica published it fails at once, and a waiter asks for a sync when one is published. No host call a trigger scope
+can make takes that lock, since a fire only enqueues. The pool blocks in eight places, the data protector,
+`IPeerPluginInvoke.GetPeers()`, `OAuthRefreshContextRegistry.Register` and `Remove`, `Subscribe` of the two device state
+feeds, `Limits` of the object storage, the synchronous `Read` of a storage read stream, which waits for the next chunk
+under the deadline of a call and fails with `IOException`, and the fetch of the operator's trusted CA roots by
+`IHostTlsTrust`, because the plugin contract is synchronous there.
 
 ### The backend reaches a pool through one caller
 
@@ -366,15 +373,20 @@ names a handle looks it up under the binding it arrived with. The handle and upl
 per binding. A resource passed to `PooledHandles.Open` belongs to the registry from that call on, even when `Open`
 refuses it, and the registry disposes it; the caller disposes it no second time. The registry closes everything of a
 binding when the binding is unbound, so a handle outlives neither its binding nor its pool ([a pooled instance's handles
-and object storage](plugins.md#a-pooled-instances-handles-and-object-storage)).
+and object storage](plugins.md#a-pooled-instances-handles-and-object-storage)). A WebRTC session of a pooled camera
+plugin is such a handle, kept for the life of the session and never closed for being idle, and the callback that tells
+its viewer the pool is lost is registered on the binding's `Ended` token, which is cancelled before the handles close
+([WebRTC sessions](plugins.md#a-pooled-instances-webrtc-sessions)).
 
 ### The ordered calls of one binding from the pool are ordered by the binding's lane
 
 Baseline calls from a pool to the backend that belong to one binding, the log, audit, device event and issue calls,
 carry the binding id as their lane (`PoolOwners.Lane`), and the backend handles them in the order they were sent.
 Calls of different bindings run concurrently, so a copy of an instance that outlived its restart does not queue
-behind its replacement. Calls from the backend to a pool carry no lane: the manager's instance lane orders an instance's
-lifecycle calls, and every other call to the pool is not ordered with respect to the others.
+behind its replacement. The signals of a WebRTC session are such calls: the backend's handler of `host.camera.signal`
+only queues the signal for the session's sink and answers, so the lane orders the signals of a session and a slow
+viewer holds none of it. Calls from the backend to a pool carry no lane: the manager's instance lane orders an
+instance's lifecycle calls, and every other call to the pool is not ordered with respect to the others.
 
 ### A host endpoint asks the binding's own host services for its facade
 

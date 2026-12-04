@@ -26,6 +26,10 @@ viewer --ws--> backend --WHEP--> media plane --RTSP--> camera
 media:  viewer ===========================> media plane ==> camera
 ```
 
+The diagram draws a plugin that runs in the backend. A pooled plugin's sessions run in the pool process, and the
+backend relays each signal both ways (see [a pooled instance's WebRTC
+sessions](plugins.md#a-pooled-instances-webrtc-sessions)).
+
 ## The route and the vocabulary
 
 `GET /api/devices/{id}/camera/webrtc.ws` is a WebSocket, session cookie only, authorised and

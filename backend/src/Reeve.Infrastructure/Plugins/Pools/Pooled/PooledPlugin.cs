@@ -1,12 +1,16 @@
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
+using Reeve.Infrastructure.Plugins.Pools.Pooled.Adapters;
+using Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras;
 using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.Cameras;
 using Reeve.PluginAbstractions.Devices;
 using Reeve.PluginAbstractions.Diagnostics;
 using Reeve.PluginAbstractions.Discovery;
 using Reeve.PluginAbstractions.Navigation;
 using Reeve.PluginAbstractions.Onboarding;
+using Reeve.PluginAbstractions.Reload;
 using Reeve.PluginAbstractions.Views;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Messages;
@@ -15,7 +19,7 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
-internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
+internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVersionFact
 {
     public const string PoolNotRunningMessage = "The pool process that ran this plugin is not running.";
 
@@ -28,6 +32,8 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
     private readonly PoolCalls calls;
     private readonly PooledBindings bindings;
     private readonly TimeProvider timeProvider;
+    private readonly ILoggerFactory loggerFactory;
+    private readonly PooledHandles handles;
     private readonly PoolEgressAccess egress;
     private readonly PooledHealth health;
     private readonly TimeSpan contractBound;
@@ -35,7 +41,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
     private volatile PooledBinding? binding;
     private volatile Exposed? exposed;
 
-    private static readonly InstanceFacts NoFacts = new(null, null, null);
+    private static readonly InstanceFacts NoFacts = new(null, null, null, null, null, null);
 
     public PooledPlugin(
         Guid instanceId,
@@ -51,7 +57,8 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
         PoolEgressAccess egress,
         ILoggerFactory loggerFactory,
         TimeSpan contractBound,
-        PooledCallBudgets budgets)
+        PooledCallBudgets budgets,
+        PooledHandles handles)
     {
         this.contractBound = contractBound;
         Budgets = budgets;
@@ -65,6 +72,8 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
         this.calls = calls;
         this.bindings = bindings;
         this.timeProvider = timeProvider;
+        this.loggerFactory = loggerFactory;
+        this.handles = handles;
         this.egress = egress;
         health = new PooledHealth(ReadHealthAsync, timeProvider);
         Menu = new PooledMenu(ReadMenuAsync, loggerFactory.CreateLogger<PooledMenu>(), instanceId);
@@ -81,6 +90,12 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
     internal PooledCallBudgets Budgets { get; }
 
     internal InstanceFacts Facts => exposed?.Facts ?? NoFacts;
+
+    internal TimeProvider TimeProvider => timeProvider;
+
+    internal PooledBinding? Binding => exposed?.Binding;
+
+    string? IPluginVersionFact.PluginVersion => exposed?.Facts.PluginVersion;
 
     internal bool Has(string contract) => exposed?.Contracts.Contains(contract) ?? false;
 
@@ -136,7 +151,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
             bound.EndStart();
             health.Prime(answer.Health);
             Menu.Prime(answer.Menu);
-            exposed = Expose(created.Capabilities, contracts);
+            exposed = Expose(created.Capabilities, contracts, bound);
         }
         catch
         {
@@ -281,6 +296,38 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
         {
             capability = current.HttpEndpoint;
         }
+        else if (typeof(T) == typeof(ICameraWebRtcSource))
+        {
+            capability = current.WebRtc;
+        }
+        else if (typeof(T) == typeof(ICameraMediaSource))
+        {
+            capability = current.CameraMedia;
+        }
+        else if (typeof(T) == typeof(ICameraPlaneIngestSource))
+        {
+            capability = current.PlaneIngest;
+        }
+        else if (typeof(T) == typeof(IAdapterTelemetryIngestor))
+        {
+            capability = current.Telemetry;
+        }
+        else if (typeof(T) == typeof(IAdapterDataFrameIngestor))
+        {
+            capability = current.DataFrames;
+        }
+        else if (typeof(T) == typeof(IAdapterObservationConsumer))
+        {
+            capability = current.Observation;
+        }
+        else if (typeof(T) == typeof(IAdapterObservationCheckpointSource))
+        {
+            capability = current.Checkpoints;
+        }
+        else if (typeof(T) == typeof(IPluginDrainable))
+        {
+            capability = current.Drain;
+        }
 
         return capability as T;
     }
@@ -403,6 +450,31 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
         {
             throw PooledCallFailures.Malformed("The create answer lists the onboarding contract without its kind or display name.");
         }
+
+        if (contracts.Contains(InstanceContracts.Observation))
+        {
+            RequireObservationFacts(facts);
+        }
+    }
+
+    private static readonly int KnownTelemetryBits = Enum.GetValues<ObservedTelemetry>().Aggregate(0, (bits, value) => bits | (int)value);
+
+    private static void RequireObservationFacts(InstanceFacts facts)
+    {
+        if (facts.ObservedDataKinds is null || facts.ObservedTelemetry is null)
+        {
+            throw PooledCallFailures.Malformed("The create answer lists the observation contract without its observed data kinds or observed telemetry.");
+        }
+
+        if (facts.ObservedDataKinds.Any(kind => kind is null || kind.Length > PoolCallLimits.MaxErrorMessageLength))
+        {
+            throw PooledCallFailures.Malformed("The create answer's observed data kinds hold a null kind or one over the length limit.");
+        }
+
+        if ((facts.ObservedTelemetry.Value & ~KnownTelemetryBits) != 0)
+        {
+            throw PooledCallFailures.Malformed("The create answer's observed telemetry holds a flag this build does not know.");
+        }
     }
 
     private Task<InstanceMenu> ReadMenuAsync(CancellationToken cancellationToken) =>
@@ -414,7 +486,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
             PoolDeadlines.Call,
             cancellationToken);
 
-    private Exposed Expose(InstanceCapabilities capabilities, HashSet<string> contracts)
+    private Exposed Expose(InstanceCapabilities capabilities, HashSet<string> contracts, PooledBinding bound)
     {
         PooledNotificationSink? sink = contracts.Contains(InstanceContracts.NotificationSink) ? new PooledNotificationSink(this) : null;
         PooledOutputPlugin? output = contracts.Contains(InstanceContracts.Output) && sink is null ? new PooledOutputPlugin(this) : null;
@@ -423,7 +495,10 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
         var facts = new InstanceFacts(
             PoolCallLimits.CutMessage(capabilities.Facts.DiscoveryProviderType),
             PoolCallLimits.CutMessage(capabilities.Facts.OnboardingKind),
-            PoolCallLimits.CutMessage(capabilities.Facts.OnboardingDisplayName));
+            PoolCallLimits.CutMessage(capabilities.Facts.OnboardingDisplayName),
+            capabilities.Facts.ObservedDataKinds,
+            capabilities.Facts.ObservedTelemetry,
+            PoolCallLimits.CutMessage(capabilities.Facts.PluginVersion));
         return new Exposed(
             input,
             sink,
@@ -437,8 +512,17 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
             contracts.Contains(InstanceContracts.Discovery) ? new PooledDiscoveryProvider(this) : null,
             contracts.Contains(InstanceContracts.Onboarding) ? new PooledOnboardingProvider(this) : null,
             contracts.Contains(InstanceContracts.HttpEndpoint) ? new PooledHttpEndpoint(this) : null,
+            contracts.Contains(InstanceContracts.CameraWebRtc) ? new PooledWebRtcSource(this, handles, loggerFactory) : null,
+            contracts.Contains(InstanceContracts.CameraMedia) ? new PooledCameraMediaSource(this) : null,
+            contracts.Contains(InstanceContracts.CameraPlaneIngest) ? new PooledPlaneIngestSource(this) : null,
+            contracts.Contains(InstanceContracts.AdapterTelemetry) ? new PooledTelemetryIngestor(this) : null,
+            contracts.Contains(InstanceContracts.AdapterDataFrames) ? new PooledDataFrameIngestor(this) : null,
+            contracts.Contains(InstanceContracts.Observation) ? new PooledObservationConsumer(this, facts) : null,
+            contracts.Contains(InstanceContracts.ObservationCheckpoints) ? new PooledCheckpointSource(this) : null,
+            contracts.Contains(InstanceContracts.Drain) ? new PooledDrainable(this) : null,
             contracts,
-            facts);
+            facts,
+            bound);
     }
 
     private sealed record Exposed(
@@ -454,6 +538,15 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
         PooledDiscoveryProvider? Discovery,
         PooledOnboardingProvider? Onboarding,
         PooledHttpEndpoint? HttpEndpoint,
+        PooledWebRtcSource? WebRtc,
+        PooledCameraMediaSource? CameraMedia,
+        PooledPlaneIngestSource? PlaneIngest,
+        PooledTelemetryIngestor? Telemetry,
+        PooledDataFrameIngestor? DataFrames,
+        PooledObservationConsumer? Observation,
+        PooledCheckpointSource? Checkpoints,
+        PooledDrainable? Drain,
         IReadOnlySet<string> Contracts,
-        InstanceFacts Facts);
+        InstanceFacts Facts,
+        PooledBinding Binding);
 }

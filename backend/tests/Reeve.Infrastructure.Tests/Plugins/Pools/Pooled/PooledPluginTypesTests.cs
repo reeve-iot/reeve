@@ -23,7 +23,7 @@ public sealed class PooledPluginTypesTests
     private static readonly string FixturePath = PoolFixtureAssemblies.PathOf("PluginForPool");
 
     private static PooledPluginTypes TypesOver(PooledRig rig, IPluginTypeDescriptorStore store, params string[] listed) =>
-        new(store, rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time, Options.Create(new PluginPoolsOptions { Default = { Types = listed } }), PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, Options.Create(new Reeve.Infrastructure.Plugins.PluginsOptions()), PooledTestBudgets.Defaults);
+        new(store, rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time, Options.Create(new PluginPoolsOptions { Default = { Types = listed } }), PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, Options.Create(new Reeve.Infrastructure.Plugins.PluginsOptions()), PooledTestBudgets.Defaults, new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance));
 
     private static IPoolCaller Throwing(PoolCallException exception)
     {
@@ -62,7 +62,7 @@ public sealed class PooledPluginTypesTests
         return new PooledPluginTypes(
             store ?? Substitute.For<IPluginTypeDescriptorStore>(), replicas, new PoolCalls(() => replicas), new PooledBindings(), TimeProvider.System,
             Options.Create(new PluginPoolsOptions()),
-            PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, Options.Create(new Reeve.Infrastructure.Plugins.PluginsOptions()), PooledTestBudgets.Defaults);
+            PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, Options.Create(new Reeve.Infrastructure.Plugins.PluginsOptions()), PooledTestBudgets.Defaults, new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance));
     }
 
     [Fact]
@@ -251,7 +251,7 @@ public sealed class PooledPluginTypesTests
         var types = new PooledPluginTypes(
             Substitute.For<IPluginTypeDescriptorStore>(), replicas, new PoolCalls(() => replicas), rig.Bindings, clock,
             Options.Create(new PluginPoolsOptions()),
-            PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, Options.Create(new Reeve.Infrastructure.Plugins.PluginsOptions()), PooledTestBudgets.Defaults);
+            PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, Options.Create(new Reeve.Infrastructure.Plugins.PluginsOptions()), PooledTestBudgets.Defaults, new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance));
 
         var resolve = types.ResolveAsync(PooledRig.FixtureTypeId, FixturePath, CancellationToken.None);
         await replicas.Asked.WaitAsync(TimeSpan.FromSeconds(60));
@@ -305,7 +305,7 @@ public sealed class PooledPluginTypesTests
         var types = new PooledPluginTypes(
             Substitute.For<IPluginTypeDescriptorStore>(), replicas, new PoolCalls(() => replicas), rig.Bindings, clock,
             Options.Create(new PluginPoolsOptions()),
-            PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, Options.Create(new Reeve.Infrastructure.Plugins.PluginsOptions()), PooledTestBudgets.Defaults);
+            PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, Options.Create(new Reeve.Infrastructure.Plugins.PluginsOptions()), PooledTestBudgets.Defaults, new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance));
 
         var resolve = types.ResolveAsync(PooledRig.FixtureTypeId, FixturePath, CancellationToken.None);
         await replicas.Asked.WaitAsync(TimeSpan.FromSeconds(60));

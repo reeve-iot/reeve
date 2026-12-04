@@ -38,7 +38,13 @@ public sealed record CreateInstanceRequest(
     IReadOnlyDictionary<string, string> Config,
     ScopeGrant Grant);
 
-public sealed record InstanceFacts(string? DiscoveryProviderType, string? OnboardingKind, string? OnboardingDisplayName);
+public sealed record InstanceFacts(
+    string? DiscoveryProviderType,
+    string? OnboardingKind,
+    string? OnboardingDisplayName,
+    IReadOnlyList<string>? ObservedDataKinds,
+    int? ObservedTelemetry,
+    string? PluginVersion);
 
 public sealed record InstanceCapabilities(IReadOnlyList<string> Contracts, InstanceFacts Facts);
 

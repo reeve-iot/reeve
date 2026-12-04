@@ -43,6 +43,23 @@ public class CameraMediaOriginTests
         act.Should().Throw<InvalidCameraMediaOriginException>();
     }
 
+    [Theory]
+    [InlineData("http://elsewhere/evil")]
+    [InlineData("//elsewhere/evil")]
+    [InlineData("../../etc/passwd")]
+    [InlineData("api/frame.jpeg")]
+    public void Keeps_a_base_uri_with_credentials_out_of_the_refusal(string path)
+    {
+        const string password = "p4ssw0rd-marker";
+        var origin = new CameraMediaOrigin(new Uri($"http://viewer:{password}@camera-host:1984"), path, null);
+
+        var act = () => origin.ResolveSnapshotUri();
+
+        var thrown = act.Should().Throw<InvalidCameraMediaOriginException>().Which;
+        thrown.Message.Should().NotContain(password).And.NotContain("viewer").And.NotContain("camera-host");
+        thrown.Message.Should().Contain(path);
+    }
+
     [Fact]
     public void Headers_default_to_empty_rather_than_null()
     {

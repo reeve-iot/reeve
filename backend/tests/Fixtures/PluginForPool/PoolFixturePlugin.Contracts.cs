@@ -83,7 +83,7 @@ public sealed partial class PoolFixturePlugin :
         return read();
     }
 
-    private string Fact(string value)
+    private T Fact<T>(T value)
     {
         if (Setting("facts", "") == "probe")
         {

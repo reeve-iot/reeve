@@ -57,7 +57,8 @@ public sealed class PooledProviderContractsTests
             PooledEgressParts.WithoutGates,
             NullLoggerFactory.Instance,
             TimeSpan.FromSeconds(3),
-            PooledTestBudgets.With(options));
+            PooledTestBudgets.With(options),
+            rig.Handles);
         var plugin = (PooledPlugin)factory.Create(Guid.NewGuid(), config.ToDictionary(pair => pair.Key, pair => pair.Value), PoolHostFakes.Create().Host);
         await plugin.StartAsync(CancellationToken.None).GuardedAsync("the instance to start");
         return plugin;
