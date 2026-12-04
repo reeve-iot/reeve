@@ -25,6 +25,11 @@ public sealed class PoolGatedStartTrigger(IReadOnlyDictionary<string, string> co
     public async Task StartAsync(TriggerContext context, CancellationToken cancellationToken)
     {
         Mark("entered");
+        if (config.TryGetValue("cancelled", out var cancelledProbe))
+        {
+            cancellationToken.Register(() => File.AppendAllText(cancelledProbe, "cancelled\n"));
+        }
+
         await Task.Run(() => FixtureGates.WaitForFile(config["gate"]), CancellationToken.None);
         Mark("started");
         if (config.GetValueOrDefault("fire") == "true")

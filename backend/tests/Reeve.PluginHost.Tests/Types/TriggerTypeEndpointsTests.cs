@@ -325,15 +325,17 @@ public sealed class TriggerTypeEndpointsTests
     public async Task An_arm_whose_call_was_cancelled_is_stopped_and_disposed_when_its_start_returns()
     {
         using var probe = new ProbeFile();
+        using var cancelled = new ProbeFile();
         var gate = GateIn(probe, "start.gate");
         await using var rig = await PoolRig.StartAsync();
         var binding = await rig.OpenTriggerScopeAsync();
         using var cancel = new CancellationTokenSource();
-        var arming = rig.ArmAsync(binding, Arm(Gated, ("probe", probe.Path), ("gate", gate)), cancel.Token);
+        var arming = rig.ArmAsync(binding, Arm(Gated, ("probe", probe.Path), ("gate", gate), ("cancelled", cancelled.Path)), cancel.Token);
         try
         {
             await probe.WaitForLineAsync("entered");
             await cancel.CancelAsync();
+            await cancelled.WaitForLineAsync("cancelled");
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => arming);
         }
         finally
