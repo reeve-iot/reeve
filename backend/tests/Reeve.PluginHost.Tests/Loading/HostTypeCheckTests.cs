@@ -28,6 +28,22 @@ public sealed class HostTypeCheckTests : IDisposable
     }
 
     [Fact]
+    public void A_removed_type_that_is_only_a_nested_type_is_not_seen()
+    {
+        var path = PoolFixtureAssemblies.PathOf("PluginWithRemovedNestedHostType", "Reeve.Plugins.RemovedNestedHostTypeFixture");
+
+        HostTypeCheck.Missing(path).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_removed_type_that_is_only_a_generic_argument_is_named()
+    {
+        var path = PoolFixtureAssemblies.PathOf("PluginWithRemovedGenericHostType", "Reeve.Plugins.RemovedGenericHostTypeFixture");
+
+        HostTypeCheck.Missing(path).Should().Equal("Reeve.PluginAbstractions.IRemovedFacade (Reeve.PluginAbstractions)");
+    }
+
+    [Fact]
     public void A_file_without_metadata_is_refused_as_not_loadable()
     {
         var path = Path.Combine(_directory, "text.dll");

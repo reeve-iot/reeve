@@ -12,6 +12,7 @@ internal static class HostTypeCheck
     public static IReadOnlyList<string> Missing(string assemblyPath)
     {
         var missing = new SortedSet<string>(StringComparer.Ordinal);
+        var resolved = new Dictionary<string, Assembly>(StringComparer.OrdinalIgnoreCase);
         try
         {
             using var stream = File.OpenRead(assemblyPath);
@@ -34,7 +35,12 @@ internal static class HostTypeCheck
                 var ns = reader.GetString(reference.Namespace);
                 var name = reader.GetString(reference.Name);
                 var fullName = ns.Length == 0 ? name : $"{ns}.{name}";
-                var shared = AssemblyLoadContext.Default.LoadFromAssemblyName(new AssemblyName(assemblyName));
+                if (!resolved.TryGetValue(assemblyName, out var shared))
+                {
+                    shared = AssemblyLoadContext.Default.LoadFromAssemblyName(new AssemblyName(assemblyName));
+                    resolved[assemblyName] = shared;
+                }
+
                 if (shared.GetType(fullName, throwOnError: false) is null)
                 {
                     missing.Add($"{fullName} ({assemblyName})");

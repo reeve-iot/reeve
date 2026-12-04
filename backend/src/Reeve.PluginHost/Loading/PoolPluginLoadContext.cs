@@ -7,7 +7,7 @@ namespace Reeve.PluginHost.Loading;
 
 public sealed class PoolPluginLoadContext : AssemblyLoadContext
 {
-    internal static readonly string[] SharedAssemblyNames =
+    private static readonly string[] SharedAssemblyNames =
     [
         "Reeve.PluginAbstractions",
         "ReeveWorkflow.Abstractions",
