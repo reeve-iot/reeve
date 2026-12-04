@@ -695,24 +695,25 @@ holder calls are named like the input calls they forward: `host.holder.command` 
 
 ### A lost session ends the process, and the backend restarts it
 
-Both sides send a heartbeat every `HeartbeatSeconds` and end the session when nothing arrives for three intervals or
-when a pipe closes. The pool process exits as soon as its session ends, so it never keeps running detached from a
-backend, and it ends through `Environment.Exit`, so a thread of a plugin that never ends does not keep it alive. When
-the backend sees the session end it removes the replica from the published set and kills the process. A replica counts
-as published only while its session has not ended: from the moment the session ends, no lookup finds it and no call is
-sent to it, even before the supervisor has finished unpublishing it, so a caller that sees `session_ended` from a
-pending call also sees the replica as not running. The backend waits up to 5 s for the process to exit and signals the
-replica's `Lost` token when it has exited or the wait has passed, so a lease is released for a lost replica only once
-its process has exited, with one exception: a process that has not exited within the 5 s is logged at Error and its
-leases are released anyway, the one case in which a release can come while the process could still run. It starts
-another process after `RestartDelay`. `IPoolReplicas.Abandon` ends a published replica the same way when the backend
-decides the pool cannot be trusted: the replica's session is ended at once, so calls through the replica fail with
-`session_ended` and the pool's requests are no longer served, and the kill, the exit wait and the `Lost` signal follow.
-It returns without waiting and does nothing for a replica that is not published, which includes one whose session has
-ended and one whose supervisor is stopping: the supervisor unpublishes it before the stop. Each further consecutive
-failed start or early end doubles the delay up to `RestartDelayMax`; a session that was published for at least
-`StableAfter` before it ended resets the delay. A launcher or process failure is logged and counts as a failed start; it
-never stops the backend. The settings are in
+Both sides send a heartbeat every `HeartbeatSeconds` and end the session when nothing arrives for three intervals, when
+a pipe closes or when a write to the pipe fails (a heartbeat, a request, a response or a cancel). The pool process exits
+as soon as its session ends, so it never keeps running detached from a backend, and it ends through `Environment.Exit`,
+so a thread of a plugin that never ends does not keep it alive. When the backend sees the session end it removes the
+replica from the published set and kills the process. A replica counts as published only while its session has not
+ended: from the moment the session ends, no lookup finds it and no call is sent to it, even before the supervisor has
+finished unpublishing it, so a caller that sees `session_ended` from a pending call also sees the replica as not
+running; the session cancels its `Ended` token before it refuses any new call, so the token is cancelled whenever a
+caller sees that code. The backend waits up to 5 s for the process to exit and signals the replica's `Lost` token when
+it has exited or the wait has passed, so a lease is released for a lost replica only once its process has exited, with
+one exception: a process that has not exited within the 5 s is logged at Error and its leases are released anyway, the
+one case in which a release can come while the process could still run. It starts another process after `RestartDelay`.
+`IPoolReplicas.Abandon` ends a published replica the same way when the backend decides the pool cannot be trusted: the
+replica's session is ended at once, so calls through the replica fail with `session_ended` and the pool's requests are
+no longer served, and the kill, the exit wait and the `Lost` signal follow. It returns without waiting and does nothing
+for a replica that is not published, which includes one whose session has ended and one whose supervisor is stopping:
+the supervisor unpublishes it before the stop. Each further consecutive failed start or early end doubles the delay up
+to `RestartDelayMax`; a session that was published for at least `StableAfter` before it ended resets the delay. A
+launcher or process failure is logged and counts as a failed start; it never stops the backend. The settings are in
 [configuration](../operations/configuration.md#the-default-pool-process).
 
 The session never runs plugin code on the thread that reads frames. A handler's cancellation token is cancelled
@@ -2362,6 +2363,10 @@ as an arm whose identity changed: it stops it (locally), disposes it and starts 
 that fails because the pool is not back yet is recorded as any failed start, is tried again at the next pass and raises
 its alert only after the existing bound; each such pass logs the failed start at Error until the waiter's sync finds the
 pool published.
+
+Pool loss recovery starts before any instance binds: hosted services start in order, and the boot of instances waits for
+a serving replica. A replica that ends before the recovery starts is not recovered. Tests start the recovery before they
+bind instances.
 
 ### A pooled plugin's host services
 

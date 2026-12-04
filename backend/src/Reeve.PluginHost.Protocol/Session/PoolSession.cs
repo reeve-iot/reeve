@@ -315,9 +315,9 @@ public sealed partial class PoolSession : IAsyncDisposable
     private void End(PoolSessionEnd reason)
     {
         Interlocked.CompareExchange(ref endReason, (int)reason, NotEnded);
+        SignalEnded();
         Interlocked.Exchange(ref state, Finished);
         sessionCancellation.Cancel();
-        SignalEnded();
         foreach (var id in pending.Keys)
         {
             if (pending.TryRemove(id, out var removed))
@@ -676,20 +676,28 @@ public sealed partial class PoolSession : IAsyncDisposable
 
     private async Task WriteFrameAsync(PoolFrame frame, Func<bool>? shouldWrite, Action? written, CancellationToken waitToken)
     {
-        await writeLock.WaitAsync(waitToken).ConfigureAwait(false);
         try
         {
-            if (shouldWrite is not null && !shouldWrite())
+            await writeLock.WaitAsync(waitToken).ConfigureAwait(false);
+            try
             {
-                return;
-            }
+                if (shouldWrite is not null && !shouldWrite())
+                {
+                    return;
+                }
 
-            await PoolFrameCodec.WriteAsync(output, frame, sessionCancellation.Token).ConfigureAwait(false);
-            written?.Invoke();
+                await PoolFrameCodec.WriteAsync(output, frame, sessionCancellation.Token).ConfigureAwait(false);
+                written?.Invoke();
+            }
+            finally
+            {
+                writeLock.Release();
+            }
         }
-        finally
+        catch (IOException)
         {
-            writeLock.Release();
+            End(PoolSessionEnd.PeerClosed);
+            throw;
         }
     }
 
