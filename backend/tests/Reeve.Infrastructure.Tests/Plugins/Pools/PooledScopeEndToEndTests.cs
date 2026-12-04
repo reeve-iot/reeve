@@ -138,6 +138,7 @@ public sealed class PooledScopeEndToEndTests : PooledManagerTestBase, IAsyncLife
 
         var failure = (await activate.Should().ThrowAsync<PooledPluginCallException>()).Which;
 
+        failure.Code.Should().Be(PluginCallCodes.FactoryFailed);
         failure.Message.Should().Contain("LazyDependencyAlertSubscriber").And.Contain("Newtonsoft.Json");
         failure.Message.Should().NotContain(Path.DirectorySeparatorChar.ToString());
     }

@@ -70,7 +70,7 @@ internal sealed class AlertTypeEndpoints : IPoolTypeEndpoints
         {
             return (ISystemAlertSubscriber)ActivatorUtilities.CreateInstance(provider, type);
         }
-        catch (Exception exception) when (!ReachedPluginCode(exception, type) || IsMissingAssembly(exception))
+        catch (Exception exception) when (!ReachedPluginCode(exception, type) || IsLoadFailure(exception))
         {
             var cause = exception.GetBaseException();
             throw new PoolCallException(
@@ -79,7 +79,7 @@ internal sealed class AlertTypeEndpoints : IPoolTypeEndpoints
         }
     }
 
-    private static bool IsMissingAssembly(Exception exception) =>
+    private static bool IsLoadFailure(Exception exception) =>
         exception.GetBaseException() is FileNotFoundException or FileLoadException or BadImageFormatException;
 
     private static bool ReachedPluginCode(Exception exception, Type type)

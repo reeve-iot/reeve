@@ -25,14 +25,14 @@ internal static class BlockFailures
         Failed(exception, BlockFaults.KindTaskCancelled, null);
 
     public static PoolCallException Unknown(string blockTypeId) =>
-        new(BlockFaults.Unknown, PoolCallLimits.CutMessage($"The plugin type exports no workflow block '{blockTypeId}'."));
+        new(BlockFaults.Unknown, $"The plugin type exports no workflow block '{blockTypeId}'.");
 
     public static PoolCallException OutputNotCarried(string output, object? value)
     {
         var type = value?.GetType();
         return new PoolCallException(
             BlockFaults.OutputNotCarried,
-            PoolCallLimits.CutMessage($"The output '{output}' holds a value of type {type?.FullName} that cannot be carried as JSON."),
+            $"The output '{output}' holds a value of type {type?.FullName} that cannot be carried as JSON.",
             new Dictionary<string, string>
             {
                 [BlockFaults.OutputKey] = output,

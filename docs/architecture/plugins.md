@@ -2215,10 +2215,11 @@ binding, and a facade is reached only where the grant names it. The logger facto
 loggers of their own: every line a subscriber writes through either goes through the scope's logger, so it carries the
 category of the slot the backend gave the subscriber, whatever category the class asks for (in process `ILogger<T>`
 keeps `T`). A factory refuses `AddProvider`. A class the activator cannot construct (no public constructor whose
-parameters the provider answers) is refused `factory_failed` with the class name and the type of the activator's
-exception. An exception is the activator's refusal when no frame of its stack trace belongs to the subscriber's load
-context; a constructor that throws, also through a helper of another assembly, is answered as a plugin failure, as any
-exception of plugin code is.
+parameters the provider answers) is refused `factory_failed` with `The alert subscriber <class> cannot be constructed
+(<exception type>: <message>).`, which carries the base exception's type and message. A constructor whose base
+exception is a `FileNotFoundException`, a `FileLoadException` or a `BadImageFormatException` is answered the same
+way, also when the plugin's own code threw it. Any other constructor failure is a plugin failure, as any exception of
+plugin code is.
 
 The scope owns the subscriber (`PoolTypeScope.OwnAsync`): at close the pool disposes it, through `DisposeAsync` when it
 is `IAsyncDisposable` and `Dispose` otherwise, which the in-process bus never does. `AlertDeliveryRequest` carries the

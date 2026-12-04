@@ -33,7 +33,7 @@ public sealed class PluginTypeDescriber(ILogger? logger = null)
             ContextUsed?.Invoke(context);
             return DescribeIn(context, request);
         }
-        catch (PoolCallException exception) when (PoolFactoryScan.ReportNotLoadable(exception, logger))
+        catch (PoolCallException exception) when (PoolFactoryScan.LogIfNotLoadable(exception, logger))
         {
             throw;
         }

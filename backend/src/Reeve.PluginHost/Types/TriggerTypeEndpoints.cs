@@ -79,7 +79,7 @@ internal sealed partial class TriggerTypeEndpoints : IPoolTypeEndpoints
     {
         var known = await FactoriesAsync(scope.Type, cancellationToken).ConfigureAwait(false);
         var factory = known.FirstOrDefault(candidate => string.Equals(candidate.TriggerTypeId, request.TriggerTypeId, StringComparison.Ordinal))
-            ?? throw new PoolCallException(PluginCallCodes.TriggerUnknown, PoolCallLimits.CutMessage($"The plugin type exports no workflow trigger '{request.TriggerTypeId}'."));
+            ?? throw new PoolCallException(PluginCallCodes.TriggerUnknown, $"The plugin type exports no workflow trigger '{request.TriggerTypeId}'.");
         var slot = new ArmSlot();
         if (!slots.TryAdd(scope, slot))
         {

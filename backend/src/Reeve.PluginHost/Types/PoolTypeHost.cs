@@ -252,7 +252,7 @@ public sealed partial class PoolTypeHost(IPoolCaller host, PoolInstanceHost inst
             created = true;
             return context;
         }
-        catch (PoolCallException exception) when (PoolFactoryScan.ReportNotLoadable(exception, logger))
+        catch (PoolCallException exception) when (PoolFactoryScan.LogIfNotLoadable(exception, logger))
         {
             throw;
         }

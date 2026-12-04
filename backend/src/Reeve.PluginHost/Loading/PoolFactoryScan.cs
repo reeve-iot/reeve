@@ -128,7 +128,7 @@ public static partial class PoolFactoryScan
     internal static PoolCallException RegistrationFailed(Type registration, Exception exception) =>
         new(PluginCallCodes.FactoryFailed, $"The registration {registration.FullName} failed: {exception.GetBaseException().Message}");
 
-    internal static bool ReportNotLoadable(PoolCallException exception, ILogger logger)
+    internal static bool LogIfNotLoadable(PoolCallException exception, ILogger logger)
     {
         if (exception.Code == PluginCallCodes.AssemblyNotLoadable && exception.InnerException is { } cause)
         {
