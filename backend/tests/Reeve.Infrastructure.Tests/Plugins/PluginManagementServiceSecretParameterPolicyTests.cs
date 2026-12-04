@@ -372,7 +372,6 @@ public sealed class PluginManagementServiceSecretParameterPolicyTests
         factory.DisplayName.Returns("External plugin");
         factory.Description.Returns("test fixture");
         factory.Category.Returns(PluginCategory.Input);
-        factory.DeploymentManifestJson.Returns((string?)null);
         factory.ConfigurationSchema.Returns(schema ?? Array.Empty<PluginConfigField>());
         var source = Substitute.For<IWorkloadDeploymentContextSource>();
         var deployment = Reeve.Workloads.Manifest.DeploymentManifestParser.Parse(

@@ -613,15 +613,6 @@ running. The reload takes the copy out of the map only when it is about to stop 
 stop cancels the new copy's start. A reload for a grant change compares the running grant with the current one when
 it runs, and ends `NotApplicable` when they agree.
 
-
-## Plugins with the system flag
-
-Only a first-party, always-present service sets the system-plugin flag. Such a plugin is auto-created,
-auto-enabled and auto-consented once by a leader-only idempotent hook, stays visible and
-disable-able, and is never re-enabled against an explicit operator disable. A marketplace-installed
-plugin that sets the flag makes the boot hook create a conflicting bundled grant alongside the
-operator's install grant.
-
 ## Frontend
 
 **A plugin contributes zero code to the frontend.** It ships a configuration schema plus

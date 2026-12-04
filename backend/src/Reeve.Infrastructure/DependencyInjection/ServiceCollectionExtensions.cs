@@ -1414,9 +1414,6 @@ public static class ServiceCollectionExtensions
         services.AddScoped<Reeve.Infrastructure.Workloads.IWorkloadSelfDiscoveryIngestService,
             Reeve.Infrastructure.Workloads.WorkloadSelfDiscoveryIngestService>();
 
-        services.AddReeveJob<Reeve.Infrastructure.Plugins.Workloads.SystemPluginBootstrapOwnedUnit>(
-            Reeve.Infrastructure.Plugins.Workloads.SystemPluginBootstrapOwnedUnit.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);
-
         services.Configure<Reeve.Infrastructure.Workloads.HostBootstrap.WorkloadStorageClassSeedOptions>(
             configuration.GetSection(Reeve.Infrastructure.Workloads.HostBootstrap.WorkloadStorageClassSeedOptions.SectionName));
         services.AddReeveJob<Reeve.Infrastructure.Workloads.HostBootstrap.WorkloadStorageClassSeedJob>(

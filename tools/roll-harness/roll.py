@@ -39,6 +39,7 @@ REPLICA_IDS = ["reeve-backend", "reeve-backend-2", "reeve-backend-3"]
 TRIGGER_ARM_SECONDS = 35
 LAST_RELEASE_WITHOUT_ASK_KEY = (1, 0, 1)
 SETTLE_SECONDS = 15
+REMOVED_UNIT_KINDS = {"system-plugin-bootstrap"}
 CHECKS = {1: "sign-in and config write", 2: "event fires once", 3: "one owner per unit kind",
           4: "plugin update refused, then accepted", 5: "parameter encryption", 6: "outsider refused with reason"}
 
@@ -403,9 +404,11 @@ class Run:
             rows = self.stack.psql("SELECT DISTINCT kind FROM reeve_cluster.owned")
             self.owned_baseline = {r for r in rows.splitlines() if r}
             return True, f"baseline: {len(self.old_caps)} unit capabilities, {len(self.owned_baseline)} owned kinds"
+        removed = {f"unit:{kind}" for kind in REMOVED_UNIT_KINDS}
+        expected = self.old_caps - removed
         for rid, c in caps.items():
-            if members[rid][1] == new_stamp and not self.old_caps <= c:
-                return False, f"{rid} lacks {sorted(self.old_caps - c)}"
+            if members[rid][1] == new_stamp and not expected <= c:
+                return False, f"{rid} lacks {sorted(expected - c)}"
         rows = self.stack.psql("SELECT kind, key, owner_replica FROM reeve_cluster.owned")
         seen = set()
         for row in filter(None, rows.splitlines()):
@@ -413,9 +416,13 @@ class Run:
             if (kind, key) in seen:
                 return False, f"two rows for {kind}/{key}"
             seen.add((kind, key))
+            if kind in REMOVED_UNIT_KINDS:
+                continue
             if kind in self.owned_baseline and owner and (owner not in caps or f"unit:{kind}" not in caps[owner]):
                 return False, f"{kind}/{key} is owned by {owner}, a member without that capability"
-        return True, "capabilities additive; every owned kind has an owner holding its capability"
+        held = sorted(REMOVED_UNIT_KINDS & {c.removeprefix("unit:") for c in self.old_caps} | REMOVED_UNIT_KINDS & self.owned_baseline)
+        suffix = f"; removed kinds the baseline held: {', '.join(held)}" if held else ""
+        return True, "capabilities additive; every owned kind has an owner holding its capability" + suffix
 
     def check4(self, mixed: bool, leg: str, replica_pair: tuple[str, str]) -> tuple[bool, str]:
         repo = "roll/p1" if leg == "forward" else "roll/p2"

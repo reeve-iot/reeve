@@ -5,12 +5,12 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 COMPOSE=(docker compose -p deploy
   -f "${REPO_ROOT}/deploy/docker-compose.yml"
-  -f "${REPO_ROOT}/deploy/docker-compose.multi.yml")
+  -f "${REPO_ROOT}/deploy/docker-compose.multi.yml"
+  -f "${REPO_ROOT}/deploy/docker-compose.observation.yml")
 
 REPLICAS=(backend backend2 backend3)
 PORTS=(8080 8081 8082)
 PLUGIN_TYPE_ID="observer-fixture"
-FIXTURE_REPOSITORY_ID="0b5e7c10-0b5e-4000-8000-000000000001"
 FIXTURE_VERSION="1.0.0"
 WORKLOAD_ID="observer-fixture-adapter"
 DEVICE_ID="kitchen"
@@ -109,7 +109,7 @@ whole OBS_E2E_MIN_WINDOW "${WINDOW}"
 PRIMED=$((BURST + 1))
 MARKER_BASE=$((BURST + 100))
 
-for tool in docker jq curl dotnet python3; do
+for tool in docker jq curl dotnet python3 oras tar; do
   command -v "${tool}" >/dev/null || fail "${tool} is required"
 done
 
@@ -180,13 +180,39 @@ dotnet publish "${REPO_ROOT}/tools/obs-e2e-adapter/Reeve.ObsE2eAdapter.csproj" \
   -c Release -o "${WORK_DIR}/adapter" -m:1 >"${WORK_DIR}/adapter-build.log" 2>&1 \
   || { tail -30 "${WORK_DIR}/adapter-build.log"; fail "the adapter did not build"; }
 
-FIXTURE_DIR="${WORK_DIR}/plugin/${FIXTURE_REPOSITORY_ID}/${FIXTURE_VERSION}"
-mkdir -p "${FIXTURE_DIR}"
-cp "${WORK_DIR}/plugin-build/PluginWithObserver.dll" "${FIXTURE_DIR}/"
-FIXTURE_SHA256="$(sha256sum "${FIXTURE_DIR}/PluginWithObserver.dll" | cut -d' ' -f1)"
-FIXTURE_MANIFEST="$(jq -nc --arg id "${PLUGIN_TYPE_ID}" --arg version "${FIXTURE_VERSION}" --arg sha "${FIXTURE_SHA256}" \
-  '{ pluginTypeId: $id, displayName: "Observer Fixture", version: $version, dllAssetName: "PluginWithObserver.dll", sha256: $sha }')"
-printf '%s\n' "${FIXTURE_MANIFEST}" >"${FIXTURE_DIR}/reeve-plugin.json"
+ARTIFACT_DIR="${WORK_DIR}/artifact"
+mkdir -p "${ARTIFACT_DIR}"
+cp "${WORK_DIR}/plugin-build/PluginWithObserver.dll" "${ARTIFACT_DIR}/"
+FIXTURE_SHA256="$(sha256sum "${ARTIFACT_DIR}/PluginWithObserver.dll" | cut -d' ' -f1)"
+tar -C "${ARTIFACT_DIR}" -cf "${ARTIFACT_DIR}/layer.tar" PluginWithObserver.dll
+jq -n --arg id "${PLUGIN_TYPE_ID}" --arg version "${FIXTURE_VERSION}" --arg sha "${FIXTURE_SHA256}" --arg workload "${WORKLOAD_ID}" '{
+  pluginTypeId: $id,
+  displayName: "Observer Fixture",
+  version: $version,
+  dllAssetName: "PluginWithObserver.dll",
+  sha256: $sha,
+  permissions: [
+    { code: "workloads.deploy", required: true },
+    { code: "workloads.command", required: true },
+    { code: "http.endpoints", required: true }
+  ],
+  deployment: {
+    schemaVersion: 1,
+    workloads: [
+      {
+        id: $workload,
+        displayName: "Observer Fixture Adapter",
+        image: {
+          ref: "registry.invalid/reeve/observer-fixture-adapter",
+          digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        kind: "single-node",
+        health: { mode: "adapter-session" },
+        extensions: { reeve: { protocol: { version: "1", minSupported: "1" } } }
+      }
+    ]
+  }
+}' >"${ARTIFACT_DIR}/reeve-plugin.json"
 
 step "building the backend image"
 "${COMPOSE[@]}" build backend >"${WORK_DIR}/image-build.log" 2>&1 \
@@ -195,10 +221,28 @@ step "building the backend image"
 step "bringing the three replicas up"
 "${COMPOSE[@]}" up -d --wait timescaledb redis
 "${COMPOSE[@]}" up -d backend backend2 backend3
+REGISTRY_PORT="$("${COMPOSE[@]}" port registry 5000 | sed 's/.*://')"
+[[ -n "${REGISTRY_PORT}" ]] || fail "registry publishes no port for 5000"
 for i in 0 1 2; do
   PORTS[$i]="$("${COMPOSE[@]}" port "${REPLICAS[$i]}" 8080 | sed 's/.*://')"
   [[ -n "${PORTS[$i]}" ]] || fail "${REPLICAS[$i]} publishes no port for 8080"
 done
+
+CALL_BODY=""
+CALL_STATUS="000"
+call() {
+  local method="$1" replica="$2" path="$3" body="${4:-}" out="${WORK_DIR}/call.body" err="${WORK_DIR}/call.err"
+  local args=(-sS -m 120 -o "${out}" -w '%{http_code}' -b "${JAR}" -X "${method}" -H 'Content-Type: application/json')
+  if [[ -n "${body}" ]]; then args+=(-d "${body}"); fi
+  : >"${out}"
+  CALL_STATUS="$(curl "${args[@]}" "$(api "${replica}")${path}" 2>"${err}" || true)"
+  CALL_STATUS="${CALL_STATUS:-000}"
+  CALL_BODY="$(cat "${out}")"
+  if [[ "${CALL_STATUS}" == "000" ]]; then CALL_BODY="$(cat "${err}")"; fi
+}
+expect_status() {
+  [[ "${CALL_STATUS}" == "$1" ]] || fail "$2: HTTP ${CALL_STATUS}, expected $1: ${CALL_BODY}"
+}
 
 wait_ready() {
   local name="$1" port="$2" started=${SECONDS} deadline=$((SECONDS + 300))
@@ -228,30 +272,50 @@ curl -sf -o /dev/null -b "${JAR}" -X PUT "$(api 0)/api/integrations/workload-orc
   -d '{"provider":"manual","mirrors":[]}' \
   || fail "the provider selection was refused"
 
-step "recording the fixture's installation"
-"${COMPOSE[@]}" exec -T timescaledb sh -c 'psql -v ON_ERROR_STOP=1 -q -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<SQL \
-  || fail "the fixture's installation could not be recorded"
-INSERT INTO integration.plugin_repositories
-  ("Id", "Slug", "DisplayName", "Provider", "IsEnabled", "OwnerIndexAdopted", "CreatedByUserId", "CreatedAtUtc")
-VALUES ('${FIXTURE_REPOSITORY_ID}', 'obs-e2e-fixture', 'Observation fixture', 1, false, false,
-        '00000000-0000-0000-0000-000000000000', now());
-INSERT INTO integration.plugin_repository_releases
-  ("Id", "RepositoryId", "Version", "ReleasedAtUtc", "ManifestJson", "AssetDownloadUrl", "Sha256", "IsYanked", "CreatedAtUtc")
-VALUES (gen_random_uuid(), '${FIXTURE_REPOSITORY_ID}', '${FIXTURE_VERSION}', now(), '${FIXTURE_MANIFEST}'::jsonb,
-        'oci://obs-e2e.invalid/observer-fixture:${FIXTURE_VERSION}', '${FIXTURE_SHA256}', false, now());
-INSERT INTO integration.plugin_installations
-  ("Id", "RepositoryId", "PluginTypeId", "InstalledVersion", "InstalledByUserId", "InstalledUtc", "UpdatedAtUtc",
-   "SignatureStatus", "StagedSignatureStatus")
-VALUES (gen_random_uuid(), '${FIXTURE_REPOSITORY_ID}', '${PLUGIN_TYPE_ID}', '${FIXTURE_VERSION}',
-        '00000000-0000-0000-0000-000000000000', now(), now(), 0, 0);
-SQL
+step "publishing the fixture to the stack's registry"
+( cd "${ARTIFACT_DIR}" && oras push --plain-http "127.0.0.1:${REGISTRY_PORT}/reeve-e2e/observer-fixture:${FIXTURE_VERSION}" \
+    --config reeve-plugin.json:application/vnd.reeve.plugin.config.v1+json \
+    layer.tar:application/vnd.reeve.plugin.layer.v1.tar ) >"${WORK_DIR}/oras.log" 2>&1 \
+  || { cat "${WORK_DIR}/oras.log"; fail "the fixture could not be pushed to the registry"; }
 
-step "installing the fixture into each replica's plugins volume"
-for service in "${REPLICAS[@]}"; do
-  "${COMPOSE[@]}" cp "${WORK_DIR}/plugin/${FIXTURE_REPOSITORY_ID}" "${service}:/var/lib/reeve/plugins/"
-done
-"${COMPOSE[@]}" restart backend backend2 backend3
-for i in 0 1 2; do wait_ready "${REPLICAS[$i]}" "${PORTS[$i]}"; done
+step "adding the registry as a repository"
+call POST 0 /api/plugins/repositories \
+  '{"slug":"registry:5000/reeve-e2e/observer-fixture","displayName":"Observation fixture","provider":"Oci"}'
+expect_status 201 "adding the repository"
+FIXTURE_REPOSITORY_ID="$(jq -r '.id // empty' <<<"${CALL_BODY}")"
+[[ -n "${FIXTURE_REPOSITORY_ID}" ]] || fail "the repository answer holds no id: ${CALL_BODY}"
+
+step "syncing the repository"
+call POST 0 "/api/plugins/repositories/${FIXTURE_REPOSITORY_ID}/sync"
+expect_status 204 "syncing the repository"
+call GET 0 "/api/plugins/repositories/${FIXTURE_REPOSITORY_ID}/releases"
+expect_status 200 "listing the releases"
+if [[ "$(jq -r --arg v "${FIXTURE_VERSION}" '[.[] | select(.version == $v)] | length' <<<"${CALL_BODY}")" != "1" ]]; then
+  echo "the releases hold: ${CALL_BODY}" >&2
+  call GET 0 /api/plugins/repositories
+  jq -r --arg id "${FIXTURE_REPOSITORY_ID}" '.[] | select(.id == $id) | .lastSyncError // empty | "lastSyncError: \(.)"' <<<"${CALL_BODY}" >&2 || true
+  "${COMPOSE[@]}" logs backend 2>&1 | grep 'Plugin OCI sync' >&2 || true
+  fail "the repository does not hold version ${FIXTURE_VERSION}"
+fi
+
+step "installing the fixture, granting its three permissions and acknowledging the workload consent"
+call POST 0 "/api/plugins/repositories/${FIXTURE_REPOSITORY_ID}/install" "$(jq -nc --arg v "${FIXTURE_VERSION}" '{
+  version: $v,
+  displayName: "Observer Fixture",
+  isEnabled: true,
+  grantedPermissions: ["workloads.deploy", "workloads.command", "http.endpoints"],
+  workloadConsentAcknowledged: true,
+  acknowledgedAnomalies: ["unsigned_install"]
+}')"
+expect_status 201 "installing the fixture"
+[[ "$(jq -r '.requiresRestart' <<<"${CALL_BODY}")" != "true" ]] || fail "the install asks for a restart: ${CALL_BODY}"
+[[ "$(jq -r '.artifactRejectedReason // empty' <<<"${CALL_BODY}")" == "" ]] || fail "the artifact was rejected: ${CALL_BODY}"
+[[ "$(jq -r '.hostUpgradeReason // empty' <<<"${CALL_BODY}")" == "" ]] || fail "the install needs a host upgrade: ${CALL_BODY}"
+
+step "creating the fixture's instance"
+call POST 0 /api/plugins/instances "$(jq -nc --arg t "${PLUGIN_TYPE_ID}" \
+  '{pluginTypeId: $t, displayName: "Observer Fixture", isEnabled: true, config: {}}')"
+expect_status 201 "creating the instance"
 
 step "waiting for the workload instance the fixture declares"
 deadline=$((SECONDS + 180))

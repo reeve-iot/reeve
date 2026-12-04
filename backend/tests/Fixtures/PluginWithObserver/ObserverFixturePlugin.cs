@@ -27,31 +27,8 @@ public sealed class ObserverFixtureFactory : IPluginFactory
     public PluginCategory Category => PluginCategory.Input;
     public IReadOnlyCollection<PluginConfigField> ConfigurationSchema => [];
 
-    // The end-to-end tier needs the instance and its token without an operator clicking through consent, which
-    // is what IsSystem plus a bundled deployment buys; the image is never pulled under the manual provider.
-    public bool IsSystem => true;
-
     public IReadOnlyList<string> RequestedPermissions =>
         [PluginPermissions.WorkloadsDeploy, PluginPermissions.WorkloadsCommand, PluginPermissions.HttpEndpoints];
-
-    public string? DeploymentManifestJson => $$"""
-    {
-      "schemaVersion": 1,
-      "workloads": [
-        {
-          "id": "{{WorkloadId}}",
-          "displayName": "Observer Fixture Adapter",
-          "image": {
-            "ref": "registry.invalid/reeve/observer-fixture-adapter",
-            "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
-          },
-          "kind": "single-node",
-          "health": { "mode": "adapter-session" },
-          "extensions": { "reeve": { "protocol": { "version": "1", "minSupported": "1" } } }
-        }
-      ]
-    }
-    """;
 
     public IReevePlugin Create(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host)
         => new ObserverFixturePlugin(host);
