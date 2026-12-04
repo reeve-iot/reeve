@@ -60,11 +60,11 @@ internal sealed record NativeActivationTail(
     Runtime.AlertSubscriberSwapOutcome? AlertSubscribers = null)
 {
     public static async Task<NativeActivationTail> AfterAsync(
-        NativeRegisterOutcome prepared, Runtime.ActivationCall registration, IReadOnlyList<Runtime.ActivationCall> loads,
+        NativeRegisterOutcome prepared, IReadOnlyList<Runtime.ActivationCall> loads,
         CancellationToken cancellationToken)
     {
         var completed = await prepared.AfterInstanceCallsAsync(
-            [registration, .. loads], RegistryCommits.Immediate, cancellationToken: cancellationToken).ConfigureAwait(false);
+            [prepared.Call, .. loads], RegistryCommits.Immediate, cancellationToken: cancellationToken).ConfigureAwait(false);
         return new(
             completed.Call,
             completed.BootOnlyPartsPending,
@@ -3692,7 +3692,7 @@ public sealed partial class PluginRepositoryService(
                 bootOnlyPartsPending: bootOnlyPartsPending, pendingBootOnlyParts: pendingBootOnlyParts,
                 afterLoads: preparedParts is null
                     ? null
-                    : loads => NativeActivationTail.AfterAsync(preparedParts, registration ?? preparedParts.Call, loads, cancellationToken));
+                    : loads => NativeActivationTail.AfterAsync(preparedParts, loads, cancellationToken));
         }
 
         await TryIncrementInstallCountAsync(repo.Id, release.Version, cancellationToken);
