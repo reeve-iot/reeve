@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using Microsoft.Extensions.Logging;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
@@ -127,7 +128,7 @@ public sealed class PoolCameraSessionsTests
         var open = OpenAsync(rig, instance, "gated", session, cancel.Token);
         await Guarded.For(probe.WaitForLineAsync("webrtc-open:gated"), "the plugin to start the open");
         await cancel.CancelAsync();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => open);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => open).WaitAsync(HangGuard);
         await Guarded.For(probe.WaitForLineAsync("webrtc-saw-cancel"), "the plugin to see the cancellation");
         probe.Lines().Should().NotContain("webrtc-disposed:gated");
         await File.WriteAllTextAsync(gate, "released");
@@ -208,6 +209,41 @@ public sealed class PoolCameraSessionsTests
         probe.Lines().Should().Contain("webrtc-raised:inside");
         probe.Lines().Should().NotContain(line => line.StartsWith("webrtc-raise-threw", StringComparison.Ordinal));
         rig.Recorded<CameraSignalRequest>().Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_raise_the_backend_refuses_is_logged_once_with_its_code_and_without_the_signal()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        rig.SignalRefusal = _ => "signal_refused";
+        var probe = rig.NewProbe();
+        var instance = await CreatedAsync(rig, probe);
+
+        await OpenedAsync(rig, instance, "inside", Guid.NewGuid());
+
+        var signal = rig.Recorded<CameraSignalRequest>().Should().ContainSingle().Subject.Signal;
+        await Guarded.For(rig.WaitForAsync<LogBatch>(1), "the plugin's log batch");
+        var entries = rig.Recorded<LogBatch>().SelectMany(batch => batch.Entries).ToList();
+        entries.Where(entry => entry.Level == (int)LogLevel.Warning).Should().ContainSingle().Which.Message.Should().Contain("signal_refused");
+        entries.Should().OnlyContain(entry => !entry.Message.Contains(signal.Sdp!, StringComparison.Ordinal) && !entry.Message.Contains(signal.Candidate!, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task An_open_the_backend_dropped_while_it_ran_is_refused_session_unknown_and_its_session_disposed()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        rig.SignalRefusal = _ => HandleCodes.Unknown;
+        var probe = rig.NewProbe();
+        var instance = await CreatedAsync(rig, probe);
+        var session = Guid.NewGuid();
+
+        var open = await Assert.ThrowsAsync<PoolCallException>(() => OpenAsync(rig, instance, "inside", session)).WaitAsync(HangGuard);
+        await Guarded.For(probe.WaitForLineAsync("webrtc-disposed:inside"), "the dropped session to be disposed");
+        var send = await Assert.ThrowsAsync<PoolCallException>(() => SendAsync(rig, instance, session, Offer())).WaitAsync(HangGuard);
+
+        open.Code.Should().Be(PluginCallCodes.SessionUnknown);
+        probe.Lines().Count(line => line == "webrtc-disposed:inside").Should().Be(1);
+        send.Code.Should().Be(PluginCallCodes.SessionUnknown);
     }
 
     [Fact]

@@ -34,10 +34,15 @@ internal sealed partial class PoolCameraSessions(Guid instanceId, HostCalls call
             return new WebRtcOpenAnswer(false, CameraWireMapping.ToWire(opening.Reason), PoolCallLimits.CutMessage(opening.Detail));
         }
 
-        if (!Keep(sessionId, entry, session, cancellationToken))
+        var kept = Keep(sessionId, entry, session, cancellationToken);
+        if (kept != Kept.Yes)
         {
             entry.Sink.End();
             await DisposeSessionAsync(sessionId, session).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            throw kept == Kept.TableClosed
+                ? new PoolCallException(PluginCallCodes.InstanceUnknown, $"The instance {instanceId:N} is not running in this pool.")
+                : new PoolCallException(PluginCallCodes.SessionUnknown, $"The instance {instanceId:N} no longer holds the WebRTC session {sessionId:N}.");
         }
 
         return new WebRtcOpenAnswer(true, CameraEndReasonWire.Unknown, null);
@@ -139,14 +144,14 @@ internal sealed partial class PoolCameraSessions(Guid instanceId, HostCalls call
         entry.Sink.End();
     }
 
-    private bool Keep(Guid sessionId, Entry entry, ICameraWebRtcSession session, CancellationToken cancellationToken)
+    private Kept Keep(Guid sessionId, Entry entry, ICameraWebRtcSession session, CancellationToken cancellationToken)
     {
         lock (gate)
         {
-            if (!closed && !cancellationToken.IsCancellationRequested && entries.TryGetValue(sessionId, out var current) && ReferenceEquals(current, entry))
+            if (!closed && !cancellationToken.IsCancellationRequested && !entry.Sink.HasEnded && entries.TryGetValue(sessionId, out var current) && ReferenceEquals(current, entry))
             {
                 entry.Session = session;
-                return true;
+                return Kept.Yes;
             }
 
             if (entries.TryGetValue(sessionId, out var held) && ReferenceEquals(held, entry))
@@ -154,7 +159,7 @@ internal sealed partial class PoolCameraSessions(Guid instanceId, HostCalls call
                 entries.Remove(sessionId);
             }
 
-            return false;
+            return closed ? Kept.TableClosed : Kept.SessionGone;
         }
     }
 
@@ -180,6 +185,13 @@ internal sealed partial class PoolCameraSessions(Guid instanceId, HostCalls call
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Closing the WebRTC session {SessionId} after the backend dropped it failed.")]
     private static partial void LogCloseAfterBackendLostFailed(ILogger logger, Exception exception, Guid sessionId);
+
+    private enum Kept
+    {
+        Yes,
+        TableClosed,
+        SessionGone,
+    }
 
     private sealed class Entry(PoolSignalSink sink)
     {

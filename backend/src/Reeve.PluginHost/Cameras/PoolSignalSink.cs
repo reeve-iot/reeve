@@ -10,11 +10,13 @@ internal sealed partial class PoolSignalSink(Guid instanceId, Guid sessionId, Ho
 {
     private int ended;
 
+    public bool HasEnded => Volatile.Read(ref ended) != 0;
+
     public void End() => Volatile.Write(ref ended, 1);
 
     public async ValueTask RaiseAsync(CameraSignal signal, CancellationToken cancellationToken = default)
     {
-        if (Volatile.Read(ref ended) != 0)
+        if (HasEnded)
         {
             return;
         }

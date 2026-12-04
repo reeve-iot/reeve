@@ -829,23 +829,26 @@ never reads an SDP or a candidate, and neither the record nor its requests print
 Each instance has one table of the plugin's session objects by session id, and the table exists for every instance,
 whatever facades its grant holds. An open whose session id the table already holds is refused `plugin_argument_invalid`.
 The pool builds the signal sink, hands it to `OpenWebRtcSessionAsync` with default options and awaits the plugin. An
-opening with a session is kept and answered as opened. An opening without one is answered with its reason and detail,
-which the pool cuts to the error message limit, and its sink ends; so does a sink whose open threw, and the call fails
-as any plugin failure does. The decision to keep the session runs in the same plugin call that awaited the open, because
+opening with a session is kept and answered as opened, unless the pool did not keep it (see below). An opening without
+one is answered with its reason and detail, which the pool cuts to the error message limit, and its sink ends; so does
+a sink whose open threw, and the call fails as any plugin failure does. The decision to keep the session runs in the same plugin call that awaited the open, because
 the handler stops waiting when its call is cancelled while the plugin's open goes on: a session that returns after its
 call was cancelled, after the instance's host services closed or after the backend dropped the session is disposed at
-once and its sink ends, so a half-made session never keeps an encoder on the device. A send for a session the table
-holds reaches the session's `SendAsync`; for any other session it is refused `session_unknown`. A close removes the
-session, ends its sink and awaits the session's `DisposeAsync`; a close of a session the table does not hold succeeds.
+once and its sink ends, so a half-made session never keeps an encoder on the device, and the open is not answered as
+opened: a cancelled call rethrows its cancellation, a closed table refuses `instance_unknown` and a session the backend
+or a close dropped during the open refuses `session_unknown`. A send for a session the table holds reaches the
+session's `SendAsync`; for any other session it is refused `session_unknown`. A close removes the session, ends its
+sink and awaits the session's `DisposeAsync`; a close of a session the table does not hold succeeds.
 
 The sink may be called from any thread from the moment the plugin has it, including inside the open. A raise sends
 `host.camera.signal`, the pool's call to the backend with the instance id, the session id and the signal, on the
 instance binding's lane, so the signals of an instance reach the backend in the order the plugin raised them. A raise
 completes normally whatever the call did: a signal the backend refuses, one raised after the sink ended and one raised
 after the instance's host services closed are dropped, and only the caller's own cancelled token is thrown. A dropped
-signal that failed is logged once at warning level with the session id and the failure code, never with the signal. When
-the backend answers that it holds no such session (`handle_unknown`), the sink ends and the table closes that session as
-a close does, on the thread pool and observed, because nobody else will; the failure of such a dispose is logged.
+signal that failed is logged once at warning level with the session id and the failure code or the exception type,
+never with the signal. When the backend answers that it holds no such session (`handle_unknown`), the sink ends and the
+table closes that session as a close does, on the thread pool and observed, because nobody else will; the failure of
+such a dispose is logged.
 
 When the instance's host services close, which happens after the plugin was stopped and disposed, the table ends every
 sink first and then disposes the sessions it still holds, each through the entry point for plugin calls. A session whose
@@ -1159,10 +1162,10 @@ The baseline host services call the backend through `host.log`, `host.audit`, `h
 `host.issue.clear`, `host.protect` and `host.unprotect`; each of these calls carries a 30 s deadline and the owner of
 its binding, the instance or, for a type scope, the plugin type. The `host.lease.*` calls carry the instance as owner,
 with 30 s for acquire and release, and `host.lease.check` is a reserved call with 5 s; the `host.holder.*` calls carry
-45 s and the instance as owner. The ordered calls (log, audit, device event and issues) also carry a lane, which is the
-binding id (`PoolOwners.Lane`), so the backend handles the ordered calls of one binding in the order they were sent, and
-the calls of a copy that outlived its restart do not queue behind those of its replacement; `host.protect` and
-`host.unprotect` carry no lane. Calls from the backend to the pool carry no lane: the manager's instance lane orders an
+45 s and the instance as owner. The ordered calls (log, audit, device event, issues and the camera signals of a WebRTC
+session) also carry a lane, which is the binding id (`PoolOwners.Lane`), so the backend handles the ordered calls of
+one binding in the order they were sent, and the calls of a copy that outlived its restart do not queue behind those
+of its replacement; `host.protect` and `host.unprotect` carry no lane. Calls from the backend to the pool carry no lane: the manager's instance lane orders an
 instance's lifecycle calls, and the other calls to the pool are not ordered with respect to each other. Log entries are
 queued per host services, so one queue for each instance and one for each type scope (1024 at most, the oldest dropped
 and counted) and sent in batches of at most 100; a message or exception text is cut at 4096 characters and an event name
