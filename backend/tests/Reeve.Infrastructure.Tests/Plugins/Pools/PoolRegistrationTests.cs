@@ -7,11 +7,14 @@ using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
+using Reeve.Infrastructure.Automations.Seams;
 using Reeve.Infrastructure.DependencyInjection;
+using Reeve.Infrastructure.Plugins.Repairs;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Leases;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.Alerts;
 using Reeve.Tests.Shared;
 using StackExchange.Redis;
 using Xunit;
@@ -57,6 +60,15 @@ public sealed class PoolRegistrationTests
     }
 
     [Fact]
+    public async Task The_alert_bus_and_the_workflow_boot_hold_are_built_from_the_real_registration_with_a_pool_host()
+    {
+        await using var provider = BuildLeaseProvider(hostPath: typeof(PoolRegistrationTests).Assembly.Location);
+
+        provider.GetRequiredService<ISystemAlertBus>().Should().BeOfType<SystemAlertBus>();
+        provider.GetRequiredService<IWorkflowBootHold>().Should().BeOfType<PooledPartsRegistrar>();
+    }
+
+    [Fact]
     public async Task The_workflow_block_facade_scope_is_built_from_the_real_registration_with_the_pool_runtime()
     {
         await using var provider = BuildLeaseProvider();
@@ -82,7 +94,7 @@ public sealed class PoolRegistrationTests
         await resource.Disposed.WaitAsync(TimeSpan.FromSeconds(60));
     }
 
-    private static ServiceProvider BuildLeaseProvider(Action<IServiceCollection>? configure = null)
+    private static ServiceProvider BuildLeaseProvider(Action<IServiceCollection>? configure = null, string? hostPath = null)
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
@@ -92,6 +104,8 @@ public sealed class PoolRegistrationTests
             ["Authentication:Jwt:SigningKey"] = new string('j', 64),
             ["Authentication:Oidc:StateSigningKey"] = new string('o', 64),
             ["Redis:ConnectionString"] = "127.0.0.1:1",
+            ["Plugins:Pools:Default:HostPath"] = hostPath,
+            ["Plugins:PluginsDirectory"] = hostPath is null ? null : Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")),
         }).Build();
         var services = new ServiceCollection();
         services.AddLogging();

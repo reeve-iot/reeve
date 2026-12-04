@@ -122,7 +122,7 @@ public sealed class PooledAlertSubscriberTests
         await PublishAsync(subscriber, "bad", message: secret, fixHint: "unlock with 4711");
         await PublishAsync(subscriber, "good");
         await rig.WaitForDeliveriesAsync(2);
-        await subscriber.DisposeAsync();
+        await subscriber.DisposeAsync().AsTask().WaitAsync(Guard);
 
         CodesOf(rig).Should().Equal("bad", "good");
         var warning = rig.Log.At(LogLevel.Warning).Should().ContainSingle().Subject;
@@ -236,7 +236,7 @@ public sealed class PooledAlertSubscriberTests
 
         rig.Scopes.Closed.Should().ContainSingle().Which.BindingId.Should().Be(rig.Scopes.Opened.Single().BindingId);
         CodesOf(rig).Should().Equal("in-flight");
-        rig.Log.At(LogLevel.Information).Should().ContainSingle().Which.Should().Contain("2");
+        rig.Log.At(LogLevel.Information).Should().ContainSingle().Which.Should().StartWith("2 queued alerts");
         await PublishAsync(subscriber, "after");
         await subscriber.DisposeAsync().AsTask().WaitAsync(Guard);
         CodesOf(rig).Should().Equal("in-flight");
@@ -280,7 +280,7 @@ public sealed class PooledAlertSubscriberTests
         var subscriber = rig.NewSubscriber();
         await PublishAsync(subscriber, "boom");
         await rig.Log.WhenLoggedAsync(LogLevel.Warning).WaitAsync(Guard);
-        await subscriber.DisposeAsync();
+        await subscriber.DisposeAsync().AsTask().WaitAsync(Guard);
 
         var warning = rig.Log.At(LogLevel.Warning).Should().ContainSingle().Subject;
         warning.Should().Contain("plugin_failed").And.Contain(nameof(PooledPluginCallException)).And.Contain("boom");

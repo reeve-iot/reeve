@@ -319,14 +319,14 @@ marker as in process, without its size. `DescribeSourceRemoval` is called from y
 and it is abandoned after 2 s as in process. While the pool restarts a view is dropped, the diagnostics show the error
 marker and a removal shows no notice, and its delivery is logged as failed and never retried.
 
-A pooled instance offers no camera or WebRTC source, no adapter ingest or observation and no drain, so a type that
-needs one stays off the pool list. The alert subscribers of a pooled type do not load in the backend: the pool
-describes them and each runs in a type scope of the pool, built from the host services, a logger factory and a logger
-only. The bus queues an alert for it instead of awaiting the subscriber, so `PublishAsync` has returned before the
-subscriber ran, order per subscriber is kept, and an alert is lost when the pool is down, 64 alerts already wait or the
-slot is replaced while they wait. Its trigger types are registered in the backend from the pool's description, under the rule that the id of a
-trigger type is its plugin's own (see [Triggers](../reference/automation-and-workflows.md#triggers)), and its triggers
-(see [triggers of a pooled type](#triggers-of-a-pooled-type)), workflow blocks (see [blocks of a pooled
+A pooled instance offers no camera or WebRTC source, no adapter ingest or observation and no drain, so a type that needs
+one stays off the pool list. The alert subscribers of a pooled type do not load in the backend: the pool describes them
+and each runs in a type scope of the pool, built from the host services, a logger factory and a logger only. The bus
+queues an alert for it instead of awaiting the subscriber, so `PublishAsync` has returned before the subscriber ran,
+order per subscriber is kept, and an alert is lost when the pool is down, 64 alerts already wait or the slot is replaced
+while they wait. Its trigger types are registered in the backend from the pool's description, under the rule that the id
+of a trigger type is its plugin's own (see [Triggers](../reference/automation-and-workflows.md#triggers)), and its
+triggers (see [triggers of a pooled type](#triggers-of-a-pooled-type)), workflow blocks (see [blocks of a pooled
 type](#blocks-of-a-pooled-type)), configuration flows, repair flows and instance action flows run in the pool. A flow
 step there sees the same host services as in process except the ones that belong to an instance (see "Multi-step
 configuration"). Keep long-lived connections in the instance.

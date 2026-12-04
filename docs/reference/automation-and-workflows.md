@@ -224,9 +224,9 @@ A trigger of a plugin that runs in a pool is armed again after its pool restarte
 in the pool, and the next sync after a pool is published again stops the lost trigger and starts a new one in the same
 pass. A start while no pool is published fails at once instead of waiting for one, so a restart that outlasts a pass
 leaves the trigger unarmed until the pass after the pool is back, and System status shows `automation.trigger_unarmed`
-only under the same bound as any failed start (30 s and two passes). A pooled trigger whose `StartAsync` never returns is
-retried at every pass instead: each try leaves its hung start in the pool until the pool restarts, and the alert names
-the trigger after 30 s.
+only under the same bound as any failed start (30 s and two passes). A pooled trigger whose `StartAsync` never returns
+is retried at every pass instead: each try leaves its hung start in the pool until the pool restarts, and the alert
+names the trigger after 30 s.
 
 ### Trigger types
 

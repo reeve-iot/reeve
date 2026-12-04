@@ -32,8 +32,7 @@ has no list.
 No backend project references a plugin project or package (`REEVE0003`). Plugins live in separate repositories
 and reach the host only through the plugin loader. Workflow blocks and alert subscribers are discovered from
 loaded assemblies, the blocks, trigger types and alert subscribers of a pooled type from the pool's description of its
-assembly, and the
-workflow engine dispatches by block-type string and references no device, room or scene type.
+assembly, and the workflow engine dispatches by block-type string and references no device, room or scene type.
 
 ### The plugin reference set
 
@@ -129,7 +128,8 @@ is published only through `TryRegister` or `TryArm` with the generation it began
 A plugin controls how long those calls take. Code that calls them holds no lock or semaphore across the call, with
 one exception: the trigger sync lane holds its pass lock across a trigger's `StartAsync` and `StopAsync`, bounded as
 described in [the backend never blocks on a pool call](#the-backend-never-blocks-on-a-pool-call). The instance gate is
-never held across an await, a plugin call or a database read. Instance lifecycle runs as operations on the instance's lane, and a caller that needs the outcome waits for it.
+never held across an await, a plugin call or a database read. Instance lifecycle runs as operations on the
+instance's lane, and a caller that needs the outcome waits for it.
 
 ### Boot never waits unbounded for one plugin's start
 
@@ -312,20 +312,21 @@ submit, a view build, a diagnostics collection, a diagnostics view and an onboar
 caller's bound plus 10 s and at least 30 s (for the diagnostics calls the bound is the operator's collect timeout, for
 the onboarding calls the service's context and commission timeouts). The arm of a workflow trigger and
 `host.trigger.fire` carry 30 s, and the stop of a trigger the lifecycle budget of 30 s plus 10 s. The activation and the
-delivery of an alert to a pooled subscriber carry 30 s each, and a publish never waits for them: it queues the alert. The description of a
-source removal carries its 2 s bound plus 10 s and at least 30 s, its delivery 30 s plus 10 s, and a health refresh and
-the loss notice of a connection lease 2 s. The one call without a deadline of its own is the execution of a workflow
-block, which the node's timeout cancels, and the end of a workflow run starts the close of its pool scopes without
-waiting for them. No `.Result`, `.Wait()` or `GetAwaiter().GetResult()` in the backend waits for one, and no lock is
-held across a pool call. The one serialized pass a pool call runs in is the trigger sync lane, which holds its pass lock
-across the arm and the stop of every trigger, in process, WASM or pooled, as it holds it across a plugin's `StartAsync`
-and `StopAsync`. A pooled arm is bounded there by the lane's 5 s start bound and a stop and a close by its 30 s
-lifecycle budget, and an arm never waits for a pool: with no replica published it fails at once, and a waiter asks for a
-sync when one is published. No host call a trigger scope can make takes that lock, since a fire only enqueues. The pool
-blocks in eight places, the data protector, `IPeerPluginInvoke.GetPeers()`, `OAuthRefreshContextRegistry.Register` and
-`Remove`, `Subscribe` of the two device state feeds, `Limits` of the object storage, the synchronous `Read` of a storage
-read stream, which waits for the next chunk under the deadline of a call and fails with `IOException`, and the fetch of
-the operator's trusted CA roots by `IHostTlsTrust`, because the plugin contract is synchronous there.
+delivery of an alert to a pooled subscriber carry 30 s each, and a publish never waits for them: it queues the alert.
+The description of a source removal carries its 2 s bound plus 10 s and at least 30 s, its delivery 30 s plus 10 s, and
+a health refresh and the loss notice of a connection lease 2 s. The one call without a deadline of its own is the
+execution of a workflow block, which the node's timeout cancels, and the end of a workflow run starts the close of its
+pool scopes without waiting for them. No `.Result`, `.Wait()` or `GetAwaiter().GetResult()` in the backend waits for
+one, and no lock is held across a pool call. The one serialized pass a pool call runs in is the trigger sync lane, which
+holds its pass lock across the arm and the stop of every trigger, in process, WASM or pooled, as it holds it across a
+plugin's `StartAsync` and `StopAsync`. A pooled arm is bounded there by the lane's 5 s start bound and a stop and a
+close by its 30 s lifecycle budget, and an arm never waits for a pool: with no replica published it fails at once, and a
+waiter asks for a sync when one is published. No host call a trigger scope can make takes that lock, since a fire only
+enqueues. The pool blocks in eight places, the data protector, `IPeerPluginInvoke.GetPeers()`,
+`OAuthRefreshContextRegistry.Register` and `Remove`, `Subscribe` of the two device state feeds, `Limits` of the object
+storage, the synchronous `Read` of a storage read stream, which waits for the next chunk under the deadline of a call
+and fails with `IOException`, and the fetch of the operator's trusted CA roots by `IHostTlsTrust`, because the plugin
+contract is synchronous there.
 
 ### The backend reaches a pool through one caller
 

@@ -169,7 +169,7 @@ internal sealed class SystemAlertBus(
             bool Install() { slot.Current = built; return true; }
             if (!(guard is null ? Install() : guard.TryArm(slot.Entry.OwnerPluginTypeId, builtOn, Install)))
             {
-                await DisposeBuiltAsync(built).ConfigureAwait(false);
+                await DisposeBuiltAsync(built, slot.Entry).ConfigureAwait(false);
                 slot.RetryFacadeBuild = true;
                 Volatile.Write(ref slot.RetryAfterUtcTicks, 0);
                 logger.LogInformation(
@@ -238,7 +238,7 @@ internal sealed class SystemAlertBus(
         foreach (var slot in _slots ?? [])
         {
             await slot.WaitForDeliveriesAsync().ConfigureAwait(false);
-            await DisposeBuiltAsync(slot.Current).ConfigureAwait(false);
+            await DisposeBuiltAsync(slot.Current, slot.Entry).ConfigureAwait(false);
             slot.Current = null;
         }
     }
@@ -370,7 +370,7 @@ internal sealed class SystemAlertBus(
                 bool Swap() { previous = slot.ReplaceCurrent(replacement); return true; }
                 if (!(guard is null ? Swap() : guard.TryArm(slot.Entry.OwnerPluginTypeId, builtOn, Swap)))
                 {
-                    await DisposeBuiltAsync(replacement).ConfigureAwait(false);
+                    await DisposeBuiltAsync(replacement, slot.Entry).ConfigureAwait(false);
                     return AlertSubscriberRebuild.AlreadyMoved;
                 }
 
@@ -433,7 +433,7 @@ internal sealed class SystemAlertBus(
                     }
                     catch (Exception ex)
                     {
-                        await DisposeAllAsync(built).ConfigureAwait(false);
+                        await DisposeAllAsync(built, plan).ConfigureAwait(false);
                         if (ex is OperationCanceledException && cancellationToken.IsCancellationRequested)
                             throw;
                         logger.LogWarning(ex,
@@ -446,7 +446,7 @@ internal sealed class SystemAlertBus(
 
                 if (!commit(static () => { }))
                 {
-                    await DisposeAllAsync(built).ConfigureAwait(false);
+                    await DisposeAllAsync(built, plan).ConfigureAwait(false);
                     return new AlertSubscriberReplacement(AlertSubscriberReplacementResult.Superseded);
                 }
 
@@ -471,7 +471,7 @@ internal sealed class SystemAlertBus(
                 if (guard is null ? Apply() : guard.TryArm(pluginTypeId, builtOn, Apply))
                     return new AlertSubscriberReplacement(AlertSubscriberReplacementResult.Replaced) { Retired = RetireAllAsync(retiring) };
 
-                await DisposeAllAsync(built).ConfigureAwait(false);
+                await DisposeAllAsync(built, plan).ConfigureAwait(false);
             }
 
             return new AlertSubscriberReplacement(AlertSubscriberReplacementResult.Failed,
@@ -534,10 +534,10 @@ internal sealed class SystemAlertBus(
         {
             logger.LogWarning(
                 "An alert delivery on the slot of plugin ISystemAlertSubscriber '{Type}' (owner '{Owner}') is still running after {Bound}; the replaced facade is disposed anyway.",
-                RetiredTypeOf(slot, previous), slot.Entry.OwnerPluginTypeId, DeliveryDrainBound);
+                slot.Entry.Name, slot.Entry.OwnerPluginTypeId, DeliveryDrainBound);
         }
 
-        await DisposePooledAsync(previous).ConfigureAwait(false);
+        await DisposePooledAsync(previous, slot.Entry).ConfigureAwait(false);
         try
         {
             await DisposeHostServicesAsync(previous?.HostServices).ConfigureAwait(false);
@@ -546,28 +546,26 @@ internal sealed class SystemAlertBus(
         {
             logger.LogWarning(ex,
                 "Disposing the replaced facade of plugin ISystemAlertSubscriber '{Type}' (owner '{Owner}') threw.",
-                RetiredTypeOf(slot, previous), slot.Entry.OwnerPluginTypeId);
+                slot.Entry.Name, slot.Entry.OwnerPluginTypeId);
         }
     }
 
-    private static string? RetiredTypeOf(SubscriberSlot slot, BuiltSubscriber? previous) =>
-        slot.Entry.Name;
-
-    private async Task DisposeAllAsync(IEnumerable<BuiltSubscriber> built)
+    private async Task DisposeAllAsync(
+        IReadOnlyList<BuiltSubscriber> built, IReadOnlyList<(SubscriberSlot? Slot, PluginAlertSubscriberType Type)> plan)
     {
-        foreach (var subscriber in built)
-            await DisposeBuiltAsync(subscriber).ConfigureAwait(false);
+        for (var index = 0; index < built.Count; index++)
+            await DisposeBuiltAsync(built[index], plan[index].Type).ConfigureAwait(false);
     }
 
-    private async Task DisposeBuiltAsync(BuiltSubscriber? built)
+    private async Task DisposeBuiltAsync(BuiltSubscriber? built, PluginAlertSubscriberType entry)
     {
         if (built is null)
             return;
-        await DisposePooledAsync(built).ConfigureAwait(false);
+        await DisposePooledAsync(built, entry).ConfigureAwait(false);
         await DisposeHostServicesAsync(built.HostServices).ConfigureAwait(false);
     }
 
-    private async Task DisposePooledAsync(BuiltSubscriber? built)
+    private async Task DisposePooledAsync(BuiltSubscriber? built, PluginAlertSubscriberType entry)
     {
         if (built?.Subscriber is not PooledAlertSubscriber pooled)
             return;
@@ -578,12 +576,12 @@ internal sealed class SystemAlertBus(
         catch (TimeoutException)
         {
             logger.LogWarning(
-                "Closing the scope of the pooled alert subscriber '{Type}' is still running after {Bound}; the facade is disposed anyway.",
-                built.Subscriber.GetType().Name, DeliveryDrainBound);
+                "Closing the scope of the pooled alert subscriber '{Type}' (owner '{Owner}') is still running after {Bound}; the facade is disposed anyway.",
+                entry.Name, entry.OwnerPluginTypeId, DeliveryDrainBound);
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Disposing a pooled alert subscriber threw.");
+            logger.LogWarning(ex, "Disposing the pooled alert subscriber '{Type}' (owner '{Owner}') threw.", entry.Name, entry.OwnerPluginTypeId);
         }
     }
 

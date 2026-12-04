@@ -264,10 +264,10 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
             triggerRegistry.OwnedBy(owner.PluginTypeId).Count == 0
                 ? null
                 : new PooledTriggerSwap(owner.PluginTypeId, version, [], refusal: true, triggerRegistry, triggerReloader, logger),
-            PrepareSubscribers(owner, version, [], declared));
+            PrepareSubscribers(owner, version, [], declared, refusal));
 
     private NativeAlertSubscriberSwap? PrepareSubscribers(
-        PooledPartsOwner owner, string? version, IReadOnlyList<string> names, BootOnlyPartKinds declared) =>
+        PooledPartsOwner owner, string? version, IReadOnlyList<string> names, BootOnlyPartKinds declared, string? refusal = null) =>
         NativeAlertSubscriberSwap.PreparePooled(
             owner.PluginTypeId,
             version,
@@ -276,7 +276,8 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
             alertSlots,
             ledger,
             records,
-            logger);
+            logger,
+            refusal);
 
     private async Task RegisterAtBootOneAsync(PooledPartsOwner owner, CancellationToken passToken, CancellationToken stopping)
     {

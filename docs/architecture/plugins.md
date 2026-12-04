@@ -1478,9 +1478,9 @@ boot, at a hot install and in the install gate, so a block of such a plugin neve
 backend. It records a `PooledPartsOwner` (the owner id, the full path of the assembly it chose, the version and the
 permissions the manifest requests) and still marks a type without a plugin factory instanceless. The owner is recorded
 when the assembly holds a block registration, a trigger registration or an alert subscriber class, so a pooled plugin
-with triggers and no block is described too. The block kind and the trigger kind are left out of the boot-only parts
-the loader records and of the parts a hot install declares, so a pooled type's blocks and trigger types are never named
-as waiting for a restart.
+with triggers and no block is described too. The block kind, the trigger kind and the alert subscriber kind are left
+out of the boot-only parts the loader records and of the parts a hot install declares, so a pooled type's blocks,
+trigger types and alert subscribers are never named as waiting for a restart.
 
 The install gate therefore does not refuse an install whose block cannot be described. The defect shows when the blocks
 are registered: it is logged at Error and recorded as the type's block outcome (`blocks not swapped`), and the plugin
@@ -1822,7 +1822,8 @@ the rules of the in-process bounds as far as the pool can apply them: a `DateTim
 dropped and logged at Warning naming the key (a date does not survive a wait; the woken run carries no note of it,
 unlike the note the bounds write in process), every other value is written with `PluginValues.ToElement`, and one whose
 serialization throws anything is dropped alone and logged at Warning naming the key, the CLR type and the exception
-type, never the exception message. A date inside a nested object crosses as its ISO text. The backend applies `TriggerPayloadBounds` to what arrives.
+type, never the exception message. A date inside a nested object crosses as its ISO text. The backend applies
+`TriggerPayloadBounds` to what arrives.
 
 The callback completes normally whatever the host call did, except that the caller's own cancelled token is thrown on: a
 fire the backend refused, a fire over the one-call limit and a fire after the scope closed are dropped, and where the
@@ -1883,10 +1884,10 @@ The first alert starts the slot's pump, which takes one alert at a time. With no
 running, it opens a type scope for the owner with the slot's facade and activates the class (`plugin.alert.activate`),
 once for the scope, and then delivers (`plugin.alert.deliver`); each of the three calls is bound by 30 s and the pump's
 calls share one token. When no replica of the default pool is published the alert is dropped with a Warning. A failed
-open, activation or delivery drops that alert and logs a Warning with the owner, the class, the issue code, the failure's
-code and the exception's type, never the pool's message, which is the subscriber's exception text and can quote the
-alert; the next alert tries again, with a new scope when the activation failed or the pool was lost. An ended scope
-is closed in the background.
+open, activation or delivery drops that alert and logs a Warning with the owner, the class, the issue code, the
+failure's code and the exception's type, never the pool's message, which is the subscriber's exception text and can
+quote the alert; the next alert tries again, with a new scope when the activation failed or the pool was lost. An ended
+scope is closed in the background.
 
 When the slot's built subscriber is retired, by a replace, a permission rebuild, a withdrawal or the bus's disposal, the
 bus waits for the deliveries in progress on the slot, which for a pooled slot are the enqueues, then awaits the

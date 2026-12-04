@@ -115,6 +115,11 @@ public sealed class PooledPartsSubscriberTests : IDisposable
 
         LastSwapped().Should().BeEmpty();
         registrar.IsLate(PooledPartsRig.FixtureTypeId).Should().BeFalse();
+        var outcome = rig.Records.Read(PooledPartsRig.FixtureTypeId).AlertSubscribers!;
+        outcome.Result.Should().Be(PartSwapResult.NotSwapped);
+        outcome.Version.Should().Be(owner.Version);
+        outcome.Reason.Should().Be(rig.Records.Read(PooledPartsRig.FixtureTypeId).Blocks!.Reason);
+        rig.Log.At(LogLevel.Information).Should().NotContain(line => line.Contains("alert subscribers live"));
     }
 
     [Fact]
