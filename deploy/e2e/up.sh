@@ -5,6 +5,14 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 export COMPOSE_FILE="${COMPOSE_FILE:-${REPO_ROOT}/deploy/docker-compose.e2e.yml}"
 
+case "${COMPOSE_FILE%%:*}" in
+  deploy/docker-compose.e2e.yml | */deploy/docker-compose.e2e.yml) ;;
+  *)
+    echo "COMPOSE_FILE must start with deploy/docker-compose.e2e.yml, got: ${COMPOSE_FILE}" >&2
+    exit 1
+    ;;
+esac
+
 : "${DOCKER_GID:=$(stat -c '%g' /var/run/docker.sock 2>/dev/null || getent group docker | cut -d: -f3)}"
 export DOCKER_GID
 

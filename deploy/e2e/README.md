@@ -80,14 +80,17 @@ image, runs `deploy/e2e/up.sh`, and sets `E2E_COMPOSE_NETWORK` and `E2E_WORKLOAD
 places workloads on the stack's network.
 
 The job has two legs, `full` and `pooled`, each on its own runner with its own compose project, network and report
-artifact (`e2e-reports-full`, `e2e-reports-pooled`). Both run the same suite against the same stack. The `pooled` leg
+artifact (`e2e-reports-full`, `e2e-reports-pooled`). Both run the same suite against the same services. The `pooled` leg
 adds `deploy/docker-compose.e2e.pooled.yml`, which sets `Plugins__Pools__Default__Types__0` and `__1` on the backend
 to `virtual-devices` and `notifications`, so the two plugin types the stack installs run in the pool process
-(`Reeve.PluginHost`) of the published e2e image instead of in the backend. It proves that the released builds of both
-plugins load in the pool and that install, start, device commands, notifications and uninstall work through it.
+(`Reeve.PluginHost`) of the published e2e image instead of in the backend. The suite exercises, through the pool, the
+install and start of both plugins, device commands and notifications, so it proves that the released builds of both
+plugins load and run there.
+
 `up.sh` and the log and teardown steps take the compose files from `COMPOSE_FILE`, which defaults to
-`deploy/docker-compose.e2e.yml`; set it to `deploy/docker-compose.e2e.yml:deploy/docker-compose.e2e.pooled.yml` to run
-the pooled stack by hand.
+`deploy/docker-compose.e2e.yml`; `up.sh` refuses a `COMPOSE_FILE` whose first entry is not a path ending in
+`deploy/docker-compose.e2e.yml`, so an exported `COMPOSE_FILE` never brings up another stack. From the repository
+root, set it to `deploy/docker-compose.e2e.yml:deploy/docker-compose.e2e.pooled.yml` to run the pooled stack by hand.
 
 The full suite is started by hand (Actions, E2E). It does not run on pull requests, so run it before a change that
 affects the stack.
