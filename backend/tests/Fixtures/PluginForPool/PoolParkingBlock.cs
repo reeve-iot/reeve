@@ -31,7 +31,7 @@ public sealed class PoolParkingBlock : IWorkflowBlockPlugin
         {
             if (inputs.TryGetValue("Gate", out var gate) && gate is string path)
             {
-                await Task.Run(() => FixtureGates.WaitForFile(path, cancellationToken), CancellationToken.None);
+                await Task.Run(() => FixtureGates.WaitForFile(path, FixtureGates.Bound, cancellationToken), CancellationToken.None);
             }
             else
             {

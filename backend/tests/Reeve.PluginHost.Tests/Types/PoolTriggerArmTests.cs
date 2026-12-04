@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Tests.Egress;
 using Reeve.PluginHost.Types;
 using ReeveWorkflow.Abstractions;
 using Xunit;
@@ -15,7 +16,7 @@ public sealed class PoolTriggerArmTests
         var recording = new RecordingLoggerFactory();
         var arm = NewArm(out var woken, recording);
 
-        await arm.DisposeAsync();
+        await Guarded.For(arm.DisposeAsync().AsTask(), "the arm to end");
 
         woken.Value.Should().BeTrue("the plugin's registrations on the lifetime run before the source is disposed");
     }
@@ -26,7 +27,7 @@ public sealed class PoolTriggerArmTests
         var recording = new RecordingLoggerFactory();
         var arm = NewArm(out var woken, recording);
 
-        await arm.AbandonAsync();
+        await Guarded.For(arm.AbandonAsync().AsTask(), "the arm to end");
 
         woken.Value.Should().BeTrue("the plugin's registrations on the lifetime run before the source is disposed");
     }
@@ -37,8 +38,8 @@ public sealed class PoolTriggerArmTests
         var recording = new RecordingLoggerFactory();
         var arm = NewArm(out _, recording);
 
-        await arm.DisposeAsync();
-        await arm.StopAsync(CancellationToken.None);
+        await Guarded.For(arm.DisposeAsync().AsTask(), "the arm to end");
+        await Guarded.For(arm.StopAsync(CancellationToken.None), "the arm to stop");
         _ = arm.CancelLifetime();
 
         recording.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Warning);
@@ -52,8 +53,8 @@ public sealed class PoolTriggerArmTests
         var trigger = new LifetimeObservingTrigger(lifetime.Token);
         var arm = new PoolTriggerArm(trigger, lifetime, recording.CreateLogger("arm"));
 
-        await arm.StopAsync(CancellationToken.None);
-        await arm.DisposeAsync();
+        await Guarded.For(arm.StopAsync(CancellationToken.None), "the arm to stop");
+        await Guarded.For(arm.DisposeAsync().AsTask(), "the arm to end");
 
         trigger.CancelledAtStop.Should().BeTrue("the lifetime is cancelled before the plugin's StopAsync is called");
     }
@@ -66,7 +67,7 @@ public sealed class PoolTriggerArmTests
         var trigger = new LifetimeObservingTrigger(lifetime.Token);
         var arm = new PoolTriggerArm(trigger, lifetime, recording.CreateLogger("arm"));
 
-        await arm.DisposeAsync();
+        await Guarded.For(arm.DisposeAsync().AsTask(), "the arm to end");
 
         trigger.CancelledAtStop.Should().BeTrue("the lifetime is cancelled before the plugin's StopAsync is called");
     }

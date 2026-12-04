@@ -36,7 +36,7 @@ public sealed class PeerFacadeActions : IFixtureFacadeActions
         {
             try
             {
-                FixtureGates.WaitForFile(gate, token);
+                FixtureGates.WaitForFile(gate, FixtureGates.Bound, token);
                 var result = await call(token);
                 context.Probe("facade-result:" + JsonSerializer.Serialize(result, JsonSerializerOptions.Web));
             }

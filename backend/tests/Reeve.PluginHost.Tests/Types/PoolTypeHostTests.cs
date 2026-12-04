@@ -63,7 +63,7 @@ public sealed class PoolTypeHostTests
     }
 
     [Fact]
-    public async Task A_context_is_not_retired_when_its_last_scope_closes_while_it_is_the_newest()
+    public async Task The_context_opened_last_is_not_retired_when_its_last_scope_closes()
     {
         await using var rig = await PoolRig.StartAsync();
         var first = Guid.NewGuid();
@@ -130,6 +130,33 @@ public sealed class PoolTypeHostTests
         late.Code.Should().Be(PluginCallCodes.InstanceUnknown);
         rig.Types.ScopeCount.Should().Be(0);
         await rig.ReleaseTypeAsync("pool-fixture").WaitAsync(guard);
+        rig.Types.ContextCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task An_open_cancelled_after_the_load_leaves_no_context_behind()
+    {
+        var guard = TimeSpan.FromSeconds(60);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var retired = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var proceed = new ManualResetEventSlim();
+        await using var rig = await PoolRig.StartAsync(
+            typeContextCreated: _ =>
+            {
+                entered.TrySetResult();
+                proceed.Wait(guard).Should().BeTrue("the open was released");
+            },
+            typeContextRetired: (_, _) => retired.TrySetResult());
+        using var cancel = new CancellationTokenSource();
+        var opening = rig.OpenScopeAsync(Guid.NewGuid(), cancellationToken: cancel.Token);
+        await entered.Task.WaitAsync(guard);
+        await cancel.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => opening.WaitAsync(guard));
+
+        proceed.Set();
+
+        await retired.Task.WaitAsync(guard);
+        rig.Types.ScopeCount.Should().Be(0);
         rig.Types.ContextCount.Should().Be(0);
     }
 

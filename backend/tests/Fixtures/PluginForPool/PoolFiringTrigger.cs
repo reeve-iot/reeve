@@ -100,7 +100,7 @@ public sealed class PoolFiringTrigger(IReadOnlyDictionary<string, string> config
     {
         try
         {
-            FixtureGates.WaitForFile(path, cancellationToken);
+            FixtureGates.WaitForFile(path, FixtureGates.Bound, cancellationToken);
         }
         catch (OperationCanceledException)
         {

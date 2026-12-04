@@ -56,7 +56,7 @@ public sealed partial class PoolFixturePlugin : IInputPlugin, INotificationSink
         Probe("starting");
         if (Setting("thread", "") == "foreground")
         {
-            new Thread(() => NeverSet.Wait()) { IsBackground = false }.Start();
+            new Thread(() => NeverSet.Wait(FixtureGates.Bound)) { IsBackground = false }.Start();
         }
 
         if (Setting("start", "").StartsWith("block:", StringComparison.Ordinal))
@@ -135,7 +135,7 @@ public sealed partial class PoolFixturePlugin : IInputPlugin, INotificationSink
             case "timeout":
                 throw new TimeoutException("health getter timed out itself");
             case "hang":
-                NeverSet.Wait();
+                FixtureGates.Hold(NeverSet);
                 break;
         }
 
@@ -251,7 +251,7 @@ public sealed partial class PoolFixturePlugin : IInputPlugin, INotificationSink
         Probe("disposed");
     }
 
-    private static void WaitForFile(string path) => FixtureGates.WaitForFile(path);
+    private static void WaitForFile(string path) => FixtureGates.WaitForFile(path, FixtureGates.Bound);
 
     private async Task Emit(string step, CancellationToken cancellationToken)
     {

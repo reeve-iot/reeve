@@ -203,7 +203,12 @@ public sealed partial class PoolTypeHost(IPoolCaller host, TimeProvider timeProv
                 : new PoolCallException(PluginCallCodes.PreviousCopyRunning, $"The binding {request.BindingId:N} is still closing in this pool.");
         }
 
-        var context = FindOrLoad(grant);
+        var context = FindOrLoad(grant, out var created);
+        if (created && cancellationToken.IsCancellationRequested)
+        {
+            Discard(context, retired);
+        }
+
         cancellationToken.ThrowIfCancellationRequested();
         foreach (var other in contexts[grant.PluginTypeId].Where(other => other != context).ToList())
         {
@@ -219,8 +224,9 @@ public sealed partial class PoolTypeHost(IPoolCaller host, TimeProvider timeProv
         scopes.Add(request.BindingId, new PoolTypeScope(request.BindingId, request.SubjectId, context, services, logger));
     }
 
-    private PoolTypeContext FindOrLoad(ScopeGrant grant)
+    private PoolTypeContext FindOrLoad(ScopeGrant grant, out bool created)
     {
+        created = false;
         var known = contexts.GetValueOrDefault(grant.PluginTypeId);
         var found = known?.Find(context => string.Equals(context.AssemblySha256, grant.AssemblySha256, StringComparison.Ordinal));
         if (found is not null)
@@ -241,6 +247,7 @@ public sealed partial class PoolTypeHost(IPoolCaller host, TimeProvider timeProv
 
             known.Add(context);
             live.Add(context);
+            created = true;
             return context;
         }
         catch

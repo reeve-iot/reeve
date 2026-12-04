@@ -1050,12 +1050,17 @@ member. A context with claims is retired where its last claim ends, and a claim 
 because a newer hash, a release or the session end retired it, is refused: a construction asked for in such a context
 starts no constructor and answers `instance_unknown`, as a call on a closed scope does. Closing the last scope of a
 context never retires it otherwise, so a scope opened later for the same assembly finds the statics and the
-registrations it left. An open of a pair makes that pair's context the current one of its type: every other context of
-the type is marked superseded and retired at once when it holds no claim. A superseded context that an open reaches
-again is current again. `plugin.type.release` takes the contexts of the type out of the table, so that no later open
-reaches them, and retires those that hold no claim. When the session ends the pool closes every scope, waits for them at
-most `PoolInstanceHost.ShutdownBudget` (5 s), then retires every context whatever still runs, because the process ends
-with its session, and opens no further scope, all before it stops the instances.
+registrations it left. An open whose call is cancelled after it loaded a context and before it was admitted retires the
+context it loaded, so a cancelled open leaves no context behind. An open of a pair makes that pair's context the current
+one of its type: every other context of the type is marked superseded and retired at once when it holds no claim, so the
+current context is the one opened last, not the one of the newest version. A superseded context that an open reaches
+again is current again. While scopes of two hashes of one type are open, each open flips the current context and the
+context left behind is retired when its last claim ends, so a block or a trigger of the newer version loses its statics
+at each flip with a run of the older version, until that run ends. `plugin.type.release` takes the contexts of the type
+out of the table, so that no later open reaches them, and retires those that hold no claim. When the session ends the
+pool closes every scope, waits for them at most `PoolInstanceHost.ShutdownBudget` (5 s), then retires every context
+whatever still runs, because the process ends with its session, and opens no further scope, all before it stops the
+instances.
 
 The type host has one lock, which guards the table of scopes, the table of contexts and each context's claim count and
 flags. The load of an assembly and the `ContextCreated` callback of the test seam run under it, because loading runs no
@@ -1128,58 +1133,57 @@ the reserved limit would reach the other side's 64. At most 16 of the 48 are for
 slow calls cannot take every slot from the others. There is one owner per unit of plugin code, and every owner string
 comes from `PoolOwners` in the protocol library: `PoolOwners.Instance` makes `instance:` and the instance id in `N`
 format, and `PoolOwners.Type` makes `type:` and the lower-cased plugin type id for the code of a plugin type that is not
-an instance, the owner of every host call of a type scope and of the backend's calls through `PooledScope.CallAsync`,
-so that all code of one type shares the 16 places, apart from the calls the backend sends with a `PoolOwners.TypeWork`
-owner, and the two kinds of owner never collide, whatever a type id is spelled like. The one `TypeWork` owner today is
-`type:<id>/blocks`, which every `plugin.block.execute` carries: the executions of a type's blocks hold at most 16
-places of their own and take none of the 16 of the type's other calls, so a scope open, a close and every host call of
-a scope are not delayed by slow blocks. The 48 places of the gate are shared by every owner of a replica, so the
-blocks of three pooled types that each hold 16 long executions fill it and every instance call of that replica then
-waits; the blocks of one or two such types never do. The backend's `plugin.scope.open`, `plugin.scope.close` and
-`plugin.type.release` carry no owner, so a type whose own calls fill its 16 places still opens and closes its scopes.
-The owner of an instance is `PoolOwners.Instance`: every host service call of an instance, and the backend's command,
-resync, redescribe, notification and peer calls and state feed deliveries to it, carry it as owner, as do the camera
-calls (media origin, plane ingest, WebRTC open, send, can-negotiate and close), the adapter frame calls
-(`plugin.adapter.discovered`, `plugin.adapter.state` and `plugin.adapter.data-frame`), the observation and checkpoint
-calls (`plugin.adapter.observe`, `plugin.adapter.gap`, `plugin.adapter.checkpoint.create` and
+an instance, the owner of every host call of a type scope and of the backend's calls through `PooledScope.CallAsync`, so
+that all code of one type shares the 16 places, apart from the calls the backend sends with a `PoolOwners.TypeWork`
+owner, and the two kinds of owner never collide, whatever a type id is spelled like. The `TypeWork` owners are
+`type:<id>/blocks`, which every `plugin.block.execute` carries, and `type:<id>/flow`, which every call of a flow step
+carries: the executions of a type's blocks hold at most 16 places of their own and take none of the 16 of the type's
+other calls, so a scope open, a close and every host call of a scope are not delayed by slow blocks. The 48 places of
+the gate are shared by every owner of a replica, so the blocks of three pooled types that each hold 16 long executions
+fill it and every instance call of that replica then waits; the blocks of one or two such types never do. The backend's
+`plugin.scope.open`, `plugin.scope.close` and `plugin.type.release` carry no owner, so a type whose own calls fill its
+16 places still opens and closes its scopes. The owner of an instance is `PoolOwners.Instance`: every host service call
+of an instance, and the backend's command, resync, redescribe, notification and peer calls and state feed deliveries to
+it, carry it as owner, as do the camera calls (media origin, plane ingest, WebRTC open, send, can-negotiate and close),
+the adapter frame calls (`plugin.adapter.discovered`, `plugin.adapter.state` and `plugin.adapter.data-frame`), the
+observation and checkpoint calls (`plugin.adapter.observe`, `plugin.adapter.gap`, `plugin.adapter.checkpoint.create` and
 `plugin.adapter.checkpoint.restore`) and the drain calls (`plugin.drain.capture` and `plugin.drain.restore`), while the
 backend's create, start, stop and dispose calls, its health read and its describe call carry none and are urgent, and
-the loss notice `plugin.lease.lost` is reserved. The lease calls and the
-holder calls of a pooled plugin have the instance as owner like its other host calls, so an instance that fills its 16
-places with calls of any kind delays only its own calls. The owner is a key of the sending gate only: it never crosses
-the session. A call beyond a limit waits in a queue of its owner, calls without an owner sharing one, and a queue holds
-at most 1024 calls (`MaxQueuedPerOwner`): the call after that is refused at once with `busy`, so one owner's backlog
-costs neither unbounded memory nor the calls of other owners. A freed slot goes to the owners that have a call waiting
-and room to run in turn, one call each, the owner after the one served last first, so one owner's calls start in the
-order they were made and a deep backlog of one owner never delays another owner's call. A call marked urgent skips its
-owner's queue and counts neither toward the 48 nor toward the 16 of its owner; an urgent call beyond the 8 waits in one
-queue in arrival order that is served before any other. A reserved call takes one of 4 places of its own: it counts
-toward neither the 48, nor the 16 of its owner, nor the 8 urgent places, and beyond the 4 it waits in a queue of its own
-in arrival order, so it is never behind an urgent or an ordinary call; a reserved call takes no owner place, whatever
-owner it carries. Exactly three calls are reserved, the ones whose delay costs a lease or a shutdown:
-`plugin.lease.lost` and `pool.shutdown` from the backend and `host.lease.check` from the pool. On the backend's side
-the urgent lane holds the create, start, stop, dispose, health and describe calls, and the reserved lane the loss
-notice and the supervisor's shutdown call, which is sent through the gate with the shutdown timeout as its deadline;
-nothing else the backend sends is urgent or reserved. On the pool's side the host calls a plugin blocks a thread on
-are urgent. Admitting a call and releasing a slot cost the same however many calls other owners have waiting, because
-they touch only the queue of one owner and the list of owners that are ready. A call's deadline starts when the call
-is made and covers the time in the queue: a call that is still queued when its deadline passes leaves the queue at
-once and fails as a call that missed its deadline does, a call that starts after waiting is given the rest of its
-deadline, and a call that is cancelled or abandoned leaves the queue at once; an owner with no call queued or
-outstanding is not tracked. The backend gives every call a deadline: 30 s for lifecycle calls, dispose, commands,
-resync, redescribe, notifications, peer calls, state feed deliveries, the open of a scope, the start and ended calls
-of a flow, discovery scans and HTTP endpoint requests, 10 s for the camera media origin and plane ingest reads, 30 s for
-the open and the sends of a WebRTC session, 10 s for its can-negotiate and close, 30 s for an adapter telemetry or data
-frame, 30 s for the restore of drain state and 2 s for a health refresh and for the loss notice. The calls made for a
-caller with a bound of its own (flow submits, views, diagnostics, source removal, onboarding, the capture of drain
-state) carry that bound plus 10 s, at least 30 s, as the sections on
-the flows and on the proxies say. The one exception is a block execution (`plugin.block.execute`): it carries no
-deadline of its own, because the node's timeout in the workflow engine, which every leaf node has and which is at most a
-day, cancels the call's token. At a call's deadline, or when its caller cancels it, the backend goes on and the pool
-stops waiting for the plugin's member, but the member keeps running unless it honours its token. A member that ignores
-its token therefore runs on in the pool and can run concurrently with the next call of the same contract, so the order
-and the non-concurrency the backend gives a plugin in process, such as the frames of one adapter session one after the
-other, hold in a pool only for a plugin that honours its token.
+the loss notice `plugin.lease.lost` is reserved. The lease calls and the holder calls of a pooled plugin have the
+instance as owner like its other host calls, so an instance that fills its 16 places with calls of any kind delays only
+its own calls. The owner is a key of the sending gate only: it never crosses the session. A call beyond a limit waits in
+a queue of its owner, calls without an owner sharing one, and a queue holds at most 1024 calls (`MaxQueuedPerOwner`):
+the call after that is refused at once with `busy`, so one owner's backlog costs neither unbounded memory nor the calls
+of other owners. A freed slot goes to the owners that have a call waiting and room to run in turn, one call each, the
+owner after the one served last first, so one owner's calls start in the order they were made and a deep backlog of one
+owner never delays another owner's call. A call marked urgent skips its owner's queue and counts neither toward the 48
+nor toward the 16 of its owner; an urgent call beyond the 8 waits in one queue in arrival order that is served before
+any other. A reserved call takes one of 4 places of its own: it counts toward neither the 48, nor the 16 of its owner,
+nor the 8 urgent places, and beyond the 4 it waits in a queue of its own in arrival order, so it is never behind an
+urgent or an ordinary call; a reserved call takes no owner place, whatever owner it carries. Exactly three calls are
+reserved, the ones whose delay costs a lease or a shutdown: `plugin.lease.lost` and `pool.shutdown` from the backend and
+`host.lease.check` from the pool. On the backend's side the urgent lane holds the create, start, stop, dispose, health
+and describe calls, and the reserved lane the loss notice and the supervisor's shutdown call, which is sent through the
+gate with the shutdown timeout as its deadline; nothing else the backend sends is urgent or reserved. On the pool's side
+the host calls a plugin blocks a thread on are urgent. Admitting a call and releasing a slot cost the same however many
+calls other owners have waiting, because they touch only the queue of one owner and the list of owners that are ready. A
+call's deadline starts when the call is made and covers the time in the queue: a call that is still queued when its
+deadline passes leaves the queue at once and fails as a call that missed its deadline does, a call that starts after
+waiting is given the rest of its deadline, and a call that is cancelled or abandoned leaves the queue at once; an owner
+with no call queued or outstanding is not tracked. The backend gives every call a deadline: 30 s for lifecycle calls,
+dispose, commands, resync, redescribe, notifications, peer calls, state feed deliveries, the open of a scope, the start
+and ended calls of a flow, discovery scans and HTTP endpoint requests, 10 s for the camera media origin and plane ingest
+reads, 30 s for the open and the sends of a WebRTC session, 10 s for its can-negotiate and close, 30 s for an adapter
+telemetry or data frame, 30 s for the restore of drain state and 2 s for a health refresh and for the loss notice. The
+calls made for a caller with a bound of its own (flow submits, views, diagnostics, source removal, onboarding, the
+capture of drain state) carry that bound plus 10 s, at least 30 s, as the sections on the flows and on the proxies say.
+The one exception is a block execution (`plugin.block.execute`): it carries no deadline of its own, because the node's
+timeout in the workflow engine, which every leaf node has and which is at most a day, cancels the call's token. At a
+call's deadline, or when its caller cancels it, the backend goes on and the pool stops waiting for the plugin's member,
+but the member keeps running unless it honours its token. A member that ignores its token therefore runs on in the pool
+and can run concurrently with the next call of the same contract, so the order and the non-concurrency the backend gives
+a plugin in process, such as the frames of one adapter session one after the other, hold in a pool only for a plugin
+that honours its token.
 
 The deadlines that both sides must agree on live in `PoolDeadlines` of the protocol library, and each side reads them
 from there: the 30 s call deadline, the 2 s health deadline, the 20 s scope close wait, and the lease check's 5 s
@@ -2261,9 +2265,10 @@ the instance or opens the scope. `TryGet<T>()` in the pool answers the stub regi
 among them and `null` when it is not, so a facade the grant does not hold reads the same in the pool as in the backend.
 The pool creates a stub at the first call, answers the same object afterwards and disposes it with the host services.
 The interface `IOutputPluginLocator` is not carried: `TryGet<T>()` answers `null` for it whatever the grant, and a type
-that needs it is not listed. `IHttpEgress` and `IHostTlsTrust` are carried when the grant holds `http.outbound`, as [a
-pooled plugin's HTTP egress](#a-pooled-plugins-http-egress) describes; their four `host.*` targets are not in the table
-below. `IObjectStorageAccess` is carried when the grant holds `storage`, as [handles and object
+that needs it is not listed. `IHostTlsTrust` (facade `tls.trust`) is carried for every binding whose backend host
+services hold the interface, and `IHttpEgress` only when the grant holds `http.outbound`, as [a pooled plugin's HTTP
+egress](#a-pooled-plugins-http-egress) describes; their four `host.*` targets are not in the table below.
+`IObjectStorageAccess` is carried when the grant holds `storage`, as [handles and object
 storage](#a-pooled-instances-handles-and-object-storage), and the device state feeds of `IDeviceReadAccess` are carried,
 as [subscriptions held in the backend](#a-pooled-instances-device-state-feeds). `IPluginConnectionOwnership` is carried
 for an instance without a grant and never for a type scope, as [a pooled plugin holds its connection lease through the
