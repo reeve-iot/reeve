@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Runtime.Loader;
 using AwesomeAssertions;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Loading;
@@ -75,12 +76,87 @@ public sealed class PluginTypeDescriberTests : IDisposable
     }
 
     [Fact]
+    public void Describing_a_plugin_that_uses_a_removed_host_type_is_refused_and_names_the_type()
+    {
+        var path = PoolFixtureAssemblies.PathOf("PluginWithRemovedHostType", "Reeve.Plugins.RemovedHostTypeFixture");
+
+        var refusal = Assert.Throws<PoolCallException>(() =>
+            new PluginTypeDescriber().Describe(new DescribeTypeRequest(path, "removed-host-type")));
+
+        refusal.Code.Should().Be(PluginCallCodes.HostTypeMissing);
+        refusal.Message.Should().Contain("Reeve.PluginAbstractions.IRemovedFacade");
+        refusal.Message.Should().NotContain(Path.DirectorySeparatorChar.ToString());
+    }
+
+    [Fact]
+    public void A_plugin_whose_only_use_of_a_removed_host_type_is_a_nested_type_is_not_refused_by_the_check()
+    {
+        var path = PoolFixtureAssemblies.PathOf("PluginWithRemovedNestedHostType", "Reeve.Plugins.RemovedNestedHostTypeFixture");
+
+        var descriptor = new PluginTypeDescriber().Describe(new DescribeTypeRequest(path, "nested"));
+
+        descriptor.Factory.Should().BeNull();
+    }
+
+    [Fact]
+    public void A_refused_describe_loads_no_assembly()
+    {
+        var path = PoolFixtureAssemblies.PathOf("PluginWithRemovedHostType", "Reeve.Plugins.RemovedHostTypeFixture");
+        var contexts = 0;
+        var describer = new PluginTypeDescriber { ContextUsed = _ => contexts++ };
+
+        Assert.Throws<PoolCallException>(() => describer.Describe(new DescribeTypeRequest(path, "removed-host-type")));
+
+        contexts.Should().Be(0);
+        AssemblyLoadContext.All.SelectMany(context => context.Assemblies)
+            .Select(assembly => assembly.GetName().Name)
+            .Should().NotContain("Reeve.Plugins.RemovedHostTypeFixture");
+    }
+
+    [Fact]
+    public void Exported_type_ids_of_a_plugin_that_uses_a_removed_host_type_is_refused_and_loads_no_assembly()
+    {
+        var path = PoolFixtureAssemblies.PathOf("PluginWithRemovedHostType", "Reeve.Plugins.RemovedHostTypeFixture");
+        var contexts = 0;
+        var describer = new PluginTypeDescriber { ContextUsed = _ => contexts++ };
+
+        var refusal = Assert.Throws<PoolCallException>(() => describer.ExportedTypeIds(path));
+
+        refusal.Code.Should().Be(PluginCallCodes.HostTypeMissing);
+        refusal.Message.Should().Contain("Reeve.PluginAbstractions.IRemovedFacade");
+        contexts.Should().Be(0);
+        AssemblyLoadContext.All.SelectMany(context => context.Assemblies)
+            .Select(assembly => assembly.GetName().Name)
+            .Should().NotContain("Reeve.Plugins.RemovedHostTypeFixture");
+    }
+
+    [Fact]
+    public void Exported_type_ids_of_a_missing_file_is_refused_by_its_file_name_and_no_directory()
+    {
+        var refusal = Assert.Throws<PoolCallException>(() =>
+            new PluginTypeDescriber().ExportedTypeIds(Path.Combine(_directory, "missing.dll")));
+
+        refusal.Code.Should().Be(PluginCallCodes.AssemblyNotLoadable);
+        refusal.Message.Should().Be("The assembly 'missing.dll' cannot be loaded (FileNotFoundException).");
+    }
+
+    [Fact]
     public void A_missing_file_is_refused()
     {
         var refusal = Assert.Throws<PoolCallException>(() =>
             new PluginTypeDescriber().Describe(new DescribeTypeRequest(Path.Combine(_directory, "missing.dll"), "pool-fixture")));
 
         refusal.Code.Should().Be(PluginCallCodes.AssemblyNotLoadable);
+    }
+
+    [Fact]
+    public void A_missing_file_is_refused_by_its_file_name_and_no_directory()
+    {
+        var refusal = Assert.Throws<PoolCallException>(() =>
+            new PluginTypeDescriber().Describe(new DescribeTypeRequest(Path.Combine(_directory, "missing.dll"), "pool-fixture")));
+
+        refusal.Code.Should().Be(PluginCallCodes.AssemblyNotLoadable);
+        refusal.Message.Should().Be("The assembly 'missing.dll' cannot be loaded (FileNotFoundException).");
     }
 
     [Fact]

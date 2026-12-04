@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol;
@@ -23,6 +24,7 @@ internal sealed partial class PooledScopes(
     PoolCalls calls,
     PooledBindings bindings,
     PoolEgressAccess egress,
+    IOptions<PluginsOptions> pluginsOptions,
     ILogger<PooledScopes> logger) : IPooledScopes
 {
     public async Task<PooledScope> OpenAsync(PooledScopeRequest request, CancellationToken cancellationToken)
@@ -45,7 +47,8 @@ internal sealed partial class PooledScopes(
                 hash,
                 request.HostServices,
                 PooledFacades.NamesHeldBy(request.HostServices, PooledBindingKind.Type),
-                settings);
+                settings,
+                pluginsOptions.Value.CacheMaxEntries);
             bindings.Bind(bound);
         }
         catch

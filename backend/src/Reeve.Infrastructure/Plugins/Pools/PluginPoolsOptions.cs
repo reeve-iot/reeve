@@ -23,7 +23,7 @@ public sealed class DefaultPoolOptions
 
     public TimeSpan StableAfter { get; set; } = TimeSpan.FromSeconds(60);
 
-    public TimeSpan ShutdownTimeout { get; set; } = TimeSpan.FromSeconds(10);
+    public TimeSpan ShutdownTimeout { get; set; } = TimeSpan.FromSeconds(15);
 
     public int HeartbeatSeconds { get; set; } = 5;
 

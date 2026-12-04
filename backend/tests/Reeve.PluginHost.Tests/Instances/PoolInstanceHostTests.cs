@@ -7,6 +7,7 @@ using Reeve.PluginHost.Instances;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginHost.Tests.Egress;
 using Reeve.PluginHost.Tests.Types;
 using Reeve.Tests.Shared;
 using Xunit;
@@ -586,7 +587,7 @@ public sealed class PoolInstanceHostTests
         await probe.WaitForLineAsync("starting");
         await rig.DisposeInstanceAsync(id);
 
-        var stopping = rig.Host.StopAllAsync(CancellationToken.None);
+        var stopping = rig.Host.StopAllAsync(rig.SessionEnd());
         await rig.HostTime.WhenTimerCreated(PoolInstanceHost.ShutdownBudget);
         stopping.IsCompleted.Should().BeFalse();
         await File.WriteAllTextAsync(releaseStart, "go");
@@ -608,7 +609,7 @@ public sealed class PoolInstanceHostTests
         await probe.WaitForLineAsync("starting");
         await rig.DisposeInstanceAsync(id);
 
-        var stopping = rig.Host.StopAllAsync(CancellationToken.None);
+        var stopping = rig.Host.StopAllAsync(rig.SessionEnd());
         await rig.HostTime.WhenTimerCreated(PoolInstanceHost.ShutdownBudget);
         await File.WriteAllTextAsync(releaseStart, "go");
         await stopping.WaitAsync(HangGuard);
@@ -673,7 +674,7 @@ public sealed class PoolInstanceHostTests
         var create = rig.CreateAsync(rig.CreateRequest(id, probe, ("create", "wait:" + releaseCreate)));
         await probe.WaitForLineAsync("creating");
 
-        var stopping = rig.Host.StopAllAsync(CancellationToken.None);
+        var stopping = rig.Host.StopAllAsync(rig.SessionEnd());
         await File.WriteAllTextAsync(releaseCreate, "go");
         await create.WaitAsync(HangGuard);
         await stopping.WaitAsync(HangGuard);
@@ -796,7 +797,7 @@ public sealed class PoolInstanceHostTests
         await rig.StartInstanceAsync(quiet);
         await rig.Pair.StopAAsync();
 
-        var stopping = rig.Host.StopAllAsync(CancellationToken.None);
+        var stopping = rig.Host.StopAllAsync(rig.SessionEnd());
         await quietProbe.WaitForLineAsync("disposed");
         await rig.HostTime.WhenTimerCreated(PoolInstanceHost.ShutdownBudget);
 
@@ -948,7 +949,7 @@ public sealed class PoolInstanceHostTests
         await cancellation.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => start);
 
-        var stopping = rig.Host.StopAllAsync(CancellationToken.None);
+        var stopping = rig.Host.StopAllAsync(rig.SessionEnd());
         await probe.WaitForLineAsync("stopped");
         await File.WriteAllTextAsync(releaseStart, "go");
         await stopping.WaitAsync(HangGuard);
@@ -968,7 +969,7 @@ public sealed class PoolInstanceHostTests
         await rig.StartInstanceAsync(id);
         await rig.Pair.StopAAsync();
 
-        await rig.Host.StopAllAsync(CancellationToken.None).WaitAsync(HangGuard);
+        await rig.Host.StopAllAsync(rig.SessionEnd()).WaitAsync(HangGuard);
 
         probe.Lines().Count(line => line == "stopped").Should().Be(1);
         probe.Lines().Should().Contain("disposed");
@@ -1160,5 +1161,205 @@ public sealed class PoolInstanceHostTests
         await rig.StartInstanceAsync(id);
         await rig.StopInstanceAsync(id);
         await rig.DisposeInstanceAsync(id);
+    }
+
+    [Fact]
+    public async Task A_dispose_whose_plugin_never_returns_is_answered_at_the_teardown_budget_and_names_the_step()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        var probe = rig.NewProbe();
+        var releaseDispose = Path.Combine(Path.GetDirectoryName(probe.Path)!, "release-dispose");
+        await rig.CreateAsync(rig.CreateRequest(id, probe, ("dispose", "wait:" + releaseDispose)));
+        var dispose = rig.DisposeInstanceAsync(id);
+        await Guarded.For(probe.WaitForLineAsync("disposing"), "the plugin's dispose to start");
+        await Guarded.For(rig.HostTime.WhenTimerCreated(PoolDeadlines.Teardown), "the teardown clock to start");
+
+        dispose.IsCompleted.Should().BeFalse();
+        rig.HostTime.Advance(PoolDeadlines.Teardown);
+        var failure = await Assert.ThrowsAsync<PoolCallException>(() => dispose.WaitAsync(HangGuard));
+        await File.WriteAllTextAsync(releaseDispose, "go");
+        await Guarded.For(rig.Host.WhenCopyEnded(id), "the copy to end once the plugin's dispose returned");
+
+        failure.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
+        failure.Message.Should().Be($"The teardown of the instance {id:N} did not end within 25 s at the plugin's DisposeAsync; it continues in the pool.");
+        rig.Logs.Entries.Should().ContainSingle(entry => entry.Level == LogLevel.Warning && entry.Message == failure.Message);
+    }
+
+    [Fact]
+    public async Task The_log_flush_gets_only_what_the_teardown_has_left()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var hold = rig.HoldLogs();
+        var id = Guid.NewGuid();
+        var probe = rig.NewProbe();
+        var releaseDispose = Path.Combine(Path.GetDirectoryName(probe.Path)!, "release-dispose");
+        await rig.CreateAsync(rig.CreateRequest(id, probe, ("dispose", "wait:" + releaseDispose), ("emit", "log")));
+        try
+        {
+            await rig.StartInstanceAsync(id);
+            await Guarded.For(hold.Entered, "the first log batch to reach the held backend");
+            var dispose = rig.DisposeInstanceAsync(id);
+            await Guarded.For(probe.WaitForLineAsync("disposing"), "the plugin's dispose to start");
+            rig.HostTime.Advance(PoolDeadlines.Teardown);
+            var failure = await Assert.ThrowsAsync<PoolCallException>(() => Guarded.For(dispose, "the dispose to answer at the budget"));
+            await File.WriteAllTextAsync(releaseDispose, "go");
+            await Guarded.For(rig.Host.WhenCopyEnded(id), "the copy to end although the flush never returned");
+
+            failure.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
+        }
+        finally
+        {
+            hold.Release();
+        }
+    }
+
+    [Fact]
+    public async Task Webrtc_sessions_that_do_not_close_do_not_hold_the_dispose_beyond_the_budget()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        var probe = rig.NewProbe();
+        var releaseSession = Path.Combine(Path.GetDirectoryName(probe.Path)!, "release-session");
+        await rig.CreateAsync(rig.CreateRequest(id, probe, ("webrtc", "open"), ("camera-gate", releaseSession)));
+        var opened = await Guarded.For(
+            rig.CallAsync(CameraTargets.Open, new WebRtcOpenRequest(id, "dispose-waits", Guid.NewGuid()), PoolPluginJson.Default.WebRtcOpenRequest, PoolPluginJson.Default.WebRtcOpenAnswer, null, CancellationToken.None),
+            "the session to open");
+        var dispose = rig.DisposeInstanceAsync(id);
+        await Guarded.For(probe.WaitForLineAsync("webrtc-disposed:dispose-waits"), "the session's dispose to start");
+
+        opened.Opened.Should().BeTrue();
+        dispose.IsCompleted.Should().BeFalse();
+        rig.HostTime.Advance(PoolDeadlines.Teardown);
+        var failure = await Assert.ThrowsAsync<PoolCallException>(() => dispose.WaitAsync(HangGuard));
+        await File.WriteAllTextAsync(releaseSession, "go");
+        await Guarded.For(rig.Host.WhenCopyEnded(id), "the copy to end once the session closed");
+
+        failure.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
+        failure.Message.Should().Contain("the WebRTC sessions");
+    }
+
+    [Fact]
+    public async Task A_create_during_an_overrun_teardown_is_refused_previous_copy_running_until_it_ends()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        var probe = rig.NewProbe();
+        var releaseDispose = Path.Combine(Path.GetDirectoryName(probe.Path)!, "release-dispose");
+        var request = rig.CreateRequest(id, probe, ("dispose", "wait:" + releaseDispose));
+        await rig.CreateAsync(request);
+        var dispose = rig.DisposeInstanceAsync(id);
+        await Guarded.For(probe.WaitForLineAsync("disposing"), "the plugin's dispose to start");
+        rig.HostTime.Advance(PoolDeadlines.Teardown);
+        await Assert.ThrowsAsync<PoolCallException>(() => dispose.WaitAsync(HangGuard));
+
+        var whileOverrun = await Assert.ThrowsAsync<PoolCallException>(() => rig.CreateAsync(request));
+        await File.WriteAllTextAsync(releaseDispose, "go");
+        await Guarded.For(rig.Host.WhenCopyEnded(id), "the old copy to end");
+        var recreated = await Guarded.For(rig.CreateAsync(rig.CreateRequest(id)), "the new copy to be created");
+
+        whileOverrun.Code.Should().Be(PluginCallCodes.PreviousCopyRunning);
+        recreated.Capabilities.Contracts.Should().Contain(InstanceContracts.Input);
+    }
+
+    [Fact]
+    public async Task The_load_context_is_retired_only_after_the_plugins_dispose_returned()
+    {
+        var unloaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var rig = await PoolRig.StartAsync(contextCreated: context => context.Unloading += _ => unloaded.TrySetResult());
+        var id = Guid.NewGuid();
+        var probe = rig.NewProbe();
+        var releaseDispose = Path.Combine(Path.GetDirectoryName(probe.Path)!, "release-dispose");
+        await rig.CreateAsync(rig.CreateRequest(id, probe, ("dispose", "wait:" + releaseDispose)));
+        var dispose = rig.DisposeInstanceAsync(id);
+        await Guarded.For(probe.WaitForLineAsync("disposing"), "the plugin's dispose to start");
+
+        rig.HostTime.Advance(PoolDeadlines.Teardown);
+        await Assert.ThrowsAsync<PoolCallException>(() => dispose.WaitAsync(HangGuard));
+        var unloadedWhileDisposing = unloaded.Task.IsCompleted;
+        await File.WriteAllTextAsync(releaseDispose, "go");
+        await Guarded.For(unloaded.Task, "the load context to be retired after the plugin's dispose returned");
+
+        unloadedWhileDisposing.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Session_end_does_not_wait_for_a_dispose_that_never_returns_beyond_its_budget()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        var probe = rig.NewProbe();
+        var releaseDispose = Path.Combine(Path.GetDirectoryName(probe.Path)!, "release-dispose");
+        await rig.CreateAsync(rig.CreateRequest(id, probe, ("dispose", "wait:" + releaseDispose)));
+        await rig.Pair.StopAAsync();
+
+        var stopping = rig.Host.StopAllAsync(rig.SessionEnd());
+        await Guarded.For(probe.WaitForLineAsync("disposing"), "the plugin's dispose to start");
+        stopping.IsCompleted.Should().BeFalse();
+        rig.HostTime.Advance(PoolInstanceHost.ShutdownBudget);
+        await Guarded.For(stopping, "the session end to stop waiting at its budget");
+        await File.WriteAllTextAsync(releaseDispose, "go");
+        await Guarded.For(rig.Host.WhenCopyEnded(id), "the copy to end once the plugin's dispose returned");
+    }
+
+    [Fact]
+    public async Task Session_end_waits_one_budget_for_scopes_and_instances_together()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var scope = Guid.NewGuid();
+        var instance = Guid.NewGuid();
+        var probe = rig.NewProbe();
+        var releaseDispose = Path.Combine(Path.GetDirectoryName(probe.Path)!, "release-dispose");
+        var ownedDispose = rig.TypeProbe.OwnDispose = new PoolRig.Hold();
+        await rig.OpenScopeAsync(scope);
+        await rig.OwnAsync(scope, "gated");
+        await rig.CreateAsync(rig.CreateRequest(instance, probe, ("dispose", "wait:" + releaseDispose)));
+        try
+        {
+            var sessionEnd = rig.SessionEnd();
+            var ending = Task.Run(async () =>
+            {
+                await rig.Types.CloseAllAsync(sessionEnd);
+                await rig.Host.StopAllAsync(sessionEnd);
+            });
+            await Guarded.For(ownedDispose.Entered, "the scope close to reach the owned object");
+
+            rig.HostTime.Advance(PoolInstanceHost.ShutdownBudget);
+            await Guarded.For(ending, "the session end to stop waiting after one budget for both");
+            await Guarded.For(probe.WaitForLineAsync("disposing"), "the instance's dispose to have started");
+        }
+        finally
+        {
+            ownedDispose.Release();
+            await File.WriteAllTextAsync(releaseDispose, "go");
+        }
+    }
+
+    [Fact]
+    public async Task A_dispose_during_a_creation_that_outlives_the_clock_is_answered_and_the_instance_is_disposed_when_the_creation_ends()
+    {
+        var unloaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var rig = await PoolRig.StartAsync(contextCreated: context => context.Unloading += _ => unloaded.TrySetResult());
+        var id = Guid.NewGuid();
+        var probe = rig.NewProbe();
+        var releaseCreate = Path.Combine(Path.GetDirectoryName(probe.Path)!, "release-create");
+        var request = rig.CreateRequest(id, probe, ("create", "wait:" + releaseCreate));
+        var create = rig.CreateAsync(request);
+        await Guarded.For(probe.WaitForLineAsync("creating"), "the creation to start");
+        var dispose = rig.DisposeInstanceAsync(id);
+        await Guarded.For(rig.HostTime.WhenTimerCreated(PoolDeadlines.Teardown), "the teardown clock to start");
+
+        rig.HostTime.Advance(PoolDeadlines.Teardown);
+        var failure = await Assert.ThrowsAsync<PoolCallException>(() => Guarded.For(dispose, "the dispose to answer at the budget"));
+        var whileCreating = await Assert.ThrowsAsync<PoolCallException>(() => rig.CreateAsync(rig.CreateRequest(id)));
+        await File.WriteAllTextAsync(releaseCreate, "go");
+        await Guarded.For(create, "the creation to end");
+        await Guarded.For(probe.WaitForLineAsync("disposed"), "the instance to be disposed after its creation");
+        await Guarded.For(unloaded.Task, "the load context to be retired");
+        await Guarded.For(rig.Host.WhenCopyEnded(id), "the copy to end");
+
+        failure.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
+        failure.Message.Should().Contain("the creation of the instance");
+        whileCreating.Code.Should().Be(PluginCallCodes.PreviousCopyRunning);
     }
 }

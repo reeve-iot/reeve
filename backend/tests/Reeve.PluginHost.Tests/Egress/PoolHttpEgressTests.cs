@@ -327,7 +327,7 @@ public sealed partial class PoolHttpEgressTests
     {
         await using var http = new LoopbackHttpServer(_ => ServedResponse.Ok());
         await using var rig = new EgressRig(_ => SocksAnswer.Relay(http.EndPoint));
-        var request = new CreateInstanceRequest(Guid.NewGuid(), Guid.NewGuid(), new Dictionary<string, string>(), new ScopeGrant("type", "path", "sha", "replica", [], true, [], 0, [HostFacades.HttpEgress, HostFacades.TlsTrust], rig.Settings));
+        var request = new CreateInstanceRequest(Guid.NewGuid(), Guid.NewGuid(), new Dictionary<string, string>(), new ScopeGrant("type", "path", "sha", "replica", [], true, [], 0, [HostFacades.HttpEgress, HostFacades.TlsTrust], rig.Settings, 10_000));
         var services = TestIdentity.Services(request, rig.Backend, TimeProvider.System, rig.Logs);
         try
         {

@@ -19,7 +19,8 @@ internal sealed class PooledPluginFactory(
     ILoggerFactory loggerFactory,
     TimeSpan contractBound,
     PooledCallBudgets budgets,
-    PooledHandles handles) : IPluginFactory, IPluginCapabilitySource
+    PooledHandles handles,
+    int cacheMaxEntries) : IPluginFactory, IPluginCapabilitySource
 {
     private readonly PluginFactoryDescriptor factory = descriptor.Factory
         ?? throw new PooledPluginCallException(
@@ -47,7 +48,7 @@ internal sealed class PooledPluginFactory(
     public bool SupportsConfigFlow => factory.SupportsConfigFlow;
 
     public IReevePlugin Create(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host) =>
-        new PooledPlugin(instanceId, descriptor.PluginTypeId, assemblyPath, assemblySha256, config, host, replicas, calls, bindings, timeProvider, egress, loggerFactory, contractBound, budgets, handles);
+        new PooledPlugin(instanceId, descriptor.PluginTypeId, assemblyPath, assemblySha256, config, host, replicas, calls, bindings, timeProvider, egress, loggerFactory, contractBound, budgets, handles, cacheMaxEntries);
 
     public T? TryGetCapability<T>()
         where T : class => null;

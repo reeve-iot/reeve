@@ -12,7 +12,8 @@ internal static class ScopeGrants
         string assemblySha256,
         IPluginHostServices host,
         IReadOnlyList<string> facades,
-        PoolEgressSettings? egress) =>
+        PoolEgressSettings? egress,
+        int cacheMaxEntries) =>
         new(
             pluginTypeId,
             assemblyPath,
@@ -23,7 +24,8 @@ internal static class ScopeGrants
             host.GrantedDeviceTypes.ToNames().ToList(),
             (int)LowestEnabledLevel(host.Logger),
             facades,
-            egress);
+            egress,
+            cacheMaxEntries);
 
     private static LogLevel LowestEnabledLevel(ILogger logger)
     {

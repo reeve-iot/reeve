@@ -433,15 +433,17 @@ public sealed class PoolHolderCallTests
     public async Task A_plugin_attached_before_the_stub_exists_and_one_attached_after_both_run_their_own_call()
     {
         var plugin = new OwnedPlugin();
-        var request = new CreateInstanceRequest(Guid.NewGuid(), Guid.NewGuid(), new Dictionary<string, string>(), new ScopeGrant("t", "a.dll", "sha", "r", [], true, [], 0, [HostFacades.ConnectionOwnership], null));
+        var request = new CreateInstanceRequest(Guid.NewGuid(), Guid.NewGuid(), new Dictionary<string, string>(), new ScopeGrant("t", "a.dll", "sha", "r", [], true, [], 0, [HostFacades.ConnectionOwnership], null, 10_000));
         var caller = new ScriptedPoolCaller();
         var time = new FakeTimeProvider();
         var calls = new HostCalls(TestIdentity.Of(request.InstanceId, Guid.NewGuid()), caller);
-        await using var attachedLate = TestIdentity.Facades(request, calls, time, new RecordingLoggerFactory().CreateLogger("facades"));
+        var attachedLate = TestIdentity.Facades(request, calls, time, new RecordingLoggerFactory().CreateLogger("facades"));
+        await using var attachedLateDisposal = attachedLate.Disposing();
         var early = attachedLate.TryGet<IPluginConnectionOwnership>();
         attachedLate.Attach(plugin);
         attachedLate.MarkPublished();
-        await using var attachedFirst = TestIdentity.Facades(request, calls, time, new RecordingLoggerFactory().CreateLogger("facades"));
+        var attachedFirst = TestIdentity.Facades(request, calls, time, new RecordingLoggerFactory().CreateLogger("facades"));
+        await using var attachedFirstDisposal = attachedFirst.Disposing();
         attachedFirst.Attach(plugin);
         attachedFirst.MarkPublished();
         var late = attachedFirst.TryGet<IPluginConnectionOwnership>();
@@ -462,8 +464,9 @@ public sealed class PoolHolderCallTests
     [Fact]
     public async Task A_facade_nobody_asked_for_creates_no_stub_when_the_plugin_is_attached()
     {
-        var request = new CreateInstanceRequest(Guid.NewGuid(), Guid.NewGuid(), new Dictionary<string, string>(), new ScopeGrant("t", "a.dll", "sha", "r", [], true, [], 0, [HostFacades.ConnectionOwnership], null));
-        await using var facades = TestIdentity.Facades(request, new HostCalls(TestIdentity.Of(request.InstanceId, Guid.NewGuid()), new ScriptedPoolCaller()), new FakeTimeProvider(), new RecordingLoggerFactory().CreateLogger("facades"));
+        var request = new CreateInstanceRequest(Guid.NewGuid(), Guid.NewGuid(), new Dictionary<string, string>(), new ScopeGrant("t", "a.dll", "sha", "r", [], true, [], 0, [HostFacades.ConnectionOwnership], null, 10_000));
+        var facades = TestIdentity.Facades(request, new HostCalls(TestIdentity.Of(request.InstanceId, Guid.NewGuid()), new ScriptedPoolCaller()), new FakeTimeProvider(), new RecordingLoggerFactory().CreateLogger("facades"));
+        await using var facadesDisposal = facades.Disposing();
 
         facades.Attach(new OwnedPlugin());
 

@@ -3,6 +3,7 @@ using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Repairs;
+using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 
@@ -12,15 +13,23 @@ internal sealed class PoolHostServices : IPluginHostServices, IAsyncDisposable
 {
     public static readonly TimeSpan TimedCallMargin = TimeSpan.FromSeconds(10);
 
-    private readonly PoolMemoryCache cache = new();
+    private readonly PoolMemoryCache cache;
     private readonly HostCalls calls;
     private readonly PoolLogForwarder logForwarder;
+    private readonly TimeProvider timeProvider;
 
     public PoolHostServices(HostCallIdentity identity, ScopeGrant grant, IPoolCaller host, TimeProvider timeProvider, ILoggerFactory loggerFactory, IOutputPluginLocator? outputPlugins = null)
     {
+        if (grant.CacheMaxEntries < 1)
+        {
+            throw new PoolCallException(PluginCallCodes.PluginArgumentInvalid, "The grant allows no cache entries.");
+        }
+
         PoolFacades.RequireProxySettings(grant);
+        this.timeProvider = timeProvider;
+        cache = new PoolMemoryCache(grant.CacheMaxEntries);
         calls = new HostCalls(identity, host);
-        logForwarder = new PoolLogForwarder(identity.SubjectId, calls, timeProvider);
+        logForwarder = new PoolLogForwarder(identity.SubjectId, calls);
         Logger = new PoolLogger(logForwarder, (LogLevel)grant.MinimumLogLevel);
         Facades = new PoolFacades(identity, grant, calls, timeProvider, loggerFactory.CreateLogger<PoolFacades>(), Logger, outputPlugins);
         AuditSink = new PoolAuditSink(identity.SubjectId, calls);
@@ -74,10 +83,12 @@ internal sealed class PoolHostServices : IPluginHostServices, IAsyncDisposable
         CancellationToken cancellationToken) =>
         calls.OrderedAsync(target, request, requestInfo, responseInfo, cancellationToken);
 
-    public async ValueTask DisposeAsync()
+    public ValueTask DisposeAsync() => DisposeAsync(new TeardownClock(PoolDeadlines.Teardown, timeProvider));
+
+    public async ValueTask DisposeAsync(TeardownClock clock)
     {
-        await Facades.DisposeAsync().ConfigureAwait(false);
-        await logForwarder.DisposeAsync().ConfigureAwait(false);
+        await Facades.DisposeAsync(clock).ConfigureAwait(false);
+        await logForwarder.DisposeAsync(clock).ConfigureAwait(false);
         cache.Dispose();
         calls.Close();
     }

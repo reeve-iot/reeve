@@ -611,14 +611,10 @@ public sealed class DefaultPoolSupervisorTests
         var process = await rig.Launcher.LaunchNumberAsync(1);
         var pool = await rig.ConnectAsync(process, answersShutdown: false);
         await rig.Supervisor.WaitForLocalAsync("default", CancellationToken.None);
-        var ten = TimeSpan.FromSeconds(10);
 
         var stopping = rig.StopAsync();
         await pool.ShutdownRequested.WaitAsync(HangGuard);
-        await rig.Time.WaitForTimerAsync(ten, 1);
-        rig.Time.Advance(ten);
-        await rig.Time.WaitForTimerAsync(ten, 2);
-        rig.Time.Advance(ten);
+        await rig.AdvanceShutdownTimersUntilKilledAsync(process);
         await process.Killed.WaitAsync(HangGuard);
         await stopping.WaitAsync(HangGuard);
 

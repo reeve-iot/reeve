@@ -23,7 +23,7 @@ public sealed class ScopeGrantsTests
         host.GrantedPermissions.Returns(["devices.read", "devices.control"]);
         host.GrantedDeviceTypes.Returns(PluginDeviceTypeScope.FromNames(["Light", "Switch"]));
 
-        var grant = ScopeGrants.From("vendor.thing", "/plugins/thing.dll", "ab12", host, [HostFacades.DevicesRead], Egress);
+        var grant = ScopeGrants.From("vendor.thing", "/plugins/thing.dll", "ab12", host, [HostFacades.DevicesRead], Egress, 10_000);
 
         grant.PluginTypeId.Should().Be("vendor.thing");
         grant.AssemblyPath.Should().Be("/plugins/thing.dll");
@@ -46,7 +46,7 @@ public sealed class ScopeGrantsTests
         host.GrantedPermissions.Returns([]);
         host.GrantedDeviceTypes.Returns(PluginDeviceTypeScope.AllTypes);
 
-        var grant = ScopeGrants.From("vendor.thing", "/plugins/thing.dll", "ab12", host, [], null);
+        var grant = ScopeGrants.From("vendor.thing", "/plugins/thing.dll", "ab12", host, [], null, 10_000);
 
         grant.AllDeviceTypesGranted.Should().BeTrue();
         grant.GrantedDeviceTypes.Should().BeEmpty();

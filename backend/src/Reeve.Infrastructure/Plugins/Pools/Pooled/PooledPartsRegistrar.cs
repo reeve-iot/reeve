@@ -225,7 +225,7 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
         {
             described = await DescribeAsync(owner, cancellationToken).ConfigureAwait(false);
         }
-        catch (PooledPluginCallException exception) when (exception.Code is PluginCallCodes.FactoryFailed or PluginCallCodes.TypeNotFound)
+        catch (PooledPluginCallException exception) when (exception.Code is PluginCallCodes.FactoryFailed or PluginCallCodes.TypeNotFound or PluginCallCodes.HostTypeMissing)
         {
             var poolRefusal = $"the pool refused to describe the parts: {Cut(exception.Message)}";
             logger.LogError(

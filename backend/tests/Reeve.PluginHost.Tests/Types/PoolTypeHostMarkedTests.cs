@@ -37,7 +37,7 @@ public sealed class PoolTypeHostMarkedTests
 
             var reading = rig.ParkedTypesAsync(id);
             await Guarded.For(parking.Entered, "the call to start");
-            var ending = rig.Types.CloseAllAsync(CancellationToken.None);
+            var ending = rig.Types.CloseAllAsync(rig.SessionEnd());
             await Guarded.For(rig.HostTime.WhenTimerCreated(PoolInstanceHost.ShutdownBudget), "the session end to wait for the running call");
             rig.HostTime.Advance(PoolInstanceHost.ShutdownBudget);
             await Guarded.For(ending, "the session end to stop waiting at the shutdown budget");

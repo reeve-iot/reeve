@@ -1075,6 +1075,203 @@ public sealed class GatedPoolCallerTests
         await parked.WaitAsync(HangGuard);
     }
 
+    private const string Blocks = PoolWork.Blocks;
+
+    private static List<Task<Greeting>> WorkCalls(GatedPoolCaller caller, int from, int to, string owner, string? work = Blocks, PoolCallClass callClass = PoolCallClass.Normal, TimeSpan? deadline = null) =>
+        Enumerable.Range(from, to - from + 1)
+            .Select(number => Call(caller, number, new PoolCallOptions(deadline, Owner: owner, Class: callClass, Work: work)))
+            .ToList();
+
+    private static async Task EnteredAll(GatedPeer peer, int from, int to)
+    {
+        for (var number = from; number <= to; number++)
+        {
+            await peer.Entered(number).WaitAsync(HangGuard);
+        }
+    }
+
+    private static async Task ReleaseAll(GatedPeer peer, int count, params IEnumerable<Task>[] calls)
+    {
+        for (var number = 1; number <= count; number++)
+        {
+            peer.Release(number);
+        }
+
+        await Task.WhenAll(calls.SelectMany(group => group)).WaitAsync(HangGuard);
+    }
+
+    [Fact]
+    public async Task Block_executions_of_three_types_cannot_take_every_place_of_the_replica()
+    {
+        await using var pair = new SessionPair();
+        var peer = new GatedPeer(51);
+        peer.Register(pair.B);
+        await pair.StartAsync();
+        using var caller = new GatedPoolCaller(pair.A, pair.TimeA);
+
+        var first = WorkCalls(caller, 1, 16, "type:a/blocks");
+        var second = WorkCalls(caller, 17, 32, "type:b/blocks");
+        var third = WorkCalls(caller, 33, 48, "type:c/blocks");
+        await EnteredAll(peer, 1, 32);
+        var instance = Call(caller, 49, new PoolCallOptions(Owner: "instance:1"));
+        var ownerless = Call(caller, 50);
+        var arm = Call(caller, 51, new PoolCallOptions(Owner: "type:a"));
+        await EnteredAll(peer, 49, 51);
+
+        peer.Seen.Should().BeEquivalentTo(Enumerable.Range(1, 32).Concat([49, 50, 51]));
+        caller.Queued.Should().Be(16);
+        await ReleaseAll(peer, 51, first, second, third, [instance, ownerless, arm]);
+    }
+
+    [Fact]
+    public async Task A_freed_place_of_a_work_starts_the_owners_waiting_on_it_in_turn()
+    {
+        await using var pair = new SessionPair();
+        var peer = new GatedPeer(38);
+        peer.Register(pair.B);
+        await pair.StartAsync();
+        using var caller = new GatedPoolCaller(pair.A, pair.TimeA);
+
+        var full = WorkCalls(caller, 1, 16, "type:a/blocks").Concat(WorkCalls(caller, 17, 32, "type:b/blocks")).ToList();
+        await EnteredAll(peer, 1, 32);
+        var waitingC = WorkCalls(caller, 33, 35, "type:c/blocks");
+        var waitingD = WorkCalls(caller, 36, 38, "type:d/blocks");
+        caller.Queued.Should().Be(6);
+
+        var expected = new[] { 33, 36, 34, 37, 35, 38 };
+        for (var turn = 0; turn < expected.Length; turn++)
+        {
+            peer.Release(turn + 1);
+            await peer.Entered(expected[turn]).WaitAsync(HangGuard);
+        }
+
+        peer.Seen.Skip(32).Should().Equal(expected);
+        await ReleaseAll(peer, 38, full, waitingC, waitingD);
+    }
+
+    [Fact]
+    public async Task Three_owners_waiting_on_a_full_work_are_served_in_turn()
+    {
+        await using var pair = new SessionPair();
+        var peer = new GatedPeer(41);
+        peer.Register(pair.B);
+        await pair.StartAsync();
+        using var caller = new GatedPoolCaller(pair.A, pair.TimeA);
+
+        var full = WorkCalls(caller, 1, 16, "type:a/blocks").Concat(WorkCalls(caller, 17, 32, "type:b/blocks")).ToList();
+        await EnteredAll(peer, 1, 32);
+        var waitingC = WorkCalls(caller, 33, 35, "type:c/blocks");
+        var waitingD = WorkCalls(caller, 36, 38, "type:d/blocks");
+        var waitingE = WorkCalls(caller, 39, 41, "type:e/blocks");
+
+        var expected = new[] { 33, 36, 39, 34, 37, 40, 35, 38, 41 };
+        for (var turn = 0; turn < expected.Length; turn++)
+        {
+            peer.Release(turn + 1);
+            await peer.Entered(expected[turn]).WaitAsync(HangGuard);
+        }
+
+        peer.Seen.Skip(32).Should().Equal(expected);
+        await ReleaseAll(peer, 41, full, waitingC, waitingD, waitingE);
+    }
+
+    [Fact]
+    public async Task An_owner_blocked_by_its_work_does_not_hold_back_other_owners()
+    {
+        await using var pair = new SessionPair();
+        var peer = new GatedPeer(53);
+        peer.Register(pair.B);
+        await pair.StartAsync();
+        using var caller = new GatedPoolCaller(pair.A, pair.TimeA);
+
+        var full = WorkCalls(caller, 1, 16, "type:a/blocks").Concat(WorkCalls(caller, 17, 32, "type:b/blocks")).ToList();
+        await EnteredAll(peer, 1, 32);
+        var held = WorkCalls(caller, 33, 33, "type:c/blocks").Concat(WorkCalls(caller, 34, 34, "type:e/blocks")).ToList();
+        var plain = WorkCalls(caller, 35, 50, "instance:1", work: null);
+        await EnteredAll(peer, 35, 50);
+        var queuedPlain = WorkCalls(caller, 51, 51, "instance:1", work: null);
+        var otherPlain = WorkCalls(caller, 52, 52, "instance:2", work: null);
+        caller.Queued.Should().Be(4);
+
+        peer.Release(35);
+        await peer.Entered(52).WaitAsync(HangGuard);
+        peer.Seen.Should().NotContain([33, 34]);
+        peer.Release(36);
+        await peer.Entered(51).WaitAsync(HangGuard);
+        peer.Seen.Should().NotContain([33, 34]);
+
+        peer.Release(1);
+        await peer.Entered(33).WaitAsync(HangGuard);
+        peer.Release(2);
+        await peer.Entered(34).WaitAsync(HangGuard);
+        await ReleaseAll(peer, 52, full, held, plain, queuedPlain, otherPlain);
+    }
+
+    [Fact]
+    public async Task Two_kinds_of_work_are_capped_apart()
+    {
+        await using var pair = new SessionPair();
+        var peer = new GatedPeer(49);
+        peer.Register(pair.B);
+        await pair.StartAsync();
+        using var caller = new GatedPoolCaller(pair.A, pair.TimeA);
+
+        var blocks = WorkCalls(caller, 1, 16, "type:a/blocks").Concat(WorkCalls(caller, 17, 32, "type:b/blocks")).ToList();
+        await EnteredAll(peer, 1, 32);
+        var heldBlock = WorkCalls(caller, 33, 33, "type:c/blocks");
+        var flows = WorkCalls(caller, 34, 49, "type:d/flow", PoolWork.Flow);
+        await EnteredAll(peer, 34, 49);
+
+        peer.Seen.Should().NotContain(33);
+        caller.Queued.Should().Be(1);
+        await ReleaseAll(peer, 49, blocks, heldBlock, flows);
+    }
+
+    [Fact]
+    public async Task An_urgent_call_ignores_the_work_cap()
+    {
+        await using var pair = new SessionPair();
+        var peer = new GatedPeer(33);
+        peer.Register(pair.B);
+        await pair.StartAsync();
+        using var caller = new GatedPoolCaller(pair.A, pair.TimeA);
+
+        var full = WorkCalls(caller, 1, 16, "type:a/blocks").Concat(WorkCalls(caller, 17, 32, "type:b/blocks")).ToList();
+        await EnteredAll(peer, 1, 32);
+        var urgent = WorkCalls(caller, 33, 33, "type:c/blocks", callClass: PoolCallClass.Urgent);
+        await peer.Entered(33).WaitAsync(HangGuard);
+
+        caller.Queued.Should().Be(0);
+        await ReleaseAll(peer, 33, full, urgent);
+    }
+
+    [Fact]
+    public async Task A_call_waiting_on_its_work_fails_at_its_deadline()
+    {
+        await using var pair = new SessionPair();
+        var peer = new GatedPeer(34);
+        peer.Register(pair.B);
+        await pair.StartAsync();
+        using var caller = new GatedPoolCaller(pair.A, pair.TimeA);
+        var deadline = TimeSpan.FromSeconds(5);
+
+        var full = WorkCalls(caller, 1, 16, "type:a/blocks").Concat(WorkCalls(caller, 17, 32, "type:b/blocks")).ToList();
+        await EnteredAll(peer, 1, 32);
+        var waiting = Call(caller, 33, new PoolCallOptions(deadline, Owner: "type:c/blocks", Work: Blocks));
+        caller.Queued.Should().Be(1);
+        pair.TimeA.Advance(deadline);
+
+        var failure = await waiting.Invoking(task => task).Should().ThrowAsync<PoolCallException>().WaitAsync(HangGuard);
+        failure.Which.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
+        caller.Queued.Should().Be(0);
+        caller.TrackedOwners.Should().Be(2);
+        peer.Seen.Should().NotContain(33);
+        var later = WorkCalls(caller, 34, 34, "type:c/blocks");
+        peer.Release(1);
+        await peer.Entered(34).WaitAsync(HangGuard);
+        await ReleaseAll(peer, 34, full, later);
+    }
+
     private static Task<Greeting> Call(GatedPoolCaller caller, int number, CancellationToken cancellationToken = default) =>
         Call(caller, number, new PoolCallOptions(), cancellationToken);
 

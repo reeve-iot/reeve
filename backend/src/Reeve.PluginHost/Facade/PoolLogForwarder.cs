@@ -1,12 +1,11 @@
 using System.Threading.Channels;
-using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.PluginHost.Facade;
 
-internal sealed class PoolLogForwarder : IAsyncDisposable
+internal sealed class PoolLogForwarder
 {
     public const int QueueCapacity = 1024;
     public const int BatchSize = 100;
@@ -16,16 +15,14 @@ internal sealed class PoolLogForwarder : IAsyncDisposable
 
     private readonly Guid instanceId;
     private readonly HostCalls calls;
-    private readonly TimeProvider timeProvider;
     private readonly Channel<LogEntry> queue;
     private readonly Task loop;
     private int dropped;
 
-    public PoolLogForwarder(Guid instanceId, HostCalls calls, TimeProvider timeProvider)
+    public PoolLogForwarder(Guid instanceId, HostCalls calls)
     {
         this.instanceId = instanceId;
         this.calls = calls;
-        this.timeProvider = timeProvider;
         queue = Channel.CreateBounded<LogEntry>(
             new BoundedChannelOptions(QueueCapacity)
             {
@@ -44,16 +41,11 @@ internal sealed class PoolLogForwarder : IAsyncDisposable
             Exception = Truncate(entry.Exception, MaxTextLength),
         });
 
-    public async ValueTask DisposeAsync()
+    public async ValueTask DisposeAsync(TeardownClock clock)
     {
+        clock.Enter("the log flush");
         queue.Writer.TryComplete();
-        try
-        {
-            await loop.WaitAsync(PoolDeadlines.Call, timeProvider).ConfigureAwait(false);
-        }
-        catch (TimeoutException)
-        {
-        }
+        await clock.WaitAsync(loop).ConfigureAwait(false);
     }
 
     private static string? Truncate(string? text, int limit)

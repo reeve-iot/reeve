@@ -1,3 +1,4 @@
+using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -8,6 +9,8 @@ namespace Reeve.PluginHost.Protocol.Tests;
 
 public sealed class PoolSessionEndTests
 {
+    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
+
     public enum EndingKind
     {
         PeerClosed,
@@ -75,5 +78,123 @@ public sealed class PoolSessionEndTests
         {
             release.Set();
         }
+    }
+
+    [Fact]
+    public async Task A_caller_that_sees_session_ended_finds_the_session_ended()
+    {
+        var input = new CallingInputStream();
+        await using var session = new PoolSession(input, Stream.Null, new PoolSessionOptions(), new FakeTimeProvider(), NullLogger.Instance);
+        input.Session = session;
+        using var shutdown = new CancellationTokenSource();
+        var run = session.RunAsync(shutdown.Token);
+        await input.Reading.Task.WaitAsync(HangGuard);
+
+        await shutdown.CancelAsync();
+
+        (await run.WaitAsync(HangGuard)).Should().Be(PoolSessionEnd.Closed);
+        var observation = await input.Observed.Task.WaitAsync(HangGuard);
+        observation.Code.Should().Be(PoolCallCodes.SessionEnded);
+        observation.EndedCancelled.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_failed_write_ends_the_session()
+    {
+        await using var streams = new DuplexStreams();
+        await using var session = new PoolSession(streams.AInput, new BrokenOutputStream(), new PoolSessionOptions(), new FakeTimeProvider(), NullLogger.Instance);
+        var run = session.RunAsync(CancellationToken.None);
+
+        var call = () => session.CallAsync("target", JsonDocument.Parse("null").RootElement.Clone()).WaitAsync(HangGuard);
+
+        var thrown = await call.Should().ThrowAsync<PoolCallException>();
+        thrown.Which.Code.Should().Be(PoolCallCodes.SessionEnded);
+        (await run.WaitAsync(HangGuard)).Should().Be(PoolSessionEnd.PeerClosed);
+        session.Ended.IsCancellationRequested.Should().BeTrue();
+    }
+
+    private sealed record Observation(string Code, bool EndedCancelled);
+
+    private sealed class CallingInputStream : Stream
+    {
+        public PoolSession? Session { get; set; }
+
+        public TaskCompletionSource Reading { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource<Observation> Observed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            var never = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+            cancellationToken.Register(() =>
+            {
+                var call = Session!.CallAsync("target", JsonDocument.Parse("null").RootElement.Clone());
+                var code = call.Exception?.InnerException is PoolCallException exception ? exception.Code : "none";
+                Observed.TrySetResult(new Observation(code, Session.Ended.IsCancellationRequested));
+                never.TrySetCanceled(cancellationToken);
+            });
+            Reading.TrySetResult();
+            return new ValueTask<int>(never.Task);
+        }
+
+        public override void Flush()
+        {
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    private sealed class BrokenOutputStream : Stream
+    {
+        public override bool CanRead => false;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => true;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default) =>
+            throw new IOException("The output is broken.");
+
+        public override Task FlushAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public override void Flush()
+        {
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new IOException("The output is broken.");
     }
 }

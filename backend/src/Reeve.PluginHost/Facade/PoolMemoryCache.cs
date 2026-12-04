@@ -3,11 +3,9 @@ using Microsoft.Extensions.Primitives;
 
 namespace Reeve.PluginHost.Facade;
 
-internal sealed class PoolMemoryCache : IMemoryCache
+internal sealed class PoolMemoryCache(int maxEntries) : IMemoryCache
 {
-    public const int MaxEntries = 10_000;
-
-    private readonly MemoryCache inner = new(new MemoryCacheOptions { SizeLimit = MaxEntries });
+    private readonly MemoryCache inner = new(new MemoryCacheOptions { SizeLimit = maxEntries });
 
     public ICacheEntry CreateEntry(object key) => new SizedEntry(inner.CreateEntry(key));
 

@@ -39,7 +39,7 @@ internal sealed class PooledWorkflowBlockPlugin(PooledPartsOwner owner, string b
                 PoolPluginJson.Default.BlockExecuteResponse,
                 deadline: null,
                 cancellationToken,
-                PoolOwners.TypeWork(owner.PluginTypeId, "blocks")).ConfigureAwait(false);
+                PoolWork.Blocks).ConfigureAwait(false);
             return ReadOutputs(response, context);
         }
         catch (Exception exception) when (exception is not (PooledBlockCodedException or PooledBlockException))

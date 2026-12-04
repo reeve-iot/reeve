@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization.Metadata;
 using AwesomeAssertions;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
@@ -36,6 +37,27 @@ public sealed class PoolHostServicesTests
 
         Carried(host).Should().OnlyContain(facade => facade == null);
         HeldCount(host).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task The_cache_of_a_binding_holds_no_more_entries_than_its_grant_allows()
+    {
+        await using var services = NewServices([], cacheMaxEntries: 1);
+        IPluginHostServices host = services;
+
+        host.Cache.Set("first", 1);
+        host.Cache.TryGetValue("first", out _).Should().BeTrue();
+        host.Cache.Set("second", 2);
+
+        new[] { "first", "second" }.Count(key => host.Cache.TryGetValue(key, out _)).Should().BeLessThanOrEqualTo(1);
+    }
+
+    [Fact]
+    public void A_grant_with_no_cache_room_is_refused()
+    {
+        var create = () => NewServices([], cacheMaxEntries: 0);
+
+        create.Should().Throw<PoolCallException>().Which.Code.Should().Be(PluginCallCodes.PluginArgumentInvalid);
     }
 
     [Fact]
@@ -188,9 +210,9 @@ public sealed class PoolHostServicesTests
 
     private static readonly PoolEgressSettings Settings = new("127.0.0.1", 1080, "user", "password", 5000, 1_048_576);
 
-    private static PoolHostServices NewServices(IReadOnlyList<string> facades, ILoggerFactory? logs = null, PoolEgressSettings? egress = null)
+    private static PoolHostServices NewServices(IReadOnlyList<string> facades, ILoggerFactory? logs = null, PoolEgressSettings? egress = null, int cacheMaxEntries = 10_000)
     {
-        var request = new CreateInstanceRequest(Guid.NewGuid(), Guid.NewGuid(), new Dictionary<string, string>(), new ScopeGrant("type", "path", "sha", "replica", [], true, [], 0, facades, egress));
+        var request = new CreateInstanceRequest(Guid.NewGuid(), Guid.NewGuid(), new Dictionary<string, string>(), new ScopeGrant("type", "path", "sha", "replica", [], true, [], 0, facades, egress, cacheMaxEntries));
         return TestIdentity.Services(request, new UnusedCaller(), TimeProvider.System, logs ?? new RecordingLoggerFactory());
     }
 

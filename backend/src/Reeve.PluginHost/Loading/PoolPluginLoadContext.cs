@@ -47,18 +47,24 @@ public sealed class PoolPluginLoadContext : AssemblyLoadContext
         }
     }
 
+    internal static bool IsShared(string? assemblyName) =>
+        SharedAssemblyNames.Any(shared => string.Equals(shared, assemblyName, StringComparison.OrdinalIgnoreCase));
+
     public void Retire()
     {
         Unload();
         FrameworkTypeCaches.Release();
     }
 
-    private static PoolCallException NotLoadable(string assemblyPath, Exception exception) =>
-        new(PluginCallCodes.AssemblyNotLoadable, $"The assembly {assemblyPath} cannot be loaded: {exception.Message}");
+    internal static PoolCallException NotLoadable(string assemblyPath, Exception exception) =>
+        new(
+            PluginCallCodes.AssemblyNotLoadable,
+            $"The assembly '{Path.GetFileName(assemblyPath)}' cannot be loaded ({exception.GetType().Name}).",
+            innerException: exception);
 
     protected override Assembly? Load(AssemblyName assemblyName)
     {
-        if (SharedAssemblyNames.Any(shared => string.Equals(shared, assemblyName.Name, StringComparison.OrdinalIgnoreCase)))
+        if (IsShared(assemblyName.Name))
         {
             return null;
         }

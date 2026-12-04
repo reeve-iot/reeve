@@ -325,7 +325,8 @@ public sealed class PooledMenuTests
                 loggerFactory,
                 TimeSpan.FromSeconds(3),
                 PooledTestBudgets.Defaults,
-                new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance));
+                new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance),
+                10_000);
     }
 
     private sealed class Copy(PooledPlugin plugin) : IAsyncDisposable

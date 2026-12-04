@@ -9,7 +9,7 @@ using Reeve.PluginHost.Storage;
 
 namespace Reeve.PluginHost.Facade;
 
-internal sealed partial class PoolFacades : IAsyncDisposable
+internal sealed partial class PoolFacades
 {
     private readonly object gate = new();
     private readonly IReadOnlySet<string> granted;
@@ -50,7 +50,6 @@ internal sealed partial class PoolFacades : IAsyncDisposable
         {
             Add<PoolStateFeeds>(HostFacades.DevicesRead, () => new PoolStateFeeds(identity.SubjectId, calls, pluginLogger ?? logger));
             CameraSessions = new PoolCameraSessions(identity.SubjectId, calls, pluginLogger ?? logger);
-            Own(CameraSessions);
         }
     }
 
@@ -141,7 +140,7 @@ internal sealed partial class PoolFacades : IAsyncDisposable
         }
     }
 
-    public async ValueTask DisposeAsync()
+    public async ValueTask DisposeAsync(TeardownClock clock)
     {
         List<object> stubs;
         List<IAsyncDisposable> pieces;
@@ -161,6 +160,7 @@ internal sealed partial class PoolFacades : IAsyncDisposable
         stubs.Reverse();
         foreach (var stub in stubs)
         {
+            clock.Enter($"the facade {stub.GetType().Name}");
             try
             {
                 switch (stub)
@@ -179,9 +179,15 @@ internal sealed partial class PoolFacades : IAsyncDisposable
             }
         }
 
+        if (CameraSessions is { } cameras)
+        {
+            await cameras.DisposeAsync(clock).ConfigureAwait(false);
+        }
+
         pieces.Reverse();
         foreach (var piece in pieces)
         {
+            clock.Enter($"the facade {piece.GetType().Name}");
             try
             {
                 await piece.DisposeAsync().ConfigureAwait(false);
