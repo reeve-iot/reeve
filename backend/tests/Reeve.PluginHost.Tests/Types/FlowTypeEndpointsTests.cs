@@ -130,8 +130,8 @@ public sealed class FlowTypeEndpointsTests
     public async Task Repair_start_and_submit_find_the_flow_by_id()
     {
         await using var rig = await PoolRig.StartAsync();
-        var binding = await OpenAsync(rig);
         var instance = Guid.NewGuid();
+        var binding = await OpenAsync(rig, subjectId: instance);
         var issue = Guid.NewGuid();
 
         var start = await Guarded.For(FlowCalls.RepairStartAsync(rig, binding, "fixture-repair"), "the repair start");
@@ -149,10 +149,11 @@ public sealed class FlowTypeEndpointsTests
     public async Task An_unknown_repair_flow_id_answers_flow_unknown()
     {
         await using var rig = await PoolRig.StartAsync();
-        var binding = await OpenAsync(rig);
+        var instance = Guid.NewGuid();
+        var binding = await OpenAsync(rig, subjectId: instance);
 
         var start = () => FlowCalls.RepairStartAsync(rig, binding, "other-repair");
-        var submit = () => FlowCalls.RepairSubmitAsync(rig, binding, "other-repair", "finish");
+        var submit = () => FlowCalls.RepairSubmitAsync(rig, binding, "other-repair", "finish", context: FlowCalls.RepairContext(instance));
 
         (await start.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PluginCallCodes.FlowUnknown);
         (await submit.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PluginCallCodes.FlowUnknown);
@@ -164,10 +165,11 @@ public sealed class FlowTypeEndpointsTests
     public async Task A_type_without_repair_flows_answers_capability_missing(string pluginTypeId)
     {
         await using var rig = await PoolRig.StartAsync();
-        var binding = await OpenAsync(rig, pluginTypeId);
+        var instance = Guid.NewGuid();
+        var binding = await OpenAsync(rig, pluginTypeId, instance);
 
         var start = () => FlowCalls.RepairStartAsync(rig, binding, "fixture-repair");
-        var submit = () => FlowCalls.RepairSubmitAsync(rig, binding, "fixture-repair", "finish");
+        var submit = () => FlowCalls.RepairSubmitAsync(rig, binding, "fixture-repair", "finish", context: FlowCalls.RepairContext(instance));
 
         (await start.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PluginCallCodes.CapabilityMissing);
         (await submit.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PluginCallCodes.CapabilityMissing);
@@ -395,9 +397,9 @@ public sealed class FlowTypeEndpointsTests
     {
         await using var rig = await PoolRig.StartAsync();
         var instance = await CreateRepairInstanceAsync(rig, "alpha");
-        var binding = await OpenAsync(rig, Created);
+        var binding = await OpenAsync(rig, Created, instance);
 
-        var start = await Guarded.For(FlowCalls.RepairStartAsync(rig, binding, "created-repair", instance), "the repair start");
+        var start = await Guarded.For(FlowCalls.RepairStartAsync(rig, binding, "created-repair"), "the repair start");
         var submit = await Guarded.For(
             FlowCalls.RepairSubmitAsync(rig, binding, "created-repair", "any", context: FlowCalls.RepairContext(instance)),
             "the repair submit");
@@ -411,30 +413,60 @@ public sealed class FlowTypeEndpointsTests
     {
         await using var rig = await PoolRig.StartAsync();
         var instance = await CreateRepairInstanceAsync(rig, "alpha");
-        var other = await CreateRepairInstanceAsync(rig, "beta");
-        var binding = await OpenAsync(rig, Created);
+        await CreateRepairInstanceAsync(rig, "beta");
+        var binding = await OpenAsync(rig, Created, instance);
 
-        await Guarded.For(FlowCalls.RepairStartAsync(rig, binding, "created-repair", instance), "the repair start");
+        await Guarded.For(FlowCalls.RepairStartAsync(rig, binding, "created-repair"), "the repair start");
         var first = await Guarded.For(FlowCalls.RepairSubmitAsync(rig, binding, "created-repair", "one", context: FlowCalls.RepairContext(instance)), "the first submit");
         var second = await Guarded.For(FlowCalls.RepairSubmitAsync(rig, binding, "created-repair", "two", context: FlowCalls.RepairContext(instance)), "the second submit");
 
         first.Message.Should().Be("alpha:1");
         second.Message.Should().Be("alpha:2");
-        other.Should().NotBe(instance);
     }
 
     [Fact]
     public async Task A_repair_flow_whose_instance_does_not_run_here_is_read_from_the_type_s_factory()
     {
         await using var rig = await PoolRig.StartAsync();
-        var binding = await OpenAsync(rig, Created);
         var notRunning = Guid.NewGuid();
+        var binding = await OpenAsync(rig, Created, notRunning);
 
-        var start = () => FlowCalls.RepairStartAsync(rig, binding, "created-repair", notRunning);
-        var submit = () => FlowCalls.RepairSubmitAsync(rig, binding, "created-repair", "any", context: FlowCalls.RepairContext(notRunning));
+        var start = await Guarded.For(FlowCalls.RepairStartAsync(rig, binding, "type-repair"), "the repair start");
+        var submit = await Guarded.For(
+            FlowCalls.RepairSubmitAsync(rig, binding, "type-repair", "any", context: FlowCalls.RepairContext(notRunning)),
+            "the repair submit");
 
-        (await start.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PluginCallCodes.CapabilityMissing);
-        (await submit.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PluginCallCodes.CapabilityMissing);
+        start.Step!.Id.Should().Be("type-start");
+        submit.Message.Should().Be("type");
+    }
+
+    [Fact]
+    public async Task A_repair_flow_of_a_disposed_instance_is_read_from_the_type_s_factory()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var instance = await CreateRepairInstanceAsync(rig, "alpha");
+        await Guarded.For(rig.DisposeInstanceAsync(instance), "the dispose");
+        var binding = await OpenAsync(rig, Created, instance);
+
+        var start = await Guarded.For(FlowCalls.RepairStartAsync(rig, binding, "type-repair"), "the repair start");
+
+        start.Step!.Id.Should().Be("type-start");
+    }
+
+    [Fact]
+    public async Task A_repair_flow_of_an_instance_whose_factory_publishes_none_is_read_from_the_type_s_factory()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var instance = await CreateRepairInstanceAsync(rig, "alpha", ("repair-flows", "none"));
+        var binding = await OpenAsync(rig, Created, instance);
+
+        var start = await Guarded.For(FlowCalls.RepairStartAsync(rig, binding, "type-repair"), "the repair start");
+        var submit = await Guarded.For(
+            FlowCalls.RepairSubmitAsync(rig, binding, "type-repair", "any", context: FlowCalls.RepairContext(instance)),
+            "the repair submit");
+
+        start.Step!.Id.Should().Be("type-start");
+        submit.Message.Should().Be("type");
     }
 
     [Fact]
@@ -442,9 +474,9 @@ public sealed class FlowTypeEndpointsTests
     {
         await using var rig = await PoolRig.StartAsync();
         var instance = await CreateRepairInstanceAsync(rig, "alpha");
-        var binding = await OpenAsync(rig);
+        var binding = await OpenAsync(rig, Fixture, instance);
 
-        var start = await Guarded.For(FlowCalls.RepairStartAsync(rig, binding, "fixture-repair", instance), "the repair start");
+        var start = await Guarded.For(FlowCalls.RepairStartAsync(rig, binding, "fixture-repair"), "the repair start");
         var submit = await Guarded.For(
             FlowCalls.RepairSubmitAsync(rig, binding, "fixture-repair", "context", context: FlowCalls.RepairContext(instance)),
             "the repair submit");
@@ -453,18 +485,29 @@ public sealed class FlowTypeEndpointsTests
         submit.Message.Should().Contain($"|{instance}|");
     }
 
-    private static async Task<Guid> CreateRepairInstanceAsync(PoolRig rig, string value)
+    [Fact]
+    public async Task A_repair_submit_whose_context_names_another_instance_than_the_binding_subject_answers_instance_unknown()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var binding = await OpenAsync(rig, Created, Guid.NewGuid());
+
+        var submit = () => FlowCalls.RepairSubmitAsync(rig, binding, "type-repair", "any", context: FlowCalls.RepairContext(Guid.NewGuid()));
+
+        (await submit.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PluginCallCodes.InstanceUnknown);
+    }
+
+    private static async Task<Guid> CreateRepairInstanceAsync(PoolRig rig, string value, params (string Key, string Value)[] more)
     {
         var instance = Guid.NewGuid();
-        var request = rig.CreateRequest(instance, null, ("repair-value", value));
+        var request = rig.CreateRequest(instance, null, [("repair-value", value), .. more]);
         await Guarded.For(rig.CreateAsync(request with { Grant = request.Grant with { PluginTypeId = Created } }), "the create");
         return instance;
     }
 
-    private static async Task<Guid> OpenAsync(PoolRig rig, string pluginTypeId = Fixture)
+    private static async Task<Guid> OpenAsync(PoolRig rig, string pluginTypeId = Fixture, Guid? subjectId = null)
     {
         var binding = Guid.NewGuid();
-        await rig.OpenScopeAsync(binding, pluginTypeId: pluginTypeId);
+        await rig.OpenScopeAsync(binding, pluginTypeId: pluginTypeId, subjectId: subjectId);
         return binding;
     }
 }

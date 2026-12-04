@@ -24,8 +24,8 @@ internal static class FlowCalls
     public static Task<PoolEmpty> ConfigEndedAsync(PoolRig rig, Guid binding, string flowId, FlowEndReason reason) =>
         CallInScopeAsync(rig, binding, FlowTargets.ConfigEnded, new FlowEndedRequest(flowId, reason), PoolPluginJson.Default.FlowEndedRequest, PoolProtocolJson.Default.PoolEmpty);
 
-    public static Task<FlowStepAnswer> RepairStartAsync(PoolRig rig, Guid binding, string repairFlowId, Guid? instanceId = null) =>
-        CallInScopeAsync(rig, binding, FlowTargets.RepairStart, new RepairStartRequest(repairFlowId, instanceId ?? Guid.NewGuid()), PoolPluginJson.Default.RepairStartRequest, PoolPluginJson.Default.FlowStepAnswer);
+    public static Task<FlowStepAnswer> RepairStartAsync(PoolRig rig, Guid binding, string repairFlowId) =>
+        CallInScopeAsync(rig, binding, FlowTargets.RepairStart, new RepairStartRequest(repairFlowId), PoolPluginJson.Default.RepairStartRequest, PoolPluginJson.Default.FlowStepAnswer);
 
     public static Task<FlowResultWire> RepairSubmitAsync(PoolRig rig, Guid binding, string repairFlowId, string stepId, IReadOnlyDictionary<string, JsonElement>? answers = null, RepairFlowContextWire? context = null) =>
         CallInScopeAsync(rig, 

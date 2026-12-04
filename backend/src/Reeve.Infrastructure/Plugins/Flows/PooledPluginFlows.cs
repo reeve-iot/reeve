@@ -101,7 +101,7 @@ internal sealed partial class PooledPluginFlows(
                 {
                     var answer = await scope.CallAsync(
                         FlowTargets.RepairStart,
-                        new RepairStartRequest(repairFlowId, instanceId),
+                        new RepairStartRequest(repairFlowId),
                         PoolPluginJson.Default.RepairStartRequest,
                         PoolPluginJson.Default.FlowStepAnswer,
                         PoolDeadlines.Call,

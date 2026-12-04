@@ -44,12 +44,17 @@ internal sealed class FlowTypeEndpoints : IPoolTypeEndpoints
         });
         types.Handle(session, FlowTargets.RepairStart, json.RepairStartRequest, json.FlowStepAnswer, async (scope, request, token) =>
         {
-            var flow = await RepairFlowAsync(instances, scope, request.PluginInstanceId, request.RepairFlowId, token).ConfigureAwait(false);
+            var flow = await RepairFlowAsync(instances, scope, request.RepairFlowId, token).ConfigureAwait(false);
             return new FlowStepAnswer(FlowAnswers.Step(flow.StartStep));
         });
         types.Handle(session, FlowTargets.RepairSubmit, json.RepairSubmitRequest, json.FlowResultWire, async (scope, request, token) =>
         {
-            var flow = await RepairFlowAsync(instances, scope, request.Context.PluginInstanceId, request.RepairFlowId, token).ConfigureAwait(false);
+            if (request.Context.PluginInstanceId != scope.SubjectId)
+            {
+                throw new PoolCallException(PluginCallCodes.InstanceUnknown, $"The binding subject {scope.SubjectId:N} is not the instance {request.Context.PluginInstanceId:N}");
+            }
+
+            var flow = await RepairFlowAsync(instances, scope, request.RepairFlowId, token).ConfigureAwait(false);
             var context = new RepairFlowContext
             {
                 FlowId = request.Context.FlowId,
@@ -92,11 +97,14 @@ internal sealed class FlowTypeEndpoints : IPoolTypeEndpoints
         ?? throw new PoolCallException(PluginCallCodes.CapabilityMissing, $"The plugin type {scope.Type.PluginTypeId} has no config flow.");
 
     private static async Task<IRepairFlow> RepairFlowAsync(
-        PoolInstanceHost instances, PoolTypeScope scope, Guid pluginInstanceId, string repairFlowId, CancellationToken cancellationToken)
+        PoolInstanceHost instances, PoolTypeScope scope, string repairFlowId, CancellationToken cancellationToken)
     {
-        var factory = instances.RepairFactoryOf(pluginInstanceId, scope.Type.PluginTypeId)
-            ?? await scope.Type.FactoryAsync(cancellationToken).ConfigureAwait(false) as IRepairFlowFactory;
-        var flows = factory?.RepairFlows;
+        var flows = instances.RepairFactoryOf(scope.SubjectId, scope.Type.PluginTypeId)?.RepairFlows;
+        if (flows is null or { Count: 0 })
+        {
+            flows = (await scope.Type.FactoryAsync(cancellationToken).ConfigureAwait(false) as IRepairFlowFactory)?.RepairFlows;
+        }
+
         if (flows is null or { Count: 0 })
         {
             throw new PoolCallException(PluginCallCodes.CapabilityMissing, $"The plugin type {scope.Type.PluginTypeId} publishes no repair flows.");
