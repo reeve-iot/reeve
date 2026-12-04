@@ -22,8 +22,10 @@ public sealed class PooledPluginTypesTests
 
     private static readonly string FixturePath = PoolFixtureAssemblies.PathOf("PluginForPool");
 
-    private static PooledPluginTypes TypesOver(PooledRig rig, IPluginTypeDescriptorStore store, params string[] listed) =>
-        new(store, rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time, Options.Create(new PluginPoolsOptions { Default = { Types = listed } }), PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, Options.Create(new Reeve.Infrastructure.Plugins.PluginsOptions()), PooledTestBudgets.Defaults, new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance));
+    private static PooledPluginTypes TypesOver(PooledRig rig, IPluginTypeDescriptorStore store, params string[] listed) => TypesOver(rig, store, new Reeve.Infrastructure.Plugins.PluginsOptions(), listed);
+
+    private static PooledPluginTypes TypesOver(PooledRig rig, IPluginTypeDescriptorStore store, Reeve.Infrastructure.Plugins.PluginsOptions pluginsOptions, string[] listed) =>
+        new(store, rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time, Options.Create(new PluginPoolsOptions { Default = { Types = listed } }), PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, Options.Create(pluginsOptions), PooledTestBudgets.Defaults, new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance));
 
     private static IPoolCaller Throwing(PoolCallException exception)
     {
@@ -96,6 +98,22 @@ public sealed class PooledPluginTypesTests
         var grant = rig.Calls.RequestsTo<CreateInstanceRequest>(LifecycleTargets.Create).Should().ContainSingle().Subject.Grant;
         grant.AssemblySha256.Should().Be(hash);
         grant.AssemblyPath.Should().Be(FixturePath);
+        await plugin.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task The_configured_cache_limit_reaches_the_grant_of_the_create_request()
+    {
+        await using var rig = await PooledRig.StartAsync();
+        var hash = await PluginAssemblyShaHasher.ComputeAsync(FixturePath, CancellationToken.None);
+        var store = Substitute.For<IPluginTypeDescriptorStore>();
+        store.FindAsync(PoolIds.Default, PooledRig.FixtureTypeId, hash, Arg.Any<CancellationToken>()).Returns(rig.Descriptor);
+        var factory = await TypesOver(rig, store, new Reeve.Infrastructure.Plugins.PluginsOptions { CacheMaxEntries = 7 }, []).ResolveAsync(PooledRig.FixtureTypeId, FixturePath, CancellationToken.None);
+        var plugin = factory.Create(Guid.NewGuid(), new Dictionary<string, string>(), PoolHostFakes.Create().Host);
+
+        await plugin.StartAsync(CancellationToken.None);
+
+        rig.Calls.RequestsTo<CreateInstanceRequest>(LifecycleTargets.Create).Should().ContainSingle().Subject.Grant.CacheMaxEntries.Should().Be(7);
         await plugin.DisposeAsync();
     }
 

@@ -2343,9 +2343,9 @@ pool published.
 `plugin.create` carries a `CreateInstanceRequest` of the instance id, the binding id, the instance's configuration and a
 `ScopeGrant`. The grant holds what the instance is allowed, apart from who it is: the plugin type id, the assembly path
 and its SHA-256, the replica id, the granted permissions, the granted device types (a flag for all of them, or the
-names), the lowest log level the backend's logger enables, the gated facades, the egress settings and the cache limit (`Plugins:CacheMaxEntries`, at least 1; the pool refuses a
-grant below 1 with `plugin_argument_invalid`, and builds the cache of each binding with it). One function of
-the backend (`ScopeGrants.From`) derives it from the host services of the binding. The pool loads an instance from the
+names), the lowest log level the backend's logger enables, the gated facades, the egress settings and the cache limit
+(`Plugins:CacheMaxEntries`, at least 1; the pool refuses a grant below 1 with `plugin_argument_invalid`, and builds
+the cache of each binding with it). One function of the backend (`ScopeGrants.From`) derives it from the host services of the binding. The pool loads an instance from the
 grant's assembly path and does not use the SHA-256 for an instance; for a type scope it keys the shared load context on
 it. The backend names the gated facades the host services of the binding hold in `ScopeGrant.Facades` when it creates
 the instance or opens the scope. `TryGet<T>()` in the pool answers the stub registered for `T` when its facade name is

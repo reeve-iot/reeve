@@ -46,6 +46,7 @@ public sealed class PoolHostServicesTests
         IPluginHostServices host = services;
 
         host.Cache.Set("first", 1);
+        host.Cache.TryGetValue("first", out _).Should().BeTrue();
         host.Cache.Set("second", 2);
 
         new[] { "first", "second" }.Count(key => host.Cache.TryGetValue(key, out _)).Should().BeLessThanOrEqualTo(1);
