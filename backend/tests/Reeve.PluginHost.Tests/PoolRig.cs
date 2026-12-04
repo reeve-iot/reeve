@@ -306,6 +306,13 @@ internal sealed class PoolRig : IAsyncDisposable
         }
     }
 
+    public RevealAnswers AnswerReveals()
+    {
+        var answers = new RevealAnswers();
+        Pair.A.Handle(BlockHostTargets.RevealSecret, PoolPluginJson.Default.BlockSecretRevealRequest, PoolPluginJson.Default.BlockSecretRevealResponse, (request, _, cancellationToken) => answers.AnswerAsync(request, cancellationToken));
+        return answers;
+    }
+
     public Hold HoldDeviceEvents() => heldDeviceEvents = new Hold();
 
     public Hold HoldLogs() => heldLogs = new Hold();

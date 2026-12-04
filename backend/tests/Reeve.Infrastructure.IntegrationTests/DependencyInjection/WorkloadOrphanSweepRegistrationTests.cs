@@ -10,6 +10,7 @@ using Reeve.Application.Bootstrap;
 using Reeve.Infrastructure.Cluster.Units;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.Plugins.Workloads;
+using NSubstitute;
 using Xunit;
 using Reeve.Tests.Shared;
 
@@ -39,6 +40,7 @@ public sealed class WorkloadOrphanSweepRegistrationTests
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton<IConfiguration>(configuration);
+        services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
 
         services.AddSingleton<ISafeModeState>(new NotSafeMode());
         services.AddInfrastructure(configuration, new StubEnvironment());

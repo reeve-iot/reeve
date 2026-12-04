@@ -21,21 +21,22 @@ public sealed class PluginTypeDescriberTests : IDisposable
         var descriptor = new PluginTypeDescriber().Describe(new DescribeTypeRequest(PoolFixtureAssemblies.PathOf("PluginForPool"), "pool-fixture"));
 
         descriptor.PluginTypeId.Should().Be("pool-fixture");
-        descriptor.DisplayName.Should().Be("Pool fixture");
-        descriptor.Description.Should().NotBeNullOrWhiteSpace();
-        descriptor.Category.Should().Be(PluginCategory.InputOutput);
-        descriptor.ConfigurationSchema.Select(field => field.Name).Should().Equal("mode", "token");
-        var mode = descriptor.ConfigurationSchema[0];
+        var factory = descriptor.Factory!;
+        factory.DisplayName.Should().Be("Pool fixture");
+        factory.Description.Should().NotBeNullOrWhiteSpace();
+        factory.Category.Should().Be(PluginCategory.InputOutput);
+        factory.ConfigurationSchema.Select(field => field.Name).Should().Equal("mode", "token");
+        var mode = factory.ConfigurationSchema[0];
         mode.Type.Should().Be(PluginConfigFieldType.Select);
         mode.Sensitive.Should().BeFalse();
         mode.Options!.Select(option => option.Value).Should().Equal("ok", "throw", "hang");
-        descriptor.ConfigurationSchema[1].Sensitive.Should().BeTrue();
-        descriptor.DiscoveryMatchers.Should().ContainSingle();
-        descriptor.RequestedPermissions.Should().Equal("devices.read");
-        descriptor.RequestedDeviceTypes.Should().Equal("Switch");
-        descriptor.RequestedHosts.Should().Equal("example.org");
-        descriptor.DeploymentManifestJson.Should().BeNull();
-        descriptor.IsSystem.Should().BeFalse();
+        factory.ConfigurationSchema[1].Sensitive.Should().BeTrue();
+        factory.DiscoveryMatchers.Should().ContainSingle();
+        factory.RequestedPermissions.Should().Equal("devices.read");
+        factory.RequestedDeviceTypes.Should().Equal("Switch");
+        factory.RequestedHosts.Should().Equal("example.org");
+        factory.DeploymentManifestJson.Should().BeNull();
+        factory.IsSystem.Should().BeFalse();
     }
 
     [Fact]

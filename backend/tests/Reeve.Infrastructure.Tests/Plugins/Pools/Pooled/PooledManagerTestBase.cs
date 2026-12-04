@@ -84,7 +84,7 @@ public abstract class PooledManagerTestBase : PluginInstanceManagerExitTestCore
             new DescribeTypeRequest(PoolFixtureAssemblies.PathOf("PluginForPool"), FixtureTypeId));
         var withoutSecrets = described with
         {
-            ConfigurationSchema = described.ConfigurationSchema.Select(field => field with { Sensitive = false }).ToList(),
+            Factory = described.Factory! with { ConfigurationSchema = described.Factory!.ConfigurationSchema.Select(field => field with { Sensitive = false }).ToList() },
         };
         var store = Substitute.For<IPluginTypeDescriptorStore>();
         store.FindAsync(Arg.Any<string>(), FixtureTypeId, Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(withoutSecrets);

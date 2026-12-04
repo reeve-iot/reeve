@@ -39,7 +39,8 @@ resolved elsewhere, suspension or an expression port is refused alone, and its p
 [plugins](plugins.md#a-plugin-block-is-an-action-control-flow-belongs-to-the-host)). A refused built-in block fails
 startup and a plugin block the library refuses to describe is declined at plugin load. A plugin update replaces the
 plugin's whole set and never removes a block another owner holds. A block factory that cannot describe itself is dropped from the palette with an Error log.
-In safe mode no run starts.
+In safe mode no run starts, and none starts while a pooled plugin's blocks are not yet registered at boot (at most
+30 s).
 
 ### Every start passes one gate for switched-off workflows
 
@@ -352,8 +353,9 @@ variables.
 The library's sweep finds the runs a dead replica left behind. A recovered run is replayed from the start only when
 every block in its pinned definition, including every block inside a container, is idempotent. Otherwise it ends
 `Failed`. A replay that admission refuses is retried only for `RefusedReplayGiveUpAfterSeconds` after the run started,
-then ends `Failed` with `not_admitted`. Recovery does not run in safe mode. Retention deletes a terminal row after ninety
-days, so the journal reconciler first closes the open journal entries that row names.
+then ends `Failed` with `not_admitted`. Recovery does not run in safe mode, nor while a pooled plugin's blocks are not
+yet registered at boot. Retention deletes a terminal row after ninety days, so the journal reconciler first closes the
+open journal entries that row names.
 
 Structured workflow values pass through the library's bounded redaction, which masks sensitive keys at every depth. The
 engine checkpoint is never logged. Container deadlines are unset by default, because a guessed deadline can cut a branch

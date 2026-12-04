@@ -57,6 +57,18 @@ public sealed class PoolRegistrationTests
     }
 
     [Fact]
+    public async Task The_workflow_block_facade_scope_is_built_from_the_real_registration_with_the_pool_runtime()
+    {
+        await using var provider = BuildLeaseProvider();
+        await using var run = provider.CreateAsyncScope();
+
+        var facadeScope = run.ServiceProvider.GetRequiredService<Reeve.Infrastructure.Automations.Seams.WorkflowBlockFacadeScope>();
+
+        facadeScope.Runtime.Scopes.Should().BeOfType<PooledScopes>();
+        facadeScope.Runtime.Bindings.Should().BeSameAs(provider.GetRequiredService<PooledBindings>());
+    }
+
+    [Fact]
     public async Task A_pool_component_of_the_real_registration_runs_on_the_time_provider_of_the_container()
     {
         var clock = new FakeTimeProvider();

@@ -21,8 +21,8 @@ public sealed class PluginWireTests
     [Fact]
     public void A_type_descriptor_round_trips_with_schema_options_and_matchers()
     {
-        var descriptor = new PluginTypeDescriptor(
-            "reeve.demo", "Demo", "A demo plugin", PluginCategory.InputOutput,
+        var descriptor = new PluginTypeDescriptor("reeve.demo", new PluginFactoryDescriptor(
+            "Demo", "A demo plugin", PluginCategory.InputOutput,
             [
                 new PluginConfigField("host", "Host", PluginConfigFieldType.Text, true, false, "localhost", "The host"),
                 new PluginConfigField("mode", "Mode", PluginConfigFieldType.Select, false, false, "a", null)
@@ -32,13 +32,25 @@ public sealed class PluginWireTests
                 new PluginConfigField("token", "Token", PluginConfigFieldType.Password, true, true, null, null),
             ],
             [new PluginDiscoveryMatcher("mdns", new Dictionary<string, string> { ["service"] = "_demo._tcp" }, new Dictionary<string, string> { ["host"] = "x" })],
-            ["network"], ["Light"], ["*.example.com"], "{\"image\":\"demo\"}", false);
+            ["network"], ["Light"], ["*.example.com"], "{\"image\":\"demo\"}", false), new PluginPartsDescriptor([]));
 
         var read = RoundTrip(descriptor);
 
         read.Should().BeEquivalentTo(descriptor, options => options.ComparingRecordsByMembers());
-        read.ConfigurationSchema[2].Sensitive.Should().BeTrue();
-        read.ConfigurationSchema[1].Options.Should().HaveCount(2);
+        read.Factory!.ConfigurationSchema[2].Sensitive.Should().BeTrue();
+        read.Factory.ConfigurationSchema[1].Options.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public void A_block_only_descriptor_round_trips_without_a_factory()
+    {
+        var descriptor = PluginWireSamples.Entries()["PluginTypeDescriptor/blocks-only"].Value;
+
+        var read = RoundTrip((PluginTypeDescriptor)descriptor);
+
+        read.Factory.Should().BeNull();
+        read.Parts.Should().BeEquivalentTo(((PluginTypeDescriptor)descriptor).Parts, options => options.ComparingRecordsByMembers());
+        read.Parts.Blocks.Single().Inputs.Single().Sensitive.Should().BeTrue();
     }
 
     [Theory]

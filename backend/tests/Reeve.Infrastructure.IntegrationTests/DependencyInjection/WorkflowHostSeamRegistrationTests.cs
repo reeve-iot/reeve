@@ -78,11 +78,21 @@ public sealed class WorkflowHostSeamRegistrationTests
     [InlineData(typeof(IWorkflowRunStateStore), typeof(Reeve.Infrastructure.Workflows.WorkflowExecutionStateStore))]
     [InlineData(typeof(IWorkflowBlockSandbox), typeof(ReeveWorkflowBlockSandbox))]
     [InlineData(typeof(IWorkflowSuspensionStore), typeof(ReeveWorkflowSuspensionStore))]
-    public void A_seam_built_by_hand_resolves_to_Reeves_implementation(Type seam, Type expected)
+    public async Task A_seam_built_by_hand_resolves_to_Reeves_implementation(Type seam, Type expected)
     {
-        using var provider = Container();
+        await using var provider = Container();
 
         provider.GetRequiredService(seam).Should().BeOfType(expected);
+    }
+
+    [Fact]
+    public async Task The_engine_s_recovery_store_is_the_held_one()
+    {
+        await using var provider = Container();
+
+        provider.GetRequiredService<IWorkflowRunRecoveryStore>().Should().BeOfType<BootHeldRecoveryStore>();
+        provider.GetRequiredService<IWorkflowBootHold>().Should().BeSameAs(
+            provider.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsRegistrar>());
     }
 
     [Fact]
@@ -148,10 +158,10 @@ public sealed class WorkflowHostSeamRegistrationTests
     }
 
     [Fact]
-    public void The_seams_the_library_keeps_are_the_librarys_own()
+    public async Task The_seams_the_library_keeps_are_the_librarys_own()
     {
-        using var provider = Container();
-        using var scope = provider.CreateScope();
+        await using var provider = Container();
+        await using var scope = provider.CreateAsyncScope();
 
         scope.ServiceProvider.GetRequiredService<IWorkflowRunScopeFactory>()
             .Should().BeOfType<ReeveWorkflow.EntityFrameworkCore.EfWorkflowRunScopeFactory>();

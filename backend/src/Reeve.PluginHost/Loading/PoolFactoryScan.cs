@@ -2,6 +2,7 @@ using System.Reflection;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using ReeveWorkflow.Abstractions;
 
 namespace Reeve.PluginHost.Loading;
 
@@ -25,6 +26,20 @@ public static class PoolFactoryScan
         throw new PoolCallException(
             PluginCallCodes.TypeNotFound,
             $"The assembly {assembly.GetName().Name} exports no plugin type '{pluginTypeId}'. Exported types: {names}.");
+    }
+
+    public static IPluginFactory? FindOrNone(Assembly assembly, string pluginTypeId) =>
+        TypesAssignableTo(assembly, typeof(IPluginRegistration)).Length == 0 ? null : Find(assembly, pluginTypeId);
+
+    public static IReadOnlyList<IWorkflowBlockFactory> BlockFactories(Assembly assembly)
+    {
+        var factories = new List<IWorkflowBlockFactory>();
+        foreach (var type in TypesAssignableTo(assembly, typeof(IWorkflowBlockRegistration)))
+        {
+            factories.AddRange(Run(type, () => ((IWorkflowBlockRegistration)Activator.CreateInstance(type)!).GetWorkflowBlockFactories().ToArray()));
+        }
+
+        return factories;
     }
 
     internal static T Construct<T>(Type type)

@@ -12,7 +12,10 @@ internal sealed record PluginLoadResult(
     IReadOnlyList<IWorkflowBlockRegistration> WorkflowBlockRegistrations,
     IReadOnlyList<PluginAlertSubscriberType> SystemAlertSubscriberTypes,
     IReadOnlyList<ITriggerPluginRegistration> TriggerPluginRegistrations,
-    IReadOnlySet<string> InstancelessPluginTypeIds);
+    IReadOnlySet<string> InstancelessPluginTypeIds)
+{
+    public IReadOnlyList<Pools.Pooled.PooledBlockOwner> PooledBlockOwners { get; init; } = [];
+}
 
 internal sealed record PluginAlertSubscriberType(
     Type Type,

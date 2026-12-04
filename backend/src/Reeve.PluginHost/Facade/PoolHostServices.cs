@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 using Reeve.PluginAbstractions;
@@ -56,6 +57,14 @@ internal sealed class PoolHostServices : IPluginHostServices, IAsyncDisposable
 
     public T? TryGet<T>()
         where T : class => Facades.TryGet<T>();
+
+    internal Task<TResponse> CallHostAsync<TRequest, TResponse>(
+        string target,
+        TRequest request,
+        JsonTypeInfo<TRequest> requestInfo,
+        JsonTypeInfo<TResponse> responseInfo,
+        CancellationToken cancellationToken) =>
+        calls.CallAsync(target, request, requestInfo, responseInfo, cancellationToken);
 
     public async ValueTask DisposeAsync()
     {

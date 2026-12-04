@@ -9,5 +9,5 @@ internal static class PoolEndpointSets
     public static IReadOnlyList<IPoolInstanceEndpoints> All { get; } =
         [new PeerCallEndpoints(), new FeedInstanceEndpoints(), new LeaseInstanceEndpoints(), new ActionFlowEndpoints(), new ViewEndpoints(), new DiagnosticsEndpoints(), new RemovalEndpoints(), new DiscoveryEndpoints(), new OnboardingEndpoints(), new HttpEndpointEndpoints(), new CameraEndpoints()];
 
-    public static IReadOnlyList<IPoolTypeEndpoints> Types { get; } = [new FlowTypeEndpoints()];
+    public static IReadOnlyList<IPoolTypeEndpoints> Types { get; } = [new BlockTypeEndpoints(), new FlowTypeEndpoints()];
 }

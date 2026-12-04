@@ -14,6 +14,19 @@ internal static class PluginWireSamples
     private static readonly Guid InstanceId = Guid.Parse("0b9f6c34-8e1a-4d52-a7c3-5e2d9b1f4a68");
     private static readonly DateTimeOffset At = new(2026, 12, 2, 9, 15, 0, TimeSpan.Zero);
 
+    private static BlockTypeDescriptor Block()
+    {
+        var port = new BlockPortDescriptor("Value", "Value", "Collection<$T>", true, ["a", "b"], [new BlockScopeVariableDescriptor("item", "$T")], true);
+        return new BlockTypeDescriptor(
+            "reeve.demo.block", "Block", "A block", "Demo",
+            [port], [port],
+            [new BlockConfigFieldDescriptor("mode", "Mode", BlockConfigFieldType.Enum, true, "a", "The mode", ["a", "b"])],
+            true, true, "demo", true, true, true,
+            [new BlockTypeParameterDescriptor("T", ["Number"])],
+            [new BlockSubCanvasDescriptor("Body", [port], [port])],
+            true, true, true, "workflow");
+    }
+
     public static Dictionary<string, (object Value, JsonTypeInfo Info)> Entries()
     {
         var entries = new Dictionary<string, (object, JsonTypeInfo)>();
@@ -21,15 +34,16 @@ internal static class PluginWireSamples
         void Add<T>(string label, T value, JsonTypeInfo<T> info) where T : notnull =>
             entries.Add($"{typeof(T).Name}/{label}", (value, info));
 
-        var descriptor = new PluginTypeDescriptor(
-            "reeve.demo", "Demo", "A demo plugin", PluginCategory.InputOutput,
+        var descriptor = new PluginTypeDescriptor("reeve.demo", new PluginFactoryDescriptor(
+            "Demo", "A demo plugin", PluginCategory.InputOutput,
             [new PluginConfigField("host", "Host", PluginConfigFieldType.Text, true, false, "localhost", "The host")],
-            [], ["network"], ["Light"], ["*.example.com"], "{\"image\":\"demo\"}", false);
+            [], ["network"], ["Light"], ["*.example.com"], "{\"image\":\"demo\"}", false), new PluginPartsDescriptor([Block()]));
         var fan = new FanDevice(InstanceId, "src", "Fan", true, At, true) { ReportedKeys = new HashSet<string> { "isOn" } };
         var command = new DeviceCommand(DeviceType.Light, [DeviceCommandValue.Toggle("isOn", true)]);
 
         Add("populated", new DescribeTypeRequest("/plugins/demo.dll", "reeve.demo"), json.DescribeTypeRequest);
         Add("populated", descriptor, json.PluginTypeDescriptor);
+        Add("blocks-only", new PluginTypeDescriptor("reeve.demo", null, new PluginPartsDescriptor([Block()])), json.PluginTypeDescriptor);
         Add("populated", new ScopeGrant("reeve.demo", "/plugins/demo.dll", "ab12", "replica", ["network"], false, ["Light"], 2, ["devices"], null), json.ScopeGrant);
         Add("populated", new CreateInstanceRequest(InstanceId, Guid.NewGuid(), new Dictionary<string, string> { ["host"] = "x" }, new ScopeGrant("reeve.demo", "/plugins/demo.dll", "ab12", "replica", ["network"], false, ["Light"], 2, ["devices"], null)), json.CreateInstanceRequest);
         var facts = new InstanceFacts("mdns", "matter", "Matter", ["alpha", "beta"], 5, "1.2.3");
@@ -76,6 +90,14 @@ internal static class PluginWireSamples
         Add("populated", new ClearIssueRequest(InstanceId, "code", "subject"), json.ClearIssueRequest);
         Add("populated", new ProtectRequest(InstanceId, [1, 2, 3]), json.ProtectRequest);
         Add("populated", new ProtectResponse([1, 2, 3]), json.ProtectResponse);
+        var blockInputs = new Dictionary<string, JsonElement> { ["Text"] = JsonDocument.Parse("\"a\"").RootElement.Clone(), ["Count"] = JsonDocument.Parse("3").RootElement.Clone() };
+        Add("populated", new BlockExecuteRequest("reeve.demo.block", blockInputs, "node-1", InstanceId, InstanceId, ["Out"], InstanceId), json.BlockExecuteRequest);
+        Add("unaddressed", new BlockExecuteRequest("reeve.demo.block", new Dictionary<string, JsonElement>(), null, InstanceId, InstanceId, [], null), json.BlockExecuteRequest);
+        Add("populated", new BlockExecuteResponse(blockInputs), json.BlockExecuteResponse);
+        Add("empty", new BlockExecuteResponse(new Dictionary<string, JsonElement>()), json.BlockExecuteResponse);
+        Add("populated", new BlockSecretRevealRequest(InstanceId, InstanceId, "Headers"), json.BlockSecretRevealRequest);
+        Add("populated", new BlockSecretRevealResponse(new Dictionary<string, string> { ["Authorization"] = "plain" }), json.BlockSecretRevealResponse);
+        Add("unchanged", new BlockSecretRevealResponse(null), json.BlockSecretRevealResponse);
         return entries;
     }
 }
