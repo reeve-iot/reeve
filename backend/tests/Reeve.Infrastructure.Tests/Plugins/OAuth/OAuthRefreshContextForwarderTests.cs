@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Infrastructure.Plugins.OAuth;
 using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Instances;
 using Reeve.PluginHost.Loading;
 using Reeve.Tests.Shared;
@@ -69,7 +70,7 @@ public sealed class OAuthRefreshContextForwarderTests
     {
         var context = new PoolPluginLoadContext(PoolFixtureAssemblies.PathOf("PluginForPool"), "pool-oauth-scope-test");
         var slot = new PoolInstanceSlot(plugin.InstanceId, _ => { });
-        var instance = new PoolInstance(plugin.InstanceId, plugin, context, new QuietServices(), slot, forward);
+        var instance = new PoolInstance(plugin.InstanceId, plugin, context, new QuietServices(), slot, forward, new InstanceCapabilities([], new InstanceFacts(null, null, null)));
         slot.Publish(instance);
         await instance.StartAsync(TimeProvider.System, CancellationToken.None);
         await instance.StopAsync(CancellationToken.None);

@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Infrastructure.Plugins;
@@ -21,7 +22,7 @@ public sealed class PooledBlockDescribeFaultTests
         var store = Substitute.For<IPluginTypeDescriptorStore>();
         var types = new PooledPluginTypes(
             store, rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time,
-            Options.Create(new PluginPoolsOptions { Default = { Types = [PooledRig.FixtureTypeId] } }), PooledEgressParts.WithoutGates);
+            Options.Create(new PluginPoolsOptions { Default = { Types = [PooledRig.FixtureTypeId] } }), PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, Options.Create(new PluginsOptions()), PooledTestBudgets.Defaults);
         var path = PoolFixtureAssemblies.PathOf("PluginForPool");
         Environment.SetEnvironmentVariable("POOL_BLOCK_METADATA_MARK", "set");
         try

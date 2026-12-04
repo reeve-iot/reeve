@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Discovery;
@@ -14,7 +15,10 @@ internal sealed class PooledPluginFactory(
     PoolCalls calls,
     PooledBindings bindings,
     TimeProvider timeProvider,
-    PoolEgressAccess egress) : IPluginFactory, IPluginCapabilitySource
+    PoolEgressAccess egress,
+    ILoggerFactory loggerFactory,
+    TimeSpan contractBound,
+    PooledCallBudgets budgets) : IPluginFactory, IPluginCapabilitySource
 {
     private readonly PluginFactoryDescriptor factory = descriptor.Factory
         ?? throw new PooledPluginCallException(
@@ -44,7 +48,7 @@ internal sealed class PooledPluginFactory(
     public bool IsSystem => factory.IsSystem;
 
     public IReevePlugin Create(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host) =>
-        new PooledPlugin(instanceId, descriptor.PluginTypeId, assemblyPath, assemblySha256, config, host, replicas, calls, bindings, timeProvider, egress);
+        new PooledPlugin(instanceId, descriptor.PluginTypeId, assemblyPath, assemblySha256, config, host, replicas, calls, bindings, timeProvider, egress, loggerFactory, contractBound, budgets);
 
     public T? TryGetCapability<T>()
         where T : class => null;

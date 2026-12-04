@@ -104,8 +104,20 @@ internal sealed class PoolRig : IAsyncDisposable
     public Task<CreateInstanceResponse> CreateAsync(CreateInstanceRequest request, CancellationToken cancellationToken = default) =>
         CallAsync(LifecycleTargets.Create, request, PoolPluginJson.Default.CreateInstanceRequest, PoolPluginJson.Default.CreateInstanceResponse, null, cancellationToken);
 
-    public Task<PluginHealthReport> StartInstanceAsync(Guid instanceId, CancellationToken cancellationToken = default) =>
-        CallAsync(LifecycleTargets.Start, new InstanceRef(instanceId), PoolPluginJson.Default.InstanceRef, PoolPluginJson.Default.PluginHealthReport, null, cancellationToken);
+    public async Task<PluginHealthReport> StartInstanceAsync(Guid instanceId, CancellationToken cancellationToken = default) =>
+        (await StartWithMenuAsync(instanceId, cancellationToken)).Health;
+
+    public Task<StartInstanceResponse> StartWithMenuAsync(Guid instanceId, CancellationToken cancellationToken = default) =>
+        CallAsync(LifecycleTargets.Start, new InstanceRef(instanceId), PoolPluginJson.Default.InstanceRef, PoolPluginJson.Default.StartInstanceResponse, null, cancellationToken);
+
+    public Task<InstanceMenu> MenuAsync(Guid instanceId, CancellationToken cancellationToken = default) =>
+        CallAsync(LifecycleTargets.Menu, new InstanceRef(instanceId), PoolPluginJson.Default.InstanceRef, PoolPluginJson.Default.InstanceMenu, null, cancellationToken);
+
+    public CreateInstanceRequest BareCreateRequest(Guid instanceId)
+    {
+        var request = CreateRequest(instanceId);
+        return request with { Grant = request.Grant with { PluginTypeId = "pool-fixture-bare" } };
+    }
 
     public Task<PluginHealthReport> HealthAsync(Guid instanceId, TimeSpan? deadline = null, CancellationToken cancellationToken = default) =>
         CallAsync(LifecycleTargets.Health, new InstanceRef(instanceId), PoolPluginJson.Default.InstanceRef, PoolPluginJson.Default.PluginHealthReport, deadline, cancellationToken);
@@ -194,10 +206,10 @@ internal sealed class PoolRig : IAsyncDisposable
     public ScopeGrant ScopeGrantOf(string assemblySha256, string pluginTypeId = "pool-fixture", string? assemblyPath = null) =>
         new(pluginTypeId, assemblyPath ?? PoolFixtureAssemblies.PathOf("PluginForPool"), assemblySha256, ReplicaId, [], true, [], 0, [], null);
 
-    public Task<PoolEmpty> OpenScopeAsync(Guid bindingId, string assemblySha256 = "sha-1", string pluginTypeId = "pool-fixture", string? assemblyPath = null, CancellationToken cancellationToken = default) =>
+    public Task<PoolEmpty> OpenScopeAsync(Guid bindingId, string assemblySha256 = "sha-1", string pluginTypeId = "pool-fixture", string? assemblyPath = null, CancellationToken cancellationToken = default, Guid? subjectId = null, IReadOnlyList<string>? facades = null) =>
         CallAsync(
             ScopeTargets.Open,
-            new OpenScopeRequest(bindingId, Guid.NewGuid(), ScopeGrantOf(assemblySha256, pluginTypeId, assemblyPath)),
+            new OpenScopeRequest(bindingId, subjectId ?? Guid.NewGuid(), ScopeGrantOf(assemblySha256, pluginTypeId, assemblyPath) with { Facades = facades ?? [] }),
             PoolPluginJson.Default.OpenScopeRequest,
             PoolProtocolJson.Default.PoolEmpty,
             null,

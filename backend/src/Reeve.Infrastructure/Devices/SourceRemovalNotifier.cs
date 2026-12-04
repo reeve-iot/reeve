@@ -80,6 +80,11 @@ public sealed class SourceRemovalNotifier(
 
     public async Task<string?> DescribeAsync(RemovedDeviceSource source, CancellationToken cancellationToken)
     {
+        if (PluginCapabilities.Of<IDeviceSourceRemovalHandler>(plugins.GetPlugin(source.PluginInstanceId)) is IAsyncSourceRemovalDescriber describer)
+        {
+            return await DescribeThroughAsync(describer, source, cancellationToken).ConfigureAwait(false);
+        }
+
         Task<string?> call;
         using (ExecutionContext.SuppressFlow())
         {
@@ -91,6 +96,22 @@ public sealed class SourceRemovalNotifier(
             return await call.WaitAsync(DescribeBound, time, cancellationToken).ConfigureAwait(false);
         }
         catch (TimeoutException)
+        {
+            logger.LogWarning("Plugin instance {InstanceId} did not describe the removal of source {SourceId} within {Bound}; no notice is shown for it.",
+                source.PluginInstanceId, source.ExternalId, DescribeBound);
+            return null;
+        }
+    }
+
+    private async Task<string?> DescribeThroughAsync(IAsyncSourceRemovalDescriber describer, RemovedDeviceSource source, CancellationToken cancellationToken)
+    {
+        using var bound = new CancellationTokenSource(DescribeBound, time);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(bound.Token, cancellationToken);
+        try
+        {
+            return await SourceRemovalNotices.DescribeAsync(describer, source.PluginInstanceId, source.ExternalId, logger, linked.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (bound.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
             logger.LogWarning("Plugin instance {InstanceId} did not describe the removal of source {SourceId} within {Bound}; no notice is shown for it.",
                 source.PluginInstanceId, source.ExternalId, DescribeBound);

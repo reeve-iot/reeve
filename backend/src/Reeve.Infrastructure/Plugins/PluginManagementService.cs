@@ -64,6 +64,7 @@ public sealed class PluginManagementService(
     Reeve.Application.Workloads.IWorkloadProviderSwitchGate providerSwitchGate,
     Runtime.PluginRuntimeRecords runtimeRecords,
     IDeploymentCapabilities capabilities,
+    Reeve.Infrastructure.Plugins.Flows.IPluginFlows flows,
     Reeve.Infrastructure.Plugins.Wasm.IWasmRegistryReconciler? wasmRegistryReconciler = null,
     IPluginInstalledArtifactDeleter? artifactDeleter = null,
     ILogger<PluginManagementService>? logger = null,
@@ -1620,24 +1621,21 @@ public sealed class PluginManagementService(
                 PluginInstanceActionKind.TestNotification, "Send test", []));
         }
 
-        if (PluginCapabilities.Of<Reeve.PluginAbstractions.Actions.IInstanceActionFlowProvider>(plugin) is { } afp)
+        try
         {
-            try
+            foreach (var entry in flows.Actions(instanceId))
             {
-                foreach (var f in afp.InstanceActionFlows)
+                actions.Add(new PluginInstanceActionDescriptor(
+                    PluginInstanceActionKind.Flow, entry.Label, [], ActionId: entry.ActionId)
                 {
-                    actions.Add(new PluginInstanceActionDescriptor(
-                        PluginInstanceActionKind.Flow, f.Label, [], ActionId: f.ActionId)
-                    {
-                        RequiredClientCapability = f.RequiredClientCapability,
-                    });
-                }
+                    RequiredClientCapability = entry.RequiredClientCapability,
+                });
             }
-            catch (Exception ex)
-            {
-                logger.LogWarning("Plugin instance {InstanceId} InstanceActionFlows getter threw {ExceptionType}; omitting flow actions.",
-                    instanceId, ex.GetType().Name);
-            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning("Plugin instance {InstanceId} InstanceActionFlows getter threw {ExceptionType}; omitting flow actions.",
+                instanceId, ex.GetType().Name);
         }
         return actions;
     }

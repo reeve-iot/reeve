@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
 using Reeve.PluginAbstractions;
@@ -13,7 +14,10 @@ internal sealed class PooledPluginTypes(
     PooledBindings bindings,
     TimeProvider timeProvider,
     IOptions<PluginPoolsOptions> options,
-    PoolEgressAccess egress) : IPooledPluginTypes
+    PoolEgressAccess egress,
+    ILoggerFactory loggerFactory,
+    IOptions<PluginsOptions> pluginsOptions,
+    PooledCallBudgets budgets) : IPooledPluginTypes
 {
     public static readonly TimeSpan DescribeBudget = TimeSpan.FromSeconds(30);
 
@@ -25,7 +29,7 @@ internal sealed class PooledPluginTypes(
     {
         var hash = await PluginAssemblyHash.ComputeAsync(assemblyPath, cancellationToken).ConfigureAwait(false);
         var descriptor = await DescriptorAsync(pluginTypeId, assemblyPath, hash, cancellationToken).ConfigureAwait(false);
-        return new PooledPluginFactory(descriptor, assemblyPath, hash, replicas, calls, bindings, timeProvider, egress);
+        return new PooledPluginFactory(descriptor, assemblyPath, hash, replicas, calls, bindings, timeProvider, egress, loggerFactory, TimeSpan.FromSeconds(pluginsOptions.Value.Diagnostics.CollectTimeoutSeconds), budgets);
     }
 
     public async Task<PluginPartsDescriptor> ResolvePartsAsync(string pluginTypeId, string assemblyPath, CancellationToken cancellationToken)

@@ -14,6 +14,8 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Cluster;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Diagnostics;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Plugins;
 
@@ -180,6 +182,14 @@ public sealed class PluginDiagnosticsService(
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
+        }
+        catch (PooledPluginCallException ex) when (ex.Code == PoolCallCodes.ResponseTooLarge)
+        {
+            sw.Stop();
+            logger.LogWarning(
+                "Plugin instance {InstanceId}: the pool's pluginCustomData answer does not fit into a frame. Returning too_large envelope.",
+                instanceId);
+            return new Dictionary<string, object?> { ["_error"] = "too_large" };
         }
         catch (Exception ex)
         {

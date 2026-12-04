@@ -258,6 +258,75 @@ public sealed class SourceRemovalNotifierTests
         release.Set();
     }
 
+    [Fact]
+    public async Task A_pooled_handler_is_described_through_its_async_member_within_the_describe_bound()
+    {
+        var plugin = new AsyncPlugin { Sync = _ => "the synchronous member", Async = (_, token) => Task.Delay(Timeout.Infinite, token).ContinueWith<string?>(_ => null, TaskScheduler.Default) };
+        plugins.GetPlugin(InstanceA).Returns(plugin);
+
+        var pending = notifier.DescribeAsync(new(InstanceA, "a-1"), CancellationToken.None);
+        await plugin.Entered.Task.WaitAsync(TimeSpan.FromSeconds(60));
+        pending.IsCompleted.Should().BeFalse("the bound has not passed");
+        plugin.Cancelled.Should().BeFalse();
+        time.Advance(SourceRemovalNotifier.DescribeBound + TimeSpan.FromMilliseconds(1));
+
+        (await pending.WaitAsync(TimeSpan.FromSeconds(60))).Should().BeNull();
+        plugin.Cancelled.Should().BeTrue("the pool call is cancelled at the bound");
+        plugin.SyncCalls.Should().Be(0);
+        logger.Messages.Should().ContainSingle().Which.Should().Contain(InstanceA.ToString()).And.Contain("a-1");
+    }
+
+    [Fact]
+    public async Task A_pooled_handler_that_answers_in_time_gives_its_notice()
+    {
+        plugins.GetPlugin(InstanceA).Returns(new AsyncPlugin { Async = (sourceId, _) => Task.FromResult<string?>($"Removes {sourceId}") });
+
+        (await notifier.DescribeAsync(new(InstanceA, "a-1"), CancellationToken.None)).Should().Be("Removes a-1");
+    }
+
+    [Fact]
+    public async Task A_pooled_notice_is_trimmed_and_cut_as_an_in_process_one()
+    {
+        plugins.GetPlugin(InstanceA).Returns(new AsyncPlugin { Async = (_, _) => Task.FromResult<string?>("  " + new string('x', 5000)) });
+        plugins.GetPlugin(InstanceB).Returns(new AsyncPlugin { Async = (_, _) => Task.FromResult<string?>("   ") });
+
+        (await notifier.DescribeAsync(new(InstanceA, "a-1"), CancellationToken.None)).Should().HaveLength(SourceRemovalNotices.MaxLength).And.MatchRegex("^x+$");
+        (await notifier.DescribeAsync(new(InstanceB, "b-1"), CancellationToken.None)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_pooled_handler_that_fails_to_describe_gives_no_notice_and_is_logged_as_an_in_process_one()
+    {
+        plugins.GetPlugin(InstanceA).Returns(new AsyncPlugin { Async = (_, _) => throw new InvalidOperationException("the pool is gone") });
+
+        (await notifier.DescribeAsync(new(InstanceA, "a-1"), CancellationToken.None)).Should().BeNull();
+
+        logger.Messages.Should().ContainSingle().Which.Should().Contain(InstanceA.ToString()).And.Contain("a-1").And.Contain(nameof(InvalidOperationException)).And.NotContain("the pool is gone");
+    }
+
+    [Fact]
+    public async Task A_pooled_describe_honours_the_callers_own_cancellation()
+    {
+        var plugin = new AsyncPlugin { Async = (_, token) => Task.Delay(Timeout.Infinite, token).ContinueWith<string?>(_ => null, TaskScheduler.Default) };
+        plugins.GetPlugin(InstanceA).Returns(plugin);
+        using var caller = new CancellationTokenSource();
+
+        var pending = notifier.DescribeAsync(new(InstanceA, "a-1"), caller.Token);
+        await plugin.Entered.Task.WaitAsync(TimeSpan.FromSeconds(60));
+        caller.Cancel();
+
+        await pending.Invoking(task => task.WaitAsync(TimeSpan.FromSeconds(60))).Should().ThrowAsync<OperationCanceledException>();
+        logger.Messages.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_handler_that_is_not_pooled_is_described_as_before()
+    {
+        plugins.GetPlugin(InstanceA).Returns(new RecordingPlugin { Notice = sourceId => $"  Leaves with {sourceId}  " });
+
+        (await notifier.DescribeAsync(new(InstanceA, "a-1"), CancellationToken.None)).Should().Be("Leaves with a-1");
+    }
+
     private sealed class CapturingLogger : ILogger<SourceRemovalNotifier>
     {
         private readonly List<string> messages = [];
@@ -308,6 +377,39 @@ public sealed class SourceRemovalNotifierTests
             if (Fail) throw new InvalidOperationException("the adapter is unreachable");
         }
 
+        public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        public PluginHealthReport GetHealth() => new(PluginHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch);
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class AsyncPlugin : IReevePlugin, IDeviceSourceRemovalHandler, IAsyncSourceRemovalDescriber
+    {
+        private int syncCalls;
+        private int cancelled;
+
+        public Func<string, string?> Sync { get; init; } = _ => null;
+        public Func<string, CancellationToken, Task<string?>> Async { get; init; } = (_, _) => Task.FromResult<string?>(null);
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int SyncCalls => Volatile.Read(ref syncCalls);
+        public bool Cancelled => Volatile.Read(ref cancelled) == 1;
+
+        public string? DescribeSourceRemoval(string sourceId)
+        {
+            Interlocked.Increment(ref syncCalls);
+            return Sync(sourceId);
+        }
+
+        public async Task<string?> DescribeAsync(string sourceId, CancellationToken cancellationToken)
+        {
+            Entered.TrySetResult();
+            cancellationToken.Register(() => Volatile.Write(ref cancelled, 1));
+            var text = await Async(sourceId, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            return text;
+        }
+
+        public Task OnSourcesRemovedAsync(DeviceSourcesRemovedNotice notice, CancellationToken cancellationToken) => Task.CompletedTask;
         public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
         public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
         public PluginHealthReport GetHealth() => new(PluginHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch);

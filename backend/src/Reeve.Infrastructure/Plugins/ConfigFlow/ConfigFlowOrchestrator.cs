@@ -16,6 +16,7 @@ using Reeve.Contracts;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Secrets;
+using Reeve.Infrastructure.Plugins.Flows;
 using Reeve.Infrastructure.Plugins.OAuth;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Actions;
@@ -54,6 +55,7 @@ public sealed class ConfigFlowOrchestrator(
     Reeve.Application.Authorization.IAuthorizationService authorizationService,
     IConfigFlowEndNotifier endNotifier,
     IDeploymentCapabilities deploymentCapabilities,
+    IPluginFlows flows,
     TimeProvider? timeProvider = null) : IConfigFlowOrchestrator
 {
     private readonly TimeProvider time = timeProvider ?? TimeProvider.System;
@@ -154,9 +156,14 @@ public sealed class ConfigFlowOrchestrator(
         var factory = await ResolveTypeAsync(pluginTypeId, ct)
             ?? throw new ArgumentException($"Plugin type '{pluginTypeId}' not found.", nameof(pluginTypeId));
 
-        var flowFactory = PluginCapabilities.Of<IConfigFlowFactory>(factory);
-        var startStep = flowFactory?.StartStep
-            ?? throw new InvalidOperationException($"Plugin '{pluginTypeId}' does not support config flows.");
+        var pendingInstanceId = Guid.NewGuid();
+        var startAnswer = await flows.ConfigStartAsync(pluginTypeId, factory, pendingInstanceId, ct);
+        if (startAnswer.Lookup != FlowLookup.Found)
+        {
+            throw new InvalidOperationException($"Plugin '{pluginTypeId}' does not support config flows.");
+        }
+
+        var startStep = startAnswer.Value!;
 
         await RefuseIfAtFlowCapAsync(userId, ct);
 
@@ -168,7 +175,6 @@ public sealed class ConfigFlowOrchestrator(
             sensitiveByStep[startStep.Id] = startSecrets;
         }
 
-        var pendingInstanceId = Guid.NewGuid();
         var resolvedStartStep = await ResolveOAuth2StepAsync(startStep, flowId, userId, pluginTypeId, pendingInstanceId, ct);
 
         var nowUtc = DateTimeOffset.UtcNow;
@@ -229,13 +235,9 @@ public sealed class ConfigFlowOrchestrator(
         }
 
         var factory = await ResolveTypeAsync(state.PluginTypeId, ct);
-        var flowFactory = PluginCapabilities.Of<IConfigFlowFactory>(factory);
-        if (flowFactory is null)
+        if (factory is null)
         {
-            await CleanUpFlowAsync(state, userId, ct);
-            await auditWriter.WriteAsync(new AuditEntry(userId, "plugin.configflow.crashed", "ConfigFlow", null,
-                new { flowId, pluginTypeId = state.PluginTypeId, stepId, reason = "factory-missing" }), ct);
-            return new ConfigFlowSubmitResult.Error("Plugin no longer supports config flows.");
+            return await EndSubmitWithoutConfigFlowAsync(state, userId, flowId, stepId, ct);
         }
 
         var sensitiveFieldsForStep = SensitiveFieldsForSubmit(state, stepId);
@@ -309,14 +311,16 @@ public sealed class ConfigFlowOrchestrator(
                 PendingPluginInstanceId = state.PendingPluginInstanceId,
             };
 
-            ConfigFlowResult pluginResult;
+            FlowAnswer<ConfigFlowResult> pluginAnswer;
             var submitTimeoutMs = EffectiveSubmitTimeoutMs(opts, state.CurrentStepMode);
             using var timeoutCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(submitTimeoutMs), time);
             using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct, timeoutCts.Token);
-            Task<ConfigFlowResult>? submitTask = null;
+            Task<FlowAnswer<ConfigFlowResult>>? submitTask = null;
             try
             {
-                submitTask = flowFactory.SubmitAsync(stepId, decryptedCurrentAnswers, context, linkedCts.Token);
+                submitTask = flows.ConfigSubmitAsync(
+                    factory, stepId, decryptedCurrentAnswers, context, pendingInstanceId,
+                    TimeSpan.FromMilliseconds(submitTimeoutMs), linkedCts.Token);
 
                 var delayTask = Task.Delay(TimeSpan.FromMilliseconds(submitTimeoutMs), time, ct);
                 var winner = await Task.WhenAny(submitTask, delayTask);
@@ -334,7 +338,7 @@ public sealed class ConfigFlowOrchestrator(
                     return await HandleTimeoutAsync(state, userId, stepId, flowId);
                 }
 
-                pluginResult = await submitTask;
+                pluginAnswer = await submitTask;
             }
             catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested)
             {
@@ -362,6 +366,13 @@ public sealed class ConfigFlowOrchestrator(
                 if (!abandoned) await DisposeHostServicesAsync(hostSvcs);
             }
 
+            if (pluginAnswer.Lookup != FlowLookup.Found)
+            {
+                return await EndSubmitWithoutConfigFlowAsync(state, userId, flowId, stepId, ct);
+            }
+
+            var pluginResult = pluginAnswer.Value!;
+
             return await ApplyPluginResultAsync(state, stepId, answersToStore, pluginResult, userId, oauthResult, ct,
                 decryptedPriorAnswers, decryptedCurrentAnswers);
         }
@@ -382,19 +393,6 @@ public sealed class ConfigFlowOrchestrator(
     {
         var instanceId = state.ActionFlowInstanceId ?? Guid.Empty;
         var actionId = state.ActionId ?? string.Empty;
-
-        IInstanceActionFlow flow;
-        try
-        {
-            flow = ResolveActionFlow(instanceId, actionId);
-        }
-        catch (ArgumentException)
-        {
-            await CleanUpFlowAsync(state, userId, ct);
-            await auditWriter.WriteAsync(ConfigFlowAudit.End(userId, "crashed", state,
-                new { flowId, pluginTypeId = state.PluginTypeId, stepId, reason = "action-flow-unavailable" }), ct);
-            return new ConfigFlowSubmitResult.Error("The plugin action is no longer available. Please try again.");
-        }
 
         var sensitiveFieldsForStep = SensitiveFieldsForSubmit(state, stepId);
         var answersToStore = EncryptAnswers(answers, sensitiveFieldsForStep);
@@ -423,14 +421,16 @@ public sealed class ConfigFlowOrchestrator(
             HostServices = hostSvcs,
         };
 
-        ConfigFlowResult pluginResult;
+        FlowAnswer<ConfigFlowResult> pluginAnswer;
         var submitTimeoutMs = EffectiveSubmitTimeoutMs(opts, state.CurrentStepMode);
         using var timeoutCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(submitTimeoutMs), time);
         using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct, timeoutCts.Token);
-        Task<ConfigFlowResult>? submitTask = null;
+        Task<FlowAnswer<ConfigFlowResult>>? submitTask = null;
         try
         {
-            submitTask = flow.SubmitAsync(stepId, decryptedCurrentAnswers, context, linkedCts.Token);
+            submitTask = flows.ActionSubmitAsync(
+                state.PluginTypeId, stepId, decryptedCurrentAnswers, context,
+                TimeSpan.FromMilliseconds(submitTimeoutMs), linkedCts.Token);
 
             var delayTask = Task.Delay(TimeSpan.FromMilliseconds(submitTimeoutMs), time, ct);
             var winner = await Task.WhenAny(submitTask, delayTask);
@@ -447,7 +447,7 @@ public sealed class ConfigFlowOrchestrator(
                 return await HandleTimeoutAsync(state, userId, stepId, flowId);
             }
 
-            pluginResult = await submitTask;
+            pluginAnswer = await submitTask;
         }
         catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested)
         {
@@ -475,6 +475,15 @@ public sealed class ConfigFlowOrchestrator(
             if (!abandoned) await DisposeHostServicesAsync(hostSvcs);
         }
 
+        if (pluginAnswer.Lookup != FlowLookup.Found)
+        {
+            await CleanUpFlowAsync(state, userId, ct);
+            await auditWriter.WriteAsync(ConfigFlowAudit.End(userId, "crashed", state,
+                new { flowId, pluginTypeId = state.PluginTypeId, stepId, reason = "action-flow-unavailable" }), ct);
+            return new ConfigFlowSubmitResult.Error("The plugin action is no longer available. Please try again.");
+        }
+
+        var pluginResult = pluginAnswer.Value!;
         return await ApplyPluginResultAsync(state, stepId, answersToStore, pluginResult, userId, oauthResult: null, ct);
     }
 
@@ -532,10 +541,16 @@ public sealed class ConfigFlowOrchestrator(
 
         var factory = await ResolveTypeAsync(current.PluginTypeId, ct)
             ?? throw new ArgumentException($"Plugin type '{current.PluginTypeId}' not found.", nameof(instanceId));
-        var flowFactory = PluginCapabilities.Of<IConfigFlowFactory>(factory)
-            ?? throw new InvalidOperationException($"Plugin '{current.PluginTypeId}' does not support config flows.");
-        var startStep = flowFactory.StartStep
-            ?? throw new InvalidOperationException($"Plugin '{current.PluginTypeId}' does not declare a StartStep.");
+        var pendingInstanceId = Guid.NewGuid();
+        var startAnswer = await flows.ConfigStartAsync(current.PluginTypeId, factory, pendingInstanceId, ct);
+        if (startAnswer.Lookup != FlowLookup.Found)
+        {
+            throw new InvalidOperationException(startAnswer.Lookup == FlowLookup.NoStartStep
+                ? $"Plugin '{current.PluginTypeId}' does not declare a StartStep."
+                : $"Plugin '{current.PluginTypeId}' does not support config flows.");
+        }
+
+        var startStep = startAnswer.Value!;
 
         await RefuseIfAtFlowCapAsync(userId, ct);
 
@@ -563,7 +578,6 @@ public sealed class ConfigFlowOrchestrator(
             [OptionsFlow.PriorAnswersKey] = priorAnswers,
         };
 
-        var pendingInstanceId = Guid.NewGuid();
         var resolvedStartStep = await ResolveOAuth2StepAsync(startStep, flowId, userId, current.PluginTypeId, pendingInstanceId, ct);
 
         var nowUtc = DateTimeOffset.UtcNow;
@@ -618,11 +632,15 @@ public sealed class ConfigFlowOrchestrator(
     {
         _ = await pluginManagementService.GetInstanceAsync(userId, instanceId, ct);
 
-        var flow = ResolveActionFlow(instanceId, actionId);
+        var startAnswer = await flows.ActionStartAsync(instanceId, actionId, ct);
+        if (startAnswer.Lookup != FlowLookup.Found)
+        {
+            throw ActionFlowUnavailable(startAnswer.Lookup, instanceId, actionId);
+        }
+
+        var startStep = startAnswer.Value!;
         var pluginTypeId = pluginInstanceManager.GetPluginTypeId(instanceId)
             ?? throw new ArgumentException($"Plugin instance '{instanceId}' is not running.", nameof(instanceId));
-
-        var startStep = flow.StartStep;
 
         if (startStep.Mode == ConfigFlowStepMode.OAuth2)
         {
@@ -715,20 +733,23 @@ public sealed class ConfigFlowOrchestrator(
         }
     }
 
-    private IInstanceActionFlow ResolveActionFlow(Guid instanceId, string actionId)
+    private static Exception ActionFlowUnavailable(FlowLookup lookup, Guid instanceId, string actionId) => lookup switch
     {
-        var plugin = pluginInstanceManager.GetPlugin(instanceId)
-            ?? throw new ArgumentException($"Plugin instance '{instanceId}' is not running.", nameof(instanceId));
-        if (PluginCapabilities.Of<IInstanceActionFlowProvider>(plugin) is not { } provider)
-        {
-            throw new ArgumentException(
-                $"Plugin instance '{instanceId}' does not expose instance action flows.", nameof(instanceId));
-        }
-        var flow = provider.InstanceActionFlows.FirstOrDefault(
-            f => string.Equals(f.ActionId, actionId, StringComparison.Ordinal));
-        return flow
-            ?? throw new ArgumentException(
-                $"Plugin instance '{instanceId}' has no action flow '{actionId}'.", nameof(actionId));
+        FlowLookup.NotRunning => new ArgumentException($"Plugin instance '{instanceId}' is not running.", nameof(instanceId)),
+        FlowLookup.NoFlows => new ArgumentException(
+            $"Plugin instance '{instanceId}' does not expose instance action flows.", nameof(instanceId)),
+        FlowLookup.UnknownFlow => new ArgumentException(
+            $"Plugin instance '{instanceId}' has no action flow '{actionId}'.", nameof(actionId)),
+        _ => new InvalidOperationException($"An action flow start was answered with the unexpected lookup {lookup}."),
+    };
+
+    private async Task<ConfigFlowSubmitResult> EndSubmitWithoutConfigFlowAsync(
+        ConfigFlowState state, Guid userId, string flowId, string stepId, CancellationToken ct)
+    {
+        await CleanUpFlowAsync(state, userId, ct);
+        await auditWriter.WriteAsync(new AuditEntry(userId, "plugin.configflow.crashed", "ConfigFlow", null,
+            new { flowId, pluginTypeId = state.PluginTypeId, stepId, reason = "factory-missing" }), ct);
+        return new ConfigFlowSubmitResult.Error("Plugin no longer supports config flows.");
     }
 
     private async Task<ConfigFlowSubmitResult> HandleTimeoutAsync(
@@ -755,7 +776,7 @@ public sealed class ConfigFlowOrchestrator(
     }
 
     private void ObserveAbandonedSubmitTask(
-        Task<ConfigFlowResult> submitTask, string flowId, string stepId, IPluginHostServices hostSvcs)
+        Task submitTask, string flowId, string stepId, IPluginHostServices hostSvcs)
     {
         Interlocked.Increment(ref abandonedObservers);
         _ = submitTask
@@ -764,7 +785,7 @@ public sealed class ConfigFlowOrchestrator(
             .ContinueWith(static r => r.Exception, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously);
     }
 
-    private async Task LogThenReleaseAsync(Task<ConfigFlowResult> t, string flowId, string stepId, IPluginHostServices hostSvcs)
+    private async Task LogThenReleaseAsync(Task t, string flowId, string stepId, IPluginHostServices hostSvcs)
     {
         try
         {

@@ -147,6 +147,7 @@ public sealed class ConfigFlowHardTimeoutTests(ITestOutputHelper output)
             Substitute.For<Reeve.Application.Authorization.IAuthorizationService>(),
             Substitute.For<IConfigFlowEndNotifier>(),
             Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All,
+            new Reeve.Infrastructure.Plugins.Flows.InProcessPluginFlows(registry, instanceManager),
             time);
     }
 

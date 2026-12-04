@@ -13,6 +13,8 @@ internal static class PooledCallFailures
         _ => new PooledPluginCallException(exception.Code, exception.Message, exception.Data),
     };
 
+    public static PooledPluginCallException Malformed(string message) => new(PoolCallCodes.MalformedResponse, message);
+
     public static PooledPluginCallException PoolNotRunningForResolve(string message) => new(PluginCallCodes.PoolNotRunning, message);
 
     public static PooledPluginCallException PoolNotRunning() =>

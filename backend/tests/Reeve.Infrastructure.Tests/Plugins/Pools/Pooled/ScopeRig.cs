@@ -40,8 +40,11 @@ internal sealed class ScopeRig : IAsyncDisposable
     private readonly List<PooledScope> opened = [];
     private readonly TaskCompletionSource<TypeReleaseRequest> firstRelease = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    private ScopeRig(PooledEgressParts parts, string[] listed)
+    private readonly Action<PoolSession>? extraTargets;
+
+    private ScopeRig(PooledEgressParts parts, string[] listed, Action<PoolSession>? extraTargets)
     {
+        this.extraTargets = extraTargets;
         Parts = parts;
         Cleanup = new RecordingCleanup();
         Handles = new PooledHandles(new FakeTimeProvider(), NullLogger<PooledHandles>.Instance);
@@ -113,9 +116,11 @@ internal sealed class ScopeRig : IAsyncDisposable
 
     public RecordingPoolCaller Calls => CallerOf(Replica);
 
-    public static async Task<ScopeRig> StartAsync(params string[] listed)
+    public static Task<ScopeRig> StartAsync(params string[] listed) => StartAsync(null, listed);
+
+    public static async Task<ScopeRig> StartAsync(Action<PoolSession>? extraTargets, params string[] listed)
     {
-        var rig = new ScopeRig(await PooledEgressParts.StartAsync(), listed.Length == 0 ? [TypeId] : listed);
+        var rig = new ScopeRig(await PooledEgressParts.StartAsync(), listed.Length == 0 ? [TypeId] : listed, extraTargets);
         await rig.Supervisor.StartAsync();
         await rig.PublishAsync(1);
         return rig;
@@ -246,6 +251,7 @@ internal sealed class ScopeRig : IAsyncDisposable
             Reached.Enqueue((poolNumber, EchoTarget, context.Meta.GetValueOrDefault(PoolRequestMeta.Binding)));
             return Task.FromResult(new PoolEmpty());
         });
+        extraTargets?.Invoke(session);
     }
 
     private sealed class ListedTypes(string[] listed) : IPooledPluginTypes

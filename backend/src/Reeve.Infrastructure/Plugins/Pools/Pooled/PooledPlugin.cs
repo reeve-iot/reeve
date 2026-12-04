@@ -2,6 +2,12 @@ using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
 using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.Devices;
+using Reeve.PluginAbstractions.Diagnostics;
+using Reeve.PluginAbstractions.Discovery;
+using Reeve.PluginAbstractions.Navigation;
+using Reeve.PluginAbstractions.Onboarding;
+using Reeve.PluginAbstractions.Views;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -24,9 +30,12 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
     private readonly TimeProvider timeProvider;
     private readonly PoolEgressAccess egress;
     private readonly PooledHealth health;
+    private readonly TimeSpan contractBound;
     private volatile bool started;
     private volatile PooledBinding? binding;
     private volatile Exposed? exposed;
+
+    private static readonly InstanceFacts NoFacts = new(null, null, null);
 
     public PooledPlugin(
         Guid instanceId,
@@ -39,8 +48,13 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
         PoolCalls calls,
         PooledBindings bindings,
         TimeProvider timeProvider,
-        PoolEgressAccess egress)
+        PoolEgressAccess egress,
+        ILoggerFactory loggerFactory,
+        TimeSpan contractBound,
+        PooledCallBudgets budgets)
     {
+        this.contractBound = contractBound;
+        Budgets = budgets;
         InstanceId = instanceId;
         this.pluginTypeId = pluginTypeId;
         this.assemblyPath = assemblyPath;
@@ -53,11 +67,22 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
         this.timeProvider = timeProvider;
         this.egress = egress;
         health = new PooledHealth(ReadHealthAsync, timeProvider);
+        Menu = new PooledMenu(ReadMenuAsync, loggerFactory.CreateLogger<PooledMenu>(), instanceId);
     }
 
     public Guid InstanceId { get; }
 
     internal Task HealthSettled => health.Settled;
+
+    internal PooledMenu Menu { get; }
+
+    internal TimeSpan ContractBound => contractBound;
+
+    internal PooledCallBudgets Budgets { get; }
+
+    internal InstanceFacts Facts => exposed?.Facts ?? NoFacts;
+
+    internal bool Has(string contract) => exposed?.Contracts.Contains(contract) ?? false;
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
@@ -96,19 +121,22 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
                 PluginLifecycleCall.Budget,
                 cancellationToken,
                 callClass: PoolCallClass.Urgent).ConfigureAwait(false);
+            var contracts = ContractsOf(created.Capabilities);
+            RequireFacts(contracts, created.Capabilities.Facts);
             started = true;
-            var report = await InvokeAsync(
+            var answer = await InvokeAsync(
                 replicaId,
                 LifecycleTargets.Start,
                 new InstanceRef(InstanceId),
                 PoolPluginJson.Default.InstanceRef,
-                PoolPluginJson.Default.PluginHealthReport,
+                PoolPluginJson.Default.StartInstanceResponse,
                 PluginLifecycleCall.Budget,
                 cancellationToken,
                 callClass: PoolCallClass.Urgent).ConfigureAwait(false);
             bound.EndStart();
-            health.Prime(report);
-            exposed = Expose(created.Capabilities);
+            health.Prime(answer.Health);
+            Menu.Prime(answer.Menu);
+            exposed = Expose(created.Capabilities, contracts);
         }
         catch
         {
@@ -221,6 +249,38 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
         {
             capability = current.Peer;
         }
+        else if (typeof(T) == typeof(IPluginViewProvider))
+        {
+            capability = current.Views;
+        }
+        else if (typeof(T) == typeof(IPluginNavigationProvider))
+        {
+            capability = current.Navigation;
+        }
+        else if (typeof(T) == typeof(IPluginDiagnostics))
+        {
+            capability = current.Diagnostics;
+        }
+        else if (typeof(T) == typeof(IPluginDiagnosticsView))
+        {
+            capability = current.DiagnosticsView;
+        }
+        else if (typeof(T) == typeof(IDeviceSourceRemovalHandler))
+        {
+            capability = current.SourceRemoval;
+        }
+        else if (typeof(T) == typeof(IDiscoveryProvider))
+        {
+            capability = current.Discovery;
+        }
+        else if (typeof(T) == typeof(IDeviceOnboardingProvider))
+        {
+            capability = current.Onboarding;
+        }
+        else if (typeof(T) == typeof(IHttpEndpointPlugin))
+        {
+            capability = current.HttpEndpoint;
+        }
 
         return capability as T;
     }
@@ -313,14 +373,87 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource
             config,
             ScopeGrants.From(pluginTypeId, assemblyPath, assemblySha256, host, PooledFacades.NamesHeldBy(host, PooledBindingKind.Instance), settings));
 
-    private Exposed Expose(InstanceCapabilities capabilities)
+    private static HashSet<string> ContractsOf(InstanceCapabilities capabilities)
     {
-        PooledNotificationSink? sink = capabilities.NotificationSink ? new PooledNotificationSink(this) : null;
-        PooledOutputPlugin? output = capabilities.Output && sink is null ? new PooledOutputPlugin(this) : null;
-        PooledInputPlugin? input = capabilities.Input ? new PooledInputPlugin(this, capabilities) : null;
-        PooledPeerCallHandler? peer = capabilities.PeerCalls ? new PooledPeerCallHandler(this) : null;
-        return new Exposed(input, sink, output, peer);
+        var contracts = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var name in capabilities.Contracts)
+        {
+            if (!InstanceContracts.All.Contains(name))
+            {
+                throw PooledCallFailures.Malformed("The create answer's contract names hold a name this build does not know.");
+            }
+
+            if (!contracts.Add(name))
+            {
+                throw PooledCallFailures.Malformed("The create answer's contract names hold a name twice.");
+            }
+        }
+
+        return contracts;
     }
 
-    private sealed record Exposed(PooledInputPlugin? Input, PooledNotificationSink? Sink, PooledOutputPlugin? Output, PooledPeerCallHandler? Peer);
+    private static void RequireFacts(HashSet<string> contracts, InstanceFacts facts)
+    {
+        if (contracts.Contains(InstanceContracts.Discovery) && facts.DiscoveryProviderType is null)
+        {
+            throw PooledCallFailures.Malformed("The create answer lists the discovery contract without its provider type.");
+        }
+
+        if (contracts.Contains(InstanceContracts.Onboarding) && (facts.OnboardingKind is null || facts.OnboardingDisplayName is null))
+        {
+            throw PooledCallFailures.Malformed("The create answer lists the onboarding contract without its kind or display name.");
+        }
+    }
+
+    private Task<InstanceMenu> ReadMenuAsync(CancellationToken cancellationToken) =>
+        CallAsync(
+            LifecycleTargets.Menu,
+            new InstanceRef(InstanceId),
+            PoolPluginJson.Default.InstanceRef,
+            PoolPluginJson.Default.InstanceMenu,
+            PoolDeadlines.Call,
+            cancellationToken);
+
+    private Exposed Expose(InstanceCapabilities capabilities, HashSet<string> contracts)
+    {
+        PooledNotificationSink? sink = contracts.Contains(InstanceContracts.NotificationSink) ? new PooledNotificationSink(this) : null;
+        PooledOutputPlugin? output = contracts.Contains(InstanceContracts.Output) && sink is null ? new PooledOutputPlugin(this) : null;
+        PooledInputPlugin? input = contracts.Contains(InstanceContracts.Input) ? new PooledInputPlugin(this, contracts) : null;
+        PooledPeerCallHandler? peer = contracts.Contains(InstanceContracts.PeerCalls) ? new PooledPeerCallHandler(this) : null;
+        var facts = new InstanceFacts(
+            PoolCallLimits.CutMessage(capabilities.Facts.DiscoveryProviderType),
+            PoolCallLimits.CutMessage(capabilities.Facts.OnboardingKind),
+            PoolCallLimits.CutMessage(capabilities.Facts.OnboardingDisplayName));
+        return new Exposed(
+            input,
+            sink,
+            output,
+            peer,
+            contracts.Contains(InstanceContracts.Views) ? new PooledViewProvider(this) : null,
+            contracts.Contains(InstanceContracts.Navigation) ? new PooledNavigationProvider(this) : null,
+            contracts.Contains(InstanceContracts.Diagnostics) ? new PooledDiagnostics(this) : null,
+            contracts.Contains(InstanceContracts.DiagnosticsView) ? new PooledDiagnosticsView(this) : null,
+            contracts.Contains(InstanceContracts.SourceRemoval) ? new PooledSourceRemovalHandler(this) : null,
+            contracts.Contains(InstanceContracts.Discovery) ? new PooledDiscoveryProvider(this) : null,
+            contracts.Contains(InstanceContracts.Onboarding) ? new PooledOnboardingProvider(this) : null,
+            contracts.Contains(InstanceContracts.HttpEndpoint) ? new PooledHttpEndpoint(this) : null,
+            contracts,
+            facts);
+    }
+
+    private sealed record Exposed(
+        PooledInputPlugin? Input,
+        PooledNotificationSink? Sink,
+        PooledOutputPlugin? Output,
+        PooledPeerCallHandler? Peer,
+        PooledViewProvider? Views,
+        PooledNavigationProvider? Navigation,
+        PooledDiagnostics? Diagnostics,
+        PooledDiagnosticsView? DiagnosticsView,
+        PooledSourceRemovalHandler? SourceRemoval,
+        PooledDiscoveryProvider? Discovery,
+        PooledOnboardingProvider? Onboarding,
+        PooledHttpEndpoint? HttpEndpoint,
+        IReadOnlySet<string> Contracts,
+        InstanceFacts Facts);
 }

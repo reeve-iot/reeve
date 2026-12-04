@@ -1,5 +1,6 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Application.Bootstrap;
@@ -163,7 +164,7 @@ public sealed class PooledPartsRegistrarTests : IDisposable
         store.FindAsync(PoolIds.Default, PooledPartsRig.FixtureTypeId, hash, Arg.Any<CancellationToken>()).Returns(stored);
         var types = new PooledPluginTypes(
             store, rig.Replicas, new PoolCalls(() => rig.Replicas), new PooledBindings(), rig.Time,
-            Options.Create(new PluginPoolsOptions { Default = { Types = [PooledPartsRig.FixtureTypeId] } }), PooledEgressParts.WithoutGates);
+            Options.Create(new PluginPoolsOptions { Default = { Types = [PooledPartsRig.FixtureTypeId] } }), PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, Options.Create(new PluginsOptions()), PooledTestBudgets.Defaults);
 
         await rig.Registrar([owner], types).RegisterAtBootAsync(CancellationToken.None);
 

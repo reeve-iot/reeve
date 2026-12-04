@@ -100,6 +100,33 @@ public sealed class PooledPluginTests
         instance.Plugin.TryGetCapability<IOutputPlugin>().Should().BeSameAs(sink);
         instance.Plugin.TryGetCapability<IReevePlugin>().Should().BeSameAs(instance.Plugin);
         instance.Plugin.TryGetCapability<IPluginDrainable>().Should().BeNull();
+        instance.Plugin.Has(InstanceContracts.Input).Should().BeTrue();
+        instance.Plugin.Has(InstanceContracts.InputTypedCommands).Should().BeTrue();
+        instance.Plugin.Has(InstanceContracts.NotificationSink).Should().BeTrue();
+        instance.Plugin.Has(InstanceContracts.PeerCalls).Should().BeFalse();
+        foreach (var contract in new[] { InstanceContracts.Views, InstanceContracts.Navigation, InstanceContracts.Actions, InstanceContracts.Diagnostics, InstanceContracts.DiagnosticsView, InstanceContracts.Discovery, InstanceContracts.Onboarding, InstanceContracts.HttpEndpoint, InstanceContracts.SourceRemoval })
+        {
+            instance.Plugin.Has(contract).Should().BeTrue(contract);
+        }
+
+        instance.Plugin.Facts.Should().Be(new InstanceFacts("fixture-mdns", "fixture-kind", "Fixture onboarding"));
+        instance.Plugin.Menu.Current.Views.Should().ContainSingle().Which.ViewId.Should().Be("status");
+    }
+
+    [Fact]
+    public async Task A_plugin_that_implements_no_optional_contract_exposes_none()
+    {
+        await using var rig = await PooledRig.StartAsync();
+        var instance = rig.NewBareInstance();
+
+        await instance.Plugin.StartAsync(CancellationToken.None);
+
+        instance.Plugin.TryGetCapability<IInputPlugin>().Should().BeNull();
+        instance.Plugin.TryGetCapability<IOutputPlugin>().Should().BeNull();
+        instance.Plugin.TryGetCapability<INotificationSink>().Should().BeNull();
+        InstanceContracts.All.Should().OnlyContain(contract => !instance.Plugin.Has(contract));
+        instance.Plugin.Facts.Should().Be(new InstanceFacts(null, null, null));
+        instance.Plugin.Menu.Current.Should().BeEquivalentTo(new InstanceMenu(null, null, null, []));
     }
 
     [Fact]

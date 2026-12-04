@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json.Serialization;
+using Reeve.PluginAbstractions.Views;
 using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Instances;
 using Reeve.PluginHost.Protocol.Messages;
@@ -22,6 +23,7 @@ internal sealed class TypeProbeEndpoints : IPoolTypeEndpoints
     public const string Own = "test.type.own";
     public const string OwnLate = "test.type.own-late";
     public const string ParkedRegistration = "test.type.parked-registration";
+    public const string ViewContract = "test.instance.view-contract";
 
     private readonly List<object> factories = [];
     private readonly List<string> disposed = [];
@@ -121,6 +123,8 @@ internal sealed class TypeProbeEndpoints : IPoolTypeEndpoints
                 return new ProbeAnswer("refused");
             }
         });
+        session.Handle(ViewContract, PoolPluginJson.Default.InstanceRef, answer, (request, _, _) =>
+            Task.FromResult(new ProbeAnswer(instances.ContractOf<IPluginViewProvider>(request.InstanceId).GetType().Name)));
         types.Handle(session, ParkedRegistration, empty, answer, async (scope, _, token) =>
         {
             await Parking!.PassAsync();

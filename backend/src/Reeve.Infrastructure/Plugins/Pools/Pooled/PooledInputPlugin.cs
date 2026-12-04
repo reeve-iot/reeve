@@ -9,11 +9,11 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
-internal sealed class PooledInputPlugin(PooledPlugin owner, InstanceCapabilities capabilities) : PooledPluginProxy(owner), IInputPlugin
+internal sealed class PooledInputPlugin(PooledPlugin owner, IReadOnlySet<string> contracts) : PooledPluginProxy(owner), IInputPlugin
 {
-    public bool SupportsTypedCommands => capabilities.TypedCommands;
+    public bool SupportsTypedCommands => contracts.Contains(InstanceContracts.InputTypedCommands);
 
-    public bool SupportsRedescribe => capabilities.Redescribe;
+    public bool SupportsRedescribe => contracts.Contains(InstanceContracts.InputRedescribe);
 
     public Task TriggerResyncAsync(CancellationToken cancellationToken) =>
         CallAsync(InputTargets.Resync, new ResyncRequest(Owner.InstanceId, ForwardedPluginCall.IsRunning), PoolPluginJson.Default.ResyncRequest, cancellationToken);

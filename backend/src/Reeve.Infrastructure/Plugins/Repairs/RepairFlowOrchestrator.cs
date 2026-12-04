@@ -10,6 +10,7 @@ using Reeve.Application.Repairs;
 using Reeve.Domain.Alerts;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins.ConfigFlow;
+using Reeve.Infrastructure.Plugins.Flows;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Configuration;
 using Reeve.PluginAbstractions.Repairs;
@@ -19,8 +20,7 @@ using IAuditWriter = Reeve.Application.Auditing.IAuditWriter;
 namespace Reeve.Infrastructure.Plugins.Repairs;
 
 public sealed class RepairFlowOrchestrator(
-    PluginRegistry pluginRegistry,
-    IPluginInstanceManager pluginInstanceManager,
+    IPluginFlows flows,
     IServiceScopeFactory scopeFactory,
     ISystemClock clock,
     ILogger<RepairFlowOrchestrator> logger,
@@ -34,20 +34,6 @@ public sealed class RepairFlowOrchestrator(
     private const string ClientValueUnsupportedMessage = "Repair flows do not support client-value steps.";
 
     internal static readonly TimeSpan SubmitTimeout = TimeSpan.FromMinutes(3);
-
-    private IReadOnlyCollection<IRepairFlow> ResolveRepairFlows(Guid pluginInstanceId, string pluginTypeId)
-    {
-        var instanceFactory = pluginInstanceManager.GetRepairFlowFactory(pluginInstanceId);
-        if (instanceFactory is not null)
-        {
-            var flows = instanceFactory.RepairFlows;
-            if (flows.Count > 0)
-            {
-                return flows;
-            }
-        }
-        return PluginCapabilities.Of<IRepairFlowFactory>(pluginRegistry.Find(pluginTypeId)) is { } factory ? factory.RepairFlows : [];
-    }
 
     public async Task<RepairFlowStartResult> StartAsync(Guid userId, Guid issueId, CancellationToken cancellationToken)
     {
@@ -68,19 +54,20 @@ public sealed class RepairFlowOrchestrator(
         var pluginInstance = await db.PluginInstances.AsNoTracking().FirstOrDefaultAsync(p => p.Id == issuePluginInstanceId, cancellationToken)
             ?? throw new InvalidOperationException("Plugin instance for the issue is no longer registered.");
 
-        var flows = ResolveRepairFlows(issuePluginInstanceId, pluginInstance.PluginTypeId);
-        if (flows.Count == 0)
+        var repairFlowId = issue.Payload.RepairFlowId;
+        var startAnswer = await flows.RepairStartAsync(issuePluginInstanceId, pluginInstance.PluginTypeId, repairFlowId, cancellationToken);
+        var startStep = startAnswer.Lookup switch
         {
-            throw new InvalidOperationException($"Plugin '{pluginInstance.PluginTypeId}' does not publish repair flows.");
-        }
-        var flow = flows.FirstOrDefault(f => string.Equals(f.RepairFlowId, issue.Payload.RepairFlowId, StringComparison.Ordinal))
-            ?? throw new InvalidOperationException($"Repair flow '{issue.Payload.RepairFlowId}' is not registered.");
+            FlowLookup.Found => startAnswer.Value!,
+            FlowLookup.UnknownFlow => throw new InvalidOperationException($"Repair flow '{repairFlowId}' is not registered."),
+            _ => throw new InvalidOperationException($"Plugin '{pluginInstance.PluginTypeId}' does not publish repair flows."),
+        };
 
-        if (flow.StartStep.Mode == ConfigFlowStepMode.ClientValue)
+        if (startStep.Mode == ConfigFlowStepMode.ClientValue)
         {
             logger.LogWarning(
                 "Repair flow {RepairFlowId} of plugin {PluginTypeId} opens on a client-value step, which repair flows refuse.",
-                flow.RepairFlowId, pluginInstance.PluginTypeId);
+                repairFlowId, pluginInstance.PluginTypeId);
             throw new InvalidOperationException(ClientValueUnsupportedMessage);
         }
 
@@ -92,10 +79,10 @@ public sealed class RepairFlowOrchestrator(
             IssueId = issueId,
             PluginInstanceId = issuePluginInstanceId,
             PluginTypeId = pluginInstance.PluginTypeId,
-            RepairFlowId = flow.RepairFlowId,
-            CurrentStepId = flow.StartStep.Id,
+            RepairFlowId = repairFlowId,
+            CurrentStepId = startStep.Id,
             PriorStepAnswers = new Dictionary<string, Dictionary<string, object?>>(StringComparer.Ordinal),
-            SensitiveFieldsByStep = SensitiveFieldsOf(flow.StartStep),
+            SensitiveFieldsByStep = SensitiveFieldsOf(startStep),
             LastTouchedAtUtc = clock.UtcNow,
             Owner = replicaRelay.Local,
         };
@@ -105,7 +92,7 @@ public sealed class RepairFlowOrchestrator(
             "Repair flow {FlowId} started for issue {IssueId} (plugin {PluginTypeId}, instance {PluginInstanceId}) by user {UserId} on replica {ReplicaId}.",
             flowId, issueId, pluginInstance.PluginTypeId, issuePluginInstanceId, userId, replicaRelay.Local.ReplicaId);
 
-        return new RepairFlowStartResult(flowId, flow.StartStep);
+        return new RepairFlowStartResult(flowId, startStep);
     }
 
     public async Task<RepairFlowSubmitResult> SubmitAsync(
@@ -122,23 +109,9 @@ public sealed class RepairFlowOrchestrator(
             return new RepairFlowSubmitResult.Error("That step is no longer the current step of this repair flow.");
         }
 
-        IRepairFlow flow;
         IPluginHostServices hostSvcs;
         using (var scope = scopeFactory.CreateScope())
         {
-            var flows = ResolveRepairFlows(session.PluginInstanceId, session.PluginTypeId);
-            if (flows.Count == 0)
-            {
-                await store.RemoveAsync(session.FlowId, cancellationToken);
-                return new RepairFlowSubmitResult.Error("Plugin no longer supports repair flows.");
-            }
-            flow = flows.FirstOrDefault(f => string.Equals(f.RepairFlowId, session.RepairFlowId, StringComparison.Ordinal))
-                ?? null!;
-            if (flow is null)
-            {
-                await store.RemoveAsync(session.FlowId, cancellationToken);
-                return new RepairFlowSubmitResult.Error("Repair flow is no longer registered.");
-            }
             hostSvcs = await scope.ServiceProvider.GetRequiredService<IRepairFlowHostServicesFactory>()
                 .CreateAsync(session.PluginInstanceId, cancellationToken)
                 .ConfigureAwait(false);
@@ -158,7 +131,7 @@ public sealed class RepairFlowOrchestrator(
             return new RepairFlowSubmitResult.Error("The repair flow's saved answers can no longer be read. Please start it again.");
         }
 
-        ConfigFlowResult result;
+        FlowAnswer<ConfigFlowResult> answer;
         try
         {
             var context = new RepairFlowContext
@@ -171,7 +144,7 @@ public sealed class RepairFlowOrchestrator(
                 PriorStepAnswers = priorView,
                 HostServices = hostSvcs,
             };
-            result = await flow.SubmitAsync(stepId, answers, context, cancellationToken);
+            answer = await flows.RepairSubmitAsync(session.PluginTypeId, stepId, answers, context, SubmitTimeout, cancellationToken);
         }
         catch (Exception ex) when (cancellationToken.IsCancellationRequested)
         {
@@ -193,6 +166,15 @@ public sealed class RepairFlowOrchestrator(
                 syncDisposable.Dispose();
         }
 
+        if (answer.Lookup != FlowLookup.Found)
+        {
+            await store.RemoveAsync(session.FlowId, cancellationToken);
+            return new RepairFlowSubmitResult.Error(answer.Lookup == FlowLookup.UnknownFlow
+                ? "Repair flow is no longer registered."
+                : "Plugin no longer supports repair flows.");
+        }
+
+        var result = answer.Value;
         switch (result)
         {
             case ConfigFlowResult.NextStep { Step.Mode: ConfigFlowStepMode.ClientValue }:

@@ -47,7 +47,7 @@ public sealed partial class PoolFixturePlugin : IInputPlugin, INotificationSink
         }
     }
 
-    public bool SupportsTypedCommands => true;
+    public bool SupportsTypedCommands => Setting("capability", "") == "throw" ? throw new InvalidOperationException("capability refused") : true;
 
     public bool SupportsRedescribe => true;
 
