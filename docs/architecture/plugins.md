@@ -1799,7 +1799,9 @@ plugin's `StartAsync` returned, and keeps no arm. An arm that finishes starting 
 `plugin.trigger.stop` cancels the lifetime and calls the trigger's `StopAsync` once; a second stop awaits the first and
 calls nothing, and a binding without an arm answers success. A scope close runs `StopAsync` before `DisposeAsync` on a
 trigger that was not stopped and runs `DisposeAsync` alone on one that was. A failure of one step is logged through the
-scope's logger and does not skip the next.
+scope's logger and does not skip the next. A trigger whose `StopAsync` never returns holds its scope's close, as in
+process. The lifetime's cancellation runs on the thread pool and is awaited before its source is disposed, so a trigger
+waiting on its lifetime is woken at a close.
 
 The fire callback is what the plugin calls through `TriggerContext.FireAsync`, from any thread and from the moment the
 context exists, also while `StartAsync` is still running. It writes the payload and sends `host.trigger.fire` with a
@@ -1808,9 +1810,9 @@ payload's key names and never a key or a value. The call is ordered on the bindi
 the backend in the order the plugin made them, as an in-process fire enqueues synchronously. A payload is written by
 the rules of the in-process bounds as far as the pool can apply them: a `DateTime` or a `DateTimeOffset` value is
 dropped and logged at Warning naming the key (a date does not survive a wait; the woken run carries no note of it,
-unlike the note the bounds write in process), every other value is written with `PluginValues.ToElement`, and one it
-refuses is dropped and logged at Warning naming the key and the CLR type. A date inside a nested object crosses as its
-ISO text. The backend applies `TriggerPayloadBounds` to what arrives.
+unlike the note the bounds write in process), every other value is written with `PluginValues.ToElement`, and one whose
+serialization throws anything is dropped alone and logged at Warning naming the key, the CLR type and the exception
+type, never the exception message. A date inside a nested object crosses as its ISO text. The backend applies `TriggerPayloadBounds` to what arrives.
 
 The callback completes normally whatever the host call did, except that the caller's own cancelled token is thrown on: a
 fire the backend refused, a fire over the one-call limit and a fire after the scope closed are dropped, and where the

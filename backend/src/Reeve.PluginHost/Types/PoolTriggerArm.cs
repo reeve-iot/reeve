@@ -7,11 +7,18 @@ internal sealed partial class PoolTriggerArm(ITriggerPlugin trigger, Cancellatio
 {
     private readonly object gate = new();
     private Task? stopping;
+    private Task? cancelling;
     private bool disposed;
 
     public CancellationToken Lifetime => lifetime.Token;
 
-    public void CancelLifetime() => _ = CancelLifetimeAsync();
+    public Task CancelLifetime()
+    {
+        lock (gate)
+        {
+            return cancelling ??= Task.Run(CancelLifetimeAsync);
+        }
+    }
 
     public Task StopAsync(CancellationToken cancellationToken)
     {
@@ -26,8 +33,9 @@ internal sealed partial class PoolTriggerArm(ITriggerPlugin trigger, Cancellatio
             return;
         }
 
-        CancelLifetime();
+        var cancelled = CancelLifetime();
         await DisposeTriggerAsync().ConfigureAwait(false);
+        await cancelled.ConfigureAwait(false);
         lifetime.Dispose();
     }
 
@@ -38,7 +46,7 @@ internal sealed partial class PoolTriggerArm(ITriggerPlugin trigger, Cancellatio
             return;
         }
 
-        CancelLifetime();
+        var cancelled = CancelLifetime();
         var stop = StopOnce(CancellationToken.None, out var startedHere);
         try
         {
@@ -53,6 +61,7 @@ internal sealed partial class PoolTriggerArm(ITriggerPlugin trigger, Cancellatio
         }
 
         await DisposeTriggerAsync().ConfigureAwait(false);
+        await cancelled.ConfigureAwait(false);
         lifetime.Dispose();
     }
 

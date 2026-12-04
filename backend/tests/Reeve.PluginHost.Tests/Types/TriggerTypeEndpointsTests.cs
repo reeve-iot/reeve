@@ -201,6 +201,21 @@ public sealed class TriggerTypeEndpointsTests
     }
 
     [Fact]
+    public async Task A_payload_value_whose_serialization_throws_is_dropped_and_the_rest_arrives()
+    {
+        TriggerFireAnswers fires = null!;
+        await using var rig = await PoolRig.StartAsync(beforeStart: started => fires = started.AnswerTriggerFires());
+        var binding = await rig.OpenTriggerScopeAsync();
+
+        await rig.ArmAsync(binding, Arm(Firing, ("fire", "start"), ("payload", "throwing")));
+
+        fires.Requests.Should().ContainSingle().Which.Payload!.Keys.Should().Equal("kept");
+        var warnings = await WarningsContainingAsync(rig, "bad");
+        warnings.Should().Contain(message => message.Contains("ThrowingValue", StringComparison.Ordinal) && message.Contains("ArgumentException", StringComparison.Ordinal));
+        warnings.Should().NotContain(message => message.Contains("secret-in-the-message", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task A_fire_the_backend_refuses_does_not_throw_into_the_plugin()
     {
         using var probe = new ProbeFile();
@@ -357,13 +372,12 @@ public sealed class TriggerTypeEndpointsTests
         await using var rig = await PoolRig.StartAsync(typeContextCreated: context => created.Add(new WeakReference(context)));
         var old = await rig.OpenTriggerScopeAsync("sha-old");
         await rig.ArmAsync(old, Arm(Firing, ("probe", probe.Path), ("fire", "start"), ("payload", "plain")));
-        var newer = await rig.OpenTriggerScopeAsync("sha-new");
+        await rig.OpenTriggerScopeAsync("sha-new");
 
         await rig.CloseScopeAsync(old);
 
         rig.Types.ContextCount.Should().Be(1);
         CollectionOf(created[0]).Should().BeTrue("nothing the pool keeps for a trigger holds the retired context");
-        await rig.StopTriggerAsync(newer);
     }
 
     private static string[] EndOf(ProbeFile probe) => [.. probe.Lines().Where(line => line is "stop" or "dispose")];

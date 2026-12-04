@@ -25,6 +25,11 @@ public sealed class PoolFiringTriggerFactory : ITriggerPluginFactory
             : new PoolFiringTrigger(config, serial);
 }
 
+public sealed class ThrowingValue
+{
+    public string Secret => throw new ArgumentException("Fixture: the getter throws, secret-in-the-message.");
+}
+
 public sealed class PoolFiringTrigger(IReadOnlyDictionary<string, string> config, int factorySerial) : ITriggerPlugin
 {
     private const string GatePrefix = "gate:";
@@ -141,6 +146,11 @@ public sealed class PoolFiringTrigger(IReadOnlyDictionary<string, string> config
         "uncarriable" => new Dictionary<string, object?>
         {
             ["bad"] = (Func<int>)(() => 1),
+            ["kept"] = "yes",
+        },
+        "throwing" => new Dictionary<string, object?>
+        {
+            ["bad"] = new ThrowingValue(),
             ["kept"] = "yes",
         },
         "token" => new Dictionary<string, object?> { ["cancelled"] = lifetime.IsCancellationRequested },

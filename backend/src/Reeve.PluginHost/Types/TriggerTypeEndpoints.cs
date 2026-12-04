@@ -41,7 +41,7 @@ internal sealed partial class TriggerTypeEndpoints : IPoolTypeEndpoints
         var logger = scope.HostServices.Logger;
         try
         {
-            var request = new TriggerFireRequest(scope.SubjectId, key, Carry(payload, logger));
+            var request = new TriggerFireRequest(scope.SubjectId, key, Carry(payload, logger, cancellationToken));
             await scope.HostServices
                 .OrderedHostAsync(TriggerHostTargets.Fire, request, PoolPluginJson.Default.TriggerFireRequest, PoolProtocolJson.Default.PoolEmpty, cancellationToken)
                 .ConfigureAwait(false);
@@ -56,7 +56,7 @@ internal sealed partial class TriggerTypeEndpoints : IPoolTypeEndpoints
         }
     }
 
-    private static Dictionary<string, JsonElement>? Carry(IReadOnlyDictionary<string, object?>? payload, ILogger logger)
+    private static Dictionary<string, JsonElement>? Carry(IReadOnlyDictionary<string, object?>? payload, ILogger logger, CancellationToken cancellationToken)
     {
         if (payload is null)
         {
@@ -76,9 +76,9 @@ internal sealed partial class TriggerTypeEndpoints : IPoolTypeEndpoints
             {
                 written[name] = PluginValues.ToElement(value);
             }
-            catch (PoolCallException exception) when (exception.Code == PluginCallCodes.ValueNotCarried)
+            catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
-                LogValueDropped(logger, name, value?.GetType().FullName);
+                LogValueDropped(logger, name, value?.GetType().FullName, exception.GetType().Name);
             }
         }
 
@@ -118,7 +118,7 @@ internal sealed partial class TriggerTypeEndpoints : IPoolTypeEndpoints
         var context = new TriggerContext(request.OwnerUserId, (key, payload, token) => FireAsync(scope, key, payload, token));
         try
         {
-            var registration = cancellationToken.Register(static state => ((PoolTriggerArm)state!).CancelLifetime(), arm);
+            var registration = cancellationToken.Register(static state => _ = ((PoolTriggerArm)state!).CancelLifetime(), arm);
             try
             {
                 await trigger.StartAsync(context, arm.Lifetime).ConfigureAwait(false);
@@ -204,8 +204,8 @@ internal sealed partial class TriggerTypeEndpoints : IPoolTypeEndpoints
     [LoggerMessage(Level = LogLevel.Warning, Message = "The payload key '{Key}' of a trigger fire holds a date and was dropped: send an ISO string or a number.")]
     private static partial void LogDateDropped(ILogger logger, string key);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The payload key '{Key}' of a trigger fire holds a value of type {ClrType} that cannot be carried as JSON and was dropped.")]
-    private static partial void LogValueDropped(ILogger logger, string key, string? clrType);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The payload key '{Key}' of a trigger fire holds a value of type {ClrType} that cannot be carried as JSON and was dropped ({ExceptionType}).")]
+    private static partial void LogValueDropped(ILogger logger, string key, string? clrType, string exceptionType);
 
     private sealed class ArmSlot
     {
