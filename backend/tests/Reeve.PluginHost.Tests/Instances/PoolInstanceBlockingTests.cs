@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginHost.Tests.Egress;
 using Xunit;
 
 namespace Reeve.PluginHost.Tests.Instances;
@@ -12,7 +13,7 @@ public sealed class PoolInstanceBlockingTests
 {
     private const string Source = "device-1";
 
-    private static readonly TimeSpan AnswerGuard = TimeSpan.FromSeconds(20);
+    internal static readonly TimeSpan AnswerGuard = TimeSpan.FromSeconds(20);
 
     [Fact]
     public async Task A_command_that_blocks_before_its_first_await_is_abandoned_at_cancellation()
@@ -80,6 +81,56 @@ public sealed class PoolInstanceBlockingTests
         finally
         {
             ThreadPool.SetMinThreads(workers, completions);
+        }
+    }
+
+    [Fact]
+    public async Task A_create_whose_factory_blocks_answers_its_cancellation_and_frees_the_slot()
+    {
+        await using var rig = await PoolRig.StartAsync(sessionOptions: new PoolSessionOptions { MaxConcurrentInbound = 1 });
+        var probe = rig.NewProbe();
+        var release = Path.Combine(Path.GetDirectoryName(probe.Path)!, "release-create");
+        var bystander = Guid.NewGuid();
+        await rig.CreateAsync(rig.CreateRequest(bystander));
+        try
+        {
+            using var cancellation = new CancellationTokenSource();
+            var create = rig.CreateAsync(rig.CreateRequest(Guid.NewGuid(), probe, ("create", "wait:" + release)), cancellation.Token);
+            await probe.WaitForLineAsync("creating");
+
+            await cancellation.CancelAsync();
+            await Guarded.For(Assert.ThrowsAnyAsync<OperationCanceledException>(() => create), "the cancelled create to end");
+
+            await AnsweredWithoutBusyAsync(rig, bystander);
+        }
+        finally
+        {
+            await File.WriteAllTextAsync(release, "go");
+        }
+    }
+
+    [Fact]
+    public async Task A_create_whose_capability_getter_blocks_answers_its_cancellation()
+    {
+        await using var rig = await PoolRig.StartAsync(sessionOptions: new PoolSessionOptions { MaxConcurrentInbound = 1 });
+        var probe = rig.NewProbe();
+        var release = Path.Combine(Path.GetDirectoryName(probe.Path)!, "release-capability");
+        var bystander = Guid.NewGuid();
+        await rig.CreateAsync(rig.CreateRequest(bystander));
+        try
+        {
+            using var cancellation = new CancellationTokenSource();
+            var create = rig.CreateAsync(rig.CreateRequest(Guid.NewGuid(), probe, ("capability", "wait:" + release)), cancellation.Token);
+            await probe.WaitForLineAsync("capability");
+
+            await cancellation.CancelAsync();
+            await Guarded.For(Assert.ThrowsAnyAsync<OperationCanceledException>(() => create), "the cancelled create to end");
+
+            await AnsweredWithoutBusyAsync(rig, bystander);
+        }
+        finally
+        {
+            await File.WriteAllTextAsync(release, "go");
         }
     }
 
@@ -246,6 +297,16 @@ public sealed class PoolInstanceBlockingTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => invocation);
         release.Set();
         await Task.Run(() => finished.Wait(AnswerGuard)).WaitAsync(AnswerGuard);
+    }
+
+    internal static async Task AnsweredWithoutBusyAsync(PoolRig rig, Guid instanceId)
+    {
+        await AnsweredAsync(() => rig.HealthAsync(instanceId));
+        for (var call = 0; call < 64; call++)
+        {
+            var health = await Guarded.For(rig.HealthAsync(instanceId), $"further call {call + 1} to be answered");
+            health.Status.Should().Be(PluginHealthStatus.Healthy);
+        }
     }
 
     private static async Task<T> AnsweredAsync<T>(Func<Task<T>> call)

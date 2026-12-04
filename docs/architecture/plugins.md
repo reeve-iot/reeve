@@ -748,16 +748,17 @@ when the process is released.
 
 ### The pool runs plugin instances
 
-A handler never runs plugin code itself, except that `plugin.create` runs the factory and reads the contract names and
-the facts in its own handler, and `plugin.describe` scans the assembly for its factory, its workflow block registrations
-and its trigger registrations, and reads the getters of the factory, of every block factory and of every trigger factory
-in its own handler. A getter that hangs in any of them holds the handler's inbound slot and its pool thread until it
-returns, so a type whose getter hangs costs one of the session's 64 slots for every describe or create that reaches it.
-Every call into a created instance, a start, stop, dispose, resync, command, typed command, redescribe, notification,
-test notification and the health getter, starts on the thread pool and the handler awaits it with its own cancellation
-token. A handler therefore returns when its call is cancelled, whatever the plugin does: the plugin's task goes on and
-its later failure is observed, never left unobserved. A plugin that blocks a thread in a call holds that thread and
-nothing else, so it cannot take one of the session's 64 inbound slots for good. The same entry point is available to the
+A handler never runs plugin code itself. `plugin.create` runs the factory and reads the contract names and the facts,
+and `plugin.describe` scans the assembly for its factory, its workflow block registrations and its trigger registrations
+and reads the getters of the factory, of every block factory and of every trigger factory, each on the thread pool, and
+the handler awaits that work with its own cancellation token. Every call into a created instance, a start, stop,
+dispose, resync, command, typed command, redescribe, notification, test notification and the health getter, starts on
+the thread pool and the handler awaits it with its own cancellation token. A handler therefore returns when its call is
+cancelled, whatever the plugin does: the plugin's task goes on and its later failure is observed, never left unobserved.
+A plugin that blocks a thread in a call holds that thread and nothing else, so it cannot take one of the session's 64
+inbound slots for good. A `plugin.create` that never returns keeps its instance id reserved, as [what a pool does not
+recover from](#what-a-pool-does-not-recover-from) describes, and frees its inbound slot when it is cancelled.
+The same entry point is available to the
 endpoint sets, which call it through `PoolInstanceHost.InvokePluginAsync` with an instance id; it refuses an unknown id
 as `instance_unknown` and answers a failure of the plugin as `plugin_failed`, with `plugin_not_supported` for a
 `NotSupportedException`, `plugin_forwarded_again` for a `PluginHolderUnavailableException` and `plugin_argument_invalid`
@@ -1077,8 +1078,9 @@ was stopped and disposed; the second one also means that a call of the old copy 
 `instance_unknown` means the pool has no live instance under that id, which is what a call after a dispose or a lost
 session meets.
 
-`plugin.create` runs the plugin factory synchronously in its handler. A constructor that hangs holds one pool thread,
-and the backend's start fails at the 30 s lifecycle budget. The answer to `plugin.create` names the contracts of the
+`plugin.create` runs the plugin factory on the thread pool and its handler awaits it with the call's token. A
+constructor that hangs holds one pool thread, and the backend's start fails at the 30 s lifecycle budget. The answer to
+`plugin.create` names the contracts of the
 created plugin and carries six facts. A name is one of the `InstanceContracts` constants: `input`,
 `input.typed-commands`, `input.redescribe`, `output`, `notification-sink`, `peer-calls`, `views`, `navigation`,
 `actions`, `diagnostics`, `diagnostics-view`, `discovery`, `onboarding`, `http-endpoint`, `source-removal`,

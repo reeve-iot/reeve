@@ -35,8 +35,8 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
             LifecycleTargets.Describe,
             PoolPluginJson.Default.DescribeTypeRequest,
             PoolPluginJson.Default.PluginTypeDescriptor,
-            (request, _, _) => Task.FromResult(describer.Describe(request)));
-        session.Handle(LifecycleTargets.Create, PoolPluginJson.Default.CreateInstanceRequest, PoolPluginJson.Default.CreateInstanceResponse, (request, _, _) => CreateAsync(request));
+            (request, _, token) => PluginCalls.RunAsync(_ => Task.FromResult(describer.Describe(request)), token));
+        session.Handle(LifecycleTargets.Create, PoolPluginJson.Default.CreateInstanceRequest, PoolPluginJson.Default.CreateInstanceResponse, (request, _, token) => CreateAsync(request, token));
         session.Handle(LifecycleTargets.Start, instance, PoolPluginJson.Default.StartInstanceResponse, (request, _, token) => Find(request.InstanceId).StartAsync(timeProvider, token));
         session.Handle(LifecycleTargets.Menu, instance, PoolPluginJson.Default.InstanceMenu, (request, _, token) => Find(request.InstanceId).MenuAsync(token));
         session.Handle(LifecycleTargets.Stop, instance, empty, async (request, _, token) =>
@@ -237,9 +237,14 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
     private void Remove(PoolInstanceSlot slot) =>
         slots.TryRemove(new KeyValuePair<Guid, PoolInstanceSlot>(slot.InstanceId, slot));
 
-    private async Task<CreateInstanceResponse> CreateAsync(CreateInstanceRequest request)
+    private async Task<CreateInstanceResponse> CreateAsync(CreateInstanceRequest request, CancellationToken cancellationToken)
     {
         var slot = Reserve(request.InstanceId);
+        return await PluginCalls.RunAsync(_ => CreateInSlotAsync(request, slot), cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<CreateInstanceResponse> CreateInSlotAsync(CreateInstanceRequest request, PoolInstanceSlot slot)
+    {
         try
         {
             if (Volatile.Read(ref stopping))

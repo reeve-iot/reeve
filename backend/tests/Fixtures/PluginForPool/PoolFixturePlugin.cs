@@ -47,7 +47,20 @@ public sealed partial class PoolFixturePlugin : IInputPlugin, INotificationSink
         }
     }
 
-    public bool SupportsTypedCommands => Setting("capability", "") == "throw" ? throw new InvalidOperationException("capability refused") : true;
+    public bool SupportsTypedCommands
+    {
+        get
+        {
+            var capability = Setting("capability", "");
+            if (capability.StartsWith("wait:", StringComparison.Ordinal))
+            {
+                Probe("capability");
+                WaitForFile(capability["wait:".Length..]);
+            }
+
+            return capability == "throw" ? throw new InvalidOperationException("capability refused") : true;
+        }
+    }
 
     public bool SupportsRedescribe => true;
 
