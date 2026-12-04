@@ -20,7 +20,6 @@ public sealed class PoolGatedStartTriggerFactory : ITriggerPluginFactory
 
 public sealed class PoolGatedStartTrigger(IReadOnlyDictionary<string, string> config) : ITriggerPlugin
 {
-    private readonly object gate = new();
 
     public async Task StartAsync(TriggerContext context, CancellationToken cancellationToken)
     {
@@ -60,9 +59,6 @@ public sealed class PoolGatedStartTrigger(IReadOnlyDictionary<string, string> co
 
     private void Mark(string line)
     {
-        lock (gate)
-        {
-            FixtureProbe.Write(config["probe"], line);
-        }
+        FixtureProbe.Write(config["probe"], line);
     }
 }

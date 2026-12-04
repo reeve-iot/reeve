@@ -167,6 +167,7 @@ internal static class FixtureGates
         using var watcher = new FileSystemWatcher(Path.GetDirectoryName(path)!);
         watcher.Created += (_, _) => signal.Set();
         watcher.Changed += (_, _) => signal.Set();
+        watcher.Error += (_, _) => signal.Set();
         watcher.EnableRaisingEvents = true;
         var clock = Stopwatch.StartNew();
         while (!File.Exists(path))

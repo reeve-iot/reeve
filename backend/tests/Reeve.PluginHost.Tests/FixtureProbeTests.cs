@@ -58,4 +58,29 @@ public sealed class FixtureProbeTests
             }
         }
     }
+
+    [Fact]
+    public async Task A_write_completes_when_the_previous_holder_of_the_probe_lock_ended_without_releasing_it()
+    {
+        using var probe = new ProbeFile();
+        var context = new AssemblyLoadContext("probe-abandoned", isCollectible: true);
+        try
+        {
+            var type = context.LoadFromAssemblyPath(PoolFixtureAssemblies.PathOf("PluginForPool")).GetType("PluginForPool.FixtureProbe")!;
+            var lockName = (string)type.GetMethod("LockName", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, [probe.Path])!;
+            var write = type.GetMethod("Write", BindingFlags.Public | BindingFlags.Static)!;
+            var holder = new Thread(() => new Mutex(false, lockName).WaitOne());
+            holder.Start();
+            holder.Join();
+
+            await Guarded.For(Task.Run(() => write.Invoke(null, [probe.Path, "after-abandon"])), "the write to finish");
+            await Guarded.For(Task.Run(() => write.Invoke(null, [probe.Path, "second"])), "the second write to finish");
+
+            probe.Lines().Should().Equal("after-abandon", "second");
+        }
+        finally
+        {
+            context.Unload();
+        }
+    }
 }

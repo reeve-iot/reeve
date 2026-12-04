@@ -37,7 +37,6 @@ public sealed class PoolFiringTrigger(IReadOnlyDictionary<string, string> config
     private const string GatePrefix = "gate:";
     private const string GateAfterClosePrefix = "gate-after-close:";
 
-    private readonly object gate = new();
     private TriggerContext? context;
     private CancellationToken lifetime;
     private Task gated = Task.CompletedTask;
@@ -184,10 +183,7 @@ public sealed class PoolFiringTrigger(IReadOnlyDictionary<string, string> config
             return;
         }
 
-        lock (gate)
-        {
-            FixtureProbe.Write(probe, line);
-        }
+        FixtureProbe.Write(probe, line);
     }
 }
 

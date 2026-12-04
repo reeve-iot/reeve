@@ -7,7 +7,6 @@ namespace PoolLeasePlugin;
 
 public sealed class LeasePlugin : IInputPlugin
 {
-    private readonly object probeGate = new();
     private readonly CancellationTokenSource stopping = new();
     private readonly IPluginConnectionOwnership ownership;
     private readonly string resource;
@@ -148,9 +147,6 @@ public sealed class LeasePlugin : IInputPlugin
 
     private void Write(string line)
     {
-        lock (probeGate)
-        {
-            FixtureProbe.Write(probe, line);
-        }
+        FixtureProbe.Write(probe, line);
     }
 }
