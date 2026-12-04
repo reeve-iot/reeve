@@ -753,22 +753,21 @@ and `plugin.describe` scans the assembly for its factory, its workflow block reg
 and reads the getters of the factory, of every block factory and of every trigger factory, each on the thread pool, and
 the handler awaits that work with its own cancellation token. A scope close and the session end start every owned
 object's stop and dispose on the thread pool the same way, so a `StopAsync` or a `Dispose` that blocks its thread holds
-that thread and its scope's close, not the closing handler and not the session end. Every call into a created
-instance, a start, stop,
-dispose, resync, command, typed command, redescribe, notification, test notification and the health getter, starts on
-the thread pool and the handler awaits it with its own cancellation token. A handler therefore returns when its call is
-cancelled, whatever the plugin does: the plugin's task goes on and its later failure is observed, never left unobserved.
-A plugin that blocks a thread in a call holds that thread and nothing else, so it cannot take one of the session's 64
-inbound slots for good. A `plugin.create` that never returns keeps its instance id reserved, as [what a pool does not
-recover from](#what-a-pool-does-not-recover-from) describes, and frees its inbound slot when it is cancelled.
-The same entry point is available to the
-endpoint sets, which call it through `PoolInstanceHost.InvokePluginAsync` with an instance id; it refuses an unknown id
-as `instance_unknown` and answers a failure of the plugin as `plugin_failed`, with `plugin_not_supported` for a
-`NotSupportedException`, `plugin_forwarded_again` for a `PluginHolderUnavailableException` and `plugin_argument_invalid`
-for an `ArgumentException`; a `PoolCallException` that the pool itself raises inside such a call, which a plugin built
-only against the SDK cannot raise, keeps its code. What the slot tracks for start, stop and dispose is the plugin's
-task, not the handler's, so an abandoned call keeps its slot ending until the plugin returns. A dispose whose call was
-cancelled logs a later failure of the plugin's dispose at Warning with the instance id.
+that thread and its scope's close, while the closing handler still answers its cancellation and the session end goes on
+after its budget. Every call into a created instance, a start, stop, dispose, resync, command, typed command,
+redescribe, notification, test notification and the health getter, starts on the thread pool and the handler awaits it
+with its own cancellation token. A handler therefore returns when its call is cancelled, whatever the plugin does: the
+plugin's task goes on and its later failure is observed, never left unobserved. A plugin that blocks a thread in a call
+holds that thread and nothing else, so it cannot take one of the session's 64 inbound slots for good. A `plugin.create`
+that never returns keeps its instance id reserved, as [what a pool does not recover
+from](#what-a-pool-does-not-recover-from) describes, and frees its inbound slot when it is cancelled. The same entry
+point is available to the endpoint sets, which call it through `PoolInstanceHost.InvokePluginAsync` with an instance id;
+it refuses an unknown id as `instance_unknown` and answers a failure of the plugin as `plugin_failed`, with
+`plugin_not_supported` for a `NotSupportedException`, `plugin_forwarded_again` for a `PluginHolderUnavailableException`
+and `plugin_argument_invalid` for an `ArgumentException`; a `PoolCallException` that the pool itself raises inside such
+a call, which a plugin built only against the SDK cannot raise, keeps its code. What the slot tracks for start, stop and
+dispose is the plugin's task, not the handler's, so an abandoned call keeps its slot ending until the plugin returns. A
+dispose whose call was cancelled logs a later failure of the plugin's dispose at Warning with the instance id.
 
 The pool answers `plugin.create`, `plugin.start`, `plugin.stop`, `plugin.dispose`, `plugin.health`, `plugin.menu`, the
 driver targets and the notification sink targets, then registers every endpoint set the pool process lists on the same
@@ -2038,6 +2037,7 @@ stand-in:
 | An alert raised on the bus reaches the subscriber with every member, and the work it does after it returned reaches its granted facade | `A_raised_issue_reaches_the_fixture_subscriber_and_its_later_work_reaches_a_granted_facade` |
 | An issue raised by a pooled instance is answered while a subscriber delivery is parked | `An_issue_raised_by_a_pooled_instance_answers_while_a_subscriber_delivery_is_parked` |
 | After the pool was killed the next alert is delivered on the relaunched pool | `After_the_pool_is_killed_the_next_alert_is_delivered_on_the_relaunched_pool` |
+| A pooled subscriber finds the running instance of its own type through `IOutputPluginLocator` and delivers through its `INotificationSink` | `A_pooled_subscriber_delivers_an_alert_through_the_located_instance_of_its_own_type` |
 | A subscriber and a trigger of one assembly share one context and its statics | `A_static_a_subscriber_and_a_trigger_of_one_assembly_share_is_one_object` |
 | An alert still queued for a subscriber when the update replaces its slot reaches no class after the swap | `An_alert_queued_for_a_subscriber_the_update_replaces_reaches_no_class_after_the_swap` |
 
@@ -2048,6 +2048,7 @@ The remaining contracts are proven on one side of the boundary, with the other s
 | The pool answers the trigger and subscriber parts of a description, and a registration or subscriber class that cannot be described is refused | `PluginTypeDescriberPartsTests`, `TriggerWireTests`, `AlertWireTests` |
 | The pool arms, fires, stops and disposes a trigger, with its lifetime token, its payload rules and its stop order | `TriggerTypeEndpointsTests`, `PoolTriggerArmTests` |
 | The pool activates a subscriber by the in-process rules and delivers to it | `AlertTypeEndpointsTests` |
+| The pool's locator returns the running output instances of the caller's own type, as the plugin objects, to an instance and to a type scope without a grant | `PoolOutputPluginLocatorTests` |
 | The backend's pooled trigger arms, stops, is lost and disposes, and a fire reaches the lane's context | `PooledTriggerPluginTests`, `TriggerHostEndpointsTests` |
 | The registrar registers, replaces, withdraws and refuses the subscribers of a pooled owner inside the commit of the swap | `PooledPartsSubscriberTests` |
 | The bus queues an alert per pooled subscriber, keeps its order, drops on a full queue and retires a slot's scope before its facade | `PooledAlertSubscriberTests`, `SystemAlertBusPooledSlotTests` |
@@ -2285,9 +2286,12 @@ among them and `null` when it is not, so a facade the grant does not hold reads 
 The pool creates a stub at the first call, answers the same object afterwards and disposes it with the host services.
 The interface `IOutputPluginLocator` needs no grant and is answered by the pool itself for an instance and for a type
 scope: it reads the pool's instance table at each call and returns the plugin objects of the running instances of the
-caller's own plugin type, an instance pinned to another version of the type included. `IHostTlsTrust` (facade
-`tls.trust`) is carried for every binding whose backend host services hold the interface, and `IHttpEgress` only when
-the grant holds `http.outbound`, as [a pooled plugin's HTTP egress](#a-pooled-plugins-http-egress) describes; their four `host.*` targets are not in the table below.
+caller's own plugin type, an instance pinned to another version of the type included. Unlike the backend's locator it
+asks neither whether the replica is eligible nor whether an instance is admitted to dispatch, so on a fenced or
+draining replica it still returns the instances that run in its pool. `IHostTlsTrust` (facade `tls.trust`) is carried
+for every binding whose backend host services hold the interface, and `IHttpEgress` only when the grant holds
+`http.outbound`, as [a pooled plugin's HTTP egress](#a-pooled-plugins-http-egress) describes; their four `host.*`
+targets are not in the table below.
 `IObjectStorageAccess` is carried when the grant holds `storage`, as [handles and object
 storage](#a-pooled-instances-handles-and-object-storage), and the device state feeds of `IDeviceReadAccess` are carried,
 as [subscriptions held in the backend](#a-pooled-instances-device-state-feeds). `IPluginConnectionOwnership` is carried
@@ -2310,7 +2314,7 @@ backend](#a-pooled-plugin-holds-its-connection-lease-through-the-backend) descri
 | `peers` | `IPeerPluginInvoke` | `peers.list`, `peers.invoke` |
 | `storage` | `IObjectStorageAccess` | `storage.exists`, `storage.metadata`, `storage.delete`, `storage.limits`, `storage.put`, `storage.read.*`, `storage.write.*`, `storage.list.*`, `storage.close` ([handles and object storage](#a-pooled-instances-handles-and-object-storage)) |
 | `connection.ownership` | `IPluginConnectionOwnership` | `lease.acquire`, `lease.check`, `lease.release`, `holder.command`, `holder.typed-command`, `holder.resync` |
-| none | `IOutputPluginLocator` | none: the pool answers it from its own instances, proven in `PooledAlertSubscriberEndToEndTests` |
+| none | `IOutputPluginLocator` | none: the pool answers it from its own instances |
 
 Every instance holds `workloads.endpoints`; the other facades follow the grant, and `connection.ownership` needs no
 permission and belongs to an instance only: the grant of a [type

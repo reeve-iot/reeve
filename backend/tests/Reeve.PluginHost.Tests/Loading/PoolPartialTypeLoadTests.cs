@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using Reeve.PluginHost.Loading;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginHost.Tests.Egress;
 using Reeve.Tests.Shared;
 using Xunit;
 
@@ -37,7 +38,7 @@ public sealed class PoolPartialTypeLoadTests
             Grant = request.Grant with { PluginTypeId = "partial-type-load", AssemblyPath = PoolFixtureAssemblies.PathOf(PartialTypeLoad) },
         };
 
-        await rig.CreateAsync(request);
+        await Guarded.For(rig.CreateAsync(request), "the create");
 
         rig.Logs.Entries.Should().ContainSingle(entry => entry.Message.Contains(PartialLoadMessage));
     }
@@ -49,5 +50,6 @@ public sealed class PoolPartialTypeLoadTests
             .Describe(new DescribeTypeRequest(PoolFixtureAssemblies.PathOf(NoneLoad), "anything")));
 
         refusal.Code.Should().Be(PluginCallCodes.AssemblyNotLoadable);
+        refusal.Message.Should().Contain("has types that cannot be loaded");
     }
 }

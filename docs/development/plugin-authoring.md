@@ -269,8 +269,10 @@ Fetch a gated capability from the bag and degrade when it is absent. Never catch
 
 In a pooled type the locator returns the running instances themselves, which live in the same pool process as your
 subscriber but in another load context: use them inside the delivery that located them and do not keep them, and
-cross to them only through SDK interfaces such as `INotificationSink`, never through a type of your own assembly. An
-instance pinned to another version of the type is returned too, so match by interface, not by a concrete type.
+cross to them only through SDK interfaces such as `INotificationSink`, never by casting to a type of your own assembly.
+An instance pinned to another version of the type is returned too; to pick instances by class, compare
+`GetType().FullName`. Unlike in the backend, the pool's locator does not check whether the replica is eligible, so on
+a fenced or draining replica it still returns the instances that run in its pool.
 
 `IHostTlsTrust` is also baseline. A plugin that opens its own TLS connection passes its `ValidationCallback` (or `IsTrusted`, for a client that takes a predicate), so the connection trusts the system roots and then the operator's `Tls__TrustedCaCertificates` list. A wrong host name is never rescued by the list. The `http.outbound` client already applies it.
 

@@ -1,6 +1,7 @@
 using System.Reflection;
-using Microsoft.Extensions.Logging;
 using System.Runtime.CompilerServices;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Discovery;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -11,6 +12,8 @@ namespace Reeve.PluginHost.Loading;
 
 public sealed class PluginTypeDescriber(ILogger? logger = null)
 {
+    private readonly ILogger logger = logger ?? NullLogger.Instance;
+
     internal Action<PoolPluginLoadContext>? ContextUsed { get; init; }
 
     public PluginTypeDescriptor Describe(DescribeTypeRequest request)
@@ -52,10 +55,7 @@ public sealed class PluginTypeDescriber(ILogger? logger = null)
             throw NotLoadable(request.AssemblyPath, exception);
         }
 
-        if (logger is not null)
-        {
-            PoolFactoryScan.ReportPartialLoad(assembly, logger);
-        }
+        PoolFactoryScan.ReportPartialLoad(assembly, logger);
 
         var factory = PoolFactoryScan.FindOrNone(assembly, request.PluginTypeId);
         var parts = new PluginPartsDescriptor(

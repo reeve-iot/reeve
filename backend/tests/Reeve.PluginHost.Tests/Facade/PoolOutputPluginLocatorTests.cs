@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Facade;
+using Reeve.PluginHost.Tests.Egress;
 using Xunit;
 
 namespace Reeve.PluginHost.Tests.Facade;
@@ -64,6 +65,30 @@ public sealed class PoolOutputPluginLocatorTests
 
         await rig.DisposeInstanceAsync(disposed).WaitAsync(HangGuard);
         locator.GetOutputPlugins().Select(entry => entry.InstanceId).Should().Equal(running);
+    }
+
+    [Fact]
+    public async Task An_instance_whose_stop_is_still_running_is_not_returned()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var probe = rig.NewProbe();
+        var release = Path.Combine(Path.GetDirectoryName(probe.Path)!, "release-stop");
+        var id = Guid.NewGuid();
+        await Guarded.For(rig.CreateAsync(rig.CreateRequest(id, probe, ("stop", "block:" + release))), "the create");
+        await Guarded.For(rig.StartInstanceAsync(id), "the start");
+        var locator = new PoolOutputPluginLocator(rig.Host, FixtureType);
+        var stopping = rig.StopInstanceAsync(id);
+        try
+        {
+            await probe.WaitForLineAsync("stopping");
+            locator.GetOutputPlugins().Should().BeEmpty();
+        }
+        finally
+        {
+            await File.WriteAllTextAsync(release, "go");
+        }
+
+        await Guarded.For(stopping, "the stop to end");
     }
 
     [Fact]
