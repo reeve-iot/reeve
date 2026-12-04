@@ -242,6 +242,20 @@ public sealed class AlertTypeEndpointsTests
     }
 
     [Fact]
+    public async Task A_subscriber_whose_dispose_blocks_ignores_an_alert_that_is_not_addressed_to_it()
+    {
+        using var probe = new ProbeFile();
+        await File.WriteAllTextAsync(probe.Path + ".gate", string.Empty);
+        await using var rig = await PoolRig.StartAsync();
+        var binding = await rig.OpenActivatedAsync(BlockingDispose);
+        await rig.DeliverAsync(binding, Alert(PoolSubscriberCodes.WaitForCancel, probe.Path));
+
+        await rig.CloseScopeAsync(binding);
+
+        probe.Lines().Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_subscriber_whose_dispose_blocks_does_not_keep_the_close_handler_from_answering_its_cancellation()
     {
         using var probe = new ProbeFile();
