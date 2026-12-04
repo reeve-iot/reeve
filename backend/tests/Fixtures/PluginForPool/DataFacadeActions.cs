@@ -113,7 +113,7 @@ public sealed class DataFacadeActions : IFixtureFacadeActions
             {
                 try
                 {
-                    FixtureGates.WaitForFile(gate, token);
+                    FixtureGates.WaitForFile(gate, FixtureGates.Bound, token);
                     OAuthRefreshContextRegistry.Register(request.InstanceId, request.Context);
                     context.Probe("late-registered");
                 }

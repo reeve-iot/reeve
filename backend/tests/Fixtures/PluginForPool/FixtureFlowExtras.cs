@@ -58,12 +58,12 @@ internal static class FixtureFlowExtras
                 return new ConfigFlowResult.Retry($"ownership:{(host.TryGet<IPluginConnectionOwnership>() is null ? "none" : "present")};feed:{SubscribeFeed(host)}");
             case "park":
                 FixtureProbe.Write((string)answers["probe"]!, "parked");
-                FixtureGates.WaitForFile((string)answers["gate"]!);
+                FixtureGates.WaitForFile((string)answers["gate"]!, FixtureGates.Bound);
                 return new ConfigFlowResult.Retry("released");
             case "park-then-write":
                 var settings = host.TryGet<ISettingsStoreAccess>()!;
                 FixtureProbe.Write((string)answers["probe"]!, "parked");
-                FixtureGates.WaitForFile((string)answers["gate"]!);
+                FixtureGates.WaitForFile((string)answers["gate"]!, FixtureGates.Bound);
                 try
                 {
                     await WriteAsync(settings, "late", "late", CancellationToken.None);

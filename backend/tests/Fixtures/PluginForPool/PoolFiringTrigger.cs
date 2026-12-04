@@ -33,6 +33,7 @@ public sealed class ThrowingValue
 
 public sealed class PoolFiringTrigger(IReadOnlyDictionary<string, string> config, int factorySerial) : ITriggerPlugin
 {
+    private const string BlockPrefix = "block:";
     private const string GatePrefix = "gate:";
     private const string GateAfterClosePrefix = "gate-after-close:";
 
@@ -82,6 +83,11 @@ public sealed class PoolFiringTrigger(IReadOnlyDictionary<string, string> config
     public async Task StopAsync(CancellationToken cancellationToken)
     {
         Mark("stop");
+        if (Setting("stop") is { } stop && stop.StartsWith(BlockPrefix, StringComparison.Ordinal))
+        {
+            FixtureGates.WaitForFile(stop[BlockPrefix.Length..], FixtureGates.Bound);
+        }
+
         if (Setting("fire-stop") == "true")
         {
             await FireAllAsync();
@@ -100,7 +106,7 @@ public sealed class PoolFiringTrigger(IReadOnlyDictionary<string, string> config
     {
         try
         {
-            FixtureGates.WaitForFile(path, cancellationToken);
+            FixtureGates.WaitForFile(path, FixtureGates.Bound, cancellationToken);
         }
         catch (OperationCanceledException)
         {

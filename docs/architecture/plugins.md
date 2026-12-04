@@ -756,23 +756,26 @@ when the process is released.
 
 ### The pool runs plugin instances
 
-A handler never runs plugin code itself, except that `plugin.create` runs the factory and reads the contract names and
-the facts in its own handler, and `plugin.describe` scans the assembly for its factory, its workflow block registrations
-and its trigger registrations, and reads the getters of the factory, of every block factory and of every trigger factory
-in its own handler. A getter that hangs in any of them holds the handler's inbound slot and its pool thread until it
-returns, so a type whose getter hangs costs one of the session's 64 slots for every describe or create that reaches it.
-Every call into a created instance, a start, stop, dispose, resync, command, typed command, redescribe, notification,
-test notification and the health getter, starts on the thread pool and the handler awaits it with its own cancellation
-token. A handler therefore returns when its call is cancelled, whatever the plugin does: the plugin's task goes on and
-its later failure is observed, never left unobserved. A plugin that blocks a thread in a call holds that thread and
-nothing else, so it cannot take one of the session's 64 inbound slots for good. The same entry point is available to the
-endpoint sets, which call it through `PoolInstanceHost.InvokePluginAsync` with an instance id; it refuses an unknown id
-as `instance_unknown` and answers a failure of the plugin as `plugin_failed`, with `plugin_not_supported` for a
-`NotSupportedException`, `plugin_forwarded_again` for a `PluginHolderUnavailableException` and `plugin_argument_invalid`
-for an `ArgumentException`; a `PoolCallException` that the pool itself raises inside such a call, which a plugin built
-only against the SDK cannot raise, keeps its code. What the slot tracks for start, stop and dispose is the plugin's
-task, not the handler's, so an abandoned call keeps its slot ending until the plugin returns. A dispose whose call was
-cancelled logs a later failure of the plugin's dispose at Warning with the instance id.
+A handler never runs plugin code itself. `plugin.create` runs the factory and reads the contract names and the facts,
+and `plugin.describe` scans the assembly for its factory, its workflow block registrations and its trigger registrations
+and reads the getters of the factory, of every block factory and of every trigger factory, each on the thread pool, and
+the handler awaits that work with its own cancellation token. A scope close and the session end start every owned
+object's stop and dispose on the thread pool the same way, so a `StopAsync` or a `Dispose` that blocks its thread holds
+that thread and its scope's close, while the closing handler still answers its cancellation and the session end goes on
+after its budget. Every call into a created instance, a start, stop, dispose, resync, command, typed command,
+redescribe, notification, test notification and the health getter, starts on the thread pool and the handler awaits it
+with its own cancellation token. A handler therefore returns when its call is cancelled, whatever the plugin does: the
+plugin's task goes on and its later failure is observed, never left unobserved. A plugin that blocks a thread in a call
+holds that thread and nothing else, so it cannot take one of the session's 64 inbound slots for good. A `plugin.create`
+that never returns keeps its instance id reserved, as [what a pool does not recover
+from](#what-a-pool-does-not-recover-from) describes, and frees its inbound slot when it is cancelled. The same entry
+point is available to the endpoint sets, which call it through `PoolInstanceHost.InvokePluginAsync` with an instance id;
+it refuses an unknown id as `instance_unknown` and answers a failure of the plugin as `plugin_failed`, with
+`plugin_not_supported` for a `NotSupportedException`, `plugin_forwarded_again` for a `PluginHolderUnavailableException`
+and `plugin_argument_invalid` for an `ArgumentException`; a `PoolCallException` that the pool itself raises inside such
+a call, which a plugin built only against the SDK cannot raise, keeps its code. What the slot tracks for start, stop and
+dispose is the plugin's task, not the handler's, so an abandoned call keeps its slot ending until the plugin returns. A
+dispose whose call was cancelled logs a later failure of the plugin's dispose at Warning with the instance id.
 
 The pool answers `plugin.create`, `plugin.start`, `plugin.stop`, `plugin.dispose`, `plugin.health`, `plugin.menu`, the
 driver targets and the notification sink targets, then registers every endpoint set the pool process lists on the same
@@ -909,17 +912,21 @@ null; the two ended targets answer `PoolEmpty`. The pool mirrors the SDK enums `
 `ConfigFlowEndReason` as the protocol enums `FlowStepMode` and `FlowEndReason`, written as names, and refuses an SDK
 value without a mirror, naming the value.
 
-The config and repair targets run on the plugin type's factory, the object `PoolTypeContext.FactoryAsync` builds once
-for a type context and every scope of that context shares, so a flow's in-memory work lives as long as the context and
-not as long as a scope. A repair flow therefore runs on the type's factory, never on an instance's object, and shares no
-in-memory state with an instance. The backend opens every flow scope with the installed assembly of the type, whether or
-not an instance runs ([flows of a pooled type](#flows-of-a-pooled-type)), so the context is the one loaded from that
-assembly. A factory that is not an `IConfigFlowFactory` answers every config target `capability_missing`; a factory that
-is not an `IRepairFlowFactory` or publishes no repair flow answers the repair targets `capability_missing`; a repair
-flow id the factory does not publish and an action id the instance does not have answer `flow_unknown`, a code of its
-own. A step id the plugin does not know is the plugin's own answer, not a refusal of the pool. The action targets answer
-`instance_unknown` for an instance that is not running, `capability_missing` for an instance without action flows and
-`flow_unknown` for an action id it does not have; `plugin.action.ended` answers success for the last two. On
+The config targets run on the plugin type's factory, the object `PoolTypeContext.FactoryAsync` builds once for a type
+context and every scope of that context shares, so a flow's in-memory work lives as long as the context and not as long
+as a scope. A repair flow names its instance, which is the subject of its scope. When that instance is running in this
+pool, neither stopped nor disposed, with the same plugin type id, `PoolInstanceHost.RepairFactoryOf` answers the factory
+object that created it, and when that factory publishes at least one repair flow the repair flow is read from it, so a
+flow that reads state its `Create` set sees it on every step. Otherwise the repair flow runs on the type's factory,
+which shares no in-memory state with an instance. A repair submit whose context names another instance than the subject
+of its scope is refused `instance_unknown`. The backend opens every flow scope with the installed assembly of the type,
+whether or not an instance runs ([flows of a pooled type](#flows-of-a-pooled-type)), so the context is the one loaded
+from that assembly. A factory that is not an `IConfigFlowFactory` answers every config target `capability_missing`; a
+factory that is not an `IRepairFlowFactory` or publishes no repair flow answers the repair targets `capability_missing`;
+a repair flow id the factory does not publish and an action id the instance does not have answer `flow_unknown`, a code
+of its own. A step id the plugin does not know is the plugin's own answer, not a refusal of the pool. The action targets
+answer `instance_unknown` for an instance that is not running, `capability_missing` for an instance without action flows
+and `flow_unknown` for an action id it does not have; `plugin.action.ended` answers success for the last two. On
 `plugin.action.submit` the code `instance_unknown` has three causes that the backend does not tell apart: the instance
 is not running, the request names another instance than the subject of the scope, and the binding is missing or closed.
 The second is refused before any plugin code runs, and the other messages of a call that reaches the pool through a type
@@ -981,18 +988,20 @@ a plugin built only against the SDK cannot raise one.
 A scope belongs to a load context that every scope of the same plugin type and the same assembly SHA-256 shares: the
 type id is compared ignoring case and the pool does not hash the file, it keys on the SHA-256 the backend sent. The
 first open of such a pair loads the grant's assembly path into a new collectible load context (`PoolPluginLoadContext`)
-and a load failure is answered as it is for an instance, `assembly_not_loadable`, and leaves no context behind. Later
-opens of the pair reuse the context, so the scopes of one type share its statics and its registrations, and an
-instance never uses a type context. The context creates each non-abstract class of the plugin's assembly that is
+and a load failure is answered as it is for an instance, `assembly_not_loadable`, and leaves no context behind. An
+assembly in which only some types cannot be loaded is not a load failure: as in the backend, the pool goes on with the
+types that loaded and logs the number of those that did not once per load; only an assembly none of whose types load is
+refused. Later opens of the pair reuse the context, so the scopes of one type share its statics and its registrations,
+and an instance never uses a type context. The context creates each non-abstract class of the plugin's assembly that is
 assignable to a requested type once, with its parameterless constructor, and returns the same objects to every later
-request. A type context holds one factory object for its type, as the in-process loader does: it is found with the
-scan an instance's create uses, and every scope of the context reads the same object. Both reads are asynchronous. The
+request. A type context holds one factory object for its type, as the in-process loader does: it is found with the scan
+an instance's create uses, and every scope of the context reads the same object. Both reads are asynchronous. The
 construction of one key runs on the thread pool, outside every lock, once for all readers: a reader that waits for it
-gives up at its own cancellation without cancelling the construction for the others, and a reading of another key is
-not held up by a constructor that hangs. A construction that fails is not kept, so the next read tries again: a
-constructor that throws is answered `factory_failed` with the full name of the class, a type the assembly does not
-export `type_not_found`, as for an instance. Opening a binding id that is open is refused `instance_exists`, and one
-whose close is still running `previous_copy_running`.
+gives up at its own cancellation without cancelling the construction for the others, and a reading of another key is not
+held up by a constructor that hangs. A construction that fails is not kept, so the next read tries again: a constructor
+that throws is answered `factory_failed` with the full name of the class, a type the assembly does not export
+`type_not_found`, as for an instance. Opening a binding id that is open is refused `instance_exists`, and one whose
+close is still running `previous_copy_running`.
 
 `plugin.scope.close` marks the scope closed, so that no call starts any more, and waits for the calls that were running
 for at most `PoolDeadlines.ScopeCloseWait` (20 s, read through the pool's `TimeProvider`). It then disposes what the
@@ -1058,12 +1067,18 @@ member. A context with claims is retired where its last claim ends, and a claim 
 because a newer hash, a release or the session end retired it, is refused: a construction asked for in such a context
 starts no constructor and answers `instance_unknown`, as a call on a closed scope does. Closing the last scope of a
 context never retires it otherwise, so a scope opened later for the same assembly finds the statics and the
-registrations it left. An open of a pair makes that pair's context the current one of its type: every other context of
-the type is marked superseded and retired at once when it holds no claim. A superseded context that an open reaches
+registrations it left. An open whose call is cancelled after it loaded a context and before it was admitted retires the
+context it loaded, so a cancelled open leaves no context behind. An open of a pair makes that pair's context the current
+one of its type: every other context of the type is marked superseded and retired at once when it holds no claim, so the
+current context is the one opened last, not the one of the newest version. A superseded context that an open reaches
 again is current again. `plugin.type.release` takes the contexts of the type out of the table, so that no later open
 reaches them, and retires those that hold no claim. When the session ends the pool closes every scope, waits for them at
 most `PoolInstanceHost.ShutdownBudget` (5 s), then retires every context whatever still runs, because the process ends
-with its session, and opens no further scope, all before it stops the instances.
+with its session, and opens no further scope, all before it stops the instances. No stop or dispose of a scope runs on
+the thread that closes the scopes, so a stop that blocks its thread cannot keep the budget from starting or the
+instances from being stopped. While scopes of two hashes of one type are open, each open flips the current context and
+the context left behind is retired when its last claim ends, so a block or a trigger of the newer version loses its
+statics at each flip with a run of the older version, until that run ends.
 
 The type host has one lock, which guards the table of scopes, the table of contexts and each context's claim count and
 flags. The load of an assembly and the `ContextCreated` callback of the test seam run under it, because loading runs no
@@ -1080,29 +1095,30 @@ was stopped and disposed; the second one also means that a call of the old copy 
 `instance_unknown` means the pool has no live instance under that id, which is what a call after a dispose or a lost
 session meets.
 
-`plugin.create` runs the plugin factory synchronously in its handler. A constructor that hangs holds one pool thread,
-and the backend's start fails at the 30 s lifecycle budget. The answer to `plugin.create` names the contracts of the
-created plugin and carries six facts. A name is one of the `InstanceContracts` constants: `input`,
-`input.typed-commands`, `input.redescribe`, `output`, `notification-sink`, `peer-calls`, `views`, `navigation`,
-`actions`, `diagnostics`, `diagnostics-view`, `discovery`, `onboarding`, `http-endpoint`, `source-removal`,
-`camera.webrtc`, `camera.media`, `camera.plane-ingest`, `adapter.telemetry`, `adapter.data-frames`,
-`adapter.observation`, `adapter.observation-checkpoints` and `drain`. The pool lists a name when the plugin object has
-the capability, by the rule for each of the first six (`input.typed-commands` needs `SupportsTypedCommands`,
-`input.redescribe` needs `SupportsRedescribe`, `peer-calls` needs `ExposesPeerCalls`) and by the implemented interface
-for the other seventeen. The facts are the `ProviderType` of the discovery provider and the `OnboardingKind` and
-`DisplayName` of the onboarding provider, each null when the plugin has no such provider; the `ObservedDataKinds` and
-`ObservedTelemetry` of an `IAdapterObservationConsumer`, null when the plugin has none, the telemetry flags crossing as
-a number because the strict enum converter refuses a combined value; and the `PluginVersion`, the informational version
-of the plugin object's assembly or its assembly version, set for every instance. The names and the facts are read once,
-right after the factory returned, and a getter among them that throws fails the create as `factory_failed`. The backend
-refuses a create answer that holds a name outside `InstanceContracts.All` or the same name twice, that lists `discovery`
-without a provider type, `onboarding` without a kind or a display name, or `adapter.observation` without its observed
-kinds or its observed telemetry, that holds an observed kind that is null or longer than
-`PoolCallLimits.MaxErrorMessageLength`, or whose observed telemetry has a bit `ObservedTelemetry` does not define, as
-`malformed_response` and disposes the created instance. The opt-in of a pooled instance that observes adapter frames is
-built from these facts and from nothing else of the plugin: `ObservedDataKinds` and `ObservedTelemetry` are read from
-the proxy without a call, and the plugin version the opt-in hash covers is the reported `PluginVersion`, which the frame
-router reads through the `IPluginVersionFact` of the pooled plugin and not from the backend's assembly.
+`plugin.create` runs the plugin factory on the thread pool and its handler awaits it with the call's token. A
+constructor that hangs holds one pool thread, and the backend's start fails at the 30 s lifecycle budget. The answer to
+`plugin.create` names the contracts of the created plugin and carries six facts. A name is one of the
+`InstanceContracts` constants: `input`, `input.typed-commands`, `input.redescribe`, `output`, `notification-sink`,
+`peer-calls`, `views`, `navigation`, `actions`, `diagnostics`, `diagnostics-view`, `discovery`, `onboarding`,
+`http-endpoint`, `source-removal`, `camera.webrtc`, `camera.media`, `camera.plane-ingest`, `adapter.telemetry`,
+`adapter.data-frames`, `adapter.observation`, `adapter.observation-checkpoints` and `drain`. The pool lists a name when
+the plugin object has the capability, by the rule for each of the first six (`input.typed-commands` needs
+`SupportsTypedCommands`, `input.redescribe` needs `SupportsRedescribe`, `peer-calls` needs `ExposesPeerCalls`) and by
+the implemented interface for the other seventeen. The facts are the `ProviderType` of the discovery provider and the
+`OnboardingKind` and `DisplayName` of the onboarding provider, each null when the plugin has no such provider; the
+`ObservedDataKinds` and `ObservedTelemetry` of an `IAdapterObservationConsumer`, null when the plugin has none, the
+telemetry flags crossing as a number because the strict enum converter refuses a combined value; and the
+`PluginVersion`, the informational version of the plugin object's assembly or its assembly version, set for every
+instance. The names and the facts are read once, right after the factory returned, and a getter among them that throws
+fails the create as `factory_failed`. The backend refuses a create answer that holds a name outside
+`InstanceContracts.All` or the same name twice, that lists `discovery` without a provider type, `onboarding` without a
+kind or a display name, or `adapter.observation` without its observed kinds or its observed telemetry, that holds an
+observed kind that is null or longer than `PoolCallLimits.MaxErrorMessageLength`, or whose observed telemetry has a bit
+`ObservedTelemetry` does not define, as `malformed_response` and disposes the created instance. The opt-in of a pooled
+instance that observes adapter frames is built from these facts and from nothing else of the plugin: `ObservedDataKinds`
+and `ObservedTelemetry` are read from the proxy without a call, and the plugin version the opt-in hash covers is the
+reported `PluginVersion`, which the frame router reads through the `IPluginVersionFact` of the pooled plugin and not
+from the backend's assembly.
 
 `plugin.start` answers the plugin's health and its menu, each read once the start returned and each bounded by
 `PoolDeadlines.Health` (2 s, read through the pool's `TimeProvider`). A health getter that throws, or does not return
@@ -1136,31 +1152,30 @@ the reserved limit would reach the other side's 64. At most 16 of the 48 are for
 slow calls cannot take every slot from the others. There is one owner per unit of plugin code, and every owner string
 comes from `PoolOwners` in the protocol library: `PoolOwners.Instance` makes `instance:` and the instance id in `N`
 format, and `PoolOwners.Type` makes `type:` and the lower-cased plugin type id for the code of a plugin type that is not
-an instance, the owner of every host call of a type scope and of the backend's calls through `PooledScope.CallAsync`,
-so that all code of one type shares the 16 places, apart from the calls the backend sends with a `PoolOwners.TypeWork`
-owner, and the two kinds of owner never collide, whatever a type id is spelled like. The two `TypeWork` owners are
-`type:<id>/blocks`, which every `plugin.block.execute` carries, and `type:<id>/flow`, which every flow call that runs in
-a type scope carries (`plugin.config.start`, `plugin.config.submit` and `plugin.config.ended`, `plugin.repair.start` and
-`plugin.repair.submit`, and `plugin.action.submit`): the executions of a type's blocks and its flow calls each hold at
-most 16 places of their own and take none of the 16 of the type's other calls, so a scope open, a close and every host
-call of a scope are not delayed by slow blocks or slow flow steps. The arm and the stop of a trigger and the activation
-and the delivery of an alert subscriber carry the plain `type:<id>` owner and share its 16 places with the type's host
-calls; each of them has a deadline, and a scope holds one arm or one subscriber. The 48 places of the gate are shared by
-every owner of a replica, so the blocks of three pooled types that each hold 16 long executions fill it and every
-instance call of that replica then waits; the blocks of one or two such types never do. The backend's
-`plugin.scope.open`, `plugin.scope.close` and `plugin.type.release` carry no owner, so a type whose own calls fill its
-16 places still opens and closes its scopes.
-The owner of an instance is `PoolOwners.Instance`: every host service call of an instance, and the backend's command,
-resync, redescribe, notification and peer calls and state feed deliveries to it, carry it as owner, as do the camera
-calls (media origin, plane ingest, WebRTC open, send, can-negotiate and close), the adapter frame calls
-(`plugin.adapter.discovered`, `plugin.adapter.state` and `plugin.adapter.data-frame`), the observation and checkpoint
-calls (`plugin.adapter.observe`, `plugin.adapter.gap`, `plugin.adapter.checkpoint.create` and
-`plugin.adapter.checkpoint.restore`), the drain calls (`plugin.drain.capture` and `plugin.drain.restore`), the menu read
-(`plugin.menu`), the view build, the diagnostics collection and view, the source removal calls
-(`plugin.source.describe-removal` and `plugin.source.removed`), the discovery scan, the onboarding context and
-commission, the HTTP endpoint request (`plugin.http.handle`) and the start and ended calls of an action flow, while the
-backend's create, start, stop and dispose calls, its health read and its describe call carry none and are urgent, and
-the loss notice `plugin.lease.lost` is reserved. The lease calls and the
+an instance, the owner of every host call of a type scope and of the backend's calls through `PooledScope.CallAsync`, so
+that all code of one type shares the 16 places, apart from the calls the backend sends with a `PoolOwners.TypeWork`
+owner, and the two kinds of owner never collide, whatever a type id is spelled like. The `TypeWork` owners are
+`type:<id>/blocks`, which every `plugin.block.execute` carries, and `type:<id>/flow`, which every flow call sent through
+a type scope carries: the config and repair flow starts, every submit and the ended calls through a scope. The
+action-flow start and its ended call go through the instance and carry the instance's owner. The executions of a type's
+blocks and the flow calls through a scope each hold at most 16 places of their own and take none of the 16 of the type's
+other calls, so a scope open, a close and every host call of a scope are not delayed by slow blocks or slow flow steps.
+The arm and the stop of a trigger and the activation and the delivery of an alert subscriber carry the plain `type:<id>`
+owner and share its 16 places with the type's host calls; each of them has a deadline, and a scope holds one arm or one
+subscriber. The 48 places of the gate are shared by every owner of a replica, so the blocks of three pooled types that
+each hold 16 long executions fill it and every instance call of that replica then waits; the blocks of one or two such
+types never do. The backend's `plugin.scope.open`, `plugin.scope.close` and `plugin.type.release` carry no owner, so a
+type whose own calls fill its 16 places still opens and closes its scopes. The owner of an instance is
+`PoolOwners.Instance`: every host service call of an instance, and the backend's command, resync, redescribe,
+notification and peer calls and state feed deliveries to it, carry it as owner, as do the camera calls (media origin,
+plane ingest, WebRTC open, send, can-negotiate and close), the adapter frame calls (`plugin.adapter.discovered`,
+`plugin.adapter.state` and `plugin.adapter.data-frame`), the observation and checkpoint calls (`plugin.adapter.observe`,
+`plugin.adapter.gap`, `plugin.adapter.checkpoint.create` and `plugin.adapter.checkpoint.restore`), the drain calls
+(`plugin.drain.capture` and `plugin.drain.restore`), the menu read (`plugin.menu`), the view build, the diagnostics
+collection and view, the source removal calls (`plugin.source.describe-removal` and `plugin.source.removed`), the
+discovery scan, the onboarding context and commission, the HTTP endpoint request (`plugin.http.handle`) and the start
+and ended calls of an action flow, while the backend's create, start, stop and dispose calls, its health read and its
+describe call carry none and are urgent, and the loss notice `plugin.lease.lost` is reserved. The lease calls and the
 holder calls of a pooled plugin have the instance as owner like its other host calls, so an instance that fills its 16
 places with calls of any kind delays only its own calls. The owner is a key of the sending gate only: it never crosses
 the session. A call beyond a limit waits in a queue of its owner, calls without an owner sharing one, and a queue holds
@@ -1173,30 +1188,30 @@ queue in arrival order that is served before any other. A reserved call takes on
 toward neither the 48, nor the 16 of its owner, nor the 8 urgent places, and beyond the 4 it waits in a queue of its own
 in arrival order, so it is never behind an urgent or an ordinary call; a reserved call takes no owner place, whatever
 owner it carries. Exactly three calls are reserved, the ones whose delay costs a lease or a shutdown:
-`plugin.lease.lost` and `pool.shutdown` from the backend and `host.lease.check` from the pool. On the backend's side
-the urgent lane holds the create, start, stop, dispose, health and describe calls, and the reserved lane the loss
-notice and the supervisor's shutdown call, which is sent through the gate with the shutdown timeout as its deadline;
-nothing else the backend sends is urgent or reserved. On the pool's side the host calls a plugin blocks a thread on
-are urgent. Admitting a call and releasing a slot cost the same however many calls other owners have waiting, because
-they touch only the queue of one owner and the list of owners that are ready. A call's deadline starts when the call
-is made and covers the time in the queue: a call that is still queued when its deadline passes leaves the queue at
-once and fails as a call that missed its deadline does, a call that starts after waiting is given the rest of its
-deadline, and a call that is cancelled or abandoned leaves the queue at once; an owner with no call queued or
-outstanding is not tracked. The backend gives every call a deadline: 30 s for lifecycle calls, dispose, commands,
-resync, redescribe, notifications, peer calls, state feed deliveries, the open of a scope, the start and ended calls of
-a flow, the menu read, discovery scans and HTTP endpoint requests, the arm of a workflow trigger and the activation and
-the delivery of an alert subscriber, 40 s for the stop of a trigger, 10 s for the camera media origin and plane ingest
-reads, 30 s for the open and the sends of a WebRTC session, 10 s for its can-negotiate and close, 30 s for an adapter
-telemetry or data frame, 30 s for the restore of drain state and 2 s for a health refresh and for the loss notice. The
-calls made for a caller with a bound of its own (flow submits, views, diagnostics, source removal, onboarding, the
-capture of drain state) carry that bound plus 10 s, at least 30 s, as the sections on the flows and on the proxies say.
-The one exception is a block execution (`plugin.block.execute`): it carries no deadline of its own, because the node's
-timeout in the workflow engine, which every leaf node has and which is at most a day, cancels the call's token. At a
-call's deadline, or when its caller cancels it, the backend goes on and the pool stops waiting for the plugin's member,
-but the member keeps running unless it honours its token. A member that ignores its token therefore runs on in the pool
-and can run concurrently with the next call of the same contract, so the order and the non-concurrency the backend gives
-a plugin in process, such as the frames of one adapter session one after the other, hold in a pool only for a plugin
-that honours its token.
+`plugin.lease.lost` and `pool.shutdown` from the backend and `host.lease.check` from the pool. On the backend's side the
+urgent lane holds the create, start, stop, dispose, health and describe calls, and the reserved lane the loss notice and
+the supervisor's shutdown call, which is sent through the gate with the shutdown timeout as its deadline; nothing else
+the backend sends is urgent or reserved. On the pool's side the host calls a plugin blocks a thread on are urgent.
+Admitting a call and releasing a slot cost the same however many calls other owners have waiting, because they touch
+only the queue of one owner and the list of owners that are ready. A call's deadline starts when the call is made and
+covers the time in the queue: a call that is still queued when its deadline passes leaves the queue at once and fails as
+a call that missed its deadline does, a call that starts after waiting is given the rest of its deadline, and a call
+that is cancelled or abandoned leaves the queue at once; an owner with no call queued or outstanding is not tracked. The
+backend gives every call a deadline: 30 s for lifecycle calls, dispose, commands, resync, redescribe, notifications,
+peer calls, state feed deliveries, the open of a scope, the start and ended calls of a flow, the menu read, discovery
+scans and HTTP endpoint requests, the arm of a workflow trigger and the activation and the delivery of an alert
+subscriber, 40 s for the stop of a trigger, 10 s for the camera media origin and plane ingest reads, 30 s for the open
+and the sends of a WebRTC session, 10 s for its can-negotiate and close, 30 s for an adapter telemetry or data frame, 30
+s for the restore of drain state and 2 s for a health refresh and for the loss notice. The calls made for a caller with
+a bound of its own (flow submits, views, diagnostics, source removal, onboarding, the capture of drain state) carry that
+bound plus 10 s, at least 30 s, as the sections on the flows and on the proxies say. The one exception is a block
+execution (`plugin.block.execute`): it carries no deadline of its own, because the node's timeout in the workflow
+engine, which every leaf node has and which is at most a day, cancels the call's token. At a call's deadline, or when
+its caller cancels it, the backend goes on and the pool stops waiting for the plugin's member, but the member keeps
+running unless it honours its token. A member that ignores its token therefore runs on in the pool and can run
+concurrently with the next call of the same contract, so the order and the non-concurrency the backend gives a plugin in
+process, such as the frames of one adapter session one after the other, hold in a pool only for a plugin that honours
+its token.
 
 The deadlines that both sides must agree on live in `PoolDeadlines` of the protocol library, and each side reads them
 from there: the 30 s call deadline, the 2 s health deadline, the 20 s scope close wait, and the lease check's 5 s
@@ -1511,7 +1526,7 @@ drain):
 | Repair submit | `plugin.repair.submit` | `A_repair_flow_runs_for_an_instance_that_is_not_running` |
 | Action start | `plugin.action.start` | `An_action_flow_starts_through_the_instance_and_an_unknown_action_is_the_seam_s_answer` |
 | Action submit | `plugin.action.submit` | `An_action_flow_writes_an_audit_entry_attributed_to_its_instance` |
-| Action ended | `plugin.action.ended` | `A_repair_flow_of_a_running_instance_runs_on_the_type_s_factory_and_shares_no_memory_with_it` |
+| Action ended | `plugin.action.ended` | `A_repair_flow_of_a_running_instance_runs_on_the_factory_that_created_it_and_shares_no_memory_with_the_type_s` |
 
 That test fails each of those calls with `session_ended` while the pool is down, and after the relaunch calls only the
 view build, the diagnostics collection and view, the description of a source removal, the discovery scan, the onboarding
@@ -2052,6 +2067,7 @@ stand-in:
 | An issue raised by a pooled instance is answered while a subscriber delivery is parked | `An_issue_raised_by_a_pooled_instance_answers_while_a_subscriber_delivery_is_parked` |
 | After the pool was killed the next alert is delivered on the relaunched pool | `After_the_pool_is_killed_the_next_alert_is_delivered_on_the_relaunched_pool` |
 | An alert raised while the pool is down waits for the relaunch and is delivered once, in order | `An_alert_raised_between_the_kill_and_the_relaunch_is_delivered_after_the_relaunch` |
+| A pooled subscriber finds the running instance of its own type through `IOutputPluginLocator` and delivers through its `INotificationSink` | `A_pooled_subscriber_delivers_an_alert_through_the_located_instance_of_its_own_type` |
 | A subscriber and a trigger of one assembly share one context and its statics | `A_static_a_subscriber_and_a_trigger_of_one_assembly_share_is_one_object` |
 | An alert still queued for a subscriber when the update replaces its slot reaches no class after the swap | `An_alert_queued_for_a_subscriber_the_update_replaces_reaches_no_class_after_the_swap` |
 
@@ -2062,6 +2078,7 @@ The remaining contracts are proven on one side of the boundary, with the other s
 | The pool answers the trigger and subscriber parts of a description, and a registration or subscriber class that cannot be described is refused | `PluginTypeDescriberPartsTests`, `TriggerWireTests`, `AlertWireTests` |
 | The pool arms, fires, stops and disposes a trigger, with its lifetime token, its payload rules and its stop order | `TriggerTypeEndpointsTests`, `PoolTriggerArmTests` |
 | The pool activates a subscriber by the in-process rules and delivers to it | `AlertTypeEndpointsTests` |
+| The pool's locator returns the running output instances of the caller's own type, as the plugin objects, to an instance and to a type scope without a grant | `PoolOutputPluginLocatorTests` |
 | The backend's pooled trigger arms, stops, is lost and disposes, and a fire reaches the lane's context | `PooledTriggerPluginTests`, `TriggerHostEndpointsTests` |
 | The registrar registers, replaces, withdraws and refuses the subscribers of a pooled owner inside the commit of the swap | `PooledPartsSubscriberTests` |
 | The bus queues an alert per pooled subscriber, keeps its order, drops on a full queue and retires a slot's scope before its facade | `PooledAlertSubscriberTests`, `SystemAlertBusPooledSlotTests` |
@@ -2315,16 +2332,18 @@ it. The backend names the gated facades the host services of the binding hold in
 the instance or opens the scope. `TryGet<T>()` in the pool answers the stub registered for `T` when its facade name is
 among them and `null` when it is not, so a facade the grant does not hold reads the same in the pool as in the backend.
 The pool creates a stub at the first call, answers the same object afterwards and disposes it with the host services.
-The interface `IOutputPluginLocator` is not carried: `TryGet<T>()` answers `null` for it whatever the grant, and a type
-that needs it is not listed.
-`IHostTlsTrust` is carried whatever the grant, for every binding whose host services hold it (those of an instance
-always do), and `IHttpEgress` when the grant holds `http.outbound`, as [a pooled plugin's HTTP
-egress](#a-pooled-plugins-http-egress) describes; their four `host.*` targets are not in the table below.
-`IObjectStorageAccess` is carried when the grant holds `storage`, as [handles and object
-storage](#a-pooled-instances-handles-and-object-storage), and the device state feeds of `IDeviceReadAccess` are carried,
-as [subscriptions held in the backend](#a-pooled-instances-device-state-feeds). `IPluginConnectionOwnership` is carried
-for an instance without a grant and never for a type scope, as [a pooled plugin holds its connection lease through the
-backend](#a-pooled-plugin-holds-its-connection-lease-through-the-backend) describes.
+The interface `IOutputPluginLocator` needs no grant and is answered by the pool itself for an instance and for a type
+scope: it reads the pool's instance table at each call and returns the plugin objects of the running instances of the
+caller's own plugin type, an instance pinned to another version of the type included. Unlike the backend's locator it
+asks neither whether the replica is eligible nor whether an instance is admitted to dispatch, so on a fenced replica it
+still returns the instances that run in its pool. `IHostTlsTrust` (facade `tls.trust`) is carried whatever the grant,
+for every binding whose host services hold it (those of an instance always do), and `IHttpEgress` when the grant holds
+`http.outbound`, as [a pooled plugin's HTTP egress](#a-pooled-plugins-http-egress) describes; their four `host.*`
+targets are not in the table below. `IObjectStorageAccess` is carried when the grant holds `storage`, as [handles and
+object storage](#a-pooled-instances-handles-and-object-storage), and the device state feeds of `IDeviceReadAccess` are
+carried, as [subscriptions held in the backend](#a-pooled-instances-device-state-feeds). `IPluginConnectionOwnership` is
+carried for an instance without a grant and never for a type scope, as [a pooled plugin holds its connection lease
+through the backend](#a-pooled-plugin-holds-its-connection-lease-through-the-backend) describes.
 
 | Facade | Interface | `host.*` targets |
 |---|---|---|
@@ -2342,6 +2361,7 @@ backend](#a-pooled-plugin-holds-its-connection-lease-through-the-backend) descri
 | `peers` | `IPeerPluginInvoke` | `peers.list`, `peers.invoke` |
 | `storage` | `IObjectStorageAccess` | `storage.exists`, `storage.metadata`, `storage.delete`, `storage.limits`, `storage.put`, `storage.read.*`, `storage.write.*`, `storage.list.*`, `storage.close` ([handles and object storage](#a-pooled-instances-handles-and-object-storage)) |
 | `connection.ownership` | `IPluginConnectionOwnership` | `lease.acquire`, `lease.check`, `lease.release`, `holder.command`, `holder.typed-command`, `holder.resync` |
+| none | `IOutputPluginLocator` | none: the pool answers it from its own instances |
 
 Every instance holds `workloads.endpoints`; the other facades follow the grant, and `connection.ownership` needs no
 permission and belongs to an instance only: the grant of a [type
@@ -2896,9 +2916,9 @@ the assembly an instance runs. This is the backend's choice. An open for another
 context superseded, and the pool retires it once nothing claims it, which would discard the memory of every open
 configuration flow of the type and load the assembly again at each call. An action submit never reads the scope's type
 context, since its flow object is the running instance's, so the hash it opens with only has to be the one every other
-call uses. The consequence is that, between the install of an update and the restart of an instance, a repair of that
-instance runs the repair code of the new version, and that a repair flow runs on the type's factory whether or not the
-instance runs.
+call uses. The consequence is that, between the install of an update and the restart of an instance, a repair of an
+instance that is not running in the pool, or whose factory publishes no repair flow, runs the repair code of the new
+version, and a repair of any other running instance runs the repair code of the version that instance runs.
 
 A call made through a scope carries the owner `PoolOwners.TypeWork(<type>, "flow")`, so the flow steps of one type have
 16 places of their own and do not wait behind the type's other scope work. The calls on an instance carry the instance's

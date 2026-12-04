@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Reeve.PluginHost.Facade;
+using Reeve.PluginHost.Instances;
 
 namespace Reeve.PluginHost.Types;
 
@@ -98,7 +99,7 @@ internal sealed partial class PoolTypeScope(Guid bindingId, Guid subjectId, Pool
     {
         try
         {
-            await owned.DisposeAsync().ConfigureAwait(false);
+            await PluginCalls.Start(_ => owned.DisposeAsync().AsTask(), CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception exception)
         {

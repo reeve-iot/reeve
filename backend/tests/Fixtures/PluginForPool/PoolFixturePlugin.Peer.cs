@@ -25,12 +25,16 @@ public sealed partial class PoolFixturePlugin : IPeerCallHandler
                 {
                     try
                     {
-                        FixtureGates.WaitForFile(gate, token);
+                        FixtureGates.WaitForFile(gate, FixtureGates.Bound, token);
                         released.TrySetResult();
                     }
                     catch (OperationCanceledException)
                     {
                         released.TrySetCanceled(token);
+                    }
+                    catch (TimeoutException exception)
+                    {
+                        released.TrySetException(exception);
                     }
 
                     return Task.CompletedTask;

@@ -37,6 +37,8 @@ internal sealed class TypeProbeEndpoints : IPoolTypeEndpoints
 
     public PoolRig.Hold? OwnDispose { get; set; }
 
+    public SemaphoreSlim ParksEntered { get; } = new(0);
+
     public SemaphoreSlim ParkingReadsStarted { get; } = new(0);
 
     public TaskCompletionSource ParkingReadEnded { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -95,6 +97,7 @@ internal sealed class TypeProbeEndpoints : IPoolTypeEndpoints
         });
         types.Handle(session, Park, empty, empty, async (_, _, _) =>
         {
+            ParksEntered.Release();
             await Parking!.PassAsync();
             return new PoolEmpty();
         });

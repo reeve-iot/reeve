@@ -1,5 +1,6 @@
 using System.Text.Json;
 using AwesomeAssertions;
+using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginHost.Tests.Egress;
@@ -212,6 +213,31 @@ public sealed class AlertTypeEndpointsTests
         await rig.CloseScopeAsync(binding);
 
         probe.Lines().Should().Equal("delivered", "dispose");
+    }
+
+    [Fact]
+    public async Task A_subscriber_whose_dispose_blocks_does_not_keep_the_close_handler_from_answering_its_cancellation()
+    {
+        using var probe = new ProbeFile();
+        var gate = probe.Path + ".gate";
+        var deadline = TimeSpan.FromSeconds(2);
+        await using var rig = await PoolRig.StartAsync();
+        var binding = await rig.OpenActivatedAsync(BlockingDispose);
+        await rig.DeliverAsync(binding, Alert("any", probe.Path));
+        try
+        {
+            var closing = rig.CloseScopeAsync(binding, deadline);
+            await probe.WaitForLineAsync("dispose-entered");
+            rig.Pair.TimeB.Advance(deadline);
+
+            var failure = await Assert.ThrowsAsync<PoolCallException>(() => Guarded.For(closing, "the close handler to answer its deadline"));
+
+            failure.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
+        }
+        finally
+        {
+            File.WriteAllText(gate, "released");
+        }
     }
 
     [Fact]

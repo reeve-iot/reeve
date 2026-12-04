@@ -1,4 +1,5 @@
 using System.Reflection;
+using Microsoft.Extensions.Logging;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Alerts;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -7,7 +8,7 @@ using ReeveWorkflow.Abstractions;
 
 namespace Reeve.PluginHost.Loading;
 
-public static class PoolFactoryScan
+public static partial class PoolFactoryScan
 {
     public static IPluginFactory Find(Assembly assembly, string pluginTypeId)
     {
@@ -61,20 +62,44 @@ public static class PoolFactoryScan
         where T : class =>
         Run(type, () => (T)Activator.CreateInstance(type)!);
 
-    internal static Type[] TypesAssignableTo(Assembly assembly, Type contract)
+    internal static void ReportPartialLoad(Assembly assembly, ILogger logger)
     {
         try
         {
-            return assembly.GetTypes()
-                .Where(type => type is { IsAbstract: false, IsInterface: false } && contract.IsAssignableFrom(type))
-                .ToArray();
+            assembly.GetTypes();
         }
         catch (ReflectionTypeLoadException exception)
         {
-            throw new PoolCallException(
-                PluginCallCodes.AssemblyNotLoadable,
-                $"The assembly {assembly.GetName().Name} has types that cannot be loaded: {exception.LoaderExceptions.FirstOrDefault()?.Message}");
+            var cause = exception.LoaderExceptions.FirstOrDefault(loader => loader is not null)?.Message ?? exception.Message;
+            LogPartialTypeLoad(
+                logger,
+                exception.Types.Count(type => type is null),
+                assembly.GetName().Name,
+                PoolCallLimits.CutMessage(cause)!.Replace("\r", "\\r").Replace("\n", "\\n"));
         }
+    }
+
+    internal static Type[] TypesAssignableTo(Assembly assembly, Type contract)
+    {
+        Type[] types;
+        try
+        {
+            types = assembly.GetTypes();
+        }
+        catch (ReflectionTypeLoadException exception)
+        {
+            types = exception.Types.OfType<Type>().ToArray();
+            if (types.Length == 0)
+            {
+                throw new PoolCallException(
+                    PluginCallCodes.AssemblyNotLoadable,
+                    $"The assembly {assembly.GetName().Name} has types that cannot be loaded: {exception.LoaderExceptions.FirstOrDefault()?.Message}");
+            }
+        }
+
+        return types
+            .Where(type => type is { IsAbstract: false, IsInterface: false } && contract.IsAssignableFrom(type))
+            .ToArray();
     }
 
     private static List<IPluginFactory> Factories(Assembly assembly)
@@ -115,4 +140,7 @@ public static class PoolFactoryScan
                 $"The factory {factory.GetType().FullName} failed to report its type id: {exception.GetBaseException().Message}");
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "partial type load: {Count} type(s) could not be loaded in {Assembly} ({Cause})")]
+    private static partial void LogPartialTypeLoad(ILogger logger, int count, string? assembly, string cause);
 }

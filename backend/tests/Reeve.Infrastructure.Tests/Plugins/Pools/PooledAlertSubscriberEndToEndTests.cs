@@ -70,6 +70,30 @@ public sealed class PooledAlertSubscriberEndToEndTests
     }
 
     [Fact]
+    public async Task A_pooled_subscriber_delivers_an_alert_through_the_located_instance_of_its_own_type()
+    {
+        await using var rig = await PooledBlockEngineRig.StartLiveAsync();
+        var fakes = PoolHostFakes.Create();
+        var factory = await rig.Container.Types.ResolveAsync(FixtureTypeId, PooledBlockEngineRig.FixturePath, CancellationToken.None).WaitAsync(Guard);
+        var plugin = (PooledPlugin)factory.Create(Guid.NewGuid(), new Dictionary<string, string>(), fakes.Host);
+        try
+        {
+            await plugin.StartAsync(CancellationToken.None).WaitAsync(Guard);
+
+            await rig.Live!.Bus.PublishAsync(PooledAlertRig.Alert("locate-notify", "The door is open."));
+            await rig.Audit.WaitForAsync("located.1");
+
+            await fakes.Events.Received(1).DeviceStateChangedAsync(
+                "notifications", Arg.Is<string>(json => json.Contains("The door is open.", StringComparison.Ordinal)), Arg.Any<CancellationToken>());
+        }
+        finally
+        {
+            await plugin.StopAsync(CancellationToken.None).WaitAsync(Guard);
+            await plugin.DisposeAsync().AsTask().WaitAsync(Guard);
+        }
+    }
+
+    [Fact]
     public async Task After_the_pool_is_killed_the_next_alert_is_delivered_on_the_relaunched_pool()
     {
         await using var rig = await PooledBlockEngineRig.StartLiveAsync();

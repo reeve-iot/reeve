@@ -10,7 +10,7 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.PluginHost.Types;
 
-public sealed partial class PoolTypeHost(IPoolCaller host, TimeProvider timeProvider, ILoggerFactory loggerFactory) : IAsyncDisposable, IPoolTypeClaims
+public sealed partial class PoolTypeHost(IPoolCaller host, PoolInstanceHost instances, TimeProvider timeProvider, ILoggerFactory loggerFactory) : IAsyncDisposable, IPoolTypeClaims
 {
     private readonly object gate = new();
     private readonly Dictionary<Guid, PoolTypeScope> scopes = [];
@@ -168,7 +168,7 @@ public sealed partial class PoolTypeHost(IPoolCaller host, TimeProvider timeProv
         }
 
         var identity = new HostCallIdentity(request.SubjectId, request.BindingId, PoolOwners.Type(grant.PluginTypeId), ForInstance: false);
-        var services = new PoolHostServices(identity, grant, host, timeProvider, loggerFactory);
+        var services = new PoolHostServices(identity, grant, host, timeProvider, loggerFactory, new PoolOutputPluginLocator(instances, grant.PluginTypeId));
         List<PoolTypeContext> retired = [];
         try
         {
@@ -203,7 +203,12 @@ public sealed partial class PoolTypeHost(IPoolCaller host, TimeProvider timeProv
                 : new PoolCallException(PluginCallCodes.PreviousCopyRunning, $"The binding {request.BindingId:N} is still closing in this pool.");
         }
 
-        var context = FindOrLoad(grant);
+        var context = FindOrLoad(grant, out var created);
+        if (created && cancellationToken.IsCancellationRequested)
+        {
+            Discard(context, retired);
+        }
+
         cancellationToken.ThrowIfCancellationRequested();
         foreach (var other in contexts[grant.PluginTypeId].Where(other => other != context).ToList())
         {
@@ -219,8 +224,9 @@ public sealed partial class PoolTypeHost(IPoolCaller host, TimeProvider timeProv
         scopes.Add(request.BindingId, new PoolTypeScope(request.BindingId, request.SubjectId, context, services, logger));
     }
 
-    private PoolTypeContext FindOrLoad(ScopeGrant grant)
+    private PoolTypeContext FindOrLoad(ScopeGrant grant, out bool created)
     {
+        created = false;
         var known = contexts.GetValueOrDefault(grant.PluginTypeId);
         var found = known?.Find(context => string.Equals(context.AssemblySha256, grant.AssemblySha256, StringComparison.Ordinal));
         if (found is not null)
@@ -233,6 +239,7 @@ public sealed partial class PoolTypeHost(IPoolCaller host, TimeProvider timeProv
         {
             ContextCreated?.Invoke(loadContext);
             var assembly = loadContext.LoadPluginAssembly(grant.AssemblyPath);
+            PoolFactoryScan.ReportPartialLoad(assembly, logger);
             var context = new PoolTypeContext(grant.PluginTypeId, grant.AssemblySha256, assembly, loadContext, this);
             if (known is null)
             {
@@ -241,6 +248,7 @@ public sealed partial class PoolTypeHost(IPoolCaller host, TimeProvider timeProv
 
             known.Add(context);
             live.Add(context);
+            created = true;
             return context;
         }
         catch

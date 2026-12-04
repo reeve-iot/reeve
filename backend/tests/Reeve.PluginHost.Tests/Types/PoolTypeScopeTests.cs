@@ -61,8 +61,8 @@ public sealed class PoolTypeScopeTests
         var scope = NewScope(rig);
         var first = new Owned();
         var second = new Owned();
-        await scope.OwnAsync(first);
-        await scope.OwnAsync(second);
+        await Guarded.For(scope.OwnAsync(first).AsTask(), "the scope to own the object");
+        await Guarded.For(scope.OwnAsync(second).AsTask(), "the scope to own the object");
 
         var taken = scope.TakeOwned();
 

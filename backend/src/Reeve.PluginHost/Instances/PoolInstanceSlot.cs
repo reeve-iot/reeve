@@ -98,6 +98,8 @@ internal sealed class PoolInstanceSlot(Guid instanceId, Action<PoolInstanceSlot>
         }
     }
 
+    public PoolInstance? TryRunning() => TryLive() is { IsRunning: true } running ? running : null;
+
     public PoolHostServices? TryHostServices()
     {
         lock (gate)
