@@ -454,6 +454,19 @@ public sealed class FlowTypeEndpointsTests
     }
 
     [Fact]
+    public async Task A_repair_flow_of_a_stopped_instance_is_read_from_the_type_s_factory()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var instance = await CreateRepairInstanceAsync(rig, "alpha");
+        await Guarded.For(rig.StopInstanceAsync(instance), "the stop");
+        var binding = await OpenAsync(rig, Created, instance);
+
+        var start = await Guarded.For(FlowCalls.RepairStartAsync(rig, binding, "type-repair"), "the repair start");
+
+        start.Step!.Id.Should().Be("type-start");
+    }
+
+    [Fact]
     public async Task A_repair_flow_of_an_instance_whose_factory_publishes_none_is_read_from_the_type_s_factory()
     {
         await using var rig = await PoolRig.StartAsync();
@@ -501,6 +514,7 @@ public sealed class FlowTypeEndpointsTests
         var instance = Guid.NewGuid();
         var request = rig.CreateRequest(instance, null, [("repair-value", value), .. more]);
         await Guarded.For(rig.CreateAsync(request with { Grant = request.Grant with { PluginTypeId = Created } }), "the create");
+        await Guarded.For(rig.StartInstanceAsync(instance), "the start");
         return instance;
     }
 

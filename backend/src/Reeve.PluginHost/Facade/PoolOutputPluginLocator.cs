@@ -10,7 +10,7 @@ internal sealed class PoolOutputPluginLocator(PoolInstanceHost instances, string
         var found = new List<(Guid InstanceId, IOutputPlugin Plugin)>();
         foreach (var slot in instances.SlotsSnapshot())
         {
-            if (slot.TryLive() is { IsRunning: true, OutputPlugin: { } plugin } instance
+            if (slot.TryRunning() is { OutputPlugin: { } plugin } instance
                 && string.Equals(instance.PluginTypeId, pluginTypeId, StringComparison.OrdinalIgnoreCase))
             {
                 found.Add((slot.InstanceId, plugin));

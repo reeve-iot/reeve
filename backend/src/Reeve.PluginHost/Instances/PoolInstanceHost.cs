@@ -117,7 +117,7 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
 
     internal IRepairFlowFactory? RepairFactoryOf(Guid instanceId, string pluginTypeId) =>
         slots.TryGetValue(instanceId, out var slot)
-            && slot.TryLive() is { } instance
+            && slot.TryRunning() is { } instance
             && string.Equals(instance.PluginTypeId, pluginTypeId, StringComparison.OrdinalIgnoreCase)
             ? instance.Factory as IRepairFlowFactory
             : null;

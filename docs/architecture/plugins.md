@@ -907,12 +907,13 @@ value without a mirror, naming the value.
 
 The config targets run on the plugin type's factory, the object `PoolTypeContext.FactoryAsync` builds once
 for a type context and every scope of that context shares, so a flow's in-memory work lives as long as the context and
-not as long as a scope. A repair flow names its instance, which is the subject of its scope. When that instance runs in
-this pool with the same plugin type id, `PoolInstanceHost.RepairFactoryOf` answers the factory object that created it,
-and when that factory publishes at least one repair flow the repair flow is read from it, so a flow that reads state its
-`Create` set sees it on every step. Otherwise the repair flow runs on the type's factory, which shares no in-memory
-state with an instance. A repair submit whose context names another instance than the subject of its scope is refused
-`instance_unknown`. The backend opens every flow scope with the installed assembly of the type, whether or
+not as long as a scope. A repair flow names its instance, which is the subject of its scope. When that instance is
+running in this pool, neither stopped nor disposed, with the same plugin type id, `PoolInstanceHost.RepairFactoryOf`
+answers the factory object that created it, and when that factory publishes at least one repair flow the repair flow
+is read from it, so a flow that reads state its `Create` set sees it on every step. Otherwise the repair flow runs on
+the type's factory, which shares no in-memory state with an instance. A repair submit whose context names another
+instance than the subject of its scope is refused `instance_unknown`. The backend opens every flow scope with the
+installed assembly of the type, whether or
 not an instance runs ([flows of a pooled type](#flows-of-a-pooled-type)), so the context is the one loaded from that
 assembly. A factory that is not an `IConfigFlowFactory` answers every config target `capability_missing`; a factory that
 is not an `IRepairFlowFactory` or publishes no repair flow answers the repair targets `capability_missing`; a repair
@@ -2863,7 +2864,7 @@ context superseded, and the pool retires it once nothing claims it, which would 
 configuration flow of the type and load the assembly again at each call. An action submit never reads the scope's type
 context, since its flow object is the running instance's, so the hash it opens with only has to be the one every other
 call uses. The consequence is that, between the install of an update and the restart of an instance, a repair of an
-instance that does not run in the pool, or whose factory publishes no repair flow, runs the repair code of the new
+instance that is not running in the pool, or whose factory publishes no repair flow, runs the repair code of the new
 version, and a repair of any other running instance runs the repair code of the version that instance runs.
 
 A call made through a scope carries the owner `PoolOwners.TypeWork(<type>, "flow")`, so the flow steps of one type have
