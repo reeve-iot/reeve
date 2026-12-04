@@ -75,7 +75,7 @@ internal sealed class AlertTypeEndpoints : IPoolTypeEndpoints
             var cause = exception.GetBaseException();
             throw new PoolCallException(
                 PluginCallCodes.FactoryFailed,
-                $"The alert subscriber {type.FullName} cannot be constructed ({cause.GetType().Name}: {cause.Message}).");
+                $"The alert subscriber {type.FullName} cannot be constructed ({PluginFailureText.Describe(cause)}).");
         }
     }
 

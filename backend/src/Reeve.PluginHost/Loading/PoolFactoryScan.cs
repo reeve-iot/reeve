@@ -2,6 +2,7 @@ using System.Reflection;
 using Microsoft.Extensions.Logging;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Alerts;
+using Reeve.PluginHost.Instances;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using ReeveWorkflow.Abstractions;
@@ -70,7 +71,7 @@ public static partial class PoolFactoryScan
         }
         catch (ReflectionTypeLoadException exception)
         {
-            var cause = exception.LoaderExceptions.FirstOrDefault(loader => loader is not null)?.Message ?? exception.Message;
+            var cause = exception.LoaderExceptions.FirstOrDefault(loader => loader is not null) is { } loader ? PluginFailureText.MessageOf(loader) : exception.Message;
             LogPartialTypeLoad(
                 logger,
                 exception.Types.Count(type => type is null),
@@ -93,7 +94,7 @@ public static partial class PoolFactoryScan
             {
                 throw new PoolCallException(
                     PluginCallCodes.AssemblyNotLoadable,
-                    $"The assembly {assembly.GetName().Name} has types that cannot be loaded: {exception.LoaderExceptions.FirstOrDefault()?.Message}");
+                    $"The assembly {assembly.GetName().Name} has types that cannot be loaded: {(exception.LoaderExceptions.FirstOrDefault() is { } loader ? PluginFailureText.MessageOf(loader) : exception.Message)}");
             }
         }
 
@@ -126,7 +127,7 @@ public static partial class PoolFactoryScan
     }
 
     internal static PoolCallException RegistrationFailed(Type registration, Exception exception) =>
-        new(PluginCallCodes.FactoryFailed, $"The registration {registration.FullName} failed: {exception.GetBaseException().Message}");
+        new(PluginCallCodes.FactoryFailed, $"The registration {registration.FullName} failed: {PluginFailureText.MessageOf(exception.GetBaseException())}");
 
     internal static bool LogIfNotLoadable(PoolCallException exception, ILogger logger)
     {
@@ -148,7 +149,7 @@ public static partial class PoolFactoryScan
         {
             throw new PoolCallException(
                 PluginCallCodes.FactoryFailed,
-                $"The factory {factory.GetType().FullName} failed to report its type id: {exception.GetBaseException().Message}");
+                $"The factory {factory.GetType().FullName} failed to report its type id: {PluginFailureText.MessageOf(exception.GetBaseException())}");
         }
     }
 

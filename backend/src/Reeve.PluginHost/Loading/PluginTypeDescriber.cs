@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Discovery;
+using Reeve.PluginHost.Instances;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using ReeveWorkflow.Abstractions;
@@ -93,7 +94,7 @@ public sealed class PluginTypeDescriber(ILogger? logger = null)
         {
             throw new PoolCallException(
                 PluginCallCodes.FactoryFailed,
-                $"The block factory {factory.GetType().FullName} failed to describe itself: {exception.GetBaseException().Message}");
+                $"The block factory {factory.GetType().FullName} failed to describe itself: {PluginFailureText.MessageOf(exception.GetBaseException())}");
         }
     }
 
@@ -112,7 +113,7 @@ public sealed class PluginTypeDescriber(ILogger? logger = null)
         {
             throw new PoolCallException(
                 PluginCallCodes.FactoryFailed,
-                $"The trigger factory {factory.GetType().FullName} failed to describe itself: {exception.GetBaseException().Message}");
+                $"The trigger factory {factory.GetType().FullName} failed to describe itself: {PluginFailureText.MessageOf(exception.GetBaseException())}");
         }
     }
 
@@ -154,7 +155,7 @@ public sealed class PluginTypeDescriber(ILogger? logger = null)
         {
             throw new PoolCallException(
                 PluginCallCodes.FactoryFailed,
-                $"The factory {factory.GetType().FullName} failed to describe itself: {exception.GetBaseException().Message}");
+                $"The factory {factory.GetType().FullName} failed to describe itself: {PluginFailureText.MessageOf(exception.GetBaseException())}");
         }
     }
 

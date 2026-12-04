@@ -2262,6 +2262,16 @@ parameters the provider answers) is refused `factory_failed` with `The alert sub
 is a `FileNotFoundException`, a `FileLoadException` or a `BadImageFormatException` is answered the same way, also when
 the plugin's own code threw it. Any other constructor failure is a plugin failure, as any exception of plugin code is.
 
+A text the pool sends never carries a server path, and the runtime's message for a dependency that cannot be loaded carries one
+when the file is present but bad (`BadImageFormatException` and `FileLoadException` name the full path). The
+pool therefore renders a `FileNotFoundException`, a `FileLoadException` and a `BadImageFormatException` as
+`<exception type>: <simple name>` wherever it puts a failure into an answer, a refusal or a health report: the simple
+name is the assembly's name for a display name and the file name without its directory for a path. The name is the
+exception's `FileName`, or the file its message quotes where the runtime leaves `FileName` empty, and a failure that
+names no file is rendered as the exception type alone. This holds for a
+plugin failure (`plugin_failed`), a registration or a factory that fails, a block execution that fails and the
+subscriber construction above. Any other exception keeps its own message.
+
 The scope owns the subscriber (`PoolTypeScope.OwnAsync`): at close the pool disposes it, through `DisposeAsync` when it
 is `IAsyncDisposable` and `Dispose` otherwise, which the in-process bus never does. `AlertDeliveryRequest` carries the
 `RepairsIssueRaisedEvent` as it is and prints the issue id and the code only, never the message or the fix hint.

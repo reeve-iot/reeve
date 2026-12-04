@@ -364,7 +364,7 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
         {
             throw new PoolCallException(
                 PluginCallCodes.FactoryFailed,
-                $"The factory {factory.GetType().FullName} failed to create the instance: {exception.GetBaseException().Message}");
+                $"The factory {factory.GetType().FullName} failed to create the instance: {PluginFailureText.MessageOf(exception.GetBaseException())}");
         }
     }
 

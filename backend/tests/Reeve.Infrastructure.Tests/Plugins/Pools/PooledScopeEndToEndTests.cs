@@ -118,6 +118,26 @@ public sealed class PooledScopeEndToEndTests : PooledManagerTestBase, IAsyncLife
     [Fact]
     public async Task A_subscriber_whose_constructor_needs_a_missing_assembly_names_the_subscriber_and_the_assembly()
     {
+        var failure = await ActivateLazySubscriberAsync(dependency: null);
+
+        failure.Code.Should().Be(PluginCallCodes.FactoryFailed);
+        failure.Message.Should().Contain("LazyDependencyAlertSubscriber").And.Contain("Newtonsoft.Json");
+        failure.Message.Should().NotContain(Path.DirectorySeparatorChar.ToString());
+    }
+
+    [Fact]
+    public async Task A_subscriber_whose_constructor_needs_an_assembly_that_is_not_an_image_names_it_without_a_directory()
+    {
+        var failure = await ActivateLazySubscriberAsync(dependency: "not an assembly"u8.ToArray());
+
+        failure.Code.Should().Be(PluginCallCodes.FactoryFailed);
+        failure.Message.Should().Contain("LazyDependencyAlertSubscriber").And.Contain("BadImageFormatException").And.Contain("Newtonsoft.Json");
+        failure.Message.Should().NotContain(Path.DirectorySeparatorChar.ToString());
+        failure.Message.Should().NotContain(Path.GetTempPath());
+    }
+
+    private async Task<PooledPluginCallException> ActivateLazySubscriberAsync(byte[]? dependency)
+    {
         await container.ReplicaAsync();
         var staged = Directory.CreateTempSubdirectory("lazy-dependency-").FullName;
         stagedDirectories.Add(staged);
@@ -125,6 +145,11 @@ public sealed class PooledScopeEndToEndTests : PooledManagerTestBase, IAsyncLife
         foreach (var file in Directory.GetFiles(source).Where(file => !Path.GetFileName(file).StartsWith("Newtonsoft.Json", StringComparison.Ordinal)))
         {
             File.Copy(file, Path.Combine(staged, Path.GetFileName(file)));
+        }
+
+        if (dependency is not null)
+        {
+            await File.WriteAllBytesAsync(Path.Combine(staged, "Newtonsoft.Json.dll"), dependency, TestContext.Current.CancellationToken);
         }
 
         var scope = await OpenAsync(assemblyPath: Path.Combine(staged, "PluginWithLazyDependency.dll"));
@@ -136,11 +161,7 @@ public sealed class PooledScopeEndToEndTests : PooledManagerTestBase, IAsyncLife
             PoolDeadlines.Call,
             CancellationToken.None);
 
-        var failure = (await activate.Should().ThrowAsync<PooledPluginCallException>()).Which;
-
-        failure.Code.Should().Be(PluginCallCodes.FactoryFailed);
-        failure.Message.Should().Contain("LazyDependencyAlertSubscriber").And.Contain("Newtonsoft.Json");
-        failure.Message.Should().NotContain(Path.DirectorySeparatorChar.ToString());
+        return (await activate.Should().ThrowAsync<PooledPluginCallException>()).Which;
     }
 
     [Fact]

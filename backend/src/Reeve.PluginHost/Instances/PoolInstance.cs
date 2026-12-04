@@ -246,7 +246,7 @@ internal sealed partial class PoolInstance(
         }
         catch (Exception exception)
         {
-            return new PluginHealthReport(PluginHealthStatus.Unhealthy, $"{exception.GetType().Name}: {exception.Message}", time.GetUtcNow());
+            return new PluginHealthReport(PluginHealthStatus.Unhealthy, PluginFailureText.Describe(exception), time.GetUtcNow());
         }
     }
 
@@ -439,7 +439,7 @@ internal sealed partial class PoolInstance(
     [LoggerMessage(Level = LogLevel.Warning, Message = "{Text}")]
     private static partial void LogTeardownOverran(ILogger logger, string text);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The StopAsync of the instance {InstanceId} before its dispose did not return within {Budget}; the dispose waits for it.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The StopAsync of the instance {InstanceId} before its dispose did not return within the teardown budget of {Budget}; the dispose waits for it.")]
     private static partial void LogLateStopOverran(ILogger logger, Guid instanceId, TimeSpan budget);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The StopAsync of the instance {InstanceId} before its dispose was cut off by the cancellation of the dispose call; the dispose waits for it.")]

@@ -1,3 +1,4 @@
+using Reeve.PluginHost.Instances;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using ReeveWorkflow.Abstractions;
@@ -64,6 +65,6 @@ internal static class BlockFailures
             data[BlockFaults.WorkflowCodeKey] = workflowCode;
         }
 
-        return new PoolCallException(BlockFaults.Failed, exception.Message, data);
+        return new PoolCallException(BlockFaults.Failed, PluginFailureText.MessageOf(exception), data);
     }
 }
