@@ -239,6 +239,7 @@ public sealed partial class PoolTypeHost(IPoolCaller host, TimeProvider timeProv
         {
             ContextCreated?.Invoke(loadContext);
             var assembly = loadContext.LoadPluginAssembly(grant.AssemblyPath);
+            PoolFactoryScan.ReportPartialLoad(assembly, logger);
             var context = new PoolTypeContext(grant.PluginTypeId, grant.AssemblySha256, assembly, loadContext, this);
             if (known is null)
             {

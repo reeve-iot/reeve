@@ -977,7 +977,10 @@ a plugin built only against the SDK cannot raise one.
 A scope belongs to a load context that every scope of the same plugin type and the same assembly SHA-256 shares: the
 type id is compared ignoring case and the pool does not hash the file, it keys on the SHA-256 the backend sent. The
 first open of such a pair loads the grant's assembly path into a new collectible load context (`PoolPluginLoadContext`)
-and a load failure is answered as it is for an instance, `assembly_not_loadable`, and leaves no context behind. Later
+and a load failure is answered as it is for an instance, `assembly_not_loadable`, and leaves no context behind. An
+assembly in which only some types cannot be loaded is not a load failure: as in the backend, the pool goes on with the
+types that loaded and logs the number of those that did not once per load; only an assembly none of whose types load is
+refused. Later
 opens of the pair reuse the context, so the scopes of one type share its statics and its registrations, and an
 instance never uses a type context. The context creates each non-abstract class of the plugin's assembly that is
 assignable to a requested type once, with its parameterless constructor, and returns the same objects to every later

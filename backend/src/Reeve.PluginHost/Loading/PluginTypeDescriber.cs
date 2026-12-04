@@ -1,4 +1,5 @@
 using System.Reflection;
+using Microsoft.Extensions.Logging;
 using System.Runtime.CompilerServices;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Discovery;
@@ -8,7 +9,7 @@ using ReeveWorkflow.Abstractions;
 
 namespace Reeve.PluginHost.Loading;
 
-public sealed class PluginTypeDescriber
+public sealed class PluginTypeDescriber(ILogger? logger = null)
 {
     internal Action<PoolPluginLoadContext>? ContextUsed { get; init; }
 
@@ -39,7 +40,7 @@ public sealed class PluginTypeDescriber
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static PluginTypeDescriptor DescribeIn(PoolPluginLoadContext context, DescribeTypeRequest request)
+    private PluginTypeDescriptor DescribeIn(PoolPluginLoadContext context, DescribeTypeRequest request)
     {
         Assembly assembly;
         try
@@ -49,6 +50,11 @@ public sealed class PluginTypeDescriber
         catch (Exception exception) when (exception is IOException or BadImageFormatException or UnauthorizedAccessException or ArgumentException)
         {
             throw NotLoadable(request.AssemblyPath, exception);
+        }
+
+        if (logger is not null)
+        {
+            PoolFactoryScan.ReportPartialLoad(assembly, logger);
         }
 
         var factory = PoolFactoryScan.FindOrNone(assembly, request.PluginTypeId);

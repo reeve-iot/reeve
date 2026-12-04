@@ -18,7 +18,7 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
     public static readonly TimeSpan LateStopBudget = TimeSpan.FromSeconds(30);
 
     private readonly ConcurrentDictionary<Guid, PoolInstanceSlot> slots = new();
-    private readonly PluginTypeDescriber describer = new();
+    private readonly PluginTypeDescriber describer = new(loggerFactory.CreateLogger<PluginTypeDescriber>());
     private readonly ILogger logger = loggerFactory.CreateLogger<PoolInstanceHost>();
 
     private bool stopping;
@@ -282,7 +282,9 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
         {
             context = NewContext(request);
             ContextCreated?.Invoke(context);
-            var factory = PoolFactoryScan.Find(context.LoadPluginAssembly(request.Grant.AssemblyPath), request.Grant.PluginTypeId);
+            var assembly = context.LoadPluginAssembly(request.Grant.AssemblyPath);
+            PoolFactoryScan.ReportPartialLoad(assembly, logger);
+            var factory = PoolFactoryScan.Find(assembly, request.Grant.PluginTypeId);
             var (plugin, capabilities) = Create(factory, request, services);
             services.Facades.Attach(plugin);
             return new PoolInstance(request.InstanceId, plugin, context, services, slot, services.RefreshContexts.Forward, capabilities);
