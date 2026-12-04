@@ -15,7 +15,7 @@
     <PackageVersion Include="coverlet.collector" Version="10.1.1" />
     <PackageVersion Include="coverlet.msbuild" Version="10.1.1" />
     <PackageVersion Include="Cronos" Version="0.13.0" />
-    <PackageVersion Include="Docker.DotNet.Enhanced" Version="4.5.0" />
+    <PackageVersion Include="Docker.DotNet.Enhanced" Version="4.6.0" />
     <PackageVersion Include="Extism.Sdk" Version="1.10.0" />
     <PackageVersion Include="Fido2" Version="4.3.3" />
     <PackageVersion Include="Fido2.AspNet" Version="4.3.3" />
@@ -93,11 +93,11 @@
     <PackageVersion Include="Polly" Version="8.9.1" />
     <PackageVersion Include="Sentry.AspNetCore" Version="7.1.0" />
     <PackageVersion Include="Sentry.Serilog" Version="7.1.0" />
-    <PackageVersion Include="Serilog.AspNetCore" Version="11.0.0" />
-    <PackageVersion Include="Serilog.Settings.Configuration" Version="11.0.0" />
-    <PackageVersion Include="Serilog.Sinks.Console" Version="6.1.1" />
+    <PackageVersion Include="Serilog.AspNetCore" Version="11.0.1" />
+    <PackageVersion Include="Serilog.Settings.Configuration" Version="11.0.1" />
+    <PackageVersion Include="Serilog.Sinks.Console" Version="6.1.2" />
     <PackageVersion Include="Serilog.Sinks.Grafana.Loki" Version="9.0.2" />
-    <PackageVersion Include="StackExchange.Redis" Version="3.4.35" />
+    <PackageVersion Include="StackExchange.Redis" Version="3.5.0" />
     <PackageVersion Include="Swashbuckle.AspNetCore" Version="11.0.1" />
     <PackageVersion Include="System.Reflection.MetadataLoadContext" Version="10.0.15" />
     <PackageVersion Include="Testcontainers" Version="4.17.0" />
