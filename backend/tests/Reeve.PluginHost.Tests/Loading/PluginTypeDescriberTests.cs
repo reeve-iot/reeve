@@ -40,6 +40,31 @@ public sealed class PluginTypeDescriberTests : IDisposable
     }
 
     [Fact]
+    public void Describing_a_plugin_that_uses_a_removed_host_type_is_refused_and_names_the_type()
+    {
+        var path = PoolFixtureAssemblies.PathOf("PluginWithRemovedHostType", "Reeve.Plugins.RemovedHostTypeFixture");
+
+        var refusal = Assert.Throws<PoolCallException>(() =>
+            new PluginTypeDescriber().Describe(new DescribeTypeRequest(path, "removed-host-type")));
+
+        refusal.Code.Should().Be(PluginCallCodes.HostTypeMissing);
+        refusal.Message.Should().Contain("Reeve.PluginAbstractions.IRemovedFacade");
+        refusal.Message.Should().NotContain(Path.DirectorySeparatorChar.ToString());
+    }
+
+    [Fact]
+    public void A_refused_describe_loads_no_assembly()
+    {
+        var path = PoolFixtureAssemblies.PathOf("PluginWithRemovedHostType", "Reeve.Plugins.RemovedHostTypeFixture");
+        var contexts = 0;
+        var describer = new PluginTypeDescriber { ContextUsed = _ => contexts++ };
+
+        Assert.Throws<PoolCallException>(() => describer.Describe(new DescribeTypeRequest(path, "removed-host-type")));
+
+        contexts.Should().Be(0);
+    }
+
+    [Fact]
     public void A_missing_file_is_refused()
     {
         var refusal = Assert.Throws<PoolCallException>(() =>

@@ -103,6 +103,7 @@ public sealed class PooledPartsHotInstallTests : IDisposable
     [Theory]
     [InlineData(PluginCallCodes.FactoryFailed)]
     [InlineData(PluginCallCodes.TypeNotFound)]
+    [InlineData(PluginCallCodes.HostTypeMissing)]
     public async Task An_update_the_pool_refuses_to_describe_removes_the_previous_blocks_and_does_not_go_late(string code)
     {
         var directory = Stage(BlocksOnlyId);

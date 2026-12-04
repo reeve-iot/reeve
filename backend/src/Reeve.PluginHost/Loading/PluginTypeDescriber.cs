@@ -18,6 +18,14 @@ public sealed class PluginTypeDescriber(ILogger? logger = null)
 
     public PluginTypeDescriptor Describe(DescribeTypeRequest request)
     {
+        var missing = HostTypeCheck.Missing(request.AssemblyPath);
+        if (missing.Count > 0)
+        {
+            throw new PoolCallException(
+                PluginCallCodes.HostTypeMissing,
+                $"The plugin uses {string.Join(", ", missing)}, which this host does not provide; install a release built for this host.");
+        }
+
         var context = CreateContext(request.AssemblyPath);
         try
         {

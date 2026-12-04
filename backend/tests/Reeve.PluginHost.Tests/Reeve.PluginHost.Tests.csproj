@@ -34,6 +34,7 @@
     <ProjectReference Include="..\Fixtures\PluginWithLazyFactories\PluginWithLazyFactories.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginWithPartialTypeLoad\PluginWithPartialTypeLoad.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginWithPartialTypeLoad.NoneLoad\PluginWithPartialTypeLoad.NoneLoad.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\Fixtures\PluginWithRemovedHostType\PluginWithRemovedHostType.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <ItemGroup>
