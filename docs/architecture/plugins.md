@@ -1126,7 +1126,9 @@ blocks of three pooled types that each hold 16 long executions fill it and every
 waits; the blocks of one or two such types never do. The backend's `plugin.scope.open`, `plugin.scope.close` and
 `plugin.type.release` carry no owner, so a type whose own calls fill its 16 places still opens and closes its scopes.
 The owner of an instance is `PoolOwners.Instance`: every host service call of an instance, and the backend's command,
-resync, redescribe, notification and peer calls and state feed deliveries to it, carry it as owner, while the
+resync, redescribe, notification and peer calls and state feed deliveries to it, carry it as owner, as do the camera
+calls (media origin, plane ingest, WebRTC open, send, can-negotiate and close) and the adapter frame calls
+(`plugin.adapter.discovered`, `plugin.adapter.state` and `plugin.adapter.data-frame`), while the
 backend's create, start, stop and dispose calls, its health read and its describe call carry none and are urgent, and
 the loss notice `plugin.lease.lost` is reserved. The lease calls and the holder calls of a pooled plugin have the
 instance as owner like its other host calls, so an instance that fills its 16 places with calls of any kind delays
@@ -1611,12 +1613,11 @@ The session sink awaits each dispatch before the next, so the frames of one adap
 order the adapter sent them, without a lane of the pool, and no batching of a snapshot is added: each entry of a
 snapshot is one call. A failure is thrown to the sink, which drops the frame and logs it through its existing limiter,
 and the session stays open: the gateway's bound on a stalled dispatch closes a session only when one envelope's dispatch
-outlasts it, as a snapshot whose frames each wait their 30 s can. A frame that does not
-fit one pool frame once JSON has escaped it (a payload of quotation marks grows sixfold) is refused with
-`request_too_large`, which is such a failure: the frame is dropped and logged. In process neither call has a bound. With
-the instance's binding ended the proxies fail with the pool-not-running failure without a call. The proxies never log,
-print or put into an error a message or a payload: the request records print the instance id, the data kind and the
-payload's length.
+outlasts it, as a snapshot whose frames each wait their 30 s can. A frame that does not fit one pool frame once JSON
+has escaped it (a payload of quotation marks grows sixfold) is refused with `request_too_large`, which is such a
+failure: the frame is dropped and logged. In process neither call has a bound. With the instance's binding ended the
+proxies fail with the pool-not-running failure without a call. The proxies never log, print or put into an error a
+message or a payload: the request records print the instance id, the data kind and the payload's length.
 
 ### The workflow blocks of a pooled type are registered from the description
 
@@ -1944,7 +1945,9 @@ owner and no lane: the data protector, `GetPeers()`, the registration and remova
 An owner, an instance or the code of one plugin type, has at most 16 outstanding calls to the backend and at most 16
 from it, inside the 48 each direction allows, so one owner with slow calls cannot take every place. The calls of the
 backend that count toward the 16 of an instance are its commands, typed commands, resync, redescribe, notifications,
-peer calls and state feed deliveries to the plugin; its create, start, stop, dispose and health calls are urgent, carry
+peer calls and state feed deliveries to the plugin, the camera calls (media origin, plane ingest, WebRTC open, send,
+can-negotiate and close) and the adapter frame calls (`plugin.adapter.discovered`, `plugin.adapter.state` and
+`plugin.adapter.data-frame`); its create, start, stop, dispose and health calls are urgent, carry
 no owner and count toward neither limit, and the loss notice `plugin.lease.lost` is reserved and counts toward neither
 limit. From the pool, an instance is one owner with 16 places: its host service calls, the baseline calls, every facade
 call, the chunk calls of the object storage, `host.lease.acquire` and `host.lease.release`, and `host.holder.command`,
