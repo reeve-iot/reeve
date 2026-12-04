@@ -221,7 +221,7 @@ public sealed class PooledFlowsEndToEndTests : PooledManagerTestBase, IAsyncLife
     }
 
     [Fact]
-    public async Task A_repair_flow_of_a_running_instance_runs_on_the_type_s_factory_and_shares_no_memory_with_it()
+    public async Task A_repair_flow_of_a_running_instance_runs_on_the_factory_that_created_it_and_shares_no_memory_with_the_type_s()
     {
         var scope = ScopeHost();
         await StartInstanceAsync();
@@ -231,7 +231,7 @@ public sealed class PooledFlowsEndToEndTests : PooledManagerTestBase, IAsyncLife
         var repair = await RepairSubmitAsync("ended-log", scope.Host, _instanceId, Guid.NewGuid());
         var action = await ActionSubmitAsync("ended-log", scope.Host);
 
-        RetryOf(repair).Should().Be("type-flow:Aborted");
+        RetryOf(repair).Should().BeEmpty();
         RetryOf(action).Should().Be("instance-flow:Aborted");
     }
 

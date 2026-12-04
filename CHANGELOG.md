@@ -13,7 +13,7 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   commands, observation and endpoint resolution, and peer calls in both directions. `TryGet<T>()` answers `null`
   exactly when the grant does not hold the facade, the checks run in the backend as for a plugin that runs there, and a
   refusal reaches the plugin as the exception type the SDK documents. A value or an answer larger than 1 MiB fails the
-  call with an error that names the limit, and `IOutputPluginLocator` is not available in the pool. See
+  call with an error that names the limit, and the pool answers `IOutputPluginLocator` itself. See
   [a pooled plugin's host services](docs/architecture/plugins.md#a-pooled-plugins-host-services).
 - A plugin listed in `Plugins:Pools:Default:Types` can hold `http.outbound`: its vended `IHttpEgress` client and
   `IHostTlsTrust` run in the pool process, and every request goes through a SOCKS5 proxy each replica runs on

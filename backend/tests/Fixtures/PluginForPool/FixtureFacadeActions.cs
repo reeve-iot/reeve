@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Reflection;
 using System.Text.Json;
 using Reeve.PluginAbstractions;
@@ -116,7 +117,7 @@ public static class FixtureFacadeActions
             {
                 try
                 {
-                    FixtureGates.WaitForFile(gate, waiterStop.Token);
+                    FixtureGates.WaitForFile(gate, FixtureGates.Bound, waiterStop.Token);
                     cancellation.Cancel();
                 }
                 catch (OperationCanceledException)
@@ -171,17 +172,33 @@ public static class FixtureFacadeActions
 
 internal static class FixtureGates
 {
-    public static void WaitForFile(string path, CancellationToken cancellationToken = default)
+    public static readonly TimeSpan Bound = TimeSpan.FromMinutes(2);
+
+    public static void WaitForFile(string path, TimeSpan bound, CancellationToken cancellationToken = default)
     {
         using var signal = new ManualResetEventSlim(false);
         using var watcher = new FileSystemWatcher(Path.GetDirectoryName(path)!);
         watcher.Created += (_, _) => signal.Set();
         watcher.Changed += (_, _) => signal.Set();
         watcher.EnableRaisingEvents = true;
+        var clock = Stopwatch.StartNew();
         while (!File.Exists(path))
         {
-            signal.Wait(cancellationToken);
+            var remaining = bound - clock.Elapsed;
+            if (remaining <= TimeSpan.Zero || !signal.Wait(remaining, cancellationToken))
+            {
+                throw new TimeoutException($"The gate {Path.GetFileName(path)} was not released within {bound.TotalSeconds:0} seconds.");
+            }
+
             signal.Reset();
+        }
+    }
+
+    public static void Hold(ManualResetEventSlim never)
+    {
+        if (!never.Wait(Bound))
+        {
+            throw new TimeoutException($"A held fixture member was not released within {Bound.TotalSeconds:0} seconds.");
         }
     }
 }

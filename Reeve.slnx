@@ -67,6 +67,7 @@
     <Project Path="backend/tests/Fixtures/PluginWithBlocksOnly/PluginWithBlocksOnly.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithPartialTypeLoad.NoFactory/PluginWithPartialTypeLoad.NoFactory.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithPartialTypeLoad.Missing/PluginWithPartialTypeLoad.Missing.csproj" />
+    <Project Path="backend/tests/Fixtures/PluginWithPartialTypeLoad.NoneLoad/PluginWithPartialTypeLoad.NoneLoad.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithObserver/PluginWithObserver.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithObserverConstantCheckpoint/PluginWithObserverConstantCheckpoint.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithObserverDrifting/PluginWithObserverDrifting.csproj" />

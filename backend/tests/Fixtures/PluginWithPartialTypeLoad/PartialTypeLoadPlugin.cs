@@ -18,7 +18,15 @@ public sealed class PartialTypeLoadFactory : IPluginFactory
     public IReadOnlyCollection<PluginConfigField> ConfigurationSchema => [];
 
     public IReevePlugin Create(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices hostServices)
-        => throw new NotSupportedException("Fixture only.");
+        => new PartialTypeLoadPlugin();
+}
+
+public sealed class PartialTypeLoadPlugin : IReevePlugin
+{
+    public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+    public PluginHealthReport GetHealth() => throw new NotSupportedException("Fixture only.");
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }
 
 /// <summary>Loads: nothing in its signature needs the missing assembly.</summary>

@@ -15,6 +15,7 @@ internal static class AlertRig
     public const string Throwing = "PluginForPool.PoolSubscriberThrowingConstructorAlertSubscriber";
     public const string ActivatorThrowing = "PluginForPool.PoolSubscriberActivatorThrowingAlertSubscriber";
     public const string AsyncDisposable = "PluginForPool.PoolSubscriberAsyncDisposableAlertSubscriber";
+    public const string BlockingDispose = "PluginForPool.PoolSubscriberBlockingDisposeAlertSubscriber";
     public const string Disposable = "PluginForPool.PoolSubscriberDisposableAlertSubscriber";
 
     public static RepairsIssueRaisedEvent Alert(string code, string message = "message", string? fixHint = null) =>

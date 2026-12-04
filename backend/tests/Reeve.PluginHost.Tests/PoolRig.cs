@@ -38,7 +38,7 @@ internal sealed class PoolRig : IAsyncDisposable
         Caller = new GatedPoolCaller(Pair.B, Pair.TimeB);
         Host = new PoolInstanceHost(Caller, HostTime, Logs) { ContextCreated = contextCreated };
         Host.Register(Pair.B);
-        Types = new PoolTypeHost(Caller, HostTime, Logs) { ContextCreated = typeContextCreated, ContextRetired = typeContextRetired };
+        Types = new PoolTypeHost(Caller, Host, HostTime, Logs) { ContextCreated = typeContextCreated, ContextRetired = typeContextRetired };
         Types.Register(Pair.B);
         foreach (var endpoints in PoolEndpointSets.All)
         {
@@ -219,6 +219,9 @@ internal sealed class PoolRig : IAsyncDisposable
 
     public Task<PoolEmpty> CloseScopeAsync(Guid bindingId) =>
         CallAsync(ScopeTargets.Close, new ScopeRef(bindingId), PoolPluginJson.Default.ScopeRef, PoolProtocolJson.Default.PoolEmpty, null, CancellationToken.None);
+
+    public Task<PoolEmpty> CloseScopeAsync(Guid bindingId, TimeSpan deadline) =>
+        CallAsync(ScopeTargets.Close, new ScopeRef(bindingId), PoolPluginJson.Default.ScopeRef, PoolProtocolJson.Default.PoolEmpty, deadline, CancellationToken.None);
 
     public Task<PoolEmpty> ReleaseTypeAsync(string pluginTypeId) =>
         CallAsync(ScopeTargets.Release, new TypeReleaseRequest(pluginTypeId), PoolPluginJson.Default.TypeReleaseRequest, PoolProtocolJson.Default.PoolEmpty, null, CancellationToken.None);

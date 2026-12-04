@@ -16,13 +16,13 @@ internal sealed class PoolHostServices : IPluginHostServices, IAsyncDisposable
     private readonly HostCalls calls;
     private readonly PoolLogForwarder logForwarder;
 
-    public PoolHostServices(HostCallIdentity identity, ScopeGrant grant, IPoolCaller host, TimeProvider timeProvider, ILoggerFactory loggerFactory)
+    public PoolHostServices(HostCallIdentity identity, ScopeGrant grant, IPoolCaller host, TimeProvider timeProvider, ILoggerFactory loggerFactory, IOutputPluginLocator? outputPlugins = null)
     {
         PoolFacades.RequireProxySettings(grant);
         calls = new HostCalls(identity, host);
         logForwarder = new PoolLogForwarder(identity.SubjectId, calls, timeProvider);
         Logger = new PoolLogger(logForwarder, (LogLevel)grant.MinimumLogLevel);
-        Facades = new PoolFacades(identity, grant, calls, timeProvider, loggerFactory.CreateLogger<PoolFacades>(), Logger);
+        Facades = new PoolFacades(identity, grant, calls, timeProvider, loggerFactory.CreateLogger<PoolFacades>(), Logger, outputPlugins);
         AuditSink = new PoolAuditSink(identity.SubjectId, calls);
         DeviceEvents = new PoolDeviceEventSink(identity.SubjectId, calls);
         IssueRegistry = new PoolIssueRegistry(identity.SubjectId, calls);

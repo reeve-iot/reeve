@@ -70,7 +70,7 @@ public sealed class PoolSubscriberBehaviorAlertSubscriber(IPluginHostServices ho
 
     private async Task AuditAfterGateAsync(string gate)
     {
-        await Task.Run(() => FixtureGates.WaitForFile(gate));
+        await Task.Run(() => FixtureGates.WaitForFile(gate, FixtureGates.Bound));
         await host.AuditSink.WriteAsync("subscriber.late", "alert");
     }
 

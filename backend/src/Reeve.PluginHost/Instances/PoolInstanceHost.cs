@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
 using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.Repairs;
 using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Loading;
 using Reeve.PluginHost.Protocol.Messages;
@@ -18,7 +19,7 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
     public static readonly TimeSpan LateStopBudget = TimeSpan.FromSeconds(30);
 
     private readonly ConcurrentDictionary<Guid, PoolInstanceSlot> slots = new();
-    private readonly PluginTypeDescriber describer = new();
+    private readonly PluginTypeDescriber describer = new(loggerFactory.CreateLogger<PluginTypeDescriber>());
     private readonly ILogger logger = loggerFactory.CreateLogger<PoolInstanceHost>();
 
     private bool stopping;
@@ -35,8 +36,8 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
             LifecycleTargets.Describe,
             PoolPluginJson.Default.DescribeTypeRequest,
             PoolPluginJson.Default.PluginTypeDescriptor,
-            (request, _, _) => Task.FromResult(describer.Describe(request)));
-        session.Handle(LifecycleTargets.Create, PoolPluginJson.Default.CreateInstanceRequest, PoolPluginJson.Default.CreateInstanceResponse, (request, _, _) => CreateAsync(request));
+            (request, _, token) => PluginCalls.RunAsync(_ => Task.FromResult(describer.Describe(request)), token));
+        session.Handle(LifecycleTargets.Create, PoolPluginJson.Default.CreateInstanceRequest, PoolPluginJson.Default.CreateInstanceResponse, (request, _, token) => CreateAsync(request, token));
         session.Handle(LifecycleTargets.Start, instance, PoolPluginJson.Default.StartInstanceResponse, (request, _, token) => Find(request.InstanceId).StartAsync(timeProvider, token));
         session.Handle(LifecycleTargets.Menu, instance, PoolPluginJson.Default.InstanceMenu, (request, _, token) => Find(request.InstanceId).MenuAsync(token));
         session.Handle(LifecycleTargets.Stop, instance, empty, async (request, _, token) =>
@@ -109,8 +110,17 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
 
     internal IReadOnlyCollection<Guid> InstanceIds => slots.Keys.ToArray();
 
+    internal IReadOnlyList<PoolInstanceSlot> SlotsSnapshot() => slots.Values.ToArray();
+
     internal PoolHostServices? HostServicesOf(Guid instanceId) =>
         slots.TryGetValue(instanceId, out var slot) ? slot.TryHostServices() : null;
+
+    internal IRepairFlowFactory? RepairFactoryOf(Guid instanceId, string pluginTypeId) =>
+        slots.TryGetValue(instanceId, out var slot)
+            && slot.TryRunning() is { } instance
+            && string.Equals(instance.PluginTypeId, pluginTypeId, StringComparison.OrdinalIgnoreCase)
+            ? instance.Factory as IRepairFlowFactory
+            : null;
 
     internal IPeerCallHandler PeerHandlerOf(Guid instanceId) => Find(instanceId).PeerHandler;
 
@@ -237,9 +247,14 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
     private void Remove(PoolInstanceSlot slot) =>
         slots.TryRemove(new KeyValuePair<Guid, PoolInstanceSlot>(slot.InstanceId, slot));
 
-    private async Task<CreateInstanceResponse> CreateAsync(CreateInstanceRequest request)
+    private async Task<CreateInstanceResponse> CreateAsync(CreateInstanceRequest request, CancellationToken cancellationToken)
     {
         var slot = Reserve(request.InstanceId);
+        return await PluginCalls.RunAsync(_ => CreateInSlotAsync(request, slot), cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<CreateInstanceResponse> CreateInSlotAsync(CreateInstanceRequest request, PoolInstanceSlot slot)
+    {
         try
         {
             if (Volatile.Read(ref stopping))
@@ -247,7 +262,13 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
                 throw new PoolCallException(PluginCallCodes.PluginFailed, "The pool is shutting down and creates no instances.");
             }
 
-            var services = new PoolHostServices(new HostCallIdentity(request.InstanceId, request.BindingId, PoolOwners.Instance(request.InstanceId), true), request.Grant, host, timeProvider, loggerFactory);
+            var services = new PoolHostServices(
+                new HostCallIdentity(request.InstanceId, request.BindingId, PoolOwners.Instance(request.InstanceId), true),
+                request.Grant,
+                host,
+                timeProvider,
+                loggerFactory,
+                new PoolOutputPluginLocator(this, request.Grant.PluginTypeId));
             PoolInstance instance;
             try
             {
@@ -277,10 +298,12 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
         {
             context = NewContext(request);
             ContextCreated?.Invoke(context);
-            var factory = PoolFactoryScan.Find(context.LoadPluginAssembly(request.Grant.AssemblyPath), request.Grant.PluginTypeId);
+            var assembly = context.LoadPluginAssembly(request.Grant.AssemblyPath);
+            PoolFactoryScan.ReportPartialLoad(assembly, logger);
+            var factory = PoolFactoryScan.Find(assembly, request.Grant.PluginTypeId);
             var (plugin, capabilities) = Create(factory, request, services);
             services.Facades.Attach(plugin);
-            return new PoolInstance(request.InstanceId, plugin, context, services, slot, services.RefreshContexts.Forward, capabilities);
+            return new PoolInstance(request.InstanceId, request.Grant.PluginTypeId, factory, plugin, context, services, slot, services.RefreshContexts.Forward, capabilities);
         }
         catch
         {

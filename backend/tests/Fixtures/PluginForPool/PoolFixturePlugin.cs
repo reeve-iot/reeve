@@ -47,7 +47,20 @@ public sealed partial class PoolFixturePlugin : IInputPlugin, INotificationSink
         }
     }
 
-    public bool SupportsTypedCommands => Setting("capability", "") == "throw" ? throw new InvalidOperationException("capability refused") : true;
+    public bool SupportsTypedCommands
+    {
+        get
+        {
+            var capability = Setting("capability", "");
+            if (capability.StartsWith("wait:", StringComparison.Ordinal))
+            {
+                Probe("capability");
+                WaitForFile(capability["wait:".Length..]);
+            }
+
+            return capability == "throw" ? throw new InvalidOperationException("capability refused") : true;
+        }
+    }
 
     public bool SupportsRedescribe => true;
 
@@ -56,7 +69,7 @@ public sealed partial class PoolFixturePlugin : IInputPlugin, INotificationSink
         Probe("starting");
         if (Setting("thread", "") == "foreground")
         {
-            new Thread(() => NeverSet.Wait()) { IsBackground = false }.Start();
+            new Thread(() => NeverSet.Wait(FixtureGates.Bound)) { IsBackground = false }.Start();
         }
 
         if (Setting("start", "").StartsWith("block:", StringComparison.Ordinal))
@@ -135,7 +148,7 @@ public sealed partial class PoolFixturePlugin : IInputPlugin, INotificationSink
             case "timeout":
                 throw new TimeoutException("health getter timed out itself");
             case "hang":
-                NeverSet.Wait();
+                FixtureGates.Hold(NeverSet);
                 break;
         }
 
@@ -251,7 +264,7 @@ public sealed partial class PoolFixturePlugin : IInputPlugin, INotificationSink
         Probe("disposed");
     }
 
-    private static void WaitForFile(string path) => FixtureGates.WaitForFile(path);
+    private static void WaitForFile(string path) => FixtureGates.WaitForFile(path, FixtureGates.Bound);
 
     private async Task Emit(string step, CancellationToken cancellationToken)
     {
