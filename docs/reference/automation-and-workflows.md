@@ -164,7 +164,9 @@ Each trigger type is a plugin registered under a string id. Triggers run off the
 A plugin's trigger type id must be its own. A plugin that runs in a pool describes its trigger types, and the backend
 registers them from that description: an id that is already registered by a built-in, WASM or in-process type, or by
 another plugin, is refused for that plugin alone, logged, and the plugin's other trigger types are registered. A
-plugin's types follow its installed version and are removed when it is uninstalled.
+plugin's types follow its installed version and are removed when it is uninstalled. The trigger types of a pooled
+plugin are available once the pool described the plugin, at once when its description is stored, and its triggers
+wait for no restart after an install or an update: an update re-arms them on the new version at the next sync.
 
 **Where they run.** `Cron`, `Sun`, `Webhook` and every third-party or WASM trigger type run on **one** replica, the
 one that holds the `trigger-host` role. When that replica drains or loses the role, its triggers stop firing. The other
@@ -226,7 +228,7 @@ pass. A start while no pool is published fails at once instead of waiting for on
 leaves the trigger unarmed until the pass after the pool is back, and System status shows `automation.trigger_unarmed`
 only under the same bound as any failed start (30 s and two passes). A pooled trigger whose `StartAsync` never returns
 is retried at every pass instead: each try leaves its hung start in the pool until the pool restarts, and the alert
-names the trigger after 30 s.
+names the trigger after 30 s and two passes.
 
 ### Trigger types
 

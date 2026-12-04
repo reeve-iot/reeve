@@ -1239,7 +1239,9 @@ refused `type_not_found`, and the backend refuses to create an instance from a d
 registration whose constructor, `GetWorkflowBlockFactories()` or `GetTriggerPluginFactories()` throws, and a block
 factory or trigger factory whose getter throws, fail the describe with `factory_failed` naming the class. A describe
 answers for the whole assembly, so one block or trigger that cannot be described fails the start of every pooled type of
-that assembly, as the in-process loader declines the whole plugin for such a block. The backend stores and reads the
+that assembly, as the in-process loader declines the whole plugin for such a block. The in-process loader reads no
+trigger's description: it constructs the trigger registration, and the trigger registry reads the registration's
+factories and their trigger type ids when it is built, with no guard per registration. The backend stores and reads the
 descriptor as one value, so the parts section is described once per assembly hash and type id.
 
 The backend cuts the following texts a pool answers to 2048 characters, the limit of an error message: the kind and
@@ -1731,6 +1733,39 @@ The remaining contracts are proven on one side of the boundary, with the other s
 | A trigger arms, fires and stops in a type scope as [a workflow trigger runs in a type scope][trigger-scope] describes | `TriggerTypeEndpointsTests`, `TriggerWireTests` |
 | No workflow starts, resumes or recovers while the boot pass holds | `ReeveWorkflowExecutionGateTests`, `BootHeldRecoveryStoreTests` |
 
+### What proves the triggers and alert subscribers of a pooled type
+
+The contracts of the triggers and alert subscribers of a pooled type that cross the process boundary are proven with the
+real pool process, the real registrar, the real trigger registry, a trigger sync runner built over them and the real
+alert bus, in `PooledTriggerEndToEndTests` and `PooledAlertSubscriberEndToEndTests` (the unit test project, which needs
+no Docker). The runner starts a run through the dispatcher's own path, and the workflow engine it calls is a recording
+stand-in:
+
+| Contract | Test |
+|---|---|
+| The registrar registers the trigger type from the pool's description, the runner arms it, and a fire starts a run with the payload the plugin sent | `An_armed_fixture_trigger_fires_a_run` |
+| The fires of one arm start their runs in the order the plugin made them | `Twenty_fires_start_runs_in_their_order` |
+| A killed pool is relaunched and the trigger is armed again by the next sync, without an unarmed alert | `Killing_the_pool_re_arms_the_trigger_after_the_relaunch_without_an_unarmed_alert` |
+| The process that was killed starts no run, and the arm of the relaunched process fires once | `No_fire_of_the_killed_process_starts_a_run` |
+| A start that outlasts the runner's bound times out there, and the pool stops and disposes the trigger when the start returns | `A_trigger_whose_start_hangs_times_out_in_the_runner_and_is_stopped_in_the_pool_when_it_returns` |
+| An update re-arms the trigger on the new assembly in a new context, and the old arms are stopped and disposed | `An_updated_assembly_s_trigger_is_re_armed_on_the_new_code_and_the_old_context_is_retired` |
+| An uninstall stops the arms, and the released type loads again with fresh statics | `An_uninstall_stops_the_arms_and_releases_the_type` |
+| An alert raised on the bus reaches the subscriber with every member, and the work it does after it returned reaches its granted facade | `A_raised_issue_reaches_the_fixture_subscriber_and_its_later_work_reaches_a_granted_facade` |
+| An issue raised by a pooled instance is answered while a subscriber delivery is parked | `An_issue_raised_by_a_pooled_instance_answers_while_a_subscriber_delivery_is_parked` |
+| After the pool was killed the next alert is delivered on the relaunched pool | `After_the_pool_is_killed_the_next_alert_is_delivered_on_the_relaunched_pool` |
+| A subscriber and a trigger of one assembly share one context and its statics | `A_static_a_subscriber_and_a_trigger_of_one_assembly_share_is_one_object` |
+
+The remaining contracts are proven on one side of the boundary, with the other side stood in for:
+
+| Contract | Test |
+|---|---|
+| The pool answers the trigger and subscriber parts of a description, and a registration or subscriber class that cannot be described is refused | `PluginTypeDescriberPartsTests`, `TriggerWireTests`, `AlertWireTests` |
+| The pool arms, fires, stops and disposes a trigger, with its lifetime token, its payload rules and its stop order | `TriggerTypeEndpointsTests`, `PoolTriggerArmTests` |
+| The pool activates a subscriber by the in-process rules and delivers to it | `AlertTypeEndpointsTests` |
+| The backend's pooled trigger arms, stops, is lost and disposes, and a fire reaches the lane's context | `PooledTriggerPluginTests`, `TriggerHostEndpointsTests` |
+| The bus queues an alert per pooled subscriber, keeps its order, drops on a full queue and retires a slot's scope before its facade | `PooledAlertSubscriberTests`, `SystemAlertBusPooledSlotTests` |
+| A lost arm is stopped, disposed and started again in one pass | `TriggerLostArmTests` |
+
 ### The workflow trigger types of a pooled type are registered from the description
 
 The backend builds no trigger registration of a pooled owner from the assembly it loaded. For a pooled owner, as for its
@@ -1799,7 +1834,8 @@ The `lifetime` token is the arm's own, not the call's. It is cancelled when the 
 arm call's token only while the arm call runs, so a trigger that keeps the token for its timers and loops finds it live
 after the arm was answered. In the backend the token a trigger's `StartAsync` receives is linked to the trigger lane
 and is not cancelled when the trigger is stopped; in the pool it is, before `StopAsync` is called. The pool cancels a
-token the way the session cancels its own: the cancellation runs on the thread pool and a failure of it is logged.
+token the way the session cancels its own: its callbacks run on the thread pool and a failure of the cancellation is
+logged.
 
 When `StartAsync` returns and the call's token was not cancelled meanwhile, the arm is handed to the scope with
 `OwnAsync`. When the call was cancelled meanwhile, the pool stops and disposes the trigger at once, as soon as the
@@ -1909,7 +1945,7 @@ and ends when the host stops, so a relaunch re-arms the triggers without an aler
 A pooled trigger whose `StartAsync` never returns does not stay unarmed as an in-process one does. At the lane's 5 s
 bound the backend's arm call is cancelled, the plugin is disposed and the next pass arms the trigger again, so the
 trigger is retried at every pass and each try leaves its hung start in the pool until the pool restarts. The arm alert
-names it after 30 s.
+names it after 30 s and two passes.
 
 An armed trigger holds one type scope of its plugin type, opened with the owner's assembly path and the trigger's id as
 the scope's subject (the `__triggerId` of the configuration the lane passes). The scope's host services hold a logger

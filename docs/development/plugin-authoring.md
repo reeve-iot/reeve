@@ -536,6 +536,31 @@ backend in these ways.
 - A `DateTime` or `DateTimeOffset` value in a fire payload is dropped and logged at Warning naming the key, and the run
   it wakes carries no note of it (in the backend the payload bounds write the reason into the run). Send a date as an
   ISO string or a number. A date inside a nested object crosses as its ISO text.
+- A number in a fire payload arrives in the backend as a 64-bit integer when it is one and as a `double` otherwise, and
+  a payload fits one call of about a mebibyte of JSON.
+- A fire that cannot be delivered, because the backend refused it, it is over the limit or its scope closed, is dropped
+  and `FireAsync` returns normally with a Warning in the log, and only your own cancelled token is thrown on.
+- A fire made after a start of the backend, while your plugin's blocks are not registered yet, starts a run that is
+  skipped, not queued.
+- A trigger type id must be your plugin's own: an id that a built-in, WASM or in-process type or another plugin holds
+  is refused for your plugin alone and its other trigger types are registered.
+- An update of your plugin restarts its armed triggers on the new version at the next sync, without a restart of the
+  backend, and an uninstall stops them.
+
+### Alert subscribers of a pooled type
+
+The alert subscribers of a plugin listed in `Plugins:Pools:Default:Types` run in the pool, each in a scope of its own
+that the pool activates when the first alert reaches it, so they differ from the same subscribers in the backend in
+these ways.
+
+- Delivery is queued: `PublishAsync` returns before your subscriber ran, and the alerts of one subscriber reach it in
+  the order they were raised.
+- At most 64 alerts wait for one subscriber, and one delivery has 30 seconds.
+- An alert raised while the pool is down, while the queue is full or while the subscriber is replaced does not reach it.
+- The constructor is chosen as in the backend, from the host services, a logger factory and a logger, and both loggers
+  write under the category of the alert bus whatever category your class asks for.
+- A subscriber that is disposable is disposed when its slot is replaced or withdrawn, which the backend never does to
+  an in-process subscriber.
 
 ## Adapter frames on every replica
 
