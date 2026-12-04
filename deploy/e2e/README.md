@@ -92,8 +92,8 @@ plugins load and run there.
 `deploy/docker-compose.e2e.yml`, so an exported `COMPOSE_FILE` never brings up another stack. From the repository
 root, set it to `deploy/docker-compose.e2e.yml:deploy/docker-compose.e2e.pooled.yml` to run the pooled stack by hand.
 
-The full suite is started by hand (Actions, E2E). It does not run on pull requests, so run it before a change that
-affects the stack.
+The full suite runs every night, on a pull request or a push to `main` that changes the backend, the frontend,
+`services/adapter-protocol/` or the E2E stack in `deploy/`, and by hand (Actions, E2E).
 
 ### Other scripts
 

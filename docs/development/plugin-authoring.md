@@ -332,7 +332,8 @@ the pool is lost the viewer of each open session is sent one `End` signal with t
 subscribers of a pooled type do not load in the backend: the pool describes them and each runs in a type scope of the
 pool, built from the host services, a logger factory and a logger only. The bus queues an alert for it instead of
 awaiting the subscriber, so `PublishAsync` has returned before the subscriber ran, order per subscriber is kept, and an
-alert is lost when the pool is down, 64 alerts already wait or the slot is replaced while they wait. Its trigger types
+alert is lost when no pool replica is published within 30 seconds of its turn, 64 alerts already wait or the slot is
+replaced while they wait. Its trigger types
 are registered in the backend from the pool's description, under the rule that the id of a trigger type is its plugin's
 own (see [Triggers](../reference/automation-and-workflows.md#triggers)), and its triggers (see [triggers of a pooled
 type](#triggers-of-a-pooled-type)), workflow blocks (see [blocks of a pooled type](#blocks-of-a-pooled-type)),
@@ -601,8 +602,7 @@ these ways.
   the order they were raised.
 - At most 64 alerts wait for one subscriber, and one delivery has 30 seconds.
 - An alert raised before a pool replica is published waits for one, up to 30 seconds once it is next in line, and is
-  dropped after that.
-  An alert raised while the queue is full or while the subscriber is replaced does not reach it.
+  dropped after that. An alert raised while the queue is full or while the subscriber is replaced does not reach it.
 - An alert reaches your subscriber at most once: a delivery that was running when the pool died, one that threw and one
   that took longer than 30 seconds are not repeated.
 - The constructor is chosen as in the backend, from the host services, a logger factory and a logger, and both loggers

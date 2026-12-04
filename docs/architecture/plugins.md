@@ -2051,6 +2051,7 @@ stand-in:
 | An alert raised on the bus reaches the subscriber with every member, and the work it does after it returned reaches its granted facade | `A_raised_issue_reaches_the_fixture_subscriber_and_its_later_work_reaches_a_granted_facade` |
 | An issue raised by a pooled instance is answered while a subscriber delivery is parked | `An_issue_raised_by_a_pooled_instance_answers_while_a_subscriber_delivery_is_parked` |
 | After the pool was killed the next alert is delivered on the relaunched pool | `After_the_pool_is_killed_the_next_alert_is_delivered_on_the_relaunched_pool` |
+| An alert raised while the pool is down waits for the relaunch and is delivered once, in order | `An_alert_raised_between_the_kill_and_the_relaunch_is_delivered_after_the_relaunch` |
 | A subscriber and a trigger of one assembly share one context and its statics | `A_static_a_subscriber_and_a_trigger_of_one_assembly_share_is_one_object` |
 | An alert still queued for a subscriber when the update replaces its slot reaches no class after the swap | `An_alert_queued_for_a_subscriber_the_update_replaces_reaches_no_class_after_the_swap` |
 
@@ -2251,11 +2252,11 @@ the arm alert (`automation.trigger_unarmed`, after 30 s and two passes) apply to
 bound covers more than the plugin's `StartAsync`, which is all it covers in process: `StartAsync` of the backend's
 trigger first opens the scope, which hashes the assembly in the backend and, for the first arm after a pool restart,
 loads it in the fresh process. That first arm can therefore outlast the bound; the lane cancels it, closes its scope and
-arms the trigger again at the next pass. When the default
-pool has no published replica, `StartAsync` fails at once with `session_ended` and the text "The pool process that ran
-this plugin is not running." and never waits for one; a start that fails because the pool ended while it ran fails the
-same way. One waiter per pool asks the lane for a sync when a replica is published; it outlives the arm that started it
-and ends when the host stops, so a relaunch re-arms the triggers without an alert.
+arms the trigger again at the next pass. When the default pool has no published replica, `StartAsync` fails at once
+with `session_ended` and the text "The pool process that ran this plugin is not running." and never waits for one; a
+start that fails because the pool ended while it ran fails the same way. One waiter per pool asks the lane for a sync
+when a replica is published; it outlives the arm that started it and ends when the host stops, so a relaunch re-arms
+the triggers without an alert.
 
 A pooled trigger whose `StartAsync` never returns does not stay unarmed as an in-process one does. At the lane's 5 s
 bound the backend's arm call is cancelled, the plugin is disposed and the next pass arms the trigger again, so the
