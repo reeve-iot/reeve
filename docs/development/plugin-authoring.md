@@ -319,16 +319,17 @@ marker as in process, without its size. `DescribeSourceRemoval` is called from y
 and it is abandoned after 2 s as in process. While the pool restarts a view is dropped, the diagnostics show the error
 marker and a removal shows no notice, and its delivery is logged as failed and never retried.
 
-A pooled instance offers no adapter ingest or observation and no drain, so a type that needs one stays off the pool
-list. Its `ICameraWebRtcSource`, `ICameraMediaSource` and `ICameraPlaneIngestSource` work in a pool, but each read ends
-after 10 s there, where in process it has no bound, and so does `CanNegotiateAsync`; an open and a send of a WebRTC
-session end after 30 s. A signal you raise before `OpenWebRtcSessionAsync` returns reaches the viewer only when the open
-returns a session: the host hands nothing of a refused or failed open to the viewer. When the pool is lost the viewer of
-each open session is sent one `End` signal with the reason `Unknown`. The triggers and alert subscribers of a pooled
-type load and run in the backend, not in the pool; its workflow blocks (see
-[blocks of a pooled type](#blocks-of-a-pooled-type)), configuration flows, repair flows and instance action flows run
-in the pool, and a flow step there sees the same host services as in process except the ones that belong to an instance
-(see "Multi-step configuration"). Keep long-lived connections in the instance.
+A pooled instance offers no adapter observation and no drain, so a type that needs one stays off the pool list. Its
+`IAdapterTelemetryIngestor` and `IAdapterDataFrameIngestor` work in a pool, and each call ends after 30 s there (see
+[adapter frames](#adapter-frames-on-every-replica)). Its `ICameraWebRtcSource`, `ICameraMediaSource` and
+`ICameraPlaneIngestSource` work in a pool, but each read ends after 10 s there, where in process it has no bound, and so
+does `CanNegotiateAsync`; an open and a send of a WebRTC session end after 30 s. A signal you raise before
+`OpenWebRtcSessionAsync` returns reaches the viewer only when the open returns a session: the host hands nothing of a
+refused or failed open to the viewer. When the pool is lost the viewer of each open session is sent one `End` signal
+with the reason `Unknown`. The triggers and alert subscribers of a pooled type load and run in the backend, not in the
+pool; its workflow blocks (see [blocks of a pooled type](#blocks-of-a-pooled-type)), configuration flows, repair flows
+and instance action flows run in the pool, and a flow step there sees the same host services as in process except the
+ones that belong to an instance (see "Multi-step configuration"). Keep long-lived connections in the instance.
 
 ### Reporting plugin issues
 
@@ -430,6 +431,12 @@ Write a native plugin so that it does not depend on sharing a process with the h
 
 A pooled instance holds at most 64 handles in all (streams, listings, feed subscriptions and WebRTC sessions), 4 uploads, 8 feed subscriptions, 48 WebRTC sessions and 256 connection leases. The call that would exceed one of them is refused with one failure whatever the resource: an `InvalidOperationException` whose message names the resource (`handles`, `uploads`, `subscriptions` or `leases`) and the limit. The session you are asked to open beyond the 48, or beyond the 64 handles, is not a failure of yours: the viewer is told your camera is out of resources, and `OpenWebRtcSessionAsync` is not called. The sessions the media plane holds for a host-negotiated camera count among the 48. An object storage operation reports a reached limit as `IOException` with the `InvalidOperationException` as the inner exception. Release what you no longer use and retry. The instances of one pool replica together also hold at most 16 uploads, and an upload beyond that is refused the same way with the resource `replica-uploads` and the limit 16. That count is not your own, so releasing what you no longer use does not help: retry later. These limits are the only ones refused this way.
 
+In a pool, a frame call of `IAdapterTelemetryIngestor` or `IAdapterDataFrameIngestor` ends after 30 s and the backend
+cancels the token you were given, where in the backend a frame has no bound of its own. The frame is dropped and the
+failure is logged, as one that throws is, and the gateway's own bound on a stalled dispatch still closes the adapter
+session. The payload of a data frame crosses as a string and must fit one 1 MiB call once JSON has escaped it: a frame
+that does not is refused before it reaches you and dropped the same way.
+
 In a pool, a discovery scan (`DiscoverAsync`) and an HTTP endpoint request (`HandleRequestAsync`) end after 30 s, and
 the backend cancels the token you were given, where in the backend neither has a bound of its own. A scan that ends so
 is audited as a failure of your provider and the next provider is scanned. The body of an HTTP endpoint request is at
@@ -521,6 +528,11 @@ A plugin that runs a sidecar receives the sidecar's frames through two optional 
 - `IAdapterTelemetryIngestor` runs your own parse of the typed discovered-device and device-state frames.
 
 Both are called only on the replica holding the adapter's session, from its receive loop, and must not throw and must not block.
+
+In a pool both interfaces work as in the backend. The typed frames reach `IngestDiscoveredDeviceAsync` and
+`IngestDeviceStateAsync` as the same records, and a value of `Telemetry` or `Metadata` is a `JsonElement`, as it is in
+the backend. The frames of one adapter session reach your plugin one after the other, in the order the adapter sent
+them. A call ends after 30 s (see [limits of a pooled instance](#limits-of-a-pooled-instance)).
 
 Every other replica's copy of your plugin hears nothing. If your plugin builds state from those frames (a registry of devices, an attribute cache, the key a peer announced), the other replicas' copies do not have it. Observation replication hands them the frames you ask for. It runs when `Workloads:ObservationReplication:Enabled` is true. When unset, it follows `Coordination:Clustered`.
 

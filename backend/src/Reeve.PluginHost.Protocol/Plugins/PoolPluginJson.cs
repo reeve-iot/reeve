@@ -167,5 +167,7 @@ namespace Reeve.PluginHost.Protocol.Plugins;
 [JsonSerializable(typeof(WebRtcOpenAnswer))]
 [JsonSerializable(typeof(WebRtcSendRequest))]
 [JsonSerializable(typeof(WebRtcSessionRef))]
+[JsonSerializable(typeof(AdapterMessageRequest))]
+[JsonSerializable(typeof(AdapterDataFrameRequest))]
 [JsonSerializable(typeof(CameraSignalRequest))]
 public sealed partial class PoolPluginJson : JsonSerializerContext;

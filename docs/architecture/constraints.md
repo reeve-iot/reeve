@@ -306,19 +306,20 @@ Every call into a pool is awaited with a deadline and a cancellation token, and 
 waits for a free place at the gate: lifecycle, dispose, driver, notification, peer and state feed delivery calls, the
 open of a scope, the start and ended calls of a flow, a discovery scan and an HTTP endpoint request carry 30 s. The
 camera media origin and plane ingest reads carry 10 s, which the token of their caller still precedes. The open and the
-sends of a WebRTC session carry 30 s, and its can-negotiate and its close 10 s. A flow's submit, a view build, a
-diagnostics collection, a diagnostics view and an onboarding context or commission carry the caller's bound plus 10 s
-and at least 30 s (for the diagnostics calls the bound is the operator's collect timeout, for the onboarding calls the
-service's context and commission timeouts). The description of a source removal carries its 2 s bound plus 10 s and at
-least 30 s, its delivery 30 s plus 10 s, and a health refresh and the loss notice of a connection lease 2 s. The one
-call without a deadline of its own is the execution of a workflow block, which the node's timeout cancels, and the end
-of a workflow run starts the close of its pool scopes without waiting for them. No `.Result`, `.Wait()` or
-`GetAwaiter().GetResult()` in the backend waits for one, and no lock is held across a pool call or across a plugin's
-`StartAsync` and `StopAsync`. The pool blocks in eight places, the data protector, `IPeerPluginInvoke.GetPeers()`,
-`OAuthRefreshContextRegistry.Register` and `Remove`, `Subscribe` of the two device state feeds, `Limits` of the object
-storage, the synchronous `Read` of a storage read stream, which waits for the next chunk under the deadline of a call
-and fails with `IOException`, and the fetch of the operator's trusted CA roots by `IHostTlsTrust`, because the plugin
-contract is synchronous there.
+sends of a WebRTC session carry 30 s, and its can-negotiate and its close 10 s. An adapter telemetry or data frame
+carries 30 s, and the gateway's own bound on a stalled dispatch still closes a session whose dispatch outlasts it. A
+flow's submit, a view build, a diagnostics collection, a diagnostics view and an onboarding context or commission carry
+the caller's bound plus 10 s and at least 30 s (for the diagnostics calls the bound is the operator's collect timeout,
+for the onboarding calls the service's context and commission timeouts). The description of a source removal carries its
+2 s bound plus 10 s and at least 30 s, its delivery 30 s plus 10 s, and a health refresh and the loss notice of a
+connection lease 2 s. The one call without a deadline of its own is the execution of a workflow block, which the node's
+timeout cancels, and the end of a workflow run starts the close of its pool scopes without waiting for them. No
+`.Result`, `.Wait()` or `GetAwaiter().GetResult()` in the backend waits for one, and no lock is held across a pool call
+or across a plugin's `StartAsync` and `StopAsync`. The pool blocks in eight places, the data protector,
+`IPeerPluginInvoke.GetPeers()`, `OAuthRefreshContextRegistry.Register` and `Remove`, `Subscribe` of the two device state
+feeds, `Limits` of the object storage, the synchronous `Read` of a storage read stream, which waits for the next chunk
+under the deadline of a call and fails with `IOException`, and the fetch of the operator's trusted CA roots by
+`IHostTlsTrust`, because the plugin contract is synchronous there.
 
 ### The backend reaches a pool through one caller
 

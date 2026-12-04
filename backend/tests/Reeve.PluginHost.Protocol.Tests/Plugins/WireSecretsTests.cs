@@ -60,6 +60,8 @@ public sealed class WireSecretsTests
         [typeof(SignalWire)] = () => CameraSignal(),
         [typeof(WebRtcSendRequest)] = () => new WebRtcSendRequest(Guid.NewGuid(), Guid.NewGuid(), CameraSignal()),
         [typeof(CameraSignalRequest)] = () => new CameraSignalRequest(Guid.NewGuid(), Guid.NewGuid(), CameraSignal()),
+        [typeof(AdapterMessageRequest)] = () => new AdapterMessageRequest(Guid.NewGuid(), JsonSerializer.SerializeToElement(new { token = Secret })),
+        [typeof(AdapterDataFrameRequest)] = () => new AdapterDataFrameRequest(Guid.NewGuid(), "vendor.frame", $"{{\"password\":\"{Secret}\"}}"),
     };
 
     private static MediaOriginWire MediaOrigin() =>

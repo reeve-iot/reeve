@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
+using Reeve.Infrastructure.Plugins.Pools.Pooled.Adapters;
 using Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cameras;
@@ -306,6 +307,14 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
         {
             capability = current.PlaneIngest;
         }
+        else if (typeof(T) == typeof(IAdapterTelemetryIngestor))
+        {
+            capability = current.Telemetry;
+        }
+        else if (typeof(T) == typeof(IAdapterDataFrameIngestor))
+        {
+            capability = current.DataFrames;
+        }
 
         return capability as T;
     }
@@ -493,6 +502,8 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
             contracts.Contains(InstanceContracts.CameraWebRtc) ? new PooledWebRtcSource(this, handles, loggerFactory) : null,
             contracts.Contains(InstanceContracts.CameraMedia) ? new PooledCameraMediaSource(this) : null,
             contracts.Contains(InstanceContracts.CameraPlaneIngest) ? new PooledPlaneIngestSource(this) : null,
+            contracts.Contains(InstanceContracts.AdapterTelemetry) ? new PooledTelemetryIngestor(this) : null,
+            contracts.Contains(InstanceContracts.AdapterDataFrames) ? new PooledDataFrameIngestor(this) : null,
             contracts,
             facts,
             bound);
@@ -514,6 +525,8 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
         PooledWebRtcSource? WebRtc,
         PooledCameraMediaSource? CameraMedia,
         PooledPlaneIngestSource? PlaneIngest,
+        PooledTelemetryIngestor? Telemetry,
+        PooledDataFrameIngestor? DataFrames,
         IReadOnlySet<string> Contracts,
         InstanceFacts Facts,
         PooledBinding Binding);

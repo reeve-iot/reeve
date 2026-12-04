@@ -6,13 +6,13 @@ namespace PluginForPool;
 public sealed partial class PoolFixturePlugin : IAdapterTelemetryIngestor, IAdapterDataFrameIngestor, IAdapterObservationConsumer, IAdapterObservationCheckpointSource
 {
     public Task IngestDiscoveredDeviceAsync(DiscoveredDeviceMessage message, CancellationToken cancellationToken = default) =>
-        IngestFixtureAsync("discovered", cancellationToken);
+        IngestFixtureAsync($"discovered:{DescribeDiscovered(message)}", cancellationToken);
 
     public Task IngestDeviceStateAsync(DeviceStateMessage message, CancellationToken cancellationToken = default) =>
-        IngestFixtureAsync("state", cancellationToken);
+        IngestFixtureAsync($"state:{DescribeState(message)}", cancellationToken);
 
     public Task IngestAdapterDataFrameAsync(string dataKind, string payloadJson, CancellationToken cancellationToken = default) =>
-        IngestFixtureAsync($"data:{dataKind}", cancellationToken);
+        IngestFixtureAsync($"data:{dataKind}|{payloadJson}", cancellationToken);
 
     public IReadOnlySet<string> ObservedDataKinds => Fact(FixtureObservedKinds());
 
@@ -29,6 +29,15 @@ public sealed partial class PoolFixturePlugin : IAdapterTelemetryIngestor, IAdap
 
     public ValueTask RestoreCheckpointAsync(WorkloadInstanceRef instance, string checkpointJson, CancellationToken ct) =>
         RestoreFixtureCheckpointAsync(instance, checkpointJson, ct);
+
+    private static string DescribeDiscovered(DiscoveredDeviceMessage message) =>
+        string.Join('|', message.ExternalId, message.Vendor, message.ProductId, message.Model, message.FriendlyName, string.Join(',', message.Capabilities ?? []), TypesOf(message.Metadata));
+
+    private static string DescribeState(DeviceStateMessage message) =>
+        string.Join('|', message.ExternalId, message.SignalQuality, message.Timestamp?.ToString("O"), message.SequenceNumber, TypesOf(message.Telemetry));
+
+    private static string TypesOf(IDictionary<string, object>? values) =>
+        values is null ? "none" : string.Join(',', values.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => $"{pair.Key}={pair.Value?.GetType().Name ?? "null"}"));
 
     private IReadOnlySet<string> FixtureObservedKinds()
     {

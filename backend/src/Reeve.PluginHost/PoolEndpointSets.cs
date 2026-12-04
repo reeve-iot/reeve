@@ -7,7 +7,7 @@ namespace Reeve.PluginHost;
 internal static class PoolEndpointSets
 {
     public static IReadOnlyList<IPoolInstanceEndpoints> All { get; } =
-        [new PeerCallEndpoints(), new FeedInstanceEndpoints(), new LeaseInstanceEndpoints(), new ActionFlowEndpoints(), new ViewEndpoints(), new DiagnosticsEndpoints(), new RemovalEndpoints(), new DiscoveryEndpoints(), new OnboardingEndpoints(), new HttpEndpointEndpoints(), new CameraEndpoints()];
+        [new PeerCallEndpoints(), new FeedInstanceEndpoints(), new LeaseInstanceEndpoints(), new ActionFlowEndpoints(), new ViewEndpoints(), new DiagnosticsEndpoints(), new RemovalEndpoints(), new DiscoveryEndpoints(), new OnboardingEndpoints(), new HttpEndpointEndpoints(), new CameraEndpoints(), new AdapterEndpoints()];
 
     public static IReadOnlyList<IPoolTypeEndpoints> Types { get; } = [new BlockTypeEndpoints(), new FlowTypeEndpoints()];
 }

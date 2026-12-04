@@ -18,6 +18,7 @@ internal static class WireSamples
             FlowWireSamples.Entries(),
             InstanceContractWireSamples.Entries(),
             CameraWireSamples.Entries(),
+            AdapterWireSamples.Entries(),
         })
         {
             foreach (var (key, entry) in source)
