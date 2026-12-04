@@ -110,4 +110,24 @@ public sealed class TriggerHostEndpointsTests
         (await call.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PluginCallCodes.InstanceUnknown);
         rig.Fires.Should().BeEmpty();
     }
+
+    [Fact]
+    public async Task A_fire_key_over_the_text_bound_is_refused()
+    {
+        await using var rig = await PooledTriggerRig.StartAsync();
+        var triggerId = Guid.NewGuid();
+        var plugin = rig.NewPlugin(triggerId);
+        await plugin.StartAsync(rig.NewContext(), CancellationToken.None).WaitAsync(Guard);
+        var key = new string('k', PoolCallLimits.MaxErrorMessageLength + 1);
+
+        var call = () => rig.FireAsync(rig.Scopes.Opened.Single().BindingId, triggerId, key, null);
+
+        var refusal = (await call.Should().ThrowAsync<PoolCallException>()).Which;
+        refusal.Code.Should().Be(PoolCallCodes.MalformedRequest);
+        refusal.Message.Should().NotContain(key);
+        rig.Fires.Should().BeEmpty();
+
+        await rig.FireAsync(rig.Scopes.Opened.Single().BindingId, triggerId, new string('k', PoolCallLimits.MaxErrorMessageLength), null);
+        rig.Fires.Should().ContainSingle();
+    }
 }

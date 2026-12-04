@@ -274,6 +274,20 @@ public sealed class PooledTriggerPluginTests
     }
 
     [Fact]
+    public async Task A_trigger_whose_scope_no_longer_runs_is_lost_although_its_binding_did_not_end()
+    {
+        await using var rig = await PooledTriggerRig.StartAsync();
+        var plugin = rig.NewPlugin(Guid.NewGuid());
+        await StartAsync(plugin, rig);
+        ((ILosableTrigger)plugin).IsLost.Should().BeFalse();
+
+        await rig.Scopes.LoseReplicaAsync();
+
+        ((ILosableTrigger)plugin).IsLost.Should().BeTrue();
+        await plugin.DisposeAsync().AsTask().WaitAsync(Guard);
+    }
+
+    [Fact]
     public async Task A_stop_after_the_replica_was_unpublished_and_before_the_unbind_is_local()
     {
         await using var rig = await PooledTriggerRig.StartAsync();

@@ -825,7 +825,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
             owner, Pools.Pooled.PooledTriggerFactoryTests.Descriptor(PooledTriggerTypeId), Pools.Pooled.InertTriggerServices.Create());
         var registry = new Reeve.Infrastructure.Automations.TriggerPluginRegistry([], []);
         var swap = new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTriggerSwap(
-            "com.example.native", Target, [factory], refusal: false, registry,
+            "com.example.native", Target, [factory], registry,
             new Reeve.Infrastructure.Automations.AutomationTriggerReloader(), NullLogger.Instance);
         return (registry, new NativeRegisterOutcome(false, "com.example.native", "no_plugin_factory")
         {

@@ -134,18 +134,17 @@ public sealed class TriggerPluginRegistryTests
     }
 
     [Fact]
-    public void A_plain_register_over_an_owned_id_replaces_it_and_clears_the_owner()
+    public void An_unowned_registration_of_an_owned_trigger_id_is_refused_and_leaves_the_owner()
     {
         var registry = Empty();
-        registry.TryRegisterOwned("acme", new FakeTriggerFactory("acme.one"), out _);
-        var plain = new FakeTriggerFactory("acme.one");
+        var owned = new FakeTriggerFactory("acme.one");
+        registry.TryRegisterOwned("acme", owned, out _).Should().BeTrue();
 
-        registry.Register(plain);
+        var register = () => registry.Register(new FakeTriggerFactory("acme.one"));
 
-        registry.Find("acme.one").Should().BeSameAs(plain);
-        registry.UnregisterOwned("acme").Should().BeEmpty();
-        registry.Find("acme.one").Should().BeSameAs(plain);
-        registry.TryRegisterOwned("acme", new FakeTriggerFactory("acme.one"), out var refusal).Should().BeFalse();
-        refusal.Should().Contain("without an owner");
+        register.Should().Throw<InvalidOperationException>().Which.Message.Should().Contain("acme.one").And.Contain("acme");
+        registry.Find("acme.one").Should().BeSameAs(owned);
+        registry.OwnedBy("acme").Should().Equal("acme.one");
+        registry.UnregisterOwned("acme").Should().Equal("acme.one");
     }
 }

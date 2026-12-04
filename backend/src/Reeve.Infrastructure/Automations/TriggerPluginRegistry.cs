@@ -33,8 +33,12 @@ public sealed class TriggerPluginRegistry
     {
         lock (_writes)
         {
+            if (_owners.TryGetValue(factory.TriggerTypeId, out var holder))
+            {
+                throw new InvalidOperationException($"The trigger type id '{factory.TriggerTypeId}' is registered by the plugin type '{holder}'.");
+            }
+
             _factories[factory.TriggerTypeId] = factory;
-            _owners.Remove(factory.TriggerTypeId);
         }
     }
 

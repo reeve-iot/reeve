@@ -8,7 +8,6 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 internal sealed class PooledTriggerSwap
 {
     private readonly IReadOnlyList<PooledTriggerFactory> factories;
-    private readonly bool refusal;
     private readonly TriggerPluginRegistry registry;
     private readonly AutomationTriggerReloader reloader;
     private readonly ILogger logger;
@@ -17,7 +16,6 @@ internal sealed class PooledTriggerSwap
         string pluginTypeId,
         string? version,
         IReadOnlyList<PooledTriggerFactory> factories,
-        bool refusal,
         TriggerPluginRegistry registry,
         AutomationTriggerReloader reloader,
         ILogger logger)
@@ -25,7 +23,6 @@ internal sealed class PooledTriggerSwap
         PluginTypeId = pluginTypeId;
         Version = version;
         this.factories = factories;
-        this.refusal = refusal;
         this.registry = registry;
         this.reloader = reloader;
         this.logger = logger;
@@ -37,7 +34,7 @@ internal sealed class PooledTriggerSwap
 
     public bool Complete(IReadOnlyList<ActivationCall> calls, string? hostFailure, RegistryCommit commit)
     {
-        if (!refusal && ActivationShortfall.Of(calls, hostFailure, Version) is { } shortfall)
+        if (ActivationShortfall.Of(calls, hostFailure, Version) is { } shortfall)
         {
             logger.LogWarning(
                 "Native hot-install: the trigger types of '{PluginTypeId}' {Version} are not registered: {Shortfall}.",

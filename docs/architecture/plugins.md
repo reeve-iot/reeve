@@ -1787,7 +1787,7 @@ type that does not read, or a describe the pool answers `factory_failed` or `typ
 because waiting for a replica cannot change it: it is logged once, removes the blocks the type had registered live, so
 the code of the previous version never runs under the new version's pin, and is recorded as `blocks not swapped` with
 the reason and not retried. A block whose port is both an input and an output, a block with a missing text in its
-description, or a block with any text of its description (an id, a name, a type text, a label, a default value, an
+description, a null entry of the described list, or a block with any text of its description (an id, a name, a type text, a label, a default value, an
 allowed value, a description) longer than `PoolCallLimits.MaxErrorMessageLength`, is refused alone with the cut text:
 the other blocks register and the outcome is live with the refused block named. The late pass waits for the local
 replica, tries the owners on the late list, and when owners remain waits for that replica to be lost before it waits for
@@ -2044,7 +2044,9 @@ the same places and under the same rules: the boot pass, a hot install or update
 serves both, and the owner's refusals are shared. A refusal of the owner (the installed-assembly outcome, or a describe
 the pool answers `factory_failed` or `type_not_found`) registers no trigger type, removes the trigger types the owner
 held and is not retried, and a failed describe keeps the registered trigger types and puts the owner on the late list. A
-block shape that is refused withholds the blocks only: the trigger types of that description are registered.
+block shape that is refused withholds the blocks only: the trigger types of that description are registered. A refusal
+of the owner at a hot install or update whose activation fell short leaves the registered trigger types as they are,
+as it leaves the alert subscribers' slots.
 
 The write runs where the block swap runs, inside the same registry commit and under the type's activation gate, and
 only while the owner is the current one of the type. At boot and late that is the registrar's own commit; at a hot
@@ -2057,14 +2059,15 @@ backstop.
 
 The trigger registry knows the owner of a trigger type id. A pooled owner's id that is registered without an owner (a
 built-in, a WASM or an in-process type) or by another owner is refused alone, logged at Error naming the id and who
-holds it, and the owner's other trigger types are registered. A plain registration of an id that an owner holds replaces
-it and clears the owner. A trigger type id of a plugin must therefore be its own: two plugins that describe the same id
+holds it, and the owner's other trigger types are registered. A plain registration of an id that an owner holds is
+refused with an `InvalidOperationException` naming the id and the holder, and the owner keeps the id. A trigger type id of a plugin must therefore be its own: two plugins that describe the same id
 refuse the second.
 
 A text of a trigger description (its own, and those of its configuration fields, their options and its fire payload
 fields) that is missing, or longer than `PoolCallLimits.MaxErrorMessageLength`, refuses that trigger type alone with an
 Error log of the cut text, and so does an id that the description carries twice. The alert subscriber names of the
-description are checked the same way and refused alone.
+description are checked the same way and refused alone. A null entry of a described list (a block, a trigger type or an
+alert subscriber, or an entry of a list inside one of them) refuses that part alone, as a missing text does.
 
 An uninstall removes the owner's trigger types before it releases the type's context in the pool and asks the trigger
 lanes to sync, which stops every arm whose type is no longer registered. An update and an uninstall act on the arms at
@@ -2240,14 +2243,17 @@ pass a pool call runs in.
 `TriggerHostEndpoints` answers `host.trigger.fire` through `HostEndpoints.Handle` for type bindings, with the subject
 id of the request as the subject, and finds the arm by the binding object. A binding that is not an armed trigger is
 refused `facade_not_granted` (the binding is not an armed trigger), and an instance binding is refused by the endpoint's
-kind check. A fire of an arm marked stopped is answered as a success and runs nothing. Otherwise the payload is read
+kind check. A fire key longer than `PoolCallLimits.MaxErrorMessageLength` is refused `malformed_request` before the arm
+is looked up; the key is part of the deduplication key. A fire of an arm marked stopped is answered as a success and runs nothing. Otherwise the payload is read
 with `PoolJsonValues.ToClr` (a number is a `long` when it fits and a `double` otherwise, a null stays null) and the
 handler awaits the `TriggerContext.FireAsync` the lane built, which applies the lane's checks (abandon, eligibility,
 the owner's view, deduplication and the run gate) and the payload bounds. The handler takes no lock of the lane.
 
 A lost or replaced pool replica ends the scope: loss recovery unbinds the bindings of the replica and cancels the
 scope's `Ended` token. The callback marks the arm lost (`ILosableTrigger.IsLost`), asks the waiter above to wait for a
-replica and returns at once. At its next pass the lane treats an active arm that reports itself lost as an arm whose
+replica and returns at once. A trigger also reports itself lost while its scope no longer runs (its replica is not
+published, or its `Ended` token is cancelled) and it was not retired by a failed start or a dispose, so an arm whose binding the recovery
+missed is still restarted. At its next pass the lane treats an active arm that reports itself lost as an arm whose
 identity changed: it stops it (locally), disposes it and starts it again in the same pass. A restart that fails because
 the pool is not back yet is recorded as any failed start, is tried again at the next pass and raises its alert only
 after the existing bound; each such pass logs the failed start at Error until the waiter's sync finds the pool
