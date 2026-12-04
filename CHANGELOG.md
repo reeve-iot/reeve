@@ -106,15 +106,14 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   order in which they wait.
 - `Plugins:CacheMaxEntries` limits the in-memory caches of a plugin that runs in a pool as it limits those of a plugin
   in the backend: one cache per instance and one per open scope of a type, each with the limit.
-- A dispose of a pooled instance and a close of a scope end on one clock of 25 s: the stop, the plugin's
-  `DisposeAsync`, the host services and the facades run in that order, the clock ends the wait and never the work, and
-  the answer names the step left behind. The pool's session end runs one 5 s budget over the scopes and the instances
-  together.
+- A dispose of a pooled instance and a close of a scope end on one clock of 25 s. A dispose runs the stop, the plugin's
+  `DisposeAsync`, the host services and the facades in that order; a close waits for the scope's calls, then disposes
+  the owned objects and the host services. The clock ends the wait and never the work, and the answer names the step
+  left behind. The pool's session end runs one 5 s budget over the scopes and the instances together, so
+  `Plugins:Pools:Default:ShutdownTimeout` defaults to 15 s: the budget and the session's 5 s drain end before the
+  backend kills the pool.
 
 ### Changed
-
-- `Plugins:Pools:Default:ShutdownTimeout` defaults to 15 s instead of 10 s, so that the backend does not kill the pool
-  before its session-end budget has ended.
 
 - The message of `InvalidCameraMediaOriginException` no longer carries the declared origin's base address: "Media path
   '…' is not a rooted path within the declared origin." and "Media path '…' resolves outside the declared origin." It
@@ -142,8 +141,6 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 
 ### Fixed
 
-- A failed write to the pipe ends the session of the pool and of the backend, so a caller that sees the end also sees
-  the replica as not running.
 - An observation that completes just as an idle session writer starts waiting is appended to the stream at once. Before,
   the writer could miss the wake-up and hold the observation until its next heartbeat, up to one heartbeat interval
   (1 s by default) later.

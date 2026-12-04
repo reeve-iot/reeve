@@ -1067,13 +1067,15 @@ session](#a-lost-session-ends-the-process-and-the-backend-restarts-it)). The ret
 id, the replica it was opened on, the SHA-256 it sent, and `Ended`, which is cancelled when the scope is unbound.
 
 `PooledScope.CallAsync` sends a normal call to the replica the scope was opened on, with the scope's binding in the meta
-and, as its owner, `PoolOwners.Type` of the plugin type unless the caller passes another. `PoolOwners.TypeWork` makes
-such an owner for one kind of long call of a type, `type:<id>/<work>` with a work name of lowercase letters and hyphens,
-which has the 16 places of an owner of its own, apart from the type's other calls. A deadline of `null` sends no
-deadline: the call ends with the caller's token, with the end of the scope or with the loss of the replica, and only a
-caller whose own bound the backend does not know passes it. After the scope has ended, or when its replica is not
-published, the call fails with the pool-not-running failure of a lost instance, without a call on the wire. A scope is
-not restarted when its pool is lost: it ends, and the code that opened it opens another when it needs one.
+and, as its owner, `PoolOwners.Type` of the plugin type. A caller may pass a work (`PoolWork.Blocks` or
+`PoolWork.Flow`): the call then carries it in `PoolCallOptions.Work` and takes `PoolOwners.TypeWork` as its owner,
+`type:<id>/<work>`, which has the 16 places of an owner of its own, apart from the type's other calls; the work's calls
+of all types together hold at most 32 of the pool's 48 places, as the section on the gate describes. A deadline of
+`null` sends no deadline: the call ends with the caller's token, with the end of the scope or with the loss of the
+replica, and only a caller whose own bound the backend does not know passes it. After the scope has ended, or when its
+replica is not published, the call fails with the pool-not-running failure of a lost instance, without a call on the
+wire. A scope is not restarted when its pool is lost: it ends, and the code that opened it opens another when it needs
+one.
 
 `DisposeAsync` runs once. It sends `plugin.scope.close` while the replica is published, and waits up to
 `PoolDeadlines.Call` for the answer, which contains the pool's 25 s teardown clock; it then unbinds whatever the close
@@ -1394,10 +1396,10 @@ as a generic argument such as `List<IRemovedFacade>`. A plugin that uses such ty
 `preflight_host_type_missing` with "The plugin uses <type> (<assembly>), ..., which this host does not provide; install
 a release built for this host.", the types sorted and each named once. A nested type of a host type that exists is not
 seen: the runtime resolves it at first use and its own text names it, so the describe of such a plugin succeeds. The
-backend's preflight runs the same check before a reload and stays as it is. The pool checks host types when it describes
-a plugin build it has not described before: a descriptor in the store is not described again, so the check does not run
-again for it, and the stored key holds no host build. An assembly that cannot be read is answered
-`assembly_not_loadable` with its file name.
+backend's preflight runs the same check before a reload. The pool checks host types when it describes a plugin build it
+has not described before: a descriptor in the store is not described again, so the check does not run again for it, and
+the store's key does not include the host's build, so an upgrade of the host does not describe it again. An assembly
+that cannot be read is answered `assembly_not_loadable` with its file name.
 
 The backend cuts the following texts a pool answers to 2048 characters, the limit of an error message: the kind and
 the reason of a redescribe result, the message of the health report from a start and from a health read, and the channel
@@ -1882,16 +1884,16 @@ replica, all within one `PooledPluginTypes.DescribeBudget` (30 s) from the start
 when the budget ends is logged as an error with its id and registers late. A hot install whose describe fails (the pool
 is not running or the budget ended) records `blocks not swapped` with the reason, leaves the blocks the type has until
 then and also registers late. A refusal of the whole owner (the installed-assembly outcome, a defective shape, a port
-type that does not read, or a describe the pool answers `factory_failed`, `type_not_found` or `preflight_host_type_missing`) is not a failed describe,
-because waiting for a replica cannot change it: it is logged once, removes the blocks the type had registered live, so
-the code of the previous version never runs under the new version's pin, and is recorded as `blocks not swapped` with
-the reason and not retried. A block whose port is both an input and an output, a block with a missing text in its
-description, a null entry of the described list, or a block with any text of its description (an id, a name, a type
-text, a label, a default value, an allowed value, a description) longer than `PoolCallLimits.MaxErrorMessageLength`, is
-refused alone with the cut text: the other blocks register and the outcome is live with the refused block named. The
-late pass waits for the local replica, tries the owners on the late list, and when owners remain waits for that replica
-to be lost before it waits for the next one. A failure the pass does not expect is logged and the pass tries again after
-ten seconds; it does not end before the next start.
+type that does not read, or a describe the pool answers `factory_failed`, `type_not_found` or
+`preflight_host_type_missing`) is not a failed describe, because waiting for a replica cannot change it: it is logged
+once, removes the blocks the type had registered live, so the code of the previous version never runs under the new
+version's pin, and is recorded as `blocks not swapped` with the reason and not retried. A block whose port is both an
+input and an output, a block with a missing text in its description, a null entry of the described list, or a block with
+any text of its description (an id, a name, a type text, a label, a default value, an allowed value, a description)
+longer than `PoolCallLimits.MaxErrorMessageLength`, is refused alone with the cut text: the other blocks register and
+the outcome is live with the refused block named. The late pass waits for the local replica, tries the owners on the
+late list, and when owners remain waits for that replica to be lost before it waits for the next one. A failure the pass
+does not expect is logged and the pass tries again after ten seconds; it does not end before the next start.
 
 The backend commits a boot or late registration only while its owner is still the current one of the type, under the
 type's activation gate. A hot install or update of the type makes its own owner the current one and drops the type's
@@ -2945,8 +2947,8 @@ A plugin call is one scope: the backend opens it with the plugin type id, the in
 host services of the call, makes the call and closes the scope, whatever the call did. After an answer the close is
 awaited. After a call that failed, timed out or was cancelled the close runs in the background and its failure is
 logged, because the pool answers a close only once the scope's running calls have ended or
-`PoolDeadlines.ScopeCloseWait` has passed and its disposals have ended, and the caller does not wait for that. Whoever built the host services still
-owns and disposes them.
+`PoolDeadlines.ScopeCloseWait` has passed and its disposals have ended or its 25 s teardown clock has ended, and the
+caller does not wait for that. Whoever built the host services still owns and disposes them.
 
 | Call | Host services of the scope | Subject of the scope |
 | --- | --- | --- |
@@ -2973,15 +2975,16 @@ instance that is not running in the pool, or whose factory publishes no repair f
 version, and a repair of any other running instance runs the repair code of the version that instance runs.
 
 A call made through a scope carries the owner `PoolOwners.TypeWork(<type>, "flow")`, so the flow steps of one type have
-16 places of their own and do not wait behind the type's other scope work. The calls on an instance carry the instance's
-owner. The deadlines are `PoolDeadlines.Call` (30 s) for the starts and the ended calls, and `PooledDeadlines.Over` of
-the orchestrator's bound for a submit: the larger of `PoolDeadlines.Call` and the bound plus `PooledDeadlines.Slack`
-(10 s), so that the orchestrator's own timeout answers first. `IPooledScopes.OpenAsync` waits for a replica under the
-caller's token only, so the flows run the open under a token that is also cancelled at the member's deadline, and the
-call that follows carries the same deadline. When that token fires during the open and the caller's own has not, a start
-or an ended call fails with the pool-not-running failure and a submit answers `Retry`, because nothing ran. The caller's
-token cancels the open and the call, and a cancelled call closes its scope in the background. A call that reaches its
-deadline fails with a `TimeoutException`, never with a cancellation the caller did not make.
+16 places of their own and do not wait behind the type's other scope work, and the flow steps of all types together hold
+at most 32 of the pool's 48 places. The calls on an instance carry the instance's owner. The deadlines are
+`PoolDeadlines.Call` (30 s) for the starts and the ended calls, and `PooledDeadlines.Over` of the orchestrator's bound
+for a submit: the larger of `PoolDeadlines.Call` and the bound plus `PooledDeadlines.Slack` (10 s), so that the
+orchestrator's own timeout answers first. `IPooledScopes.OpenAsync` waits for a replica under the caller's token only,
+so the flows run the open under a token that is also cancelled at the member's deadline, and the call that follows
+carries the same deadline. When that token fires during the open and the caller's own has not, a start or an ended call
+fails with the pool-not-running failure and a submit answers `Retry`, because nothing ran. The caller's token cancels
+the open and the call, and a cancelled call closes its scope in the background. A call that reaches its deadline fails
+with a `TimeoutException`, never with a cancellation the caller did not make.
 
 When the replica is lost during the open of a submit or between the open and the answer (a `session_ended` failure, or
 the scope's `Ended` token), the submit answers `Found` with the result `Retry("The plugin's process restarted. Submit
