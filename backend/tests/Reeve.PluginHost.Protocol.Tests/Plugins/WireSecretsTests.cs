@@ -70,6 +70,7 @@ public sealed class WireSecretsTests
         [typeof(CheckpointAnswer)] = () => new CheckpointAnswer(new CheckpointWire($"{{\"token\":\"{Secret}\"}}", true)),
         [typeof(CheckpointRestoreRequest)] = () => new CheckpointRestoreRequest(Guid.NewGuid(), new WorkloadInstanceRef(Guid.NewGuid(), "wl-1"), $"{{\"token\":\"{Secret}\"}}"),
         [typeof(DrainState)] = () => new DrainState(System.Text.Encoding.UTF8.GetBytes(Secret)),
+        [typeof(DiagnosticsData)] = () => new DiagnosticsData(new Dictionary<string, JsonElement> { ["Token"] = JsonSerializer.SerializeToElement(Secret) }),
         [typeof(DrainRestoreRequest)] = () => new DrainRestoreRequest(Guid.NewGuid(), System.Text.Encoding.UTF8.GetBytes(Secret)),
     };
 
