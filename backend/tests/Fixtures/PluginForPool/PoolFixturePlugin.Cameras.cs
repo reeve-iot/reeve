@@ -5,7 +5,7 @@ namespace PluginForPool;
 public sealed partial class PoolFixturePlugin : ICameraWebRtcSource, ICameraMediaSource, ICameraPlaneIngestSource
 {
     public ValueTask<CameraWebRtcOpening> OpenWebRtcSessionAsync(string deviceSourceId, CameraWebRtcSessionOptions options, ICameraSignalSink sink, CancellationToken cancellationToken = default) =>
-        OpenFixtureWebRtcAsync(deviceSourceId, sink);
+        OpenFixtureWebRtcAsync(deviceSourceId, sink, cancellationToken);
 
     public ValueTask<bool> CanNegotiateAsync(string deviceSourceId, CancellationToken cancellationToken = default) =>
         CanFixtureNegotiateAsync(deviceSourceId);
@@ -16,7 +16,7 @@ public sealed partial class PoolFixturePlugin : ICameraWebRtcSource, ICameraMedi
     public ValueTask<CameraPlaneIngest?> GetPlaneIngestAsync(string deviceSourceId, CancellationToken cancellationToken = default) =>
         GetFixtureIngestAsync(deviceSourceId);
 
-    private ValueTask<CameraWebRtcOpening> OpenFixtureWebRtcAsync(string deviceSourceId, ICameraSignalSink sink)
+    private async ValueTask<CameraWebRtcOpening> OpenFixtureWebRtcAsync(string deviceSourceId, ICameraSignalSink sink, CancellationToken cancellationToken)
     {
         Probe($"webrtc-open:{deviceSourceId}");
         switch (Setting("webrtc", ""))
@@ -27,16 +27,74 @@ public sealed partial class PoolFixturePlugin : ICameraWebRtcSource, ICameraMedi
                 WaitForFile(_config["camera-gate"]);
                 break;
             case "open":
-                return ValueTask.FromResult(CameraWebRtcOpening.Open(new FixtureWebRtcSession(this, sink)));
+                return await OpenFixtureSessionAsync(deviceSourceId, sink, cancellationToken);
         }
 
-        return ValueTask.FromResult(CameraWebRtcOpening.NotSupported);
+        return CameraWebRtcOpening.NotSupported;
     }
+
+    private async ValueTask<CameraWebRtcOpening> OpenFixtureSessionAsync(string deviceSourceId, ICameraSignalSink sink, CancellationToken cancellationToken)
+    {
+        switch (deviceSourceId)
+        {
+            case "inside":
+                await RaiseFixtureAsync(sink, FullFixtureSignal(), "inside");
+                break;
+            case "burst":
+                _ = Task.Run(() => RaiseBurstAsync(sink, 20));
+                break;
+            case "refuse":
+                await RaiseFixtureAsync(sink, new CameraSignal(CameraSignalKind.Candidate, Candidate: "refused-candidate"), "refuse");
+                return CameraWebRtcOpening.Refused(CameraEndReason.Busy, "device busy detail");
+            case "raise-throw":
+                await RaiseFixtureAsync(sink, new CameraSignal(CameraSignalKind.Candidate, Candidate: "thrown-candidate"), "raise-throw");
+                throw new InvalidOperationException("webrtc refused after raise");
+            case "gated":
+                cancellationToken.WaitHandle.WaitOne();
+                Probe("webrtc-saw-cancel");
+                WaitForFile(_config["camera-gate"]);
+                break;
+        }
+
+        return CameraWebRtcOpening.Open(new FixtureWebRtcSession(this, sink, deviceSourceId));
+    }
+
+    private async Task RaiseBurstAsync(ICameraSignalSink sink, int count)
+    {
+        var raises = new List<ValueTask>();
+        for (var index = 0; index < count; index++)
+        {
+            raises.Add(sink.RaiseAsync(new CameraSignal(CameraSignalKind.Candidate, Candidate: $"c{index}")));
+        }
+
+        foreach (var raise in raises)
+        {
+            await raise;
+        }
+
+        Probe("webrtc-burst-raised");
+    }
+
+    private async Task RaiseFixtureAsync(ICameraSignalSink sink, CameraSignal signal, string label)
+    {
+        try
+        {
+            await sink.RaiseAsync(signal);
+            Probe($"webrtc-raised:{label}");
+        }
+        catch (Exception exception)
+        {
+            Probe($"webrtc-raise-threw:{label}:{exception.GetType().Name}");
+        }
+    }
+
+    private static CameraSignal FullFixtureSignal() =>
+        new(CameraSignalKind.Candidate, "sdp-x", "candidate-x", "mid-x", 7, "reason-x", CameraEndReason.IceFailed) { Via = CameraAnswerVia.Camera };
 
     private ValueTask<bool> CanFixtureNegotiateAsync(string deviceSourceId)
     {
         Probe($"webrtc-can:{deviceSourceId}");
-        return ValueTask.FromResult(Setting("webrtc-can", "true") == "true");
+        return ValueTask.FromResult(Setting("webrtc-can", "false") == "true");
     }
 
     private ValueTask<CameraMediaOrigin?> GetFixtureOriginAsync(string deviceSourceId)
@@ -91,20 +149,28 @@ public sealed partial class PoolFixturePlugin : ICameraWebRtcSource, ICameraMedi
         return ValueTask.FromResult<CameraPlaneIngest?>(null);
     }
 
-    private sealed class FixtureWebRtcSession(PoolFixturePlugin owner, ICameraSignalSink sink) : ICameraWebRtcSession
+    private sealed class FixtureWebRtcSession(PoolFixturePlugin owner, ICameraSignalSink sink, string source) : ICameraWebRtcSession
     {
         public ValueTask SendAsync(CameraSignal signal, CancellationToken cancellationToken = default)
         {
-            owner.Probe($"webrtc-signal:{signal.Kind}");
+            owner.Probe($"webrtc-signal:{source}:{signal.Kind}|{signal.Sdp}|{signal.Candidate}|{signal.SdpMid}|{signal.SdpMLineIndex}|{signal.Reason}|{signal.EndReason}|{signal.Via}");
             return signal.Kind == CameraSignalKind.Offer
                 ? sink.RaiseAsync(new CameraSignal(CameraSignalKind.Answer, Sdp: "fixture-answer"), cancellationToken)
                 : ValueTask.CompletedTask;
         }
 
-        public ValueTask DisposeAsync()
+        public async ValueTask DisposeAsync()
         {
-            owner.Probe("webrtc-disposed");
-            return ValueTask.CompletedTask;
+            owner.Probe($"webrtc-disposed:{source}");
+            if (source == "raise-on-dispose")
+            {
+                await owner.RaiseFixtureAsync(sink, new CameraSignal(CameraSignalKind.Candidate, Candidate: "late-candidate"), "dispose");
+            }
+
+            if (source.StartsWith("dispose-throws", StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("webrtc dispose refused");
+            }
         }
     }
 }

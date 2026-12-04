@@ -53,10 +53,16 @@ public sealed class WireSecretsTests
         [typeof(MediaOriginAnswer)] = () => new MediaOriginAnswer(MediaOrigin()),
         [typeof(PlaneIngestWire)] = () => PlaneIngest(),
         [typeof(PlaneIngestAnswer)] = () => new PlaneIngestAnswer(PlaneIngest()),
+        [typeof(SignalWire)] = () => CameraSignal(),
+        [typeof(WebRtcSendRequest)] = () => new WebRtcSendRequest(Guid.NewGuid(), Guid.NewGuid(), CameraSignal()),
+        [typeof(CameraSignalRequest)] = () => new CameraSignalRequest(Guid.NewGuid(), Guid.NewGuid(), CameraSignal()),
     };
 
     private static MediaOriginWire MediaOrigin() =>
         new($"http://user:{Secret}@192.0.2.9:1984/", "/snapshot.jpg", "/stream.mp4", new Dictionary<string, string> { ["x-token"] = Secret }, "/events/{eventId}/snapshot.jpg", "/events/{eventId}/clip.mp4");
+
+    private static SignalWire CameraSignal() =>
+        new(CameraSignalKindWire.Answer, $"v=0 {Secret}", $"candidate:{Secret}", Secret, 0, Secret, CameraEndReasonWire.IceFailed, "media-plane");
 
     private static PlaneIngestWire PlaneIngest() =>
         new(PlaneIngestKindWire.Pull, $"rtsp://user:{Secret}@192.0.2.9:554/live", Secret, Secret);

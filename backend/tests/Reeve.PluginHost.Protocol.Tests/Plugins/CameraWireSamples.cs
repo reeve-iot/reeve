@@ -9,6 +9,11 @@ internal static class CameraWireSamples
 
     private static readonly Guid InstanceId = Guid.Parse("7c1e4a52-0d93-4b6f-8a27-3f5b9d6e1c80");
 
+    private static readonly Guid SessionId = Guid.Parse("2b9d6c41-83a7-4e05-9c1f-6a4d8e3b7f12");
+
+    public static SignalWire Signal(CameraSignalKindWire kind) =>
+        new(kind, $"v=0 {Marker}", $"candidate:{Marker}", "0", 2, "viewer left", CameraEndReasonWire.IceFailed, "media-plane");
+
     public static Dictionary<string, (object Value, JsonTypeInfo Info)> Entries()
     {
         var entries = new Dictionary<string, (object, JsonTypeInfo)>();
@@ -33,6 +38,26 @@ internal static class CameraWireSamples
 
         Add("populated", new PlaneIngestAnswer(new PlaneIngestWire(PlaneIngestKindWire.Pull, $"rtsp://192.0.2.9:554/live", "viewer", Marker)), json.PlaneIngestAnswer);
         Add("none", new PlaneIngestAnswer(null), json.PlaneIngestAnswer);
+
+        var signal = Signal(CameraSignalKindWire.Answer);
+        Add("populated", signal, json.SignalWire);
+        foreach (var kind in Enum.GetValues<CameraSignalKindWire>())
+        {
+            Add(kind.ToString(), new CameraSignalRequest(InstanceId, SessionId, Signal(kind)), json.CameraSignalRequest);
+        }
+
+        foreach (var reason in Enum.GetValues<CameraEndReasonWire>())
+        {
+            Add(reason.ToString(), new SignalWire(CameraSignalKindWire.End, null, null, null, null, "hung up", reason, null), json.SignalWire);
+            Add(reason.ToString(), new WebRtcOpenAnswer(false, reason, "device busy"), json.WebRtcOpenAnswer);
+        }
+
+        Add("opened", new WebRtcOpenAnswer(true, CameraEndReasonWire.Unknown, null), json.WebRtcOpenAnswer);
+        Add("true", new CanNegotiateAnswer(true), json.CanNegotiateAnswer);
+        Add("false", new CanNegotiateAnswer(false), json.CanNegotiateAnswer);
+        Add("populated", new WebRtcOpenRequest(InstanceId, "cam-1", SessionId), json.WebRtcOpenRequest);
+        Add("populated", new WebRtcSendRequest(InstanceId, SessionId, signal), json.WebRtcSendRequest);
+        Add("populated", new WebRtcSessionRef(InstanceId, SessionId), json.WebRtcSessionRef);
         return entries;
     }
 }

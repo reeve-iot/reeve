@@ -1,4 +1,6 @@
 using Reeve.PluginAbstractions.Cameras;
+using Reeve.PluginHost.Cameras;
+using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 
@@ -41,5 +43,59 @@ internal sealed class CameraEndpoints : IPoolInstanceEndpoints
                     },
                     cancellationToken).ConfigureAwait(false);
             });
+        session.Handle(
+            CameraTargets.CanNegotiate,
+            json.CameraSourceRequest,
+            json.CanNegotiateAnswer,
+            async (request, _, cancellationToken) =>
+            {
+                var source = instances.ContractOf<ICameraWebRtcSource>(request.InstanceId);
+                return await instances.InvokePluginAsync(
+                    request.InstanceId,
+                    async token => new CanNegotiateAnswer(await source.CanNegotiateAsync(request.SourceId, token).ConfigureAwait(false)),
+                    cancellationToken).ConfigureAwait(false);
+            });
+        session.Handle(
+            CameraTargets.Open,
+            json.WebRtcOpenRequest,
+            json.WebRtcOpenAnswer,
+            async (request, _, cancellationToken) =>
+            {
+                var source = instances.ContractOf<ICameraWebRtcSource>(request.InstanceId);
+                var sessions = SessionsOf(instances, request.InstanceId);
+                return await instances.InvokePluginAsync(
+                    request.InstanceId,
+                    token => sessions.OpenAsync(source, request.SourceId, request.SessionId, token),
+                    cancellationToken).ConfigureAwait(false);
+            });
+        session.Handle(
+            CameraTargets.Send,
+            json.WebRtcSendRequest,
+            PoolProtocolJson.Default.PoolEmpty,
+            async (request, _, cancellationToken) =>
+            {
+                instances.ContractOf<ICameraWebRtcSource>(request.InstanceId);
+                var sessions = SessionsOf(instances, request.InstanceId);
+                await instances.InvokePluginAsync(
+                    request.InstanceId,
+                    token => sessions.SendAsync(request.SessionId, request.Signal, token),
+                    cancellationToken).ConfigureAwait(false);
+                return new PoolEmpty();
+            });
+        session.Handle(
+            CameraTargets.Close,
+            json.WebRtcSessionRef,
+            PoolProtocolJson.Default.PoolEmpty,
+            async (request, _, cancellationToken) =>
+            {
+                instances.ContractOf<ICameraWebRtcSource>(request.InstanceId);
+                var sessions = SessionsOf(instances, request.InstanceId);
+                await instances.InvokePluginAsync(request.InstanceId, _ => sessions.CloseAsync(request.SessionId), cancellationToken).ConfigureAwait(false);
+                return new PoolEmpty();
+            });
     }
+
+    private static PoolCameraSessions SessionsOf(PoolInstanceHost instances, Guid instanceId) =>
+        instances.HostServicesOf(instanceId)?.Facades.CameraSessions
+        ?? throw new PoolCallException(PluginCallCodes.InstanceUnknown, $"The instance {instanceId:N} is not running in this pool.");
 }

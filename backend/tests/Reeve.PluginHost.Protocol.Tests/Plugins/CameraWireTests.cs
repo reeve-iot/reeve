@@ -49,4 +49,40 @@ public sealed class CameraWireTests
         wire.EventSnapshotPathTemplate.Should().Be(origin.EventSnapshotPathTemplate);
         wire.EventClipPathTemplate.Should().Be(origin.EventClipPathTemplate);
     }
+
+    [Fact]
+    public void No_signal_record_prints_an_sdp_or_a_candidate()
+    {
+        var holders = new[] { typeof(SignalWire), typeof(WebRtcSendRequest), typeof(CameraSignalRequest) };
+
+        var printed = CameraWireSamples.Entries().Values.Where(entry => holders.Contains(entry.Value.GetType())).Select(entry => entry.Value.ToString()!).ToList();
+
+        printed.Should().HaveCountGreaterThanOrEqualTo(holders.Length);
+        printed.Should().OnlyContain(text => !text.Contains(CameraWireSamples.Marker, StringComparison.Ordinal) && !text.Contains("viewer left", StringComparison.Ordinal) && !text.Contains("media-plane", StringComparison.Ordinal));
+        printed.Should().OnlyContain(text => text.Contains("Kind = ", StringComparison.Ordinal) && text.Contains("EndReason = ", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Every_signal_kind_and_end_reason_of_the_sdk_has_a_mirror()
+    {
+        var kinds = Enum.GetValues<CameraSignalKind>();
+        var reasons = Enum.GetValues<CameraEndReason>();
+
+        kinds.Select(kind => CameraWireMapping.ToSdk(CameraWireMapping.ToWire(kind))).Should().Equal(kinds);
+        reasons.Select(reason => CameraWireMapping.ToSdk(CameraWireMapping.ToWire(reason))).Should().Equal(reasons);
+        Enum.GetNames<CameraSignalKindWire>().Should().BeEquivalentTo(Enum.GetNames<CameraSignalKind>());
+        Enum.GetNames<CameraEndReasonWire>().Should().BeEquivalentTo(Enum.GetNames<CameraEndReason>());
+    }
+
+    [Fact]
+    public void A_signal_survives_the_mapping_to_the_wire_and_back_member_by_member()
+    {
+        var signal = new CameraSignal(CameraSignalKind.Answer, "sdp", "candidate", "0", 3, "reason", CameraEndReason.Busy) { Via = CameraAnswerVia.MediaPlane };
+
+        var wire = CameraWireMapping.ToWire(signal);
+        var back = CameraWireMapping.ToSdk(wire);
+
+        wire.Should().Be(new SignalWire(CameraSignalKindWire.Answer, "sdp", "candidate", "0", 3, "reason", CameraEndReasonWire.Busy, CameraAnswerVia.MediaPlane));
+        back.Should().Be(signal);
+    }
 }

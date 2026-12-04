@@ -817,6 +817,42 @@ plugin serializes its own type by reflection, and a cached type keeps the unload
 of any context releases the caches. After a release the next serialization of each type in the pool rebuilds that
 type's metadata.
 
+The pool also answers four camera targets for a plugin that implements `ICameraWebRtcSource`:
+`plugin.camera.webrtc.can-negotiate` (the instance id and the source id, answered with the plugin's `CanNegotiateAsync`
+value), `plugin.camera.webrtc.open` (the instance id, the source id and a session id chosen by the backend, answered
+with whether the plugin opened a session and, when it did not, the end reason and the detail of its refusal),
+`plugin.camera.webrtc.send` (the instance id, the session id and one signal) and `plugin.camera.webrtc.close` (the
+instance id, the session id). A target of an instance that lacks the contract is refused `capability_missing`. The
+signals in both directions cross as `SignalWire`, which holds every member of `CameraSignal`, `Via` included. The pool
+never reads an SDP or a candidate, and neither the record nor its requests print more than the kind and the end reason.
+
+Each instance has one table of the plugin's session objects by session id, and the table exists for every instance,
+whatever facades its grant holds. An open whose session id the table already holds is refused `plugin_argument_invalid`.
+The pool builds the signal sink, hands it to `OpenWebRtcSessionAsync` with default options and awaits the plugin. An
+opening with a session is kept and answered as opened. An opening without one is answered with its reason and detail,
+which the pool cuts to the error message limit, and its sink ends; so does a sink whose open threw, and the call fails
+as any plugin failure does. The decision to keep the session runs in the same plugin call that awaited the open, because
+the handler stops waiting when its call is cancelled while the plugin's open goes on: a session that returns after its
+call was cancelled, after the instance's host services closed or after the backend dropped the session is disposed at
+once and its sink ends, so a half-made session never keeps an encoder on the device. A send for a session the table
+holds reaches the session's `SendAsync`; for any other session it is refused `session_unknown`. A close removes the
+session, ends its sink and awaits the session's `DisposeAsync`; a close of a session the table does not hold succeeds.
+
+The sink may be called from any thread from the moment the plugin has it, including inside the open. A raise sends
+`host.camera.signal`, the pool's call to the backend with the instance id, the session id and the signal, on the
+instance binding's lane, so the signals of an instance reach the backend in the order the plugin raised them. A raise
+completes normally whatever the call did: a signal the backend refuses, one raised after the sink ended and one raised
+after the instance's host services closed are dropped, and only the caller's own cancelled token is thrown. A dropped
+signal that failed is logged once at warning level with the session id and the failure code, never with the signal. When
+the backend answers that it holds no such session (`handle_unknown`), the sink ends and the table closes that session as
+a close does, on the thread pool and observed, because nobody else will; the failure of such a dispose is logged.
+
+When the instance's host services close, which happens after the plugin was stopped and disposed, the table ends every
+sink first and then disposes the sessions it still holds, each through the entry point for plugin calls. A session whose
+dispose throws is logged and does not keep the next one open. The gated facade stubs are disposed before the table, so a
+facade call from a session's dispose is refused, and the host calls close after it, so nothing a session raises while it
+is disposed is sent.
+
 ### A type scope is the pool's home of code that is not an instance
 
 A type scope is where the pool runs plugin code of a listed type that is not an instance. The configuration, repair and
@@ -1450,10 +1486,10 @@ string, the snapshot and stream paths, the headers and the two event path templa
 address, the user name and the password. The backend rebuilds the SDK records and refuses an origin whose base URI, or a
 pull whose address, is not an absolute URI, with a malformed-response failure that names the member and carries no
 value. The proxies and the mirrors never log, print or put into an error the base URI, the header values, the address
-or the credentials: the mirrors print only the header names, which paths are set and the kind of the ingest. The
-refusal `CameraMediaOrigin` raises for a path outside the origin names the path and never the base URI. The resolution of a path against
-the base stays in the backend, as in process. After a pool loss both members fail with the pool-not-running failure
-without a call.
+or the credentials: the mirrors print only the header names, which paths are set and the kind of the ingest. The refusal
+`CameraMediaOrigin` raises for a path outside the origin names the path and never the base URI. The resolution of a path
+against the base stays in the backend, as in process. After a pool loss both members fail with the pool-not-running
+failure without a call.
 
 ### A pooled plugin's host services
 
