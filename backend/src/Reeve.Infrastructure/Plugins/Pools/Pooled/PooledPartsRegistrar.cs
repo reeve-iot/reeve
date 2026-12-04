@@ -424,7 +424,7 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
                 continue;
             }
 
-            if (!ids.Add(descriptor.TriggerTypeId))
+            if (descriptor.TriggerTypeId is not { } describedId || !ids.Add(describedId))
             {
                 logger.LogError(
                     "Refusing the pooled trigger type '{TriggerTypeId}' of '{PluginTypeId}': the description carries the id twice. The plugin's other trigger types are registered.",
@@ -459,7 +459,12 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
                 continue;
             }
 
-            accepted.Add(descriptor.TypeName);
+            if (descriptor.TypeName is not { } typeName)
+            {
+                continue;
+            }
+
+            accepted.Add(typeName);
         }
 
         return accepted;
