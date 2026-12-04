@@ -103,6 +103,7 @@ public sealed class PluginFactoryLaneParityTests : IDisposable
     public void Refusing_such_an_assembly_names_the_factory_types_and_the_fix()
     {
         var (dir, _) = StageBareFactoryAssembly();
+        WriteManifest(dir, BareFactoryTypeId, BareFactoryDll);
         var logger = new RecordingLogger();
 
         NewLoader(logger).Load(dir);
@@ -142,6 +143,7 @@ public sealed class PluginFactoryLaneParityTests : IDisposable
     public void An_assembly_with_a_registration_still_loads_normally()
     {
         var dir = StageFixtureAssembly("PluginWithDuplicateId", "Reeve.Plugins.DuplicateId.dll");
+        WriteManifest(dir, "duplicate-id", "Reeve.Plugins.DuplicateId.dll");
 
         var (factories, _, _, _, _, _) = NewLoader(new RecordingLogger()).Load(dir);
 
@@ -152,6 +154,7 @@ public sealed class PluginFactoryLaneParityTests : IDisposable
     public void An_assembly_whose_candidates_all_fail_validation_reports_that_it_contributes_no_type()
     {
         var dir = StageFixtureAssembly("PluginWithInvalidManifest", "Reeve.Plugins.InvalidManifest.dll");
+        WriteManifest(dir, "invalid-manifest", "Reeve.Plugins.InvalidManifest.dll");
         var logger = new RecordingLogger();
 
         NewLoader(logger).Load(dir);

@@ -21,7 +21,7 @@ internal sealed class NativePluginCatalogue(
         if (roots.Count == 0)
             return new NativeCatalogueScan([], []);
 
-        var selection = Select(roots, installed, null, conventionFallback: false);
+        var selection = Select(roots, installed, null);
         var signingInfo = new Dictionary<string, PluginLoader.DllSigningInfo>(StringComparer.OrdinalIgnoreCase);
         foreach (var root in roots)
             foreach (var entry in loader.LoadSigningInfo(root, selection.EntryResolutions))
@@ -78,7 +78,7 @@ internal sealed class NativePluginCatalogue(
                     return Refuse(
                         manifest,
                         NativePluginRefusals.EntryDllMissing,
-                        NativePluginRefusals.AssemblyMissingProblem(manifest.PluginTypeId, manifest.Version));
+                        NativePluginRefusals.EntryDllMissingProblem(resolved.EntryPath, manifest.PluginTypeId, manifest.Version));
                 return new NativeEntryReading.Found(new NativePluginEntry(
                     manifest.PluginTypeId, manifest.Version, manifest.DirectoryPath, resolved.EntryPath, declared, manifest.Permissions));
             default:
@@ -89,16 +89,13 @@ internal sealed class NativePluginCatalogue(
     internal NativeSelection Select(
         IReadOnlyList<string> roots,
         Dictionary<string, string> installedVersionByTypeId,
-        NativeBootLedger? ledger,
-        bool conventionFallback)
+        NativeBootLedger? ledger)
     {
         var refusals = new List<NativePluginRefusal>();
         var manifestsByRoot = roots.ToDictionary(root => root, root => InstalledPluginManifest.ScanInstallRoot(
             root,
             invalidManifestPath => logger.LogWarning(
-                conventionFallback
-                    ? "Ignoring malformed plugin manifest at '{Path}'; falling back to the naming convention for that directory."
-                    : "Ignoring unreadable plugin manifest at '{Path}'; its directory is not loaded.",
+                "Ignoring unreadable plugin manifest at '{Path}'; its directory is not loaded.",
                 invalidManifestPath)), StringComparer.Ordinal);
         var entryResolutions = new Dictionary<string, PluginEntryResolution>(StringComparer.Ordinal);
         foreach (var manifest in manifestsByRoot.Values.SelectMany(manifests => manifests))
@@ -235,7 +232,7 @@ internal sealed class NativePluginCatalogue(
                 refusals.Add(new NativePluginRefusal(
                     installManifest.PluginTypeId, installManifest.Version, installManifest.DirectoryPath,
                     NativePluginRefusals.EntryDllMissing,
-                    NativePluginRefusals.AssemblyMissingProblem(installManifest.PluginTypeId, installManifest.Version)));
+                    NativePluginRefusals.EntryDllMissingProblem(entry.EntryPath, installManifest.PluginTypeId, installManifest.Version)));
                 continue;
             }
             if (!PluginAssemblyValidator.IsManagedAssembly(entry.EntryPath, out var invalidReason))

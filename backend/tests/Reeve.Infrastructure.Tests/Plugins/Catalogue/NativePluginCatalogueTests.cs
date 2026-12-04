@@ -1,7 +1,10 @@
 using AwesomeAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
+using Reeve.Application.Auditing;
 using Reeve.Application.Versioning;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Catalogue;
@@ -34,10 +37,10 @@ public sealed class NativePluginCatalogueTests : IDisposable
             Directory.Delete(_installRoot, recursive: true);
     }
 
-    private NativePluginCatalogue Catalogue(PluginsOptions? options = null)
+    private NativePluginCatalogue Catalogue(PluginsOptions? options = null, IServiceScopeFactory? scopes = null)
     {
         options ??= new PluginsOptions { PluginsDirectory = _root };
-        var scopes = EmptyInstallRecords.Scopes();
+        scopes ??= EmptyInstallRecords.Scopes();
         var loader = new PluginLoader(
             _log, scopes, Options.Create(options), Options.Create(new PluginOAuthOptions()), TestTypeRegistry.Create(),
             HostRuntimeVersion.Current, new DatabaseTrustedKeysSource(scopes));
@@ -124,13 +127,22 @@ public sealed class NativePluginCatalogueTests : IDisposable
     }
 
     [Fact]
-    public void An_assembly_without_a_manifest_is_reported_and_not_an_entry()
+    public async Task An_assembly_without_a_manifest_is_reported_and_not_an_entry()
     {
         var directory = Path.Combine(_root, "loose");
         Directory.CreateDirectory(directory);
         File.Copy(PoolFixtureAssemblies.PathOf("PluginForPool"), Path.Combine(directory, "Reeve.Plugins.Loose.dll"));
 
-        var scan = Catalogue().Scan(NoRecords);
+        var auditWriter = Substitute.For<IAuditWriter>();
+        var scopes = new ServiceCollection()
+            .AddSingleton(auditWriter)
+            .AddDbContext<Reeve.Infrastructure.Persistence.ReeveDbContext>(
+                options => Microsoft.EntityFrameworkCore.InMemoryDbContextOptionsExtensions.UseInMemoryDatabase(
+                    options, "catalogue-audit-" + Guid.NewGuid().ToString("N")))
+            .BuildServiceProvider()
+            .GetRequiredService<IServiceScopeFactory>();
+
+        var scan = Catalogue(scopes: scopes).Scan(NoRecords);
 
         scan.Entries.Should().BeEmpty();
         var refusal = scan.Refusals.Should().ContainSingle().Subject;
@@ -139,6 +151,31 @@ public sealed class NativePluginCatalogueTests : IDisposable
         refusal.Problem.Should().Be(
             "The plugin assembly 'Reeve.Plugins.Loose.dll' has no reeve-plugin.json beside it and is not loaded. Pack the plugin with reeve-plugindev.");
         _log.Entries.Should().Contain(entry => entry.Level == LogLevel.Error && entry.Message.Contains("Reeve.Plugins.Loose.dll"));
+        await Spin.UntilAsync(
+            () => auditWriter.ReceivedCalls().Any(call => call.GetArguments()[0] is AuditEntry { Action: "plugin.load.rejected" }),
+            because: "the rejection of the loose assembly is audited");
+        var audited = auditWriter.ReceivedCalls()
+            .Select(call => call.GetArguments()[0])
+            .OfType<AuditEntry>()
+            .Single(entry => entry.Action == "plugin.load.rejected");
+        audited.EntityType.Should().Be("PluginType");
+        System.Text.Json.JsonSerializer.Serialize(audited.Metadata).Should().Contain("Reeve.Plugins.Loose.dll");
+    }
+
+    [Fact]
+    public void An_entry_assembly_removed_after_the_manifest_was_written_is_refused_by_name()
+    {
+        var directory = Path.Combine(_root, PoolType, "1.0.0");
+        InstallInto(directory, "PluginForPool", PoolType);
+        var manifest = InstalledPluginManifest.TryRead(directory)!;
+        File.Delete(Path.Combine(directory, "PluginForPool.dll"));
+
+        var reading = Catalogue().Read(manifest);
+
+        var refused = reading.Should().BeOfType<NativeEntryReading.Refused>().Subject;
+        refused.Refusal.Code.Should().Be(NativePluginRefusals.EntryDllMissing);
+        refused.Refusal.Problem.Should().Be(
+            $"The entry assembly 'PluginForPool.dll' of the plugin '{PoolType}' 1.0.0 is missing. Reinstall the plugin.");
     }
 
     [Fact]

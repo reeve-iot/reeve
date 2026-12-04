@@ -107,7 +107,7 @@ public sealed class PluginLoader(
         }
 
         var catalogue = new NativePluginCatalogue(this, logger, hostRuntime, _options);
-        var selection = catalogue.Select(roots, installedVersionByTypeId, ledger, conventionFallback: true);
+        var selection = catalogue.Select(roots, installedVersionByTypeId, ledger);
         var entryResolutions = selection.EntryResolutions;
         var manifestDirectories = selection.ManifestDirectories;
         var installManifests = selection.Picked;
@@ -123,9 +123,6 @@ public sealed class PluginLoader(
                     signingInfoByEntryPath.TryAdd(kv.Key, kv.Value);
 
         var separateInstallRoot = PluginOrphanArtifactBootReporter.ResolveReportableInstallRoot(_options);
-        foreach (var root in roots)
-            assemblyPaths.AddRange(InstalledPluginManifest.FindConventionAssemblies(root, manifestDirectories, separateInstallRoot));
-
         if (separateInstallRoot is not null && Directory.Exists(separateInstallRoot))
             foreach (var stray in InstalledPluginManifest.FindConventionAssemblies(separateInstallRoot, manifestDirectories, null))
                 logger.LogError(

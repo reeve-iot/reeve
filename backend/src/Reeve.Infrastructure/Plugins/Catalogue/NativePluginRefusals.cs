@@ -26,6 +26,9 @@ internal static class NativePluginRefusals
     public static string AssemblyMissingProblem(string pluginTypeId, string? version) =>
         $"The installed assembly of the plugin {Named(pluginTypeId, version)} is missing. Reinstall the plugin.";
 
+    public static string EntryDllMissingProblem(string entryPath, string pluginTypeId, string? version) =>
+        $"The entry assembly '{System.IO.Path.GetFileName(entryPath)}' of the plugin {Named(pluginTypeId, version)} is missing. Reinstall the plugin.";
+
     public static string NothingDeclaredProblem(string pluginTypeId) =>
         $"The plugin '{pluginTypeId}' declares no plugin type, block, trigger or alert subscriber.";
 

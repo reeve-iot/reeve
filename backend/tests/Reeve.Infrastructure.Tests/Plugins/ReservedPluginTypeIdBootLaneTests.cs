@@ -65,6 +65,7 @@ public sealed class ReservedPluginTypeIdBootLaneTests : IDisposable
     public void Native_boot_scan_refuses_a_dropped_factory_declaring_a_reserved_plugin_type_id()
     {
         var dir = StageReservedFixtureAssembly();
+        WriteNativeManifest(dir, "reserved-fixture", "Reeve.Plugins.ReservedTypeId.dll");
         var logger = new RecordingLogger<PluginLoader>();
 
         var (factories, _, _, _, _, _) = NewLoader(logger).Load(dir);
@@ -127,14 +128,14 @@ public sealed class ReservedPluginTypeIdBootLaneTests : IDisposable
             timeProvider: TimeProvider.System,
             bootOnlyPartContexts: new Dictionary<string, System.Runtime.Loader.AssemblyLoadContext>());
 
-    private static void WriteNativeManifest(string directory, string pluginTypeId) =>
+    private static void WriteNativeManifest(string directory, string pluginTypeId, string dllAssetName = "Reeve.Plugins.Dropped.dll") =>
         File.WriteAllText(Path.Combine(directory, InstalledPluginManifest.FileName), $$"""
             {
               "pluginTypeId": "{{pluginTypeId}}",
               "version": "1.0.0",
               "displayName": "{{pluginTypeId}}",
               "loader": "native",
-              "dllAssetName": "Reeve.Plugins.Dropped.dll"
+              "dllAssetName": "{{dllAssetName}}"
             }
             """);
 
