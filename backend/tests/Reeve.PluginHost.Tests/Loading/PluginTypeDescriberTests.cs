@@ -114,6 +114,33 @@ public sealed class PluginTypeDescriberTests : IDisposable
     }
 
     [Fact]
+    public void Exported_type_ids_of_a_plugin_that_uses_a_removed_host_type_is_refused_and_loads_no_assembly()
+    {
+        var path = PoolFixtureAssemblies.PathOf("PluginWithRemovedHostType", "Reeve.Plugins.RemovedHostTypeFixture");
+        var contexts = 0;
+        var describer = new PluginTypeDescriber { ContextUsed = _ => contexts++ };
+
+        var refusal = Assert.Throws<PoolCallException>(() => describer.ExportedTypeIds(path));
+
+        refusal.Code.Should().Be(PluginCallCodes.HostTypeMissing);
+        refusal.Message.Should().Contain("Reeve.PluginAbstractions.IRemovedFacade");
+        contexts.Should().Be(0);
+        AssemblyLoadContext.All.SelectMany(context => context.Assemblies)
+            .Select(assembly => assembly.GetName().Name)
+            .Should().NotContain("Reeve.Plugins.RemovedHostTypeFixture");
+    }
+
+    [Fact]
+    public void Exported_type_ids_of_a_missing_file_is_refused_by_its_file_name_and_no_directory()
+    {
+        var refusal = Assert.Throws<PoolCallException>(() =>
+            new PluginTypeDescriber().ExportedTypeIds(Path.Combine(_directory, "missing.dll")));
+
+        refusal.Code.Should().Be(PluginCallCodes.AssemblyNotLoadable);
+        refusal.Message.Should().Be("The assembly 'missing.dll' cannot be loaded (FileNotFoundException).");
+    }
+
+    [Fact]
     public void A_missing_file_is_refused()
     {
         var refusal = Assert.Throws<PoolCallException>(() =>
