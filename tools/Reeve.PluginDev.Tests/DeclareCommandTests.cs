@@ -240,6 +240,27 @@ public sealed class DeclareCommandTests : IDisposable
     }
 
     [Fact]
+    public async Task Declare_refuses_a_declaration_the_install_gate_would_refuse()
+    {
+        var manifest = WriteManifest("twins", "twins.dll");
+        File.WriteAllBytes(Path.Combine(root, "twins.dll"), CompiledAssemblies.Compile("twins",
+            Plugin("twins", "Twins").Replace("ConfigurationSchema => []", """
+                ConfigurationSchema =>
+                [
+                    new PluginConfigField("Field", "One", PluginConfigFieldType.Text, false, false, null, null),
+                    new PluginConfigField("FIELD", "Two", PluginConfigFieldType.Text, false, false, null, null),
+                ]
+                """)));
+        var before = File.ReadAllText(manifest);
+
+        var (exitCode, error) = await DeclareAsync(manifest);
+
+        exitCode.Should().Be(1);
+        error.Should().Contain("invalid_declaration");
+        File.ReadAllText(manifest).Should().Be(before);
+    }
+
+    [Fact]
     public async Task Declare_refuses_a_build_that_references_a_newer_sdk_than_the_tool_carries()
     {
         var manifest = CopyFixture("PluginWithObserver", "observer-fixture");

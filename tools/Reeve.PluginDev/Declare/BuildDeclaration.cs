@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Reeve.Application.Versioning;
+using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Loading;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -67,6 +68,12 @@ internal static partial class BuildDeclaration
         if (reading.Problem is not null)
         {
             throw new DeclareException("The build's declaration would be refused by the readers: " + reading.Problem);
+        }
+
+        if (declaration.Factory is { } factory
+            && PluginManifestValidator.ValidateDeclared(pluginTypeId, factory) is { Count: > 0 } errors)
+        {
+            throw new DeclareException($"invalid_declaration: {errors[0]}");
         }
 
         return declaration;

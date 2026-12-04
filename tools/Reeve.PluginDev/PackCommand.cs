@@ -139,7 +139,8 @@ internal static partial class PackCommand
                 var dllPath = Path.Combine(publishDir, entryName);
                 if (!File.Exists(dllPath)) throw new PackException($"Publish for {framework} did not produce {entryName}.");
                 var sdkVersion = FindSdkVersion(deps.RootElement);
-                described.Add((framework, BuildDeclaration.Describe(dllPath, pluginTypeId, host)));
+                try { described.Add((framework, BuildDeclaration.Describe(dllPath, pluginTypeId, host))); }
+                catch (DeclareException ex) { throw new PackException($"The {framework} build: {ex.Message}"); }
                 var hash = Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(dllPath))).ToLowerInvariant();
                 var build = new JsonObject
                 {
@@ -160,7 +161,8 @@ internal static partial class PackCommand
             manifest["version"] = version;
             if (signedBy is not null) manifest["signedBy"] = signedBy;
             manifest["builds"] = builds;
-            manifest[PluginDeclarationSchema.Member] = PluginDeclarations.ToNode(BuildDeclaration.Same(described));
+            var declaration = BuildDeclaration.Same(described);
+            manifest[PluginDeclarationSchema.Member] = PluginDeclarations.ToNode(declaration);
             var manifestJson = manifest.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
             var manifestText = manifestJson + Environment.NewLine;
             if (Encoding.UTF8.GetByteCount(manifestText) > PluginManifestLimits.MaxManifestBytes)
@@ -174,8 +176,12 @@ internal static partial class PackCommand
             if (written.DeclaredProblem is { } declaredProblem)
                 throw new PackException($"invalid_declaration: {declaredProblem}");
             if (PluginConfigHostToken.AnyIn(written.Permissions.Hosts))
-                foreach (var (framework, declaration) in described)
-                    CheckConfigHostFields(framework, declaration.Factory, written);
+            {
+                var faults = PluginConfigHostToken.DeclaredFaults(declaration.Factory, written.PluginTypeId, written.Permissions.Hosts);
+                if (faults.Count > 0)
+                    throw new PackException("The backend would refuse the build (invalid_manifest): Manifest 'hosts': "
+                        + string.Join("; ", faults.Select(f => $"{f.Code}: {f.Message}")));
+            }
             var stagedManifest = Path.Combine(staging, "reeve-plugin.json");
             await File.WriteAllTextAsync(stagedManifest, manifestText);
             var stagedTar = Path.Combine(staging, "layer.tar");
@@ -204,15 +210,6 @@ internal static partial class PackCommand
             if (staging is not null) TryDelete(staging);
             if (createdOutput && Directory.Exists(output) && !Directory.EnumerateFileSystemEntries(output).Any()) TryDelete(output);
         }
-    }
-
-    private static void CheckConfigHostFields(string framework, PluginFactoryDescriptor? factory,
-        PluginRepositoryService.ManifestDocument manifest)
-    {
-        var faults = PluginConfigHostToken.DeclaredFaults(factory, manifest.PluginTypeId, manifest.Permissions.Hosts);
-        if (faults.Count > 0)
-            throw new PackException($"The backend would refuse the {framework} build (invalid_manifest): Manifest 'hosts': "
-                + string.Join("; ", faults.Select(f => $"{f.Code}: {f.Message}")));
     }
 
     private static void TryDelete(string directory)

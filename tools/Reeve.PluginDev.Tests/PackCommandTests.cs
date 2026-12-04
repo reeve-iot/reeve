@@ -574,7 +574,8 @@ public sealed class PackCommandTests : IAsyncLifetime
         var result = await RunPackAsync(mock.Project, manifest, output, runner: mock.Runner);
 
         result.ExitCode.Should().Be(1);
-        result.Error.Should().Contain("type_not_found");
+        result.Error.Should().Contain($"{NextFramework} build").And.Contain("type_not_found")
+            .And.NotContain($"{FixtureFramework} build");
         Directory.Exists(output).Should().BeFalse();
     }
 
@@ -727,7 +728,7 @@ public sealed class PackCommandTests : IAsyncLifetime
         var result = await RunPackAsync(mock.Project, mock.Manifest, output, runner: mock.Runner);
 
         result.ExitCode.Should().Be(1);
-        result.Error.Should().Contain("pack: invalid_declaration:");
+        result.Error.Should().Contain("invalid_declaration:");
         Directory.Exists(output).Should().BeFalse();
     }
 

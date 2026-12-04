@@ -335,8 +335,8 @@ spelling of an IPv4 address (`127.1`, `0x7f.1`, `3221226004`) and, in `host` mod
 schema (a native factory's `ConfigurationSchema`, or the schema a WASM module describes). A field that appears only in
 a config-flow step does not count. Two tokens that differ only in case, or that read one field in both modes, are
 refused. The install loads the staged artifact to check this and refuses a token that names no declared field, more
-than one field or a field of another type as `invalid_manifest`. `reeve-plugindev pack` runs the same check on the factory it declares before a
-release is published ([CLI reference](../development/plugin-dev-cli.md#pack-publish-one-build-per-target-framework)).
+than one field or a field of another type as `invalid_manifest`. `reeve-plugindev pack` runs the same check on the
+factory it declares before a release is published ([CLI reference](../development/plugin-dev-cli.md#pack-publish-one-build-per-target-framework)).
 
 **Resolution.** When an instance starts, each token the type's grant holds is resolved against that instance's stored
 config, with a Password field decrypted and a secret reference resolved. The resolved hosts join the instance's fixed
