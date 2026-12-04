@@ -13,7 +13,7 @@ test.describe('Suite 5: Realtime Multi-Client', () => {
     page.on('requestfailed', request => console.log(`FAILED REQUEST: ${request.method()} ${request.url()} - ${request.failure()?.errorText}`))
 
     const api = await newApiContext(baseRequest)
-    await resetDatabase(api)
+    await resetDatabase(api, { awaitFreshSession: true })
     await api.dispose()
   })
 

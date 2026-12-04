@@ -9,7 +9,7 @@ import { loginThroughUi } from '../support/ui'
 test.describe('Suite 4: Scene Execution', () => {
   test.beforeEach(async ({ request: baseRequest }) => {
     const api = await newApiContext(baseRequest)
-    await resetDatabase(api)
+    await resetDatabase(api, { awaitFreshSession: true })
     await api.dispose()
   })
 

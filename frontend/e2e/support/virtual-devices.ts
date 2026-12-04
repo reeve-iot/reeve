@@ -50,7 +50,7 @@ const SESSION_RECONNECT_WAIT_MS = 45_000
 
 export async function ensureVirtualDevicesPlugin(
   api: APIRequestContext,
-  options: { portWaitMs?: number } = {},
+  options: { portWaitMs?: number; awaitFreshSession?: boolean } = {},
 ) {
   await ensureDeviceSourceInstalled(api)
 
@@ -64,7 +64,7 @@ export async function ensureVirtualDevicesPlugin(
   const existing = instances.find((instance) => instance.pluginTypeId === 'virtual-devices')
 
   const startsOnEnable = !existing?.isEnabled
-  const sessionsBeforeStart = startsOnEnable ? await readSimulatorSessionIds(api) : new Set<string>()
+  const sessionsBeforeStart = startsOnEnable && options.awaitFreshSession ? await readSimulatorSessionIds(api) : new Set<string>()
 
   const instanceId = existing
     ? existing.id
@@ -83,7 +83,7 @@ export async function ensureVirtualDevicesPlugin(
   ).toBeOK()
 
   await publishSimulatorPort(api, options.portWaitMs)
-  if (startsOnEnable) {
+  if (startsOnEnable && options.awaitFreshSession) {
     await waitForSimulatorSessionAfterStart(api, sessionsBeforeStart)
   }
   return instanceId

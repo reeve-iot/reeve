@@ -32,7 +32,7 @@ test.describe('Suite 1: Device Control Roundtrip', () => {
     const virtual = await newVirtualDevicesContext(baseRequest)
     const suffix = `${RUN_ID}-r${testInfo.retry}-dc`
 
-    const pluginId = await ensureVirtualDevicesPlugin(api)
+    const pluginId = await ensureVirtualDevicesPlugin(api, { awaitFreshSession: true })
     await resetVirtualDevices(virtual)
     const sourceId = `e2e-dc-light-${suffix}`
     const friendlyName = `Living Room Light ${suffix}`
@@ -110,7 +110,7 @@ test.describe('Suite 1: Device Control Roundtrip', () => {
     const virtual = await newVirtualDevicesContext(baseRequest)
     const suffix = `${RUN_ID}-r${testInfo.retry}-dc-bright`
 
-    const pluginId = await ensureVirtualDevicesPlugin(api)
+    const pluginId = await ensureVirtualDevicesPlugin(api, { awaitFreshSession: true })
     await resetVirtualDevices(virtual)
     const sourceId = `e2e-dc-bright-light-${suffix}`
     const friendlyName = `Dimmable Light ${suffix}`
