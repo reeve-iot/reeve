@@ -36,6 +36,10 @@ internal static class PoolStreamsRegistration
             sp.GetRequiredService<IPoolReplicas>(),
             sp.GetRequiredService<PooledTriggerArms>(),
             sp.GetRequiredService<ILoggerFactory>()));
+        services.AddSingleton(sp => new PooledAlertSubscribers(
+            sp.GetRequiredService<IPooledScopes>(),
+            sp.GetRequiredService<IPoolReplicas>,
+            sp.GetRequiredService<ILoggerFactory>()));
         services.AddSingleton<TriggerHostEndpoints>();
         services.AddSingleton<IPoolHostEndpoints>(sp => sp.GetRequiredService<TriggerHostEndpoints>());
         return services;

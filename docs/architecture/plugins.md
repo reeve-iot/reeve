@@ -123,7 +123,8 @@ and each reloads its own instances of that type whose facade holds a grant that 
 row. The comparison (resolve the row again, compare with what the facade holds) is the whole mechanism and is
 the same on the writer and on a peer, so a no-op change reloads nothing. An armed WASM trigger and a plugin
 alert subscriber carry the grant their facade was built from and are compared the same way: the trigger's
-re-arm is asked of the leader lane that holds the arm, the subscriber is rebuilt by the pass itself. The
+re-arm is asked of the leader lane that holds the arm, the subscriber is rebuilt by the pass itself, and a rebuilt
+slot of a pooled type gets a new pooled subscriber on the new facade, whose scope opens at its next alert. The
 convergence passes again at doubling intervals until one finds every facade, trigger and subscriber agreeing,
 so a refused or failed reload is issued again; while the grant row cannot be read, no pass reloads anything.
 
@@ -409,7 +410,10 @@ restart. A subscriber that cannot be built or activated leaves all the plugin's 
 (`alert subscribers after restart: <reason>`), a failed call or host failure leaves them too
 (`alert subscribers not swapped: <reason>`), and the outcome is recorded and reported like the block outcome. A
 replaced or withdrawn subscriber's facade is disposed once the deliveries in progress on its slot end, waited for at
-most 30 seconds. An uninstall withdraws the plugin's slots on every replica that removes the type.
+most 30 seconds. An uninstall withdraws the plugin's slots on every replica that removes the type. The subscribers of
+a pooled type are the same slots, built from the pool's description instead of from the context in the backend, and a
+retired slot's scope in the pool is closed before its facade is disposed ([the backend delivers an alert to a pooled
+subscriber through its slot](#the-backend-delivers-an-alert-to-a-pooled-subscriber-through-its-slot)).
 
 ### A changed artifact on disk is flagged, never reloaded by itself
 
@@ -1342,8 +1346,10 @@ The backend reads the capabilities of a plugin object through `PluginCapabilitie
 it. The proxy answers `IInputPlugin`, `INotificationSink`, `IOutputPlugin`, `IPeerCallHandler`, `IPluginViewProvider`,
 `IPluginNavigationProvider`, `IPluginDiagnostics`, `IPluginDiagnosticsView`, `IDeviceSourceRemovalHandler`,
 `IDiscoveryProvider`, `IDeviceOnboardingProvider` and `IHttpEndpointPlugin` from the contract names `plugin.create`
-reported, and answers null for every other interface. The alert subscribers of a pooled type load and run in the
-backend. Its trigger types are registered from the pool's description ([the workflow trigger types of a pooled
+reported, and answers null for every other interface. The alert subscribers of a pooled type do not load in the
+backend: they are registered as slots from the pool's description and run in the pool ([the backend delivers an alert
+to a pooled subscriber through its slot](#the-backend-delivers-an-alert-to-a-pooled-subscriber-through-its-slot)). Its
+trigger types are registered from the pool's description ([the workflow trigger types of a pooled
 type](#the-workflow-trigger-types-of-a-pooled-type-are-registered-from-the-description)) and its triggers run in the
 pool ([the backend arms a pooled trigger][trigger-backend]). Its configuration, options,
 repair and action flows run in the pool ([flows of a pooled
@@ -1852,6 +1858,42 @@ is `IAsyncDisposable` and `Dispose` otherwise, which the in-process bus never do
 scope without an activated subscriber answers `subscriber_unknown`, and a throw is answered as a plugin failure. What a
 subscriber starts and leaves running, such as a queue it drains later, keeps using the scope's host services until the
 scope closes.
+
+### The backend delivers an alert to a pooled subscriber through its slot
+
+The loader wraps no alert subscriber type of an owner that runs in a pool and records no alert-subscriber boot-only
+kind for it, at boot and at a hot install. The registrar builds one slot entry for each class that `plugin.describe`
+lists, named by its full name, and hands them to the subscriber swap wherever it hands the owner's blocks to the block
+swap: the boot pass, a hot install or update, and the late list. The swap replaces the owner's slots, records the
+ledger and the outcome as it does for subscribers in process, and an entry is matched to the slot of an earlier version
+by that name, so an update swaps the slot in place and a dropped class loses its slot. A refusal of the owner withdraws
+its slots and is not retried, a failed describe keeps them and puts the owner on the late list, and a refused block
+shape leaves them registered. A name that is missing, longer than `PoolCallLimits.MaxErrorMessageLength` or listed
+twice refuses that subscriber alone, logged at Error with the name cut. The grant of the slot names the class by the
+last segment of its full name.
+
+A slot of a pooled type holds a `PooledAlertSubscriber` built on the slot's facade. Building it calls no pool.
+`OnAlertRaisedAsync` puts the alert into the subscriber's queue and returns, so a publish never waits for a pool and
+the other slots are reached at once. This differs from a subscriber in process, whose delivery has happened when
+`PublishAsync` returned: an alert of a pooled subscriber is lost when the pool is down, when the queue holds 64 alerts
+(the new one is dropped and a Warning names the owner, the class and the issue code, never the message) or when the slot
+is replaced or withdrawn while alerts wait. Alerts of one slot are delivered in the order they were published.
+
+The first alert starts the slot's pump, which takes one alert at a time. With no scope, or with one that is no longer
+running, it opens a type scope for the owner with the slot's facade and activates the class (`plugin.alert.activate`),
+once for the scope, and then delivers (`plugin.alert.deliver`); each of the three calls is bound by 30 s and the pump's
+calls share one token. When no replica of the default pool is published the alert is dropped with a Warning. A failed
+open, activation or delivery drops that alert and logs a Warning with the owner, the class, the issue code, the failure's
+code and the exception's type, never the pool's message, which is the subscriber's exception text and can quote the
+alert; the next alert tries again, with a new scope when the activation failed or the pool was lost. An ended scope
+is closed in the background.
+
+When the slot's built subscriber is retired, by a replace, a permission rebuild, a withdrawal or the bus's disposal, the
+bus waits for the deliveries in progress on the slot, which for a pooled slot are the enqueues, then awaits the
+subscriber's dispose for at most 30 s, and only then disposes the facade, which the pool may still deliver to or close
+on. The dispose cancels the call in flight, so the alert already taken from the queue does not reach the class after the
+swap, drops what is queued (one Information line with the count) and closes the scope, in which the pool disposes the
+subscriber. A subscriber in process is not disposed by the bus.
 
 ### The backend arms a pooled trigger in a type scope
 

@@ -50,6 +50,19 @@ public sealed class NativeAlertSubscriberSwap
             : new NativeAlertSubscriberSwap(
                 pluginTypeId, version, load.AlertSubscribers, load.BootOnlyParts, slots, ledger, records, logger);
 
+    internal static NativeAlertSubscriberSwap? PreparePooled(
+        string pluginTypeId,
+        string? version,
+        IReadOnlyList<PluginAlertSubscriberType> entries,
+        BootOnlyPartKinds declared,
+        IAlertSubscriberSlots slots,
+        NativeBootLedger ledger,
+        PluginRuntimeRecords records,
+        ILogger logger) =>
+        entries.Count == 0 && !slots.HoldsSlotsOf(pluginTypeId)
+            ? null
+            : new NativeAlertSubscriberSwap(pluginTypeId, version, entries, declared, slots, ledger, records, logger);
+
     internal async Task<AlertSubscriberSwapOutcome?> CompleteAsync(
         IReadOnlyList<ActivationCall> calls, string? hostFailure, RegistryCommit commit, CancellationToken cancellationToken)
     {

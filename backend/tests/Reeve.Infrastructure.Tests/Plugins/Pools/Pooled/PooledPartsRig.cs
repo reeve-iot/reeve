@@ -93,6 +93,14 @@ internal sealed class RecordingLog<T> : ILogger<T>
         }
     }
 
+    public IReadOnlyList<string> Everything()
+    {
+        lock (gate)
+        {
+            return [.. lines.Select(line => line.Text)];
+        }
+    }
+
     public IDisposable? BeginScope<TState>(TState state)
         where TState : notnull => null;
 
@@ -178,7 +186,7 @@ internal sealed class PooledPartsRig : IDisposable
         IReadOnlyList<PooledPartsOwner>? bootOwners = null, IPooledPluginTypes? types = null, bool safeMode = false) =>
         new(
             types ?? Types, Paths, TestTypeRegistry.Create(), Blocks, TriggerTypes, Reloader, Ledger, Records, Replicas,
-            new SafeModeState(safeMode, safeMode ? "test" : null), Time, Gate, InertTriggerServices.Create(), Log, bootOwners ?? []);
+            new SafeModeState(safeMode, safeMode ? "test" : null), Time, Gate, InertTriggerServices.Create(), AlertSubscribers, Log, bootOwners ?? []);
 
     public PluginLoader Loader(params string[] pooledTypes) =>
         new(

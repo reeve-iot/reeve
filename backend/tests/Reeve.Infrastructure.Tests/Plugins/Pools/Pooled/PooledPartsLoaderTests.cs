@@ -106,9 +106,45 @@ public sealed class PooledPartsLoaderTests : IDisposable
 
         rig.Loader("lazy-dependency").Load([root], ledger);
 
-        var loaded = ledger.BootOnlyPartsOf("lazy-dependency")!.Loaded;
-        loaded.HasFlag(BootOnlyPartKinds.WorkflowBlocks).Should().BeFalse();
-        loaded.HasFlag(BootOnlyPartKinds.AlertSubscribers).Should().BeTrue("only the block kind is the pool's");
+        var loaded = ledger.BootOnlyPartsOf("lazy-dependency")?.Loaded ?? BootOnlyPartKinds.None;
+        loaded.Should().Be(BootOnlyPartKinds.None, "no part of a pooled owner is boot-only");
+    }
+
+    [Fact]
+    public void A_pooled_owner_s_subscriber_types_are_not_wrapped_in_the_backend()
+    {
+        var root = rig.StageInstallRoot("PluginWithLazyDependency", "PluginWithLazyDependency.dll", "lazy-dependency");
+        var directory = rig.StageInstall("PluginWithLazyDependency", "PluginWithLazyDependency.dll", "lazy-dependency");
+        var manifest = InstalledPluginManifest.TryRead(directory)!;
+
+        var (_, _, _, pooledSubscribers, _, _) = rig.Loader("lazy-dependency").Load([root], new NativeBootLedger());
+        var (_, _, _, inProcessSubscribers, _, _) = rig.Loader().Load([root], new NativeBootLedger());
+        var pooledLoad = rig.Loader("lazy-dependency").LoadInstalledNativeFactory(manifest);
+        var inProcessLoad = rig.Loader().LoadInstalledNativeFactory(manifest);
+
+        inProcessSubscribers.Should().NotBeEmpty();
+        inProcessLoad.AlertSubscribers.Should().NotBeEmpty();
+        pooledSubscribers.Should().BeEmpty();
+        pooledLoad.AlertSubscribers.Should().BeEmpty();
+        pooledLoad.PooledOwner.Should().NotBeNull();
+        pooledLoad.DeclaresPooledParts.Should().BeTrue();
+    }
+
+    [Fact]
+    public void No_subscriber_kind_is_recorded_or_named_pending_for_a_pooled_owner()
+    {
+        var root = rig.StageInstallRoot("PluginWithLazyDependency", "PluginWithLazyDependency.dll", "lazy-dependency");
+        var directory = rig.StageInstall("PluginWithLazyDependency", "PluginWithLazyDependency.dll", "lazy-dependency");
+        var pooledLedger = new NativeBootLedger();
+        var inProcessLedger = new NativeBootLedger();
+
+        rig.Loader("lazy-dependency").Load([root], pooledLedger);
+        rig.Loader().Load([root], inProcessLedger);
+        var load = rig.Loader("lazy-dependency").LoadInstalledNativeFactory(InstalledPluginManifest.TryRead(directory)!);
+
+        inProcessLedger.BootOnlyPartsOf("lazy-dependency")!.Loaded.HasFlag(BootOnlyPartKinds.AlertSubscribers).Should().BeTrue();
+        (pooledLedger.BootOnlyPartsOf("lazy-dependency")?.Loaded ?? BootOnlyPartKinds.None).HasFlag(BootOnlyPartKinds.AlertSubscribers).Should().BeFalse();
+        load.BootOnlyParts.HasFlag(BootOnlyPartKinds.AlertSubscribers).Should().BeFalse();
     }
 
     [Fact]

@@ -352,7 +352,7 @@ public sealed class PluginLoader(
 
                 var bootOnlyKinds = PluginFactoryDiscovery.BootOnlyPartKindsOf(loadedTypes);
                 if (OwnerRunsInPool(ownerTypeId))
-                    bootOnlyKinds &= ~(BootOnlyPartKinds.WorkflowBlocks | BootOnlyPartKinds.Triggers);
+                    bootOnlyKinds &= ~BootOnlyPartKinds.Registrations;
                 if (bootOnlyKinds != BootOnlyPartKinds.None)
                     ledger?.RecordBootOnlyParts(ownerTypeId, bootOnlyKinds, pin, loadContext);
 
@@ -398,6 +398,11 @@ public sealed class PluginLoader(
                         pooledPartsOwners.TryAdd(
                             ownerPluginTypeId,
                             new PooledPartsOwner(ownerPluginTypeId, Path.GetFullPath(assemblyPath), pin, requestedFallback));
+                        registrationOwnerTypeIds.Add(ownerPluginTypeId);
+                        logger.LogInformation(
+                            "The alert subscriber '{Type}' of '{Assembly}' is not loaded in the backend: its owner plugin '{Owner}' runs in a pool.",
+                            ast.Name, assemblyPath, ownerPluginTypeId);
+                        continue;
                     }
 
                     systemAlertSubscriberTypes.Add(loadContext.KeepAliveWith(new PluginAlertSubscriberType(ast, ownerPluginTypeId, requestedFallback)));
@@ -788,7 +793,7 @@ public sealed class PluginLoader(
             var declaresPooledParts = pooledOwner is not null
                 && PluginFactoryDiscovery.BootOnlyPartKindsOf(censuses[0].Types) != BootOnlyPartKinds.None;
             if (pooledOwner is not null)
-                declaredParts &= ~(BootOnlyPartKinds.WorkflowBlocks | BootOnlyPartKinds.Triggers);
+                declaredParts &= ~BootOnlyPartKinds.Registrations;
 
             if (candidates.Count == 0 && rejections.Count > 0)
             {
@@ -808,7 +813,7 @@ public sealed class PluginLoader(
                     Blocks = KeptBlocks(blocks, manifest, loadContext),
                     PooledOwner = pooledOwner,
                     DeclaresPooledParts = declaresPooledParts,
-                    AlertSubscribers = KeptAlertSubscribers(censuses[0].Types, manifest, loadContext),
+                    AlertSubscribers = pooledOwner is null ? KeptAlertSubscribers(censuses[0].Types, manifest, loadContext) : [],
                 };
             }
 
@@ -830,7 +835,7 @@ public sealed class PluginLoader(
                 Blocks = KeptBlocks(blocks, manifest, loadContext),
                 PooledOwner = pooledOwner,
                 DeclaresPooledParts = declaresPooledParts,
-                AlertSubscribers = KeptAlertSubscribers(censuses[0].Types, manifest, loadContext),
+                AlertSubscribers = pooledOwner is null ? KeptAlertSubscribers(censuses[0].Types, manifest, loadContext) : [],
             };
         }
         catch (Exception ex)

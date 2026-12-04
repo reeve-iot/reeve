@@ -155,7 +155,7 @@ internal sealed class NativeRegistrar(
                     Instanceless = true,
                     Blocks = prepared.Blocks,
                     Triggers = prepared.Triggers,
-                    AlertSubscribers = PrepareAlertSubscribers(manifest.PluginTypeId, version, load),
+                    AlertSubscribers = prepared.AlertSubscribers,
                 };
             }
 
@@ -194,7 +194,7 @@ internal sealed class NativeRegistrar(
             PendingBootOnlyPartKinds = bootOnlyParts.NamedKinds,
             Blocks = preparedParts.Blocks,
             Triggers = preparedParts.Triggers,
-            AlertSubscribers = PrepareAlertSubscribers(manifest.PluginTypeId, version, load),
+            AlertSubscribers = preparedParts.AlertSubscribers,
         };
     }
 
@@ -203,7 +203,7 @@ internal sealed class NativeRegistrar(
     {
         if (load.PooledOwner is not { } pooledOwner)
         {
-            return new(NativeBlockSwap.Prepare(pluginTypeId, version, load, blockRegistry, bootLedger, runtimeRecords, logger), null);
+            return new(NativeBlockSwap.Prepare(pluginTypeId, version, load, blockRegistry, bootLedger, runtimeRecords, logger), null, PrepareAlertSubscribers(pluginTypeId, version, load));
         }
 
         var registrar = pooledParts ?? throw new InvalidOperationException("The pooled parts of a plugin type need the pooled parts registrar.");
@@ -212,7 +212,8 @@ internal sealed class NativeRegistrar(
             registrar.Forget(pluginTypeId);
             return new(
                 NativeBlockSwap.PreparePooled(pluginTypeId, version, [], [], load.BootOnlyParts, blockRegistry, bootLedger, runtimeRecords, logger),
-                registrar.PrepareTriggerRemoval(pluginTypeId, version));
+                registrar.PrepareTriggerRemoval(pluginTypeId, version),
+                NativeAlertSubscriberSwap.PreparePooled(pluginTypeId, version, [], load.BootOnlyParts, alertSubscribers, bootLedger, runtimeRecords, logger));
         }
 
         return await registrar.PrepareAsync(pooledOwner with { Version = version }, version, load.BootOnlyParts, cancellationToken).ConfigureAwait(false);

@@ -31,7 +31,8 @@ has no list.
 
 No backend project references a plugin project or package (`REEVE0003`). Plugins live in separate repositories
 and reach the host only through the plugin loader. Workflow blocks and alert subscribers are discovered from
-loaded assemblies, the blocks and trigger types of a pooled type from the pool's description of its assembly, and the
+loaded assemblies, the blocks, trigger types and alert subscribers of a pooled type from the pool's description of its
+assembly, and the
 workflow engine dispatches by block-type string and references no device, room or scene type.
 
 ### The plugin reference set
@@ -310,7 +311,8 @@ open of a scope, the start and ended calls of a flow, a discovery scan and an HT
 submit, a view build, a diagnostics collection, a diagnostics view and an onboarding context or commission carry the
 caller's bound plus 10 s and at least 30 s (for the diagnostics calls the bound is the operator's collect timeout, for
 the onboarding calls the service's context and commission timeouts). The arm of a workflow trigger and
-`host.trigger.fire` carry 30 s, and the stop of a trigger the lifecycle budget of 30 s plus 10 s. The description of a
+`host.trigger.fire` carry 30 s, and the stop of a trigger the lifecycle budget of 30 s plus 10 s. The activation and the
+delivery of an alert to a pooled subscriber carry 30 s each, and a publish never waits for them: it queues the alert. The description of a
 source removal carries its 2 s bound plus 10 s and at least 30 s, its delivery 30 s plus 10 s, and a health refresh and
 the loss notice of a connection lease 2 s. The one call without a deadline of its own is the execution of a workflow
 block, which the node's timeout cancels, and the end of a workflow run starts the close of its pool scopes without

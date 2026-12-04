@@ -22,7 +22,7 @@ internal sealed record PooledParts(
     public IReadOnlyList<string> Refused { get; init; } = [];
 }
 
-internal sealed record PreparedPooledParts(NativeBlockSwap? Blocks, PooledTriggerSwap? Triggers);
+internal sealed record PreparedPooledParts(NativeBlockSwap? Blocks, PooledTriggerSwap? Triggers, NativeAlertSubscriberSwap? AlertSubscribers);
 
 internal sealed class PooledPartsRegistrar : IWorkflowBootHold
 {
@@ -38,6 +38,7 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
     private readonly TimeProvider timeProvider;
     private readonly PluginTypeActivationGate activationGate;
     private readonly PooledTriggerServices triggerServices;
+    private readonly Repairs.IAlertSubscriberSlots alertSlots;
     private readonly ILogger<PooledPartsRegistrar> logger;
     private readonly IReadOnlyList<PooledPartsOwner> bootOwners;
     private readonly Lock sync = new();
@@ -60,6 +61,7 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
         TimeProvider timeProvider,
         PluginTypeActivationGate activationGate,
         PooledTriggerServices triggerServices,
+        Repairs.IAlertSubscriberSlots alertSlots,
         ILogger<PooledPartsRegistrar> logger,
         IReadOnlyList<PooledPartsOwner> bootOwners)
     {
@@ -75,6 +77,7 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
         this.timeProvider = timeProvider;
         this.activationGate = activationGate;
         this.triggerServices = triggerServices;
+        this.alertSlots = alertSlots;
         this.logger = logger;
         this.bootOwners = bootOwners;
         foreach (var owner in bootOwners)
@@ -232,6 +235,7 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
             AddLateIfCurrent(owner);
             return (new PreparedPooledParts(
                 NativeBlockSwap.PooledRefusal(owner.PluginTypeId, version, reason, declared, blockRegistry, ledger, records, logger, retiresOwnedBlocks: false),
+                null,
                 null), true);
         }
 
@@ -244,13 +248,14 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
             ? NativeBlockSwap.PooledRefusal(owner.PluginTypeId, version, blockRefusal, declared, blockRegistry, ledger, records, logger, retiresOwnedBlocks: true)
             : NativeBlockSwap.PreparePooled(
                 owner.PluginTypeId, version, described.Blocks, described.Refused, declared, blockRegistry, ledger, records, logger);
+        var subscribers = PrepareSubscribers(owner, version, described.AlertSubscribers, declared);
         var triggerFactories = described.Triggers
             .Select(descriptor => new PooledTriggerFactory(owner, descriptor, triggerServices))
             .ToArray();
         var triggers = triggerFactories.Length == 0 && triggerRegistry.OwnedBy(owner.PluginTypeId).Count == 0
             ? null
             : new PooledTriggerSwap(owner.PluginTypeId, version, triggerFactories, refusal: false, triggerRegistry, triggerReloader, logger);
-        return (new PreparedPooledParts(blocks, triggers), false);
+        return (new PreparedPooledParts(blocks, triggers, subscribers), false);
     }
 
     private PreparedPooledParts RefusedParts(PooledPartsOwner owner, string? version, string refusal, BootOnlyPartKinds declared) =>
@@ -258,7 +263,20 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
             NativeBlockSwap.PooledRefusal(owner.PluginTypeId, version, refusal, declared, blockRegistry, ledger, records, logger, retiresOwnedBlocks: true),
             triggerRegistry.OwnedBy(owner.PluginTypeId).Count == 0
                 ? null
-                : new PooledTriggerSwap(owner.PluginTypeId, version, [], refusal: true, triggerRegistry, triggerReloader, logger));
+                : new PooledTriggerSwap(owner.PluginTypeId, version, [], refusal: true, triggerRegistry, triggerReloader, logger),
+            PrepareSubscribers(owner, version, [], declared));
+
+    private NativeAlertSubscriberSwap? PrepareSubscribers(
+        PooledPartsOwner owner, string? version, IReadOnlyList<string> names, BootOnlyPartKinds declared) =>
+        NativeAlertSubscriberSwap.PreparePooled(
+            owner.PluginTypeId,
+            version,
+            [.. names.Select(name => new PluginAlertSubscriberType(typeof(PooledAlertSubscriber), owner.PluginTypeId, owner.RequestedFallback) { Name = name, Pooled = owner })],
+            declared,
+            alertSlots,
+            ledger,
+            records,
+            logger);
 
     private async Task RegisterAtBootOneAsync(PooledPartsOwner owner, CancellationToken passToken, CancellationToken stopping)
     {
@@ -298,6 +316,11 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
         var commit = CommitWhileCurrent(owner);
         _ = prepared.Blocks?.Complete([], null, commit);
         _ = prepared.Triggers?.Complete([], null, commit);
+        if (prepared.AlertSubscribers is { } subscribers)
+        {
+            _ = await subscribers.CompleteAsync([], null, commit, cancellationToken).ConfigureAwait(false);
+        }
+
         if (!describeFailed)
         {
             RemoveLate(owner);
@@ -419,6 +442,14 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
         var accepted = new List<string>();
         foreach (var descriptor in descriptors)
         {
+            if (descriptor.TypeName is not null && accepted.Contains(descriptor.TypeName, StringComparer.Ordinal))
+            {
+                logger.LogError(
+                    "Refusing the pooled alert subscriber '{TypeName}' of '{PluginTypeId}': the description carries the name twice. The plugin's other alert subscribers are registered.",
+                    Cut(descriptor.TypeName), owner.PluginTypeId);
+                continue;
+            }
+
             if (TextRefusal([descriptor.TypeName]) is { } textRefusal)
             {
                 logger.LogError(

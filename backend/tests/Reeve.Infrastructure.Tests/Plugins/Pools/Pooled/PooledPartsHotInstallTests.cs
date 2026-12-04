@@ -340,6 +340,46 @@ public sealed class PooledPartsHotInstallTests : IDisposable
         rig.Types.PartsCalls.Should().HaveCount(callsBefore);
     }
 
+    [Fact]
+    public async Task A_hot_install_of_a_pooled_owner_swaps_its_described_subscribers_in_when_its_commit_runs()
+    {
+        const string typeId = "lazy-dependency";
+        var directory = Stage(typeId, "PluginWithLazyDependency", "PluginWithLazyDependency.dll");
+        var native = rig.NativeRegistrar(rig.Loader(typeId), rig.Registrar());
+
+        var outcome = await native.RegisterFromDirectoryAsync(directory, Target, CancellationToken.None);
+
+        outcome.AlertSubscribers.Should().NotBeNull();
+        rig.AlertSubscribers.Replacements.Should().BeEmpty("the slots are replaced by the install's commit");
+
+        var completed = await outcome.AfterInstanceCallsAsync([], RegistryCommits.Immediate);
+
+        completed.AlertSubscribersOutcome.Should().Be(AlertSubscriberSwapOutcome.Live(Target));
+        var swapped = rig.AlertSubscribers.Replacements.Should().ContainSingle().Subject.Types;
+        swapped.Should().ContainSingle().Which.Should().Match<PluginAlertSubscriberType>(entry =>
+            entry.Type == typeof(PooledAlertSubscriber) && entry.Name.EndsWith("LazyDependencyAlertSubscriber") && entry.Pooled!.PluginTypeId == typeId);
+        completed.BootOnlyPartsPending.Should().BeFalse();
+        completed.PendingBootOnlyPartKinds.Should().Be(BootOnlyPartKinds.None);
+    }
+
+    [Fact]
+    public async Task An_update_with_no_part_withdraws_the_slots_a_pooled_owner_holds()
+    {
+        const string typeId = "discovery-matcher-fixture";
+        rig.AlertSubscribers.Holding.Add(typeId);
+        var plainDirectory = rig.StageInstall("PluginWithDiscoveryMatcher", "PluginWithDiscoveryMatcher.dll", typeId);
+        var plainPath = Path.GetFullPath(Path.Combine(plainDirectory, "PluginWithDiscoveryMatcher.dll"));
+        rig.Paths.Select(typeId, new PluginAssemblyPathSelection.Resolved(plainPath, Target, false));
+        var native = rig.NativeRegistrar(rig.Loader(typeId), rig.Registrar());
+
+        var outcome = await native.RegisterFromDirectoryAsync(plainDirectory, Target, CancellationToken.None);
+        var completed = await outcome.AfterInstanceCallsAsync([], RegistryCommits.Immediate);
+
+        rig.Types.PartsCalls.Should().BeEmpty();
+        rig.AlertSubscribers.Replacements.Should().ContainSingle().Which.Types.Should().BeEmpty();
+        completed.AlertSubscribersOutcome.Should().Be(AlertSubscriberSwapOutcome.Live(Target));
+    }
+
     private string Stage(string typeId, string fixture = "PluginWithBlocksOnly", string dll = "PluginWithBlocksOnly.dll")
     {
         var directory = rig.StageInstall(fixture, dll, typeId);

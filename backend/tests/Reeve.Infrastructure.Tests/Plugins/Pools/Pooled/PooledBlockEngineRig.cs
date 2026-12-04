@@ -232,7 +232,7 @@ internal sealed class PooledBlockEngineRig : IAsyncDisposable
         new(
             new DescribedTypes(Container.Types, parts => Described(parts)), Paths, TestTypeRegistry.Create(), Registry, new TriggerPluginRegistry([], []), new AutomationTriggerReloader(), new NativeBootLedger(), TestPluginRuntimeRecords.Create(),
             Container.Replicas, new SafeModeState(false, null), TimeProvider.System, new PluginTypeActivationGate(),
-            InertTriggerServices.Create(), NullLogger<PooledPartsRegistrar>.Instance, owners);
+            InertTriggerServices.Create(), new Reeve.Tests.Shared.Fakes.FakeAlertSubscriberSlots(), NullLogger<PooledPartsRegistrar>.Instance, owners);
 
     private ReeveDbContext NewDb() =>
         new(new DbContextOptionsBuilder<ReeveDbContext>().UseInMemoryDatabase(database).ConfigureWarnings(IgnoreTransactions).Options);
