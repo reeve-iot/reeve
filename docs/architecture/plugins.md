@@ -1610,7 +1610,8 @@ answers `capability_missing`.
 The session sink awaits each dispatch before the next, so the frames of one adapter session reach the plugin in the
 order the adapter sent them, without a lane of the pool, and no batching of a snapshot is added: each entry of a
 snapshot is one call. A failure is thrown to the sink, which drops the frame and logs it through its existing limiter,
-and the gateway's bound on a stalled dispatch still closes a session whose dispatch outlasts it. A frame that does not
+and the session stays open: the gateway's bound on a stalled dispatch closes a session only when one envelope's dispatch
+outlasts it, as a snapshot whose frames each wait their 30 s can. A frame that does not
 fit one pool frame once JSON has escaped it (a payload of quotation marks grows sixfold) is refused with
 `request_too_large`, which is such a failure: the frame is dropped and logged. In process neither call has a bound. With
 the instance's binding ended the proxies fail with the pool-not-running failure without a call. The proxies never log,

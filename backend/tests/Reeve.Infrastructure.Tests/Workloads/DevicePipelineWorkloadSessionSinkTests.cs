@@ -297,12 +297,14 @@ public sealed class DevicePipelineWorkloadSessionSinkTests
         probe.Lines().Where(line => line.StartsWith("ingest:data:", StringComparison.Ordinal)).Should().Equal("ingest:data:vendor.frame|\"fits\"");
         logger.Entries.Count(entry => entry.Level == LogLevel.Error).Should().Be(1);
         logger.Entries.Count(entry => entry.Level == LogLevel.Trace && entry.Message.Contains("suppressed", StringComparison.Ordinal)).Should().Be(1);
-        logger.Entries.Should().OnlyContain(entry => !entry.Message.Contains("\"\"\"\"", StringComparison.Ordinal));
+        logger.Entries.Should().OnlyContain(entry =>
+            !entry.Message.Contains("\"\"\"\"", StringComparison.Ordinal)
+            && (entry.ExceptionMessage == null || !entry.ExceptionMessage.Contains("\"\"\"\"", StringComparison.Ordinal)));
     }
 
     private sealed class RecordingLogger<T> : ILogger<T>
     {
-        public List<(LogLevel Level, string Message)> Entries { get; } = new();
+        public List<(LogLevel Level, string Message, string? ExceptionMessage)> Entries { get; } = new();
 
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
         public bool IsEnabled(LogLevel logLevel) => true;
@@ -311,7 +313,7 @@ public sealed class DevicePipelineWorkloadSessionSinkTests
         {
             lock (Entries)
             {
-                Entries.Add((logLevel, formatter(state, exception)));
+                Entries.Add((logLevel, formatter(state, exception), exception?.ToString()));
             }
         }
     }

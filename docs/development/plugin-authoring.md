@@ -433,9 +433,14 @@ A pooled instance holds at most 64 handles in all (streams, listings, feed subsc
 
 In a pool, a frame call of `IAdapterTelemetryIngestor` or `IAdapterDataFrameIngestor` ends after 30 s and the backend
 cancels the token you were given, where in the backend a frame has no bound of its own. The frame is dropped and the
-failure is logged, as one that throws is, and the gateway's own bound on a stalled dispatch still closes the adapter
-session. The payload of a data frame crosses as a string and must fit one 1 MiB call once JSON has escaped it: a frame
-that does not is refused before it reaches you and dropped the same way.
+failure is logged, as one that throws is, and the adapter session stays open. The gateway's own bound on a stalled
+dispatch closes a session only when one envelope's dispatch outlasts it, for example a snapshot whose frames each wait
+their 30 s. Each frame call that waits holds one of the instance's 16 places until it answers or its 30 s end, one per
+adapter session, so a plugin that hangs in its ingest with many adapter sessions delays its own commands by up to 30 s.
+The payload of a data frame crosses as a string and must fit one 1 MiB call once JSON has escaped it: a frame that
+does not is refused before it reaches you and dropped the same way. Escaping grows a quotation mark sixfold, and with
+the default encoder the pool uses so do non-ASCII and HTML-sensitive characters, so the practical ceiling of a JSON
+payload is well under 1 MiB.
 
 In a pool, a discovery scan (`DiscoverAsync`) and an HTTP endpoint request (`HandleRequestAsync`) end after 30 s, and
 the backend cancels the token you were given, where in the backend neither has a bound of its own. A scan that ends so

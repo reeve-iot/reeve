@@ -9,16 +9,16 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled.Adapters;
 
 internal sealed class PooledTelemetryIngestor(PooledPlugin owner) : IAdapterTelemetryIngestor
 {
-    public Task IngestDiscoveredDeviceAsync(DiscoveredDeviceMessage message, CancellationToken cancellationToken = default)
+    public async Task IngestDiscoveredDeviceAsync(DiscoveredDeviceMessage message, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(message);
-        return IngestAsync(AdapterTargets.Discovered, JsonSerializer.SerializeToElement(message, AdapterProtocolJsonContext.Default.DiscoveredDeviceMessage), cancellationToken);
+        await IngestAsync(AdapterTargets.Discovered, JsonSerializer.SerializeToElement(message, AdapterProtocolJsonContext.Default.DiscoveredDeviceMessage), cancellationToken).ConfigureAwait(false);
     }
 
-    public Task IngestDeviceStateAsync(DeviceStateMessage message, CancellationToken cancellationToken = default)
+    public async Task IngestDeviceStateAsync(DeviceStateMessage message, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(message);
-        return IngestAsync(AdapterTargets.State, JsonSerializer.SerializeToElement(message, AdapterProtocolJsonContext.Default.DeviceStateMessage), cancellationToken);
+        await IngestAsync(AdapterTargets.State, JsonSerializer.SerializeToElement(message, AdapterProtocolJsonContext.Default.DeviceStateMessage), cancellationToken).ConfigureAwait(false);
     }
 
     private async Task IngestAsync(string target, JsonElement message, CancellationToken cancellationToken) =>

@@ -213,8 +213,8 @@ public sealed class PooledCameraSourcesTests
         var origin = async () => await media.GetMediaOriginAsync("cam-1", CancellationToken.None);
         var plane = async () => await ingest.GetPlaneIngestAsync("cam-1", CancellationToken.None);
 
-        (await origin.Should().ThrowAsync<PooledPluginCallException>()).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
-        (await plane.Should().ThrowAsync<PooledPluginCallException>()).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
+        (await origin.Should().ThrowAsync<PooledPluginCallException>().GuardedAsync("the origin call to fail")).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
+        (await plane.Should().ThrowAsync<PooledPluginCallException>().GuardedAsync("the plane call to fail")).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
         rig.Calls.Targets.Should().HaveCount(before);
     }
 }

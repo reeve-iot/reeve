@@ -186,7 +186,7 @@ public sealed class PooledAdapterIngestTests
 
         var ingest = () => IngestAsync(instance.Plugin, member, CancellationToken.None);
 
-        (await ingest.Should().ThrowAsync<PooledPluginCallException>()).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
+        (await ingest.Should().ThrowAsync<PooledPluginCallException>().GuardedAsync("the ingest to fail")).Which.Code.Should().Be(PoolCallCodes.SessionEnded);
         rig.Calls.Targets.Should().HaveCount(before);
     }
 

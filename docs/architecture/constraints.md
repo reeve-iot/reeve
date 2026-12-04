@@ -307,7 +307,8 @@ waits for a free place at the gate: lifecycle, dispose, driver, notification, pe
 open of a scope, the start and ended calls of a flow, a discovery scan and an HTTP endpoint request carry 30 s. The
 camera media origin and plane ingest reads carry 10 s, which the token of their caller still precedes. The open and the
 sends of a WebRTC session carry 30 s, and its can-negotiate and its close 10 s. An adapter telemetry or data frame
-carries 30 s, and the gateway's own bound on a stalled dispatch still closes a session whose dispatch outlasts it. A
+carries 30 s and its failure leaves the session open, and the gateway's own bound on a stalled dispatch closes a session
+only when one envelope's dispatch outlasts it. A
 flow's submit, a view build, a diagnostics collection, a diagnostics view and an onboarding context or commission carry
 the caller's bound plus 10 s and at least 30 s (for the diagnostics calls the bound is the operator's collect timeout,
 for the onboarding calls the service's context and commission timeouts). The description of a source removal carries its
