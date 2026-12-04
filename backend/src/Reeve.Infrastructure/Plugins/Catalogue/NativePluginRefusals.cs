@@ -1,0 +1,46 @@
+namespace Reeve.Infrastructure.Plugins.Catalogue;
+
+internal static class NativePluginRefusals
+{
+    public const string ManifestMissing = "manifest_missing";
+    public const string DeclarationMissing = "declaration_missing";
+    public const string InvalidDeclaration = "invalid_declaration";
+    public const string DeclarationMismatch = "declaration_mismatch";
+    public const string AssemblyMissing = "assembly_missing";
+    public const string NothingDeclared = "nothing_declared";
+    public const string EntryDllMissing = "entry_dll_missing";
+    public const string NotManagedAssembly = "not_a_managed_assembly";
+    public const string SignatureRejected = "signature_rejected";
+    public const string NoInstallRecord = "no_install_record";
+    public const string PinnedVersionMissing = "pinned_version_missing";
+
+    public static string ManifestMissingProblem(string fileName) =>
+        $"The plugin assembly '{fileName}' has no reeve-plugin.json beside it and is not loaded. Pack the plugin with reeve-plugindev.";
+
+    public static string DeclarationMissingProblem(string pluginTypeId, string? version) =>
+        $"The plugin {Named(pluginTypeId, version)} was packed without its declaration. Update it to a release packed with Reeve.PluginDev 1.3.0 or later.";
+
+    public static string DeclarationMismatchProblem(string pluginTypeId, string? version, string memberPath) =>
+        $"The plugin {Named(pluginTypeId, version)} does not match its manifest at {memberPath}. Reinstall or update the plugin.";
+
+    public static string AssemblyMissingProblem(string pluginTypeId, string? version) =>
+        $"The installed assembly of the plugin {Named(pluginTypeId, version)} is missing. Reinstall the plugin.";
+
+    public static string NothingDeclaredProblem(string pluginTypeId) =>
+        $"The plugin '{pluginTypeId}' declares no plugin type, block, trigger or alert subscriber.";
+
+    public static string NotManagedAssemblyProblem(string pluginTypeId, string? version) =>
+        $"The installed assembly of the plugin {Named(pluginTypeId, version)} is not a valid .NET assembly. Reinstall the plugin.";
+
+    public static string SignatureRejectedProblem(string pluginTypeId, string? version) =>
+        $"The signature of the plugin {Named(pluginTypeId, version)} was rejected. Reinstall or update the plugin from a trusted repository.";
+
+    public static string NoInstallRecordProblem(string pluginTypeId) =>
+        $"The plugin '{pluginTypeId}' has no install record and is not loaded. Install the plugin again from its repository.";
+
+    public static string PinnedVersionMissingProblem(string pluginTypeId, string pinnedVersion) =>
+        $"The install record of the plugin '{pluginTypeId}' pins version {pinnedVersion}, which this node's plugin volume does not hold. Reinstall the pinned version.";
+
+    private static string Named(string pluginTypeId, string? version) =>
+        string.IsNullOrWhiteSpace(version) ? $"'{pluginTypeId}'" : $"'{pluginTypeId}' {version}";
+}

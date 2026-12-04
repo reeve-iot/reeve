@@ -8,6 +8,7 @@ using Reeve.Application.Versioning;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Plugins.Catalogue;
 using Reeve.Infrastructure.Plugins.OAuth;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Runtime;
@@ -105,14 +106,13 @@ public sealed class PluginLoader(
                 (IReadOnlySet<string>)new HashSet<string>(StringComparer.OrdinalIgnoreCase));
         }
 
-        var manifestsByRoot = roots.ToDictionary(root => root, root => InstalledPluginManifest.ScanInstallRoot(
-            root,
-            invalidManifestPath => logger.LogWarning(
-                "Ignoring malformed plugin manifest at '{Path}'; falling back to the naming convention for that directory.",
-                invalidManifestPath)), StringComparer.Ordinal);
-        var entryResolutions = new Dictionary<string, Reeve.Application.Versioning.PluginEntryResolution>(StringComparer.Ordinal);
-        foreach (var manifest in manifestsByRoot.Values.SelectMany(manifests => manifests))
-            entryResolutions[Path.GetFullPath(manifest.DirectoryPath)] = manifest.ResolveEntry(hostRuntime);
+        var catalogue = new NativePluginCatalogue(this, logger, hostRuntime, _options);
+        var selection = catalogue.Select(roots, installedVersionByTypeId, ledger, conventionFallback: true);
+        var entryResolutions = selection.EntryResolutions;
+        var manifestDirectories = selection.ManifestDirectories;
+        var installManifests = selection.Picked;
+        var resolvedEntriesByManifest = selection.ResolvedEntries;
+        var assemblyPaths = selection.AssemblyPaths.ToList();
 
         var signingInfoByEntryPath = preloadedSigningInfoByEntryPath is null
             ? new Dictionary<string, DllSigningInfo>(StringComparer.OrdinalIgnoreCase)
@@ -121,141 +121,6 @@ public sealed class PluginLoader(
             foreach (var root in roots)
                 foreach (var kv in LoadSigningInfo(root, entryResolutions))
                     signingInfoByEntryPath.TryAdd(kv.Key, kv.Value);
-
-        var candidatesByTypeId = new Dictionary<string, List<InstalledPluginManifest>>(StringComparer.OrdinalIgnoreCase);
-        var manifestDirectories = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var root in roots)
-        {
-            foreach (var m in manifestsByRoot[root])
-            {
-                manifestDirectories.Add(Path.GetFullPath(m.DirectoryPath));
-
-                if (!candidatesByTypeId.TryGetValue(m.PluginTypeId, out var list))
-                {
-                    list = new List<InstalledPluginManifest>();
-                    candidatesByTypeId[m.PluginTypeId] = list;
-                }
-                list.Add(m);
-            }
-        }
-
-        var refusalRoot = UnrecordedPluginTypes.RefusalRoot(_options);
-        var installManifests = new List<InstalledPluginManifest>();
-        foreach (var (pluginTypeId, allCandidates) in candidatesByTypeId)
-        {
-            installedVersionByTypeId.TryGetValue(pluginTypeId, out var installedVersion);
-            var candidates = allCandidates;
-            if (refusalRoot is not null && string.IsNullOrWhiteSpace(installedVersion))
-            {
-                var refused = allCandidates.Where(c => UnrecordedPluginTypes.IsUnder(refusalRoot, c)).ToList();
-                if (refused.Count > 0)
-                {
-                    var removed = RemoveUnrecorded(pluginTypeId, refused, refusalRoot);
-                    logger.LogWarning(
-                        "'{PluginTypeId}' has no install record, so its {Count} version director(ies) in the install root are not loaded; "
-                        + "{Removed} removed. Install the plugin again from its repository to use it.",
-                        pluginTypeId, refused.Count, removed);
-                    ledger?.RecordOccurrence(pluginTypeId, null, "no install record; not loaded");
-                    candidates = allCandidates.Except(refused).ToList();
-                    if (candidates.Count == 0)
-                        continue;
-                }
-            }
-
-            var winner = PickInstalledManifest(candidates, installedVersion);
-            var onDisk = string.Join(", ", candidates.Select(c => DirectoryVersionOf(c)));
-
-            if (winner is null)
-            {
-                ledger?.RecordOccurrence(pluginTypeId, null, $"the pinned version {installedVersion} is not on disk");
-                logger.LogError(
-                    "'{PluginTypeId}' is NOT loaded. The install record pins version {Installed}, and this "
-                    + "node's plugin volume holds only [{OnDisk}]. Loading a different version would run code the "
-                    + "host never installed, so nothing is loaded for this type. Re-install the pinned version, "
-                    + "or repair this node's plugin volume.",
-                    pluginTypeId, installedVersion, onDisk);
-                continue;
-            }
-
-            if (candidates.Count > 1)
-            {
-                if (!string.IsNullOrWhiteSpace(installedVersion))
-                {
-                    logger.LogInformation(
-                        "'{PluginTypeId}' resolved to the INSTALLED version {Winner} ('{WinnerDir}'); "
-                        + "other version dirs present and ignored: [{OnDisk}].",
-                        pluginTypeId, DirectoryVersionOf(winner), winner.DirectoryPath, onDisk);
-                }
-                else
-                {
-                    logger.LogWarning(
-                        "'{PluginTypeId}' resolved to the HIGHEST version {Winner} ('{WinnerDir}') out of "
-                        + "[{OnDisk}] because its installed version is (none recorded). An adopted or "
-                        + "manually-dropped install resolves this way; a repository install should not.",
-                        pluginTypeId, DirectoryVersionOf(winner), winner.DirectoryPath, onDisk);
-                }
-            }
-
-            if (winner.DeploymentErrors is { Count: > 0 } deploymentErrors)
-            {
-                logger.LogError(
-                    "Plugin '{PluginTypeId}' at '{Path}' declares a 'deployment' block that this build REFUSES; it will load with no "
-                    + "workloads until the plugin is re-published against the current manifest schema. Errors: {Errors}",
-                    winner.PluginTypeId, winner.DirectoryPath, string.Join(" | ", deploymentErrors));
-            }
-
-            installManifests.Add(winner);
-        }
-
-        var assemblyPaths = new List<string>();
-        var resolvedEntriesByManifest = new Dictionary<InstalledPluginManifest, Reeve.Application.Versioning.PluginEntry.Resolved>();
-        foreach (var installManifest in installManifests)
-        {
-            var resolution = entryResolutions[Path.GetFullPath(installManifest.DirectoryPath)].Entry;
-            if (resolution is Reeve.Application.Versioning.PluginEntry.NotNative)
-                continue;
-            if (resolution is Reeve.Application.Versioning.PluginEntry.Refused refusal)
-            {
-                logger.LogWarning(
-                    "Plugin '{PluginTypeId}' in '{Directory}' is not loaded: {Reason} (this host runs .NET {RuntimeMajor}, version {HostVersion}).",
-                    installManifest.PluginTypeId, installManifest.DirectoryPath, refusal.Describe(), hostRuntime.Major, hostRuntime.HostVersion);
-                ledger?.RecordOccurrence(installManifest.PluginTypeId,
-                    PinOf(installedVersionByTypeId, installManifest.PluginTypeId), refusal.Reason);
-                AuditLoadFireAndForget("plugin.load.rejected", installManifest.PluginTypeId, new
-                {
-                    pluginTypeId = installManifest.PluginTypeId,
-                    reason = refusal.Reason,
-                    requiredRuntimeMajor = refusal.RequiredRuntimeMajor,
-                    requiredHostVersion = refusal.RequiredHostVersion?.ToString(),
-                });
-                continue;
-            }
-            var entry = (Reeve.Application.Versioning.PluginEntry.Resolved)resolution;
-            resolvedEntriesByManifest[installManifest] = entry;
-            WarnWhenFloorUnmet(installManifest.PluginTypeId, entry);
-            if (!File.Exists(entry.EntryPath))
-            {
-                logger.LogWarning(
-                    "Manifest in '{Directory}' declares dllAssetName '{Dll}' but the file is missing; skipping.",
-                    installManifest.DirectoryPath, installManifest.DllAssetName);
-                ledger?.RecordOccurrence(installManifest.PluginTypeId, null, "entry_dll_missing");
-                continue;
-            }
-            if (!PluginAssemblyValidator.IsManagedAssembly(entry.EntryPath, out var invalidReason))
-            {
-                logger.LogWarning(
-                    "Entry DLL '{Path}' is not a valid .NET assembly ({Reason}); skipping.",
-                    entry.EntryPath, invalidReason);
-                ledger?.RecordOccurrence(
-                    installManifest.PluginTypeId,
-                    invalidReason?.StartsWith("unreadable", StringComparison.Ordinal) == true
-                        ? null
-                        : PinOf(installedVersionByTypeId, installManifest.PluginTypeId),
-                    "not_a_managed_assembly");
-                continue;
-            }
-            assemblyPaths.Add(entry.EntryPath);
-        }
 
         var separateInstallRoot = PluginOrphanArtifactBootReporter.ResolveReportableInstallRoot(_options);
         foreach (var root in roots)
@@ -283,17 +148,8 @@ public sealed class PluginLoader(
             var pin = pinOwner is null ? null : PinOf(installedVersionByTypeId, pinOwner.PluginTypeId);
             var ownerTypeId = pinOwner?.PluginTypeId ?? Path.GetFileNameWithoutExtension(assemblyPath);
 
-            if (!VerifyAssemblySignature(
-                    assemblyPath, signingInfoByEntryPath,
-                    pinOwner is not null && installedVersionByTypeId.ContainsKey(pinOwner.PluginTypeId) ? pinOwner.PluginTypeId : null,
-                    out var signatureReason))
-            {
-                ledger?.RecordOccurrence(
-                    ownerTypeId,
-                    PluginSignatureVerifier.JudgesArtifact(signatureReason) ? pin : null,
-                    "signature_rejected");
+            if (!catalogue.PassesSignature(assemblyPath, pinOwner, installedVersionByTypeId, signingInfoByEntryPath, ledger))
                 continue;
-            }
 
             PluginLoadContext loadContext;
             System.Reflection.Assembly assembly;
@@ -869,7 +725,7 @@ public sealed class PluginLoader(
             .Select(type => loadContext.KeepAliveWith(new PluginAlertSubscriberType(type, manifest.PluginTypeId, manifest.Permissions)))
             .ToArray();
 
-    private void WarnWhenFloorUnmet(string pluginTypeId, Reeve.Application.Versioning.PluginEntry.Resolved entry)
+    internal void WarnWhenFloorUnmet(string pluginTypeId, Reeve.Application.Versioning.PluginEntry.Resolved entry)
     {
         if (entry.UnmetFloor is not { } floor)
             return;
@@ -884,7 +740,7 @@ public sealed class PluginLoader(
         });
     }
 
-    private void AuditLoadFireAndForget(string action, string pluginTypeId, object metadata) =>
+    internal void AuditLoadFireAndForget(string action, string pluginTypeId, object metadata) =>
         _ = Task.Run(async () =>
         {
             try
@@ -958,7 +814,7 @@ public sealed class PluginLoader(
         return highest;
     }
 
-    private static string DirectoryVersionOf(InstalledPluginManifest m)
+    internal static string DirectoryVersionOf(InstalledPluginManifest m)
     {
         var leaf = Path.GetFileName(
             m.DirectoryPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
@@ -989,15 +845,12 @@ public sealed class PluginLoader(
         }
     }
 
-    private int RemoveUnrecorded(string pluginTypeId, IReadOnlyList<InstalledPluginManifest> refused, string refusalRoot) =>
-        UnrecordedPluginTypes.Remove(pluginTypeId, refused, refusalRoot, logger);
-
-    private static string? PinOf(Dictionary<string, string> installedVersionByTypeId, string pluginTypeId) =>
+    internal static string? PinOf(Dictionary<string, string> installedVersionByTypeId, string pluginTypeId) =>
         installedVersionByTypeId.TryGetValue(pluginTypeId, out var pinned) && !string.IsNullOrWhiteSpace(pinned)
             ? pinned
             : null;
 
-    private static List<string> ExistingRoots(IReadOnlyList<string> pluginRoots) => pluginRoots
+    internal static List<string> ExistingRoots(IReadOnlyList<string> pluginRoots) => pluginRoots
         .Where(root => !string.IsNullOrWhiteSpace(root))
         .Select(Path.GetFullPath)
         .Distinct(StringComparer.Ordinal)

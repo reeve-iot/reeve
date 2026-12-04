@@ -1,0 +1,32 @@
+using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Protocol.Plugins;
+
+namespace Reeve.Infrastructure.Plugins.Catalogue;
+
+internal sealed record NativePluginEntry(
+    string PluginTypeId,
+    string? Version,
+    string DirectoryPath,
+    string AssemblyPath,
+    PluginDeclaration Declared,
+    PluginManifestPermissions RequestedFallback);
+
+internal sealed record NativePluginRefusal(
+    string? PluginTypeId,
+    string? Version,
+    string DirectoryPath,
+    string Code,
+    string Problem);
+
+internal abstract record NativeEntryReading
+{
+    private NativeEntryReading() { }
+
+    public sealed record Found(NativePluginEntry Entry) : NativeEntryReading;
+
+    public sealed record Refused(NativePluginRefusal Refusal) : NativeEntryReading;
+}
+
+internal sealed record NativeCatalogueScan(
+    IReadOnlyList<NativePluginEntry> Entries,
+    IReadOnlyList<NativePluginRefusal> Refusals);

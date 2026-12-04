@@ -1,0 +1,341 @@
+using Microsoft.Extensions.Logging;
+using Reeve.Application.Versioning;
+using Reeve.Infrastructure.Plugins.Runtime;
+using Reeve.PluginAbstractions;
+
+namespace Reeve.Infrastructure.Plugins.Catalogue;
+
+internal sealed class NativePluginCatalogue(
+    PluginLoader loader,
+    ILogger logger,
+    IHostRuntimeVersion hostRuntime,
+    PluginsOptions options)
+{
+    public NativeCatalogueScan Scan(IReadOnlyDictionary<string, string?> installedVersionByTypeId)
+    {
+        var installed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (typeId, version) in installedVersionByTypeId)
+            installed[typeId] = version ?? string.Empty;
+
+        var roots = PluginLoader.ExistingRoots(PluginRepositoryService.ResolveLoadRoots(options));
+        if (roots.Count == 0)
+            return new NativeCatalogueScan([], []);
+
+        var selection = Select(roots, installed, null, conventionFallback: false);
+        var signingInfo = new Dictionary<string, PluginLoader.DllSigningInfo>(StringComparer.OrdinalIgnoreCase);
+        foreach (var root in roots)
+            foreach (var entry in loader.LoadSigningInfo(root, selection.EntryResolutions))
+                signingInfo.TryAdd(entry.Key, entry.Value);
+
+        var entries = new List<NativePluginEntry>();
+        var refusals = new List<NativePluginRefusal>(selection.Refusals);
+        foreach (var (manifest, resolved) in selection.Accepted)
+        {
+            if (!PassesSignature(resolved.EntryPath, manifest, installed, signingInfo, null))
+            {
+                refusals.Add(new NativePluginRefusal(
+                    manifest.PluginTypeId, manifest.Version, manifest.DirectoryPath,
+                    NativePluginRefusals.SignatureRejected,
+                    NativePluginRefusals.SignatureRejectedProblem(manifest.PluginTypeId, manifest.Version)));
+                continue;
+            }
+
+            switch (Read(manifest))
+            {
+                case NativeEntryReading.Found found:
+                    entries.Add(found.Entry);
+                    break;
+                case NativeEntryReading.Refused refused:
+                    refusals.Add(refused.Refusal);
+                    break;
+            }
+        }
+
+        refusals.AddRange(UnownedAssemblies(roots));
+        return new NativeCatalogueScan(entries, refusals);
+    }
+
+    public NativeEntryReading Read(InstalledPluginManifest manifest)
+    {
+        if (manifest.LoaderKind != PluginLoaderKind.Native)
+            throw new ArgumentException("Only a native manifest has a catalogue entry.", nameof(manifest));
+
+        if (manifest.DeclaredProblem is { } problem)
+            return Refuse(manifest, NativePluginRefusals.InvalidDeclaration, problem);
+
+        if (manifest.Declared is not { } declared)
+            return Refuse(
+                manifest,
+                NativePluginRefusals.DeclarationMissing,
+                NativePluginRefusals.DeclarationMissingProblem(manifest.PluginTypeId, manifest.Version));
+
+        switch (manifest.ResolveEntry(hostRuntime).Entry)
+        {
+            case PluginEntry.Refused refusal:
+                return Refuse(manifest, refusal.Reason, refusal.Describe());
+            case PluginEntry.Resolved resolved:
+                if (!File.Exists(resolved.EntryPath))
+                    return Refuse(
+                        manifest,
+                        NativePluginRefusals.EntryDllMissing,
+                        NativePluginRefusals.AssemblyMissingProblem(manifest.PluginTypeId, manifest.Version));
+                return new NativeEntryReading.Found(new NativePluginEntry(
+                    manifest.PluginTypeId, manifest.Version, manifest.DirectoryPath, resolved.EntryPath, declared, manifest.Permissions));
+            default:
+                throw new ArgumentException("Only a native manifest has a catalogue entry.", nameof(manifest));
+        }
+    }
+
+    internal NativeSelection Select(
+        IReadOnlyList<string> roots,
+        Dictionary<string, string> installedVersionByTypeId,
+        NativeBootLedger? ledger,
+        bool conventionFallback)
+    {
+        var refusals = new List<NativePluginRefusal>();
+        var manifestsByRoot = roots.ToDictionary(root => root, root => InstalledPluginManifest.ScanInstallRoot(
+            root,
+            invalidManifestPath => logger.LogWarning(
+                conventionFallback
+                    ? "Ignoring malformed plugin manifest at '{Path}'; falling back to the naming convention for that directory."
+                    : "Ignoring unreadable plugin manifest at '{Path}'; its directory is not loaded.",
+                invalidManifestPath)), StringComparer.Ordinal);
+        var entryResolutions = new Dictionary<string, PluginEntryResolution>(StringComparer.Ordinal);
+        foreach (var manifest in manifestsByRoot.Values.SelectMany(manifests => manifests))
+            entryResolutions[Path.GetFullPath(manifest.DirectoryPath)] = manifest.ResolveEntry(hostRuntime);
+
+        var candidatesByTypeId = new Dictionary<string, List<InstalledPluginManifest>>(StringComparer.OrdinalIgnoreCase);
+        var manifestDirectories = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var root in roots)
+        {
+            foreach (var m in manifestsByRoot[root])
+            {
+                manifestDirectories.Add(Path.GetFullPath(m.DirectoryPath));
+
+                if (!candidatesByTypeId.TryGetValue(m.PluginTypeId, out var list))
+                {
+                    list = new List<InstalledPluginManifest>();
+                    candidatesByTypeId[m.PluginTypeId] = list;
+                }
+                list.Add(m);
+            }
+        }
+
+        var refusalRoot = UnrecordedPluginTypes.RefusalRoot(options);
+        var installManifests = new List<InstalledPluginManifest>();
+        foreach (var (pluginTypeId, allCandidates) in candidatesByTypeId)
+        {
+            installedVersionByTypeId.TryGetValue(pluginTypeId, out var installedVersion);
+            var candidates = allCandidates;
+            if (refusalRoot is not null && string.IsNullOrWhiteSpace(installedVersion))
+            {
+                var refused = allCandidates.Where(c => UnrecordedPluginTypes.IsUnder(refusalRoot, c)).ToList();
+                if (refused.Count > 0)
+                {
+                    var removed = UnrecordedPluginTypes.Remove(pluginTypeId, refused, refusalRoot, logger);
+                    logger.LogWarning(
+                        "'{PluginTypeId}' has no install record, so its {Count} version director(ies) in the install root are not loaded; "
+                        + "{Removed} removed. Install the plugin again from its repository to use it.",
+                        pluginTypeId, refused.Count, removed);
+                    ledger?.RecordOccurrence(pluginTypeId, null, "no install record; not loaded");
+                    refusals.Add(new NativePluginRefusal(
+                        pluginTypeId, null, refused[0].DirectoryPath,
+                        NativePluginRefusals.NoInstallRecord, NativePluginRefusals.NoInstallRecordProblem(pluginTypeId)));
+                    candidates = allCandidates.Except(refused).ToList();
+                    if (candidates.Count == 0)
+                        continue;
+                }
+            }
+
+            var winner = PluginLoader.PickInstalledManifest(candidates, installedVersion);
+            var onDisk = string.Join(", ", candidates.Select(PluginLoader.DirectoryVersionOf));
+
+            if (winner is null)
+            {
+                ledger?.RecordOccurrence(pluginTypeId, null, $"the pinned version {installedVersion} is not on disk");
+                logger.LogError(
+                    "'{PluginTypeId}' is NOT loaded. The install record pins version {Installed}, and this "
+                    + "node's plugin volume holds only [{OnDisk}]. Loading a different version would run code the "
+                    + "host never installed, so nothing is loaded for this type. Re-install the pinned version, "
+                    + "or repair this node's plugin volume.",
+                    pluginTypeId, installedVersion, onDisk);
+                refusals.Add(new NativePluginRefusal(
+                    pluginTypeId, installedVersion, candidates[0].DirectoryPath,
+                    NativePluginRefusals.PinnedVersionMissing,
+                    NativePluginRefusals.PinnedVersionMissingProblem(pluginTypeId, installedVersion!)));
+                continue;
+            }
+
+            if (candidates.Count > 1)
+            {
+                if (!string.IsNullOrWhiteSpace(installedVersion))
+                {
+                    logger.LogInformation(
+                        "'{PluginTypeId}' resolved to the INSTALLED version {Winner} ('{WinnerDir}'); "
+                        + "other version dirs present and ignored: [{OnDisk}].",
+                        pluginTypeId, PluginLoader.DirectoryVersionOf(winner), winner.DirectoryPath, onDisk);
+                }
+                else
+                {
+                    logger.LogWarning(
+                        "'{PluginTypeId}' resolved to the HIGHEST version {Winner} ('{WinnerDir}') out of "
+                        + "[{OnDisk}] because its installed version is (none recorded). An adopted or "
+                        + "manually-dropped install resolves this way; a repository install should not.",
+                        pluginTypeId, PluginLoader.DirectoryVersionOf(winner), winner.DirectoryPath, onDisk);
+                }
+            }
+
+            if (winner.DeploymentErrors is { Count: > 0 } deploymentErrors)
+            {
+                logger.LogError(
+                    "Plugin '{PluginTypeId}' at '{Path}' declares a 'deployment' block that this build REFUSES; it will load with no "
+                    + "workloads until the plugin is re-published against the current manifest schema. Errors: {Errors}",
+                    winner.PluginTypeId, winner.DirectoryPath, string.Join(" | ", deploymentErrors));
+            }
+
+            installManifests.Add(winner);
+        }
+
+        var assemblyPaths = new List<string>();
+        var accepted = new List<(InstalledPluginManifest Manifest, PluginEntry.Resolved Entry)>();
+        var resolvedEntriesByManifest = new Dictionary<InstalledPluginManifest, PluginEntry.Resolved>();
+        foreach (var installManifest in installManifests)
+        {
+            var resolution = entryResolutions[Path.GetFullPath(installManifest.DirectoryPath)].Entry;
+            if (resolution is PluginEntry.NotNative)
+                continue;
+            if (resolution is PluginEntry.Refused refusal)
+            {
+                logger.LogWarning(
+                    "Plugin '{PluginTypeId}' in '{Directory}' is not loaded: {Reason} (this host runs .NET {RuntimeMajor}, version {HostVersion}).",
+                    installManifest.PluginTypeId, installManifest.DirectoryPath, refusal.Describe(), hostRuntime.Major, hostRuntime.HostVersion);
+                ledger?.RecordOccurrence(installManifest.PluginTypeId,
+                    PluginLoader.PinOf(installedVersionByTypeId, installManifest.PluginTypeId), refusal.Reason);
+                loader.AuditLoadFireAndForget("plugin.load.rejected", installManifest.PluginTypeId, new
+                {
+                    pluginTypeId = installManifest.PluginTypeId,
+                    reason = refusal.Reason,
+                    requiredRuntimeMajor = refusal.RequiredRuntimeMajor,
+                    requiredHostVersion = refusal.RequiredHostVersion?.ToString(),
+                });
+                refusals.Add(new NativePluginRefusal(
+                    installManifest.PluginTypeId, installManifest.Version, installManifest.DirectoryPath,
+                    refusal.Reason, refusal.Describe()));
+                continue;
+            }
+            var entry = (PluginEntry.Resolved)resolution;
+            resolvedEntriesByManifest[installManifest] = entry;
+            loader.WarnWhenFloorUnmet(installManifest.PluginTypeId, entry);
+            if (!File.Exists(entry.EntryPath))
+            {
+                logger.LogWarning(
+                    "Manifest in '{Directory}' declares dllAssetName '{Dll}' but the file is missing; skipping.",
+                    installManifest.DirectoryPath, installManifest.DllAssetName);
+                ledger?.RecordOccurrence(installManifest.PluginTypeId, null, "entry_dll_missing");
+                refusals.Add(new NativePluginRefusal(
+                    installManifest.PluginTypeId, installManifest.Version, installManifest.DirectoryPath,
+                    NativePluginRefusals.EntryDllMissing,
+                    NativePluginRefusals.AssemblyMissingProblem(installManifest.PluginTypeId, installManifest.Version)));
+                continue;
+            }
+            if (!PluginAssemblyValidator.IsManagedAssembly(entry.EntryPath, out var invalidReason))
+            {
+                logger.LogWarning(
+                    "Entry DLL '{Path}' is not a valid .NET assembly ({Reason}); skipping.",
+                    entry.EntryPath, invalidReason);
+                ledger?.RecordOccurrence(
+                    installManifest.PluginTypeId,
+                    invalidReason?.StartsWith("unreadable", StringComparison.Ordinal) == true
+                        ? null
+                        : PluginLoader.PinOf(installedVersionByTypeId, installManifest.PluginTypeId),
+                    "not_a_managed_assembly");
+                refusals.Add(new NativePluginRefusal(
+                    installManifest.PluginTypeId, installManifest.Version, installManifest.DirectoryPath,
+                    NativePluginRefusals.NotManagedAssembly,
+                    NativePluginRefusals.NotManagedAssemblyProblem(installManifest.PluginTypeId, installManifest.Version)));
+                continue;
+            }
+            assemblyPaths.Add(entry.EntryPath);
+            accepted.Add((installManifest, entry));
+        }
+
+        return new NativeSelection(
+            entryResolutions, installManifests, resolvedEntriesByManifest, assemblyPaths, accepted, manifestDirectories, refusals);
+    }
+
+    internal bool PassesSignature(
+        string assemblyPath,
+        InstalledPluginManifest? owner,
+        Dictionary<string, string> installedVersionByTypeId,
+        Dictionary<string, PluginLoader.DllSigningInfo> signingInfoByEntryPath,
+        NativeBootLedger? ledger)
+    {
+        if (loader.VerifyAssemblySignature(
+                assemblyPath, signingInfoByEntryPath,
+                owner is not null && installedVersionByTypeId.ContainsKey(owner.PluginTypeId) ? owner.PluginTypeId : null,
+                out var signatureReason))
+            return true;
+
+        ledger?.RecordOccurrence(
+            owner?.PluginTypeId ?? Path.GetFileNameWithoutExtension(assemblyPath),
+            owner is not null && PluginSignatureVerifier.JudgesArtifact(signatureReason)
+                ? PluginLoader.PinOf(installedVersionByTypeId, owner.PluginTypeId)
+                : null,
+            "signature_rejected");
+        return false;
+    }
+
+    private IEnumerable<NativePluginRefusal> UnownedAssemblies(IReadOnlyList<string> roots)
+    {
+        var separateInstallRoot = PluginOrphanArtifactBootReporter.ResolveReportableInstallRoot(options);
+        var scanned = separateInstallRoot is null || !Directory.Exists(separateInstallRoot)
+            ? roots
+            : [.. roots, separateInstallRoot];
+        var carriers = scanned.SelectMany(CarrierDirectories).ToHashSet(StringComparer.Ordinal);
+
+        var strays = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var root in roots)
+            foreach (var stray in InstalledPluginManifest.FindConventionAssemblies(root, carriers, separateInstallRoot))
+                strays.Add(Path.GetFullPath(stray));
+        if (separateInstallRoot is not null && Directory.Exists(separateInstallRoot))
+            foreach (var stray in InstalledPluginManifest.FindConventionAssemblies(separateInstallRoot, carriers, null))
+                strays.Add(Path.GetFullPath(stray));
+
+        foreach (var stray in strays.Order(StringComparer.Ordinal))
+        {
+            var fileName = Path.GetFileName(stray);
+            logger.LogError(
+                "Plugin assembly '{Assembly}' has no {Manifest} beside it; it is not loaded. Pack the plugin with reeve-plugindev.",
+                stray, InstalledPluginManifest.FileName);
+            loader.AuditLoadFireAndForget("plugin.load.rejected", fileName, new
+            {
+                reason = NativePluginRefusals.ManifestMissing,
+                fileName,
+            });
+            yield return new NativePluginRefusal(
+                null, null, Path.GetDirectoryName(stray)!,
+                NativePluginRefusals.ManifestMissing, NativePluginRefusals.ManifestMissingProblem(fileName));
+        }
+    }
+
+    private static IEnumerable<string> CarrierDirectories(string root)
+    {
+        var found = Directory.GetFiles(root, InstalledPluginManifest.FileName, SearchOption.AllDirectories)
+            .Where(path => !PluginLayerStaging.IsStaging(root, path))
+            .ToList();
+        return InstalledPluginManifest.WithoutNested(found).Select(path => Path.GetFullPath(Path.GetDirectoryName(path)!));
+    }
+
+    private static NativeEntryReading Refuse(InstalledPluginManifest manifest, string code, string problem) =>
+        new NativeEntryReading.Refused(new NativePluginRefusal(
+            manifest.PluginTypeId, manifest.Version, manifest.DirectoryPath, code, problem));
+}
+
+internal sealed record NativeSelection(
+    IReadOnlyDictionary<string, PluginEntryResolution> EntryResolutions,
+    IReadOnlyList<InstalledPluginManifest> Picked,
+    IReadOnlyDictionary<InstalledPluginManifest, PluginEntry.Resolved> ResolvedEntries,
+    IReadOnlyList<string> AssemblyPaths,
+    IReadOnlyList<(InstalledPluginManifest Manifest, PluginEntry.Resolved Entry)> Accepted,
+    IReadOnlySet<string> ManifestDirectories,
+    IReadOnlyList<NativePluginRefusal> Refusals);
