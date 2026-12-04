@@ -1800,8 +1800,8 @@ plugin's `StartAsync` returned, and keeps no arm. An arm that finishes starting 
 calls nothing, and a binding without an arm answers success. A scope close runs `StopAsync` before `DisposeAsync` on a
 trigger that was not stopped and runs `DisposeAsync` alone on one that was. A failure of one step is logged through the
 scope's logger and does not skip the next. A trigger whose `StopAsync` never returns holds its scope's close, as in
-process. The lifetime's cancellation runs on the thread pool and is awaited before its source is disposed, so a trigger
-waiting on its lifetime is woken at a close.
+process. The lifetime is cancelled before `StopAsync` is called, its callbacks run on the thread pool, and the close
+awaits them before it disposes the source, so a trigger waiting on its lifetime is woken at a close.
 
 The fire callback is what the plugin calls through `TriggerContext.FireAsync`, from any thread and from the moment the
 context exists, also while `StartAsync` is still running. It writes the payload and sends `host.trigger.fire` with a

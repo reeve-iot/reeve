@@ -32,7 +32,7 @@ public sealed class PoolTriggerArmTests
     }
 
     [Fact]
-    public async Task A_stop_that_races_a_dispose_logs_no_warning()
+    public async Task A_stop_after_a_dispose_logs_no_warning()
     {
         var recording = new RecordingLoggerFactory();
         var arm = NewArm(out _, recording);
@@ -42,6 +42,33 @@ public sealed class PoolTriggerArmTests
         _ = arm.CancelLifetime();
 
         recording.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task A_stop_finds_the_lifetime_cancelled_when_the_trigger_stops()
+    {
+        var recording = new RecordingLoggerFactory();
+        var lifetime = new CancellationTokenSource();
+        var trigger = new LifetimeObservingTrigger(lifetime.Token);
+        var arm = new PoolTriggerArm(trigger, lifetime, recording.CreateLogger("arm"));
+
+        await arm.StopAsync(CancellationToken.None);
+        await arm.DisposeAsync();
+
+        trigger.CancelledAtStop.Should().BeTrue("the lifetime is cancelled before the plugin's StopAsync is called");
+    }
+
+    [Fact]
+    public async Task A_dispose_finds_the_lifetime_cancelled_when_the_trigger_stops()
+    {
+        var recording = new RecordingLoggerFactory();
+        var lifetime = new CancellationTokenSource();
+        var trigger = new LifetimeObservingTrigger(lifetime.Token);
+        var arm = new PoolTriggerArm(trigger, lifetime, recording.CreateLogger("arm"));
+
+        await arm.DisposeAsync();
+
+        trigger.CancelledAtStop.Should().BeTrue("the lifetime is cancelled before the plugin's StopAsync is called");
     }
 
     private static PoolTriggerArm NewArm(out WokenFlag woken, RecordingLoggerFactory recording)
@@ -64,6 +91,21 @@ public sealed class PoolTriggerArmTests
         public Task StartAsync(TriggerContext context, CancellationToken cancellationToken) => Task.CompletedTask;
 
         public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class LifetimeObservingTrigger(CancellationToken lifetime) : ITriggerPlugin
+    {
+        public bool? CancelledAtStop { get; private set; }
+
+        public Task StartAsync(TriggerContext context, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task StopAsync(CancellationToken cancellationToken)
+        {
+            CancelledAtStop = lifetime.IsCancellationRequested;
+            return Task.CompletedTask;
+        }
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }

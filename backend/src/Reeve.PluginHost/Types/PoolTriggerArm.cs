@@ -16,7 +16,7 @@ internal sealed partial class PoolTriggerArm(ITriggerPlugin trigger, Cancellatio
     {
         lock (gate)
         {
-            return cancelling ??= Task.Run(CancelLifetimeAsync);
+            return cancelling ??= CancelLifetimeAsync();
         }
     }
 
