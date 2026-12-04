@@ -56,6 +56,14 @@ public sealed class PluginFailureTextTests
             .Should().Be("BadImageFormatException: Dep.Library.dll");
     }
 
+    [Theory]
+    [InlineData("Bad IL format. The format of the file '/srv/bob's plugins/acme/Dep.Library.dll' is invalid.")]
+    [InlineData("Could not load file or assembly '/srv/bob's plugins/acme/Dep.Library.dll'. Access is denied.")]
+    public void An_apostrophe_in_a_directory_does_not_leak_part_of_it(string message)
+    {
+        PluginFailureText.Describe(new BadImageFormatException(message)).Should().Be("BadImageFormatException: Dep.Library.dll");
+    }
+
     [Fact]
     public void A_failed_dependency_that_names_no_file_is_rendered_as_the_exception_type_alone()
     {

@@ -35,7 +35,7 @@ internal static class PluginFailureText
     private static string? Quoted(string message)
     {
         var start = message.IndexOf('\'', StringComparison.Ordinal);
-        var end = start < 0 ? -1 : message.IndexOf('\'', start + 1);
+        var end = start < 0 ? -1 : message.LastIndexOf('\'');
         return end > start ? message[(start + 1)..end] : null;
     }
 
