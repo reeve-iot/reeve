@@ -342,6 +342,8 @@ public sealed class PooledPartsRegistrarTests : IDisposable
             await advancing;
         }
 
+        await WhenNoLongerLateAsync(registrar, PooledPartsRig.FixtureTypeId).WaitAsync(HangGuard);
+
         rig.Blocks.Find(EchoId).Should().NotBeNull();
         registrar.IsLate(PooledPartsRig.FixtureTypeId).Should().BeFalse();
         log.At(LogLevel.Error).Should().ContainSingle();
@@ -555,6 +557,14 @@ public sealed class PooledPartsRegistrarTests : IDisposable
     {
         await Task.Delay(Timeout.Infinite, cancellationToken);
         throw new InvalidOperationException("unreachable");
+    }
+
+    private static async Task WhenNoLongerLateAsync(PooledPartsRegistrar registrar, string pluginTypeId)
+    {
+        while (registrar.IsLate(pluginTypeId))
+        {
+            await Task.Yield();
+        }
     }
 
     private static async Task WhenHoldEndsAsync(PooledPartsRegistrar registrar)
