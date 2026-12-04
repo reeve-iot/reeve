@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using AwesomeAssertions;
+using Microsoft.Extensions.Logging;
 using Reeve.PluginHost.Instances;
 using Reeve.PluginHost.Loading;
 using Reeve.PluginHost.Protocol;
@@ -476,6 +477,32 @@ public sealed class PoolTypeHostTests
         }
 
         await Guarded.For(parked, "the parked call to end");
+    }
+
+    [Fact]
+    public async Task Disposing_the_host_after_the_session_end_ran_out_of_budget_does_not_log_the_budget_again()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var id = Guid.NewGuid();
+        await rig.OpenScopeAsync(id);
+        var ownedDispose = rig.TypeProbe.OwnDispose = new PoolRig.Hold();
+        await rig.OwnAsync(id, "gated");
+        try
+        {
+            var ending = rig.Types.CloseAllAsync(rig.SessionEnd());
+            await Guarded.For(ownedDispose.Entered, "the session end to reach the owned object");
+            rig.HostTime.Advance(PoolInstanceHost.ShutdownBudget);
+            await Guarded.For(ending, "the session end to stop waiting at the shutdown budget");
+
+            await Guarded.For(rig.Types.DisposeAsync().AsTask(), "the disposal to return on the spent clock");
+
+            rig.Logs.Entries.Count(entry => entry.Level == LogLevel.Warning && entry.Message.Contains("scopes did not end within", StringComparison.Ordinal))
+                .Should().Be(1);
+        }
+        finally
+        {
+            ownedDispose.Release();
+        }
     }
 
     [Fact]

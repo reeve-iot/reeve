@@ -69,6 +69,7 @@ public sealed partial class PoolTypeHost(IPoolCaller host, PoolInstanceHost inst
 
     internal async Task CloseAllAsync(TeardownClock clock)
     {
+        var spent = clock.Ended;
         PoolTypeScope[] open;
         lock (gate)
         {
@@ -78,7 +79,7 @@ public sealed partial class PoolTypeHost(IPoolCaller host, PoolInstanceHost inst
         }
 
         var closing = Task.WhenAll(open.Select(scope => BeginClose(scope.BindingId, clock)?.Closing).OfType<Task>());
-        if (!await clock.WaitAsync(closing).ConfigureAwait(false))
+        if (!await clock.WaitAsync(closing).ConfigureAwait(false) && !spent)
         {
             LogShutdownBudgetExceeded(logger, clock.Budget);
         }
