@@ -7,6 +7,7 @@ using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Wasm;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Discovery;
+using Reeve.PluginHost.Protocol.Plugins;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
@@ -236,6 +237,56 @@ public sealed class PluginConfigHostTokenTests
         PluginConfigHostToken.FactoryFaults(Factory(["api.example.com"]), [token]).Select(f => f.Code)
             .Should().Equal(faults, "a native manifest's hosts are checked against the loaded factory's schema");
         PluginManifestValidator.Validate(Factory(["api.example.com"]), manifestHosts: [token]).Should().HaveCount(faults.Length);
+    }
+
+    private static PluginFactoryDescriptor Described(string[] hosts) =>
+        new("Acme Camera", "Acme Camera", PluginCategory.Input, Schema, [], [PluginPermissions.HttpOutbound], [], hosts, false);
+
+    [Theory]
+    [InlineData("config:OnvifHost:host", PluginConfigHostTokenFault.None)]
+    [InlineData("config:onvifhost:url", PluginConfigHostTokenFault.None)]
+    [InlineData("config:Missing:host", PluginConfigHostTokenFault.UndeclaredField)]
+    [InlineData("config:OnvifPort:host", PluginConfigHostTokenFault.UnsupportedFieldType)]
+    [InlineData("config:Notes:url", PluginConfigHostTokenFault.UnsupportedFieldType)]
+    public void A_described_factory_is_checked_as_the_live_one_is(string token, PluginConfigHostTokenFault expected)
+    {
+        PluginConfigHostTokenFault[] faults = expected == PluginConfigHostTokenFault.None ? [] : [expected];
+
+        PluginConfigHostToken.DeclaredFaults(Described([token]), "acme.camera", null).Select(f => f.Code).Should().Equal(faults);
+        PluginConfigHostToken.DeclaredFaults(Described(["api.example.com"]), "acme.camera", [token]).Select(f => f.Code).Should().Equal(faults);
+        PluginConfigHostToken.DeclaredFaults(Described([token]), "acme.camera", null).Select(f => f.Message)
+            .Should().Equal(PluginConfigHostToken.FactoryFaults(Factory([token]), null).Select(f => f.Message));
+    }
+
+    [Fact]
+    public void A_described_factory_that_reads_one_field_in_both_modes_is_refused()
+    {
+        PluginConfigHostToken.DeclaredFaults(Described(["config:OnvifHost:host"]), "acme.camera", ["config:onvifhost:url"])
+            .Select(f => f.Code).Should().Equal(PluginConfigHostTokenFault.ConflictingModes);
+    }
+
+    [Fact]
+    public void A_described_factory_with_two_fields_named_alike_cannot_back_a_token()
+    {
+        var twins = Described(["config:Twin:host"]) with
+        {
+            ConfigurationSchema =
+            [
+                new("Twin", "Twin", PluginConfigFieldType.Text, false, false, null, null),
+                new("TWIN", "TWIN", PluginConfigFieldType.Text, false, false, null, null),
+            ],
+        };
+
+        PluginConfigHostToken.DeclaredFaults(twins, "acme.camera", null).Select(f => f.Code)
+            .Should().Equal(PluginConfigHostTokenFault.AmbiguousField);
+    }
+
+    [Fact]
+    public void A_declaration_without_a_factory_backs_no_token()
+    {
+        var faults = PluginConfigHostToken.DeclaredFaults(null, "acme.camera", ["config:OnvifHost:host"]);
+
+        faults.Should().ContainSingle().Which.Should().Be(PluginConfigHostFault.NoFactoryFor("acme.camera"));
     }
 
     [Theory]

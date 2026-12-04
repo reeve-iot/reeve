@@ -179,6 +179,7 @@ reeve-plugindev pack --project src/MyPlugin/MyPlugin.csproj [--manifest <path>] 
 
 The tool is the `Reeve.PluginDev` dotnet tool, published on nuget.org at the SDK's version. It needs the .NET 11 and ASP.NET Core 11 runtimes. Install and CI steps, including the release recipe that fetches the key and checks the signed manifest, are in the [CLI reference](plugin-dev-cli.md#install).
 
+- **Declared.** `pack` describes each build's entry assembly and writes the result, the same for every framework, as the manifest's `declared` section. The source manifest is not changed.
 - **Per build.** Each framework lands in `<tfm>/` of the layer. The manifest carries `builds`: one entry per framework with `targetFramework`, the `sha256` of the entry assembly, `signature` when a key is given, and `minBackendVersion`. That is the greater of the `Reeve.PluginAbstractions` version in that build's `deps.json` and the floor committed in your manifest. A single-framework project gets a list of one build. The top-level `sha256`, `signature` and `minBackendVersion` are not written.
 - **What it strips.** Everything on the host-shared list the `Reeve.PluginAbstractions` targets resolve for that build, everything reachable only through a host-shared package (libsodium for every RID, for instance), and any `reeve-plugin.json` your project copies to its output. It then checks that every assembly your IL references is still in the layer, and refuses a layer of 50 MB or more, the backend's extraction cap.
 - **What it refuses.**
@@ -188,6 +189,7 @@ The tool is the `Reeve.PluginDev` dotnet tool, published on nuget.org at the SDK
   - a version that is not SemVer, including the committed `REPLACED_BY_CI`
   - a non-empty `--out` that is not a previous `pack` output
   - a written manifest the backend's own manifest parser refuses
+  - a build whose described declaration is refused (an assembly it needs that neither the build nor the plugin host provides, a newer `Reeve.PluginAbstractions` than the tool carries, several exported plugin types, a factory whose type id is not the manifest's, a declaration the backend would refuse), frameworks whose builds declare differently, and a written manifest over 1 MiB
   - a `config:` host token that a build's factory does not back (the [CLI reference](plugin-dev-cli.md#pack-publish-one-build-per-target-framework) lists each check)
 - **Signing.** One of `--key` and `--unsigned` is required. `pack` refuses to produce an unsigned manifest by accident, and `--unsigned` says so on stderr. `--key` signs each build and needs a signer label, `--signed-by` or a committed `signedBy`. `--signed-by` writes the manifest's `signedBy` label (a committed one is kept otherwise). The label is not part of the signed payload, but the host matches it against the label of the trusted key and flags a release whose label changed.
 - **Version.** `--version`, else the `GITHUB_REF_NAME` environment variable on a tag build (`GITHUB_REF_TYPE` is `tag`), else the manifest's `version`. A leading path (`cast/`) and a leading `v` are removed. The result is stamped as the assembly `Version` and `InformationalVersion`.

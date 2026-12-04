@@ -149,15 +149,22 @@ reeve-plugindev pack \
   `signedBy` is kept, and with neither, `--key` is refused. The host compares the label with the one on the trusted
   key and flags a release whose label differs from the previous one, so a repository that signs with the `reeve` key
   passes `--signed-by reeve` on every release.
-- After publishing, `pack` loads each build's entry assembly, as the backend's install gate does, and applies the
-  install check to the factory for the manifest's `pluginTypeId`. Each token in the manifest's `hosts` or the
-  factory's `RequestedHosts` must name exactly one `Text` or `Password` field of its `ConfigurationSchema`. Loading
+- `pack` needs `pluginTypeId` in the source manifest and publishes with `-p:ReeveDeclareOnBuild=false`, so a build step
+  that declares does not run inside it. After publishing and stripping each build it describes the entry assembly
+  with the pool host's describer, as `declare` does, and refuses what `declare` refuses (an assembly it does not ship
+  and the plugin host does not provide, a newer `Reeve.PluginAbstractions` than the tool's own, several exported plugin
+  types, a factory whose type id is not the manifest's, a describer failure, a declaration the readers refuse). Loading
   runs the build's code: its `IPluginRegistration`, the factory's properties and any static constructors they reach.
-  A build that references a newer `Reeve.PluginAbstractions` than the tool's own is refused before it is loaded, so
-  update `reeve-plugindev`. A refusal names the fault code (`UndeclaredField`, `AmbiguousField`,
-  `UnsupportedFieldType`, `ConflictingModes` for one field read as both a URL and a host, `NoFactory`,
-  `RegistrationFailed`, `Uninspectable`) and writes nothing to `--out`. A malformed token or an unknown mode is
-  refused as `invalid_manifest` by the manifest parser.
+- The builds of one release must declare the same thing. `pack` writes that declaration as the manifest's `declared`
+  section and refuses frameworks that differ, naming both and the member path of the first difference
+  (`factory.description`) but no value. The source manifest is never written.
+- The written manifest is parsed as the backend parses it. A problem in `declared` is refused as
+  `invalid_declaration`, and a manifest over 1 MiB, measured as written (indented), as `manifest_too_large`.
+- From the declared factory `pack` applies the install check to the manifest's `hosts` and the factory's
+  `RequestedHosts`: each token must name exactly one `Text` or `Password` field of its `ConfigurationSchema`. A refusal
+  names the fault code (`UndeclaredField`, `AmbiguousField`, `UnsupportedFieldType`, `ConflictingModes` for one field
+  read as both a URL and a host, `NoFactory` for a declaration without a factory) and writes nothing to `--out`. A
+  malformed token or an unknown mode is refused as `invalid_manifest` by the manifest parser.
 - The host's rules for tokens are in [config host tokens](../reference/plugins.md#config-host-tokens).
 - `--out` is created if absent and replaced only when it holds a previous `pack` output. Any other content makes
   `pack` refuse before it publishes. Every refusal exits with code 1. The
