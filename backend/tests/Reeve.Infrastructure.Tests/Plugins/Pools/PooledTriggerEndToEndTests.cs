@@ -65,7 +65,6 @@ public sealed class PooledTriggerEndToEndTests
         var first = await rig.Container.ReplicaAsync();
 
         var relaunched = await rig.KillAndAwaitRelaunchAsync();
-        await rig.SyncAsync();
         await probe.WaitForLineAsync("start", 2);
         await rig.SyncAsync();
 
@@ -83,21 +82,40 @@ public sealed class PooledTriggerEndToEndTests
         await using var rig = await PooledBlockEngineRig.StartLiveAsync();
         var live = rig.Live!;
         var probe = rig.NewProbe();
-        var gate = rig.NewGate();
-        var trigger = await rig.AddTriggerAsync(Firing, ("probe", probe.Path), ("fire", $"gate:{gate}"));
+        await rig.AddTriggerAsync(Firing, ("probe", probe.Path), ("fire", "start"), ("payload", "process"));
+        await rig.SyncAsync();
+        await live.WaitForRunsAsync(1);
+        live.StartSyncLoop();
+        var killed = await rig.Container.ReplicaAsync();
+
+        var relaunched = await rig.KillAndAwaitRelaunchAsync();
+        await live.WaitForRunsAsync(2);
+        await live.RunsFinishedAsync();
+        await rig.SyncAsync();
+
+        relaunched.ProcessId.Should().NotBe(killed.ProcessId);
+        live.Runs.Select(run => Convert.ToInt32(run.Fire!.Payload["process"])).Should().Equal(
+            [killed.ProcessId, relaunched.ProcessId],
+            "one run for the fire of each process, and the killed process made none after it was killed");
+        probe.Lines().Count(line => line == "stop").Should().Be(0, "the killed process never ran the old arm's stop");
+    }
+
+    [Fact]
+    public async Task A_fire_made_while_the_arm_is_stopping_starts_no_run()
+    {
+        await using var rig = await PooledBlockEngineRig.StartLiveAsync();
+        var live = rig.Live!;
+        var probe = rig.NewProbe();
+        await rig.AddTriggerAsync(Firing, ("probe", probe.Path), ("fire-stop", "true"));
         await rig.SyncAsync();
         await probe.WaitForLineAsync("start");
-        live.StartSyncLoop();
 
-        await rig.KillAndAwaitRelaunchAsync();
-        await probe.WaitForLineAsync("start", 2);
-        await rig.SyncAsync();
-        live.Runs.Should().BeEmpty("the gate is still closed");
-        PooledBlockEngineRig.Open(gate);
-        await live.WaitForRunsAsync(1);
+        await live.Runner.StopLeaderOwnedTriggersAsync().WaitAsync(PooledBlockEngineRig.Guard);
+        await probe.WaitForLineAsync("dispose");
         await live.RunsFinishedAsync();
 
-        live.Runs.Should().ContainSingle().Which.Fire!.TriggerId.Should().Be(trigger.TriggerId, "only the arm of the relaunched process fired");
+        probe.Lines().Should().ContainInOrder("start", "stop", "fired:0", "dispose");
+        live.Runs.Should().BeEmpty("the arm was marked stopped before the pool stopped it, so its fire was dropped");
     }
 
     [Fact]
@@ -107,7 +125,7 @@ public sealed class PooledTriggerEndToEndTests
         var live = rig.Live!;
         var probe = rig.NewProbe();
         var gate = rig.NewGate();
-        var trigger = await rig.AddTriggerAsync(GatedStart, ("probe", probe.Path), ("gate", gate));
+        var trigger = await rig.AddTriggerAsync(GatedStart, ("probe", probe.Path), ("gate", gate), ("fire", "true"));
 
         var pass = rig.SyncAsync();
         await probe.WaitForLineAsync("entered");
@@ -119,7 +137,9 @@ public sealed class PooledTriggerEndToEndTests
         probe.Lines().Should().Equal("entered");
         PooledBlockEngineRig.Open(gate);
         await probe.WaitForLineAsync("dispose");
-        probe.Lines().Should().Equal("entered", "started", "stop", "dispose");
+        probe.Lines().Should().Equal("entered", "started", "fired", "stop", "dispose");
+        await live.RunsFinishedAsync();
+        live.Runs.Should().BeEmpty("the fire of the abandoned start was dropped");
     }
 
     [Fact]
@@ -132,7 +152,7 @@ public sealed class PooledTriggerEndToEndTests
         var probes = new[] { rig.NewProbe(), rig.NewProbe() };
         foreach (var probe in probes)
         {
-            await rig.AddTriggerAsync(Firing, ("probe", probe.Path), ("shared", "true"));
+            await rig.AddTriggerAsync(Firing, ("probe", probe.Path), ("shared", "true"), ("watch-unload", "true"));
         }
 
         await rig.SyncAsync();
@@ -143,7 +163,11 @@ public sealed class PooledTriggerEndToEndTests
 
         foreach (var probe in probes)
         {
-            probe.Lines().Where(line => line is "start" or "stop" or "dispose").Should().Equal("start", "stop", "dispose", "start");
+            await probe.WaitForLineAsync("unloading");
+            var lines = probe.Lines();
+            lines.Where(line => line is "start" or "stop" or "dispose").Should().Equal("start", "stop", "dispose", "start");
+            lines.Count(line => line == "unloading").Should().Be(1, "the old context was unloaded once its last arm closed");
+            lines.ToList().IndexOf("unloading").Should().BeGreaterThan(lines.ToList().IndexOf("dispose"), "it was retired after its arm was disposed");
         }
 
         SharedLines(probes).Should().Equal("shared:1", "shared:1", "shared:2", "shared:2");

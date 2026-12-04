@@ -1,3 +1,4 @@
+using System.Runtime.Loader;
 using Reeve.PluginAbstractions;
 using ReeveWorkflow.Abstractions;
 
@@ -50,6 +51,11 @@ public sealed class PoolFiringTrigger(IReadOnlyDictionary<string, string> config
         if (Setting("shared") == "true")
         {
             Mark($"shared:{PoolSharedCounter.Next()}");
+        }
+
+        if (Setting("watch-unload") == "true" && Setting("probe") is { } unloadProbe)
+        {
+            AssemblyLoadContext.GetLoadContext(typeof(PoolFiringTrigger).Assembly)!.Unloading += new UnloadMark(unloadProbe).Mark;
         }
 
         if (Setting("start") == "throw")
@@ -160,6 +166,7 @@ public sealed class PoolFiringTrigger(IReadOnlyDictionary<string, string> config
         },
         "token" => new Dictionary<string, object?> { ["cancelled"] = lifetime.IsCancellationRequested },
         "indexed" => new Dictionary<string, object?> { ["index"] = index },
+        "process" => new Dictionary<string, object?> { ["process"] = Environment.ProcessId },
         _ => null,
     };
 
@@ -175,4 +182,9 @@ public sealed class PoolFiringTrigger(IReadOnlyDictionary<string, string> config
             File.AppendAllText(probe, line + "\n");
         }
     }
+}
+
+internal sealed class UnloadMark(string probe)
+{
+    public void Mark(AssemblyLoadContext _) => File.AppendAllText(probe, "unloading\n");
 }

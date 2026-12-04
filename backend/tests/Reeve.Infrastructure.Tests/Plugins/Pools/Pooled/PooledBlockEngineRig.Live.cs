@@ -77,22 +77,13 @@ internal sealed partial class PooledBlockEngineRig
     public async Task<PoolReplica> KillAndAwaitRelaunchAsync()
     {
         var killed = await Container.ReplicaAsync();
+        var launches = Container.Launcher.Launched.Count;
         var lost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         killed.Lost.Register(() => lost.TrySetResult());
         KillPool(killed);
         await lost.Task.WaitAsync(Guard);
-        using var bound = new CancellationTokenSource(Guard);
-        while (true)
-        {
-            var replica = await Container.ReplicaAsync();
-            if (replica.ReplicaId != killed.ReplicaId)
-            {
-                return replica;
-            }
-
-            bound.Token.ThrowIfCancellationRequested();
-            await Task.Yield();
-        }
+        await Container.Launcher.WaitForLaunchesAsync(launches + 1).WaitAsync(Guard);
+        return await Container.ReplicaAsync();
     }
 
     private sealed class ObservedReleases(IPooledScopes inner) : IPooledScopes
@@ -122,7 +113,7 @@ internal sealed class RecordingAuditSink : IPluginAuditSink
 {
     private readonly Lock gate = new();
     private readonly List<(string Action, object? Metadata)> entries = [];
-    private readonly List<(string Action, TaskCompletionSource Signal)> waiting = [];
+    private readonly List<(Func<string, bool> Matches, TaskCompletionSource Signal)> waiting = [];
 
     public IReadOnlyList<(string Action, object? Metadata)> Entries
     {
@@ -137,17 +128,19 @@ internal sealed class RecordingAuditSink : IPluginAuditSink
 
     public IReadOnlyList<string> Actions => [.. Entries.Select(entry => entry.Action)];
 
-    public Task WaitForAsync(string action)
+    public Task WaitForAsync(string action) => WaitForAsync(candidate => candidate == action);
+
+    public Task WaitForAsync(Func<string, bool> matches)
     {
         lock (gate)
         {
-            if (entries.Any(entry => entry.Action == action))
+            if (entries.Any(entry => matches(entry.Action)))
             {
                 return Task.CompletedTask;
             }
 
             var signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            waiting.Add((action, signal));
+            waiting.Add((matches, signal));
             return signal.Task.WaitAsync(PoolHostContainer.Guard);
         }
     }
@@ -159,7 +152,7 @@ internal sealed class RecordingAuditSink : IPluginAuditSink
         lock (gate)
         {
             entries.Add((action, metadata));
-            foreach (var entry in waiting.Where(entry => entry.Action == action).ToList())
+            foreach (var entry in waiting.Where(entry => entry.Matches(action)).ToList())
             {
                 waiting.Remove(entry);
                 entry.Signal.TrySetResult();

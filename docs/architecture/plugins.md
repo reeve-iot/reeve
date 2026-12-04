@@ -1746,14 +1746,16 @@ stand-in:
 | The registrar registers the trigger type from the pool's description, the runner arms it, and a fire starts a run with the payload the plugin sent | `An_armed_fixture_trigger_fires_a_run` |
 | The fires of one arm start their runs in the order the plugin made them | `Twenty_fires_start_runs_in_their_order` |
 | A killed pool is relaunched and the trigger is armed again by the next sync, without an unarmed alert | `Killing_the_pool_re_arms_the_trigger_after_the_relaunch_without_an_unarmed_alert` |
-| The process that was killed starts no run, and the arm of the relaunched process fires once | `No_fire_of_the_killed_process_starts_a_run` |
-| A start that outlasts the runner's bound times out there, and the pool stops and disposes the trigger when the start returns | `A_trigger_whose_start_hangs_times_out_in_the_runner_and_is_stopped_in_the_pool_when_it_returns` |
-| An update re-arms the trigger on the new assembly in a new context, and the old arms are stopped and disposed | `An_updated_assembly_s_trigger_is_re_armed_on_the_new_code_and_the_old_context_is_retired` |
+| After a kill the fires that start runs are the fire of the process that was killed, made before it died, and the fire of the relaunched process, made once; the killed process made no fire after its death | `No_fire_of_the_killed_process_starts_a_run` |
+| A fire the plugin makes while the backend stops its arm starts no run | `A_fire_made_while_the_arm_is_stopping_starts_no_run` |
+| A start that outlasts the runner's bound times out there, the pool stops and disposes the trigger when the start returns, and a fire the trigger makes right after its start returned starts no run | `A_trigger_whose_start_hangs_times_out_in_the_runner_and_is_stopped_in_the_pool_when_it_returns` |
+| An update re-arms the trigger on the new assembly in a new context, the old arms are stopped and disposed, and the old context is unloaded | `An_updated_assembly_s_trigger_is_re_armed_on_the_new_code_and_the_old_context_is_retired` |
 | An uninstall stops the arms, and the released type loads again with fresh statics | `An_uninstall_stops_the_arms_and_releases_the_type` |
 | An alert raised on the bus reaches the subscriber with every member, and the work it does after it returned reaches its granted facade | `A_raised_issue_reaches_the_fixture_subscriber_and_its_later_work_reaches_a_granted_facade` |
 | An issue raised by a pooled instance is answered while a subscriber delivery is parked | `An_issue_raised_by_a_pooled_instance_answers_while_a_subscriber_delivery_is_parked` |
 | After the pool was killed the next alert is delivered on the relaunched pool | `After_the_pool_is_killed_the_next_alert_is_delivered_on_the_relaunched_pool` |
 | A subscriber and a trigger of one assembly share one context and its statics | `A_static_a_subscriber_and_a_trigger_of_one_assembly_share_is_one_object` |
+| An alert still queued for a subscriber when the update replaces its slot reaches no class after the swap | `An_alert_queued_for_a_subscriber_the_update_replaces_reaches_no_class_after_the_swap` |
 
 The remaining contracts are proven on one side of the boundary, with the other side stood in for:
 
@@ -1763,7 +1765,10 @@ The remaining contracts are proven on one side of the boundary, with the other s
 | The pool arms, fires, stops and disposes a trigger, with its lifetime token, its payload rules and its stop order | `TriggerTypeEndpointsTests`, `PoolTriggerArmTests` |
 | The pool activates a subscriber by the in-process rules and delivers to it | `AlertTypeEndpointsTests` |
 | The backend's pooled trigger arms, stops, is lost and disposes, and a fire reaches the lane's context | `PooledTriggerPluginTests`, `TriggerHostEndpointsTests` |
+| The registrar registers, replaces, withdraws and refuses the subscribers of a pooled owner inside the commit of the swap | `PooledPartsSubscriberTests` |
 | The bus queues an alert per pooled subscriber, keeps its order, drops on a full queue and retires a slot's scope before its facade | `PooledAlertSubscriberTests`, `SystemAlertBusPooledSlotTests` |
+| A publish under a parked pooled delivery reaches the other slots at once, and no text of an alert is logged | `SystemAlertBusPooledSlotTests`, `PooledAlertSubscriberTests` |
+| A registration of a pooled owner at boot or late asks for a trigger sync at once | `PooledPartsRegistrarTests` |
 | A lost arm is stopped, disposed and started again in one pass | `TriggerLostArmTests` |
 
 ### The workflow trigger types of a pooled type are registered from the description

@@ -96,8 +96,29 @@ public sealed class PooledAlertSubscriberEndToEndTests
         probe.Lines().Should().Contain("shared:1");
 
         await rig.Live!.Bus.PublishAsync(PooledAlertRig.Alert("shared"));
-        await rig.Audit.WaitForAsync("subscriber.shared-2");
+        await rig.Audit.WaitForAsync(action => action.StartsWith("subscriber.shared-", StringComparison.Ordinal));
 
-        rig.Audit.Actions.Should().Contain("subscriber.shared-2", "the subscriber counted in the static the trigger counted in");
+        rig.Audit.Actions.Where(action => action.StartsWith("subscriber.shared-", StringComparison.Ordinal)).Should().Equal(
+            ["subscriber.shared-2"], "the subscriber counted in the static the trigger counted in, so both ran in one context");
+    }
+
+    [Fact]
+    public async Task An_alert_queued_for_a_subscriber_the_update_replaces_reaches_no_class_after_the_swap()
+    {
+        using var builds = new FixtureBuilds();
+        await using var rig = await PooledBlockEngineRig.StartLiveAsync((FixtureTypeId, builds.Copy("PluginForPool", appended: null)));
+        var bus = rig.Live!.Bus;
+        var newer = rig.Owner(FixtureTypeId, builds.Copy("PluginForPool", appended: [0]), "2.0.0");
+        var parked = rig.NewProbe();
+        await bus.PublishAsync(PooledAlertRig.Alert("wait-for-cancel", parked.Path));
+        await parked.WaitForLineAsync("entered");
+        await bus.PublishAsync(PooledAlertRig.Alert("audit", "queued"));
+
+        await rig.InstallPartsAsync(newer);
+        await parked.WaitForLineAsync("cancelled");
+        await bus.PublishAsync(PooledAlertRig.Alert("audit", "after"));
+        await rig.Audit.WaitForAsync("subscriber.after");
+
+        rig.Audit.Actions.Should().NotContain("subscriber.queued", "the alert waited behind the parked delivery of the replaced slot and was dropped with it");
     }
 }

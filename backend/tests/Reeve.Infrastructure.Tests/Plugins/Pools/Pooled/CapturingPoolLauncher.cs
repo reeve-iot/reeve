@@ -11,6 +11,7 @@ internal sealed class CapturingPoolLauncher : IPoolProcessLauncher
     private readonly List<IPoolProcess> launched = [];
     private readonly List<IPoolProcess> heldKills = [];
     private readonly TaskCompletionSource killRequested = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly List<(int Count, TaskCompletionSource Signal)> launchWaiters = [];
     private bool holdKills;
 
     public Task KillRequested => killRequested.Task;
@@ -50,12 +51,32 @@ internal sealed class CapturingPoolLauncher : IPoolProcessLauncher
         }
     }
 
+    public Task WaitForLaunchesAsync(int count)
+    {
+        lock (gate)
+        {
+            if (launched.Count >= count)
+            {
+                return Task.CompletedTask;
+            }
+
+            var signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            launchWaiters.Add((count, signal));
+            return signal.Task;
+        }
+    }
+
     public IPoolProcess Launch(PoolLaunchRequest request, Action<string> onOutputLine)
     {
         var process = new KillHoldingProcess(inner.Launch(request, onOutputLine), this);
         lock (gate)
         {
             launched.Add(process);
+            foreach (var waiter in launchWaiters.Where(waiter => launched.Count >= waiter.Count).ToList())
+            {
+                launchWaiters.Remove(waiter);
+                waiter.Signal.TrySetResult();
+            }
         }
 
         return process;

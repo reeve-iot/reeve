@@ -56,7 +56,6 @@ internal sealed partial class PooledBlockEngineRig : IAsyncDisposable
             GrantAuditToSubscribers();
         }
 
-
         var hostFactory = Substitute.For<IPluginHostServicesFactory>();
         hostFactory.CreateAsync(Arg.Any<PluginHostServicesContext>(), Arg.Any<CancellationToken>())
             .Returns(_ =>
@@ -161,7 +160,14 @@ internal sealed partial class PooledBlockEngineRig : IAsyncDisposable
         }
         catch
         {
-            await rig.DisposeAsync();
+            try
+            {
+                await rig.DisposeAsync();
+            }
+            catch (Exception)
+            {
+            }
+
             throw;
         }
     }

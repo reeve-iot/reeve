@@ -540,8 +540,9 @@ backend in these ways.
   a payload fits one call of about a mebibyte of JSON.
 - A fire that cannot be delivered, because the backend refused it, it is over the limit or its scope closed, is dropped
   and `FireAsync` returns normally with a Warning in the log, and only your own cancelled token is thrown on.
-- A fire made after a start of the backend, while your plugin's blocks are not registered yet, starts a run that is
-  skipped, not queued.
+- A fire made after a start of the backend starts a run that is skipped, not queued, until the backend has finished
+  registering the blocks, trigger types and alert subscribers of every pooled plugin, not only yours. A pooled plugin
+  whose description failed is registered later and is not waited for.
 - A trigger type id must be your plugin's own: an id that a built-in, WASM or in-process type or another plugin holds
   is refused for your plugin alone and its other trigger types are registered.
 - An update of your plugin restarts its armed triggers on the new version at the next sync, without a restart of the

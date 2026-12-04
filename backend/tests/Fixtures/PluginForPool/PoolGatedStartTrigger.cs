@@ -27,6 +27,18 @@ public sealed class PoolGatedStartTrigger(IReadOnlyDictionary<string, string> co
         Mark("entered");
         await Task.Run(() => FixtureGates.WaitForFile(config["gate"]), CancellationToken.None);
         Mark("started");
+        if (config.GetValueOrDefault("fire") == "true")
+        {
+            try
+            {
+                await context.FireAsync(null, null, CancellationToken.None);
+                Mark("fired");
+            }
+            catch (Exception exception)
+            {
+                Mark($"fire-threw:{exception.GetType().Name}");
+            }
+        }
     }
 
     public Task StopAsync(CancellationToken cancellationToken)

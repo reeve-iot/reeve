@@ -158,47 +158,53 @@ internal sealed class PooledLiveParts : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        var failures = new List<Exception>();
         await loopStop.CancelAsync();
         if (loop is not null)
         {
-            try
-            {
-                await loop.WaitAsync(Guard);
-            }
-            catch (TimeoutException)
-            {
-            }
+            await TearDownAsync("the sync loop", loop, failures);
         }
 
-        try
+        if (Runner is not null)
         {
-            await Task.WhenAll(Runner.StopLeaderOwnedTriggersAsync(), Runner.StopFeedDrivenTriggersAsync()).WaitAsync(Guard);
-        }
-        catch (TimeoutException)
-        {
+            await TearDownAsync("the runner's stop", Task.WhenAll(Runner.StopLeaderOwnedTriggersAsync(), Runner.StopFeedDrivenTriggersAsync()), failures);
         }
 
-        try
+        if (Dispatcher is not null)
         {
-            await Dispatcher.StopAndDisposeAsync().WaitAsync(Guard);
-        }
-        catch (TimeoutException)
-        {
+            await TearDownAsync("the dispatcher", Dispatcher.StopAndDisposeAsync(), failures);
         }
 
-        try
+        if (Bus is not null)
         {
-            await Bus.DisposeAsync().AsTask().WaitAsync(Guard);
-        }
-        catch (TimeoutException)
-        {
+            await TearDownAsync("the alert bus", Bus.DisposeAsync().AsTask(), failures);
         }
 
         loopStop.Dispose();
+        if (failures.Count > 0)
+        {
+            throw new AggregateException("The live parts did not tear down cleanly.", failures);
+        }
     }
 
     public static string ConfigurationJson(params (string Name, string Value)[] config) =>
         JsonSerializer.Serialize(config.ToDictionary(item => item.Name, item => item.Value));
+
+    private static async Task TearDownAsync(string step, Task work, List<Exception> failures)
+    {
+        try
+        {
+            await work.WaitAsync(Guard);
+        }
+        catch (TimeoutException)
+        {
+            failures.Add(new TimeoutException($"Tearing down {step} outlasted {Guard.TotalSeconds:0} s."));
+        }
+        catch (Exception exception)
+        {
+            failures.Add(exception);
+        }
+    }
 
     private void Record(StartedRun run)
     {
