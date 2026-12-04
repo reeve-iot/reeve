@@ -267,6 +267,11 @@ Fetch a gated capability from the bag and degrade when it is absent. Never catch
 
 `IOutputPluginLocator` is present in every facade and returns only the running output instances of your own plugin type: the instance's type, or the type your manifest declares for a type-level part such as an alert subscriber. A second plugin type exported from the same assembly is another type and is not returned, and the parts of an assembly installed without a manifest belong to its file name, so their locator returns nothing. To reach another plugin type, use `IPeerPluginInvoke`, which the `plugins.invoke` grant gates.
 
+In a pooled type the locator returns the running instances themselves, which live in the same pool process as your
+subscriber but in another load context: use them inside the delivery that located them and do not keep them, and
+cross to them only through SDK interfaces such as `INotificationSink`, never through a type of your own assembly. An
+instance pinned to another version of the type is returned too, so match by interface, not by a concrete type.
+
 `IHostTlsTrust` is also baseline. A plugin that opens its own TLS connection passes its `ValidationCallback` (or `IsTrusted`, for a client that takes a predicate), so the connection trusts the system roots and then the operator's `Tls__TrustedCaCertificates` list. A wrong host name is never rescued by the list. The `http.outbound` client already applies it.
 
 ### Connection ownership

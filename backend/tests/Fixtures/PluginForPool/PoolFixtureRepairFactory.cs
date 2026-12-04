@@ -23,7 +23,7 @@ public sealed class PoolFixtureRepairFactory : IPluginFactory, IRepairFlowFactor
     }
 }
 
-public sealed class PoolFixtureRepairPlugin(string value) : IReevePlugin
+public sealed class PoolFixtureRepairPlugin(string value) : IReevePlugin, IOutputPlugin
 {
     private int reads;
 

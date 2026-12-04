@@ -10,7 +10,7 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.PluginHost.Types;
 
-public sealed partial class PoolTypeHost(IPoolCaller host, TimeProvider timeProvider, ILoggerFactory loggerFactory) : IAsyncDisposable, IPoolTypeClaims
+public sealed partial class PoolTypeHost(IPoolCaller host, PoolInstanceHost instances, TimeProvider timeProvider, ILoggerFactory loggerFactory) : IAsyncDisposable, IPoolTypeClaims
 {
     private readonly object gate = new();
     private readonly Dictionary<Guid, PoolTypeScope> scopes = [];
@@ -168,7 +168,7 @@ public sealed partial class PoolTypeHost(IPoolCaller host, TimeProvider timeProv
         }
 
         var identity = new HostCallIdentity(request.SubjectId, request.BindingId, PoolOwners.Type(grant.PluginTypeId), ForInstance: false);
-        var services = new PoolHostServices(identity, grant, host, timeProvider, loggerFactory);
+        var services = new PoolHostServices(identity, grant, host, timeProvider, loggerFactory, new PoolOutputPluginLocator(instances, grant.PluginTypeId));
         List<PoolTypeContext> retired = [];
         try
         {

@@ -44,6 +44,10 @@ internal sealed partial class PoolInstance(
 
     public IPluginFactory Factory => factory;
 
+    public bool IsRunning => Volatile.Read(ref lifecycle) == Started;
+
+    public IOutputPlugin? OutputPlugin => plugin as IOutputPlugin;
+
     public IPeerCallHandler PeerHandler =>
         Has(InstanceContracts.PeerCalls) && plugin is IPeerCallHandler handler ? handler : throw CapabilityMissing();
 

@@ -110,6 +110,8 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
 
     internal IReadOnlyCollection<Guid> InstanceIds => slots.Keys.ToArray();
 
+    internal IReadOnlyList<PoolInstanceSlot> SlotsSnapshot() => slots.Values.ToArray();
+
     internal PoolHostServices? HostServicesOf(Guid instanceId) =>
         slots.TryGetValue(instanceId, out var slot) ? slot.TryHostServices() : null;
 
@@ -260,7 +262,13 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
                 throw new PoolCallException(PluginCallCodes.PluginFailed, "The pool is shutting down and creates no instances.");
             }
 
-            var services = new PoolHostServices(new HostCallIdentity(request.InstanceId, request.BindingId, PoolOwners.Instance(request.InstanceId), true), request.Grant, host, timeProvider, loggerFactory);
+            var services = new PoolHostServices(
+                new HostCallIdentity(request.InstanceId, request.BindingId, PoolOwners.Instance(request.InstanceId), true),
+                request.Grant,
+                host,
+                timeProvider,
+                loggerFactory,
+                new PoolOutputPluginLocator(this, request.Grant.PluginTypeId));
             PoolInstance instance;
             try
             {

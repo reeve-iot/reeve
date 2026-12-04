@@ -21,7 +21,7 @@ internal sealed partial class PoolFacades : IAsyncDisposable
     private bool disposed;
     private bool published;
 
-    public PoolFacades(HostCallIdentity identity, ScopeGrant grant, HostCalls calls, TimeProvider timeProvider, ILogger logger, ILogger? pluginLogger = null)
+    public PoolFacades(HostCallIdentity identity, ScopeGrant grant, HostCalls calls, TimeProvider timeProvider, ILogger logger, ILogger? pluginLogger = null, IOutputPluginLocator? outputPlugins = null)
     {
         RequireProxySettings(grant);
         granted = grant.Facades.ToHashSet(StringComparer.Ordinal);
@@ -39,6 +39,11 @@ internal sealed partial class PoolFacades : IAsyncDisposable
         Add<IWorkloadEndpointResolver>(HostFacades.WorkloadEndpoints, () => new PoolWorkloadEndpointResolver(identity.SubjectId, calls));
         Add<IPeerPluginInvoke>(HostFacades.Peers, () => new PoolPeerInvoke(identity.SubjectId, calls));
         Add<IPluginConnectionOwnership>(HostFacades.ConnectionOwnership, () => new PoolConnectionOwnership(identity.SubjectId, calls, timeProvider, logger, published));
+        if (outputPlugins is not null)
+        {
+            AddUngranted(outputPlugins);
+        }
+
         PoolEgressFacades.Register(this, identity, grant, calls, timeProvider, pluginLogger ?? logger);
         Add<IObjectStorageAccess>(HostFacades.Storage, () => new PoolObjectStorageAccess(new PoolObjectStorage(identity.SubjectId, calls, timeProvider)));
         if (identity.ForInstance)
@@ -66,7 +71,7 @@ internal sealed partial class PoolFacades : IAsyncDisposable
         IReevePlugin? attachTo = null;
         lock (gate)
         {
-            if (!registrations.TryGetValue(typeof(T), out var registration) || !granted.Contains(registration.FacadeName))
+            if (!registrations.TryGetValue(typeof(T), out var registration) || (registration.FacadeName is not null && !granted.Contains(registration.FacadeName)))
             {
                 return null;
             }
@@ -197,9 +202,13 @@ internal sealed partial class PoolFacades : IAsyncDisposable
     [LoggerMessage(Level = LogLevel.Error, Message = "The facade stub {StubType} failed to dispose.")]
     private static partial void LogStubDisposeFailed(ILogger logger, Exception exception, string stubType);
 
-    private sealed class Registration(string facadeName, Func<object> create)
+    private void AddUngranted<T>(T instance)
+        where T : class =>
+        registrations.Add(typeof(T), new Registration(null, () => instance));
+
+    private sealed class Registration(string? facadeName, Func<object> create)
     {
-        public string FacadeName { get; } = facadeName;
+        public string? FacadeName { get; } = facadeName;
 
         public object? Stub { get; set; }
 

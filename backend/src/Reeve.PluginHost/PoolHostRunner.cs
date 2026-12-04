@@ -85,7 +85,7 @@ public sealed partial class PoolHostRunner
 
         using var caller = new GatedPoolCaller(session, timeProvider);
         await using var instances = new PoolInstanceHost(caller, timeProvider, loggerFactory);
-        await using var types = new PoolTypeHost(caller, timeProvider, loggerFactory);
+        await using var types = new PoolTypeHost(caller, instances, timeProvider, loggerFactory);
         instances.Register(session);
         foreach (var endpoints in endpointSets)
         {

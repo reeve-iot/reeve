@@ -2280,10 +2280,11 @@ it. The backend names the gated facades the host services of the binding hold in
 the instance or opens the scope. `TryGet<T>()` in the pool answers the stub registered for `T` when its facade name is
 among them and `null` when it is not, so a facade the grant does not hold reads the same in the pool as in the backend.
 The pool creates a stub at the first call, answers the same object afterwards and disposes it with the host services.
-The interface `IOutputPluginLocator` is not carried: `TryGet<T>()` answers `null` for it whatever the grant, and a type
-that needs it is not listed. `IHostTlsTrust` (facade `tls.trust`) is carried for every binding whose backend host
-services hold the interface, and `IHttpEgress` only when the grant holds `http.outbound`, as [a pooled plugin's HTTP
-egress](#a-pooled-plugins-http-egress) describes; their four `host.*` targets are not in the table below.
+The interface `IOutputPluginLocator` needs no grant and is answered by the pool itself for an instance and for a type
+scope: it reads the pool's instance table at each call and returns the plugin objects of the running instances of the
+caller's own plugin type, an instance pinned to another version of the type included. `IHostTlsTrust` (facade
+`tls.trust`) is carried for every binding whose backend host services hold the interface, and `IHttpEgress` only when
+the grant holds `http.outbound`, as [a pooled plugin's HTTP egress](#a-pooled-plugins-http-egress) describes; their four `host.*` targets are not in the table below.
 `IObjectStorageAccess` is carried when the grant holds `storage`, as [handles and object
 storage](#a-pooled-instances-handles-and-object-storage), and the device state feeds of `IDeviceReadAccess` are carried,
 as [subscriptions held in the backend](#a-pooled-instances-device-state-feeds). `IPluginConnectionOwnership` is carried
@@ -2306,6 +2307,7 @@ backend](#a-pooled-plugin-holds-its-connection-lease-through-the-backend) descri
 | `peers` | `IPeerPluginInvoke` | `peers.list`, `peers.invoke` |
 | `storage` | `IObjectStorageAccess` | `storage.exists`, `storage.metadata`, `storage.delete`, `storage.limits`, `storage.put`, `storage.read.*`, `storage.write.*`, `storage.list.*`, `storage.close` ([handles and object storage](#a-pooled-instances-handles-and-object-storage)) |
 | `connection.ownership` | `IPluginConnectionOwnership` | `lease.acquire`, `lease.check`, `lease.release`, `holder.command`, `holder.typed-command`, `holder.resync` |
+| none | `IOutputPluginLocator` | none: the pool answers it from its own instances, proven in `PooledAlertSubscriberEndToEndTests` |
 
 Every instance holds `workloads.endpoints`; the other facades follow the grant, and `connection.ownership` needs no
 permission and belongs to an instance only: the grant of a [type

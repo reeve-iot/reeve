@@ -39,16 +39,6 @@ public sealed class PoolHostServicesTests
     }
 
     [Fact]
-    public async Task TryGet_answers_null_for_an_interface_the_pool_does_not_carry()
-    {
-        await using var services = NewServices(AllFacadeNames);
-        IPluginHostServices host = services;
-
-        host.TryGet<IOutputPluginLocator>().Should().BeNull();
-        host.Has<IOutputPluginLocator>().Should().BeFalse();
-    }
-
-    [Fact]
     public async Task TryGet_answers_the_tls_trust_when_the_request_names_it_and_calls_nothing()
     {
         await using var services = NewServices([HostFacades.TlsTrust]);
