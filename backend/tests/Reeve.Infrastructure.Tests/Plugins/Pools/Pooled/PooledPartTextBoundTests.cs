@@ -74,6 +74,26 @@ public sealed class PooledPartTextBoundTests : IDisposable
     }
 
     [Fact]
+    public async Task A_null_element_in_a_described_list_refuses_that_part_alone()
+    {
+        var owner = rig.Owner();
+        rig.Types.Parts = (_, _, _) => Task.FromResult(new PluginPartsDescriptor(
+            [PooledPartsRig.FixtureBlock("pool-fixture.echo"), null!, PooledPartsRig.FixtureBlock("pool-fixture.echo") with { BlockTypeId = "pool-fixture.hollow", Inputs = [null!] }],
+            [Described(GoodId), null!, Described(BadId) with { ConfigurationSchema = [null!] }],
+            [new AlertSubscriberDescriptor("Good"), null!]));
+
+        var described = await rig.Registrar().DescribeAsync(owner, CancellationToken.None);
+
+        described.Refusal.Should().BeNull();
+        described.BlockRefusal.Should().BeNull();
+        described.Blocks.Select(block => block.BlockTypeId).Should().Equal("pool-fixture.echo");
+        described.Triggers.Select(trigger => trigger.TriggerTypeId).Should().Equal(GoodId);
+        described.AlertSubscribers.Should().Equal("Good");
+        described.Refused.Should().BeEquivalentTo("(null entry)", "pool-fixture.hollow");
+        rig.Log.At(LogLevel.Error).Should().HaveCount(5);
+    }
+
+    [Fact]
     public void Every_text_member_of_the_trigger_description_has_a_position()
     {
         var covered = Positions.Select(position => position.Key).Append("AlertSubscriberDescriptor.TypeName").ToHashSet();

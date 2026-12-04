@@ -112,6 +112,15 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
         var refused = new List<string>();
         foreach (var descriptor in parts.Blocks)
         {
+            if (descriptor is null)
+            {
+                logger.LogError(
+                    "Refusing a pooled block of '{PluginTypeId}': the description carries a null entry. The plugin's other blocks load.",
+                    owner.PluginTypeId);
+                refused.Add("(null entry)");
+                continue;
+            }
+
             var blockTypeId = Cut(descriptor.BlockTypeId ?? "(no id)");
             if (SharedPortName(descriptor) is { } shared)
             {
@@ -161,7 +170,7 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
     public PooledTriggerSwap? PrepareTriggerRemoval(string pluginTypeId, string? version) =>
         triggerRegistry.OwnedBy(pluginTypeId).Count == 0
             ? null
-            : new PooledTriggerSwap(pluginTypeId, version, [], refusal: false, triggerRegistry, triggerReloader, logger);
+            : new PooledTriggerSwap(pluginTypeId, version, [], triggerRegistry, triggerReloader, logger);
 
     public void Forget(string pluginTypeId)
     {
@@ -254,7 +263,7 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
             .ToArray();
         var triggers = triggerFactories.Length == 0 && triggerRegistry.OwnedBy(owner.PluginTypeId).Count == 0
             ? null
-            : new PooledTriggerSwap(owner.PluginTypeId, version, triggerFactories, refusal: false, triggerRegistry, triggerReloader, logger);
+            : new PooledTriggerSwap(owner.PluginTypeId, version, triggerFactories, triggerRegistry, triggerReloader, logger);
         return (new PreparedPooledParts(blocks, triggers, subscribers), false);
     }
 
@@ -263,7 +272,7 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
             NativeBlockSwap.PooledRefusal(owner.PluginTypeId, version, refusal, declared, blockRegistry, ledger, records, logger, retiresOwnedBlocks: true),
             triggerRegistry.OwnedBy(owner.PluginTypeId).Count == 0
                 ? null
-                : new PooledTriggerSwap(owner.PluginTypeId, version, [], refusal: true, triggerRegistry, triggerReloader, logger),
+                : new PooledTriggerSwap(owner.PluginTypeId, version, [], triggerRegistry, triggerReloader, logger),
             PrepareSubscribers(owner, version, [], declared, refusal));
 
     private NativeAlertSubscriberSwap? PrepareSubscribers(
@@ -415,6 +424,14 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
         var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var descriptor in descriptors)
         {
+            if (descriptor is null)
+            {
+                logger.LogError(
+                    "Refusing a pooled trigger type of '{PluginTypeId}': the description carries a null entry. The plugin's other trigger types are registered.",
+                    owner.PluginTypeId);
+                continue;
+            }
+
             var triggerTypeId = Cut(descriptor.TriggerTypeId ?? "(no id)");
             if (TextRefusal(TextsOf(descriptor)) is { } textRefusal)
             {
@@ -443,6 +460,14 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
         var accepted = new List<string>();
         foreach (var descriptor in descriptors)
         {
+            if (descriptor is null)
+            {
+                logger.LogError(
+                    "Refusing a pooled alert subscriber of '{PluginTypeId}': the description carries a null entry. The plugin's other alert subscribers are registered.",
+                    owner.PluginTypeId);
+                continue;
+            }
+
             if (descriptor.TypeName is not null && accepted.Contains(descriptor.TypeName, StringComparer.Ordinal))
             {
                 logger.LogError(
@@ -497,6 +522,12 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
         yield return descriptor.Description;
         foreach (var field in descriptor.ConfigurationSchema)
         {
+            if (field is null)
+            {
+                yield return null;
+                continue;
+            }
+
             yield return field.Name;
             yield return field.Label;
             if (field.DefaultValue is { } defaultValue)
@@ -511,6 +542,12 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
 
             foreach (var option in field.Options ?? [])
             {
+                if (option is null)
+                {
+                    yield return null;
+                    continue;
+                }
+
                 yield return option.Value;
                 yield return option.Label;
             }
@@ -518,6 +555,12 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
 
         foreach (var field in descriptor.FirePayloadSchema)
         {
+            if (field is null)
+            {
+                yield return null;
+                continue;
+            }
+
             yield return field.Name;
             yield return field.Type;
             yield return field.Description;
@@ -547,6 +590,12 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
 
         foreach (var field in descriptor.ConfigurationSchema)
         {
+            if (field is null)
+            {
+                yield return null;
+                continue;
+            }
+
             yield return field.Name;
             yield return field.Label;
             if (field.DefaultValue is { } defaultValue)
@@ -567,6 +616,12 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
 
         foreach (var parameter in descriptor.TypeParameters)
         {
+            if (parameter is null)
+            {
+                yield return null;
+                continue;
+            }
+
             yield return parameter.Name;
             foreach (var constraint in parameter.Constraints)
             {
@@ -576,6 +631,12 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
 
         foreach (var canvas in descriptor.SubCanvases)
         {
+            if (canvas is null)
+            {
+                yield return null;
+                continue;
+            }
+
             yield return canvas.Name;
             foreach (var text in canvas.Inputs.Concat(canvas.Outputs).SelectMany(TextsOf))
             {
@@ -584,8 +645,14 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
         }
     }
 
-    private static IEnumerable<string?> TextsOf(BlockPortDescriptor port)
+    private static IEnumerable<string?> TextsOf(BlockPortDescriptor? port)
     {
+        if (port is null)
+        {
+            yield return null;
+            yield break;
+        }
+
         yield return port.Name;
         yield return port.DisplayName;
         yield return port.Type;
@@ -596,6 +663,12 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
 
         foreach (var variable in port.ScopeVariables)
         {
+            if (variable is null)
+            {
+                yield return null;
+                continue;
+            }
+
             yield return variable.Name;
             yield return variable.Type;
         }
@@ -603,8 +676,9 @@ internal sealed class PooledPartsRegistrar : IWorkflowBootHold
 
     private static string? SharedPortName(BlockTypeDescriptor descriptor) =>
         descriptor.Inputs
+            .Where(input => input is not null)
             .Select(input => input.Name)
-            .FirstOrDefault(name => descriptor.Outputs.Any(output => string.Equals(output.Name, name, StringComparison.Ordinal)));
+            .FirstOrDefault(name => descriptor.Outputs.Any(output => output is not null && string.Equals(output.Name, name, StringComparison.Ordinal)));
 
     private static async Task WaitForLossAsync(PoolReplica replica, CancellationToken cancellationToken)
     {

@@ -258,8 +258,10 @@ public sealed class PooledPluginEndToEndTests : PooledManagerTestBase, IAsyncLif
                 restarted.TrySetResult(result);
                 return result;
             });
-        var recovery = container.NewLossRecovery(observingManager);
+        var observed = new ObservedReplicas(container.Supervisor);
+        var recovery = container.NewLossRecovery(observingManager, observed);
         await recovery.StartAsync(CancellationToken.None);
+        await observed.FirstServedAsync(HangGuard);
 
         container.Launcher.KillAll();
 

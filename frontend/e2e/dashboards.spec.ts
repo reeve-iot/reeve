@@ -14,7 +14,7 @@ test.describe('Dashboards', () => {
     const api = await newApiContext(baseRequest)
     const virtual = await newVirtualDevicesContext(baseRequest)
     const suffix = `${RUN_ID}-r${testInfo.retry}-dash`
-    await resetDatabase(api)
+    await resetDatabase(api, { awaitFreshSession: true })
 
     await resetVirtualDevices(virtual)
     const sourceId = `e2e-dash-light-${suffix}`
@@ -152,7 +152,7 @@ test.describe('Dashboards', () => {
     const api = await newApiContext(baseRequest)
     const virtual = await newVirtualDevicesContext(baseRequest)
     const suffix = `${RUN_ID}-r${testInfo.retry}-dash`
-    await resetDatabase(api)
+    await resetDatabase(api, { awaitFreshSession: true })
 
     await resetVirtualDevices(virtual)
     const sourceId = `e2e-scene-light-${suffix}`

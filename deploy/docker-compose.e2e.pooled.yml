@@ -1,0 +1,5 @@
+services:
+  backend:
+    environment:
+      - Plugins__Pools__Default__Types__0=virtual-devices
+      - Plugins__Pools__Default__Types__1=notifications

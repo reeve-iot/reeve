@@ -1131,8 +1131,8 @@ public sealed class PluginManagementService(
             {
                 pluginRegistry.Unregister(trimmedTypeId);
                 pluginRegistry.ClearInstanceless(trimmedTypeId);
-                retirement = blockRetirements?.Begin(trimmedTypeId);
                 pooledTypeRelease?.Release(trimmedTypeId);
+                retirement = blockRetirements?.Begin(trimmedTypeId);
             }
 
             runtimeRecords.ForgetPartSwaps(trimmedTypeId);

@@ -28,6 +28,8 @@ internal sealed class PoolHostContainer : IAsyncDisposable
 {
     public static readonly TimeSpan Guard = TimeSpan.FromSeconds(60);
 
+    public static readonly TimeSpan RestartDelay = TimeSpan.FromMilliseconds(100);
+
     private readonly ServiceProvider provider;
     private readonly List<PoolLossRecovery> recoveries = [];
     private bool started;
@@ -108,7 +110,7 @@ internal sealed class PoolHostContainer : IAsyncDisposable
         services.Configure<PluginPoolsOptions>(pools =>
         {
             pools.Default.HostPath = Path.Combine(AppContext.BaseDirectory, DefaultPoolOptions.HostFileName);
-            pools.Default.RestartDelay = TimeSpan.FromMilliseconds(100);
+            pools.Default.RestartDelay = RestartDelay;
             pools.Default.HeartbeatSeconds = options.HeartbeatSeconds;
             pools.Default.Types = [.. options.Types];
         });

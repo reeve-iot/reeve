@@ -517,6 +517,92 @@ public sealed class PluginInstallBroadcasterTests
     }
 
     [Fact]
+    public async Task A_registration_that_committed_before_a_peer_uninstall_has_its_block_retired_by_the_sweep()
+    {
+        var hangGuard = TimeSpan.FromSeconds(60);
+        const string blockTypeId = "pool-fixture.echo";
+        using var root = new InstallRootFixture("orphan-driver");
+        var state = new TestTombstoneReader("orphan-driver");
+        using var rig = new Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.PooledPartsRig("orphan-driver");
+        rig.Types.Parts = (_, _, _) => Task.FromResult(
+            Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.PooledPartsRig.Parts(
+                Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.PooledPartsRig.FixtureBlock(blockTypeId)));
+        var registrar = rig.Registrar([rig.Owner("orphan-driver")]);
+        var liveRuns = new Reeve.Tests.Shared.TestBlockRetirements.ScriptedLiveRuns([]) { Gate = new TaskCompletionSource() };
+        var records = Reeve.Tests.Shared.TestPluginRuntimeRecords.Create();
+        var retirements = Reeve.Tests.Shared.TestBlockRetirements.Create(rig.Blocks, records, liveRuns, gate: rig.Gate);
+        var removed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        records.Changed += typeId =>
+        {
+            if (records.Read(typeId).Retirement?.Result == BlockRetirementResult.Removed)
+                removed.TrySetResult();
+        };
+        var broadcaster = UninstallSweepBroadcaster(root, state, records, rig, retirements, registrar);
+
+        await registrar.RegisterAtBootAsync(CancellationToken.None).WaitAsync(hangGuard);
+        rig.Blocks.Find(blockTypeId).Should().NotBeNull("the registration committed before the sweep began");
+        await Sweep(broadcaster, state).WaitAsync(hangGuard);
+
+        retirements.RetiringOwnerOf(blockTypeId).Should().Be("orphan-driver");
+        liveRuns.Gate.SetResult();
+        await removed.Task.WaitAsync(hangGuard);
+        rig.Blocks.Find(blockTypeId).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_registration_still_describing_when_a_peer_uninstall_ends_registers_nothing_of_the_type()
+    {
+        var hangGuard = TimeSpan.FromSeconds(60);
+        const string blockTypeId = "pool-fixture.echo";
+        using var root = new InstallRootFixture("orphan-driver");
+        var state = new TestTombstoneReader("orphan-driver");
+        using var rig = new Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.PooledPartsRig("orphan-driver");
+        var describing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var describeMayEnd = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Types.Parts = async (_, _, _) =>
+        {
+            describing.TrySetResult();
+            await describeMayEnd.Task.WaitAsync(hangGuard);
+            return Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.PooledPartsRig.Parts(
+                Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.PooledPartsRig.FixtureBlock(blockTypeId));
+        };
+        var registrar = rig.Registrar([rig.Owner("orphan-driver")]);
+        var records = Reeve.Tests.Shared.TestPluginRuntimeRecords.Create();
+        var retirements = Reeve.Tests.Shared.TestBlockRetirements.Create(
+            rig.Blocks, records, new Reeve.Tests.Shared.TestBlockRetirements.ScriptedLiveRuns([]), gate: rig.Gate);
+        var broadcaster = UninstallSweepBroadcaster(root, state, records, rig, retirements, registrar);
+
+        var registration = Task.Run(() => registrar.RegisterAtBootAsync(CancellationToken.None));
+        await describing.Task.WaitAsync(hangGuard);
+        await Sweep(broadcaster, state).WaitAsync(hangGuard);
+        describeMayEnd.SetResult();
+        await registration.WaitAsync(hangGuard);
+
+        rig.Blocks.Find(blockTypeId).Should().BeNull("the owner was forgotten before the describe ended");
+        retirements.RetiringOwnerOf(blockTypeId).Should().BeNull();
+    }
+
+    private PluginInstallBroadcaster UninstallSweepBroadcaster(
+        InstallRootFixture root,
+        TestTombstoneReader state,
+        PluginRuntimeRecords records,
+        Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.PooledPartsRig rig,
+        Reeve.Infrastructure.Plugins.NativeBlockRetirements retirements,
+        Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsRegistrar registrar)
+    {
+        var wasm = Substitute.For<IWasmRegistryReconciler>();
+        wasm.IsRegisteredFromDirectory("orphan-driver", root.TypeDirectory).Returns(true);
+        var deleter = Substitute.For<IPluginInstalledArtifactDeleter>();
+        deleter.TryDeleteInstalledArtifactsBefore("orphan-driver", Arg.Any<DateTimeOffset>()).Returns(1);
+        var release = rig.Release(
+            rig.Types, new Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.RecordingScopes(), registrar,
+            NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeRelease>.Instance);
+        return Build(reconciler: wasm, scopeFactory: ScopeFactoryWithTombstoneReader(state),
+            lockProvider: GrantingLockProvider(), artifactDeleter: deleter, pluginsOptions: root.Options, runtimeRecords: records,
+            activationGate: rig.Gate, blockRetirements: retirements, pooledTypeRelease: release);
+    }
+
+    [Fact]
     public async Task A_sweep_whose_lock_was_lost_deletes_nothing_and_asks_to_be_retried()
     {
         using var root = new InstallRootFixture("orphan-driver");

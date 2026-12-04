@@ -25,7 +25,7 @@ internal sealed class PooledTriggerPlugin(
     private int lost;
     private int disposalStarted;
 
-    public bool IsLost => Volatile.Read(ref lost) != 0;
+    public bool IsLost => Volatile.Read(ref lost) != 0 || (Volatile.Read(ref retired) == 0 && scope is { IsRunning: false });
 
     public async Task StartAsync(TriggerContext context, CancellationToken cancellationToken)
     {

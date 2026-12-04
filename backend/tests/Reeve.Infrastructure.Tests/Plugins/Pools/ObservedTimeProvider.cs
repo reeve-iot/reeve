@@ -8,7 +8,18 @@ internal sealed class ObservedTimeProvider : FakeTimeProvider
 
     private readonly object gate = new();
     private readonly Dictionary<TimeSpan, int> created = [];
+    private readonly Dictionary<TimeSpan, DisposalHold> holds = [];
     private readonly List<(TimeSpan DueTime, int Count, TaskCompletionSource Signal)> waiters = [];
+
+    public IDisposable HoldTimerDisposal(TimeSpan dueTime)
+    {
+        lock (gate)
+        {
+            var hold = new DisposalHold();
+            holds[dueTime] = hold;
+            return hold;
+        }
+    }
 
     public int CreatedCount(TimeSpan dueTime)
     {
@@ -54,8 +65,30 @@ internal sealed class ObservedTimeProvider : FakeTimeProvider
                 waiters.Remove(waiter);
                 waiter.Signal.TrySetResult();
             }
-        }
 
-        return timer;
+            return holds.TryGetValue(dueTime, out var hold) ? new HeldTimer(timer, hold) : timer;
+        }
+    }
+
+    private sealed class DisposalHold : IDisposable
+    {
+        private readonly TaskCompletionSource released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Released => released.Task;
+
+        public void Dispose() => released.TrySetResult();
+    }
+
+    private sealed class HeldTimer(ITimer inner, DisposalHold hold) : ITimer
+    {
+        public bool Change(TimeSpan dueTime, TimeSpan period) => inner.Change(dueTime, period);
+
+        public void Dispose() => inner.Dispose();
+
+        public async ValueTask DisposeAsync()
+        {
+            await hold.Released.WaitAsync(HangGuard);
+            await inner.DisposeAsync();
+        }
     }
 }

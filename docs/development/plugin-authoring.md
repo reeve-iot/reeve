@@ -339,7 +339,8 @@ the pool is lost the viewer of each open session is sent one `End` signal with t
 subscribers of a pooled type do not load in the backend: the pool describes them and each runs in a type scope of the
 pool, built from the host services, a logger factory and a logger only. The bus queues an alert for it instead of
 awaiting the subscriber, so `PublishAsync` has returned before the subscriber ran, order per subscriber is kept, and an
-alert is lost when the pool is down, 64 alerts already wait or the slot is replaced while they wait. Its trigger types
+alert is lost when no pool replica is published within 30 seconds of its turn, 64 alerts already wait or the slot is
+replaced while they wait. Its trigger types
 are registered in the backend from the pool's description, under the rule that the id of a trigger type is its plugin's
 own (see [Triggers](../reference/automation-and-workflows.md#triggers)), and its triggers (see [triggers of a pooled
 type](#triggers-of-a-pooled-type)), workflow blocks (see [blocks of a pooled type](#blocks-of-a-pooled-type)),
@@ -573,9 +574,11 @@ backend in these ways.
 - Your `ILogger` is the only host service of the scope: there is no facade, no egress gate and no other capability, as
   in a WASM trigger, and its category is `WorkflowTrigger.<plugin type id>`. A client your trigger builds itself reaches
   the network from the pool process, as it does from the backend.
-- The runner gives your `StartAsync` its usual 5 s. With no pool running the arm fails at once, and a pool that
-  restarts has each of its triggers armed again with a new `Create` and `StartAsync`, without an alert while it comes
-  back. A `StartAsync` that never returns is tried again at every pass and each try stays in the pool until it restarts.
+- The runner gives your `StartAsync` its usual 5 s, and in a pool they also cover the opening of your scope, so the
+  first arm after a pool restart, which loads your assembly in the new process, can run out of them and is tried again
+  at the next pass. With no pool running the arm fails at once, and a pool that restarts has each of its triggers armed
+  again with a new `Create` and `StartAsync`, without an alert while it comes back. A `StartAsync` that never returns is
+  tried again at every pass and each try stays in the pool until it restarts.
 - After a pool restart the old trigger's `StopAsync` is never called, because its process died, and the new trigger is
   created and started without it. Whatever your `StartAsync` registers elsewhere, such as a subscription at a remote
   service, must tolerate being registered a second time.
@@ -605,7 +608,10 @@ these ways.
 - Delivery is queued: `PublishAsync` returns before your subscriber ran, and the alerts of one subscriber reach it in
   the order they were raised.
 - At most 64 alerts wait for one subscriber, and one delivery has 30 seconds.
-- An alert raised while the pool is down, while the queue is full or while the subscriber is replaced does not reach it.
+- An alert raised before a pool replica is published waits for one, up to 30 seconds once it is next in line, and is
+  dropped after that. An alert raised while the queue is full or while the subscriber is replaced does not reach it.
+- An alert reaches your subscriber at most once: a delivery that was running when the pool died, one that threw and one
+  that took longer than 30 seconds are not repeated.
 - The constructor is chosen as in the backend, from the host services, a logger factory and a logger, and both loggers
   write under the category of the alert bus whatever category your class asks for.
 - A subscriber that is disposable is disposed when its slot is replaced or withdrawn, which the backend never does to

@@ -19,6 +19,11 @@ internal sealed class TriggerHostEndpoints(HostEndpoints endpoints, PooledTrigge
 
     private async Task<PoolEmpty> FireAsync(PooledBinding binding, TriggerFireRequest request, CancellationToken cancellationToken)
     {
+        if (request.FireKey is { Length: > PoolCallLimits.MaxErrorMessageLength })
+        {
+            throw new PoolCallException(PoolCallCodes.MalformedRequest, $"The fire key is longer than {PoolCallLimits.MaxErrorMessageLength} characters.");
+        }
+
         var arm = arms.Find(binding)
             ?? throw new PoolCallException(HostFaultCodes.FacadeNotGranted, "The binding is not an armed trigger.");
         if (arm.Stopped)

@@ -380,8 +380,8 @@ public sealed class PluginInstallBroadcaster : IPluginInstallPublisher, IPluginI
                     {
                         _pluginRegistry?.Unregister(typeId);
                         _pluginRegistry?.ClearInstanceless(typeId);
-                        _blockRetirements?.Begin(typeId);
                         _pooledTypeRelease?.Release(typeId);
+                        _blockRetirements?.Begin(typeId);
                     }
                     _runtimeRecords.ForgetPartSwaps(typeId);
                     if (_alertSubscribers is not null)

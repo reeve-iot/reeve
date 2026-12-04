@@ -8,6 +8,17 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 
 ### Added
 
+- Each backend replica starts a `Reeve.PluginHost` child process, the default pool, talks to it over two anonymous
+  pipes and restarts it with a growing delay when it ends. It runs no plugin unless a type is listed in
+  `Plugins:Pools:Default:Types`, described in the next entry. The backend refuses to start when
+  `Reeve.PluginHost.dll` is missing from its directory or a `Plugins:Pools:Default` setting is out of range; the
+  image ships the file and the defaults need no configuration. See
+  [configuration](docs/operations/configuration.md#the-default-pool-process).
+- `Plugins:Pools:Default:Types` names plugin types whose instances run in the default pool instead of the backend. A
+  pooled instance has the baseline host services (logging, audit, device events, issues, data protection) and is
+  restarted when the pool process is lost; the entries below list what else a pooled type carries. Nothing is listed by
+  default, so every plugin loads into the backend as before. See
+  [the default pool process](docs/architecture/plugins.md#the-default-pool-process).
 - A plugin that runs in the default pool has the host facades its grant holds: device read, control and event
   contribution, scenes, settings, OAuth tokens and refresh context, the distributed cache, push devices, workload
   commands, observation and endpoint resolution, and peer calls in both directions. `TryGet<T>()` answers `null`
@@ -15,11 +26,11 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   refusal reaches the plugin as the exception type the SDK documents. A value or an answer larger than 1 MiB fails the
   call with an error that names the limit, and the pool answers `IOutputPluginLocator` itself. See
   [a pooled plugin's host services](docs/architecture/plugins.md#a-pooled-plugins-host-services).
-- A plugin listed in `Plugins:Pools:Default:Types` can hold `http.outbound`: its vended `IHttpEgress` client and
-  `IHostTlsTrust` run in the pool process, and every request goes through a SOCKS5 proxy each replica runs on
-  loopback. The proxy accepts only the credentials of a running instance, applies the instance's granted hosts and the
-  operator's address rules at connect, and writes blocked-egress rows, `egress.denied` alerts and a log line per
-  connection. A pooled plugin's own sockets do not pass the proxy. See
+- A plugin listed in `Plugins:Pools:Default:Types` can hold `http.outbound`: its vended `IHttpEgress` client runs in
+  the pool process, and every request goes through a SOCKS5 proxy each replica runs on loopback. `IHostTlsTrust` is
+  carried to every pooled instance whatever its grant. The proxy accepts only the credentials of a running instance,
+  applies the instance's granted hosts and the operator's address rules at connect, and writes blocked-egress rows,
+  `egress.denied` alerts and a log line per connection. A pooled plugin's own sockets do not pass the proxy. See
   [egress of a pooled plugin](docs/architecture/security/network-egress.md#egress-of-a-pooled-plugin).
 - A plugin an operator lists in `Plugins:Pools:Default:Types` can hold `storage`: its `IObjectStorageAccess` reads and
   writes objects larger than one call and lists keys of any length, through chunked calls with no new frame. A read
@@ -40,6 +51,59 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   restart once its process has exited or after 5 s. With a type listed, the host refuses to start when the
   `ClusterMutex` timing leaves less than 12 s of validity after a renewal interval. See
   [a pooled plugin's connection lease](docs/architecture/plugins.md#a-pooled-plugin-holds-its-connection-lease-through-the-backend).
+- A plugin listed in `Plugins:Pools:Default:Types` also carries its configuration, options, repair and action flows, its
+  menu (views and navigation entries), diagnostics and diagnostics view, source removal, discovery, onboarding and HTTP
+  endpoint, as the same plugin does in the backend. The answers of a flow step reach the plugin as text, a step id over
+  2048 characters is refused, and a submit whose pool ends answers "The plugin's process restarted. Submit this step
+  again." without ending the flow. A discovery scan and an HTTP request end after 30 s, and the body of a request is at
+  most 512 KiB. See [flows of a pooled type](docs/architecture/plugins.md#flows-of-a-pooled-type) and the [limits of a
+  pooled instance](docs/development/plugin-authoring.md#limits-of-a-pooled-instance).
+- A camera plugin in the pool serves its media origin, its plane ingest and its WebRTC sessions. The origin and plane
+  ingest reads end after 10 s. An instance has at most 48 WebRTC sessions, and the viewer of the 49th is told the camera
+  is out of resources; `RaiseAsync` of a signal never waits, and a session with 256 signals waiting for its viewer drops
+  the next ones. Every session ends when the pool process is lost, and each viewer receives one `End` signal with the
+  reason `Unknown`. See [a pooled instance's WebRTC
+  sessions](docs/architecture/plugins.md#a-pooled-instances-webrtc-sessions).
+- An adapter plugin in the pool receives adapter telemetry and data frames, observations, observation gaps and
+  observation checkpoints. A frame the plugin does not finish in 30 s is dropped and the adapter session stays open. A
+  data frame, like every other payload of a pool call, must fit one 1 MiB call once written as JSON. See [a pooled
+  instance's adapter telemetry and data
+  frames](docs/architecture/plugins.md#a-pooled-instances-adapter-telemetry-and-data-frames).
+- A pooled plugin that implements `IPluginDrainable` hands its state over a reload as a plugin in the backend does. The
+  capture ends at the host's 5 s budget and the restore after 30 s, and the state must fit one call of 1 MiB once
+  encoded, about three quarters of a mebibyte; a larger state fails the capture and the reload goes on without it. The
+  state lives in the backend only between the capture and the restore, so after the pool process is lost the instance
+  starts without state. See [a pooled instance's drain
+  state](docs/architecture/plugins.md#a-pooled-instances-drain-state).
+- The workflow blocks of a plugin type listed in `Plugins:Pools:Default:Types` run in the pool and are registered from
+  its description, at boot and at an install or update without a restart. A block is a new object for every attempt and
+  sees no workflow type registry, at most 16 executions of one plugin type run at once, and the inputs and the outputs
+  of one execution must fit one call of 1 MiB. A node whose pool is lost fails with the code `plugin-pool-lost` and goes
+  through its retry and error policy. See [the workflow blocks of a pooled
+  type](docs/architecture/plugins.md#the-workflow-blocks-of-a-pooled-type-are-registered-from-the-description).
+- The workflow triggers of a pooled plugin type are armed in the pool. A trigger is unarmed while its pool is down, the
+  events of that window start no automation, and the trigger sync arms it again, without an alert, when a replica is
+  published. The first arm after a pool restart opens the scope within the sync's 5 s start bound and can exceed it, and
+  is then tried again at the next pass. A fire made while the arm is stopping is dropped. A fire key over 2048
+  characters is refused, and a registration without an owner of a trigger type id that a pooled plugin type holds is
+  refused with an error that names the id and the holder. See [the backend arms a pooled
+  trigger](docs/architecture/plugins.md#the-backend-arms-a-pooled-trigger-in-a-type-scope).
+- The alert subscribers of a pooled plugin type receive the alerts the backend raises. A pooled subscriber has a queue
+  of 64 alerts, and its pump waits up to 30 s for a pool replica to be published instead of dropping the alert at once,
+  so the alerts raised while the pool starts or restarts reach it once the pool is back. An alert is delivered at most
+  once: one that finds the queue full, waits 30 s for a replica, fails to open, activate or deliver, or is in flight
+  when the pool ends is dropped with a Warning that names the issue code and never the message. See [the backend
+  delivers an alert to a pooled
+  subscriber](docs/architecture/plugins.md#the-backend-delivers-an-alert-to-a-pooled-subscriber-through-its-slot).
+
+### Changed
+
+- The message of `InvalidCameraMediaOriginException` no longer carries the declared origin's base address: "Media path
+  '…' is not a rooted path within the declared origin." and "Media path '…' resolves outside the declared origin." It
+  changes for a plugin in the backend as for one in the pool.
+- The warnings about resolving an installed plugin's assembly, such as "Part 1: could not resolve DB-pinned installed
+  version", are written under the log category `Reeve.Infrastructure.Plugins.InstalledAssemblyPaths` instead of
+  `Reeve.Infrastructure.Plugins.PluginInstanceManager`.
 
 ### Removed
 
@@ -84,20 +148,6 @@ Upgrading from 1.1.0:
   `restricted` Pod Security Standard refuses them; `baseline` allows them.
 - Pre-flight refuses a plugin build that uses a type of a host-shared assembly the host does not provide, with
   `preflight_host_type_missing` naming each type, instead of letting it fail with a `TypeLoadException` at first use.
-
-- Each backend replica starts a `Reeve.PluginHost` child process, the default pool, talks to it over two anonymous
-  pipes and restarts it with a growing delay when it ends. It runs no plugin unless a type is listed in
-  `Plugins:Pools:Default:Types`, described in the next entry. The backend refuses to start when
-  `Reeve.PluginHost.dll` is missing from its directory or a `Plugins:Pools:Default` setting is out of range; the
-  image ships the file and the defaults need no configuration. See
-  [configuration](docs/operations/configuration.md#the-default-pool-process).
-- `Plugins:Pools:Default:Types` names plugin types whose instances run in the default pool instead of the backend. A
-  pooled instance has the baseline host services (logging, audit, device events, issues, data protection), is
-  restarted when the pool process is lost, and does not drain state across a reload. Only its driver, output and
-  notification capabilities are carried; discovery, onboarding, peer calls, HTTP endpoints, views, flows, drain and
-  camera sources of a listed type are not available. Nothing is listed by default, so every plugin loads into the
-  backend as before. See
-  [the default pool process](docs/architecture/plugins.md#the-default-pool-process).
 
 ### Changed
 

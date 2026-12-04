@@ -321,6 +321,24 @@ public sealed class PooledPartsHotInstallTests : IDisposable
     }
 
     [Fact]
+    public async Task A_refused_update_with_an_activation_shortfall_keeps_the_installed_trigger_types()
+    {
+        var directory = Stage(TriggerOnlyId, "PluginWithTrigger", "PluginWithTrigger.dll");
+        var native = rig.NativeRegistrar(rig.Loader(TriggerOnlyId), rig.Registrar());
+        await (await native.RegisterFromDirectoryAsync(directory, "1.0.0", CancellationToken.None)).AfterInstanceCallsAsync([], RegistryCommits.Immediate);
+        var installed = rig.TriggerTypes.Find(FixtureTriggerId);
+        installed.Should().NotBeNull();
+        rig.Types.Parts = (_, _, _) => Task.FromException<PluginPartsDescriptor>(
+            new PooledPluginCallException(PluginCallCodes.FactoryFailed, "The pool refuses the type."));
+        var outcome = await native.RegisterFromDirectoryAsync(directory, Target, CancellationToken.None);
+        var failed = new ActivationCall(CallKind.Registration, new FaultSubject.Registration(TriggerOnlyId), new CallResult.Failed("boom", Target));
+
+        _ = await outcome.AfterInstanceCallsAsync([failed], RegistryCommits.Immediate);
+
+        rig.TriggerTypes.Find(FixtureTriggerId).Should().BeSameAs(installed);
+    }
+
+    [Fact]
     public async Task An_update_to_an_assembly_with_no_part_removes_the_old_trigger_types_without_asking_the_pool()
     {
         const string typeId = "discovery-matcher-fixture";
