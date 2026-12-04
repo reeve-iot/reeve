@@ -1,5 +1,6 @@
 using System.Reflection;
 using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.Alerts;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using ReeveWorkflow.Abstractions;
@@ -41,6 +42,20 @@ public static class PoolFactoryScan
 
         return factories;
     }
+
+    public static IReadOnlyList<ITriggerPluginFactory> TriggerFactories(Assembly assembly)
+    {
+        var factories = new List<ITriggerPluginFactory>();
+        foreach (var type in TypesAssignableTo(assembly, typeof(ITriggerPluginRegistration)))
+        {
+            factories.AddRange(Run(type, () => ((ITriggerPluginRegistration)Activator.CreateInstance(type)!).GetTriggerPluginFactories().ToArray()));
+        }
+
+        return factories;
+    }
+
+    public static IReadOnlyList<Type> AlertSubscriberTypes(Assembly assembly) =>
+        TypesAssignableTo(assembly, typeof(ISystemAlertSubscriber));
 
     internal static T Construct<T>(Type type)
         where T : class =>

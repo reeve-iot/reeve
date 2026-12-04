@@ -743,22 +743,22 @@ when the process is released.
 ### The pool runs plugin instances
 
 A handler never runs plugin code itself, except that `plugin.create` runs the factory and reads the contract names and
-the facts in its own handler, and `plugin.describe` scans the assembly for its factory and its workflow block
-registrations and reads the getters of the factory and of every block factory in its own handler. A getter that hangs
-in either holds the handler's inbound slot and its pool thread until it returns, so a type whose getter hangs costs
-one of the session's 64 slots for every describe or create that reaches it. Every call into a created instance, a
-start, stop, dispose, resync, command, typed command, redescribe, notification, test notification and the health
-getter, starts on the thread pool and the handler awaits it with its own cancellation token. A handler therefore
-returns when its call is cancelled, whatever the plugin does: the plugin's task goes on and its later failure is
-observed, never left unobserved. A plugin that blocks a thread in a call holds that thread and nothing else, so it
-cannot take one of the session's 64 inbound slots for good. The same entry point is available to the endpoint sets,
-which call it through `PoolInstanceHost.InvokePluginAsync` with an instance id; it refuses an unknown id as
-`instance_unknown` and answers a failure of the plugin as `plugin_failed`, with `plugin_not_supported` for a
-`NotSupportedException`, `plugin_forwarded_again` for a `PluginHolderUnavailableException` and
-`plugin_argument_invalid` for an `ArgumentException`; a `PoolCallException` that the pool itself raises inside such a
-call, which a plugin built only against the SDK cannot raise, keeps its code. What the slot tracks for start, stop and
-dispose is the plugin's task, not the handler's, so an abandoned call keeps its slot ending until the plugin returns.
-A dispose whose call was cancelled logs a later failure of the plugin's dispose at Warning with the instance id.
+the facts in its own handler, and `plugin.describe` scans the assembly for its factory, its workflow block registrations
+and its trigger registrations, and reads the getters of the factory, of every block factory and of every trigger factory
+in its own handler. A getter that hangs in any of them holds the handler's inbound slot and its pool thread until it
+returns, so a type whose getter hangs costs one of the session's 64 slots for every describe or create that reaches it.
+Every call into a created instance, a start, stop, dispose, resync, command, typed command, redescribe, notification,
+test notification and the health getter, starts on the thread pool and the handler awaits it with its own cancellation
+token. A handler therefore returns when its call is cancelled, whatever the plugin does: the plugin's task goes on and
+its later failure is observed, never left unobserved. A plugin that blocks a thread in a call holds that thread and
+nothing else, so it cannot take one of the session's 64 inbound slots for good. The same entry point is available to the
+endpoint sets, which call it through `PoolInstanceHost.InvokePluginAsync` with an instance id; it refuses an unknown id
+as `instance_unknown` and answers a failure of the plugin as `plugin_failed`, with `plugin_not_supported` for a
+`NotSupportedException`, `plugin_forwarded_again` for a `PluginHolderUnavailableException` and `plugin_argument_invalid`
+for an `ArgumentException`; a `PoolCallException` that the pool itself raises inside such a call, which a plugin built
+only against the SDK cannot raise, keeps its code. What the slot tracks for start, stop and dispose is the plugin's
+task, not the handler's, so an abandoned call keeps its slot ending until the plugin returns. A dispose whose call was
+cancelled logs a later failure of the plugin's dispose at Warning with the instance id.
 
 The pool answers `plugin.create`, `plugin.start`, `plugin.stop`, `plugin.dispose`, `plugin.health`, `plugin.menu`, the
 driver targets and the notification sink targets, then registers every endpoint set the pool process lists on the same
@@ -1213,18 +1213,24 @@ type descriptor the pool produced and makes no pool call to create a plugin.
 
 The type descriptor has two sections. The factory section holds what the plugin factory declares: the display name,
 description, category, configuration schema, discovery matchers, requested permissions, device types and hosts, the
-deployment manifest and the system flag. The parts section holds the workflow blocks of the assembly, one entry per
-block factory with every member of `IWorkflowBlockFactory` except `Create()`: the ports, the configuration fields, the
-flags, the type parameters and the sub-canvases with their ports. A port type travels as the text the block declared,
-and a port that holds secret values travels as `Sensitive`. `plugin.describe` lists the blocks of the whole assembly for
-any type id of it, so every type id of an assembly answers the same blocks. An assembly with workflow block
-registrations and no plugin registration, a block-only plugin, is described with no factory section; an assembly whose
-plugin registrations export no factory for the requested type id is still refused `type_not_found`, and the backend
-refuses to create an instance from a descriptor without a factory section. A registration whose constructor or
-`GetWorkflowBlockFactories()` throws, and a block factory whose getter throws, fail the describe with `factory_failed`
-naming the class. A describe answers for the whole assembly, so one block that cannot be described fails the start of
-every pooled type of that assembly, as the in-process loader declines the whole plugin for such a block. The backend
-stores and reads the descriptor as one value, so the parts section is described once per assembly hash and type id.
+deployment manifest and the system flag. The parts section holds the workflow blocks, the workflow triggers and the
+alert subscribers of the assembly. A block entry is one per block factory with every member of `IWorkflowBlockFactory`
+except `Create()`: the ports, the configuration fields, the flags, the type parameters and the sub-canvases with their
+ports. A port type travels as the text the block declared, and a port that holds secret values travels as `Sensitive`. A
+trigger entry is one per trigger factory of every `ITriggerPluginRegistration` with every member of
+`ITriggerPluginFactory` except `Create()`: the trigger type id, the display name, the description, the configuration
+schema (the plugin configuration fields, a sensitive field travelling as `Sensitive`) and the fire payload schema (name,
+type and description of each field). An alert subscriber entry is the full name of a concrete class of the assembly that
+implements `ISystemAlertSubscriber`; the scan lists the classes and constructs none. `plugin.describe` lists the parts
+of the whole assembly for any type id of it, so every type id of an assembly answers the same blocks, triggers and
+subscribers. An assembly with workflow block registrations and no plugin registration, a block-only plugin, is described
+with no factory section; an assembly whose plugin registrations export no factory for the requested type id is still
+refused `type_not_found`, and the backend refuses to create an instance from a descriptor without a factory section. A
+registration whose constructor, `GetWorkflowBlockFactories()` or `GetTriggerPluginFactories()` throws, and a block
+factory or trigger factory whose getter throws, fail the describe with `factory_failed` naming the class. A describe
+answers for the whole assembly, so one block or trigger that cannot be described fails the start of every pooled type of
+that assembly, as the in-process loader declines the whole plugin for such a block. The backend stores and reads the
+descriptor as one value, so the parts section is described once per assembly hash and type id.
 
 The backend cuts the following texts a pool answers to 2048 characters, the limit of an error message: the kind and
 the reason of a redescribe result, the message of the health report from a start and from a health read, and the channel

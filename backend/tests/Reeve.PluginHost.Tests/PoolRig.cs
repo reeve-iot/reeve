@@ -259,6 +259,12 @@ internal sealed class PoolRig : IAsyncDisposable
     public Task<ProbeAnswer> OwnLateAsync(Guid bindingId) =>
         Pair.A.CallAsync(TypeProbeEndpoints.OwnLate, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, TypeProbeJson.Default.ProbeAnswer, null, BindingMeta(bindingId), CancellationToken.None);
 
+    public async Task<string> TypesAsync(Guid bindingId) =>
+        (await Pair.A.CallAsync(TypeProbeEndpoints.Types, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, TypeProbeJson.Default.ProbeAnswer, null, BindingMeta(bindingId), CancellationToken.None)).Text;
+
+    public Task<ProbeAnswer> ParkedTypesAsync(Guid bindingId) =>
+        Pair.A.CallAsync(TypeProbeEndpoints.ParkedTypes, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, TypeProbeJson.Default.ProbeAnswer, null, BindingMeta(bindingId), CancellationToken.None);
+
     public Task<ProbeAnswer> ParkedRegistrationAsync(Guid bindingId) =>
         Pair.A.CallAsync(TypeProbeEndpoints.ParkedRegistration, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, TypeProbeJson.Default.ProbeAnswer, null, BindingMeta(bindingId), CancellationToken.None);
 

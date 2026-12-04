@@ -169,17 +169,4 @@ public sealed class PluginTypeDescriberBlockFaultTests
 
     private static PluginTypeDescriptor Describe() =>
         new PluginTypeDescriber().Describe(new DescribeTypeRequest(PoolFixtureAssemblies.PathOf("PluginForPool"), "pool-fixture"));
-
-    private sealed class EnvironmentMark : IDisposable
-    {
-        private readonly string name;
-
-        public EnvironmentMark(string name)
-        {
-            this.name = name;
-            Environment.SetEnvironmentVariable(name, "set");
-        }
-
-        public void Dispose() => Environment.SetEnvironmentVariable(name, null);
-    }
 }

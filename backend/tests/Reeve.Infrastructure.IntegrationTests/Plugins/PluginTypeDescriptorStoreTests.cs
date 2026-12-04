@@ -40,7 +40,7 @@ public sealed class PluginTypeDescriptorStoreTests
         ["example.org"],
         null,
         false),
-        new PluginPartsDescriptor([]));
+        new PluginPartsDescriptor([], [], []));
 
     private static PluginTypeDescriptorRecord OtherBuildRow(PluginTypeDescriptor descriptor) => new()
     {

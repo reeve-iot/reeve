@@ -30,7 +30,7 @@ internal sealed class FakePooledTypes : IPooledPluginTypes
     public FakePooledTypes(params string[] listed) => this.listed = new HashSet<string>(listed, StringComparer.OrdinalIgnoreCase);
 
     public Func<string, string, CancellationToken, Task<PluginPartsDescriptor>> Parts { get; set; } =
-        (_, _, _) => Task.FromResult(new PluginPartsDescriptor([]));
+        (_, _, _) => Task.FromResult(new PluginPartsDescriptor([], [], []));
 
     public IReadOnlyList<(string TypeId, string AssemblyPath)> PartsCalls
     {
@@ -161,7 +161,7 @@ internal sealed class PooledPartsRig : IDisposable
     public static BlockTypeDescriptor FixtureBlock(string blockTypeId) =>
         FixtureParts.Value.Blocks.Single(block => block.BlockTypeId == blockTypeId);
 
-    public static PluginPartsDescriptor Parts(params BlockTypeDescriptor[] blocks) => new(blocks);
+    public static PluginPartsDescriptor Parts(params BlockTypeDescriptor[] blocks) => new(blocks, [], []);
 
     public PooledBlockOwner Owner(string pluginTypeId = FixtureTypeId, string? path = null, string? version = Version)
     {

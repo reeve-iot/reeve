@@ -10,6 +10,7 @@ namespace Reeve.PluginHost.Types;
 internal sealed class PoolTypeContext(string pluginTypeId, string assemblySha256, Assembly assembly, PoolPluginLoadContext loadContext, IPoolTypeClaims claims)
 {
     private static readonly object FactoryKey = new();
+    private static readonly object TypesKey = new();
 
     private readonly object gate = new();
     private readonly Dictionary<object, Task> constructions = [];
@@ -29,6 +30,12 @@ internal sealed class PoolTypeContext(string pluginTypeId, string assemblySha256
         Once<IReadOnlyList<T>>(
             typeof(T),
             () => PoolFactoryScan.TypesAssignableTo(assembly, typeof(T)).Select(PoolFactoryScan.Construct<T>).ToArray(),
+            cancellationToken);
+
+    internal Task<IReadOnlyList<Type>> TypesAsync<T>(CancellationToken cancellationToken) =>
+        Once<IReadOnlyList<Type>>(
+            (TypesKey, typeof(T)),
+            () => PoolFactoryScan.TypesAssignableTo(assembly, typeof(T)),
             cancellationToken);
 
     public Task<IPluginFactory> FactoryAsync(CancellationToken cancellationToken) =>

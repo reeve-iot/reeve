@@ -63,7 +63,7 @@ public sealed class PooledPartsHotInstallTests : IDisposable
         var parts = await DescribeAsync(directory, BlocksOnlyId);
         var counting = parts.Blocks.Single(block => block.BlockTypeId == Counting);
         var changed = counting with { Inputs = [counting.Inputs[0] with { Type = "String" }] };
-        rig.Types.Parts = (_, _, _) => Task.FromResult(new PluginPartsDescriptor([changed, .. parts.Blocks.Where(block => block != counting)]));
+        rig.Types.Parts = (_, _, _) => Task.FromResult(new PluginPartsDescriptor([changed, .. parts.Blocks.Where(block => block != counting)], parts.Triggers, parts.AlertSubscribers));
 
         var outcome = await native.RegisterFromDirectoryAsync(directory, "2.1.0", CancellationToken.None);
         var completed = await outcome.AfterInstanceCallsAsync([], RegistryCommits.Immediate);
@@ -85,7 +85,7 @@ public sealed class PooledPartsHotInstallTests : IDisposable
         var parts = await DescribeAsync(directory, BlocksOnlyId);
         var counting = parts.Blocks.Single(block => block.BlockTypeId == Counting);
         var unreadable = counting with { Inputs = [counting.Inputs[0] with { Type = "NotAType" }] };
-        rig.Types.Parts = (_, _, _) => Task.FromResult(new PluginPartsDescriptor([unreadable, .. parts.Blocks.Where(block => block != counting)]));
+        rig.Types.Parts = (_, _, _) => Task.FromResult(new PluginPartsDescriptor([unreadable, .. parts.Blocks.Where(block => block != counting)], parts.Triggers, parts.AlertSubscribers));
 
         var outcome = await native.RegisterFromDirectoryAsync(directory, "2.1.0", CancellationToken.None);
         var completed = await outcome.AfterInstanceCallsAsync([], RegistryCommits.Immediate);
@@ -207,7 +207,7 @@ public sealed class PooledPartsHotInstallTests : IDisposable
         var plainDirectory = rig.StageInstall("PluginWithDiscoveryMatcher", "PluginWithDiscoveryMatcher.dll", typeId);
         var plainPath = Path.GetFullPath(Path.Combine(plainDirectory, "PluginWithDiscoveryMatcher.dll"));
         rig.Paths.Select(typeId, new PluginAssemblyPathSelection.Resolved(plainPath, "2.0.0", false));
-        rig.Types.Parts = (_, _, _) => Task.FromResult(new PluginPartsDescriptor([]));
+        rig.Types.Parts = (_, _, _) => Task.FromResult(new PluginPartsDescriptor([], [], []));
         var outcome = await native.RegisterFromDirectoryAsync(plainDirectory, "2.0.0", CancellationToken.None);
         var completed = await outcome.AfterInstanceCallsAsync([], RegistryCommits.Immediate);
 

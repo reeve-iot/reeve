@@ -1,8 +1,23 @@
 using System.Text.Json.Serialization;
+using Reeve.PluginAbstractions;
 
 namespace Reeve.PluginHost.Protocol.Plugins;
 
-public sealed record PluginPartsDescriptor(IReadOnlyList<BlockTypeDescriptor> Blocks);
+public sealed record PluginPartsDescriptor(
+    IReadOnlyList<BlockTypeDescriptor> Blocks,
+    IReadOnlyList<TriggerTypeDescriptor> Triggers,
+    IReadOnlyList<AlertSubscriberDescriptor> AlertSubscribers);
+
+public sealed record TriggerTypeDescriptor(
+    string TriggerTypeId,
+    string DisplayName,
+    string Description,
+    IReadOnlyList<PluginConfigField> ConfigurationSchema,
+    IReadOnlyList<TriggerPayloadFieldDescriptor> FirePayloadSchema);
+
+public sealed record TriggerPayloadFieldDescriptor(string Name, string Type, string Description);
+
+public sealed record AlertSubscriberDescriptor(string TypeName);
 
 public sealed record BlockTypeDescriptor(
     string BlockTypeId,
