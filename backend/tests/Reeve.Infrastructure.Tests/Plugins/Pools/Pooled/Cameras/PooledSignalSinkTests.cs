@@ -22,9 +22,11 @@ public sealed class PooledSignalSinkTests
     private static PooledSignalSink NewSink(ICameraSignalSink inner, PooledBinding binding, FakeTimeProvider? time = null, RecordingLogger? logger = null) =>
         new(inner, binding, time ?? new FakeTimeProvider(), logger ?? new RecordingLogger());
 
+    private const int EarlyPumpChances = 64;
+
     private static async Task LetAnEarlyPumpRunAsync()
     {
-        for (var round = 0; round < 64; round++)
+        for (var round = 0; round < EarlyPumpChances; round++)
         {
             await Task.Run(() => Thread.Yield());
         }

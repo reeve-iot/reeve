@@ -319,7 +319,16 @@ marker as in process, without its size. `DescribeSourceRemoval` is called from y
 and it is abandoned after 2 s as in process. While the pool restarts a view is dropped, the diagnostics show the error
 marker and a removal shows no notice, and its delivery is logged as failed and never retried.
 
-A pooled instance offers no adapter ingest or observation and no drain, so a type that needs one stays off the pool list. Its `ICameraWebRtcSource`, `ICameraMediaSource` and `ICameraPlaneIngestSource` work in a pool, but each read ends after 10 s there, where in process it has no bound, and so does `CanNegotiateAsync`; an open and a send of a WebRTC session end after 30 s. A signal you raise before `OpenWebRtcSessionAsync` returns reaches the viewer only when the open returns a session: the host hands nothing of a refused or failed open to the viewer. When the pool is lost the viewer of each open session is sent one `End` signal with the reason `Unknown`. The triggers and alert subscribers of a pooled type load and run in the backend, not in the pool; its workflow blocks (see [blocks of a pooled type](#blocks-of-a-pooled-type)), configuration flows, repair flows and instance action flows run in the pool, and a flow step there sees the same host services as in process except the ones that belong to an instance (see "Multi-step configuration"). Keep long-lived connections in the instance.
+A pooled instance offers no adapter ingest or observation and no drain, so a type that needs one stays off the pool
+list. Its `ICameraWebRtcSource`, `ICameraMediaSource` and `ICameraPlaneIngestSource` work in a pool, but each read ends
+after 10 s there, where in process it has no bound, and so does `CanNegotiateAsync`; an open and a send of a WebRTC
+session end after 30 s. A signal you raise before `OpenWebRtcSessionAsync` returns reaches the viewer only when the open
+returns a session: the host hands nothing of a refused or failed open to the viewer. When the pool is lost the viewer of
+each open session is sent one `End` signal with the reason `Unknown`. The triggers and alert subscribers of a pooled
+type load and run in the backend, not in the pool; its workflow blocks (see
+[blocks of a pooled type](#blocks-of-a-pooled-type)), configuration flows, repair flows and instance action flows run
+in the pool, and a flow step there sees the same host services as in process except the ones that belong to an instance
+(see "Multi-step configuration"). Keep long-lived connections in the instance.
 
 ### Reporting plugin issues
 

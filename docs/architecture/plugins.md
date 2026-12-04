@@ -1151,14 +1151,13 @@ is made and covers the time in the queue: a call that is still queued when its d
 once and fails as a call that missed its deadline does, a call that starts after waiting is given the rest of its
 deadline, and a call that is cancelled or abandoned leaves the queue at once; an owner with no call queued or
 outstanding is not tracked. The backend gives every call a deadline: 30 s for lifecycle calls, dispose, commands,
-resync, redescribe, notifications, peer calls, state feed deliveries, the open of a scope, the start and ended calls
-of a flow, discovery scans and HTTP endpoint requests, 10 s for the camera media origin and plane ingest reads, 30 s for
+resync, redescribe, notifications, peer calls, state feed deliveries, the open of a scope, the start and ended calls of
+a flow, discovery scans and HTTP endpoint requests, 10 s for the camera media origin and plane ingest reads, 30 s for
 the open and the sends of a WebRTC session, 10 s for its can-negotiate and close, and 2 s for a health refresh and for
-the loss notice. The calls
-made for a caller with a bound of its own (flow submits, views, diagnostics, source removal, onboarding) carry that
-bound plus 10 s, at least 30 s, as the sections on the flows and on the proxies say. The one exception is a block
-execution (`plugin.block.execute`): it carries no deadline of its own, because the node's timeout in the workflow
-engine, which every leaf node has and which is at most a day, cancels the call's token.
+the loss notice. The calls made for a caller with a bound of its own (flow submits, views, diagnostics, source removal,
+onboarding) carry that bound plus 10 s, at least 30 s, as the sections on the flows and on the proxies say. The one
+exception is a block execution (`plugin.block.execute`): it carries no deadline of its own, because the node's timeout
+in the workflow engine, which every leaf node has and which is at most a day, cancels the call's token.
 
 The deadlines that both sides must agree on live in `PoolDeadlines` of the protocol library, and each side reads them
 from there: the 30 s call deadline, the 2 s health deadline, the 20 s scope close wait, and the lease check's 5 s
