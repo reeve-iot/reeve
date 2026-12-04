@@ -137,15 +137,38 @@ public sealed class PluginDeclarationsTests
         reading.Problem.Should().NotBeNullOrWhiteSpace();
     }
 
-    [Fact]
-    public void A_missing_required_member_is_a_problem_that_names_its_path_and_no_value()
+    [Theory]
+    [InlineData("supportsConfigFlow")]
+    [InlineData("prefill")]
+    [InlineData("options")]
+    public void A_missing_required_member_is_a_problem_that_names_its_path_and_no_value(string member)
     {
-        var section = Edited(DeclarationSamples.Full(), node => node["factory"]!.AsObject().Remove("supportsConfigFlow"));
+        var section = Edited(DeclarationSamples.Full(), node =>
+        {
+            var owner = member switch
+            {
+                "prefill" => node["factory"]!["discoveryMatchers"]![0]!.AsObject(),
+                "options" => node["factory"]!["configurationSchema"]![1]!.AsObject(),
+                _ => node["factory"]!.AsObject(),
+            };
+            owner.Remove(member);
+        });
 
         var reading = PluginDeclarations.Read(section);
 
         reading.Declaration.Should().BeNull();
         reading.Problem.Should().Contain("factory").And.NotContain(DeclarationSamples.DisplayName);
+    }
+
+    [Fact]
+    public void A_null_dictionary_value_is_a_problem_that_names_the_dictionary_and_no_key()
+    {
+        var section = Edited(DeclarationSamples.Full(), node => node["factory"]!["discoveryMatchers"]![0]!["criteria"]!["secretkey"] = null);
+
+        var reading = PluginDeclarations.Read(section);
+
+        reading.Declaration.Should().BeNull();
+        reading.Problem.Should().StartWith("declared.factory.discoveryMatchers[0].criteria").And.NotContain("secretkey");
     }
 
     [Fact]
@@ -223,7 +246,7 @@ public sealed class PluginDeclarationsTests
     }
 
     [Fact]
-    public void A_changed_matcher_criterion_differs_without_naming_its_value()
+    public void A_changed_matcher_criterion_differs_at_the_dictionary_and_names_no_key()
     {
         var original = DeclarationSamples.Full();
         var matcher = original.Factory!.DiscoveryMatchers[0];
@@ -237,7 +260,7 @@ public sealed class PluginDeclarationsTests
 
         var difference = PluginDeclarations.FirstDifference(original, changed);
 
-        difference.Should().Be("factory.discoveryMatchers[0].criteria.service");
+        difference.Should().Be("factory.discoveryMatchers[0].criteria");
     }
 
     [Fact]

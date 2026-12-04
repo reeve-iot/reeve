@@ -157,6 +157,11 @@ public static class PluginDeclarationRules
 
         foreach (var (key, value) in map)
         {
+            if (value is null)
+            {
+                return $"{path} holds a null value.";
+            }
+
             var refusal = Text(key, path) ?? Text(value, path);
             if (refusal is not null)
             {

@@ -43,6 +43,7 @@ public sealed class PluginDeclarationRulesTests
         ["prefill-value"] = (WithFactory(DeclarationSamples.Factory(matchers: [new PluginDiscoveryMatcher("mdns", new Dictionary<string, string>(), new Dictionary<string, string> { ["a"] = TooLong })])), "declared.factory.discoveryMatchers[0].prefill"),
         ["subscriber-name"] = (DeclarationSamples.Of(null, subscribers: [new AlertSubscriberDescriptor("S"), new AlertSubscriberDescriptor(TooLong)]), "declared.parts.alertSubscribers[1].typeName"),
         ["null-trigger"] = (DeclarationSamples.Of(null, triggers: [DeclarationSamples.Trigger("t0"), null!]), "declared.parts.triggers[1]"),
+        ["null-criterion-value"] = (WithFactory(DeclarationSamples.Factory(matchers: [new PluginDiscoveryMatcher("mdns", new Dictionary<string, string> { ["a"] = null! }, null)])), "declared.factory.discoveryMatchers[0].criteria"),
         ["null-host"] = (WithFactory(DeclarationSamples.Factory(hosts: ["a", null!])), "declared.factory.requestedHosts[1]"),
         ["null-block"] = (DeclarationSamples.Of(null, blocks: [null!]), "declared.parts.blocks[0]"),
     };

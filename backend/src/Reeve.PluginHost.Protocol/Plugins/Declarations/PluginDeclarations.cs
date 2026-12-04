@@ -3,12 +3,22 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization.Metadata;
 
 namespace Reeve.PluginHost.Protocol.Plugins.Declarations;
 
 public static class PluginDeclarations
 {
     private const string SchemaVersionMember = "schemaVersion";
+
+    private static readonly HashSet<string> DictionaryMembers = new(["criteria", "prefill"], StringComparer.Ordinal);
+
+    private static readonly JsonSerializerOptions RequiredMembers = new(PluginDeclarationJsonContext.Default.Options)
+    {
+        TypeInfoResolver = PluginDeclarationJsonContext.Default.WithAddedModifier(RequireEveryMember),
+    };
+
+    private static readonly JsonTypeInfo<PluginDeclaration> StrictInfo = (JsonTypeInfo<PluginDeclaration>)RequiredMembers.GetTypeInfo(typeof(PluginDeclaration));
 
     public static PluginDeclaration Of(PluginTypeDescriptor descriptor) =>
         new(PluginDeclarationSchema.Current, descriptor.Factory, descriptor.Parts);
@@ -39,19 +49,14 @@ public static class PluginDeclarations
         PluginDeclaration? declaration;
         try
         {
-            declaration = section.Deserialize(PluginDeclarationJsonContext.Default.PluginDeclaration);
+            declaration = section.Deserialize(StrictInfo);
         }
         catch (JsonException exception)
         {
             return Problem($"The declaration is malformed at {PathOf(exception.Path)}.");
         }
 
-        if (declaration is null)
-        {
-            return Problem("The declaration is not an object.");
-        }
-
-        declaration = declaration with { SchemaVersion = PluginDeclarationSchema.Current };
+        declaration = declaration! with { SchemaVersion = PluginDeclarationSchema.Current };
         var refusal = PluginDeclarationRules.Refusal(declaration);
         return refusal is null ? new PluginDeclarationReading(declaration, null) : Problem(refusal);
     }
@@ -73,6 +78,19 @@ public static class PluginDeclarations
         using var left = Tree(expected);
         using var right = Tree(actual);
         return Differ(left.RootElement, right.RootElement, string.Empty, top: true);
+    }
+
+    private static void RequireEveryMember(JsonTypeInfo info)
+    {
+        if (info.Kind != JsonTypeInfoKind.Object)
+        {
+            return;
+        }
+
+        foreach (var property in info.Properties)
+        {
+            property.IsRequired = true;
+        }
     }
 
     private static PluginDeclarationReading Problem(string problem) => new(null, problem);
@@ -154,10 +172,11 @@ public static class PluginDeclarations
 
         for (var index = 0; index < left.Count; index++)
         {
-            var difference = Differ(left[index].Value, right[index].Value, path.Length == 0 ? left[index].Name : path + "." + left[index].Name, top: false);
+            var childPath = path.Length == 0 ? left[index].Name : path + "." + left[index].Name;
+            var difference = Differ(left[index].Value, right[index].Value, childPath, top: false);
             if (difference is not null)
             {
-                return difference;
+                return DictionaryMembers.Contains(left[index].Name) ? childPath : difference;
             }
         }
 
