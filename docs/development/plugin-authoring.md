@@ -446,16 +446,23 @@ proxy escapes the payload when it writes the call: a quotation mark and each of 
 `&` and `'` grow sixfold under the default encoder, and non-ASCII characters grow by less, so the practical ceiling of a
 JSON payload is well under 1 MiB.
 
+In a pool, `GetMediaOriginAsync`, `GetPlaneIngestAsync` and `CanNegotiateAsync` end after 10 s, and the open and each
+send of a WebRTC session end after 30 s, where in process none of them has a bound. `RaiseAsync` of the sink you were
+given never waits for the viewer: it returns once the backend has queued the signal, and a session with 256 signals
+waiting for its viewer drops the next ones. A restart of the pool ends every open session, and the viewer of each is
+sent one `End` signal with the reason `Unknown`.
+
 In a pool, `RestoreStateAsync` ends after 30 s, where in process it has no bound, and `CaptureStateAsync` ends at the
 host's 5 s capture budget as in process. The state is carried as text, so it must fit one 1 MiB call once encoded,
 about three quarters of a mebibyte. A state beyond that fails the capture, and the reload goes on without state. The
-state is held in the backend between the capture and the restore, so a pool restart loses it.
+state is held in the backend between the capture and the restore, so a pool restart loses it. A capture or a restore
+holds one of the instance's places while it waits, as a frame does.
 
 In a pool, every call that has a deadline ends the backend's wait at that deadline, and so does the caller's
 cancellation. The backend goes on while a member of your plugin that ignores its token keeps running in the pool, so it
 can run concurrently with the next call of the same contract. The order and the non-concurrency the backend gives your
 plugin in process, such as the frames of one adapter session one after the other, hold in a pool only for a plugin that
-honours its token, so honour it in every member below and in the state feed handlers above.
+honours its token, so honour it in every member the pool calls, the state feed handlers above included.
 
 In a pool, a discovery scan (`DiscoverAsync`) and an HTTP endpoint request (`HandleRequestAsync`) end after 30 s, and
 the backend cancels the token you were given, where in the backend neither has a bound of its own. A scan that ends so
@@ -561,7 +568,7 @@ Every other replica's copy of your plugin hears nothing. If your plugin builds s
 
 `ObservedDataKinds` lists your private `DATA` kinds to replicate, and `ObservedTelemetry` the well-known frames (`State`, `Discovered`, `Snapshot`), each a separate opt-in. Both are read once per session and must be constant for a plugin version. In a pool they are read once, when the instance is created, and not again until it is created again. A replica whose plugin version opts into something else reports the instance as not replicated. In a pool the version is the one of your plugin's assembly, as the pool reports it, not the backend's. A kind you do not list never leaves the owner's process, so never list a correlated reply or a frame carrying a secret, such as a key-value store, credentials or signalling.
 
-`ObserveAsync` is state application only. It receives the frames on every replica except the owner, in stream order, never concurrently with this instance's ingestor or observer. In a pool that holds only while your calls honour their tokens (see [limits of a pooled instance](#limits-of-a-pooled-instance)).
+`ObserveAsync` is state application only. It receives the frames on every replica except the owner, in stream order, never concurrently with this instance's ingestor, observer or restore. In a pool that holds only while your calls honour their tokens (see [limits of a pooled instance](#limits-of-a-pooled-instance)).
 
 - It must not call a facade that causes an effect (device events, commands, replies to the adapter), because the owner's ingestor already did, once.
 - It must not read the local clock. Time-derived state uses `ReceivedAtUtc`, the owner's receive time, which is the same on every replica (and is not the device's time).
@@ -579,7 +586,7 @@ An observer that throws has that one frame skipped and logged, and it is reporte
 
 `CreateCheckpointAsync` runs on the owner after a handover, every `CheckpointIntervalSeconds` when something new was ingested, and when a replica asks. Return your state for the instance as JSON, and `Complete = true` only if you vouch that it is whole. The owner's own incompleteness overrides your claim. The host records its position before calling you, so the checkpoint must contain everything ingested up to then, and it may contain more. Serialise it against your own state application. Never put a secret in it, because checkpoints are stored in Redis. One larger than half the instance's share is rejected. In a pool a create also ends after the handover drain timeout plus 10 s, at least 30 s, where in process it has no bound, and a create that ignores its token keeps running after it. After `OwnerIncomplete`, the owner stays incomplete until you return `Complete = true` from a checkpoint created after that notification.
 
-`RestoreCheckpointAsync` replaces this replica's state for the instance. It is never called while this process holds a live session for the instance, nor concurrently with its ingestor or observer, and replay continues from the checkpoint's position. It has the handover drain timeout to return. Past it the token is cancelled, the restore counts as failed and is retried with back-off once your call returns, so honour the token. In process a delivery waiting behind the overrunning restore gives up the gate after a further handover drain timeout, and no retry of the restore starts until your call returns. In a pool the backend's call has that timeout plus 10 s, and at least 30 s, so the timeout above is always the one that applies to you, and at that timeout the backend stops waiting: the instance's observations then go on at once, and the retry may call restore again while your first call is still running. The token is cancelled in the pool too, but a restore that ignores it keeps running there, concurrently with those observations and with the retry.
+`RestoreCheckpointAsync` replaces this replica's state for the instance. It is never called while this process holds a live session for the instance, nor concurrently with its ingestor or observer, and replay continues from the checkpoint's position. It has the handover drain timeout to return. Past it the token is cancelled, the restore counts as failed and is retried with back-off once your call returns, so honour the token. In process a delivery waits behind an overrunning restore for at most a further handover drain timeout and then goes on, so it can run while the restore still runs, and no retry of the restore starts until your call returns. In a pool the backend's call has that timeout plus 10 s, and at least 30 s, so the timeout above is always the one that applies to you, and at that timeout the backend stops waiting: the instance's observations then go on at once, and the retry may call restore again while your first call is still running. The token is cancelled in the pool too, but a restore that ignores it keeps running there, concurrently with those observations and with the retry.
 
 Without a checkpoint source, a gap on a replica never closes: its view stays incomplete, and your command paths stay on their fallback.
 

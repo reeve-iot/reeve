@@ -1389,7 +1389,7 @@ The backend reads the capabilities of a plugin object through `PluginCapabilitie
 it. The proxy answers `IInputPlugin`, `INotificationSink`, `IOutputPlugin`, `IPeerCallHandler`, `IPluginViewProvider`,
 `IPluginNavigationProvider`, `IPluginDiagnostics`, `IPluginDiagnosticsView`, `IDeviceSourceRemovalHandler`,
 `IDiscoveryProvider`, `IDeviceOnboardingProvider`, `IHttpEndpointPlugin`, `ICameraWebRtcSource`, `ICameraMediaSource`,
-`ICameraPlaneIngestSource`, `IAdapterTelemetryIngestor`, `IAdapterDataFrameIngestor`, `IAdapterObservationConsumer` and
+`ICameraPlaneIngestSource`, `IAdapterTelemetryIngestor`, `IAdapterDataFrameIngestor`, `IAdapterObservationConsumer`,
 `IAdapterObservationCheckpointSource` and `IPluginDrainable` from the contract names `plugin.create` reported, and
 answers null for every other interface. The triggers and alert subscribers of a pooled type load and run in the backend.
 Its configuration, options,
@@ -1418,7 +1418,9 @@ configuration schema and the discovery matchers. The flows of the type and every
 pool.
 
 Each contract that crosses the process boundary is proved by a test that runs the fixture plugin in a real pool process
-(`PooledInstanceContractsEndToEndTests` for the instance contracts, `PooledFlowsEndToEndTests` for the flows):
+(`PooledInstanceContractsEndToEndTests` for the instance contracts, `PooledFlowsEndToEndTests` for the flows,
+`PooledCameraEndToEndTests` for the camera contracts, `PooledAdapterEndToEndTests` for adapter frames, observation and
+drain):
 
 | Contract | Target | Test |
 | --- | --- | --- |
@@ -1431,15 +1433,20 @@ Each contract that crosses the process boundary is proved by a test that runs th
 | Discovery | `plugin.discovery.discover` | `A_discovery_returns_candidates_with_plain_metadata_and_the_provider_type_comes_from_the_facts` |
 | Onboarding | `plugin.onboarding.context`, `plugin.onboarding.complete` | `An_onboarding_reads_its_context_and_commissions_with_the_result_and_the_context_that_went_out` and `A_commission_that_fails_in_the_plugin_throws_a_failure_without_the_passcode` |
 | HTTP endpoint | `plugin.http.handle` | `An_http_request_goes_through_the_pool_and_its_answer_comes_back_whole_and_an_oversized_body_is_answered_413` |
-| Camera media origin | `plugin.camera.media-origin` | `An_origin_crosses_member_by_member` and `The_origin_the_resolver_gets_resolves_its_paths_as_the_plugin_s_would` |
-| Camera plane ingest | `plugin.camera.plane-ingest` | `A_pull_ingest_crosses_with_its_credentials_and_a_host_negotiated_one_without` |
-| Adapter discovered frame | `plugin.adapter.discovered` | `A_discovered_message_reaches_the_plugin_member_by_member` |
-| Adapter state frame | `plugin.adapter.state` | `A_state_message_reaches_the_plugin_with_json_element_values` |
-| Adapter observation | `plugin.adapter.observe` | `An_observation_reaches_the_consumer_member_by_member` |
-| Adapter observation gap | `plugin.adapter.gap` | `A_gap_reaches_the_consumer_with_its_reason` |
-| Observation checkpoint | `plugin.adapter.checkpoint.create`, `plugin.adapter.checkpoint.restore` | `A_checkpoint_is_created_and_restored_with_its_exact_text` |
-| Drain state | `plugin.drain.capture`, `plugin.drain.restore` | `A_captured_state_is_the_plugin_s_bytes` and `A_restore_hands_the_plugin_the_exact_bytes` |
-| Adapter data frame | `plugin.adapter.data-frame` | `A_data_frame_reaches_the_plugin_with_its_kind_and_exact_payload_text` |
+| Camera media origin | `plugin.camera.media-origin` | `The_origin_and_the_plane_ingest_of_the_fixture_reach_their_resolvers` |
+| Camera plane ingest | `plugin.camera.plane-ingest` | `The_origin_and_the_plane_ingest_of_the_fixture_reach_their_resolvers` |
+| WebRTC open, send and close | `plugin.camera.webrtc.open`, `plugin.camera.webrtc.send`, `plugin.camera.webrtc.close` | `A_session_opened_through_the_opener_relays_signals_both_ways_in_order` and `Stopping_and_disposing_the_instance_disposes_its_sessions_in_the_pool_and_then_ends_them_for_the_viewer` |
+| WebRTC can-negotiate | `plugin.camera.webrtc.can-negotiate` | `The_ingest_negotiator_gets_its_answer_from_a_pooled_plugin` |
+| WebRTC signal | `host.camera.signal` | `A_signal_the_plugin_raises_inside_its_open_reaches_the_caller_s_sink` and `A_parked_viewer_sink_does_not_delay_a_device_event_of_the_instance` |
+| Open sessions after a pool kill | `host.camera.signal` | `Killing_the_pool_ends_every_open_session_with_an_end_signal_and_a_new_session_opens_after_the_relaunch` |
+| Adapter discovered frame | `plugin.adapter.discovered` | `A_snapshot_of_two_hundred_devices_reaches_the_plugin_in_order` |
+| Adapter state frame | `plugin.adapter.state` | `A_snapshot_of_two_hundred_devices_reaches_the_plugin_in_order` |
+| Adapter observation | `plugin.adapter.observe` | `A_data_frame_an_observation_and_a_gap_notice_reach_the_plugin` |
+| Adapter observation gap | `plugin.adapter.gap` | `A_data_frame_an_observation_and_a_gap_notice_reach_the_plugin` |
+| Observation checkpoint | `plugin.adapter.checkpoint.create`, `plugin.adapter.checkpoint.restore` | `A_checkpoint_made_by_one_copy_is_restored_into_the_next` |
+| Drain state | `plugin.drain.capture`, `plugin.drain.restore` | `A_reload_carries_drain_state_across_the_real_process` |
+| Adapter data frame | `plugin.adapter.data-frame` | `A_data_frame_an_observation_and_a_gap_notice_reach_the_plugin` |
+| Adapter frames after a pool kill | all of the adapter targets | `After_the_pool_is_killed_frames_are_dropped_through_the_sink_s_log_and_flow_again_after_the_relaunch` |
 | Every proxy after a pool kill (the callers' own handling is proved by the proxy tests) | all of the instance targets | `After_the_pool_is_killed_every_proxy_fails_session_ended_without_waiting_and_works_again_after_the_relaunch` |
 | Configuration start | `plugin.config.start` | `A_config_flow_runs_from_start_to_finish_in_the_pool` |
 | Configuration submit | `plugin.config.submit` | `A_config_flow_runs_from_start_to_finish_in_the_pool` and `A_flow_continues_after_the_pool_is_killed_between_two_steps` |
@@ -1627,8 +1634,8 @@ frame's kind and payload text cross as strings and reach the plugin unchanged. A
 answers `capability_missing`.
 
 The session sink awaits each dispatch before the next, so the frames of one adapter session reach the plugin in the
-order the adapter sent them, one after the other for a plugin that honours its token (a frame that ignores it can still
-be running when the next arrives), without a lane of the pool, and no batching of a snapshot is added: each entry of a
+order the adapter sent them, one after the other for a plugin that honours its token (a call that ignores it can still
+run when the next frame arrives), without a lane of the pool, and no batching of a snapshot is added: each entry of a
 snapshot is one call. A failure is thrown to the sink, which drops the frame and logs it through its existing limiter,
 and the session stays open: the gateway's bound on a stalled dispatch closes a session only when one envelope's dispatch
 outlasts it, as a snapshot whose frames each wait their 30 s can. A frame that does not fit one pool frame once JSON
@@ -1688,8 +1695,8 @@ The capture runs on the copy that is about to stop, and its deadline is the mana
 least 30 s, which is 30 s. The manager's own token, cancelled at the budget, therefore ends the wait first and the
 manager records the overrun as in process. The restore runs on the copy the reload started, after its start answered,
 which may be another assembly version, as in process, and carries the call deadline, where in process it has no bound.
-At that deadline the backend goes on, and a restore that ignores its token keeps running in the pool, as the rule on
-deadlines above says.
+At that deadline the backend goes on, and a restore that ignores its token keeps running in the pool, as [the rule on
+deadlines](#a-type-scope-is-the-pools-home-of-code-that-is-not-an-instance) says.
 
 The state crosses as base64url text and must fit one pool frame once encoded, about three quarters of a mebibyte. A
 state the frame refuses, on either call, fails that call, and the manager takes its existing path: the reload goes on
