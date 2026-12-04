@@ -39,6 +39,7 @@ public sealed class PoolFiringTrigger(IReadOnlyDictionary<string, string> config
     private readonly object gate = new();
     private TriggerContext? context;
     private CancellationToken lifetime;
+    private Task gated = Task.CompletedTask;
 
     public async Task StartAsync(TriggerContext context, CancellationToken cancellationToken)
     {
@@ -70,7 +71,7 @@ public sealed class PoolFiringTrigger(IReadOnlyDictionary<string, string> config
         }
         else if (fire is not null && fire.StartsWith(GatePrefix, StringComparison.Ordinal))
         {
-            _ = Task.Run(() => FireAfterGateAsync(fire[GatePrefix.Length..], lifetime));
+            gated = Task.Run(() => FireAfterGateAsync(fire[GatePrefix.Length..], lifetime));
         }
         else if (fire is not null && fire.StartsWith(GateAfterClosePrefix, StringComparison.Ordinal))
         {
@@ -87,10 +88,10 @@ public sealed class PoolFiringTrigger(IReadOnlyDictionary<string, string> config
         }
     }
 
-    public ValueTask DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
+        await gated;
         Mark("dispose");
-        return ValueTask.CompletedTask;
     }
 
     private string? Setting(string name) => config.GetValueOrDefault(name);
