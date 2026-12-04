@@ -125,6 +125,13 @@ internal sealed class PooledRig : IAsyncDisposable
         return NewInstance(bare, Guid.NewGuid());
     }
 
+    public RigInstance NewInstance(PooledCallBudgets budgets, params (string Key, string Value)[] config)
+    {
+        var assemblyPath = PoolFixtureAssemblies.PathOf("PluginForPool");
+        var factory = new PooledPluginFactory(Descriptor, assemblyPath, "sha", Replicas, new PoolCalls(() => Replicas), Bindings, Time, PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3), budgets, Handles);
+        return NewInstance(factory, Guid.NewGuid(), config);
+    }
+
     public RigInstance NewInstance(Guid instanceId, params (string Key, string Value)[] config) => NewInstance(Factory, instanceId, config);
 
     private RigInstance NewInstance(PooledPluginFactory factory, Guid instanceId, params (string Key, string Value)[] config)

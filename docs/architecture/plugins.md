@@ -1081,8 +1081,10 @@ refuses a create answer that holds a name outside `InstanceContracts.All` or the
 `discovery` without a provider type, `onboarding` without a kind or a display name, or `adapter.observation` without
 its observed kinds or its observed telemetry, that holds an observed kind that is null or longer than
 `PoolCallLimits.MaxErrorMessageLength`, or whose observed telemetry has a bit `ObservedTelemetry` does not define, as
-`malformed_response` and disposes the created instance. The opt-in hash of an instance that observes adapter frames
-uses the plugin version the pool reported, not the backend's.
+`malformed_response` and disposes the created instance. The opt-in of a pooled instance that observes adapter frames is
+built from these facts and from nothing else of the plugin: `ObservedDataKinds` and `ObservedTelemetry` are read from the
+proxy without a call, and the plugin version the opt-in hash covers is the reported `PluginVersion`, which the frame
+router reads through the `IPluginVersionFact` of the pooled plugin and not from the backend's assembly.
 
 `plugin.start` answers the plugin's health and its menu, each read once the start returned and each bounded by
 `PoolDeadlines.Health` (2 s, read through the pool's `TimeProvider`). A health getter that throws, or does not return
@@ -1127,8 +1129,10 @@ waits; the blocks of one or two such types never do. The backend's `plugin.scope
 `plugin.type.release` carry no owner, so a type whose own calls fill its 16 places still opens and closes its scopes.
 The owner of an instance is `PoolOwners.Instance`: every host service call of an instance, and the backend's command,
 resync, redescribe, notification and peer calls and state feed deliveries to it, carry it as owner, as do the camera
-calls (media origin, plane ingest, WebRTC open, send, can-negotiate and close) and the adapter frame calls
-(`plugin.adapter.discovered`, `plugin.adapter.state` and `plugin.adapter.data-frame`), while the
+calls (media origin, plane ingest, WebRTC open, send, can-negotiate and close), the adapter frame calls
+(`plugin.adapter.discovered`, `plugin.adapter.state` and `plugin.adapter.data-frame`) and the observation and checkpoint
+calls (`plugin.adapter.observe`, `plugin.adapter.gap`, `plugin.adapter.checkpoint.create` and
+`plugin.adapter.checkpoint.restore`), while the
 backend's create, start, stop and dispose calls, its health read and its describe call carry none and are urgent, and
 the loss notice `plugin.lease.lost` is reserved. The lease calls and the holder calls of a pooled plugin have the
 instance as owner like its other host calls, so an instance that fills its 16 places with calls of any kind delays
@@ -1380,8 +1384,9 @@ The backend reads the capabilities of a plugin object through `PluginCapabilitie
 it. The proxy answers `IInputPlugin`, `INotificationSink`, `IOutputPlugin`, `IPeerCallHandler`, `IPluginViewProvider`,
 `IPluginNavigationProvider`, `IPluginDiagnostics`, `IPluginDiagnosticsView`, `IDeviceSourceRemovalHandler`,
 `IDiscoveryProvider`, `IDeviceOnboardingProvider`, `IHttpEndpointPlugin`, `ICameraWebRtcSource`,
-`ICameraMediaSource` and `ICameraPlaneIngestSource` from the contract names `plugin.create` reported, and answers null
-for every other interface. The triggers and alert subscribers of a pooled type load and run in the backend. Its
+`ICameraMediaSource`, `ICameraPlaneIngestSource`, `IAdapterTelemetryIngestor`, `IAdapterDataFrameIngestor`,
+`IAdapterObservationConsumer` and `IAdapterObservationCheckpointSource` from the contract names `plugin.create`
+reported, and answers null for every other interface. The triggers and alert subscribers of a pooled type load and run in the backend. Its
 configuration, options, repair and action flows run in the pool ([flows of a pooled type](#flows-of-a-pooled-type)), and
 its workflow blocks do not load in the backend: the pool describes them and the backend registers them from the
 description ([the workflow blocks of a pooled
@@ -1392,18 +1397,20 @@ cache local to the pool process, the replica id and the granted permissions and 
 grant holds, described in [a pooled plugin's host services](#a-pooled-plugins-host-services). Of the capabilities of a
 plugin the driver, the output, the notification, the peer call, the view, the navigation, the diagnostics, the source
 removal, the discovery, the onboarding, the HTTP endpoint, the WebRTC source, the camera media origin, the camera plane
-ingest, the adapter telemetry ingest and the adapter data frame ingest capabilities are carried for a listed type
+ingest, the adapter telemetry ingest, the adapter data frame ingest, the adapter observation and the observation
+checkpoint capabilities are carried for a listed type
 ([views, diagnostics and source removal](#a-pooled-instances-views-diagnostics-and-source-removal),
 [discovery, onboarding and HTTP endpoints](#a-pooled-instances-discovery-onboarding-and-http-endpoint),
 [WebRTC sessions](#a-pooled-instances-webrtc-sessions),
 [camera media origin and plane ingest](#a-pooled-instances-camera-media-origin-and-plane-ingest),
-[adapter telemetry and data frames](#a-pooled-instances-adapter-telemetry-and-data-frames)). Its action list
+[adapter telemetry and data frames](#a-pooled-instances-adapter-telemetry-and-data-frames),
+[adapter observation and checkpoints](#a-pooled-instances-adapter-observation-and-checkpoints)). Its action list
 is the one its menu carries, and its action flows run through the flows of a pooled type, not through a proxy.
 
 For a pooled type the backend still loads the assembly to list the type and validate its manifest, and to read the
 configuration schema and the discovery matchers. The flows of the type and every instance capability above run in the
-pool. A pooled instance offers no adapter observation and no drain: `TryGetCapability` answers null for them,
-so a type that needs one stays off `Plugins:Pools:Default:Types`.
+pool. A pooled instance offers no drain: `TryGetCapability` answers null for it, so a type that needs one stays off
+`Plugins:Pools:Default:Types`.
 
 Each contract that crosses the process boundary is proved by a test that runs the fixture plugin in a real pool process
 (`PooledInstanceContractsEndToEndTests` for the instance contracts, `PooledFlowsEndToEndTests` for the flows):
@@ -1423,6 +1430,9 @@ Each contract that crosses the process boundary is proved by a test that runs th
 | Camera plane ingest | `plugin.camera.plane-ingest` | `A_pull_ingest_crosses_with_its_credentials_and_a_host_negotiated_one_without` |
 | Adapter discovered frame | `plugin.adapter.discovered` | `A_discovered_message_reaches_the_plugin_member_by_member` |
 | Adapter state frame | `plugin.adapter.state` | `A_state_message_reaches_the_plugin_with_json_element_values` |
+| Adapter observation | `plugin.adapter.observe` | `An_observation_reaches_the_consumer_member_by_member` |
+| Adapter observation gap | `plugin.adapter.gap` | `A_gap_reaches_the_consumer_with_its_reason` |
+| Observation checkpoint | `plugin.adapter.checkpoint.create`, `plugin.adapter.checkpoint.restore` | `A_checkpoint_is_created_and_restored_with_its_exact_text` |
 | Adapter data frame | `plugin.adapter.data-frame` | `A_data_frame_reaches_the_plugin_with_its_kind_and_exact_payload_text` |
 | Every proxy after a pool kill (the callers' own handling is proved by the proxy tests) | all of the instance targets | `After_the_pool_is_killed_every_proxy_fails_session_ended_without_waiting_and_works_again_after_the_relaunch` |
 | Configuration start | `plugin.config.start` | `A_config_flow_runs_from_start_to_finish_in_the_pool` |
@@ -1618,6 +1628,38 @@ has escaped it (a payload of quotation marks grows sixfold) is refused with `req
 failure: the frame is dropped and logged. In process neither call has a bound. With the instance's binding ended the
 proxies fail with the pool-not-running failure without a call. The proxies never log, print or put into an error a
 message or a payload: the request records print the instance id, the data kind and the payload's length.
+
+### A pooled instance's adapter observation and checkpoints
+
+`PooledObservationConsumer` and `PooledCheckpointSource` are built like the other proxies, once per started copy and only
+when `plugin.create` listed `adapter.observation` or `adapter.observation-checkpoints`. They are what the observation
+reader, the checkpointer and the opt-in resolver reach for a pooled instance, as they reach an in-process plugin.
+`ObservedDataKinds` and `ObservedTelemetry` answer from the facts of `plugin.create` without a call, from one set built
+when the copy is exposed. Each other member makes one call with the instance as owner:
+
+| Target | Request | Answer | Deadline |
+| --- | --- | --- | --- |
+| `plugin.adapter.observe` | the instance id and the observation: its workload instance, session, sequence, frame kind, payload text, message id and receive time | nothing | 30 s |
+| `plugin.adapter.gap` | the instance id, the workload instance and the gap reason | nothing | 30 s |
+| `plugin.adapter.checkpoint.create` | the instance id and the workload instance | the checkpoint text and whether it is complete, or none | `Over` of the handover drain timeout |
+| `plugin.adapter.checkpoint.restore` | the instance id, the workload instance and the checkpoint text | nothing | `Over` of the handover drain timeout |
+
+`Over` is `PooledDeadlines.Over`, as above, and the bound is `Workloads:ObservationReplication:HandoverDrainTimeoutSeconds`
+(the handover grace plus 5 s by default): the checkpoint calls carry that timeout plus 10 s and at least 30 s, which is
+30 s by default. The reader reads a `TimeoutException` inside its own bound of that timeout as an overrun of the plugin
+and the dispatch gate gives up a holder after it, so the proxy must never report a timeout before the bound its caller
+waits; the caller's token, which the reader cancels at its bound, ends the pool call first and releases the gate when the
+call ends. The observation and the gap notice carry 30 s like an adapter frame, where in process they have no bound. A
+failure of either is thrown to the reader, which records it as it records an observer that throws: the frame is skipped,
+logged and reported as a gap with the reason `ObserverFailed`. A payload that does not fit one pool frame once JSON has
+escaped it is such a failure, and is refused with `request_too_large`.
+
+The observation crosses as a record that mirrors `AdapterObservation`, with the payload as a string that reaches the
+plugin unchanged, and the gap reason crosses as a protocol enum that has a mirror for every `ObservationGapReason`. The
+checkpoint text crosses as a string and is restored as the plugin created it. A target of a contract the instance lacks
+answers `capability_missing`, and with the instance's binding ended the proxies fail with the pool-not-running failure
+without a call. The proxies never log, print or put into an error an observation's payload or a checkpoint: the records
+print the lengths, and an observation prints its other members, none of which is a secret.
 
 ### The workflow blocks of a pooled type are registered from the description
 
@@ -1946,8 +1988,9 @@ An owner, an instance or the code of one plugin type, has at most 16 outstanding
 from it, inside the 48 each direction allows, so one owner with slow calls cannot take every place. The calls of the
 backend that count toward the 16 of an instance are its commands, typed commands, resync, redescribe, notifications,
 peer calls and state feed deliveries to the plugin, the camera calls (media origin, plane ingest, WebRTC open, send,
-can-negotiate and close) and the adapter frame calls (`plugin.adapter.discovered`, `plugin.adapter.state` and
-`plugin.adapter.data-frame`); its create, start, stop, dispose and health calls are urgent, carry
+can-negotiate and close), the adapter frame calls (`plugin.adapter.discovered`, `plugin.adapter.state` and
+`plugin.adapter.data-frame`) and the observation and checkpoint calls (`plugin.adapter.observe`, `plugin.adapter.gap`,
+`plugin.adapter.checkpoint.create` and `plugin.adapter.checkpoint.restore`); its create, start, stop, dispose and health calls are urgent, carry
 no owner and count toward neither limit, and the loss notice `plugin.lease.lost` is reserved and counts toward neither
 limit. From the pool, an instance is one owner with 16 places: its host service calls, the baseline calls, every facade
 call, the chunk calls of the object storage, `host.lease.acquire` and `host.lease.release`, and `host.holder.command`,

@@ -19,7 +19,7 @@ public sealed partial class PoolFixturePlugin : IAdapterTelemetryIngestor, IAdap
     public ObservedTelemetry ObservedTelemetry => Fact(FixtureObservedTelemetry());
 
     public ValueTask ObserveAsync(AdapterObservation observation, CancellationToken ct) =>
-        ObserveFixtureAsync($"observe:{observation.FrameKind}", ct);
+        ObserveFixtureAsync($"observe:{DescribeObservation(observation)}", ct);
 
     public ValueTask OnObservationGapAsync(AdapterObservationGap gap, CancellationToken ct) =>
         ObserveFixtureAsync($"gap:{gap.Reason}", ct);
@@ -29,6 +29,9 @@ public sealed partial class PoolFixturePlugin : IAdapterTelemetryIngestor, IAdap
 
     public ValueTask RestoreCheckpointAsync(WorkloadInstanceRef instance, string checkpointJson, CancellationToken ct) =>
         RestoreFixtureCheckpointAsync(instance, checkpointJson, ct);
+
+    private static string DescribeObservation(AdapterObservation observation) =>
+        string.Join('|', observation.Instance.InstanceId, observation.Instance.WorkloadId, observation.SessionId, observation.Sequence, observation.FrameKind, observation.PayloadJson, observation.MessageId, observation.ReceivedAtUtc.ToString("O"));
 
     private static string DescribeDiscovered(DiscoveredDeviceMessage message) =>
         string.Join('|', message.ExternalId, message.Vendor, message.ProductId, message.Model, message.FriendlyName, string.Join(',', message.Capabilities ?? []), TypesOf(message.Metadata));

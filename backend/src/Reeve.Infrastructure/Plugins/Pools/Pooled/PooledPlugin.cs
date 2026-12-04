@@ -315,6 +315,14 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
         {
             capability = current.DataFrames;
         }
+        else if (typeof(T) == typeof(IAdapterObservationConsumer))
+        {
+            capability = current.Observation;
+        }
+        else if (typeof(T) == typeof(IAdapterObservationCheckpointSource))
+        {
+            capability = current.Checkpoints;
+        }
 
         return capability as T;
     }
@@ -504,6 +512,8 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
             contracts.Contains(InstanceContracts.CameraPlaneIngest) ? new PooledPlaneIngestSource(this) : null,
             contracts.Contains(InstanceContracts.AdapterTelemetry) ? new PooledTelemetryIngestor(this) : null,
             contracts.Contains(InstanceContracts.AdapterDataFrames) ? new PooledDataFrameIngestor(this) : null,
+            contracts.Contains(InstanceContracts.Observation) ? new PooledObservationConsumer(this, facts) : null,
+            contracts.Contains(InstanceContracts.ObservationCheckpoints) ? new PooledCheckpointSource(this) : null,
             contracts,
             facts,
             bound);
@@ -527,6 +537,8 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
         PooledPlaneIngestSource? PlaneIngest,
         PooledTelemetryIngestor? Telemetry,
         PooledDataFrameIngestor? DataFrames,
+        PooledObservationConsumer? Observation,
+        PooledCheckpointSource? Checkpoints,
         IReadOnlySet<string> Contracts,
         InstanceFacts Facts,
         PooledBinding Binding);

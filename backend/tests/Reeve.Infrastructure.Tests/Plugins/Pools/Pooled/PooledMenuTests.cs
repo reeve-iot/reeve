@@ -5,7 +5,12 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Tests.Plugins.Pools;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
+using NSubstitute;
+using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.Infrastructure.Tests.Workloads.Gateway.Observation;
+using Reeve.Infrastructure.Workloads.Gateway;
+using Reeve.Infrastructure.Workloads.Gateway.Observation;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Views;
 using Reeve.PluginHost.Protocol.Messages;
@@ -226,6 +231,37 @@ public sealed class PooledMenuTests
 
     private static InstanceMenu MenuOf(string label) =>
         new([new PluginViewDescriptor("status", label)], [new MenuNavEntry(label, "status", null)], [new ActionFlowEntry("pair", label, null)], []);
+
+    [Fact]
+    public async Task The_opt_in_of_a_pooled_instance_hashes_the_plugin_s_own_version()
+    {
+        static InstanceCapabilities Observing(string version) => new(
+            [InstanceContracts.Observation],
+            new InstanceFacts(null, null, null, ["reading"], (int)ObservedTelemetry.State, version));
+        await using var older = await Rig.StartAsync(Observing("1.0.0"), new InstanceMenu(null, null, null, []));
+        await using var newer = await Rig.StartAsync(Observing("2.0.0"), new InstanceMenu(null, null, null, []));
+        var manager = Substitute.For<IPluginInstanceManager>();
+        manager.GetLoadedPlugin(older.Plugin.InstanceId).Returns(older.Plugin);
+        manager.GetLoadedPlugin(newer.Plugin.InstanceId).Returns(newer.Plugin);
+        var instance = Guid.NewGuid();
+        var targets = Substitute.For<IWorkloadDeviceIngestionResolver>();
+        var owner = older.Plugin.InstanceId;
+        targets.ResolveTargetAsync(instance, Arg.Any<CancellationToken>()).Returns(_ => new ValueTask<WorkloadIngestionTarget?>(
+            new WorkloadIngestionTarget(Substitute.For<IDeviceEventSink>(), owner, "acme/adapter", "wl-1")));
+        var resolver = new ObservationOptInResolver(ObservationReplicationTestMode.Create(true), targets, new PluginDataFrameRouter(manager), NullLogger<ObservationOptInResolver>.Instance);
+
+        var first = await resolver.ResolveAsync(instance, CancellationToken.None);
+        owner = newer.Plugin.InstanceId;
+        var second = await resolver.ResolveAsync(instance, CancellationToken.None);
+
+        var backend = System.Reflection.CustomAttributeExtensions.GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(typeof(PluginDataFrameRouter).Assembly)?.InformationalVersion;
+        var kinds = new HashSet<string> { "reading" };
+        first.Opt.Should().Be(ObservationOptIn.From(kinds, ObservedTelemetry.State, "acme/adapter", "1.0.0").Opt);
+        second.Opt.Should().Be(ObservationOptIn.From(kinds, ObservedTelemetry.State, "acme/adapter", "2.0.0").Opt);
+        first.Opt.Should().NotBe(second.Opt);
+        first.Opt.Should().NotBe(ObservationOptIn.From(kinds, ObservedTelemetry.State, "acme/adapter", backend).Opt);
+        second.Opt.Should().NotBe(ObservationOptIn.From(kinds, ObservedTelemetry.State, "acme/adapter", backend).Opt);
+    }
 
     private sealed class Rig : IAsyncDisposable
     {
