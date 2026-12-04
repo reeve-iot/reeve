@@ -290,15 +290,15 @@ still delete a live artifact whose record never existed.
 
 ### An uninstall retires a native plugin's blocks once no live run uses them
 
-Each replica retires an uninstalled native type's workflow blocks when it evicts the type: the serving replica
-inside the request, a peer in its uninstall sweep. Both do it under the type's activation gate, and a pooled type's
-parts registration forgets the type's owner before the retirement begins, so a registration still in flight
-finishes first and the retirement lists its blocks, and a later one is refused. From that moment the replica's start admission refuses a
-`Manual` or `Trigger` start whose version, or a workflow it calls, holds one of the blocks (code
+Each replica retires an uninstalled native type's workflow blocks when it evicts the type: the serving replica inside
+the request, a peer in its uninstall sweep. Both do it under the type's activation gate, so a pooled type's parts
+registration either commits before the retirement lists the blocks or is refused after it; the type's owner is forgotten
+before the retirement begins, which keeps that order true on its own. From that moment the replica's start admission
+refuses a `Manual` or `Trigger` start whose version, or a workflow it calls, holds one of the blocks (code
 `plugin-uninstalled`, the message naming the plugin; `403` on the library's execute endpoint, `409` on a debug-session
-start); a sub-workflow start is admitted, because its root run
-was admitted earlier. The replica then waits up to 30 s, or `Cluster:ActionTimeBudget` when that is shorter (the
-request is a writing handler), for the live runs that use the blocks: state rows in any status that is not terminal
+start); a sub-workflow start is admitted, because its root run was admitted earlier.
+The replica then waits up to 30 s, or `Cluster:ActionTimeBudget` when that is shorter (the request is a writing
+handler), for the live runs that use the blocks: state rows in any status that is not terminal
 (`Pending`, `Running`, `Sleeping`, `Waiting`, `Suspended`) whose own version, or any version their pins name, holds a
 block id; a run whose pins cannot be read counts as using them (`ILiveRunsUsingBlocks`). A parked run is among them:
 the workflow library begins a state row for every run when a state store is configured, as Reeve's is, and parks it
