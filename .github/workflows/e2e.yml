@@ -10,6 +10,7 @@ permissions:
   contents: read
 
 env:
+  DOTNET_VERSION: 11.0.x
   ORAS_VERSION: 1.2.3
   ORAS_SHA256: b4efc97a91f471f323f193ea4b4d63d8ff443ca3aab514151a30751330852827
 
@@ -53,6 +54,9 @@ jobs:
       PLAYWRIGHT_JSON_OUTPUT_NAME: results.json
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "26"

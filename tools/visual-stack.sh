@@ -85,12 +85,22 @@ start_mirror() {
   timeout 60 sh -c "until curl -sf -o /dev/null http://127.0.0.1:${MIRROR_PORT}/v2/; do sleep 1; done"
 }
 
+plugin_declared_in_mirror() {
+  local accept='application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json'
+  local base="http://127.0.0.1:${MIRROR_PORT}/v2/${PLUGIN_REPO}" digest
+  digest="$(curl -sf -H "Accept: $accept" "$base/manifests/${VIRTUAL_DEVICES_VERSION}" \
+    | tr -d ' \n' | sed -n 's/.*"config":{[^}]*"digest":"\([^"]*\)".*/\1/p')" || return 1
+  [[ -n "$digest" ]] || return 1
+  curl -sf "$base/blobs/$digest" | grep -q '"declared"'
+}
+
 mirror_artifacts() {
   local accept='application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.index.v1+json'
-  for repo in "$PLUGIN_REPO" "$PLUGIN_REPO/virtual-devices-app"; do
-    curl -sfI -H "Accept: $accept" "http://127.0.0.1:${MIRROR_PORT}/v2/${repo}/manifests/${VIRTUAL_DEVICES_VERSION}" >/dev/null \
-      || oras_cp "${SRC_REGISTRY}/${repo}:${VIRTUAL_DEVICES_VERSION}" "127.0.0.1:${MIRROR_PORT}/${repo}:${VIRTUAL_DEVICES_VERSION}"
-  done
+  local app="$PLUGIN_REPO/virtual-devices-app"
+  plugin_declared_in_mirror \
+    || "$repo/deploy/e2e/declare-artifact.sh" "${SRC_REGISTRY}/${PLUGIN_REPO}:${VIRTUAL_DEVICES_VERSION}" "127.0.0.1:${MIRROR_PORT}/${PLUGIN_REPO}:${VIRTUAL_DEVICES_VERSION}"
+  curl -sfI -H "Accept: $accept" "http://127.0.0.1:${MIRROR_PORT}/v2/${app}/manifests/${VIRTUAL_DEVICES_VERSION}" >/dev/null \
+    || oras_cp "${SRC_REGISTRY}/${app}:${VIRTUAL_DEVICES_VERSION}" "127.0.0.1:${MIRROR_PORT}/${app}:${VIRTUAL_DEVICES_VERSION}"
 }
 
 port_in_use() { ss -ltn "( sport = :$1 )" | grep -q LISTEN; }

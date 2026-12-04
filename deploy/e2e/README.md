@@ -21,10 +21,13 @@ runtime and the backend deploys the simulator itself. `docker-compose.e2e.yml` i
 `up.sh` runs, in order:
 
 1. `fetch-device-source.sh`, which downloads the pinned virtual-devices release (and the notifications plugin) into
-   `device-source/` and `notifications-source/`. It downloads again only when the layer digest differs from the one
+   `device-source/` and `notifications-source/`, with the artifact's `reeve-plugin.json` beside the unpacked layer.
+   `reeve-plugindev declare` adds the manifest's `declared` section to it, so the directory the stack mounts holds a
+   manifest with its section. It downloads again only when the artifact manifest's digest differs from the one
    recorded in `.fetched-digest`.
-2. `mirror-artifacts.sh`, which starts a local `registry:2` container and copies the release's artifact and image
-   into it, which is what the specs install.
+2. `mirror-artifacts.sh`, which starts a local `registry:2` container and puts the release's artifact and image
+   into it, which is what the specs install. The plugin artifact goes through `declare-artifact.sh`; the image is
+   copied with `oras cp`.
 3. `docker compose up -d --build` (`--no-build` skips the build), then waits for the backend to answer on
    `127.0.0.1:${BACKEND_PORT:-5000}`. `E2E_UP_TIMEOUT_S` (default 600) bounds the wait, and `up.sh` stops early when the
    backend container exits.
@@ -70,6 +73,10 @@ The scripts read the release from the registry that hosts the plugin repository.
 | `MIRROR_USE_DOCKER_CREDS` | unset | Set to `1` to read the Docker credential store instead |
 | `MIRROR_CONTAINER` | `reeve-e2e-mirror` | Name of the local `registry:2` mirror container |
 
+`declare-artifact.sh` needs `oras` (or Docker), `jq`, `tar` and the .NET SDK, because it builds and runs
+`tools/Reeve.PluginDev` from this repository once per run. It stops with the tool's message when `declare` refuses the
+artifact. The backend image carries `Reeve.PluginHost.deps.json`, and the image build fails without it.
+
 The mirror step hands the credentials to `oras` through a temporary registry configuration with mode 600 that is removed
 on exit, never on the command line.
 
@@ -99,6 +106,7 @@ The full suite runs every night, on a pull request or a push to `main` that chan
 
 | Script | Purpose |
 |---|---|
+| `declare-artifact.sh` | Takes a source and a target artifact reference, adds the `declared` section to the artifact's `reeve-plugin.json` with `reeve-plugindev declare`, and pushes the result to the target with the layer blob unchanged, so the DLL's signature holds and only the manifest's digest differs |
 | `admin-session.sh` | Signs in as the administrator, rotating the bootstrap password, and writes a cookie jar |
 | `configure-orchestrator.sh` | Selects and configures the Docker workload provider through the API |
 | `check-provider.sh` | Confirms the provider is Docker and the gateway answers |
@@ -136,7 +144,8 @@ sidecars and the Docker gateway. The observation run talks to each backend's own
 | `tools/obs-e2e-adapter` | A console over `WorkloadSessionClient` that dials `/ws/workloads/{instanceId}` and is driven by lines on stdin |
 
 The script publishes the plugin to a registry of its own stack (`docker-compose.observation.yml` adds it on the project
-network and allows it on the three replicas), adds that registry as a repository, and installs the plugin and creates
+network and allows it on the three replicas) with the `declared` section that `reeve-plugindev declare` wrote into its
+manifest, adds that registry as a repository, and installs the plugin and creates
 its instance through the API, as an operator does: it grants the three permissions the manifest requires and
 acknowledges the workload consent and the unsigned install. The other replicas receive the plugin type through the
 install itself. The plugin declares one workload. The orchestrator is set to the manual provider first, because the
