@@ -285,7 +285,7 @@ polls for an absence.
 |---|---|---|
 | 1 | sign-in and configuration write | a cookie issued by one replica is accepted by the others. A room, a helper and an automation written through a replica of each build answer 201 and are read back once on the other replicas |
 | 2 | an event fires once | a StateChange trigger on the switch endpoint's switch. Per step the fire claim keys are cleared, OFF then ON is posted to the endpoint, and exactly one run and one `holder-claim:fire:*` key are expected. The stack widens `Workflow:Engine:FireDedupWindowSeconds` to 120 s so the key outlives the wait for the run |
-| 3 | one owner per unit kind | the candidate's `unit:` capabilities contain every baseline one. Each `reeve_cluster.owned` row of a baseline kind has a live owner holding its capability |
+| 3 | one owner per unit kind | the candidate's `unit:` capabilities contain every baseline one except the kinds the harness lists as removed (`REMOVED_UNIT_KINDS`). Each `reeve_cluster.owned` row of a baseline kind has a live owner holding its capability; a row of a listed kind is not judged |
 | 4 | plugin update | on a mixed step an update of a deployment-bearing plugin answers 409 `host_builds_mixed` on a replica of each build. After the leg's last replacement the same call is accepted |
 | 5 | parameter encryption | a fresh sentinel written to a workload parameter is absent from the stored rows and `enc:v1:` is present (a direct read) |
 | 6 | outsider refused | a candidate process started with `--roll-from-for-testing 99.0.0` exits 76 and records a `[window] ` reason with no consecutive failure and no member row. `/api/system/status` shows the replica as `Refused` with its `refusalReason` |

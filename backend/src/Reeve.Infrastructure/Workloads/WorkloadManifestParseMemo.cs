@@ -1,6 +1,4 @@
 using System.Collections.Concurrent;
-using Reeve.Application.Plugins;
-using Reeve.Infrastructure.Plugins.Workloads;
 using Reeve.Infrastructure.Workloads.Extension;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
 using Reeve.Workloads.Manifest;
@@ -11,29 +9,10 @@ public sealed class WorkloadManifestParseMemo
 {
     private const int MaxReleaseEntries = 256;
 
-    private readonly ConcurrentDictionary<string, BundledEntry> bundled = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<(Guid RepositoryId, string Version), ReleaseEntry> releases = new();
     private long parses;
 
     internal long ParseCount => Interlocked.Read(ref parses);
-
-    public DeploymentManifest? Bundled(string moduleId, string? deploymentJson)
-    {
-        if (string.IsNullOrWhiteSpace(deploymentJson))
-        {
-            bundled.TryRemove(moduleId, out _);
-            return null;
-        }
-
-        if (bundled.TryGetValue(moduleId, out var known)
-            && (ReferenceEquals(known.Json, deploymentJson) || string.Equals(known.Json, deploymentJson, StringComparison.Ordinal)))
-            return known.Manifest;
-
-        Interlocked.Increment(ref parses);
-        var manifest = BundledDeploymentManifestReader.Parse(deploymentJson, ReeveManifestExtensionValidator.Registered);
-        bundled[moduleId] = new BundledEntry(deploymentJson, manifest);
-        return manifest;
-    }
 
     internal ReleaseParse Release(Guid repositoryId, string version, string manifestJson)
     {
@@ -76,7 +55,6 @@ public sealed class WorkloadManifestParseMemo
         }
     }
 
-    private sealed record BundledEntry(string Json, DeploymentManifest? Manifest);
     private sealed record ReleaseEntry(string Json, ReleaseParse Parse);
 
     internal enum ReleaseOutcome { Absent, Declared, Refused, Unparseable }

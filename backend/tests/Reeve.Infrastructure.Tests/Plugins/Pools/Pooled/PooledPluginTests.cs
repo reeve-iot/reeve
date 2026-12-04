@@ -49,8 +49,6 @@ public sealed class PooledPluginTests
         factory.RequestedPermissions.Should().Equal("devices.read");
         factory.RequestedDeviceTypes.Should().Equal("Switch");
         factory.RequestedHosts.Should().Equal("example.org");
-        factory.DeploymentManifestJson.Should().BeNull();
-        factory.IsSystem.Should().BeFalse();
         factory.TryGetCapability<IInputPlugin>().Should().BeNull();
         factory.TryGetCapability<IReevePlugin>().Should().BeNull();
     }

@@ -1320,11 +1320,9 @@ Reeve.PluginAbstractions.IPluginFactory
 Reeve.PluginAbstractions.IPluginFactory.Category.get -> Reeve.PluginAbstractions.PluginCategory
 Reeve.PluginAbstractions.IPluginFactory.ConfigurationSchema.get -> System.Collections.Generic.IReadOnlyCollection<Reeve.PluginAbstractions.PluginConfigField!>!
 Reeve.PluginAbstractions.IPluginFactory.Create(System.Guid instanceId, System.Collections.Generic.IReadOnlyDictionary<string!, string!>! config, Reeve.PluginAbstractions.IPluginHostServices! host) -> Reeve.PluginAbstractions.IReevePlugin!
-Reeve.PluginAbstractions.IPluginFactory.DeploymentManifestJson.get -> string?
 Reeve.PluginAbstractions.IPluginFactory.Description.get -> string!
 Reeve.PluginAbstractions.IPluginFactory.DiscoveryMatchers.get -> System.Collections.Generic.IReadOnlyList<Reeve.PluginAbstractions.Discovery.PluginDiscoveryMatcher!>!
 Reeve.PluginAbstractions.IPluginFactory.DisplayName.get -> string!
-Reeve.PluginAbstractions.IPluginFactory.IsSystem.get -> bool
 Reeve.PluginAbstractions.IPluginFactory.PluginTypeId.get -> string!
 Reeve.PluginAbstractions.IPluginFactory.RequestedDeviceTypes.get -> System.Collections.Generic.IReadOnlyList<string!>!
 Reeve.PluginAbstractions.IPluginFactory.RequestedHosts.get -> System.Collections.Generic.IReadOnlyList<string!>!

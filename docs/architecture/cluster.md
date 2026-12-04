@@ -117,7 +117,7 @@ list is advisory, because a kind can show on two replicas for a moment while it 
 
 Singleton work placed this way includes the repository syncs, the trigger host, the OAuth token refresh, the Matter bridge
 link, the workflow journal reconcile, the helper time tick, the baby monitor evaluator, the workload presence, orphan and
-observation sweeps, the system-plugin bootstrap and the demo content runs.
+observation sweeps and the demo content runs.
 
 ### Each single-runner job is a unit kind of its own
 

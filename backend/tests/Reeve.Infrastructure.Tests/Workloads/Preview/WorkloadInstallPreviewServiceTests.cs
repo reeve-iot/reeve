@@ -64,19 +64,8 @@ public sealed class WorkloadInstallPreviewServiceTests
 
 
     [Fact]
-    public async Task Consent_blocks_an_external_release_declaring_a_reserved_component_image()
+    public async Task Consent_blocks_a_release_declaring_a_component_image()
     {
-        var productImages = new ProductImageOptions
-        {
-            Components =
-            {
-                ["discovery-host"] = new ProductImageEntry
-                {
-                    Ref = "registry.internal/reeve/discovery-host",
-                    Digest = "sha256:" + new string('b', 64),
-                },
-            },
-        };
         var componentWorkload = """
             {
               "id": "agent",
@@ -87,29 +76,18 @@ public sealed class WorkloadInstallPreviewServiceTests
               "extensions": { "reeve": { "protocol": { "version": "1", "minSupported": "1" } } }
             }
             """;
-        var svc = Build(ManifestJson(componentWorkload), pluginArtifactRegistryHost: "ghcr.io", productImages: productImages);
+        var svc = Build(ManifestJson(componentWorkload), pluginArtifactRegistryHost: "ghcr.io");
 
         var result = await svc.GetConsentPreviewAsync(RepoId, Version, parameters: null);
 
-        result.Ok.Should().BeFalse("a non-bundled release declaring the reserved image.component form must be blocked");
-        result.Workloads.Should().BeEmpty("a blocked preview never renders the internal product image it would resolve to");
-        result.Error.Should().Contain("image.component");
+        result.Ok.Should().BeFalse("a release declaring image.component must be blocked");
+        result.Workloads.Should().BeEmpty("a blocked preview renders nothing");
+        result.Error.Should().Be("image.component is not accepted; pin the image with image.ref and image.digest.");
     }
 
     [Fact]
-    public async Task Preflight_blocks_an_external_release_declaring_a_reserved_component_image()
+    public async Task Preflight_blocks_a_release_declaring_a_component_image()
     {
-        var productImages = new ProductImageOptions
-        {
-            Components =
-            {
-                ["discovery-host"] = new ProductImageEntry
-                {
-                    Ref = "registry.internal/reeve/discovery-host",
-                    Digest = "sha256:" + new string('b', 64),
-                },
-            },
-        };
         var componentWorkload = """
             {
               "id": "agent",
@@ -120,11 +98,12 @@ public sealed class WorkloadInstallPreviewServiceTests
               "extensions": { "reeve": { "protocol": { "version": "1", "minSupported": "1" } } }
             }
             """;
-        var svc = Build(ManifestJson(componentWorkload), pluginArtifactRegistryHost: "ghcr.io", productImages: productImages);
+        var svc = Build(ManifestJson(componentWorkload), pluginArtifactRegistryHost: "ghcr.io");
 
         var result = await svc.GetPreflightAsync(RepoId, Version, KubernetesProvider.Id, parameters: null);
 
-        result.Ok.Should().BeFalse("the reserved component-image origin gate blocks preflight too — no run against the internal image");
+        result.Ok.Should().BeFalse("the component-image gate blocks preflight too");
+        result.Error.Should().Be("image.component is not accepted; pin the image with image.ref and image.digest.");
         result.Workloads.Should().BeEmpty();
     }
 
@@ -1210,7 +1189,6 @@ public sealed class WorkloadInstallPreviewServiceTests
         string? pluginArtifactRegistryHost,
         Action<IWorkloadProvider>? configureProvider = null,
         bool registerProvider = true,
-        ProductImageOptions? productImages = null,
         INetworkAttachmentEnumerationService? enumeration = null,
         INetworkAttachmentEvaluator? evaluator = null,
         WorkloadProviderId? effectiveProvider = null,
@@ -1265,7 +1243,7 @@ public sealed class WorkloadInstallPreviewServiceTests
                 .Returns(NetworkAttachmentEvaluation.NotEvaluated);
         }
 
-        return new WorkloadInstallPreviewService(source, settings, registry, new WorkloadResourceNamerRegistry([DockerResourceNamer.Instance]), enumerationService, evaluatorService, Options.Create(productImages ?? new ProductImageOptions()), Options.Create(new Reeve.Infrastructure.Configuration.TlsOptions()), gatewaySettings ?? GatewayRow(), new GatewayBaseUrlBuilder(Options.Create(new GatewayEndpointOptions()), () => null), NullLogger<WorkloadInstallPreviewService>.Instance);
+        return new WorkloadInstallPreviewService(source, settings, registry, new WorkloadResourceNamerRegistry([DockerResourceNamer.Instance]), enumerationService, evaluatorService, Options.Create(new Reeve.Infrastructure.Configuration.TlsOptions()), gatewaySettings ?? GatewayRow(), new GatewayBaseUrlBuilder(Options.Create(new GatewayEndpointOptions()), () => null), NullLogger<WorkloadInstallPreviewService>.Instance);
     }
 
 

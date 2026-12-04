@@ -13,7 +13,6 @@ namespace Reeve.Infrastructure.Workloads;
 
 public sealed class ReeveWorkloadModuleManifestSource(
     IPluginReleaseManifests releaseManifests,
-    PluginRegistry pluginRegistry,
     IOptions<PluginsOptions> pluginsOptions,
     InstalledPluginManifestCache manifestCache,
     WorkloadManifestParseMemo parseMemo,
@@ -39,7 +38,6 @@ public sealed class ReeveWorkloadModuleManifestSource(
         return Task.FromResult(new AvailableGroupManifestRead
         {
             HighestAvailable = candidates.Count == 0 ? null : candidates[0].Deployment,
-            Bundled = parseMemo.Bundled(moduleId, pluginRegistry.Find(moduleId)?.DeploymentManifestJson),
             Refused = onDisk.Exists(manifest => manifest.DeploymentErrors is { Count: > 0 }),
         });
     }

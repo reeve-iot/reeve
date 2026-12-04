@@ -156,9 +156,7 @@ public sealed class PluginTypeDescriber(ILogger? logger = null)
                 factory.DiscoveryMatchers.Select(CopyMatcher).ToList(),
                 factory.RequestedPermissions.ToList(),
                 factory.RequestedDeviceTypes.ToList(),
-                factory.RequestedHosts.ToList(),
-                factory.DeploymentManifestJson,
-                factory.IsSystem);
+                factory.RequestedHosts.ToList());
         }
         catch (Exception exception)
         {
