@@ -355,15 +355,20 @@ names a handle looks it up under the binding it arrived with. The handle and upl
 per binding. A resource passed to `PooledHandles.Open` belongs to the registry from that call on, even when `Open`
 refuses it, and the registry disposes it; the caller disposes it no second time. The registry closes everything of a
 binding when the binding is unbound, so a handle outlives neither its binding nor its pool ([a pooled instance's handles
-and object storage](plugins.md#a-pooled-instances-handles-and-object-storage)).
+and object storage](plugins.md#a-pooled-instances-handles-and-object-storage)). A WebRTC session of a pooled camera
+plugin is such a handle, kept for the life of the session and never closed for being idle, and the callback that tells
+its viewer the pool is lost is registered on the binding's `Ended` token, which is cancelled before the handles close
+([WebRTC sessions](plugins.md#a-pooled-instances-webrtc-sessions)).
 
 ### The ordered calls of one binding from the pool are ordered by the binding's lane
 
 Baseline calls from a pool to the backend that belong to one binding, the log, audit, device event and issue calls,
 carry the binding id as their lane (`PoolOwners.Lane`), and the backend handles them in the order they were sent.
 Calls of different bindings run concurrently, so a copy of an instance that outlived its restart does not queue
-behind its replacement. Calls from the backend to a pool carry no lane: the manager's instance lane orders an instance's
-lifecycle calls, and every other call to the pool is not ordered with respect to the others.
+behind its replacement. The signals of a WebRTC session are such calls: the backend's handler of `host.camera.signal`
+only queues the signal for the session's sink and answers, so the lane orders the signals of a session and a slow
+viewer holds none of it. Calls from the backend to a pool carry no lane: the manager's instance lane orders an
+instance's lifecycle calls, and every other call to the pool is not ordered with respect to the others.
 
 ### A host endpoint asks the binding's own host services for its facade
 

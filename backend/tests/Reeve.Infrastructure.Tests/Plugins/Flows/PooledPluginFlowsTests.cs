@@ -894,7 +894,8 @@ public sealed class PooledPluginFlowsTests
                 PooledEgressParts.WithoutGates,
                 NullLoggerFactory.Instance,
                 TimeSpan.FromSeconds(3),
-                PooledTestBudgets.Defaults);
+                PooledTestBudgets.Defaults,
+                new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance));
         }
 
         public void Serve(Guid instanceId, string assemblyPath = "/plugins/fixture.dll")
@@ -969,7 +970,8 @@ public sealed class PooledPluginFlowsTests
                 PooledEgressParts.WithoutGates,
                 NullLoggerFactory.Instance,
                 TimeSpan.FromSeconds(3),
-                PooledTestBudgets.Defaults);
+                PooledTestBudgets.Defaults,
+                new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance));
         }
 
         public ScriptedCaller Caller { get; }

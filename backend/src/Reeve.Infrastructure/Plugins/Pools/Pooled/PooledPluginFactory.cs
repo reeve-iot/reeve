@@ -17,7 +17,8 @@ internal sealed class PooledPluginFactory(
     PoolEgressAccess egress,
     ILoggerFactory loggerFactory,
     TimeSpan contractBound,
-    PooledCallBudgets budgets) : IPluginFactory, IPluginCapabilitySource
+    PooledCallBudgets budgets,
+    PooledHandles handles) : IPluginFactory, IPluginCapabilitySource
 {
     public string PluginTypeId => descriptor.PluginTypeId;
 
@@ -42,7 +43,7 @@ internal sealed class PooledPluginFactory(
     public bool IsSystem => descriptor.IsSystem;
 
     public IReevePlugin Create(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host) =>
-        new PooledPlugin(instanceId, descriptor.PluginTypeId, assemblyPath, assemblySha256, config, host, replicas, calls, bindings, timeProvider, egress, loggerFactory, contractBound, budgets);
+        new PooledPlugin(instanceId, descriptor.PluginTypeId, assemblyPath, assemblySha256, config, host, replicas, calls, bindings, timeProvider, egress, loggerFactory, contractBound, budgets, handles);
 
     public T? TryGetCapability<T>()
         where T : class => null;

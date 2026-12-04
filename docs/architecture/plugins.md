@@ -831,14 +831,15 @@ whatever facades its grant holds. An open whose session id the table already hol
 The pool builds the signal sink, hands it to `OpenWebRtcSessionAsync` with default options and awaits the plugin. An
 opening with a session is kept and answered as opened, unless the pool did not keep it (see below). An opening without
 one is answered with its reason and detail, which the pool cuts to the error message limit, and its sink ends; so does
-a sink whose open threw, and the call fails as any plugin failure does. The decision to keep the session runs in the same plugin call that awaited the open, because
-the handler stops waiting when its call is cancelled while the plugin's open goes on: a session that returns after its
-call was cancelled, after the instance's host services closed or after the backend dropped the session is disposed at
-once and its sink ends, so a half-made session never keeps an encoder on the device, and the open is not answered as
-opened: a cancelled call rethrows its cancellation, a closed table refuses `instance_unknown` and a session the backend
-or a close dropped during the open refuses `session_unknown`. A send for a session the table holds reaches the
-session's `SendAsync`; for any other session it is refused `session_unknown`. A close removes the session, ends its
-sink and awaits the session's `DisposeAsync`; a close of a session the table does not hold succeeds.
+a sink whose open threw, and the call fails as any plugin failure does. The decision to keep the session runs in the
+same plugin call that awaited the open, because the handler stops waiting when its call is cancelled while the plugin's
+open goes on: a session that returns after its call was cancelled, after the instance's host services closed or after
+the backend dropped the session is disposed at once and its sink ends, so a half-made session never keeps an encoder on
+the device, and the open is not answered as opened: a cancelled call rethrows its cancellation, a closed table refuses
+`instance_unknown` and a session the backend or a close dropped during the open refuses `session_unknown`. A send for a
+session the table holds reaches the session's `SendAsync`; for any other session it is refused `session_unknown`. A
+close removes the session, ends its sink and awaits the session's `DisposeAsync`; a close of a session the table does
+not hold succeeds.
 
 The sink may be called from any thread from the moment the plugin has it, including inside the open. A raise sends
 `host.camera.signal`, the pool's call to the backend with the instance id, the session id and the signal, on the
@@ -1139,9 +1140,10 @@ a call that missed its deadline does, a call that starts after waiting is given 
 that is cancelled or abandoned leaves the queue at once; an owner with no call queued or outstanding is not tracked. The
 backend gives every call a deadline: 30 s for lifecycle calls, dispose, commands, resync, redescribe, notifications,
 peer calls, state feed deliveries, the open of a scope, the start and ended calls of a flow, discovery scans and HTTP
-endpoint requests, 10 s for the camera media origin and plane ingest reads, and 2 s for a health refresh and for the
-loss notice. The calls made for a caller with a bound of its own (flow submits, views, diagnostics, source removal,
-onboarding) carry that bound plus 10 s, at least 30 s, as the sections on the flows and on the proxies say.
+endpoint requests, 10 s for the camera media origin and plane ingest reads, 30 s for the open and the sends of a WebRTC
+session, 10 s for its can-negotiate and close, and 2 s for a health refresh and for the loss notice. The calls made for
+a caller with a bound of its own (flow submits, views, diagnostics, source removal, onboarding) carry that bound plus 10
+s, at least 30 s, as the sections on the flows and on the proxies say.
 
 The deadlines that both sides must agree on live in `PoolDeadlines` of the protocol library, and each side reads them
 from there: the 30 s call deadline, the 2 s health deadline, the 20 s scope close wait, and the lease check's 5 s
@@ -1165,19 +1167,20 @@ with 30 s for acquire and release, and `host.lease.check` is a reserved call wit
 45 s and the instance as owner. The ordered calls (log, audit, device event, issues and the camera signals of a WebRTC
 session) also carry a lane, which is the binding id (`PoolOwners.Lane`), so the backend handles the ordered calls of
 one binding in the order they were sent, and the calls of a copy that outlived its restart do not queue behind those
-of its replacement; `host.protect` and `host.unprotect` carry no lane. Calls from the backend to the pool carry no lane: the manager's instance lane orders an
-instance's lifecycle calls, and the other calls to the pool are not ordered with respect to each other. Log entries are
-queued per host services, so one queue for each instance and one for each type scope (1024 at most, the oldest dropped
-and counted) and sent in batches of at most 100; a message or exception text is cut at 4096 characters and an event name
-at 256 per entry (`LogWireLimits`), and a batch is closed early so that it fits in a frame. The backend cuts each entry
-to the same limits again and refuses a batch with a level that `LogLevel` does not define as `malformed_request`, before
-it writes any entry. It writes the rendered message at the level the entry carries. The pool gives the plugin's logger
-the lowest level the backend's logger for the binding had enabled when the instance was created or the scope opened, and
-does not follow a later change. That logger is not enabled for `LogLevel.None` or for a level `LogLevel` does not
-define, so such an entry is never queued. A batch that cannot be sent is counted as dropped, and the next batch reports
-the count. When an instance is disposed or a scope is closed its pending entries are flushed for at most the 30 s facade
-call deadline. Data protection blocks the calling thread, because the plugin contract is synchronous. When the session
-ends the pool waits at most 5 s for its instances to stop and dispose before it exits.
+of its replacement; `host.protect` and `host.unprotect` carry no lane. Calls from the backend to the pool carry no
+lane: the manager's instance lane orders an instance's lifecycle calls, and the other calls to the pool are not ordered
+with respect to each other. Log entries are queued per host services, so one queue for each instance and one for each
+type scope (1024 at most, the oldest dropped and counted) and sent in batches of at most 100; a message or exception
+text is cut at 4096 characters and an event name at 256 per entry (`LogWireLimits`), and a batch is closed early so that
+it fits in a frame. The backend cuts each entry to the same limits again and refuses a batch with a level that
+`LogLevel` does not define as `malformed_request`, before it writes any entry. It writes the rendered message at the
+level the entry carries. The pool gives the plugin's logger the lowest level the backend's logger for the binding had
+enabled when the instance was created or the scope opened, and does not follow a later change. That logger is not
+enabled for `LogLevel.None` or for a level `LogLevel` does not define, so such an entry is never queued. A batch that
+cannot be sent is counted as dropped, and the next batch reports the count. When an instance is disposed or a scope is
+closed its pending entries are flushed for at most the 30 s facade call deadline. Data protection blocks the calling
+thread, because the plugin contract is synchronous. When the session ends the pool waits at most 5 s for its instances
+to stop and dispose before it exits.
 
 ### The backend answers the pool's host calls and stands in for the plugin
 
@@ -1344,27 +1347,27 @@ instance without capturing or restoring state.
 The backend reads the capabilities of a plugin object through `PluginCapabilities`, which asks the proxy and never casts
 it. The proxy answers `IInputPlugin`, `INotificationSink`, `IOutputPlugin`, `IPeerCallHandler`, `IPluginViewProvider`,
 `IPluginNavigationProvider`, `IPluginDiagnostics`, `IPluginDiagnosticsView`, `IDeviceSourceRemovalHandler`,
-`IDiscoveryProvider`, `IDeviceOnboardingProvider`, `IHttpEndpointPlugin`, `ICameraMediaSource` and
-`ICameraPlaneIngestSource` from the contract names `plugin.create` reported, and answers null for every other
-interface. The blocks, triggers and alert
-subscribers of a pooled type load and run in the backend. Its configuration, options, repair and action flows run in the
-pool ([flows of a pooled type](#flows-of-a-pooled-type)).
+`IDiscoveryProvider`, `IDeviceOnboardingProvider`, `IHttpEndpointPlugin`, `ICameraWebRtcSource`,
+`ICameraMediaSource` and `ICameraPlaneIngestSource` from the contract names `plugin.create` reported, and answers null
+for every other interface. The blocks, triggers and alert subscribers of a pooled type load and run in the backend. Its
+configuration, options, repair and action flows run in the pool ([flows of a pooled type](#flows-of-a-pooled-type)).
 
 A pooled plugin has the baseline host services (logger, audit sink, device events, issue registry, data protector, a
 cache local to the pool process, the replica id and the granted permissions and device types) and the gated facades its
 grant holds, described in [a pooled plugin's host services](#a-pooled-plugins-host-services). Of the capabilities of a
 plugin the driver, the output, the notification, the peer call, the view, the navigation, the diagnostics, the source
-removal, the discovery, the onboarding, the HTTP endpoint, the camera media origin and the camera plane ingest
-capabilities are carried for a listed type
+removal, the discovery, the onboarding, the HTTP endpoint, the WebRTC source, the camera media origin and the camera
+plane ingest capabilities are carried for a listed type
 ([views, diagnostics and source removal](#a-pooled-instances-views-diagnostics-and-source-removal),
 [discovery, onboarding and HTTP endpoints](#a-pooled-instances-discovery-onboarding-and-http-endpoint),
+[WebRTC sessions](#a-pooled-instances-webrtc-sessions),
 [camera media origin and plane ingest](#a-pooled-instances-camera-media-origin-and-plane-ingest)). Its action list
 is the one its menu carries, and its action flows run through the flows of a pooled type, not through a proxy.
 
 For a pooled type the backend still loads the assembly to list the type and validate its manifest, and to read the
 configuration schema and the discovery matchers. The flows of the type and every instance capability above run in the
-pool. A pooled instance offers no WebRTC source, no adapter ingest or observation and no drain:
-`TryGetCapability` answers null for them, so a type that needs one stays off `Plugins:Pools:Default:Types`.
+pool. A pooled instance offers no adapter ingest or observation and no drain: `TryGetCapability` answers null for them,
+so a type that needs one stays off `Plugins:Pools:Default:Types`.
 
 Each contract that crosses the process boundary is proved by a test that runs the fixture plugin in a real pool process
 (`PooledInstanceContractsEndToEndTests` for the instance contracts, `PooledFlowsEndToEndTests` for the flows):
@@ -1493,6 +1496,57 @@ or the credentials: the mirrors print only the header names, which paths are set
 `CameraMediaOrigin` raises for a path outside the origin names the path and never the base URI. The resolution of a path
 against the base stays in the backend, as in process. After a pool loss both members fail with the pool-not-running
 failure without a call.
+
+### A pooled instance's WebRTC sessions
+
+`PooledWebRtcSource` is built like the other proxies, once per started copy and only when `plugin.create` listed
+`camera.webrtc`. `CanNegotiateAsync` is implemented explicitly, because the SDK's default answers true without asking:
+it makes one call with the instance's owner and the 10 s bound of the camera reads. The pool's own sessions and their
+table are described with [the pool's instances](#the-pool-runs-plugin-instances); this section is the backend's end of
+them.
+
+A session is a handle of the instance's binding, an entry in `PooledHandles` under the session id the backend chose, and
+it is never closed for being idle. The handle's resource is the session's signal sink (`PooledSignalSink`), which holds
+the viewer's sink. `OpenWebRtcSessionAsync` opens the handle first, because the plugin may raise a signal before its
+open returns, and only then sends `plugin.camera.webrtc.open` with the caller's token and a deadline of 30 s. A signal
+that crosses meanwhile (`host.camera.signal`, accepted for an Instance binding only) is queued in the sink, and the sink
+hands nothing to the viewer until the pool has answered that it opened the session. An answer that is not opened, a
+failure and a cancellation close the handle, so a viewer is never told anything about a session it was refused:
+
+- The pool answers opened: the caller gets the session, and the sink starts handing over what it holds.
+- The pool answers a refusal: the caller gets an opening without a session, with the refusal's reason and its detail cut
+  to the error message limit.
+- The instance holds 48 sessions, or 64 handles in all: the caller gets an opening refused `OutOfResources` ("The camera
+  plugin holds its limit of WebRTC sessions"), without a call.
+- The instance's binding has ended, before the call or while it ran: the pool-not-running failure, and no signal for the
+  viewer.
+- The call times out, is cancelled or fails: the failure the call had. The proxy maps every failure and lets no
+  `PoolCallException` leave it.
+
+The pool may have kept the session just as the call failed. A sent open that failed with a timeout, a cancellation or
+any code but `session_ended` is therefore followed by a `plugin.camera.webrtc.close` for the same session id, sent in
+the background with the close bound of 10 s (`PooledWebRtcSession.CloseBound`) and observed; a close of a session the
+pool does not hold succeeds. An open answered opened on a binding that has ended meanwhile is closed the same way.
+
+The sink queues at most 256 signals (`PooledSignalSink.MaxQueued`) and one pump per sink hands them to the viewer's sink
+in order. A signal that finds the queue full is dropped, and the first drop of a session is logged at warning level
+without the signal. The handler of `host.camera.signal` only queues the signal and answers, so a viewer whose sink is
+slow holds no call of the binding's lane, and a throw of the viewer's sink is logged and the pump goes on. Disposing a
+sink returns at once: a sink that was never activated drops what it holds, and an activated one still hands over what is
+queued, until the close bound has passed, when its pump is cancelled.
+
+`SendAsync` makes one `plugin.camera.webrtc.send` call with a deadline of 30 s. The relay awaits each send, so the sends
+of a session reach the pool in order. `DisposeAsync` runs once: it sends `plugin.camera.webrtc.close` with the close
+bound unless the binding ended and then closes the handle, which disposes the sink. It never throws, and a close that
+failed is logged at debug level.
+
+When the pool is lost, the instance's binding ends before its handles close: every sink queues one `End` signal with the
+end reason `Unknown`, also on a full queue, and accepts nothing after it, and the handle's disposal still hands over
+what was queued. The callback only queues, so the unbinding never waits for a viewer. From then on the `SendAsync` and
+the `DisposeAsync` of a session send nothing and do not throw, and an open fails with the pool-not-running failure
+without a call. The media plane negotiates a host-negotiated ingest through the same source and keeps the session for as
+long as the ingest runs: that session is a handle like a viewer's, so it counts among the 48 for its whole life, its
+collector receives the `End` (which it ignores once it has the answer), and the plane's later dispose sends nothing.
 
 ### A pooled plugin's host services
 
@@ -1686,8 +1740,10 @@ Something a pooled binding has open in the backend and uses over several calls i
 keyed by the binding of either kind, not by the subject id, so a replaced binding is a different key and a call that
 names a handle of another binding is refused `handle_unknown`. Three kinds of handle of the storage exist: a read of an
 object, an upload and a key listing, and a subscription to a device state feed is a handle too, with a [limit of its
-own](#a-pooled-instances-device-state-feeds). A binding holds at most 64 handles in all, of which at most 4 are uploads,
-and the one that would exceed either limit is refused `limit_reached`, naming the resource `handles` or `uploads`. An
+own](#a-pooled-instances-device-state-feeds), and so is a WebRTC session of a camera plugin, with a [limit of its
+own](#a-pooled-instances-webrtc-sessions). A binding holds at most 64 handles in all, of which at most 4 are uploads and
+at most 48 are WebRTC sessions, and the one that would exceed a limit is refused `limit_reached`, naming the resource
+`handles`, `uploads` or `webrtc-sessions`. An
 upload is capped on its own because it holds the storage gate's lease from its open until its end, and the lease is a
 database connection inside a transaction for every backend. A lease that is held delays the drain of a storage
 migration, so an upload is bounded twice more: the bindings of one pool replica hold at most 16 uploads together

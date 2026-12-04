@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization.Metadata;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Tests.Plugins.Pools;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
@@ -286,7 +287,8 @@ public sealed class PooledMenuTests
                 PooledEgressParts.WithoutGates,
                 loggerFactory,
                 TimeSpan.FromSeconds(3),
-                PooledTestBudgets.Defaults);
+                PooledTestBudgets.Defaults,
+                new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance));
     }
 
     private sealed class Copy(PooledPlugin plugin) : IAsyncDisposable

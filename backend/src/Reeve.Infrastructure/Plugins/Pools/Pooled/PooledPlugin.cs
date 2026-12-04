@@ -30,6 +30,8 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
     private readonly PoolCalls calls;
     private readonly PooledBindings bindings;
     private readonly TimeProvider timeProvider;
+    private readonly ILoggerFactory loggerFactory;
+    private readonly PooledHandles handles;
     private readonly PoolEgressAccess egress;
     private readonly PooledHealth health;
     private readonly TimeSpan contractBound;
@@ -53,7 +55,8 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
         PoolEgressAccess egress,
         ILoggerFactory loggerFactory,
         TimeSpan contractBound,
-        PooledCallBudgets budgets)
+        PooledCallBudgets budgets,
+        PooledHandles handles)
     {
         this.contractBound = contractBound;
         Budgets = budgets;
@@ -67,6 +70,8 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
         this.calls = calls;
         this.bindings = bindings;
         this.timeProvider = timeProvider;
+        this.loggerFactory = loggerFactory;
+        this.handles = handles;
         this.egress = egress;
         health = new PooledHealth(ReadHealthAsync, timeProvider);
         Menu = new PooledMenu(ReadMenuAsync, loggerFactory.CreateLogger<PooledMenu>(), instanceId);
@@ -83,6 +88,8 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
     internal PooledCallBudgets Budgets { get; }
 
     internal InstanceFacts Facts => exposed?.Facts ?? NoFacts;
+
+    internal TimeProvider TimeProvider => timeProvider;
 
     internal PooledBinding? Binding => exposed?.Binding;
 
@@ -287,6 +294,10 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
         {
             capability = current.HttpEndpoint;
         }
+        else if (typeof(T) == typeof(ICameraWebRtcSource))
+        {
+            capability = current.WebRtc;
+        }
         else if (typeof(T) == typeof(ICameraMediaSource))
         {
             capability = current.CameraMedia;
@@ -479,6 +490,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
             contracts.Contains(InstanceContracts.Discovery) ? new PooledDiscoveryProvider(this) : null,
             contracts.Contains(InstanceContracts.Onboarding) ? new PooledOnboardingProvider(this) : null,
             contracts.Contains(InstanceContracts.HttpEndpoint) ? new PooledHttpEndpoint(this) : null,
+            contracts.Contains(InstanceContracts.CameraWebRtc) ? new PooledWebRtcSource(this, handles, loggerFactory) : null,
             contracts.Contains(InstanceContracts.CameraMedia) ? new PooledCameraMediaSource(this) : null,
             contracts.Contains(InstanceContracts.CameraPlaneIngest) ? new PooledPlaneIngestSource(this) : null,
             contracts,
@@ -499,6 +511,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
         PooledDiscoveryProvider? Discovery,
         PooledOnboardingProvider? Onboarding,
         PooledHttpEndpoint? HttpEndpoint,
+        PooledWebRtcSource? WebRtc,
         PooledCameraMediaSource? CameraMedia,
         PooledPlaneIngestSource? PlaneIngest,
         IReadOnlySet<string> Contracts,

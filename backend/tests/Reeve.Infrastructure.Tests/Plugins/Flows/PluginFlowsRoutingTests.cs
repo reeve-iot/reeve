@@ -179,7 +179,8 @@ public sealed class PluginFlowsRoutingTests
             PooledEgressParts.WithoutGates,
             NullLoggerFactory.Instance,
             TimeSpan.FromSeconds(3),
-            PooledTestBudgets.Defaults);
+            PooledTestBudgets.Defaults,
+            new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance));
     }
 
     private static InstanceActionContext ActionContext(Guid instanceId) => new()
