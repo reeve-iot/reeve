@@ -905,12 +905,14 @@ null; the two ended targets answer `PoolEmpty`. The pool mirrors the SDK enums `
 `ConfigFlowEndReason` as the protocol enums `FlowStepMode` and `FlowEndReason`, written as names, and refuses an SDK
 value without a mirror, naming the value.
 
-The config and repair targets run on the plugin type's factory, the object `PoolTypeContext.FactoryAsync` builds once
+The config targets run on the plugin type's factory, the object `PoolTypeContext.FactoryAsync` builds once
 for a type context and every scope of that context shares, so a flow's in-memory work lives as long as the context and
-not as long as a scope. A repair flow therefore runs on the type's factory, never on an instance's object, and shares no
-in-memory state with an instance. The backend opens every flow scope with the installed assembly of the type, whether or
-not an instance runs ([flows of a pooled type](#flows-of-a-pooled-type)), so the context is the one loaded from that
-assembly. A factory that is not an `IConfigFlowFactory` answers every config target `capability_missing`; a factory that
+not as long as a scope. A repair flow names its instance, and when that instance runs in this pool with the same plugin
+type id, `PoolInstanceHost.RepairFactoryOf` answers the factory object that created it and the repair flow is read from
+that factory, so a flow that reads state its `Create` set sees it on every step. Otherwise the repair flow runs on the
+type's factory and shares no in-memory state with an instance. The backend opens every flow scope with the installed
+assembly of the type, whether or not an instance runs ([flows of a pooled type](#flows-of-a-pooled-type)), so the
+context is the one loaded from that assembly. A factory that is not an `IConfigFlowFactory` answers every config target `capability_missing`; a factory that
 is not an `IRepairFlowFactory` or publishes no repair flow answers the repair targets `capability_missing`; a repair
 flow id the factory does not publish and an action id the instance does not have answer `flow_unknown`, a code of its
 own. A step id the plugin does not know is the plugin's own answer, not a refusal of the pool. The action targets answer
@@ -1499,7 +1501,7 @@ drain):
 | Repair submit | `plugin.repair.submit` | `A_repair_flow_runs_for_an_instance_that_is_not_running` |
 | Action start | `plugin.action.start` | `An_action_flow_starts_through_the_instance_and_an_unknown_action_is_the_seam_s_answer` |
 | Action submit | `plugin.action.submit` | `An_action_flow_writes_an_audit_entry_attributed_to_its_instance` |
-| Action ended | `plugin.action.ended` | `A_repair_flow_of_a_running_instance_runs_on_the_type_s_factory_and_shares_no_memory_with_it` |
+| Action ended | `plugin.action.ended` | `A_repair_flow_of_a_running_instance_runs_on_the_factory_that_created_it_and_shares_no_memory_with_the_type_s` |
 
 ### A pooled instance's views, diagnostics and source removal
 
@@ -2856,9 +2858,9 @@ the assembly an instance runs. This is the backend's choice. An open for another
 context superseded, and the pool retires it once nothing claims it, which would discard the memory of every open
 configuration flow of the type and load the assembly again at each call. An action submit never reads the scope's type
 context, since its flow object is the running instance's, so the hash it opens with only has to be the one every other
-call uses. The consequence is that, between the install of an update and the restart of an instance, a repair of that
-instance runs the repair code of the new version, and that a repair flow runs on the type's factory whether or not the
-instance runs.
+call uses. The consequence is that, between the install of an update and the restart of an instance, a repair of an
+instance that does not run in the pool runs the repair code of the new version, and a repair of a running instance runs
+the repair code of the version that instance runs.
 
 A call made through a scope carries the owner `PoolOwners.TypeWork(<type>, "flow")`, so the flow steps of one type have
 16 places of their own and do not wait behind the type's other scope work. The calls on an instance carry the instance's

@@ -23,7 +23,7 @@ public sealed class PoolInstanceTests
         var unloaded = false;
         context.Unloading += _ => unloaded = true;
         var slot = new PoolInstanceSlot(Guid.NewGuid(), _ => { });
-        var instance = new PoolInstance(slot.InstanceId, new StubPlugin(), context, new FailingServices(), slot, _ => { }, new InstanceCapabilities([], new InstanceFacts(null, null, null, null, null, null)));
+        var instance = new PoolInstance(slot.InstanceId, "stub", new StubFactory(), new StubPlugin(), context, new FailingServices(), slot, _ => { }, new InstanceCapabilities([], new InstanceFacts(null, null, null, null, null, null)));
         slot.Publish(instance);
         var call = slot.ContinueDispose();
 
@@ -38,7 +38,7 @@ public sealed class PoolInstanceTests
     {
         var context = new PoolPluginLoadContext(PoolFixtureAssemblies.PathOf("PluginForPool"), "pool-slot-test");
         var slot = new PoolInstanceSlot(Guid.NewGuid(), _ => { });
-        var instance = new PoolInstance(slot.InstanceId, new StubPlugin(), context, new QuietServices(), slot, _ => { }, new InstanceCapabilities([], new InstanceFacts(null, null, null, null, null, null)));
+        var instance = new PoolInstance(slot.InstanceId, "stub", new StubFactory(), new StubPlugin(), context, new QuietServices(), slot, _ => { }, new InstanceCapabilities([], new InstanceFacts(null, null, null, null, null, null)));
         slot.Publish(instance);
         var running = slot.BeginCall(LifecycleKind.Start);
         var presenceBefore = slot.Presence;
@@ -72,7 +72,7 @@ public sealed class PoolInstanceTests
             await using var services = TestIdentity.Services(request, caller, TimeProvider.System, NullLoggerFactory.Instance);
             var ownership = services.Facades.TryGet<IPluginConnectionOwnership>()!;
             var slot = new PoolInstanceSlot(request.InstanceId, _ => { });
-            var instance = new PoolInstance(slot.InstanceId, new StubPlugin(), context, new QuietServices(), slot, _ => { }, new InstanceCapabilities([], new InstanceFacts(null, null, null, null, null, null)));
+            var instance = new PoolInstance(slot.InstanceId, "stub", new StubFactory(), new StubPlugin(), context, new QuietServices(), slot, _ => { }, new InstanceCapabilities([], new InstanceFacts(null, null, null, null, null, null)));
             var watching = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var handler = Task.Run(async () =>
             {
@@ -113,6 +113,18 @@ public sealed class PoolInstanceTests
     private sealed class FailingServices : IAsyncDisposable
     {
         public ValueTask DisposeAsync() => throw new InvalidOperationException("services refused");
+    }
+
+    private sealed class StubFactory : IPluginFactory
+    {
+        public string PluginTypeId => "stub";
+        public string DisplayName => "stub";
+        public string Description => "stub";
+        public PluginCategory Category => PluginCategory.Output;
+        public IReadOnlyCollection<PluginConfigField> ConfigurationSchema => [];
+
+        public IReevePlugin Create(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host) =>
+            throw new NotSupportedException();
     }
 
     private sealed class StubPlugin : IReevePlugin

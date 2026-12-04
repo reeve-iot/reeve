@@ -78,7 +78,7 @@ internal static class FlowWireSamples
         Add("populated", actionContext, json.ActionContextWire);
         Add("populated", new ConfigSubmitRequest("start", answers, configContext), json.ConfigSubmitRequest);
         Add("populated", new FlowEndedRequest("flow-1", FlowEndReason.TimedOut), json.FlowEndedRequest);
-        Add("populated", new RepairStartRequest("fixture-repair"), json.RepairStartRequest);
+        Add("populated", new RepairStartRequest("fixture-repair", Guid.Parse("3f0e8c52-1d47-4a9b-8e36-7c5d2b9a4f10")), json.RepairStartRequest);
         Add("populated", new RepairSubmitRequest("fixture-repair", "start", answers, repairContext), json.RepairSubmitRequest);
         Add("populated", new ActionStartRequest(InstanceId, "pair"), json.ActionStartRequest);
         Add("populated", new ActionSubmitRequest(InstanceId, "pair", "start", answers, actionContext), json.ActionSubmitRequest);

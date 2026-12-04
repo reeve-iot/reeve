@@ -70,11 +70,23 @@ public sealed class OAuthRefreshContextForwarderTests
     {
         var context = new PoolPluginLoadContext(PoolFixtureAssemblies.PathOf("PluginForPool"), "pool-oauth-scope-test");
         var slot = new PoolInstanceSlot(plugin.InstanceId, _ => { });
-        var instance = new PoolInstance(plugin.InstanceId, plugin, context, new QuietServices(), slot, forward, new InstanceCapabilities([], new InstanceFacts(null, null, null, null, null, null)));
+        var instance = new PoolInstance(plugin.InstanceId, "stub", new StubFactory(), plugin, context, new QuietServices(), slot, forward, new InstanceCapabilities([], new InstanceFacts(null, null, null, null, null, null)));
         slot.Publish(instance);
         await instance.StartAsync(TimeProvider.System, CancellationToken.None);
         await instance.StopAsync(CancellationToken.None);
         await instance.DisposeAsync(slot.ContinueDispose(), TimeProvider.System, Timeout.InfiniteTimeSpan, NullLogger.Instance, CancellationToken.None);
+    }
+
+    private sealed class StubFactory : IPluginFactory
+    {
+        public string PluginTypeId => "stub";
+        public string DisplayName => "stub";
+        public string Description => "stub";
+        public PluginCategory Category => PluginCategory.Output;
+        public IReadOnlyCollection<PluginConfigField> ConfigurationSchema => [];
+
+        public IReevePlugin Create(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host) =>
+            throw new NotSupportedException();
     }
 
     private sealed class QuietServices : IAsyncDisposable

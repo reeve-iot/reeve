@@ -20,6 +20,8 @@ namespace Reeve.PluginHost.Instances;
 
 internal sealed partial class PoolInstance(
     Guid instanceId,
+    string pluginTypeId,
+    IPluginFactory factory,
     IReevePlugin plugin,
     PoolPluginLoadContext context,
     IAsyncDisposable services,
@@ -37,6 +39,10 @@ internal sealed partial class PoolInstance(
     private int lifecycle;
 
     public InstanceCapabilities Capabilities { get; } = capabilities;
+
+    public string PluginTypeId => pluginTypeId;
+
+    public IPluginFactory Factory => factory;
 
     public IPeerCallHandler PeerHandler =>
         Has(InstanceContracts.PeerCalls) && plugin is IPeerCallHandler handler ? handler : throw CapabilityMissing();

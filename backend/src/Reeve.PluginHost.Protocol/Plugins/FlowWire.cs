@@ -197,7 +197,7 @@ public sealed record ConfigSubmitRequest(string StepId, IReadOnlyDictionary<stri
 
 public sealed record FlowEndedRequest(string FlowId, FlowEndReason Reason);
 
-public sealed record RepairStartRequest(string RepairFlowId);
+public sealed record RepairStartRequest(string RepairFlowId, Guid PluginInstanceId);
 
 public sealed record RepairSubmitRequest(string RepairFlowId, string StepId, IReadOnlyDictionary<string, JsonElement> Answers, RepairFlowContextWire Context)
 {

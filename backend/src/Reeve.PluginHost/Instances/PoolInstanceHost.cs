@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
 using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.Repairs;
 using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Loading;
 using Reeve.PluginHost.Protocol.Messages;
@@ -111,6 +112,13 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
 
     internal PoolHostServices? HostServicesOf(Guid instanceId) =>
         slots.TryGetValue(instanceId, out var slot) ? slot.TryHostServices() : null;
+
+    internal IRepairFlowFactory? RepairFactoryOf(Guid instanceId, string pluginTypeId) =>
+        slots.TryGetValue(instanceId, out var slot)
+            && slot.TryLive() is { } instance
+            && string.Equals(instance.PluginTypeId, pluginTypeId, StringComparison.OrdinalIgnoreCase)
+            ? instance.Factory as IRepairFlowFactory
+            : null;
 
     internal IPeerCallHandler PeerHandlerOf(Guid instanceId) => Find(instanceId).PeerHandler;
 
@@ -287,7 +295,7 @@ public sealed partial class PoolInstanceHost(IPoolCaller host, TimeProvider time
             var factory = PoolFactoryScan.Find(assembly, request.Grant.PluginTypeId);
             var (plugin, capabilities) = Create(factory, request, services);
             services.Facades.Attach(plugin);
-            return new PoolInstance(request.InstanceId, plugin, context, services, slot, services.RefreshContexts.Forward, capabilities);
+            return new PoolInstance(request.InstanceId, request.Grant.PluginTypeId, factory, plugin, context, services, slot, services.RefreshContexts.Forward, capabilities);
         }
         catch
         {
