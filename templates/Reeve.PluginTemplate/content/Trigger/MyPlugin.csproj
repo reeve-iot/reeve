@@ -24,11 +24,13 @@
   <Target Name="ReeveDeclare" AfterTargets="Build" Condition="'$(TargetFramework)' != '' And '$(ReeveDeclareOnBuild)' != 'false'">
     <Exec Command="dotnet tool run reeve-plugindev declare --manifest &quot;$([MSBuild]::NormalizePath('$(TargetDir)', 'reeve-plugin.json'))&quot;"
           WorkingDirectory="$(MSBuildProjectDirectory)"
+          ConsoleToMSBuild="true"
           IgnoreExitCode="true">
       <Output TaskParameter="ExitCode" PropertyName="ReeveDeclareExitCode" />
+      <Output TaskParameter="ConsoleOutput" ItemName="ReeveDeclareOutput" />
     </Exec>
     <Error Condition="'$(ReeveDeclareExitCode)' != '0'"
-           Text="reeve-plugindev declare failed. If the tool is not installed, run 'dotnet tool restore' in the project directory; otherwise see the message above." />
+           Text="reeve-plugindev declare failed. If the tool is not installed, run 'dotnet tool restore' in the project directory; otherwise see the message above. reeve-plugindev said: @(ReeveDeclareOutput, ' ')" />
   </Target>
 
 </Project>
