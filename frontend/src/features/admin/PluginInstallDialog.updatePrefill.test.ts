@@ -174,8 +174,13 @@ describe('computeUpdatePrefillParameters', () => {
     expect(prefill['network.attachments']).toBe('iot-macvlan,iot-macvlan-b')
   })
 
-  it('allowlists ONLY network keys and user namespace — existingClaim.* and volumeSize.* are still dropped', () => {
-    expect([...RESERVED_UPDATE_PREFILL_PARAMETER_NAMES].sort()).toEqual(['network.attachments', 'network.mode', 'security.userNamespace'])
+  it('allowlists ONLY network keys and the security choices — existingClaim.* and volumeSize.* are still dropped', () => {
+    expect([...RESERVED_UPDATE_PREFILL_PARAMETER_NAMES].sort()).toEqual([
+      'network.attachments',
+      'network.mode',
+      'security.appArmorProfile',
+      'security.userNamespace',
+    ])
 
     const m = manifest([{ id: 'w', parameters: [] }])
     const prefill = computeUpdatePrefillParameters(m, [
@@ -200,6 +205,30 @@ describe('computeUpdatePrefillParameters', () => {
     ])
 
     expect(prefill).toEqual({ 'security.userNamespace': 'true' })
+  })
+
+  it('prefills a pinned AppArmor profile on Docker and Kubernetes', () => {
+    const m = manifest([{ id: 'w', parameters: [] }])
+    for (const provider of ['Docker', 'Kubernetes']) {
+      expect(computeUpdatePrefillParameters(m, [
+        { provider, resolvedParameters: { 'security.appArmorProfile': 'reeve-bluetooth-host' } },
+      ])).toEqual({ 'security.appArmorProfile': 'reeve-bluetooth-host' })
+    }
+  })
+
+  it('does not prefill an AppArmor profile on the manual provider', () => {
+    const m = manifest([{ id: 'w', parameters: [] }])
+    expect(computeUpdatePrefillParameters(m, [
+      { provider: 'Manual', resolvedParameters: { 'security.appArmorProfile': 'reeve-bluetooth-host' } },
+    ])).toEqual({})
+  })
+
+  it('omits a disagreeing AppArmor profile', () => {
+    const m = manifest([{ id: 'w', parameters: [] }])
+    expect(computeUpdatePrefillParameters(m, [
+      { provider: 'Docker', resolvedParameters: { 'security.appArmorProfile': 'profile-a' } },
+      { provider: 'Docker', resolvedParameters: { 'security.appArmorProfile': 'profile-b' } },
+    ])).toEqual({})
   })
 
   it('does not prefill a declared user namespace when the active provider cannot apply it', () => {

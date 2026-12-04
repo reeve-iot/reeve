@@ -95,6 +95,21 @@ public sealed class ReservedParameterLockstepGuardTests
             $"site 2 [{corpusMember} on {provider}]");
     }
 
+    [Theory]
+    [MemberData(nameof(Corpus))]
+    public void The_apparmor_profile_follows_the_provider_trait(string corpusMember, WorkloadProviderId provider)
+    {
+        const string name = WorkloadParameterResolver.AppArmorProfileParameterName;
+        var workload = CorpusManifests[corpusMember];
+        var descriptor = ShippedWorkloadProviders.Describe(provider);
+
+        var projected = ReservedParameterDescriptorProjector.Project(workload, descriptor).Single(d => d.Name == name);
+        projected.Renderable.Should().Be(descriptor.SupportsAppArmorProfiles);
+        projected.ProviderApplicable.Should().Be(descriptor.SupportsAppArmorProfiles);
+        WorkloadParameterResolver.Resolve(workload, EmptyOperatorValues, descriptor).Keys.Contains(name)
+            .Should().Be(descriptor.SupportsAppArmorProfiles, $"site 2 [{corpusMember} on {provider}]");
+    }
+
     [Fact]
     public void The_corpus_actually_exercises_every_divergence_class_at_once()
     {

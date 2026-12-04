@@ -107,6 +107,14 @@ update is active. An update keeps every override except for workloads named in
 `security.userNamespace` (default false) runs a workload in its own user namespace. Only Kubernetes offers
 it.
 
+`security.appArmorProfile` (default empty) names an AppArmor profile the operator loaded on the host or
+node, and the workload runs confined by it instead of the runtime's default. Docker and Kubernetes offer
+it; a manifest cannot give it a default, and pinning or changing it needs consent, which the
+`PrivilegedInstall` switch covers. Reeve never writes or loads the profile.
+
+A plugin update that omits a network key, `security.userNamespace` or `security.appArmorProfile` keeps the
+value the instance's workloads stored, as long as they agree; the update wizard prefills the same values.
+
 #### The resolved parameter map is the accept-list
 
 On install and on the day-2 edit, the resolved map's keys are exactly the declared plus the reserved
@@ -194,8 +202,8 @@ disclosure, and the decision is the operator's.
 ### The consented profile
 
 The grant stores the consented profile verbatim: kind, network mode, privilege booleans, capability set,
-resolved device, bus and host paths, volumes, node-local state, and the digest of any normalized pod
-patch.
+resolved device, bus and host paths, the pinned AppArmor profile, volumes, node-local state, and the
+digest of any normalized pod patch.
 
 Consent is judged where a spec can change, not at every apply. Each write that can change what a workload
 requires (install, update, day-2 parameter edit, an instance created with parameters, consenting again)

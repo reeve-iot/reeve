@@ -16,6 +16,7 @@ public static class PrivilegedWideningJudge
         ConsentPrivilegeCatalog.Codes.Device,
         ConsentPrivilegeCatalog.Codes.DeviceGroup,
         ConsentPrivilegeCatalog.Codes.HostPath,
+        ConsentPrivilegeCatalog.Codes.AppArmorProfile,
         ConsentPrivilegeCatalog.Codes.NetworkModeOperatorNetwork,
         ConsentPrivilegeCatalog.Codes.NetworkUnfiltered,
     };

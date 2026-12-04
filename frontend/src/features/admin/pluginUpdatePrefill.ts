@@ -23,9 +23,11 @@ export const RESERVED_UPDATE_PREFILL_PARAMETER_NAMES: readonly string[] = [
   'network.mode',
   'network.attachments',
   'security.userNamespace',
+  'security.appArmorProfile',
 ]
 
 const USER_NAMESPACE_PARAMETER = 'security.userNamespace'
+const APPARMOR_PROFILE_PARAMETER = 'security.appArmorProfile'
 
 const RESERVED_UPDATE_PREFILL_KEYS = new Set(RESERVED_UPDATE_PREFILL_PARAMETER_NAMES)
 
@@ -40,6 +42,7 @@ export function computeUpdatePrefillParameters(
   for (const instance of instances) {
     for (const [key, value] of Object.entries(instance.resolvedParameters ?? {})) {
       if (key === USER_NAMESPACE_PARAMETER && provider !== null && provider !== 'kubernetes') continue
+      if (key === APPARMOR_PROFILE_PARAMETER && provider === 'manual') continue
       if (!declared.has(key) && !RESERVED_UPDATE_PREFILL_KEYS.has(key)) continue
       if (Object.hasOwn(merged, key)) {
         if (merged[key] !== value) disputed.add(key)

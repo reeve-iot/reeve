@@ -6,6 +6,17 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 
 ## [Unreleased]
 
+### Added
+
+- The operator can pin an AppArmor profile on a plugin workload with the reserved `security.appArmorProfile`
+  parameter (Reeve.Workloads 1.5.0), on Docker and Kubernetes. The workload then runs confined by that profile, which
+  the operator loads on the host or node; Reeve never writes or loads one. A plugin's install guide says when its
+  workload needs one, for example when the host's system bus mediates D-Bus. Pinning a profile or changing it needs
+  consent again, and a manifest cannot give the parameter a default. On Kubernetes the field needs 1.30 or newer, and
+  pre-flight warns on an older cluster. A plugin update that omits the parameter keeps the profile the instance's
+  workloads stored, and the update wizard prefills it. The consent screen names the profile, and the
+  `PrivilegedInstall` switch covers it as the widening code `appArmorProfile`.
+
 ### Removed
 
 - The `mqtt.outbound` plugin permission code. `PluginPermissions.MqttOutbound` is gone from the plugin SDK, and an

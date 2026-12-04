@@ -149,8 +149,9 @@ The sections below say what each hand-back needs.
 | `DiagnosticLogs` | No reading the host log: the replica log of the Cluster tab (`GET api/system/replicas/{replicaId}/logs`) and the diagnostics log (`GET api/admin/diagnostics/logs`). The Cluster tab shows *Switched off by the deployment* instead | Workload logs and the audit log |
 
 `PrivilegedInstall` covers the widening consent codes `privileged`, `capability.*`, `hostNetwork`, `hostDbus`,
-`tunDevice`, `device`, `deviceGroup`, `hostPath`, `networkMode.operatorNetwork` and `network.unfiltered`. Root in the
-container, a volume group, node-local state, a backend REST credential, mDNS and IPv6 stay inside the baseline.
+`tunDevice`, `device`, `deviceGroup`, `hostPath`, `appArmorProfile`, `networkMode.operatorNetwork` and
+`network.unfiltered`. Root in the container, a volume group, node-local state, a backend REST credential, mDNS and
+IPv6 stay inside the baseline.
 
 `CustomRepositories` limits widget and blueprint installs to the official indexes only when `Managed:Indexes` is also declared. Without it, a visitor can add or repoint a resource index.
 

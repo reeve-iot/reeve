@@ -72,6 +72,8 @@ internal static class TypeWorkloadRequirementsJoin
                 && right.NetworkMode != WorkloadNetworkMode.Cluster)
             || (left.NodeLocalState is not null && right.NodeLocalState is not null && left.NodeLocalState != right.NodeLocalState)
             || (left.FsGroup is not null && right.FsGroup is not null && left.FsGroup != right.FsGroup)
+            || (left.AppArmorProfile is not null && right.AppArmorProfile is not null
+                && !string.Equals(left.AppArmorProfile, right.AppArmorProfile, StringComparison.Ordinal))
             || left.Volumes.Join(right.Volumes, a => a.Id, b => b.Id, (a, b) => (a, b))
                 .Any(pair => pair.a.Size != pair.b.Size || pair.a.Criticality != pair.b.Criticality)) return null;
         return left with
@@ -88,6 +90,7 @@ internal static class TypeWorkloadRequirementsJoin
             HostPaths = Union(left.HostPaths, right.HostPaths),
             NodeLocalState = left.NodeLocalState ?? right.NodeLocalState,
             FsGroup = left.FsGroup ?? right.FsGroup,
+            AppArmorProfile = left.AppArmorProfile ?? right.AppArmorProfile,
             NetworkMode = left.NetworkMode == WorkloadNetworkMode.Cluster ? right.NetworkMode : left.NetworkMode,
             Volumes = left.Volumes.Concat(right.Volumes).GroupBy(v => v.Id, StringComparer.Ordinal)
                 .Select(g => g.First()).ToArray(),
