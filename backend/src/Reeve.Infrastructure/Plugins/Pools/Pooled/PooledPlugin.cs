@@ -1,7 +1,9 @@
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
+using Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras;
 using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.Cameras;
 using Reeve.PluginAbstractions.Devices;
 using Reeve.PluginAbstractions.Diagnostics;
 using Reeve.PluginAbstractions.Discovery;
@@ -285,6 +287,14 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
         {
             capability = current.HttpEndpoint;
         }
+        else if (typeof(T) == typeof(ICameraMediaSource))
+        {
+            capability = current.CameraMedia;
+        }
+        else if (typeof(T) == typeof(ICameraPlaneIngestSource))
+        {
+            capability = current.PlaneIngest;
+        }
 
         return capability as T;
     }
@@ -469,6 +479,8 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
             contracts.Contains(InstanceContracts.Discovery) ? new PooledDiscoveryProvider(this) : null,
             contracts.Contains(InstanceContracts.Onboarding) ? new PooledOnboardingProvider(this) : null,
             contracts.Contains(InstanceContracts.HttpEndpoint) ? new PooledHttpEndpoint(this) : null,
+            contracts.Contains(InstanceContracts.CameraMedia) ? new PooledCameraMediaSource(this) : null,
+            contracts.Contains(InstanceContracts.CameraPlaneIngest) ? new PooledPlaneIngestSource(this) : null,
             contracts,
             facts,
             bound);
@@ -487,6 +499,8 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
         PooledDiscoveryProvider? Discovery,
         PooledOnboardingProvider? Onboarding,
         PooledHttpEndpoint? HttpEndpoint,
+        PooledCameraMediaSource? CameraMedia,
+        PooledPlaneIngestSource? PlaneIngest,
         IReadOnlySet<string> Contracts,
         InstanceFacts Facts,
         PooledBinding Binding);

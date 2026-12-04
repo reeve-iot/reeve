@@ -51,6 +51,18 @@ public sealed partial class PoolFixturePlugin : ICameraWebRtcSource, ICameraMedi
                 break;
             case "set":
                 return ValueTask.FromResult<CameraMediaOrigin?>(new CameraMediaOrigin(new Uri("http://192.0.2.9:1984/"), "/snapshot.jpg", "/stream.mp4"));
+            case "full":
+                return ValueTask.FromResult<CameraMediaOrigin?>(new CameraMediaOrigin(
+                    new Uri("http://user:origin-secret@192.0.2.9:1984/base/"),
+                    "/snapshot.jpg?src=" + deviceSourceId,
+                    "/stream.mp4",
+                    new Dictionary<string, string> { ["x-token"] = "header-secret", ["accept"] = "image/jpeg" })
+                {
+                    EventSnapshotPathTemplate = "/events/{eventId}/snapshot.jpg",
+                    EventClipPathTemplate = "/events/{eventId}/clip.mp4",
+                });
+            case "relative":
+                return ValueTask.FromResult<CameraMediaOrigin?>(new CameraMediaOrigin(new Uri("not-absolute/base", UriKind.Relative), "/snapshot.jpg", null));
         }
 
         return ValueTask.FromResult<CameraMediaOrigin?>(null);
@@ -68,6 +80,10 @@ public sealed partial class PoolFixturePlugin : ICameraWebRtcSource, ICameraMedi
                 break;
             case "pull":
                 return ValueTask.FromResult<CameraPlaneIngest?>(CameraPlaneIngest.Pull(new Uri("rtsp://192.0.2.9:554/live"), "viewer", "fixture-secret"));
+            case "pull-relative":
+                return ValueTask.FromResult<CameraPlaneIngest?>(CameraPlaneIngest.Pull(new Uri("not-absolute/live", UriKind.Relative)));
+            case "pull-anonymous":
+                return ValueTask.FromResult<CameraPlaneIngest?>(CameraPlaneIngest.Pull(new Uri("rtsp://192.0.2.9:554/anonymous")));
             case "host-negotiated":
                 return ValueTask.FromResult<CameraPlaneIngest?>(CameraPlaneIngest.HostNegotiated);
         }

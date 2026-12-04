@@ -1100,9 +1100,9 @@ a call that missed its deadline does, a call that starts after waiting is given 
 that is cancelled or abandoned leaves the queue at once; an owner with no call queued or outstanding is not tracked. The
 backend gives every call a deadline: 30 s for lifecycle calls, dispose, commands, resync, redescribe, notifications,
 peer calls, state feed deliveries, the open of a scope, the start and ended calls of a flow, discovery scans and HTTP
-endpoint requests, and 2 s for a health refresh and for the loss notice. The calls made for a caller with a bound of
-its own (flow submits, views, diagnostics, source removal, onboarding) carry that bound plus 10 s, at least 30 s, as the
-sections on the flows and on the proxies say.
+endpoint requests, 10 s for the camera media origin and plane ingest reads, and 2 s for a health refresh and for the
+loss notice. The calls made for a caller with a bound of its own (flow submits, views, diagnostics, source removal,
+onboarding) carry that bound plus 10 s, at least 30 s, as the sections on the flows and on the proxies say.
 
 The deadlines that both sides must agree on live in `PoolDeadlines` of the protocol library, and each side reads them
 from there: the 30 s call deadline, the 2 s health deadline, the 20 s scope close wait, and the lease check's 5 s
@@ -1305,8 +1305,9 @@ instance without capturing or restoring state.
 The backend reads the capabilities of a plugin object through `PluginCapabilities`, which asks the proxy and never casts
 it. The proxy answers `IInputPlugin`, `INotificationSink`, `IOutputPlugin`, `IPeerCallHandler`, `IPluginViewProvider`,
 `IPluginNavigationProvider`, `IPluginDiagnostics`, `IPluginDiagnosticsView`, `IDeviceSourceRemovalHandler`,
-`IDiscoveryProvider`, `IDeviceOnboardingProvider` and `IHttpEndpointPlugin` from the contract names `plugin.create`
-reported, and answers null for every other interface. The blocks, triggers and alert
+`IDiscoveryProvider`, `IDeviceOnboardingProvider`, `IHttpEndpointPlugin`, `ICameraMediaSource` and
+`ICameraPlaneIngestSource` from the contract names `plugin.create` reported, and answers null for every other
+interface. The blocks, triggers and alert
 subscribers of a pooled type load and run in the backend. Its configuration, options, repair and action flows run in the
 pool ([flows of a pooled type](#flows-of-a-pooled-type)).
 
@@ -1314,14 +1315,16 @@ A pooled plugin has the baseline host services (logger, audit sink, device event
 cache local to the pool process, the replica id and the granted permissions and device types) and the gated facades its
 grant holds, described in [a pooled plugin's host services](#a-pooled-plugins-host-services). Of the capabilities of a
 plugin the driver, the output, the notification, the peer call, the view, the navigation, the diagnostics, the source
-removal, the discovery, the onboarding and the HTTP endpoint capabilities are carried for a listed type
+removal, the discovery, the onboarding, the HTTP endpoint, the camera media origin and the camera plane ingest
+capabilities are carried for a listed type
 ([views, diagnostics and source removal](#a-pooled-instances-views-diagnostics-and-source-removal),
-[discovery, onboarding and HTTP endpoints](#a-pooled-instances-discovery-onboarding-and-http-endpoint)). Its action list
+[discovery, onboarding and HTTP endpoints](#a-pooled-instances-discovery-onboarding-and-http-endpoint),
+[camera media origin and plane ingest](#a-pooled-instances-camera-media-origin-and-plane-ingest)). Its action list
 is the one its menu carries, and its action flows run through the flows of a pooled type, not through a proxy.
 
 For a pooled type the backend still loads the assembly to list the type and validate its manifest, and to read the
 configuration schema and the discovery matchers. The flows of the type and every instance capability above run in the
-pool. A pooled instance offers no camera or WebRTC source, no adapter ingest or observation and no drain:
+pool. A pooled instance offers no WebRTC source, no adapter ingest or observation and no drain:
 `TryGetCapability` answers null for them, so a type that needs one stays off `Plugins:Pools:Default:Types`.
 
 Each contract that crosses the process boundary is proved by a test that runs the fixture plugin in a real pool process
@@ -1338,6 +1341,8 @@ Each contract that crosses the process boundary is proved by a test that runs th
 | Discovery | `plugin.discovery.discover` | `A_discovery_returns_candidates_with_plain_metadata_and_the_provider_type_comes_from_the_facts` |
 | Onboarding | `plugin.onboarding.context`, `plugin.onboarding.complete` | `An_onboarding_reads_its_context_and_commissions_with_the_result_and_the_context_that_went_out` and `A_commission_that_fails_in_the_plugin_throws_a_failure_without_the_passcode` |
 | HTTP endpoint | `plugin.http.handle` | `An_http_request_goes_through_the_pool_and_its_answer_comes_back_whole_and_an_oversized_body_is_answered_413` |
+| Camera media origin | `plugin.camera.media-origin` | `An_origin_crosses_member_by_member` and `The_origin_the_resolver_gets_resolves_its_paths_as_the_plugin_s_would` |
+| Camera plane ingest | `plugin.camera.plane-ingest` | `A_pull_ingest_crosses_with_its_credentials_and_a_host_negotiated_one_without` |
 | Every proxy after a pool kill (the callers' own handling is proved by the proxy tests) | all of the instance targets | `After_the_pool_is_killed_every_proxy_fails_session_ended_without_waiting_and_works_again_after_the_relaunch` |
 | Configuration start | `plugin.config.start` | `A_config_flow_runs_from_start_to_finish_in_the_pool` |
 | Configuration submit | `plugin.config.submit` | `A_config_flow_runs_from_start_to_finish_in_the_pool` and `A_flow_continues_after_the_pool_is_killed_between_two_steps` |
@@ -1420,6 +1425,33 @@ JSON escapes it (a control character takes six bytes), and the session refuses t
 which the proxy answers 413 as well. A response that does not fit one frame fails with `response_too_large`, which the
 route answers as it answers a handler that throws: 500. After a pool loss these members fail with the pool-not-running
 failure without a call, as the other proxies do.
+
+### A pooled instance's camera media origin and plane ingest
+
+`PooledCameraMediaSource` and `PooledPlaneIngestSource` are built like the other proxies, once per started copy and only
+when `plugin.create` listed `camera.media` or `camera.plane-ingest`. Each member makes one call with the instance's
+owner, and both calls end after 10 s (`PooledCameraReads.Bound`), which the caller's own token still precedes:
+
+| Target | Request | Answer | Deadline |
+| --- | --- | --- | --- |
+| `plugin.camera.media-origin` | the instance id and the source id | the origin, or none | 10 s |
+| `plugin.camera.plane-ingest` | the instance id and the source id | the ingest, or none | 10 s |
+
+In process neither read has a bound. The origin is read for every snapshot and stream request, and a waiting read holds
+one of the instance's sixteen places, which its commands share, so a pooled read that the plugin does not answer fails
+with a `TimeoutException` after 10 s. The callers keep their own handling: the origin resolver and the plane paths log
+the failure at warning level and answer as for a camera that declares nothing, so a viewer's snapshot or stream request
+is answered 503 and the media plane is not used for that negotiation. Nothing is cached. A null answer of the plugin crosses as null.
+
+The origin crosses as `MediaOriginWire`, which holds every member of `CameraMediaOrigin`: the base URI as its original
+string, the snapshot and stream paths, the headers and the two event path templates. The plane ingest crosses as
+`PlaneIngestWire`: its kind (`PlaneIngestKindWire` has a member for each `CameraPlaneIngestKind`), and for a pull the
+address, the user name and the password. The backend rebuilds the SDK records and refuses an origin whose base URI, or a
+pull whose address, is not an absolute URI, with a malformed-response failure that names the member and carries no
+value. The base URI, the header values, the address and the credentials are never logged or put into an error, and the
+mirrors print only the header names, which paths are set and the kind of the ingest. The resolution of a path against
+the base stays in the backend, as in process. After a pool loss both members fail with the pool-not-running failure
+without a call.
 
 ### A pooled plugin's host services
 

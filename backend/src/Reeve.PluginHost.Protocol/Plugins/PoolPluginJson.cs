@@ -144,4 +144,9 @@ namespace Reeve.PluginHost.Protocol.Plugins;
 [JsonSerializable(typeof(HttpRequestWire))]
 [JsonSerializable(typeof(HttpHandleRequest))]
 [JsonSerializable(typeof(HttpResponseWire))]
+[JsonSerializable(typeof(CameraSourceRequest))]
+[JsonSerializable(typeof(MediaOriginWire))]
+[JsonSerializable(typeof(MediaOriginAnswer))]
+[JsonSerializable(typeof(PlaneIngestWire))]
+[JsonSerializable(typeof(PlaneIngestAnswer))]
 public sealed partial class PoolPluginJson : JsonSerializerContext;

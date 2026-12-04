@@ -49,7 +49,17 @@ public sealed class WireSecretsTests
         [typeof(HttpRequestWire)] = () => new HttpRequestWire("POST", "/hook", Secret, new Dictionary<string, string> { ["x-token"] = Secret }, Secret),
         [typeof(HttpHandleRequest)] = () => new HttpHandleRequest(Guid.NewGuid(), new HttpRequestWire("POST", "/hook", Secret, new Dictionary<string, string> { ["x-token"] = Secret }, Secret)),
         [typeof(HttpResponseWire)] = () => new HttpResponseWire(200, new Dictionary<string, string> { ["x-token"] = Secret }, Secret),
+        [typeof(MediaOriginWire)] = () => MediaOrigin(),
+        [typeof(MediaOriginAnswer)] = () => new MediaOriginAnswer(MediaOrigin()),
+        [typeof(PlaneIngestWire)] = () => PlaneIngest(),
+        [typeof(PlaneIngestAnswer)] = () => new PlaneIngestAnswer(PlaneIngest()),
     };
+
+    private static MediaOriginWire MediaOrigin() =>
+        new($"http://user:{Secret}@192.0.2.9:1984/", "/snapshot.jpg", "/stream.mp4", new Dictionary<string, string> { ["x-token"] = Secret }, "/events/{eventId}/snapshot.jpg", "/events/{eventId}/clip.mp4");
+
+    private static PlaneIngestWire PlaneIngest() =>
+        new(PlaneIngestKindWire.Pull, $"rtsp://user:{Secret}@192.0.2.9:554/live", Secret, Secret);
 
     private static OnboardingResultWire OnboardingResult() =>
         new(new NetworkLocationWire("192.0.2.10", 5540), Secret, new DeviceDescriptorWire(1, 2, 3));
