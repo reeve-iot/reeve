@@ -607,7 +607,6 @@ running. The reload takes the copy out of the map only when it is about to stop 
 stop cancels the new copy's start. A reload for a grant change compares the running grant with the current one when
 it runs, and ends `NotApplicable` when they agree.
 
-
 ## Frontend
 
 **A plugin contributes zero code to the frontend.** It ships a configuration schema plus

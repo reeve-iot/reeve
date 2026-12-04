@@ -193,7 +193,7 @@
     "image": {
       "type": "object",
       "additionalProperties": false,
-      "description": "An image is a marketplace reference (ref+digest). The format also has the component form, which Reeve refuses in every release.",
+      "description": "An image is a marketplace reference (ref+digest). The format also has the component form; Reeve refuses a release that uses it at install and in the install preview.",
       "oneOf": [
         {
           "$comment": "Marketplace form. ref/digest must be real strings (the parser's ReadRequiredString rejects a null one); 'component' may be absent OR explicitly null, which the parser reads as 'not supplied' before falling through to this form.",

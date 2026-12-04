@@ -47,9 +47,9 @@ does. A single backend is unaffected.
 
 ## The manifest
 
-Workloads are declared under the `deployment` section of a release manifest and by nothing else. Its JSON schema is a closed
-contract: unknown keys are refused. The parser collects all errors, fails closed at install and is
-tolerant at load.
+Workloads are declared under the `deployment` section of a release manifest and by nothing else. Its JSON
+schema is a closed contract: unknown keys are refused. The parser collects all errors, fails closed at install
+and is tolerant at load.
 
 | Field | Purpose |
 |---|---|
