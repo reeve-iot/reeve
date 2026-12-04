@@ -3,6 +3,7 @@ using System.Text.Json.Serialization.Metadata;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.Alerts;
 using Reeve.PluginAbstractions.Repairs;
 using Reeve.PluginAbstractions.Views;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -114,6 +115,9 @@ internal static class PluginWireSamples
         Add("unconfigured", new TriggerArmRequest("reeve.demo.trigger", InstanceId, new Dictionary<string, string>()), json.TriggerArmRequest);
         Add("populated", new TriggerFireRequest(InstanceId, "event:cam|obs:1", blockInputs), json.TriggerFireRequest);
         Add("bare", new TriggerFireRequest(InstanceId, null, null), json.TriggerFireRequest);
+        Add("populated", new AlertActivateRequest("Demo.AlertSubscriber"), json.AlertActivateRequest);
+        Add("populated", new AlertDeliveryRequest(new RepairsIssueRaisedEvent(InstanceId, InstanceId, "code", "Warning", "message", "hint", "flow", At)), json.AlertDeliveryRequest);
+        Add("minimal", new AlertDeliveryRequest(new RepairsIssueRaisedEvent(InstanceId, InstanceId, "code", "Info", "message", null, null, At)), json.AlertDeliveryRequest);
         return entries;
     }
 }

@@ -695,7 +695,7 @@ public sealed class PoolTypeHostTests
             var again = await rig.TypesAsync(id);
             var otherContext = await rig.TypesAsync(other);
 
-            first.Should().StartWith("PluginForPool.PoolRecordingAlertSubscriber:").And.NotContain("Abstract");
+            first.Split(':')[0].Split(',').Should().Contain("PluginForPool.PoolRecordingAlertSubscriber").And.NotContain(name => name.Contains("Abstract", StringComparison.Ordinal));
             again.Should().Be(first);
             otherContext.Should().NotBe(first);
             constructions.Lines().Should().BeEmpty();

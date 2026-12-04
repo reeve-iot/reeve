@@ -17,4 +17,5 @@ public static class PluginCallCodes
     public const string PoolNotRunning = "pool_not_running";
     public const string FlowUnknown = "flow_unknown";
     public const string TriggerUnknown = "trigger_unknown";
+    public const string SubscriberUnknown = "subscriber_unknown";
 }

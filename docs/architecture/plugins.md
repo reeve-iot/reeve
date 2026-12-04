@@ -827,12 +827,13 @@ action flow steps of a listed type run in the pool through type scopes ([flows o
 type](#flows-of-a-pooled-type)), and so do its workflow blocks
 ([registration](#the-workflow-blocks-of-a-pooled-type-are-registered-from-the-description),
 [execution](#a-workflow-block-executes-in-a-type-scope)): `PoolEndpointSets.Types`, the list of endpoint sets that may
-call into scopes, holds `FlowTypeEndpoints`, `BlockTypeEndpoints` and `TriggerTypeEndpoints`. The workflow trigger types
+call into scopes, holds `FlowTypeEndpoints`, `BlockTypeEndpoints`, `TriggerTypeEndpoints` and `AlertTypeEndpoints`. The
+workflow trigger types
 of a listed type are registered in the backend from the pool's description ([registration][trigger-registration]), and
 the pool arms and stops a trigger under a scope ([a workflow trigger runs in a type scope][trigger-scope]), which the
 backend's trigger lane calls for the trigger a pooled factory creates ([the backend arms a pooled
-trigger][trigger-backend]). The alert subscribers of a listed type run in the backend, and the pool answers no target
-that runs the code of an alert subscriber through a scope. The
+trigger][trigger-backend]). The pool activates an alert subscriber of a listed type in a scope and calls it ([an alert
+subscriber runs in a type scope][alert-scope]). The
 backend opens and closes a scope with three targets, each answered `PoolEmpty`: `plugin.scope.open` carries an
 `OpenScopeRequest` of the binding id, the subject id and a `ScopeGrant`, `plugin.scope.close` carries a `ScopeRef` of
 the binding id, and `plugin.type.release` carries a `TypeReleaseRequest` of the plugin type id. A scope is addressed by
@@ -1312,6 +1313,7 @@ each other. See [known limitations][pool-egress-limits] for the consequences for
 [trigger-registration]: #the-workflow-trigger-types-of-a-pooled-type-are-registered-from-the-description
 [trigger-scope]: #a-workflow-trigger-runs-in-a-type-scope
 [trigger-backend]: #the-backend-arms-a-pooled-trigger-in-a-type-scope
+[alert-scope]: #an-alert-subscriber-runs-in-a-type-scope
 
 ### A listed type starts through the pool
 
@@ -1820,6 +1822,35 @@ type, never the exception message. A date inside a nested object crosses as its 
 The callback completes normally whatever the host call did, except that the caller's own cancelled token is thrown on: a
 fire the backend refused, a fire over the one-call limit and a fire after the scope closed are dropped, and where the
 scope's logger still works a Warning with the reason is logged, never the payload.
+
+### An alert subscriber runs in a type scope
+
+`plugin.alert.activate` constructs the alert subscriber of a scope and `plugin.alert.deliver` hands it an alert. Both
+are answered by `AlertTypeEndpoints` of `PoolEndpointSets.Types`, run under the scope's binding and count as one call of the
+scope. `AlertActivateRequest` carries the full name of the subscriber class, which must be one of the concrete classes
+of the scope's assembly that implement `ISystemAlertSubscriber` (the scan that `plugin.describe` lists); an unknown name
+is refused `subscriber_unknown`. A scope holds one subscriber: a second activation is refused
+`plugin_argument_invalid`, also while the first is under construction, and a failed activation leaves the scope free to
+activate again.
+
+The class is constructed as the backend constructs a subscriber in process, with `ActivatorUtilities.CreateInstance`
+over a provider that answers only `IPluginHostServices`, `ILoggerFactory` and `ILogger<T>`, so the choice among public
+constructors, `[ActivatorUtilitiesConstructor]` and defaulted parameters behave the same in both places. The
+`IPluginHostServices` is the scope's: its audit sink, issue registry, cache and the rest write through the scope's
+binding, and a facade is reached only where the grant names it. The logger factory and the typed logger do not create
+loggers of their own: every line a subscriber writes through either goes through the scope's logger, so it carries the
+category of the slot the backend gave the subscriber, whatever category the class asks for (in process `ILogger<T>`
+keeps `T`). A factory refuses `AddProvider`. A class the activator cannot construct (no public constructor whose
+parameters the provider answers) is refused `factory_failed` with the class name and the type of the activator's
+exception; a constructor that throws is answered as a plugin failure, as any exception of plugin code is.
+
+The scope owns the subscriber (`PoolTypeScope.OwnAsync`): at close the pool disposes it, through `DisposeAsync` when it
+is `IAsyncDisposable` and `Dispose` otherwise, which the in-process bus never does. `AlertDeliveryRequest` carries the
+`RepairsIssueRaisedEvent` as it is and prints the issue id and the code only, never the message or the fix hint.
+`plugin.alert.deliver` calls `OnAlertRaisedAsync` with the call's token, which the backend's cancellation cancels; a
+scope without an activated subscriber answers `subscriber_unknown`, and a throw is answered as a plugin failure. What a
+subscriber starts and leaves running, such as a queue it drains later, keeps using the scope's host services until the
+scope closes.
 
 ### The backend arms a pooled trigger in a type scope
 
