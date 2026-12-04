@@ -126,7 +126,7 @@ public sealed class PooledDrainableTests
         await using var rig = await PooledRig.StartAsync();
         var instance = await StartedAsync(rig);
         var drainable = instance.Plugin.TryGetCapability<IPluginDrainable>()!;
-        await rig.LoseReplica();
+        await rig.LoseReplica().GuardedAsync("the replica to be lost");
         var before = rig.Calls.Targets.Count;
 
         var capture = async () => await drainable.CaptureStateAsync(CancellationToken.None);

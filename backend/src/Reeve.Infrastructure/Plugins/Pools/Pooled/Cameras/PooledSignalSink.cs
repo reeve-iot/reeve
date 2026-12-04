@@ -167,7 +167,7 @@ internal sealed partial class PooledSignalSink : IAsyncDisposable
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "A WebRTC session of the plugin instance {InstanceId:N} has {MaxQueued} signals waiting for its viewer; further signals of this session are dropped.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A WebRTC session of the plugin instance {InstanceId:N} has {MaxQueued} signals waiting for its viewer; a signal is dropped while the queue is full, and the drops after this one are not logged.")]
     private static partial void LogDropped(ILogger logger, Guid instanceId, int maxQueued);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The viewer of a WebRTC session of the plugin instance {InstanceId:N} failed to take a signal; the session goes on.")]

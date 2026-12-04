@@ -12,6 +12,7 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Workloads;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Leases;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Reeve.Tests.Shared;
 using Reeve.Infrastructure.Workloads.Gateway;
@@ -337,7 +338,7 @@ public sealed class PluginDataFrameRouterTests
         await using var rig = await PooledRig.StartAsync();
         var pooled = rig.NewInstance();
         var notStarted = rig.NewInstance();
-        await pooled.Plugin.StartAsync(CancellationToken.None);
+        await pooled.Plugin.StartAsync(CancellationToken.None).GuardedAsync("the pooled start");
         var manager = Substitute.For<IPluginInstanceManager>();
         var router = new PluginDataFrameRouter(manager);
         manager.GetLoadedPlugin(pooled.InstanceId).Returns(pooled.Plugin);

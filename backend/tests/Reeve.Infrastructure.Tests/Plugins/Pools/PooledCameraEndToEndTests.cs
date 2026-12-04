@@ -156,7 +156,7 @@ public sealed class PooledCameraEndToEndTests : PooledManagerTestBase, IAsyncLif
 
         foreach (var opening in openings)
         {
-            await opening.Session!.DisposeAsync().AsTask().GuardedAsync("the session of the lost pool to be disposed without a pool call");
+            await opening.Session!.DisposeAsync().AsTask().GuardedAsync("the session of the lost pool to be disposed");
         }
 
         RequireOk(await restarted.Task.GuardedAsync("the instance to restart in the relaunched pool"));

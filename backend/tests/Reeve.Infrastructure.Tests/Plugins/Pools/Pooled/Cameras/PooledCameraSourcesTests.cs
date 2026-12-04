@@ -207,7 +207,7 @@ public sealed class PooledCameraSourcesTests
         var instance = await StartedAsync(rig, ("origin", "full"), ("plane-ingest", "pull"));
         var media = instance.Plugin.TryGetCapability<ICameraMediaSource>()!;
         var ingest = instance.Plugin.TryGetCapability<ICameraPlaneIngestSource>()!;
-        await rig.LoseReplica();
+        await rig.LoseReplica().GuardedAsync("the replica to be lost");
         var before = rig.Calls.Targets.Count;
 
         var origin = async () => await media.GetMediaOriginAsync("cam-1", CancellationToken.None);

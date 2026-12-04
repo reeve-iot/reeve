@@ -31,7 +31,7 @@ public sealed class PooledDrainReloadTests : PooledManagerTestBase, IAsyncLifeti
     {
         if (manager is not null)
         {
-            await manager.StopAllAsync(CancellationToken.None);
+            await manager.StopAllAsync(CancellationToken.None).GuardedAsync("the manager to stop");
         }
 
         await rig.DisposeAsync();

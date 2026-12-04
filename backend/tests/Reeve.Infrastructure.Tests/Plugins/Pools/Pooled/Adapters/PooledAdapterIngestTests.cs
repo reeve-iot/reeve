@@ -181,7 +181,7 @@ public sealed class PooledAdapterIngestTests
     {
         await using var rig = await PooledRig.StartAsync();
         var instance = await StartedAsync(rig);
-        await rig.LoseReplica();
+        await rig.LoseReplica().GuardedAsync("the replica to be lost");
         var before = rig.Calls.Targets.Count;
 
         var ingest = () => IngestAsync(instance.Plugin, member, CancellationToken.None);

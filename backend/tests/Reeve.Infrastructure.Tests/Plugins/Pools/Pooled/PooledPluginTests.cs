@@ -124,19 +124,19 @@ public sealed class PooledPluginTests
         var instance = rig.NewInstance();
         instance.Plugin.Binding.Should().BeNull();
 
-        await instance.Plugin.StartAsync(CancellationToken.None);
+        await instance.Plugin.StartAsync(CancellationToken.None).WaitAsync(HangGuard);
 
         var bound = instance.Plugin.Binding;
         bound.Should().NotBeNull().And.BeSameAs(instance.Binding);
         bound!.Ended.IsCancellationRequested.Should().BeFalse();
 
-        await rig.LoseReplica();
+        await rig.LoseReplica().WaitAsync(HangGuard);
         rig.Bindings.UnbindReplica(rig.ReplicaId);
 
         instance.Plugin.Binding.Should().BeSameAs(bound);
         bound.Ended.IsCancellationRequested.Should().BeTrue();
 
-        await instance.Plugin.DisposeAsync();
+        await instance.Plugin.DisposeAsync().AsTask().WaitAsync(HangGuard);
         instance.Plugin.Binding.Should().BeNull();
     }
 
@@ -148,7 +148,7 @@ public sealed class PooledPluginTests
 
         var start = () => instance.Plugin.StartAsync(CancellationToken.None);
 
-        await start.Should().ThrowAsync<PooledPluginCallException>();
+        await start.Should().ThrowAsync<PooledPluginCallException>().WaitAsync(HangGuard);
         instance.Plugin.Binding.Should().BeNull();
     }
 

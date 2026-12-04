@@ -411,7 +411,7 @@ public sealed class PooledWebRtcSourceTests
         await OpenedAsync(started, "plain", first);
         await OpenedAsync(started, "plain", second);
 
-        await rig.LoseReplica();
+        await rig.LoseReplica().GuardedAsync("the replica to be lost");
         rig.Bindings.UnbindReplica(rig.ReplicaId);
         await first.WaitForAsync(1);
         await second.WaitForAsync(1);
@@ -462,7 +462,7 @@ public sealed class PooledWebRtcSourceTests
         await using var rig = await RigAsync();
         var started = await StartedAsync(rig);
         var session = (await OpenedAsync(started, "plain", new RecordingSignalSink())).Session!;
-        await rig.LoseReplica();
+        await rig.LoseReplica().GuardedAsync("the replica to be lost");
         rig.Bindings.UnbindReplica(rig.ReplicaId);
 
         var send = async () => await session.SendAsync(new CameraSignal(CameraSignalKind.Offer, "offer-sdp"));

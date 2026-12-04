@@ -255,7 +255,7 @@ public sealed class PooledObservationTests
     {
         await using var rig = await PooledRig.StartAsync();
         var instance = await StartedAsync(rig);
-        await rig.LoseReplica();
+        await rig.LoseReplica().GuardedAsync("the replica to be lost");
         var before = rig.Calls.Targets.Count;
 
         var call = async () => await CallAsync(instance.Plugin, member, CancellationToken.None);

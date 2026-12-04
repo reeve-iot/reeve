@@ -325,13 +325,14 @@ Its `IPluginDrainable` works in a pool (see [limits of a pooled instance](#limit
 `IAdapterObservationCheckpointSource` (see [opting in](#opting-in-iadapterobservationconsumer) and
 [checkpoints](#checkpoints-iadapterobservationcheckpointsource)). Its `ICameraWebRtcSource`, `ICameraMediaSource` and
 `ICameraPlaneIngestSource` work in a pool, but each read ends after 10 s there, where in process it has no bound, and so
-does `CanNegotiateAsync`; an open and a send of a WebRTC session end after 30 s. A signal you raise before
-`OpenWebRtcSessionAsync` returns reaches the viewer only when the open returns a session: the host hands nothing of a
-refused or failed open to the viewer. When the pool is lost the viewer of each open session is sent one `End` signal
-with the reason `Unknown`. The triggers and alert subscribers of a pooled type load and run in the backend, not in the
-pool; its workflow blocks (see [blocks of a pooled type](#blocks-of-a-pooled-type)), configuration flows, repair flows
-and instance action flows run in the pool, and a flow step there sees the same host services as in process except the
-ones that belong to an instance (see "Multi-step configuration"). Keep long-lived connections in the instance.
+does `CanNegotiateAsync`; an open and a send of a WebRTC session end after 30 s and its close after 10 s (see [limits of
+a pooled instance](#limits-of-a-pooled-instance)). A signal you raise before `OpenWebRtcSessionAsync` returns reaches
+the viewer only when the open returns a session: the host hands nothing of a refused or failed open to the viewer. When
+the pool is lost the viewer of each open session is sent one `End` signal with the reason `Unknown`. The triggers and
+alert subscribers of a pooled type load and run in the backend, not in the pool; its workflow blocks (see [blocks of a
+pooled type](#blocks-of-a-pooled-type)), configuration flows, repair flows and instance action flows run in the pool,
+and a flow step there sees the same host services as in process except the ones that belong to an instance (see
+"Multi-step configuration"). Keep long-lived connections in the instance.
 
 ### Reporting plugin issues
 
@@ -447,16 +448,17 @@ proxy escapes the payload when it writes the call: a quotation mark and each of 
 JSON payload is well under 1 MiB.
 
 In a pool, `GetMediaOriginAsync`, `GetPlaneIngestAsync` and `CanNegotiateAsync` end after 10 s, and the open and each
-send of a WebRTC session end after 30 s and its close after 10 s, where in process none of them has a bound. `RaiseAsync` of the sink you were
-given never waits for the viewer: it returns once the backend has queued the signal, and a session with 256 signals
-waiting for its viewer drops the next ones. A restart of the pool ends every open session, and the viewer of each is
-sent one `End` signal with the reason `Unknown`.
+send of a WebRTC session end after 30 s and its close after 10 s, where in process none of them has a bound.
+`RaiseAsync` of the sink you were given never waits for the viewer: it returns once the backend has queued the signal,
+and a session with 256 signals waiting for its viewer drops the next ones. A restart of the pool ends every open
+session, and the viewer of each is sent one `End` signal with the reason `Unknown`.
 
 In a pool, `RestoreStateAsync` ends after 30 s, where in process it has no bound, and `CaptureStateAsync` ends at the
 host's 5 s capture budget as in process. The state is carried as text, so it must fit one 1 MiB call once encoded,
-about three quarters of a mebibyte. A state beyond that fails the capture, and the reload goes on without state. The
-state is held in the backend between the capture and the restore, so a pool restart loses it. A capture or a restore
-holds one of the instance's places while it waits, as a frame does.
+about three quarters of a mebibyte. A state beyond that fails the capture, and the reload goes on without state. A pool
+that dies captures nothing, and the backend holds a state only between a capture and its restore, so after a pool
+restart your instance starts without state. A capture or a restore holds one of the instance's places while it waits, as
+a frame does.
 
 In a pool, every call that has a deadline ends the backend's wait at that deadline, and so does the caller's
 cancellation. The backend goes on while a member of your plugin that ignores its token keeps running in the pool, so it
@@ -576,7 +578,7 @@ Every other replica's copy of your plugin hears nothing. If your plugin builds s
 
 Extract the state application from your ingestor and call it from both. The ingestor applies state and then acts, and the observer applies state and stops. Two copies drift, and the replicas then disagree with the owner silently.
 
-An observer that throws has that one frame skipped and logged, and it is reported as a gap, `ObserverFailed`: your state now lacks a frame, so this replica's view of the instance reads incomplete until a checkpoint holding the frame is restored. A slow one fills its queue, which is reported as `ReaderOverflow`. In a pool an observation or a gap notice that takes more than 30 s, or that does not fit one 1 MiB call once JSON has escaped it, counts as a failed observer in the same way. At that 30 s the backend stops waiting and goes on with the next observation or gap notice, so an observer that ignores its token is still running when the next call reaches it.
+An observer that throws has that one frame skipped and logged, and it is reported as a gap, `ObserverFailed`: your state now lacks a frame, so this replica's view of the instance reads incomplete until a checkpoint holding the frame is restored. A slow one fills its queue, which is reported as `ReaderOverflow`. In a pool an observation or a gap notice that takes more than 30 s, or that does not fit one 1 MiB call once JSON has escaped it, counts as a failed observer in the same way. At that 30 s the backend stops waiting and goes on with the next observation, gap notice or restore, so an observer that ignores its token is still running when the next call reaches it.
 
 ### What a gap means
 

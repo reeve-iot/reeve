@@ -122,7 +122,7 @@ public sealed class PooledMenuTests
 
         var start = () => rig.Plugin.StartAsync(CancellationToken.None);
 
-        var failure = await start.Should().ThrowAsync<PooledPluginCallException>();
+        var failure = await start.Should().ThrowAsync<PooledPluginCallException>().WaitAsync(HangGuard);
         failure.Which.Code.Should().Be(PoolCallCodes.MalformedResponse);
         failure.Which.Message.Should().NotContain("teleport");
         rig.Plugin.Has(InstanceContracts.Input).Should().BeFalse();
@@ -136,7 +136,7 @@ public sealed class PooledMenuTests
 
         var start = () => rig.Plugin.StartAsync(CancellationToken.None);
 
-        var failure = await start.Should().ThrowAsync<PooledPluginCallException>();
+        var failure = await start.Should().ThrowAsync<PooledPluginCallException>().WaitAsync(HangGuard);
         failure.Which.Code.Should().Be(PoolCallCodes.MalformedResponse);
     }
 
@@ -170,7 +170,7 @@ public sealed class PooledMenuTests
 
         var start = () => rig.Plugin.StartAsync(CancellationToken.None);
 
-        var failure = await start.Should().ThrowAsync<PooledPluginCallException>();
+        var failure = await start.Should().ThrowAsync<PooledPluginCallException>().WaitAsync(HangGuard);
         failure.Which.Code.Should().Be(PoolCallCodes.MalformedResponse);
         rig.Plugin.Has(contract).Should().BeFalse();
         rig.Caller.Targets.Should().Contain(LifecycleTargets.Dispose).And.NotContain(LifecycleTargets.Start);
@@ -189,7 +189,7 @@ public sealed class PooledMenuTests
 
         var start = () => rig.Plugin.StartAsync(CancellationToken.None);
 
-        var failure = await start.Should().ThrowAsync<PooledPluginCallException>();
+        var failure = await start.Should().ThrowAsync<PooledPluginCallException>().WaitAsync(HangGuard);
         failure.Which.Code.Should().Be(PoolCallCodes.MalformedResponse);
         rig.Plugin.Has(InstanceContracts.Observation).Should().BeFalse();
         rig.Caller.Targets.Should().NotContain(LifecycleTargets.Start);
@@ -251,9 +251,9 @@ public sealed class PooledMenuTests
             new WorkloadIngestionTarget(Substitute.For<IDeviceEventSink>(), owner, "acme/adapter", "wl-1")));
         var resolver = new ObservationOptInResolver(ObservationReplicationTestMode.Create(true), targets, new PluginDataFrameRouter(manager), NullLogger<ObservationOptInResolver>.Instance);
 
-        var first = await resolver.ResolveAsync(instance, CancellationToken.None);
+        var first = await resolver.ResolveAsync(instance, CancellationToken.None).AsTask().WaitAsync(HangGuard);
         owner = newer.Plugin.InstanceId;
-        var second = await resolver.ResolveAsync(instance, CancellationToken.None);
+        var second = await resolver.ResolveAsync(instance, CancellationToken.None).AsTask().WaitAsync(HangGuard);
 
         var backend = typeof(PluginDataFrameRouter).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
         var kinds = new HashSet<string> { "reading" };
