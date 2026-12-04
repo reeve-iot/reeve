@@ -99,8 +99,9 @@ public sealed partial class PoolHostRunner
         }
 
         var end = await session.RunAsync(cancellationToken).ConfigureAwait(false);
-        await types.CloseAllAsync(CancellationToken.None).ConfigureAwait(false);
-        await instances.StopAllAsync(CancellationToken.None).ConfigureAwait(false);
+        var sessionEnd = new TeardownClock(PoolInstanceHost.ShutdownBudget, timeProvider);
+        await types.CloseAllAsync(sessionEnd).ConfigureAwait(false);
+        await instances.StopAllAsync(sessionEnd).ConfigureAwait(false);
         if (end == PoolSessionEnd.Closed || Volatile.Read(ref shutdownRequested))
         {
             return PoolHostExitCodes.Ok;

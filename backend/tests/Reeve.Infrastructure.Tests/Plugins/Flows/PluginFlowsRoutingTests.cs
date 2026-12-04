@@ -180,7 +180,8 @@ public sealed class PluginFlowsRoutingTests
             NullLoggerFactory.Instance,
             TimeSpan.FromSeconds(3),
             PooledTestBudgets.Defaults,
-            new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance));
+            new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance),
+                10_000);
     }
 
     private static InstanceActionContext ActionContext(Guid instanceId) => new()

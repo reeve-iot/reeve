@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Instances;
+using Reeve.PluginHost.Loading;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
@@ -21,8 +22,8 @@ internal sealed partial class TriggerTypeEndpoints : IPoolTypeEndpoints
     {
         var json = PoolPluginJson.Default;
         var empty = PoolProtocolJson.Default.PoolEmpty;
-        types.Handle(session, TriggerTargets.Arm, json.TriggerArmRequest, empty, ArmAsync, TypeFailures.FaultOf);
-        types.Handle(session, TriggerTargets.Stop, empty, empty, StopAsync, TypeFailures.FaultOf);
+        types.Handle(session, TriggerTargets.Arm, json.TriggerArmRequest, empty, ArmAsync);
+        types.Handle(session, TriggerTargets.Stop, empty, empty, StopAsync);
     }
 
     private static async Task FireAsync(PoolTypeScope scope, string? key, IReadOnlyDictionary<string, object?>? payload, CancellationToken cancellationToken)
@@ -78,7 +79,7 @@ internal sealed partial class TriggerTypeEndpoints : IPoolTypeEndpoints
     {
         var known = await FactoriesAsync(scope.Type, cancellationToken).ConfigureAwait(false);
         var factory = known.FirstOrDefault(candidate => string.Equals(candidate.TriggerTypeId, request.TriggerTypeId, StringComparison.Ordinal))
-            ?? throw new PoolCallException(PluginCallCodes.TriggerUnknown, PoolCallLimits.CutMessage($"The plugin type exports no workflow trigger '{request.TriggerTypeId}'."));
+            ?? throw new PoolCallException(PluginCallCodes.TriggerUnknown, $"The plugin type exports no workflow trigger '{request.TriggerTypeId}'.");
         var slot = new ArmSlot();
         if (!slots.TryAdd(scope, slot))
         {
@@ -169,9 +170,7 @@ internal sealed partial class TriggerTypeEndpoints : IPoolTypeEndpoints
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
-                throw new PoolCallException(
-                    PluginCallCodes.FactoryFailed,
-                    PoolCallLimits.CutMessage($"The registration {registration.GetType().FullName} of the plugin type {context.PluginTypeId} failed to list its triggers: {exception.GetBaseException().Message}"));
+                throw PoolFactoryScan.RegistrationFailed(registration.GetType(), exception);
             }
         }
 

@@ -447,6 +447,7 @@ public sealed class HostCallsTests
         PluginCallCodes.AssemblyNotLoadable,
         PluginCallCodes.TypeNotFound,
         PluginCallCodes.FactoryFailed,
+        PluginCallCodes.HostTypeMissing,
         PluginCallCodes.InstanceExists,
         PluginCallCodes.PreviousCopyRunning,
         PluginCallCodes.CapabilityMissing,

@@ -221,7 +221,7 @@ public sealed class DotnetPoolProcessLauncherTests
     private async Task StartForegroundThreadPluginAsync(PoolSession session)
     {
         var instanceId = Guid.NewGuid();
-        var create = new CreateInstanceRequest(instanceId, Guid.NewGuid(), new Dictionary<string, string> { ["thread"] = "foreground" }, new ScopeGrant("pool-fixture", PoolFixtureAssemblies.PathOf("PluginForPool"), "sha", replicaId.Value.ToString("D"), [], true, [], 0, [], null));
+        var create = new CreateInstanceRequest(instanceId, Guid.NewGuid(), new Dictionary<string, string> { ["thread"] = "foreground" }, new ScopeGrant("pool-fixture", PoolFixtureAssemblies.PathOf("PluginForPool"), "sha", replicaId.Value.ToString("D"), [], true, [], 0, [], null, 10_000));
         await session.CallAsync(LifecycleTargets.Create, create, PoolPluginJson.Default.CreateInstanceRequest, PoolPluginJson.Default.CreateInstanceResponse);
         await session.CallAsync(LifecycleTargets.Start, new InstanceRef(instanceId), PoolPluginJson.Default.InstanceRef, PoolPluginJson.Default.StartInstanceResponse);
     }

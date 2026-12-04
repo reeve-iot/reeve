@@ -2,7 +2,12 @@ using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Infrastructure.Plugins.OAuth;
 using Reeve.PluginAbstractions;
+using NSubstitute;
+using Reeve.PluginHost;
+using Reeve.PluginHost.Facade;
+using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginHost.Instances;
 using Reeve.PluginHost.Loading;
 using Reeve.Tests.Shared;
@@ -70,11 +75,11 @@ public sealed class OAuthRefreshContextForwarderTests
     {
         var context = new PoolPluginLoadContext(PoolFixtureAssemblies.PathOf("PluginForPool"), "pool-oauth-scope-test");
         var slot = new PoolInstanceSlot(plugin.InstanceId, _ => { });
-        var instance = new PoolInstance(plugin.InstanceId, "stub", new StubFactory(), plugin, context, new QuietServices(), slot, forward, new InstanceCapabilities([], new InstanceFacts(null, null, null, null, null, null)));
+        var instance = new PoolInstance(plugin.InstanceId, "stub", new StubFactory(), plugin, context, NewServices(plugin.InstanceId), slot, forward, new InstanceCapabilities([], new InstanceFacts(null, null, null, null, null, null)));
         slot.Publish(instance);
         await instance.StartAsync(TimeProvider.System, CancellationToken.None);
         await instance.StopAsync(CancellationToken.None);
-        await instance.DisposeAsync(slot.ContinueDispose(), TimeProvider.System, Timeout.InfiniteTimeSpan, NullLogger.Instance, CancellationToken.None);
+        await instance.DisposeAsync(slot.ContinueDispose(), new TeardownClock(PoolDeadlines.Teardown, TimeProvider.System), NullLogger.Instance, CancellationToken.None);
     }
 
     private sealed class StubFactory : IPluginFactory
@@ -89,10 +94,13 @@ public sealed class OAuthRefreshContextForwarderTests
             throw new NotSupportedException();
     }
 
-    private sealed class QuietServices : IAsyncDisposable
-    {
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-    }
+    private static PoolHostServices NewServices(Guid instanceId) =>
+        new(
+            new HostCallIdentity(instanceId, Guid.NewGuid(), PoolOwners.Instance(instanceId), true),
+            new ScopeGrant("stub", "stub.dll", "sha", "replica", [], true, [], 0, [], null, 10_000),
+            Substitute.For<IPoolCaller>(),
+            TimeProvider.System,
+            NullLoggerFactory.Instance);
 
     private sealed class RegisteringPlugin(Guid instanceId) : IReevePlugin
     {

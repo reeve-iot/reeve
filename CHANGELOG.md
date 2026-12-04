@@ -95,6 +95,23 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   when the pool ends is dropped with a Warning that names the issue code and never the message. See [the backend
   delivers an alert to a pooled
   subscriber](docs/architecture/plugins.md#the-backend-delivers-an-alert-to-a-pooled-subscriber-through-its-slot).
+- The pool refuses a plugin build that uses a type of a host-shared assembly the host does not provide, when it
+  describes an assembly this host build has not described, with `preflight_host_type_missing` naming each type, as the
+  backend's preflight does before a reload. The check reads the build's type references, so a nested type of a host type
+  that exists is not seen, and the runtime names it at first use. The pool names a file that cannot be loaded by its
+  file name and an assembly by its simple name, never by a directory of the server.
+- The block executions of all pooled types in a replica's pool hold at most 32 of its 48 call places, and the flow
+  steps of all types at most 32, so long block executions of any number of types leave places to the calls of
+  instances, to scope opens and closes and to trigger arms. Owners that wait on a full work start one call each, in the
+  order in which they wait.
+- `Plugins:CacheMaxEntries` limits the in-memory caches of a plugin that runs in a pool as it limits those of a plugin
+  in the backend: one cache per instance and one per open scope of a type, each with the limit.
+- A dispose of a pooled instance and a close of a scope end on one clock of 25 s. A dispose runs the stop, the plugin's
+  `DisposeAsync`, the host services and the facades in that order; a close waits for the scope's calls, then disposes
+  the owned objects and the host services. The clock ends the wait and never the work, and the answer names the step
+  left behind. The pool's session end runs one 5 s budget over the scopes and the instances together, so
+  `Plugins:Pools:Default:ShutdownTimeout` defaults to 15 s: the budget and the session's 5 s drain end before the
+  backend kills the pool.
 - The manifest of a native plugin can carry a generated `declared` section: what the backend reads from the plugin's
   code (the factory and the workflow blocks, triggers and alert subscribers), under `declared.schemaVersion` 1. The
   records it holds are a published contract that grows only by members a reader can do without. A manifest without it

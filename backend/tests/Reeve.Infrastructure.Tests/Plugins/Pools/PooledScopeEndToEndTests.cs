@@ -12,7 +12,10 @@ using Reeve.Infrastructure.Security;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Protocol;
+using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
 using Reeve.Tests.Shared;
 using Xunit;
 
@@ -27,6 +30,7 @@ public sealed class PooledScopeEndToEndTests : PooledManagerTestBase, IAsyncLife
     private readonly PoolHostFakes host = PoolHostFakes.Create();
     private readonly List<ProbeFile> probes = [];
     private readonly List<string> files = [];
+    private readonly List<string> stagedDirectories = [];
     private readonly List<PooledScope> opened = [];
     private PoolHostContainer container = null!;
     private PluginInstanceManager manager = null!;
@@ -64,6 +68,11 @@ public sealed class PooledScopeEndToEndTests : PooledManagerTestBase, IAsyncLife
             foreach (var file in files)
             {
                 File.Delete(file);
+            }
+
+            foreach (var directory in stagedDirectories)
+            {
+                Directory.Delete(directory, recursive: true);
             }
         }
     }
@@ -104,6 +113,55 @@ public sealed class PooledScopeEndToEndTests : PooledManagerTestBase, IAsyncLife
         container.Grants.Count.Should().Be(1);
         await good.DisposeAsync().AsTask().WaitAsync(HangGuard);
         container.Grants.Count.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_subscriber_whose_constructor_needs_a_missing_assembly_names_the_subscriber_and_the_assembly()
+    {
+        var failure = await ActivateLazySubscriberAsync(dependency: null);
+
+        failure.Code.Should().Be(PluginCallCodes.FactoryFailed);
+        failure.Message.Should().Contain("LazyDependencyAlertSubscriber").And.Contain("Newtonsoft.Json");
+        failure.Message.Should().NotContain(Path.DirectorySeparatorChar.ToString());
+    }
+
+    [Fact]
+    public async Task A_subscriber_whose_constructor_needs_an_assembly_that_is_not_an_image_names_it_without_a_directory()
+    {
+        var failure = await ActivateLazySubscriberAsync(dependency: "not an assembly"u8.ToArray());
+
+        failure.Code.Should().Be(PluginCallCodes.FactoryFailed);
+        failure.Message.Should().Contain("LazyDependencyAlertSubscriber").And.Contain("BadImageFormatException").And.Contain("Newtonsoft.Json");
+        failure.Message.Should().NotContain(Path.DirectorySeparatorChar.ToString());
+        failure.Message.Should().NotContain(Path.GetTempPath());
+    }
+
+    private async Task<PooledPluginCallException> ActivateLazySubscriberAsync(byte[]? dependency)
+    {
+        await container.ReplicaAsync();
+        var staged = Directory.CreateTempSubdirectory("lazy-dependency-").FullName;
+        stagedDirectories.Add(staged);
+        var source = Path.GetDirectoryName(PoolFixtureAssemblies.PathOf("PluginWithLazyDependency"))!;
+        foreach (var file in Directory.GetFiles(source).Where(file => !Path.GetFileName(file).StartsWith("Newtonsoft.Json", StringComparison.Ordinal)))
+        {
+            File.Copy(file, Path.Combine(staged, Path.GetFileName(file)));
+        }
+
+        if (dependency is not null)
+        {
+            await File.WriteAllBytesAsync(Path.Combine(staged, "Newtonsoft.Json.dll"), dependency, TestContext.Current.CancellationToken);
+        }
+
+        var scope = await OpenAsync(assemblyPath: Path.Combine(staged, "PluginWithLazyDependency.dll"));
+        var activate = () => scope.CallAsync(
+            AlertTargets.Activate,
+            new AlertActivateRequest("PluginWithLazyDependency.LazyDependencyAlertSubscriber"),
+            PoolPluginJson.Default.AlertActivateRequest,
+            PoolProtocolJson.Default.PoolEmpty,
+            PoolDeadlines.Call,
+            CancellationToken.None);
+
+        return (await activate.Should().ThrowAsync<PooledPluginCallException>()).Which;
     }
 
     [Fact]

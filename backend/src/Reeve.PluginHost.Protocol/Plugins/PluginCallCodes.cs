@@ -5,6 +5,7 @@ public static class PluginCallCodes
     public const string AssemblyNotLoadable = "assembly_not_loadable";
     public const string TypeNotFound = "type_not_found";
     public const string FactoryFailed = "factory_failed";
+    public const string HostTypeMissing = "preflight_host_type_missing";
     public const string InstanceUnknown = "instance_unknown";
     public const string InstanceExists = "instance_exists";
     public const string PreviousCopyRunning = "previous_copy_running";

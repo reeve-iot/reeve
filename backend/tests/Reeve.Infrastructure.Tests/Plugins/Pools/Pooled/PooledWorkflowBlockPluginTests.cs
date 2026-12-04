@@ -378,6 +378,19 @@ public sealed class PooledWorkflowBlockPluginTests
     }
 
     [Fact]
+    public async Task An_execution_is_sent_as_block_work()
+    {
+        await using var rig = await PooledBlockRig.StartAsync();
+        rig.Scopes.OnExecute = (_, _, _) => Task.FromResult(Outputs());
+        var factory = rig.Factory();
+        await using var run = rig.NewRun();
+
+        await ExecuteAsync(rig, factory, run);
+
+        rig.Scopes.Calls.OptionsOf(BlockTargets.Execute).Should().ContainSingle().Which.Work.Should().Be(PoolWork.Blocks);
+    }
+
+    [Fact]
     public async Task Executions_carry_the_blocks_owner_and_do_not_take_the_places_of_the_type_s_other_calls()
     {
         await using var rig = await PooledBlockRig.StartAsync();
@@ -399,7 +412,7 @@ public sealed class PooledWorkflowBlockPluginTests
         release.SetResult(true);
         await Task.WhenAll(executions).WaitAsync(HangGuard);
 
-        rig.Scopes.Calls.OwnersOf(BlockTargets.Execute).Should().OnlyContain(owner => owner == PoolOwners.TypeWork(ScopeRig.TypeId, "blocks"));
+        rig.Scopes.Calls.OwnersOf(BlockTargets.Execute).Should().OnlyContain(owner => owner == PoolOwners.TypeWork(ScopeRig.TypeId, PoolWork.Blocks));
         rig.Scopes.Calls.OwnersOf(ScopeRig.EchoTarget).Should().ContainSingle().Which.Should().Be(PoolOwners.Type(ScopeRig.TypeId));
     }
 

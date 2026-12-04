@@ -43,7 +43,7 @@ internal sealed partial class PooledScope : IAsyncDisposable
         JsonTypeInfo<TResponse> responseInfo,
         TimeSpan? deadline,
         CancellationToken cancellationToken,
-        string? owner = null)
+        string? work = null)
     {
         if (!IsRunning)
         {
@@ -59,7 +59,7 @@ internal sealed partial class PooledScope : IAsyncDisposable
                 request,
                 requestInfo,
                 responseInfo,
-                new PoolCallOptions(deadline, Owner: owner ?? PoolOwners.Type(PluginTypeId), Class: PoolCallClass.Normal, Binding: BindingId),
+                new PoolCallOptions(deadline, Owner: work is null ? PoolOwners.Type(PluginTypeId) : PoolOwners.TypeWork(PluginTypeId, work), Class: PoolCallClass.Normal, Binding: BindingId, Work: work),
                 bound.Token).ConfigureAwait(false);
         }
         catch (PoolCallException exception)

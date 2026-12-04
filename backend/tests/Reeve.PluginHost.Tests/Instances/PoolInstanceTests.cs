@@ -5,7 +5,9 @@ using Reeve.PluginAbstractions.Cluster;
 using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Instances;
 using Reeve.PluginHost.Loading;
+using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginHost.Tests.Facade;
 using Reeve.Tests.Shared;
 using Xunit;
@@ -17,20 +19,23 @@ public sealed class PoolInstanceTests
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
     [Fact]
-    public async Task Dispose_unloads_the_load_context_when_the_host_services_fail_to_dispose()
+    public async Task Dispose_unloads_the_load_context_and_closes_the_host_services_when_the_plugin_fails_to_dispose()
     {
         var context = new PoolPluginLoadContext(PoolFixtureAssemblies.PathOf("PluginForPool"), "pool-instance-test");
         var unloaded = false;
         context.Unloading += _ => unloaded = true;
         var slot = new PoolInstanceSlot(Guid.NewGuid(), _ => { });
-        var instance = new PoolInstance(slot.InstanceId, "stub", new StubFactory(), new StubPlugin(), context, new FailingServices(), slot, _ => { }, new InstanceCapabilities([], new InstanceFacts(null, null, null, null, null, null)));
+        var services = NewServices(slot.InstanceId);
+        var instance = new PoolInstance(slot.InstanceId, "stub", new StubFactory(), new FailingPlugin(), context, services, slot, _ => { }, new InstanceCapabilities([], new InstanceFacts(null, null, null, null, null, null)));
         slot.Publish(instance);
         var call = slot.ContinueDispose();
 
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => instance.DisposeAsync(call, TimeProvider.System, Timeout.InfiniteTimeSpan, NullLogger.Instance, CancellationToken.None));
+        var failure = await Assert.ThrowsAsync<PoolCallException>(() => instance.DisposeAsync(call, new TeardownClock(PoolDeadlines.Teardown, TimeProvider.System), NullLogger.Instance, CancellationToken.None));
 
-        failure.Message.Should().Be("services refused");
+        failure.Message.Should().Contain("plugin refused");
+        failure.Code.Should().Be(PluginCallCodes.PluginFailed);
         unloaded.Should().BeTrue();
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => services.AuditSink.WriteAsync("after", "type"));
     }
 
     [Fact]
@@ -38,14 +43,14 @@ public sealed class PoolInstanceTests
     {
         var context = new PoolPluginLoadContext(PoolFixtureAssemblies.PathOf("PluginForPool"), "pool-slot-test");
         var slot = new PoolInstanceSlot(Guid.NewGuid(), _ => { });
-        var instance = new PoolInstance(slot.InstanceId, "stub", new StubFactory(), new StubPlugin(), context, new QuietServices(), slot, _ => { }, new InstanceCapabilities([], new InstanceFacts(null, null, null, null, null, null)));
+        var instance = new PoolInstance(slot.InstanceId, "stub", new StubFactory(), new StubPlugin(), context, NewServices(slot.InstanceId), slot, _ => { }, new InstanceCapabilities([], new InstanceFacts(null, null, null, null, null, null)));
         slot.Publish(instance);
         var running = slot.BeginCall(LifecycleKind.Start);
         var presenceBefore = slot.Presence;
 
         var ticket = slot.BeginDispose()!;
         var presenceWhileDeferred = slot.Presence;
-        await instance.DisposeAsync(slot.ContinueDispose(), TimeProvider.System, Timeout.InfiniteTimeSpan, NullLogger.Instance, CancellationToken.None);
+        await instance.DisposeAsync(slot.ContinueDispose(), new TeardownClock(PoolDeadlines.Teardown, TimeProvider.System), NullLogger.Instance, CancellationToken.None);
         slot.Retire();
         var presenceWhileDraining = slot.Presence;
         running.Attach(Task.CompletedTask);
@@ -68,11 +73,11 @@ public sealed class PoolInstanceTests
 
         for (var round = 0; round < 1000; round++)
         {
-            var request = new CreateInstanceRequest(Guid.NewGuid(), Guid.NewGuid(), new Dictionary<string, string>(), new ScopeGrant("t", "a.dll", "sha", "r", [], true, [], 0, [HostFacades.ConnectionOwnership], null));
+            var request = new CreateInstanceRequest(Guid.NewGuid(), Guid.NewGuid(), new Dictionary<string, string>(), new ScopeGrant("t", "a.dll", "sha", "r", [], true, [], 0, [HostFacades.ConnectionOwnership], null, 10_000));
             await using var services = TestIdentity.Services(request, caller, TimeProvider.System, NullLoggerFactory.Instance);
             var ownership = services.Facades.TryGet<IPluginConnectionOwnership>()!;
             var slot = new PoolInstanceSlot(request.InstanceId, _ => { });
-            var instance = new PoolInstance(slot.InstanceId, "stub", new StubFactory(), new StubPlugin(), context, new QuietServices(), slot, _ => { }, new InstanceCapabilities([], new InstanceFacts(null, null, null, null, null, null)));
+            var instance = new PoolInstance(slot.InstanceId, "stub", new StubFactory(), new StubPlugin(), context, services, slot, _ => { }, new InstanceCapabilities([], new InstanceFacts(null, null, null, null, null, null)));
             var watching = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var handler = Task.Run(async () =>
             {
@@ -105,14 +110,10 @@ public sealed class PoolInstanceTests
         refused.Should().Be(0);
     }
 
-    private sealed class QuietServices : IAsyncDisposable
+    private static PoolHostServices NewServices(Guid instanceId)
     {
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-    }
-
-    private sealed class FailingServices : IAsyncDisposable
-    {
-        public ValueTask DisposeAsync() => throw new InvalidOperationException("services refused");
+        var request = new CreateInstanceRequest(instanceId, Guid.NewGuid(), new Dictionary<string, string>(), new ScopeGrant("t", "a.dll", "sha", "r", [], true, [], 0, [], null, 10_000));
+        return TestIdentity.Services(request, new ScriptedPoolCaller(), TimeProvider.System, NullLoggerFactory.Instance);
     }
 
     private sealed class StubFactory : IPluginFactory
@@ -136,5 +137,16 @@ public sealed class PoolInstanceTests
         public PluginHealthReport GetHealth() => new(PluginHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch);
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class FailingPlugin : IReevePlugin
+    {
+        public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public PluginHealthReport GetHealth() => new(PluginHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch);
+
+        public ValueTask DisposeAsync() => throw new InvalidOperationException("plugin refused");
     }
 }

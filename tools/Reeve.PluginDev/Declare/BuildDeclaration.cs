@@ -131,7 +131,8 @@ internal static partial class BuildDeclaration
         }
         catch (PoolCallException exception)
         {
-            return (null, contexts, $"{exception.Code}: {exception.Message}");
+            var cause = exception.InnerException is null ? string.Empty : $" {exception.InnerException.Message}";
+            return (null, contexts, $"{exception.Code}: {exception.Message}{cause}");
         }
     }
 

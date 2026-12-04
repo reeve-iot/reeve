@@ -161,7 +161,9 @@ connection that publishes a retained status topic with a will is opened only by 
 instance's connection-ownership lease, so one replica's dropped link does not mark the topic offline for all.
 [reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins) has three plugins written this way.
 
-A plugin build that still uses `IMqttEgress` is refused at start with `preflight_host_type_missing`.
+A plugin build that still uses `IMqttEgress` is refused with `preflight_host_type_missing`: the backend's pre-flight
+refuses it at a reload, and the pool refuses it when it describes an assembly that this host build has not
+described.
 
 ### Compatibility is enforced
 
@@ -405,7 +407,7 @@ await context.HostServices.IssueRegistry.ClearIssueAsync("node_unavailable", nod
 
 The replica id names the host process you run in. It differs between replicas, is stable for that process's lifetime, and is the same value the host puts in this process's MQTT client id. Set `REPLICA_ID` (typically the pod name) if you want to recognise it in logs. It is not your plugin instance id, which reaches you as the `instanceId` argument of `Create` and is identical on every replica. Tell replicas apart with the replica id, and use the instance id for anything that must agree across replicas, such as a shared-subscription group name.
 
-The private memory cache holds at most `Plugins:CacheMaxEntries` entries (10,000 by default). An entry that states no `Size` counts as 1. Set `Size` to count an entry as more, in the same unit. A `Set` past the limit stores nothing and a later read is a miss, so treat the cache as a hint, never as the only copy.
+Each private memory cache holds at most `Plugins:CacheMaxEntries` entries (10,000 by default). The limit applies to each cache separately: an instance has one, and a plugin that runs in a pool also has one per open scope of its type. An entry that states no `Size` counts as 1. Set `Size` to count an entry as more, in the same unit. A `Set` past the limit stores nothing and a later read is a miss, so treat the cache as a hint, never as the only copy.
 
 The host releases the cache, the HTTP handler behind the clients you were vended, MQTT connections and device-state feed subscriptions when the instance stops and when a config-flow or action-flow step's `SubmitAsync` returns. Never keep any of those past that call, including from a background task you start. The audit sink, logger, issue registry, data protector and own-device event sink hold nothing to release and stay usable, so a background run may keep writing audit rows through `context.HostServices.AuditSink`. A client you were vended also stops working once its facade is released, for instance after a grant change rebuilds it.
 
@@ -570,9 +572,9 @@ description the pool reads, so they differ from the same blocks in the backend i
 - A whole number returned on a `Number` port is accepted.
 - Inputs and outputs each fit into one call of 1 MiB of JSON (16 MiB in process), and a node whose block exceeds it
   fails with `plugin-block-input-too-large` or `block-output-too-large` while nothing else is affected.
-- At most 16 executions of one plugin's blocks run at once per replica and the wait counts toward the node's timeout,
-  and long executions of the blocks of three or more pooled plugins at once can make the instance calls of that replica
-  wait, because all calls of a replica share 48 places.
+- At most 16 executions of one plugin's blocks run at once per replica and the wait counts toward the node's timeout.
+  The executions of the blocks of all pooled plugins together take at most 32 of the 48 places that all calls of a
+  replica share, so the instance calls of the replica keep their places however many block executions run long.
 - The call has no deadline of its own, and the node's timeout cancels the token you are given, so a block that throws
   `OperationCanceledException` while its token is live fails the node as any other exception.
 - A failure that is not coded, an `HttpRequestException` or a `TaskCanceledException` reaches the workflow as
@@ -837,7 +839,7 @@ Rules that bite:
 
 Every submit of a flow runs on the process that started it, whichever replica the request reaches, so a flow's work may live in memory between submits (a commissioning run, an open connection), keyed by the flow id. If that process stops, the next submit runs on another one that holds none of it, exactly as after a restart on one replica. Treat a submit for a flow you hold nothing for as a fresh start from the answers in the context.
 
-In a pooled type the steps of a flow run in the pool, each submit in a scope of its own. A step may be submitted again after the pool restarted, possibly after a first attempt that ran halfway: the operator sees "Submit this step again", so keep a step safe to run twice. What a factory kept in memory for a flow is lost at a restart of the pool and when the type is updated. A step that outlives its timeout loses its host services within 20 seconds, and a call it then makes through them throws `ObjectDisposedException`; a facade a step kept from an earlier submit stops working the same way, and no later step ever reaches it. A flow step cannot subscribe to a device state feed, take a connection lease or register an OAuth refresh context: those belong to an instance. A repair flow of an instance that is running in the pool, not stopped, is read from the factory that created that instance when that factory publishes at least one repair flow, so it sees what its `Create` set and every step of the flow reaches the same factory; otherwise, and for an instance that is not running there, it is read from the type's own factory, which shares no memory with any instance and runs the installed version of the plugin. A repair step ends after 3 minutes and 10 seconds (in process it is unbounded). A final configuration value must be writable as JSON, and a `decimal` arrives as a number. The flow steps of one type share sixteen places of the backend's calls to the pool, and the host calls their steps make share the type's sixteen places with every other scope of the type.
+In a pooled type the steps of a flow run in the pool, each submit in a scope of its own. A step may be submitted again after the pool restarted, possibly after a first attempt that ran halfway: the operator sees "Submit this step again", so keep a step safe to run twice. What a factory kept in memory for a flow is lost at a restart of the pool and when the type is updated. A step that outlives its timeout loses its host services within 20 seconds, and a call it then makes through them throws `ObjectDisposedException`; a facade a step kept from an earlier submit stops working the same way, and no later step ever reaches it. A flow step cannot subscribe to a device state feed, take a connection lease or register an OAuth refresh context: those belong to an instance. A repair flow of an instance that is running in the pool, not stopped, is read from the factory that created that instance when that factory publishes at least one repair flow, so it sees what its `Create` set and every step of the flow reaches the same factory; otherwise, and for an instance that is not running there, it is read from the type's own factory, which shares no memory with any instance and runs the installed version of the plugin. A repair step ends after 3 minutes and 10 seconds (in process it is unbounded). A final configuration value must be writable as JSON, and a `decimal` arrives as a number. The flow steps of one type share sixteen places of the backend's calls to the pool, the flow steps of all types together at most thirty-two of the pool's forty-eight, and the host calls their steps make share the type's sixteen places with every other scope of the type.
 
 ### Choosing from a list: the `Select` field
 

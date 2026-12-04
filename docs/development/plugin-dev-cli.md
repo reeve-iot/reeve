@@ -77,7 +77,8 @@ reeve-plugindev validate \
   code executes.
 - Unless `--metadata-only` is given, it then loads the plugin's code in this process with the pool host's describer, as
   `declare` does, and compares what the code declares with the manifest's `declared` section. A build `declare` would
-  refuse is rejected with `declaration_failed`. A section the backend's install reader refuses is rejected with
+  refuse, among them a plugin that uses a host type the tool's SDK does not have (`preflight_host_type_missing`), is
+  rejected with `declaration_failed`. A section the backend's install reader refuses is rejected with
   `declaration_invalid` with the reader's reason, in both modes. A section that differs from the code is rejected with
   `declaration_mismatch`, naming the member path of the first difference and no
   value ("The manifest's declaration differs from the code at `factory.displayName`. Pack the plugin again.").
@@ -131,11 +132,12 @@ reeve-plugindev declare --manifest <path>
   subscribers, and writes the result into the manifest's `declared` section. Every other member keeps its place. The
   file is written indented with a final newline, and it is not touched when the text does not change.
 - It refuses, with `declare: <reason>` on stderr and exit code 1, a build that needs an assembly that is neither among
-  its files nor provided by the plugin host (the message names it), an assembly that exports more than one plugin type,
-  a plugin type id that differs from the manifest's, a build that references a newer `Reeve.PluginAbstractions` than the
-  tool carries, a factory that fails to describe itself, a build whose types do not all load, and a declaration the
-  backend's readers or install check would refuse, which the message starts with `invalid_declaration:`. A `wasm`
-  manifest declares nothing and is refused.
+  its files nor provided by the plugin host (the message names it), a build that uses a type of a host-shared assembly
+  that the tool's SDK does not have (`preflight_host_type_missing`, the message names the type), an assembly that
+  exports more than one plugin type, a plugin type id that differs from the manifest's, a build that references a newer
+  `Reeve.PluginAbstractions` than the tool carries, a factory that fails to describe itself, a build whose types do
+  not all load, and a declaration the backend's readers or install check would refuse, which the message starts with
+  `invalid_declaration:`. A `wasm` manifest declares nothing and is refused.
 - What the plugin host provides is computed from `Reeve.PluginHost.deps.json`, which ships beside the tool, and from
   the shared frameworks the tool runs on. A tool package without that file refuses every build.
 
@@ -164,10 +166,11 @@ reeve-plugindev pack \
 - `pack` needs `pluginTypeId` in the source manifest and publishes with `-p:ReeveDeclareOnBuild=false`, so a build step
   that declares does not run inside it. After publishing and stripping each build it describes the entry assembly
   with the pool host's describer, as `declare` does, and refuses what `declare` refuses (an assembly it does not ship
-  and the plugin host does not provide, a newer `Reeve.PluginAbstractions` than the tool's own, several exported plugin
-  types, a factory whose type id is not the manifest's, a describer failure, a declaration the readers refuse, which the
-  message starts with `invalid_declaration:`). Loading runs the build's code: its `IPluginRegistration`, the factory's
-  properties and any static constructors they reach.
+  and the plugin host does not provide, a host type the tool's SDK does not have (`preflight_host_type_missing`), a
+  newer `Reeve.PluginAbstractions` than the tool's own, several exported plugin types, a factory whose type id is not
+  the manifest's, a describer failure, a declaration the readers refuse, which the message starts with
+  `invalid_declaration:`). Loading runs the build's code: its `IPluginRegistration`, the factory's properties and any
+  static constructors they reach.
 - The builds of one release must declare the same thing. `pack` writes that declaration as the manifest's `declared`
   section and refuses frameworks that differ, naming both and the member path of the first difference
   (`factory.description`) but no value. Every framework is described in one process, so only code that differs between

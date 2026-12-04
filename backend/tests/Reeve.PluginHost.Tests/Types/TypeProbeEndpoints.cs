@@ -114,7 +114,7 @@ internal sealed class TypeProbeEndpoints : IPoolTypeEndpoints
             });
         types.Handle(session, Own, answer, empty, async (scope, request, _) =>
         {
-            await scope.OwnAsync(new OwnedProbe(request.Text, scope.HostServices, disposed));
+            await scope.OwnAsync(new OwnedProbe(request.Text, scope.HostServices, disposed, () => OwnDispose));
             return new PoolEmpty();
         });
         types.Handle(session, OwnLate, empty, answer, async (scope, _, _) =>
@@ -165,13 +165,18 @@ internal sealed class TypeProbeEndpoints : IPoolTypeEndpoints
         public async ValueTask DisposeAsync() => await gate.PassAsync();
     }
 
-    private sealed class OwnedProbe(string name, PoolHostServices services, List<string> disposed) : IAsyncDisposable
+    private sealed class OwnedProbe(string name, PoolHostServices services, List<string> disposed, Func<PoolRig.Hold?> gate) : IAsyncDisposable
     {
         public async ValueTask DisposeAsync()
         {
             lock (disposed)
             {
                 disposed.Add(name);
+            }
+
+            if (name == "gated")
+            {
+                await gate()!.PassAsync();
             }
 
             if (name.StartsWith("host", StringComparison.Ordinal))

@@ -28,3 +28,9 @@ public static class PoolOwners
 
     public static string Lane(Guid bindingId) => bindingId.ToString("N", CultureInfo.InvariantCulture);
 }
+
+public static class PoolWork
+{
+    public const string Blocks = "blocks";
+    public const string Flow = "flow";
+}

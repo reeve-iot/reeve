@@ -22,7 +22,7 @@ public sealed class PooledScopesTests
 {
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
-    private static Task<PoolEmpty> EchoAsync(PooledScope scope, TimeSpan? deadline = null, CancellationToken cancellationToken = default, string? owner = null) =>
+    private static Task<PoolEmpty> EchoAsync(PooledScope scope, TimeSpan? deadline = null, CancellationToken cancellationToken = default, string? work = null) =>
         scope.CallAsync(
             ScopeRig.EchoTarget,
             new PoolEmpty(),
@@ -30,9 +30,9 @@ public sealed class PooledScopesTests
             PoolProtocolJson.Default.PoolEmpty,
             deadline ?? TimeSpan.FromSeconds(5),
             cancellationToken,
-            owner).WaitAsync(HangGuard);
+            work).WaitAsync(HangGuard);
 
-    private static Task<PoolEmpty> ParkAsync(PooledScope scope, CancellationToken cancellationToken = default, string? owner = null) =>
+    private static Task<PoolEmpty> ParkAsync(PooledScope scope, CancellationToken cancellationToken = default, string? work = null) =>
         scope.CallAsync(
             FakePool.ParkTarget,
             new PoolEmpty(),
@@ -40,7 +40,7 @@ public sealed class PooledScopesTests
             PoolProtocolJson.Default.PoolEmpty,
             null,
             cancellationToken,
-            owner);
+            work);
 
     private static IReadOnlyCollection<string> ThrowingPermissions() => throw new InvalidOperationException("The host services are gone.");
 
@@ -79,6 +79,22 @@ public sealed class PooledScopesTests
         hostRefusal.Should().Be(HostFaultCodes.FacadeNotGranted, "the binding was found, and a type binding is refused by an instance-only target");
         rig.Bindings.Find(bindingId, rig.Replica.ReplicaId).Should().BeNull();
         rig.Closed.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_grant_carries_the_configured_cache_limit()
+    {
+        await using var rig = await ScopeRig.StartAsync(null, 7);
+        int? limit = null;
+        rig.OnOpen = (request, _) =>
+        {
+            limit = request.Grant.CacheMaxEntries;
+            return Task.CompletedTask;
+        };
+
+        await rig.OpenAsync();
+
+        limit.Should().Be(7);
     }
 
     [Fact]
@@ -197,10 +213,10 @@ public sealed class PooledScopesTests
     {
         await using var rig = await ScopeRig.StartAsync();
         var scope = await rig.OpenAsync();
-        var work = PoolOwners.TypeWork(scope.PluginTypeId, "blocks");
+        var work = PoolOwners.TypeWork(scope.PluginTypeId, PoolWork.Blocks);
 
         await EchoAsync(scope).WaitAsync(HangGuard);
-        await EchoAsync(scope, owner: work).WaitAsync(HangGuard);
+        await EchoAsync(scope, work: PoolWork.Blocks).WaitAsync(HangGuard);
 
         rig.Calls.OwnersOf(ScopeRig.EchoTarget).Should().Equal(PoolOwners.Type(ScopeRig.TypeId), work);
         rig.Calls.ClassOf(ScopeRig.EchoTarget).Should().OnlyContain(callClass => callClass == PoolCallClass.Normal);
@@ -209,12 +225,23 @@ public sealed class PooledScopesTests
     }
 
     [Fact]
+    public async Task A_work_owner_call_carries_its_work()
+    {
+        await using var rig = await ScopeRig.StartAsync();
+        var scope = await rig.OpenAsync();
+
+        await EchoAsync(scope).WaitAsync(HangGuard);
+        await EchoAsync(scope, work: PoolWork.Flow).WaitAsync(HangGuard);
+
+        rig.Calls.OptionsOf(ScopeRig.EchoTarget).Select(options => options.Work).Should().Equal(null, PoolWork.Flow);
+    }
+
+    [Fact]
     public async Task Calls_under_a_work_owner_do_not_take_the_places_of_the_type_s_other_calls()
     {
         await using var rig = await ScopeRig.StartAsync();
         var scope = await rig.OpenAsync();
-        var work = PoolOwners.TypeWork(scope.PluginTypeId, "blocks");
-        var parked = Enumerable.Range(0, PoolCallLimits.MaxOutstandingPerOwner).Select(_ => ParkAsync(scope, owner: work)).ToList();
+        var parked = Enumerable.Range(0, PoolCallLimits.MaxOutstandingPerOwner).Select(_ => ParkAsync(scope, work: PoolWork.Blocks)).ToList();
         await rig.Pool.WaitForParkedAsync(PoolCallLimits.MaxOutstandingPerOwner).WaitAsync(HangGuard);
 
         await EchoAsync(scope).WaitAsync(HangGuard);

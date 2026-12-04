@@ -29,7 +29,8 @@ public sealed record ScopeGrant(
     IReadOnlyList<string> GrantedDeviceTypes,
     int MinimumLogLevel,
     IReadOnlyList<string> Facades,
-    PoolEgressSettings? Egress);
+    PoolEgressSettings? Egress,
+    int CacheMaxEntries);
 
 public sealed record CreateInstanceRequest(
     Guid InstanceId,

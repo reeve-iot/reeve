@@ -100,7 +100,7 @@ internal sealed class PoolRig : IAsyncDisposable
             values["probe"] = probe.Path;
         }
 
-        return new CreateInstanceRequest(instanceId, Guid.NewGuid(), values, new ScopeGrant("pool-fixture", PoolFixtureAssemblies.PathOf("PluginForPool"), "sha", ReplicaId, [], true, [], 0, [], null));
+        return new CreateInstanceRequest(instanceId, Guid.NewGuid(), values, new ScopeGrant("pool-fixture", PoolFixtureAssemblies.PathOf("PluginForPool"), "sha", ReplicaId, [], true, [], 0, [], null, 10_000));
     }
 
     public Task<CreateInstanceResponse> CreateAsync(CreateInstanceRequest request, CancellationToken cancellationToken = default) =>
@@ -206,7 +206,7 @@ internal sealed class PoolRig : IAsyncDisposable
             cancellationToken);
 
     public ScopeGrant ScopeGrantOf(string assemblySha256, string pluginTypeId = "pool-fixture", string? assemblyPath = null) =>
-        new(pluginTypeId, assemblyPath ?? PoolFixtureAssemblies.PathOf("PluginForPool"), assemblySha256, ReplicaId, [], true, [], 0, [], null);
+        new(pluginTypeId, assemblyPath ?? PoolFixtureAssemblies.PathOf("PluginForPool"), assemblySha256, ReplicaId, [], true, [], 0, [], null, 10_000);
 
     public Task<PoolEmpty> OpenScopeAsync(Guid bindingId, string assemblySha256 = "sha-1", string pluginTypeId = "pool-fixture", string? assemblyPath = null, CancellationToken cancellationToken = default, Guid? subjectId = null, IReadOnlyList<string>? facades = null) =>
         CallAsync(
@@ -331,6 +331,8 @@ internal sealed class PoolRig : IAsyncDisposable
 
     public Hold HoldDeviceEvents() => heldDeviceEvents = new Hold();
 
+    public TeardownClock SessionEnd() => new(PoolInstanceHost.ShutdownBudget, HostTime);
+
     public Hold HoldLogs() => heldLogs = new Hold();
 
     public async ValueTask DisposeAsync()
@@ -338,7 +340,7 @@ internal sealed class PoolRig : IAsyncDisposable
         PoolFixtureGates.ReleaseAll(gates);
         var timers = HostTime.TimersCreated;
         var ending = Host.InstanceIds.Where(id => !hungInstances.Contains(id)).Select(Host.WhenCopyEnded).ToList();
-        var stopping = Host.StopAllAsync(CancellationToken.None);
+        var stopping = Host.StopAllAsync(SessionEnd());
         using var guard = new CancellationTokenSource();
         var expired = Task.Delay(HangGuard, guard.Token);
         while (!stopping.IsCompleted)
@@ -359,7 +361,7 @@ internal sealed class PoolRig : IAsyncDisposable
 
         await guard.CancelAsync();
         await stopping;
-        await Types.CloseAllAsync(CancellationToken.None).WaitAsync(HangGuard);
+        await Types.CloseAllAsync(SessionEnd()).WaitAsync(HangGuard);
         await Task.WhenAll(ending).WaitAsync(HangGuard);
         Caller.Dispose();
         await Pair.DisposeAsync();

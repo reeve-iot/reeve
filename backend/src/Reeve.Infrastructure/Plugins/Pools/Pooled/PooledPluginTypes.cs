@@ -30,7 +30,7 @@ internal sealed class PooledPluginTypes(
     {
         var hash = await PluginAssemblyHash.ComputeAsync(assemblyPath, cancellationToken).ConfigureAwait(false);
         var descriptor = await DescriptorAsync(pluginTypeId, assemblyPath, hash, cancellationToken).ConfigureAwait(false);
-        return new PooledPluginFactory(descriptor, assemblyPath, hash, replicas, calls, bindings, timeProvider, egress, loggerFactory, TimeSpan.FromSeconds(pluginsOptions.Value.Diagnostics.CollectTimeoutSeconds), budgets, handles);
+        return new PooledPluginFactory(descriptor, assemblyPath, hash, replicas, calls, bindings, timeProvider, egress, loggerFactory, TimeSpan.FromSeconds(pluginsOptions.Value.Diagnostics.CollectTimeoutSeconds), budgets, handles, pluginsOptions.Value.CacheMaxEntries);
     }
 
     public async Task<PluginPartsDescriptor> ResolvePartsAsync(string pluginTypeId, string assemblyPath, CancellationToken cancellationToken)

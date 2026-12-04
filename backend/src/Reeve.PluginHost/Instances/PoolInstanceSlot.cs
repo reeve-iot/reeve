@@ -13,6 +13,7 @@ internal sealed class PoolInstanceSlot(Guid instanceId, Action<PoolInstanceSlot>
     private readonly TaskCompletionSource creation = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int shutdownClaimed;
+    private bool disposeWanted;
     private SlotState state = SlotState.Creating;
     private PoolInstance? instance;
     private PoolHostServices? hostServices;
@@ -49,10 +50,19 @@ internal sealed class PoolInstanceSlot(Guid instanceId, Action<PoolInstanceSlot>
                 return state switch
                 {
                     SlotState.Gone => SlotPresence.Gone,
+                    _ when disposeWanted => SlotPresence.Ending,
                     SlotState.Deferred or SlotState.Disposing or SlotState.Draining => SlotPresence.Ending,
                     _ => SlotPresence.Present,
                 };
             }
+        }
+    }
+
+    public void WantDispose()
+    {
+        lock (gate)
+        {
+            disposeWanted = true;
         }
     }
 

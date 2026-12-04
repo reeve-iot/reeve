@@ -37,6 +37,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
     private readonly PoolEgressAccess egress;
     private readonly PooledHealth health;
     private readonly TimeSpan contractBound;
+    private readonly int cacheMaxEntries;
     private volatile bool started;
     private volatile PooledBinding? binding;
     private volatile Exposed? exposed;
@@ -58,8 +59,10 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
         ILoggerFactory loggerFactory,
         TimeSpan contractBound,
         PooledCallBudgets budgets,
-        PooledHandles handles)
+        PooledHandles handles,
+        int cacheMaxEntries)
     {
+        this.cacheMaxEntries = cacheMaxEntries;
         this.contractBound = contractBound;
         Budgets = budgets;
         InstanceId = instanceId;
@@ -418,7 +421,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
             InstanceId,
             bound.BindingId,
             config,
-            ScopeGrants.From(pluginTypeId, assemblyPath, assemblySha256, host, PooledFacades.NamesHeldBy(host, PooledBindingKind.Instance), settings));
+            ScopeGrants.From(pluginTypeId, assemblyPath, assemblySha256, host, PooledFacades.NamesHeldBy(host, PooledBindingKind.Instance), settings, cacheMaxEntries));
 
     private static HashSet<string> ContractsOf(InstanceCapabilities capabilities)
     {

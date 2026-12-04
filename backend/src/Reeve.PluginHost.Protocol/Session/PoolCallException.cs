@@ -6,8 +6,8 @@ public sealed class PoolCallException : Exception
 {
     private static readonly IReadOnlyDictionary<string, string> NoData = new Dictionary<string, string>();
 
-    public PoolCallException(string code, string message, IReadOnlyDictionary<string, string>? data = null)
-        : base(message)
+    public PoolCallException(string code, string message, IReadOnlyDictionary<string, string>? data = null, Exception? innerException = null)
+        : base(message, innerException)
     {
         Code = code;
         Data = data is { Count: > 0 } ? new Dictionary<string, string>(data) : NoData;
@@ -41,6 +41,7 @@ public static class PoolCallLimits
 {
     public const int MaxOutstanding = 48;
     public const int MaxOutstandingPerOwner = 16;
+    public const int MaxOutstandingPerWork = 32;
     public const int MaxUrgentOutstanding = 8;
     public const int MaxReservedOutstanding = 4;
     public const int MaxQueuedPerOwner = 1024;

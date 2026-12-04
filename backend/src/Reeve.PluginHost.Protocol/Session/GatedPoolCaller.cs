@@ -18,6 +18,8 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
     private readonly LinkedList<OwnerQueue> ready = new();
     private readonly Dictionary<string, OwnerQueue> owners = [];
     private readonly OwnerQueue ownerless = new(null);
+    private readonly Dictionary<string, int> workOutstanding = [];
+    private readonly LinkedList<OwnerQueue> parked = new();
     private int outstanding;
     private int queued;
     private bool closed;
@@ -76,6 +78,7 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
         Pending? pending = null;
         pending = new Pending(
             options.Owner,
+            options.Work,
             options.Class switch
             {
                 PoolCallClass.Urgent => urgent,
@@ -119,9 +122,9 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
             {
                 var queue = QueueOf(pending.Owner);
                 pending.Queue = queue;
-                if (queue.Calls.Count == 0 && !draining && outstanding < maxOutstanding && HasRoom(queue))
+                if (queue.Calls.Count == 0 && !draining && outstanding < maxOutstanding && HasRoom(queue) && HasWorkRoom(pending.Work))
                 {
-                    Take(queue);
+                    Take(queue, pending.Work);
                     startNow = true;
                 }
                 else if (queue.Calls.Count >= PoolCallLimits.MaxQueuedPerOwner)
@@ -177,10 +180,12 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
                 abandoned.AddRange(queue.Calls);
                 queue.Calls.Clear();
                 queue.ReadyNode = null;
+                queue.ParkedNode = null;
             }
 
             owners.Clear();
             ready.Clear();
+            parked.Clear();
             queued = 0;
             foreach (var pending in abandoned)
             {
@@ -320,15 +325,56 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
     private static bool HasRoom(OwnerQueue queue) =>
         queue.Owner is null || queue.Outstanding < PoolCallLimits.MaxOutstandingPerOwner;
 
-    private void Take(OwnerQueue queue)
+    private bool HasWorkRoom(string? work) =>
+        work is null || !workOutstanding.TryGetValue(work, out var count) || count < PoolCallLimits.MaxOutstandingPerWork;
+
+    private bool HeldByWork(OwnerQueue queue) =>
+        queue.Calls.First is { } head && !HasWorkRoom(head.Value.Work);
+
+    private void Take(OwnerQueue queue, string? work)
     {
         outstanding++;
         queue.Outstanding++;
+        if (work is not null)
+        {
+            workOutstanding[work] = workOutstanding.GetValueOrDefault(work) + 1;
+        }
+    }
+
+    private void ReleaseWork(string work)
+    {
+        var count = workOutstanding[work] - 1;
+        if (count == 0)
+        {
+            workOutstanding.Remove(work);
+        }
+        else
+        {
+            workOutstanding[work] = count;
+        }
+
+        for (var node = parked.First; node is not null;)
+        {
+            var next = node.Next;
+            Settle(node.Value);
+            node = next;
+        }
     }
 
     private void Settle(OwnerQueue queue)
     {
-        var wanted = queue.Calls.Count > 0 && HasRoom(queue);
+        var held = queue.Calls.Count > 0 && HasRoom(queue) && HeldByWork(queue);
+        if (held && queue.ParkedNode is null)
+        {
+            queue.ParkedNode = parked.AddLast(queue);
+        }
+        else if (!held && queue.ParkedNode is { } parkedNode)
+        {
+            parked.Remove(parkedNode);
+            queue.ParkedNode = null;
+        }
+
+        var wanted = queue.Calls.Count > 0 && HasRoom(queue) && !held;
         if (wanted && queue.ReadyNode is null)
         {
             queue.ReadyNode = ready.AddLast(queue);
@@ -367,6 +413,10 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
         outstanding--;
         queue.Outstanding--;
         Settle(queue);
+        if (pending.Work is { } work)
+        {
+            ReleaseWork(work);
+        }
     }
 
     private void Drain()
@@ -384,6 +434,7 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
         while (true)
         {
             List<Pending> batch = [];
+            List<OwnerQueue> served = [];
             lock (sync)
             {
                 foreach (var lane in lanes)
@@ -401,14 +452,25 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
                 while (outstanding < maxOutstanding && ready.First is { } readyNode)
                 {
                     var queue = readyNode.Value;
+                    if (!HasRoom(queue) || HeldByWork(queue))
+                    {
+                        Settle(queue);
+                        continue;
+                    }
+
                     var head = queue.Calls.First!;
                     queue.Calls.RemoveFirst();
                     head.Value.Node = null;
                     queued--;
-                    Take(queue);
+                    Take(queue, head.Value.Work);
                     batch.Add(head.Value);
                     ready.RemoveFirst();
                     queue.ReadyNode = null;
+                    served.Add(queue);
+                }
+
+                foreach (var queue in served)
+                {
                     Settle(queue);
                 }
 
@@ -445,12 +507,14 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
         public LinkedList<Pending> Calls { get; } = new();
         public int Outstanding;
         public LinkedListNode<OwnerQueue>? ReadyNode;
+        public LinkedListNode<OwnerQueue>? ParkedNode;
     }
 
-    private sealed class Pending(string? owner, ClassLane? lane, TimeSpan? deadline, long enteredAt, Action<TimeSpan?> begin)
+    private sealed class Pending(string? owner, string? work, ClassLane? lane, TimeSpan? deadline, long enteredAt, Action<TimeSpan?> begin)
     {
         public int State;
         public string? Owner { get; } = owner;
+        public string? Work { get; } = work;
         public ClassLane? Lane { get; } = lane;
         public OwnerQueue? Queue;
         public CancellationTokenRegistration Registration;

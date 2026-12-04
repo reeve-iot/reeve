@@ -22,6 +22,8 @@ internal sealed partial class PoolTypeScope(Guid bindingId, Guid subjectId, Pool
 
     internal TaskCompletionSource? Closing { get; set; }
 
+    internal TeardownClock? ClosingClock { get; set; }
+
     public bool TryBeginCall()
     {
         lock (gate)
@@ -77,8 +79,9 @@ internal sealed partial class PoolTypeScope(Guid bindingId, Guid subjectId, Pool
         throw new ObjectDisposedException(nameof(PoolTypeScope), $"The scope {bindingId:N} is closed and owns nothing more.");
     }
 
-    internal async Task DisposeOwnedAsync()
+    internal async Task DisposeOwnedAsync(TeardownClock clock)
     {
+        clock.Enter("an object owned by the scope");
         foreach (var owned in TakeOwned())
         {
             await DisposeLoggedAsync(owned).ConfigureAwait(false);

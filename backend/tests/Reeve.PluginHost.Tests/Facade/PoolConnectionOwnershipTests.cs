@@ -61,12 +61,13 @@ public sealed class PoolConnectionOwnershipTests
     [Fact]
     public async Task A_stub_obtained_while_the_instance_is_being_created_refuses_until_the_instance_is_published()
     {
-        var request = new CreateInstanceRequest(Guid.NewGuid(), Guid.NewGuid(), new Dictionary<string, string>(), new ScopeGrant("t", "a.dll", "sha", "r", [], true, [], 0, [HostFacades.ConnectionOwnership], null));
+        var request = new CreateInstanceRequest(Guid.NewGuid(), Guid.NewGuid(), new Dictionary<string, string>(), new ScopeGrant("t", "a.dll", "sha", "r", [], true, [], 0, [HostFacades.ConnectionOwnership], null, 10_000));
         var caller = new ScriptedPoolCaller();
         caller.Script(LeaseTargets.Acquire, _ => new LeaseAcquireResponse("lease-1", 27_000));
         caller.Script(LeaseTargets.Release, _ => new PoolEmpty());
         var calls = new HostCalls(TestIdentity.Of(request.InstanceId, Guid.NewGuid()), caller);
-        await using var creating = TestIdentity.Facades(request, calls, new FakeTimeProvider(), new RecordingLoggerFactory().CreateLogger("facades"));
+        var creating = TestIdentity.Facades(request, calls, new FakeTimeProvider(), new RecordingLoggerFactory().CreateLogger("facades"));
+        await using var creatingDisposal = creating.Disposing();
         var early = creating.TryGet<IPluginConnectionOwnership>()!;
 
         var refused = () => early.TryAcquireAsync("resource-1").WaitAsync(Guard);
@@ -76,7 +77,8 @@ public sealed class PoolConnectionOwnershipTests
 
         await using var lease = await early.TryAcquireAsync("resource-1");
         lease.Should().NotBeNull();
-        await using var published = TestIdentity.Facades(request, calls, new FakeTimeProvider(), new RecordingLoggerFactory().CreateLogger("facades"));
+        var published = TestIdentity.Facades(request, calls, new FakeTimeProvider(), new RecordingLoggerFactory().CreateLogger("facades"));
+        await using var publishedDisposal = published.Disposing();
         published.MarkPublished();
         await using var late = await published.TryGet<IPluginConnectionOwnership>()!.TryAcquireAsync("resource-2");
         late.Should().NotBeNull();
@@ -578,7 +580,7 @@ public sealed class PoolConnectionOwnershipTests
     {
         var caller = new ScriptedPoolCaller();
         var logs = new RecordingLoggerFactory();
-        var granted = new CreateInstanceRequest(Guid.NewGuid(), Guid.NewGuid(), new Dictionary<string, string>(), new ScopeGrant("type", "path", "sha", "replica", [], true, [], 0, [HostFacades.ConnectionOwnership], null));
+        var granted = new CreateInstanceRequest(Guid.NewGuid(), Guid.NewGuid(), new Dictionary<string, string>(), new ScopeGrant("type", "path", "sha", "replica", [], true, [], 0, [HostFacades.ConnectionOwnership], null, 10_000));
         var withheld = granted.With(grant => grant with { Facades = [] });
         await using var granting = TestIdentity.Services(granted, caller, TimeProvider.System, logs);
         await using var without = TestIdentity.Services(withheld, caller, TimeProvider.System, logs);

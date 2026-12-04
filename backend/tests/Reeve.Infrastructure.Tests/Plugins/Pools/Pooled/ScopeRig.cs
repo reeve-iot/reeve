@@ -43,7 +43,7 @@ internal sealed class ScopeRig : IAsyncDisposable
 
     private readonly Action<PoolSession>? extraTargets;
 
-    private ScopeRig(PooledEgressParts parts, string[] listed, Action<PoolSession>? extraTargets)
+    private ScopeRig(PooledEgressParts parts, string[] listed, Action<PoolSession>? extraTargets, int cacheMaxEntries)
     {
         this.extraTargets = extraTargets;
         Parts = parts;
@@ -65,7 +65,7 @@ internal sealed class ScopeRig : IAsyncDisposable
             new StorageHostEndpoints(hostEndpoints, Handles),
             new BlockHostEndpoints(hostEndpoints, Handles),
             new TriggerHostEndpoints(hostEndpoints, Arms));
-        Scopes = new PooledScopes(new ListedTypes(listed), replicas, calls, Bindings, parts.Access, loggers.CreateLogger<PooledScopes>());
+        Scopes = new PooledScopes(new ListedTypes(listed), replicas, calls, Bindings, parts.Access, Options.Create(new PluginsOptions { CacheMaxEntries = cacheMaxEntries }), loggers.CreateLogger<PooledScopes>());
     }
 
     public SupervisorRig Supervisor { get; }
@@ -134,9 +134,11 @@ internal sealed class ScopeRig : IAsyncDisposable
 
     public static Task<ScopeRig> StartAsync(params string[] listed) => StartAsync(null, listed);
 
-    public static async Task<ScopeRig> StartAsync(Action<PoolSession>? extraTargets, params string[] listed)
+    public static async Task<ScopeRig> StartAsync(Action<PoolSession>? extraTargets, params string[] listed) => await StartAsync(extraTargets, new PluginsOptions().CacheMaxEntries, listed);
+
+    public static async Task<ScopeRig> StartAsync(Action<PoolSession>? extraTargets, int cacheMaxEntries, params string[] listed)
     {
-        var rig = new ScopeRig(await PooledEgressParts.StartAsync(), listed.Length == 0 ? [TypeId] : listed, extraTargets);
+        var rig = new ScopeRig(await PooledEgressParts.StartAsync(), listed.Length == 0 ? [TypeId] : listed, extraTargets, cacheMaxEntries);
         await rig.Supervisor.StartAsync();
         await rig.PublishAsync(1);
         return rig;

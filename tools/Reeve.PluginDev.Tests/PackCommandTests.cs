@@ -515,7 +515,7 @@ public sealed class PackCommandTests : IAsyncLifetime
         var result = await RunPackAsync(mock.Project, manifest, output, runner: mock.Runner);
 
         result.ExitCode.Should().Be(1);
-        result.Error.Should().Contain("not_loadable");
+        result.Error.Should().Contain("not_loadable").And.MatchRegex(@"\(FileLoadException\)\. \S");
         Directory.Exists(output).Should().BeFalse();
     }
 

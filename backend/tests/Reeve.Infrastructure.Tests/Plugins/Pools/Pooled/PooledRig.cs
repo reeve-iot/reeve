@@ -101,7 +101,7 @@ internal sealed class PooledRig : IAsyncDisposable
     public PooledPluginFactory Factory { get; }
 
     public PooledPluginFactory FactoryOf(PluginTypeDescriptor descriptor) =>
-        new(descriptor, PoolFixtureAssemblies.PathOf("PluginForPool"), "sha", Replicas, new PoolCalls(() => Replicas), Bindings, Time, PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3), PooledTestBudgets.Defaults, Handles);
+        new(descriptor, PoolFixtureAssemblies.PathOf("PluginForPool"), "sha", Replicas, new PoolCalls(() => Replicas), Bindings, Time, PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3), PooledTestBudgets.Defaults, Handles, 10_000);
 
     public static async Task<PooledRig> StartAsync(PoolSessionOptions? sessionOptions = null, IPooledBindingCleanup? cleanup = null, Func<PooledRig, IEnumerable<IPoolHostEndpoints>>? hostSets = null)
     {
@@ -123,14 +123,14 @@ internal sealed class PooledRig : IAsyncDisposable
     {
         var assemblyPath = PoolFixtureAssemblies.PathOf("PluginForPool");
         var descriptor = new PluginTypeDescriber().Describe(new DescribeTypeRequest(assemblyPath, "pool-fixture-bare"));
-        var bare = new PooledPluginFactory(descriptor, assemblyPath, "sha", Replicas, new PoolCalls(() => Replicas), Bindings, Time, PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3), PooledTestBudgets.Defaults, Handles);
+        var bare = new PooledPluginFactory(descriptor, assemblyPath, "sha", Replicas, new PoolCalls(() => Replicas), Bindings, Time, PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3), PooledTestBudgets.Defaults, Handles, 10_000);
         return NewInstance(bare, Guid.NewGuid());
     }
 
     public RigInstance NewInstance(PooledCallBudgets budgets, params (string Key, string Value)[] config)
     {
         var assemblyPath = PoolFixtureAssemblies.PathOf("PluginForPool");
-        var factory = new PooledPluginFactory(Descriptor, assemblyPath, "sha", Replicas, new PoolCalls(() => Replicas), Bindings, Time, PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3), budgets, Handles);
+        var factory = new PooledPluginFactory(Descriptor, assemblyPath, "sha", Replicas, new PoolCalls(() => Replicas), Bindings, Time, PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3), budgets, Handles, 10_000);
         return NewInstance(factory, Guid.NewGuid(), config);
     }
 
@@ -172,7 +172,7 @@ internal sealed class PooledRig : IAsyncDisposable
         PoolFixtureGates.ReleaseAll(gates);
         var timers = HostTime.CreatedCount(PoolInstanceHost.ShutdownBudget);
         var ending = Host.InstanceIds.Where(id => !hungInstances.Contains(id)).Select(Host.WhenCopyEnded).ToList();
-        var stopping = Host.StopAllAsync(CancellationToken.None);
+        var stopping = Host.StopAllAsync(new TeardownClock(PoolInstanceHost.ShutdownBudget, HostTime));
         using var guard = new CancellationTokenSource();
         var expired = Task.Delay(HangGuard, guard.Token);
         while (!stopping.IsCompleted)

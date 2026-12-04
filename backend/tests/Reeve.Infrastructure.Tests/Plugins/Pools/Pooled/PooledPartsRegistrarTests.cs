@@ -638,7 +638,7 @@ public sealed class PooledPartsRegistrarTests : IDisposable
         rig.Reloader.DrainTypeRestarts().Should().Equal("pool-fixture.one");
     }
 
-    public static TheoryData<string> OwnerRefusals => new() { "selection", PluginCallCodes.FactoryFailed, PluginCallCodes.TypeNotFound };
+    public static TheoryData<string> OwnerRefusals => new() { "selection", PluginCallCodes.FactoryFailed, PluginCallCodes.TypeNotFound, PluginCallCodes.HostTypeMissing };
 
     [Theory]
     [MemberData(nameof(OwnerRefusals))]

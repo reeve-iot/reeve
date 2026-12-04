@@ -1,5 +1,7 @@
 using AwesomeAssertions;
 using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.PluginHost.Instances;
+using Reeve.PluginHost.Protocol.Session;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools;
@@ -42,6 +44,14 @@ public sealed class PluginPoolsOptionsTests : IDisposable
         var result = new PluginPoolsOptionsValidator().Validate(null, options);
 
         result.Succeeded.Should().BeTrue();
+    }
+
+    [Fact]
+    public void The_default_shutdown_timeout_covers_the_pools_session_end()
+    {
+        var sessionEnd = PoolInstanceHost.ShutdownBudget + new PoolSessionOptions().DisposeDrainTimeout;
+
+        new PluginPoolsOptions().Default.ShutdownTimeout.Should().BeGreaterThan(sessionEnd);
     }
 
     [Fact]

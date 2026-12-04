@@ -3,6 +3,7 @@ using System.Runtime.Loader;
 using Reeve.PluginHost.Loading;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginHost.Tests.Types;
 using Reeve.Tests.Shared;
 using Xunit;
 
@@ -62,6 +63,25 @@ public sealed class PoolFactoryScanTests
 
         refusal.Code.Should().Be(PluginCallCodes.FactoryFailed);
         refusal.Message.Should().Contain("enumerating the factories throws");
+    }
+
+    [Fact]
+    public async Task A_failed_registration_reads_the_same_for_blocks_triggers_and_types()
+    {
+        await using var rig = await PoolRig.StartAsync();
+        var binding = Guid.NewGuid();
+        await rig.OpenScopeAsync(binding, pluginTypeId: "lazy-factories", assemblyPath: PoolFixtureAssemblies.PathOf("PluginWithLazyFactories"));
+
+        var block = await rig.FailureAsync(binding, BlockRig.Request("anything"));
+        var trigger = await rig.ArmFailureAsync(binding, TriggerRig.Arm("anything"));
+        var type = await Assert.ThrowsAsync<PoolCallException>(() => rig.FactoryAsync(binding));
+
+        block.Code.Should().Be(PluginCallCodes.FactoryFailed);
+        block.Message.Should().Be("The registration PluginWithLazyFactories.FaultingBlockRegistration failed: Fixture: listing the blocks throws.");
+        trigger.Code.Should().Be(PluginCallCodes.FactoryFailed);
+        trigger.Message.Should().Be("The registration PluginWithLazyFactories.FaultingTriggerRegistration failed: Fixture: listing the triggers throws.");
+        type.Code.Should().Be(PluginCallCodes.FactoryFailed);
+        type.Message.Should().Be("The registration PluginWithLazyFactories.LazyFactoriesRegistration failed: Fixture: enumerating the factories throws.");
     }
 
     private static System.Reflection.Assembly Load(string fixtureName)
