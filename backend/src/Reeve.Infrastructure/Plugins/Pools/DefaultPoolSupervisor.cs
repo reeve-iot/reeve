@@ -38,6 +38,7 @@ internal sealed partial class DefaultPoolSupervisor(
     private readonly Lock gate = new();
     private readonly PoolMetrics metrics = new();
     private PoolReplica? current;
+    private CancellationToken currentSessionEnded;
     private TaskCompletionSource? abandoned;
     private TaskCompletionSource<PoolReplica> published = NewWaiter();
 
@@ -54,7 +55,7 @@ internal sealed partial class DefaultPoolSupervisor(
         RequireDefault(poolId);
         lock (gate)
         {
-            return current;
+            return Live();
         }
     }
 
@@ -62,7 +63,7 @@ internal sealed partial class DefaultPoolSupervisor(
     {
         lock (gate)
         {
-            return current is { } replica && replica.ReplicaId == replicaId ? replica : null;
+            return Live() is { } replica && replica.ReplicaId == replicaId ? replica : null;
         }
     }
 
@@ -89,7 +90,7 @@ internal sealed partial class DefaultPoolSupervisor(
         RequireDefault(poolId);
         lock (gate)
         {
-            return current is { } replica
+            return Live() is { } replica
                 ? Task.FromResult(replica)
                 : published.Task.WaitAsync(cancellationToken);
         }
@@ -278,7 +279,7 @@ internal sealed partial class DefaultPoolSupervisor(
         TimeSpan publishedFor;
         try
         {
-            Publish(replica, abandonment);
+            Publish(replica, session.Ended, abandonment);
             LogPublished(logger, PoolIds.Default, replicaId.Value, process.ProcessId);
             var stopRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             await using var registration = stoppingToken.Register(() => stopRequested.TrySetResult());
@@ -461,12 +462,15 @@ internal sealed partial class DefaultPoolSupervisor(
         await exitWindow.CancelAsync().ConfigureAwait(false);
     }
 
-    private void Publish(PoolReplica replica, TaskCompletionSource abandonment)
+    private PoolReplica? Live() => currentSessionEnded.IsCancellationRequested ? null : current;
+
+    private void Publish(PoolReplica replica, CancellationToken sessionEnded, TaskCompletionSource abandonment)
     {
         TaskCompletionSource<PoolReplica> waiters;
         lock (gate)
         {
             current = replica;
+            currentSessionEnded = sessionEnded;
             abandoned = abandonment;
             waiters = published;
             published = NewWaiter();

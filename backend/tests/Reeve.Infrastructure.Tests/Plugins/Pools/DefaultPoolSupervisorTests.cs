@@ -263,6 +263,40 @@ public sealed class DefaultPoolSupervisorTests
     }
 
     [Fact]
+    public async Task A_replica_whose_session_ended_is_no_longer_found_once_a_pending_call_has_failed()
+    {
+        await using var rig = new SupervisorRig(options => options.HeartbeatSeconds = 30);
+        var livenessTimeout = TimeSpan.FromSeconds(90);
+        using var hold = rig.Time.HoldTimerDisposal(livenessTimeout);
+        await rig.StartAsync();
+        var (process, pool, replica) = await rig.PublishAsync(1);
+        var call = replica.Caller.CallAsync(
+            FakePool.ParkTarget,
+            new PoolEmpty(),
+            PoolProtocolJson.Default.PoolEmpty,
+            PoolProtocolJson.Default.PoolEmpty,
+            new PoolCallOptions(),
+            CancellationToken.None);
+        await pool.WaitForParkedAsync(1).WaitAsync(HangGuard);
+        var calls = new PoolCalls(() => rig.Supervisor);
+
+        process.ClosePoolSide();
+        var failure = await call.Invoking(task => task.WaitAsync(HangGuard)).Should().ThrowAsync<PoolCallException>();
+        var found = rig.Supervisor.Find(replica.ReplicaId);
+        var local = rig.Supervisor.TryGetLocal(PoolIds.Default);
+        var published = calls.IsPublished(replica.ReplicaId);
+        var lostYet = replica.Lost.IsCancellationRequested;
+
+        failure.Which.Code.Should().Be(PoolCallCodes.SessionEnded);
+        found.Should().BeNull();
+        published.Should().BeFalse();
+        local.Should().BeNull();
+        lostYet.Should().BeFalse();
+        hold.Dispose();
+        await LostAsync(replica);
+    }
+
+    [Fact]
     public async Task Abandoning_a_replica_twice_does_nothing_the_second_time()
     {
         await using var rig = new SupervisorRig();
