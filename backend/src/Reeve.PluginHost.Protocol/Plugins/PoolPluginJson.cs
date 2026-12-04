@@ -175,4 +175,6 @@ namespace Reeve.PluginHost.Protocol.Plugins;
 [JsonSerializable(typeof(CheckpointAnswer))]
 [JsonSerializable(typeof(CheckpointRestoreRequest))]
 [JsonSerializable(typeof(CameraSignalRequest))]
+[JsonSerializable(typeof(DrainState))]
+[JsonSerializable(typeof(DrainRestoreRequest))]
 public sealed partial class PoolPluginJson : JsonSerializerContext;

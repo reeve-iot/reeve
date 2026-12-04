@@ -99,7 +99,8 @@ public sealed class PooledPluginTests
         sink.Should().NotBeNull();
         instance.Plugin.TryGetCapability<IOutputPlugin>().Should().BeSameAs(sink);
         instance.Plugin.TryGetCapability<IReevePlugin>().Should().BeSameAs(instance.Plugin);
-        instance.Plugin.TryGetCapability<IPluginDrainable>().Should().BeNull();
+        instance.Plugin.TryGetCapability<IPluginDrainable>().Should().BeOfType<PooledDrainable>();
+        instance.Plugin.Has(InstanceContracts.Drain).Should().BeTrue();
         instance.Plugin.Has(InstanceContracts.Input).Should().BeTrue();
         instance.Plugin.Has(InstanceContracts.InputTypedCommands).Should().BeTrue();
         instance.Plugin.Has(InstanceContracts.NotificationSink).Should().BeTrue();

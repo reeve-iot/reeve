@@ -20,6 +20,8 @@ public sealed partial class PoolFixturePlugin : IPluginDrainable
                 break;
             case "state":
                 return Task.FromResult<byte[]?>([1, 2, 3]);
+            case "huge":
+                return Task.FromResult<byte[]?>(new byte[HugeStateLength]);
         }
 
         return Task.FromResult<byte[]?>(null);
@@ -27,7 +29,7 @@ public sealed partial class PoolFixturePlugin : IPluginDrainable
 
     private Task RestoreFixtureStateAsync(byte[] state)
     {
-        Probe($"drain-restore:{state.Length}");
+        Probe($"drain-restore:{state.Length}:{Convert.ToHexString(state)}");
         switch (Setting("drain-restore", ""))
         {
             case "throw":

@@ -10,6 +10,7 @@ using Reeve.PluginAbstractions.Diagnostics;
 using Reeve.PluginAbstractions.Discovery;
 using Reeve.PluginAbstractions.Navigation;
 using Reeve.PluginAbstractions.Onboarding;
+using Reeve.PluginAbstractions.Reload;
 using Reeve.PluginAbstractions.Views;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Messages;
@@ -323,6 +324,10 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
         {
             capability = current.Checkpoints;
         }
+        else if (typeof(T) == typeof(IPluginDrainable))
+        {
+            capability = current.Drain;
+        }
 
         return capability as T;
     }
@@ -514,6 +519,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
             contracts.Contains(InstanceContracts.AdapterDataFrames) ? new PooledDataFrameIngestor(this) : null,
             contracts.Contains(InstanceContracts.Observation) ? new PooledObservationConsumer(this, facts) : null,
             contracts.Contains(InstanceContracts.ObservationCheckpoints) ? new PooledCheckpointSource(this) : null,
+            contracts.Contains(InstanceContracts.Drain) ? new PooledDrainable(this) : null,
             contracts,
             facts,
             bound);
@@ -539,6 +545,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
         PooledDataFrameIngestor? DataFrames,
         PooledObservationConsumer? Observation,
         PooledCheckpointSource? Checkpoints,
+        PooledDrainable? Drain,
         IReadOnlySet<string> Contracts,
         InstanceFacts Facts,
         PooledBinding Binding);

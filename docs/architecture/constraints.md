@@ -310,7 +310,9 @@ sends of a WebRTC session carry 30 s, and its can-negotiate and its close 10 s. 
 carries 30 s and its failure leaves the session open, and the gateway's own bound on a stalled dispatch closes a session
 only when one envelope's dispatch outlasts it. An observation and a gap notice carry 30 s, and a failure of either is
 recorded by the reader as a failed observer. A checkpoint create or restore carries the handover drain timeout plus 10 s
-and at least 30 s, so the proxy never reports a timeout before the bound its caller waits. A flow's submit, a view
+and at least 30 s, so the proxy never reports a timeout before the bound its caller waits. The capture of drain state
+carries the manager's capture budget plus 10 s and at least 30 s, its restore 30 s, and either failing leaves the reload
+going without the state. A flow's submit, a view
 build, a diagnostics collection, a diagnostics view and an onboarding context or commission carry the caller's bound
 plus 10 s and at least 30 s (for the diagnostics calls the bound is the operator's collect timeout, for the onboarding
 calls the service's context and commission timeouts). The description of a source removal carries its 2 s bound plus 10

@@ -319,8 +319,8 @@ marker as in process, without its size. `DescribeSourceRemoval` is called from y
 and it is abandoned after 2 s as in process. While the pool restarts a view is dropped, the diagnostics show the error
 marker and a removal shows no notice, and its delivery is logged as failed and never retried.
 
-A pooled instance offers no drain, so a type that needs one stays off the pool list. Its `IAdapterTelemetryIngestor` and
-`IAdapterDataFrameIngestor` work in a pool, and each call ends after 30 s there (see
+Its `IPluginDrainable` works in a pool (see [limits of a pooled instance](#limits-of-a-pooled-instance)), and so do its
+`IAdapterTelemetryIngestor` and `IAdapterDataFrameIngestor`, whose calls each end after 30 s there (see
 [adapter frames](#adapter-frames-on-every-replica)). So do its `IAdapterObservationConsumer` and
 `IAdapterObservationCheckpointSource` (see [opting in](#opting-in-iadapterobservationconsumer) and
 [checkpoints](#checkpoints-iadapterobservationcheckpointsource)). Its `ICameraWebRtcSource`, `ICameraMediaSource` and
@@ -445,6 +445,11 @@ JSON has escaped it: a frame that does not is refused before it reaches you and 
 proxy escapes the payload when it writes the call: a quotation mark and each of the HTML-sensitive characters `<`, `>`,
 `&` and `'` grow sixfold under the default encoder, and non-ASCII characters grow by less, so the practical ceiling of a
 JSON payload is well under 1 MiB.
+
+In a pool, `RestoreStateAsync` ends after 30 s, where in process it has no bound, and `CaptureStateAsync` ends at the
+host's 5 s capture budget as in process. The state is carried as text, so it must fit one 1 MiB call once encoded,
+about three quarters of a mebibyte. A state beyond that fails the capture, and the reload goes on without state. The
+state is held in the backend between the capture and the restore, so a pool restart loses it.
 
 In a pool, every call that has a deadline ends the backend's wait at that deadline, and so does the caller's
 cancellation. The backend goes on while a member of your plugin that ignores its token keeps running in the pool, so it
