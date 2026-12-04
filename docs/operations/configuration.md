@@ -1185,6 +1185,7 @@ on port 5433, Redis on 6380 and the test broker fixture on 1884. `deploy/demo.en
 | `docker-compose.multi.secret-providers.yml`, `docker-compose.multi.secret-providers-agent.yml` | The same two for every replica of the multi-replica overlay |
 | `docker-compose.test.yml` | Backing services for the integration tests |
 | `docker-compose.e2e.yml`, `docker-compose.roll.yml` | End-to-end and rolling-update test harnesses. They show working examples of a plain-HTTP registry (`host:port` in both `Repositories:AllowedHosts` and `Repositories:PlainHttpRegistries`); `docker-compose.roll.yml` also shows a `PrivateHost` entry under `Managed:Egress` |
+| `docker-compose.observation.yml` | The registry of the three-replica observation run on the project network, with `registry` and `registry:5000` in `Repositories:AllowedHosts` and `registry:5000` in `Repositories:PlainHttpRegistries` on the three replicas of the multi-replica overlay |
 | `docker-compose.e2e.pooled.yml` | An overlay of the end-to-end harness that lists `virtual-devices` and `notifications` in `Plugins:Pools:Default:Types`, so the stack runs those two plugin types in the pool. It shows a working example of the setting and sets no registry |
 
 The multi-replica overlay sets `Coordination__Clustered=true`, `Workloads__PluginRoll__FleetSize`

@@ -1539,7 +1539,6 @@ public sealed class PluginManagementService(
             RestartReason: restartReason,
             Views: BuildInstanceViews(instance.Id),
             ManifestJson: manifestJson,
-            IsSystem: factory?.IsSystem ?? false,
             InstalledVersion: installation?.InstalledVersion,
             HealthReplicaId: health.ReplicaId,
             HostUpgradeReason: hostUpgradeReason,

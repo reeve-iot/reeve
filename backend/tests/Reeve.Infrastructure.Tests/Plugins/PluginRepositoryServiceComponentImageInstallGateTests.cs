@@ -193,7 +193,7 @@ public sealed class PluginRepositoryServiceComponentImageInstallGateTests : IDis
         var act = () => CreateService().InstallAsync(actorId, externalRepoId, Request(), CancellationToken.None);
 
         var ex = await act.Should().ThrowAsync<PluginInstallFailedException>(
-            "image.component is reserved for bundled product workloads — an external plugin declaring it must be rejected at install");
+            "no release may declare image.component, so the install must reject it");
         ex.Which.Reason.Should().Be("invalid_manifest");
 
         (await db.PluginInstallations.CountAsync()).Should().Be(0, "a rejected install must leave no installation record");

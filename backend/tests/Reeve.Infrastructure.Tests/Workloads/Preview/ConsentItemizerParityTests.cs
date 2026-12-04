@@ -153,7 +153,6 @@ public sealed class ConsentItemizerParityTests
             new WorkloadResourceNamerRegistry([DockerResourceNamer.Instance]),
             enumeration,
             evaluator,
-            Options.Create(new ProductImageOptions()),
             Options.Create(new Reeve.Infrastructure.Configuration.TlsOptions()),
             GatewaySettingsDoubles.Answering(GatewaySettingsRow.Empty),
             new Reeve.Infrastructure.Workloads.HostBootstrap.GatewayBaseUrlBuilder(Options.Create(new Reeve.Infrastructure.Workloads.HostBootstrap.GatewayEndpointOptions())),

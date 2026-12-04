@@ -99,7 +99,6 @@ export function buildPluginInstance(overrides: Partial<PluginInstanceResponse> =
     instanceActions: [],
     views: [],
     manifestJson: null,
-    isSystem: false,
     installedVersion: null,
     healthReplicaId: null,
     replicaHealthStatus: null,

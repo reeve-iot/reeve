@@ -161,19 +161,6 @@ export function PluginInstanceCard({ instance, pluginType, canManage, workloadHe
               size="small"
               variant="outlined"
             />
-            {instance.isSystem ? (
-              <Tooltip
-                title="System plugin: a first-party, integral service Reeve auto-enables at startup. You can still disable it — Reeve will respect that across restarts."
-                placement="top"
-              >
-                <Chip
-                  label="System"
-                  color="info"
-                  size="small"
-                  data-testid="system-plugin-badge"
-                />
-              </Tooltip>
-            ) : null}
             {instance.signatureStatus === PluginSignatureStatus.Verified ||
             instance.signatureStatus === PluginSignatureStatus.Unsigned ||
             instance.signatureStatus === PluginSignatureStatus.VerificationFailed ? (

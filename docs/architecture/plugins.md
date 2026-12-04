@@ -1278,7 +1278,7 @@ cut but refuses that part alone: every text of a described block, trigger type o
 longer than the bound, logged at Error. A text that is an identifier the backend keys on refuses the answer as
 malformed: a flow step id longer than the bound fails the call, and so does an observed data kind that is null or longer
 than the bound in the create answer. The factory section of a description (display name, description, configuration
-schema, discovery matchers, requested permissions, device types and hosts, and the deployment manifest) and the counts
+schema, discovery matchers, requested permissions, device types and hosts) and the counts
 of blocks, ports and options have no bound of their own beyond the frame of 1 MiB.
 
 The baseline host services call the backend through `host.log`, `host.audit`, `host.device-event`, `host.issue.raise`,
@@ -1371,8 +1371,8 @@ A pooled plugin appears to the backend as an ordinary `IPluginFactory` and `IRee
 type descriptor the pool produced and makes no pool call to create a plugin.
 
 The type descriptor has two sections. The factory section holds what the plugin factory declares: the display name,
-description, category, configuration schema, discovery matchers, requested permissions, device types and hosts, the
-deployment manifest and the system flag. The parts section holds the workflow blocks, the workflow triggers and the
+description, category, configuration schema, discovery matchers, requested permissions, device types and hosts. The
+parts section holds the workflow blocks, the workflow triggers and the
 alert subscribers of the assembly. A block entry is one per block factory with every member of `IWorkflowBlockFactory`
 except `Create()`: the ports, the configuration fields, the flags, the type parameters and the sub-canvases with their
 ports. A port type travels as the text the block declared, and a port that holds secret values travels as `Sensitive`. A

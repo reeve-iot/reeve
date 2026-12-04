@@ -105,10 +105,10 @@ The full suite runs every night, on a pull request or a push to `main` that chan
 
 ## The three-replica observation run
 
-`deploy/e2e/observation-multi.sh` proves workload observation replication end to end on `deploy/docker-compose.yml`
-plus `deploy/docker-compose.multi.yml`: three backends over one PostgreSQL and one Redis. Observation
-replication follows `Coordination__Clustered=true`, and the poll and checkpoint intervals are shortened. No CI job runs
-it. Run it by hand.
+`deploy/e2e/observation-multi.sh` proves workload observation replication end to end on `deploy/docker-compose.yml`,
+`deploy/docker-compose.multi.yml` and `deploy/docker-compose.observation.yml`: three backends over one PostgreSQL and
+one Redis, and a registry for the fixture. Observation replication follows `Coordination__Clustered=true`, and the poll
+and checkpoint intervals are shortened. No CI job runs it. Run it by hand.
 
 **It is destructive.** See [What it destroys](#what-it-destroys) before the first run.
 
@@ -135,11 +135,14 @@ sidecars and the Docker gateway. The observation run talks to each backend's own
 | `backend/tests/Fixtures/PluginWithObserver` | A plugin that ingests state frames, observes them on every other replica, checkpoints, and exposes a command path that calls `CatchUpAsync` |
 | `tools/obs-e2e-adapter` | A console over `WorkloadSessionClient` that dials `/ws/workloads/{instanceId}` and is driven by lines on stdin |
 
-The script installs the plugin through rows it seeds (a repository, its release and an installation record) and copies it
-to `<root>/<repository>/1.0.0` on each replica, because the boot loads only recorded plugin types. The plugin declares
-one workload and is flagged a system plugin, so the boot hook records the grant and the owner-implicit consent and
-materializes the instance. The orchestrator is set to the manual provider first, because the adapter runs on the host.
-Nothing is pulled or deployed. The run then mints the instance's `rwt_` token through the API and points the adapter at
+The script publishes the plugin to a registry of its own stack (`docker-compose.observation.yml` adds it on the project
+network and allows it on the three replicas), adds that registry as a repository, and installs the plugin and creates
+its instance through the API, as an operator does: it grants the three permissions the manifest requires and
+acknowledges the workload consent and the unsigned install. The other replicas receive the plugin type through the
+install itself. The plugin declares one workload. The orchestrator is set to the manual provider first, because the
+adapter runs on the host. Nothing is pulled or deployed. The run needs `oras` and `tar` besides `docker`, `jq`, `curl`,
+`dotnet` and `python3`, and a fresh stack: a second run over a stack that still holds the repository is refused when it
+adds the repository again. The run then mints the instance's `rwt_` token through the API and points the adapter at
 replica 1.
 
 Before the scenarios, and again after the rolling restart, the script waits for the fixture's own route to answer on all

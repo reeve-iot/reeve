@@ -47,15 +47,15 @@ does. A single backend is unaffected.
 
 ## The manifest
 
-Workloads are declared under a `deployment` section of the plugin manifest. Its JSON schema is a closed
-contract: unknown keys are refused. The parser collects all errors, fails closed at install and is
-tolerant at load.
+Workloads are declared under the `deployment` section of a release manifest and by nothing else. Its JSON
+schema is a closed contract: unknown keys are refused. The parser collects all errors, fails closed at install
+and is tolerant at load.
 
 | Field | Purpose |
 |---|---|
 | `id`, `displayName`, `description` | identity, and the author's own prose, rendered quarantined at consent |
 | `image.ref` + `image.digest` | pinned by the digest of the multi-architecture index |
-| `image.component` | product-image reference, bundled workloads only; exclusive with ref and digest |
+| `image.component` | the format has the form; a release that uses it is refused at install and in the install preview |
 | `image.platforms` | hard node affinity |
 | `kind` | `service`, `single-node`, `per-node`, `scan-per-node` |
 | `resources`, `network`, `privileges`, `volumes[]` | author defaults and declared posture; `privileges` covers capabilities, privileged, root, host bus, tun, host and device paths, node-local state, backend-REST opt-in |
@@ -638,8 +638,7 @@ the instance down".
 - Desired state comes from the plugin's installed grant version. When that version's directory is absent,
   hold. Never fall back to a newer parked or rolled-back manifest on disk.
 - A failure inside an authorization or gating path resolves to deny or hold. Secret masking fails closed.
-- A bundled workload takes the application's own image from the running backend's configuration.
-  Third-party images require an authored digest.
+- Every image requires an authored digest.
 
 ## Workload logs
 

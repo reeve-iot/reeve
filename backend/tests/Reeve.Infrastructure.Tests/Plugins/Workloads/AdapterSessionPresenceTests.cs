@@ -160,20 +160,6 @@ public sealed class AdapterSessionPresenceTests
     }
 
     [Fact]
-    public async Task NothingDeclaredOnDisk_TheBundledDeclarationDecides()
-    {
-        var row = Row("adapter");
-        _rows.ListByPluginInstanceAsync(PluginInstance, Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<WorkloadInstance>>([row]));
-        _manifests.GetAvailableAsync(Group, Arg.Any<CancellationToken>()).Returns(Task.FromResult(new AvailableGroupManifestRead
-        {
-            Bundled = Manifest(Workload("adapter", AdapterSession)),
-        }));
-        Locality(row, WorkloadSessionLocality.NoSession);
-
-        (await Reader().ReadAsync(PluginInstance, default)).Should().Be(AdapterSessionReading.Absent);
-    }
-
-    [Fact]
     public async Task TheManifestAtAVersionIsReadOnce()
     {
         var row = Row("adapter");

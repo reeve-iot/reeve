@@ -56,7 +56,6 @@ internal sealed class PluginsArea : ContractArea
             .Member<PluginInstanceResponse>(nameof(PluginInstanceResponse.RestartReason)).Optional(MayBeAbsent)
             .Member<PluginInstanceResponse>(nameof(PluginInstanceResponse.Views)).DefaultEmpty(MayBeAbsent)
             .Member<PluginInstanceResponse>(nameof(PluginInstanceResponse.ManifestJson)).Default(null, MayBeAbsent)
-            .Member<PluginInstanceResponse>(nameof(PluginInstanceResponse.IsSystem)).Default(false, MayBeAbsent)
             .Member<PluginInstanceResponse>(nameof(PluginInstanceResponse.InstalledVersion)).Default(null, MayBeAbsent)
             .Member<PluginInstanceResponse>(nameof(PluginInstanceResponse.HealthReplicaId)).Default(null, MayBeAbsent)
             .Member<PluginInstanceResponse>(nameof(PluginInstanceResponse.HostUpgradeReason)).Default(null, MayBeAbsent)

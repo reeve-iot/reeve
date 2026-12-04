@@ -36,8 +36,6 @@ public sealed class PluginTypeDescriberTests : IDisposable
         factory.RequestedPermissions.Should().Equal("devices.read");
         factory.RequestedDeviceTypes.Should().Equal("Switch");
         factory.RequestedHosts.Should().Equal("example.org");
-        factory.DeploymentManifestJson.Should().BeNull();
-        factory.IsSystem.Should().BeFalse();
     }
 
     [Fact]
