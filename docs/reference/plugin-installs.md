@@ -328,6 +328,11 @@ An OCI install refuses on the declared `Content-Length` before the body is read,
 mid-stream if the header understated the size. The streaming providers are handed a stream with no
 declared length, so a running total is the only check available to them.
 
+A manifest has a cap of its own, `PluginManifestLimits.MaxManifestBytes` (1 MiB of UTF-8, not configurable). The
+install and update gate, both syncs and `reeve-plugindev pack` check it before they parse, and a manifest over it is
+refused as `manifest_too_large` (a sync skips the release). The OCI client stops reading the config blob at the same
+cap, as the GitHub and GitLab downloads stop reading the manifest.
+
 ### The record names its own artifact
 
 `PluginInstallation` carries two nullable columns, `ArtifactSha256` and `ArtifactManifestJson`. Together they are

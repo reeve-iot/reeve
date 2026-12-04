@@ -70,14 +70,15 @@ commands below run from the `MyWeatherInput` folder.
 
 ## Step 3 — Hot-reload against a running backend
 
-Install the dev tool, at the version of the SDK the plugin builds against (the `Reeve.PluginAbstractions` version in
-`MyWeatherInput.csproj`) or newer:
+The generated project pins the dev tool in `.config/dotnet-tools.json`, at the version of the SDK the plugin builds
+against, and the `dotnet tool restore` of Step 2 installed it. Run it through the project's tool manifest:
 
 ```bash
-dotnet tool install -g Reeve.PluginDev
+dotnet tool run reeve-plugindev --help
 ```
 
-To pin it per repository instead, see [the CLI reference](plugin-dev-cli.md#install).
+The commands below are written as `reeve-plugindev ...`; run each as `dotnet tool run reeve-plugindev ...` in the
+project. To install the tool globally instead, see [the CLI reference](plugin-dev-cli.md#install).
 
 `watch` rebuilds your project and asks the backend to reload the instance from the DLL the backend itself
 loaded, so the backend has to load your build output. Run it from source with its bundled plugin directory

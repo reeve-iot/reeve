@@ -269,7 +269,7 @@ anomaly set, and triggers a full re-verification. There are no blanket acknowled
 acknowledgement ever weakens an earlier check.
 
 Hardening applied on the way in: the artifact is streamed and hashed in one pass with a size cap
-enforced as it goes; a manifest over one megabyte is rejected; `dllAssetName` must match a strict
+enforced as it goes; a manifest over one megabyte is rejected before it is parsed; `dllAssetName` must match a strict
 filename pattern with no path separators; tar extraction is path-containment checked and size-capped,
 skips debug symbols, and unlinks an existing file before rewrite so overwriting a loaded assembly
 does not fail with a sharing violation; and the artifact must be a genuine managed assembly (PE
@@ -487,7 +487,10 @@ install count, the auto-update bookkeeping) runs to the end, also while the back
 budget (`Hosting:ShutdownTimeoutSeconds`) and the orchestrator's kill deadline bound it, because nothing would redo it. A rolling deploy abandons the
 passes of the draining replica this way.
 A release that fails manifest validation is skipped and logged — one poisoned release must never
-abort a whole sync or a whole index materialization. An OCI tag whose manifest was rejected is remembered
+abort a whole sync or a whole index materialization. That holds for a manifest over one megabyte and for a `declared`
+section the install refuses as `invalid_declaration`: the sync checks the size before it parses, logs the release and
+records nothing about it on the repository, so the repository's last sync error does not name it. An OCI tag whose
+manifest was rejected is remembered
 in process memory by its manifest digest; later syncs skip it, without a pull or a warning, until the tag is
 re-pushed or the backend restarts. This needs the registry to report `Docker-Content-Digest`; without it the tag
 is evaluated on every sync. An OCI tag whose manifest digest contradicts the one its owning index names is
