@@ -161,7 +161,8 @@ instance's connection-ownership lease, so one replica's dropped link does not ma
 [reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins) has three plugins written this way.
 
 A plugin build that still uses `IMqttEgress` is refused with `preflight_host_type_missing`: the backend's pre-flight
-refuses it at a reload, and the pool refuses it when it first describes the build.
+refuses it at a reload, and the pool refuses it when it describes an assembly that this host build has not
+described.
 
 ### Compatibility is enforced
 

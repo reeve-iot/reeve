@@ -223,9 +223,9 @@ closed without a reply, as for any other protocol error.
 - A relay has TCP keepalive on both sockets (60 s idle, a probe every 10 s, 6 probes) and no idle timeout. It ends when
   both sides have closed (a close by one side is passed on as a half-close), when either side resets, when the binding
   is unbound, and when the host stops.
-- The per-binding limits apply to each binding, and nothing counts bindings per type. An instance, a workflow run that executed a block
-  of the type, an armed trigger, the alert subscriber and a flow step in flight each hold a binding of their own, so a
-  type with many of them can hold as many connections and dials as its bindings allow together.
+- The per-binding limits apply to each binding, and nothing counts bindings per type. An instance, a workflow run that
+  executed a block of the type, an armed trigger, the alert subscriber and a flow step in flight each hold a binding of
+  their own, so a type with many of them can hold as many connections and dials as its bindings allow together.
 
 A client sees these replies: `NotAllowed` for a host outside the grant and for a blocked address, `GeneralFailure` for a
 binding that is unbound or at its limit, `HostUnreachable` for a name that does not resolve, a connect timeout and any

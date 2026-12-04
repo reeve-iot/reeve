@@ -1396,10 +1396,10 @@ as a generic argument such as `List<IRemovedFacade>`. A plugin that uses such ty
 `preflight_host_type_missing` with "The plugin uses <type> (<assembly>), ..., which this host does not provide; install
 a release built for this host.", the types sorted and each named once. A nested type of a host type that exists is not
 seen: the runtime resolves it at first use and its own text names it, so the describe of such a plugin succeeds. The
-backend's preflight runs the same check before a reload. The pool checks host types when it describes a plugin build it
-has not described before: a descriptor in the store is not described again, so the check does not run again for it, and
-the store's key does not include the host's build, so an upgrade of the host does not describe it again. An assembly
-that cannot be read is answered `assembly_not_loadable` with its file name.
+backend's preflight runs the same check before a reload. The pool checks host types when it describes an assembly that
+this host build has not described: a descriptor that this build stored for the assembly's hash is not described again,
+so the check runs again only for an assembly of another hash or under a host of another build. An assembly that cannot
+be read is answered `assembly_not_loadable` with its file name.
 
 The backend cuts the following texts a pool answers to 2048 characters, the limit of an error message: the kind and
 the reason of a redescribe result, the message of the health report from a start and from a health read, and the channel
@@ -2947,8 +2947,8 @@ A plugin call is one scope: the backend opens it with the plugin type id, the in
 host services of the call, makes the call and closes the scope, whatever the call did. After an answer the close is
 awaited. After a call that failed, timed out or was cancelled the close runs in the background and its failure is
 logged, because the pool answers a close only once the scope's running calls have ended or
-`PoolDeadlines.ScopeCloseWait` has passed and its disposals have ended or its 25 s teardown clock has ended, and the
-caller does not wait for that. Whoever built the host services still owns and disposes them.
+`PoolDeadlines.ScopeCloseWait` has passed, and then its disposals have ended or its 25 s teardown clock has ended, and
+the caller does not wait for that. Whoever built the host services still owns and disposes them.
 
 | Call | Host services of the scope | Subject of the scope |
 | --- | --- | --- |

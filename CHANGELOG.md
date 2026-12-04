@@ -96,10 +96,10 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   delivers an alert to a pooled
   subscriber](docs/architecture/plugins.md#the-backend-delivers-an-alert-to-a-pooled-subscriber-through-its-slot).
 - The pool refuses a plugin build that uses a type of a host-shared assembly the host does not provide, when it
-  describes a build it has not described before, with `preflight_host_type_missing` naming each type, as the backend's
-  preflight does before a reload. The check reads the build's type references, so a nested type of a host type that
-  exists is not seen, and the runtime names it at first use. The pool names a file that cannot be loaded by its file
-  name and an assembly by its simple name, never by a directory of the server.
+  describes an assembly this host build has not described, with `preflight_host_type_missing` naming each type, as the
+  backend's preflight does before a reload. The check reads the build's type references, so a nested type of a host type
+  that exists is not seen, and the runtime names it at first use. The pool names a file that cannot be loaded by its
+  file name and an assembly by its simple name, never by a directory of the server.
 - The block executions of all pooled types in a replica's pool hold at most 32 of its 48 call places, and the flow
   steps of all types at most 32, so long block executions of any number of types leave places to the calls of
   instances, to scope opens and closes and to trigger arms. Owners that wait on a full work start one call each, in the
