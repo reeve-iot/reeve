@@ -24,7 +24,7 @@ runtime and the backend deploys the simulator itself. `docker-compose.e2e.yml` i
    `device-source/` and `notifications-source/`, with the artifact's `reeve-plugin.json` beside the unpacked layer.
    `reeve-plugindev declare` adds the manifest's `declared` section to it, so the directory the stack mounts holds a
    manifest with its section. It downloads again only when the artifact manifest's digest differs from the one
-   recorded in `.fetched-digest`.
+   recorded in `.fetched-digest`; `FORCE=1` fetches and declares the directory again regardless.
 2. `mirror-artifacts.sh`, which starts a local `registry:2` container and puts the release's artifact and image
    into it, which is what the specs install. The plugin artifact goes through `declare-artifact.sh`; the image is
    copied with `oras cp`.

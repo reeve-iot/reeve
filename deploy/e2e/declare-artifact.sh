@@ -80,6 +80,9 @@ dotnet build "${TOOL}" -c Release --nologo -v q >"${WORK}/tool-build.log" 2>&1 \
 dotnet run --no-build -c Release --project "${TOOL}" -- declare --manifest "${ARTIFACT_DIR}/reeve-plugin.json"
 
 NEW_CONFIG="${ARTIFACT_DIR}/reeve-plugin.json"
+SCHEMA_VERSION="$(jq -r '.declared.schemaVersion // empty' "${NEW_CONFIG}")"
+[ -n "${SCHEMA_VERSION}" ] || fail "declare left no declared.schemaVersion in the config of ${SOURCE}"
+jq -c '{declared: {schemaVersion: .declared.schemaVersion}}' "${NEW_CONFIG}"
 NEW_DIGEST="sha256:$(sha256sum "${NEW_CONFIG}" | cut -d' ' -f1)"
 NEW_SIZE="$(stat -c '%s' "${NEW_CONFIG}")"
 cp "${NEW_CONFIG}" "${WORK}/new-config.json"
