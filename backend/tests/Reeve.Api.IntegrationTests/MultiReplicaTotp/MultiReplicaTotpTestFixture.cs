@@ -141,7 +141,7 @@ public sealed class MultiReplicaTotpTestFixture : IAsyncLifetime, Reeve.Api.Inte
             "run", "-d", "--rm",
             "--name", redisContainerName,
             "-p", $"{redisPort}:6379",
-            "redis:8.12.0-alpine",
+            "redis:8.12.1-alpine",
             "redis-server",
             "--bind", "0.0.0.0",
             "--protected-mode", "no");

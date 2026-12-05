@@ -6,7 +6,7 @@ namespace Reeve.PluginDev.IntegrationTests;
 
 public sealed class ObserveRedisFixture : IAsyncLifetime
 {
-    private const string Image = "redis:8.12.0-alpine";
+    private const string Image = "redis:8.12.1-alpine";
 
     private readonly string container = $"reeve-plugindev-redis-{Guid.NewGuid():N}";
     private bool started;
