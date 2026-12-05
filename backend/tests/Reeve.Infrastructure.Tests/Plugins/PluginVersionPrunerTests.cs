@@ -1,16 +1,14 @@
 using System.Runtime.CompilerServices;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using NSubstitute;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
-using Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
-using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
-using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Infrastructure.Plugins.Runtime;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Reeve.Tests.Shared.Fakes;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
@@ -26,6 +24,8 @@ public sealed class PluginVersionPrunerTests : IDisposable
     private readonly IActivePluginUpdates _updates = Substitute.For<IActivePluginUpdates>();
     private readonly PluginInstallInFlight _gate = new();
     private readonly LevelLog<PluginVersionPruner> _log = new();
+    private readonly IPluginInstanceManager _instances = Substitute.For<IPluginInstanceManager>();
+    private readonly PooledPartsRig _parts = new();
 
     public PluginVersionPrunerTests() => Directory.CreateDirectory(_root);
 
@@ -50,15 +50,10 @@ public sealed class PluginVersionPrunerTests : IDisposable
     private string[] OnDisk(string? root = null) =>
         Directory.GetDirectories(Path.Combine(root ?? _root, _repository.ToString("D"))).Select(Path.GetFileName).Order().ToArray()!;
 
-    private readonly IPluginInstanceManager _instances = Substitute.For<IPluginInstanceManager>();
-    private readonly PooledPartsRig _parts = new();
-
     private PluginVersionPruner NewPruner(IPluginInstallGate? gate = null, int waitSeconds = 0, string? root = null)
     {
         var replicas = Substitute.For<IPoolReplicas>();
-        var scopes = new PooledScopes(
-            InertTypeVerification.Instance, PooledFactories.Hashes, replicas, new PoolCalls(() => replicas), new PooledBindings(),
-            PooledEgressParts.WithoutGates, Options.Create(new PluginsOptions()), NullLogger<PooledScopes>.Instance);
+        var scopes = ScopeRig.IdleScopes(replicas);
         var inUse = new PluginDirectoriesInUse(_instances, PooledFactories.EmptyRegistry(TimeProvider.System), _parts.Registrar(), scopes);
         var services = new ServiceCollection().AddScoped(_ => _updates).BuildServiceProvider();
         return new PluginVersionPruner(
@@ -251,7 +246,7 @@ public sealed class PluginVersionPrunerTests : IDisposable
     }
 
     [Fact]
-    public async Task The_pruner_keeps_a_superseded_version_a_pooled_instance_runs_from()
+    public async Task The_pruner_keeps_a_superseded_version_a_running_instance_runs_from()
     {
         OwnersExample();
         _instances.GetLoadedAssemblyPaths().Returns([Path.Combine(Dir("1.0.0"), "Reeve.Plugins.Acme.dll")]);

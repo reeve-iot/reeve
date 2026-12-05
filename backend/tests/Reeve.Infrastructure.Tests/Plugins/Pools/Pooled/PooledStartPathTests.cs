@@ -553,6 +553,29 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         manager.GetLoadedAssemblySha(assemblyPath).Should().NotBe(firstSha);
     }
 
+    [Fact]
+    public async Task A_started_instance_gets_its_assembly_sha_from_the_shared_assembly_hashes()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        var computations = new List<string>();
+        var hashes = new PluginAssemblyHashes(
+            NullLogger<PluginAssemblyHashes>.Instance,
+            (path, cancellationToken) =>
+            {
+                computations.Add(path);
+                return PluginAssemblyShaHasher.ComputeAsync(path, cancellationToken);
+            });
+        manager = NewManager(pooledTypes: ManagerTypes(), assemblyHashes: hashes);
+
+        RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None));
+
+        var assemblyPath = manager.GetLoadedAssemblyPaths().Single();
+        computations.Should().ContainSingle().Which.Should().Be(Path.GetFullPath(assemblyPath));
+        manager.GetLoadedAssemblySha(assemblyPath).Should().Be(await hashes.OfAsync(assemblyPath, CancellationToken.None));
+        computations.Should().HaveCount(1);
+    }
+
     private PluginInstanceManager ManagerListing(Microsoft.Extensions.Logging.ILogger<PluginInstanceManager>? logger = null)
     {
         return NewManager(logger: logger, pooledTypes: ManagerTypes());

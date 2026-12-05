@@ -2378,6 +2378,7 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<IOptions<PluginsOptions>>().Value));
         services.AddSingleton(sp => new Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes(
             sp.GetRequiredService<ILogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes>>()));
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.IPluginAssemblyHashes>(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes>());
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledTypeVerification>(sp => new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeVerification(
             sp.GetRequiredService<TimeProvider>(),
             () => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Runtime.PluginRuntimeRecords>(),

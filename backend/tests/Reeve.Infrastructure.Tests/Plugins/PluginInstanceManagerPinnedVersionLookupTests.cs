@@ -40,7 +40,7 @@ public sealed class PluginInstanceManagerPinnedVersionLookupTests
         TimeProvider.System,
         new Reeve.Infrastructure.Cluster.ReplicaEligibility(),
         Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
-        assemblyPaths: new InstalledAssemblyPaths(Options.Create(new PluginsOptions()), scopeFactory, Reeve.Application.Versioning.HostRuntimeVersion.Current, (assemblyPathsLogger ?? NullLogger<InstalledAssemblyPaths>.Instance)), pooledTypes: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes>());
+        assemblyPaths: new InstalledAssemblyPaths(Options.Create(new PluginsOptions()), scopeFactory, Reeve.Application.Versioning.HostRuntimeVersion.Current, (assemblyPathsLogger ?? NullLogger<InstalledAssemblyPaths>.Instance)), pooledTypes: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes>(), assemblyHashes: new Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes(Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes>.Instance));
 
     [Fact]
     public void Fails_safe_to_null_and_logs_a_warning_when_the_db_scope_throws()

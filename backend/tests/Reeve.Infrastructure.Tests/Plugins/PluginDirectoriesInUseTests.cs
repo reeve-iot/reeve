@@ -39,12 +39,7 @@ public sealed class PluginDirectoriesInUseTests : IDisposable
     private PluginDirectoriesInUse Over(PooledPartsRegistrar parts, PluginRegistry? registry = null) =>
         Over(parts, UnusedScopes(), registry);
 
-    private PooledScopes UnusedScopes() =>
-        new(
-            InertTypeVerification.Instance, PooledFactories.Hashes, replicas, new PoolCalls(() => replicas), new PooledBindings(),
-            Reeve.Infrastructure.Tests.Plugins.Pools.Egress.PooledEgressParts.WithoutGates,
-            Microsoft.Extensions.Options.Options.Create(new PluginsOptions()),
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<PooledScopes>.Instance);
+    private PooledScopes UnusedScopes() => ScopeRig.IdleScopes(replicas);
 
     private bool Holds(PluginDirectoriesInUse inUse, string versionDirectory) =>
         PluginVersionPruner.IsInUse(Path.GetFullPath(versionDirectory), inUse.Snapshot());

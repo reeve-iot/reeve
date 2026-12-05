@@ -89,7 +89,8 @@ public abstract class PluginInstanceManagerExitTestCore : IDisposable
     protected PluginInstanceManager NewManager(
         IPluginFactory? registryFactory = null, string? registeredAt = Registered, IReadOnlySet<string>? instanceless = null,
         ILogger<PluginInstanceManager>? logger = null, DomainMetrics? metrics = null,
-        Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes? pooledTypes = null, string? registryTypeId = null)
+        Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes? pooledTypes = null, string? registryTypeId = null,
+        Reeve.Infrastructure.Plugins.Pools.Pooled.IPluginAssemblyHashes? assemblyHashes = null)
     {
         var services = new ServiceCollection();
         var ingestCacheClock = Substitute.For<ISystemClock>();
@@ -140,7 +141,8 @@ public abstract class PluginInstanceManagerExitTestCore : IDisposable
             instanceRows: CreateInstanceRowStore(scopeFactory),
             timeProvider: ManagerTimeProvider, assemblyPaths: new InstalledAssemblyPaths(Options.Create(new PluginsOptions { PluginsDirectory = _root }), failingScopes, ManagerRuntimeVersion, NullLogger<InstalledAssemblyPaths>.Instance), eligibility: _eligibility,
             generationGuard: CreateGenerationGuard(),
-            pooledTypes: pooledTypes ?? new RefusingPooledTypes());
+            pooledTypes: pooledTypes ?? new RefusingPooledTypes(),
+            assemblyHashes: assemblyHashes ?? new Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes(NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes>.Instance));
     }
 
     protected virtual Reeve.Infrastructure.Plugins.Cluster.IPluginGenerationGuard CreateGenerationGuard() => PermissivePluginGenerationGuard.Instance;

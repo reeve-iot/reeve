@@ -132,6 +132,11 @@ internal sealed class ScopeRig : IAsyncDisposable
 
     public RecordingPoolCaller Calls => CallerOf(Replica);
 
+    public static PooledScopes IdleScopes(IPoolReplicas replicas) =>
+        new(
+            InertTypeVerification.Instance, PooledFactories.Hashes, replicas, new PoolCalls(() => replicas), new PooledBindings(),
+            PooledEgressParts.WithoutGates, Options.Create(new PluginsOptions()), NullLogger<PooledScopes>.Instance);
+
     public static Task<ScopeRig> StartAsync() => StartAsync(null);
 
     public static async Task<ScopeRig> StartAsync(Action<PoolSession>? extraTargets) => await StartAsync(extraTargets, new PluginsOptions().CacheMaxEntries);

@@ -4,7 +4,7 @@ using Reeve.PluginHost.Protocol.Plugins;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
-internal sealed class PluginAssemblyHashes
+internal sealed class PluginAssemblyHashes : IPluginAssemblyHashes
 {
     private readonly ILogger<PluginAssemblyHashes> logger;
     private readonly Func<string, CancellationToken, Task<string>> compute;

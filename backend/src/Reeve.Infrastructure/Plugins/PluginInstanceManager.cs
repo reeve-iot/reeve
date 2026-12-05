@@ -68,6 +68,7 @@ public sealed partial class PluginInstanceManager(
     PluginRuntimeRecords runtimeRecords,
     IPluginAssemblyPaths assemblyPaths,
     Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes pooledTypes,
+    Reeve.Infrastructure.Plugins.Pools.Pooled.IPluginAssemblyHashes assemblyHashes,
     ISystemAlertBus? systemAlertBus = null,
     IPluginReloadGuard? reloadGuard = null,
     IHostApplicationLifetime? lifetime = null) : IPluginInstanceManager, IOutputPluginsByType, IRunningPluginGrants, IRunningPluginInstances, IPluginFaultSnapshot, Reeve.Infrastructure.Plugins.Cluster.IPluginInstanceStarter
@@ -103,7 +104,6 @@ public sealed partial class PluginInstanceManager(
     private long readSequences;
 
     private readonly ConcurrentDictionary<string, string> loadedAssemblyShas = new(StringComparer.OrdinalIgnoreCase);
-    private readonly ConcurrentDictionary<string, (long Length, DateTime Written)> hashedAssemblyStamps = new(StringComparer.OrdinalIgnoreCase);
 
     private readonly ConcurrentDictionary<Guid, (ActivationRemedy Remedy, string? Reason)> remedies = new();
 
@@ -695,17 +695,9 @@ public sealed partial class PluginInstanceManager(
             {
                 try
                 {
-                    var file = new FileInfo(assemblyPath);
-                    var stamp = (file.Length, file.LastWriteTimeUtc);
-                    if (!loadedAssemblyShas.ContainsKey(assemblyPath)
-                        || !hashedAssemblyStamps.TryGetValue(assemblyPath, out var known)
-                        || known != stamp)
-                    {
-                        var sha = await PluginAssemblyShaHasher.ComputeAsync(assemblyPath, StoppingToken);
-                        loadedAssemblyShas[assemblyPath] = sha;
-                        hashedAssemblyStamps[assemblyPath] = stamp;
-                        logger.LogDebug("Computed SHA-256 for {AssemblyPath}: {Sha}", assemblyPath, sha);
-                    }
+                    var sha = await assemblyHashes.OfAsync(assemblyPath, StoppingToken);
+                    loadedAssemblyShas[assemblyPath] = sha;
+                    logger.LogDebug("Hashed {AssemblyPath}: {Sha}", assemblyPath, sha);
                 }
                 catch (Exception shaEx)
                 {

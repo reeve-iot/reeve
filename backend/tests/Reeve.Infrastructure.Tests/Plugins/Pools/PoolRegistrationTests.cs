@@ -107,7 +107,7 @@ public sealed class PoolRegistrationTests
     }
 
     [Fact]
-    public async Task The_container_builds_the_registry_the_verification_and_the_registrar()
+    public async Task The_container_builds_the_registry_the_manager_the_pruner_the_verification_and_the_registrar()
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
@@ -132,6 +132,10 @@ public sealed class PoolRegistrationTests
         await using var provider = services.BuildServiceProvider();
 
         provider.GetRequiredService<Reeve.Infrastructure.Plugins.PluginRegistry>().Should().NotBeNull();
+        provider.GetRequiredService<PluginInstanceManager>().Should().NotBeNull();
+        provider.GetRequiredService<IPluginVersionPruner>().Should().NotBeNull();
+        provider.GetRequiredService<PluginDirectoriesInUse>().Snapshot().Should().NotBeNull();
+        provider.GetRequiredService<IPluginAssemblyHashes>().Should().BeSameAs(provider.GetRequiredService<PluginAssemblyHashes>());
         var verification = provider.GetRequiredService<IPooledTypeVerification>();
         var registrar = provider.GetRequiredService<PooledPartsRegistrar>();
         var records = provider.GetRequiredService<PluginRuntimeRecords>();
