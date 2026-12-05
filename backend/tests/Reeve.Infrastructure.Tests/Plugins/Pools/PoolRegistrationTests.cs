@@ -15,6 +15,7 @@ using Reeve.Infrastructure.Plugins.Pools.Leases;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Alerts;
+using Reeve.Infrastructure.Tests.DependencyInjection;
 using Reeve.Tests.Shared;
 using StackExchange.Redis;
 using Xunit;
@@ -92,6 +93,35 @@ public sealed class PoolRegistrationTests
         clock.Advance(PooledHandleLimits.IdleTimeout);
 
         await resource.Disposed.WaitAsync(TimeSpan.FromSeconds(60));
+    }
+
+    [Fact]
+    public async Task The_container_builds_the_registry_the_verification_and_the_registrar()
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["BootstrapAdmin:InitialPassword"] = "not-a-real-password-just-long-enough",
+            ["ConnectionStrings:PrimaryDatabase"] = "Host=localhost;Database=reeve;Username=u;Password=p",
+            ["REPLICA_ID"] = "test-replica",
+            ["Authentication:Jwt:SigningKey"] = new string('j', 64),
+            ["Authentication:Oidc:StateSigningKey"] = new string('o', 64),
+            ["Redis:ConnectionString"] = "127.0.0.1:1",
+        }).Build();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<IConfiguration>(configuration);
+        services.AddInfrastructure(configuration, new StubEnvironment());
+        services.AddPermissivePluginGenerationGuard();
+        services.AddClusterCapture(configuration);
+        services.WithoutNativeBootLoad();
+        services.RemoveAll<IConnectionMultiplexer>();
+        services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
+        services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
+        await using var provider = services.BuildServiceProvider();
+
+        provider.GetRequiredService<Reeve.Infrastructure.Plugins.PluginRegistry>().Should().NotBeNull();
+        provider.GetRequiredService<IPooledTypeVerification>().Should().BeOfType<PooledTypeVerification>();
+        provider.GetRequiredService<PooledPartsRegistrar>().Should().NotBeNull();
     }
 
     private static ServiceProvider BuildLeaseProvider(Action<IServiceCollection>? configure = null, string? hostPath = null)

@@ -147,12 +147,12 @@ internal sealed class PooledPartsRig : IDisposable
         IPluginAssemblyPaths paths, WorkflowBlockRegistry blocks, NativeBootLedger ledger, PluginRuntimeRecords records, Reeve.Infrastructure.Plugins.Repairs.IAlertSubscriberSlots slots) =>
         new(
             paths, TestTypeRegistry.Create(), blocks, new TriggerPluginRegistry([], []), new AutomationTriggerReloader(), ledger, records,
-            new SafeModeState(false, null), InertTriggerServices.Create(), slots, NullLogger<PooledPartsRegistrar>.Instance, []);
+            new SafeModeState(false, null), InertTriggerServices.Create(), slots, new PluginTypeActivationGate(), NullLogger<PooledPartsRegistrar>.Instance, []);
 
     public PooledPartsRegistrar Registrar(IReadOnlyList<PooledPartsOwner>? bootOwners = null, bool safeMode = false) =>
         new(
             Paths, TestTypeRegistry.Create(), Blocks, TriggerTypes, Reloader, Ledger, Records,
-            new SafeModeState(safeMode, safeMode ? "test" : null), InertTriggerServices.Create(), AlertSubscribers, Log, bootOwners ?? []);
+            new SafeModeState(safeMode, safeMode ? "test" : null), InertTriggerServices.Create(), AlertSubscribers, Gate, Log, bootOwners ?? []);
 
     public PluginLoader Loader() =>
         new(
@@ -164,14 +164,14 @@ internal sealed class PooledPartsRig : IDisposable
             trustedKeysSource: new DatabaseTrustedKeysSource(Substitute.For<IServiceScopeFactory>()));
 
     public PooledTypeRelease Release(IPooledScopes scopes, PooledPartsRegistrar registrar, ILogger<PooledTypeRelease> log) =>
-        new(scopes, registrar, TriggerTypes, Reloader, log);
+        new(scopes, InertTypeVerification.Instance, registrar, TriggerTypes, Reloader, log);
 
-    public NativeRegistrar NativeRegistrar(PooledPartsRegistrar parts) =>
+    public NativeRegistrar NativeRegistrar(PooledPartsRegistrar parts, IPooledTypeVerification? verification = null) =>
         new(
             NativeCatalogues.Over(new PluginsOptions()),
             PooledFactories.FactoriesOver(Replicas, new PoolCalls(() => Replicas), new PooledBindings(), Time),
             Plugins, NullLogger<NativeRegistrar>.Instance, new FakeTargetableTypes(), Records, Ledger, Blocks, AlertSubscribers,
-            parts);
+            parts, verification ?? InertTypeVerification.Instance);
 
     public string StageInstall(
         string fixtureName, string entryDll, string pluginTypeId, string version = Version,

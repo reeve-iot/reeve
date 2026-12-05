@@ -67,7 +67,7 @@ internal sealed partial class PooledBlockEngineRig
     {
         var scopes = new ObservedReleases(Container.Services.GetRequiredService<IPooledScopes>());
         new PooledTypeRelease(
-            scopes, Registrar, Live!.TriggerRegistry, Live.Reloader,
+            scopes, InertTypeVerification.Instance, Registrar, Live!.TriggerRegistry, Live.Reloader,
             Container.Services.GetRequiredService<ILoggerFactory>().CreateLogger<PooledTypeRelease>())
             .Release(pluginTypeId);
         await Live.Bus.WithdrawOwnedAsync(pluginTypeId).WaitAsync(Guard);

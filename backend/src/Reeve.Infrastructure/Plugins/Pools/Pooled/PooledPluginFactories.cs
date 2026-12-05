@@ -7,6 +7,7 @@ using Reeve.PluginHost.Protocol.Plugins;
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 internal sealed class PooledPluginFactories(
+    IPooledTypeVerification verification,
     PluginAssemblyHashes hashes,
     IPoolReplicas replicas,
     PoolCalls calls,
@@ -27,6 +28,7 @@ internal sealed class PooledPluginFactories(
             version,
             assemblyPath,
             declared,
+            verification,
             hashes,
             replicas,
             calls,

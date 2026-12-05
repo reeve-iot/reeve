@@ -109,7 +109,8 @@ public sealed class NativeRegistrarCommitTests : IDisposable
             blockRegistry: new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], []), alertSubscribers: new Reeve.Tests.Shared.Fakes.FakeAlertSubscriberSlots(),
             pooledParts: Pools.Pooled.PooledPartsRig.RegistrarOver(
                 _paths, new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], []), new Reeve.Infrastructure.Plugins.Runtime.NativeBootLedger(),
-                Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(), new Reeve.Tests.Shared.Fakes.FakeAlertSubscriberSlots()));
+                Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(), new Reeve.Tests.Shared.Fakes.FakeAlertSubscriberSlots()),
+            verification: Reeve.Tests.Shared.InertTypeVerification.Instance);
 
     private readonly Pools.Pooled.FakeAssemblyPaths _paths = new();
 

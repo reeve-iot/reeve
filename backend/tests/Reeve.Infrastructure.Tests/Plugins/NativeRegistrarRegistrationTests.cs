@@ -42,6 +42,7 @@ public sealed class NativeRegistrarRegistrationTests
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Runtime.NativeBootLedger>(),
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Runtime.PluginRuntimeRecords>(),
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Repairs.IAlertSubscriberSlots>()));
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledTypeVerification>(Reeve.Tests.Shared.InertTypeVerification.Instance);
         services.AddSingleton<NativeRegistrar>();
         services.AddSingleton<INativePluginTypeRegistrar>(sp => sp.GetRequiredService<NativeRegistrar>());
 

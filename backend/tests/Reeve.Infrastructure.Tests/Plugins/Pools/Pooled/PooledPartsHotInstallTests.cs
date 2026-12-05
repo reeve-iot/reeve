@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using NSubstitute;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Runtime;
@@ -39,6 +40,19 @@ public sealed class PooledPartsHotInstallTests : IDisposable
         rig.Blocks.Find(Counting).Should().BeOfType<PooledWorkflowBlockFactory>();
         rig.Blocks.Find(Naming).Should().BeOfType<PooledWorkflowBlockFactory>();
         rig.Blocks.OwnerOf(Counting).Should().Be(BlocksOnlyId);
+    }
+
+    [Fact]
+    public async Task A_hot_install_makes_the_verification_forget_the_type()
+    {
+        var directory = Stage(BlocksOnlyId);
+        var verification = NSubstitute.Substitute.For<IPooledTypeVerification>();
+        var native = rig.NativeRegistrar(rig.Registrar(), verification);
+
+        var outcome = await native.RegisterFromDirectoryAsync(directory, Target, CancellationToken.None);
+        await outcome.AfterInstanceCallsAsync([], RegistryCommits.Immediate);
+
+        verification.Received(1).Forget(BlocksOnlyId);
     }
 
     [Fact]

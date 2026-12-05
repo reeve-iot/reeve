@@ -204,6 +204,7 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
         var calls = new PoolCalls(() => activeReplicas);
         var hashes = new PluginAssemblyHashes(NullLogger<PluginAssemblyHashes>.Instance);
         var factories = new PooledPluginFactories(
+            Reeve.Tests.Shared.InertTypeVerification.Instance,
             hashes,
             activeReplicas,
             calls,

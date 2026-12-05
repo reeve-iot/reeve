@@ -20,6 +20,11 @@ internal static class PooledCallFailures
             PluginCallCodes.PoolNotRunning,
             $"The plugin type '{pluginTypeId}' cannot start while the default pool is not running ({PluginCallCodes.PoolNotRunning}): the pool did not come up within {waited.TotalSeconds:0} s.");
 
+    public static PooledPluginCallException PoolNotRunningForVerification(string pluginTypeId, string reason) =>
+        new(
+            PluginCallCodes.PoolNotRunning,
+            $"The plugin type '{pluginTypeId}' cannot be verified while the default pool is not running ({PluginCallCodes.PoolNotRunning}): {reason}.");
+
     public static PooledPluginCallException PoolNotRunning() =>
         new(PoolCallCodes.SessionEnded, PooledPlugin.PoolNotRunningMessage);
 }

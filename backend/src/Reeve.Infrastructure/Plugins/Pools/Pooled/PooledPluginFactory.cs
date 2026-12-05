@@ -12,6 +12,7 @@ internal sealed class PooledPluginFactory(
     string? version,
     string assemblyPath,
     PluginDeclaration declared,
+    IPooledTypeVerification verification,
     PluginAssemblyHashes hashes,
     IPoolReplicas replicas,
     PoolCalls calls,
@@ -57,7 +58,7 @@ internal sealed class PooledPluginFactory(
         new(pluginTypeId, assemblyPath, subjectId, hostServices, declared, version);
 
     public IReevePlugin Create(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host) =>
-        new PooledPlugin(instanceId, pluginTypeId, assemblyPath, hashes, config, host, replicas, calls, bindings, timeProvider, egress, loggerFactory, contractBound, budgets, handles, cacheMaxEntries);
+        new PooledPlugin(instanceId, pluginTypeId, assemblyPath, version, declared, verification, hashes, config, host, replicas, calls, bindings, timeProvider, egress, loggerFactory, contractBound, budgets, handles, cacheMaxEntries);
 
     public T? TryGetCapability<T>()
         where T : class => null;

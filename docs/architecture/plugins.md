@@ -1232,7 +1232,8 @@ covers the time in the queue: a call that is still queued when its deadline pass
 a call that missed its deadline does, a call that starts after waiting is given the rest of its deadline, and a call
 that is cancelled or abandoned leaves the queue at once; an owner with no call queued or outstanding is not tracked. The
 backend gives every call a deadline: 30 s for lifecycle calls, dispose, commands, resync, redescribe, notifications,
-peer calls, state feed deliveries, the open of a scope, the start and ended calls of a flow, the menu read, discovery
+peer calls, state feed deliveries, the open of a scope, the describe of a type before its first use, the start and ended
+calls of a flow, the menu read, discovery
 scans and HTTP endpoint requests, the arm of a workflow trigger and the activation and the delivery of an alert
 subscriber, 40 s for the stop of a trigger, 10 s for the camera media origin and plane ingest reads, 30 s for the open
 and the sends of a WebRTC session, 10 s for its can-negotiate and close, 30 s for an adapter telemetry or data frame, 30
@@ -1386,9 +1387,11 @@ refused `type_not_found`, and the backend refuses to create an instance from a d
 registration whose constructor, `GetWorkflowBlockFactories()` or `GetTriggerPluginFactories()` throws, and a block
 factory or trigger factory whose getter throws, fail the describe with `factory_failed` naming the class. A describe
 answers for the whole assembly, so one block or trigger that cannot be described fails that describe. The backend keeps
-no copy of a descriptor and does not call `plugin.describe` when it starts an instance, registers a type or installs a
-plugin: it reads what a plugin declares from the `declared` section of its manifest. A manifest whose declaration has
-no factory section never runs an instance (`no_factory_declared`).
+no copy of a descriptor and does not call `plugin.describe` when it registers a type or installs a plugin: it reads what
+a plugin declares from the `declared` section of its manifest. It calls `plugin.describe` once for each pool process and
+assembly, before the first use of a type, to check that section against the assembly ([the pool verifies a type before
+its first use](#the-pool-verifies-a-type-before-its-first-use)). A manifest whose declaration has no factory section
+never runs an instance (`no_factory_declared`).
 
 Before it loads the assembly, `plugin.describe` checks that the host has every type the plugin uses of a host-shared
 assembly. It reads the assembly's type references from its metadata, runs no plugin code and resolves each reference to
@@ -1474,6 +1477,43 @@ instance id, the member and the exception type, cut to `PoolCallLimits.MaxErrorM
 the three contracts is never asked for its menu. The backend keeps the facts of the create answer, cut to the same
 limit (the observed kinds kept whole, as they are refused over it), and a change of them is not seen until the instance
 is created again.
+
+### The pool verifies a type before its first use
+
+The manifest's `declared` section is a claim about the assembly beside it, and the pool is the only place that can read
+the assembly. `IPooledTypeVerification` checks the claim before the first use of a type on a pool process: `PooledPlugin`
+before `plugin.create` and `PooledScopes` before `plugin.scope.open`, so nothing creates an instance or opens a type
+scope from an assembly that was not described. Both pass the type, its version, the assembly path, the SHA-256 of the
+file and the declaration the backend built the type from. The check sends `plugin.describe` on the urgent lane with a
+budget of 30 s (`PooledTypeVerification.DescribeBudget`) and compares the answer with the declaration through
+`PluginDeclarations.FirstDifference`, which leaves out the schema version at the top and so lets a manifest of a later
+schema version match.
+
+A match is kept for the replica's process, the type and the hash, and is dropped when the process is lost: a new pool
+process describes the assembly again, so a file that was replaced while the backend ran is found at its first use on the
+new process. Callers that arrive while a describe runs share it, so sixteen block executions that are the first use of
+one type make one call and receive one answer. A caller that gives up stops waiting and leaves the describe to the
+others.
+
+A difference refuses the type with `declaration_mismatch`, and the text names the first differing member path, for
+example `parts.blocks[1].inputs[0].type`, and no value. A describe that fails with `assembly_not_loadable`,
+`type_not_found`, `factory_failed`, `preflight_host_type_missing`, `plugin_failed`, `response_too_large` or
+`malformed_response` judges the artifact and refuses the type with the pool's code and text, which names the host types
+the plugin lacks for `preflight_host_type_missing`. The refusal is kept for the type and the hash until the type is
+reinstalled or released: every later use fails with it without a pool call. When it is first kept, it is recorded as the
+type's registration occurrence as `code: text`, audited as `plugin.load.rejected` with the type and the code, and the
+pooled parts registrar withdraws the type's workflow blocks, trigger types and alert subscribers with the refusal as the
+reason. The withdrawal waits for the type's activation gate in the background, so the refused call, which can be a block
+execution or the open of a scope, never waits for a hot install that holds the gate, and it withdraws only while the owner
+that was refused is still the current owner of the type: a reinstall that registered another owner meanwhile keeps its
+parts. The registry keeps the type's factory, so a listing shows the type with its occurrence until it is reinstalled.
+The instances of the type fault with the refusal's text and the recovery retries them as it retries any start.
+
+A failure that does not judge the artifact keeps nothing: `pool_not_running` (a lost session, a deadline or a pool that
+has not come up), `busy` and `handler_failed`, a fault of the pool's handler, fail the use that asked, and the next use
+describes again. A hot install and the release of a type forget the type's verdicts and its refusal. A text that an
+assembly builds from its runtime environment differs from the packed declaration on some hosts and is refused at its
+first use with `declaration_mismatch`.
 
 ### The pool process is the unit of isolation
 

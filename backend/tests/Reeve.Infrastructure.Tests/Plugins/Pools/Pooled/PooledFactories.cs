@@ -35,6 +35,7 @@ internal static class PooledFactories
             version,
             assemblyPath,
             PluginDeclarations.Of(descriptor),
+            InertTypeVerification.Instance,
             Hashes,
             replicas,
             calls,
@@ -50,6 +51,7 @@ internal static class PooledFactories
     public static PooledPluginFactories FactoriesOver(
         IPoolReplicas replicas, PoolCalls calls, PooledBindings bindings, TimeProvider timeProvider, PluginsOptions? options = null) =>
         new(
+            InertTypeVerification.Instance,
             Hashes,
             replicas,
             calls,

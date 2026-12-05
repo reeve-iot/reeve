@@ -88,6 +88,7 @@ internal sealed class NativeRegistrar(
     Reeve.Infrastructure.Automations.WorkflowBlockRegistry blockRegistry,
     Reeve.Infrastructure.Plugins.Repairs.IAlertSubscriberSlots alertSubscribers,
     Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsRegistrar pooledParts,
+    Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledTypeVerification verification,
     NativeBlockRetirements? blockRetirements = null) : INativePluginTypeRegistrar
 {
     public Task<NativeRegisterOutcome> RegisterFromDirectoryAsync(string installDir, string? version, CancellationToken cancellationToken) =>
@@ -162,7 +163,11 @@ internal sealed class NativeRegistrar(
                 return Declined(manifest.PluginTypeId, failed.Reason, failed.Version, failed.RepeatsOnBoot);
             }
 
-            if (!commit(() => pluginRegistry.MarkInstanceless(manifest.PluginTypeId, version)))
+            if (!commit(() =>
+                {
+                    verification.Forget(manifest.PluginTypeId);
+                    pluginRegistry.MarkInstanceless(manifest.PluginTypeId, version);
+                }))
                 return Superseded(manifest.PluginTypeId);
 
             var prepared = PrepareParts(entry, version);
@@ -180,6 +185,7 @@ internal sealed class NativeRegistrar(
         var registered = false;
         if (!commit(() =>
             {
+                verification.Forget(manifest.PluginTypeId);
                 registered = pluginRegistry.TryRegister(
                     factory, PluginFactoryOrigin.HotNativeInstall, version,
                     DiscoveryMatcher.From(entry.PluginTypeId, descriptor.DiscoveryMatchers));

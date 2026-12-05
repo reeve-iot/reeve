@@ -93,6 +93,7 @@
     <Compile Include="..\Shared\Pools\ProbeFile.cs" Link="Shared\Pools\ProbeFile.cs" />
     <Compile Include="..\Shared\Pools\PoolFixtureAssemblies.cs" Link="Shared\Pools\PoolFixtureAssemblies.cs" />
     <Compile Include="..\Shared\Pools\DeclaredManifests.cs" Link="Shared\Pools\DeclaredManifests.cs" />
+    <Compile Include="..\Shared\Pools\InertTypeVerification.cs" Link="Shared\Pools\InertTypeVerification.cs" />
     <Compile Include="..\Shared\Pools\InertPooledFactories.cs" Link="Shared\Pools\InertPooledFactories.cs" />
     <Compile Include="..\Shared\Pools\InertPartsRegistrar.cs" Link="Shared\Pools\InertPartsRegistrar.cs" />
     <Compile Include="..\Reeve.Infrastructure.Tests\Plugins\Pools\Pooled\PoolHostFakes.cs" Link="Shared\Pools\PoolHostFakes.cs" />

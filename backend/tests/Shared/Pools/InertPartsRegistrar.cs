@@ -24,7 +24,7 @@ internal static class InertPartsRegistrar
         var triggers = new PooledTriggerServices(Substitute.For<IPooledScopes>(), new PooledBindings(), replicas, arms, NullLoggerFactory.Instance);
         return new PooledPartsRegistrar(
             new NoInstalledAssemblies(), TestTypeRegistry.Create(), blocks, new TriggerPluginRegistry([], []), reloader, ledger, records,
-            new SafeModeState(false, null), triggers, slots, NullLogger<PooledPartsRegistrar>.Instance, []);
+            new SafeModeState(false, null), triggers, slots, new PluginTypeActivationGate(), NullLogger<PooledPartsRegistrar>.Instance, []);
     }
 
     private sealed class NoInstalledAssemblies : IPluginAssemblyPaths

@@ -215,7 +215,8 @@ public sealed class ReservedPluginTypeIdBootLaneTests : IDisposable
         return new NativeRegistrar(
             Pools.Pooled.NativeCatalogues.Over(new PluginsOptions()), Pools.Pooled.NativeCatalogues.InertFactories(), registry, logger,
             new Reeve.Tests.Shared.Fakes.FakeTargetableTypes(), records, ledger, blocks, slots,
-            Pools.Pooled.PooledPartsRig.RegistrarOver(new Pools.Pooled.FakeAssemblyPaths(), blocks, ledger, records, slots));
+            Pools.Pooled.PooledPartsRig.RegistrarOver(new Pools.Pooled.FakeAssemblyPaths(), blocks, ledger, records, slots),
+            Reeve.Tests.Shared.InertTypeVerification.Instance);
     }
 
     private sealed class RecordingLogger<T> : ILogger<T>

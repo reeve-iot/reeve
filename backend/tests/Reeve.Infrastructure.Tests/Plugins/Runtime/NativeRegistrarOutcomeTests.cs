@@ -469,7 +469,8 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
             ledger ?? new NativeBootLedger(),
             new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], []),
             new Reeve.Tests.Shared.Fakes.FakeAlertSubscriberSlots(),
-            pooledParts: PooledParts(ledger));
+            pooledParts: PooledParts(ledger),
+            verification: Reeve.Tests.Shared.InertTypeVerification.Instance);
 
     private Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsRegistrar PooledParts(NativeBootLedger? ledger) =>
         Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.PooledPartsRig.RegistrarOver(

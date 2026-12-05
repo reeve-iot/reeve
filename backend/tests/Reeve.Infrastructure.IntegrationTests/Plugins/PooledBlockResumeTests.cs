@@ -161,7 +161,7 @@ public sealed class PooledBlockResumeTests : IAsyncLifetime
         return new PooledPartsRegistrar(
             paths, TestTypeRegistry.Create(), registry, new TriggerPluginRegistry([], []), new AutomationTriggerReloader(), new NativeBootLedger(), TestPluginRuntimeRecords.Create(),
             new SafeModeState(false, null),
-            container.Services.GetRequiredService<PooledTriggerServices>(), new Reeve.Tests.Shared.Fakes.FakeAlertSubscriberSlots(), NullLogger<PooledPartsRegistrar>.Instance, [owner]);
+            container.Services.GetRequiredService<PooledTriggerServices>(), new Reeve.Tests.Shared.Fakes.FakeAlertSubscriberSlots(), new PluginTypeActivationGate(), NullLogger<PooledPartsRegistrar>.Instance, [owner]);
     }
 
     private WorkflowEngine Engine(WorkflowBlockRegistry registry) => TestWorkflowEngine.Create(

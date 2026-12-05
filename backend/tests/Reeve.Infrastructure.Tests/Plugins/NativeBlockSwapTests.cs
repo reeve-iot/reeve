@@ -369,7 +369,7 @@ public sealed class NativeBlockSwapTests : IDisposable
             Pools.Pooled.NativeCatalogues.Over(new PluginsOptions()), Pools.Pooled.NativeCatalogues.InertFactories(),
             _plugins,
             NullLogger<NativeRegistrar>.Instance, new FakeTargetableTypes(), _records, _ledger, _blocks, _alertSubscribers,
-            pooledParts: _pooled);
+            pooledParts: _pooled, verification: Reeve.Tests.Shared.InertTypeVerification.Instance);
 
     private readonly Pools.Pooled.FakeAssemblyPaths _paths = new();
     private readonly Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsRegistrar _pooled;

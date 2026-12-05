@@ -284,7 +284,7 @@ internal sealed partial class PooledBlockEngineRig : IAsyncDisposable
             Paths, TestTypeRegistry.Create(), Registry,
             Live?.TriggerRegistry ?? new TriggerPluginRegistry([], []), Live?.Reloader ?? new AutomationTriggerReloader(), new NativeBootLedger(), TestPluginRuntimeRecords.Create(),
             new SafeModeState(false, null),
-            Live?.TriggerServices ?? InertTriggerServices.Create(), (Reeve.Infrastructure.Plugins.Repairs.IAlertSubscriberSlots?)Live?.Bus ?? new Reeve.Tests.Shared.Fakes.FakeAlertSubscriberSlots(), NullLogger<PooledPartsRegistrar>.Instance, owners);
+            Live?.TriggerServices ?? InertTriggerServices.Create(), (Reeve.Infrastructure.Plugins.Repairs.IAlertSubscriberSlots?)Live?.Bus ?? new Reeve.Tests.Shared.Fakes.FakeAlertSubscriberSlots(), new PluginTypeActivationGate(), NullLogger<PooledPartsRegistrar>.Instance, owners);
 
     private ReeveDbContext NewDb() =>
         new(new DbContextOptionsBuilder<ReeveDbContext>().UseInMemoryDatabase(database).ConfigureWarnings(IgnoreTransactions).Options);

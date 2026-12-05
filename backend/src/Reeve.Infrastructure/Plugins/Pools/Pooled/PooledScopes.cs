@@ -21,6 +21,7 @@ internal interface IPooledScopes
 }
 
 internal sealed partial class PooledScopes(
+    IPooledTypeVerification verification,
     PluginAssemblyHashes hashes,
     IPoolReplicas replicas,
     PoolCalls calls,
@@ -33,6 +34,8 @@ internal sealed partial class PooledScopes(
     {
         var replica = await ReplicaFor(request.PluginTypeId, cancellationToken).ConfigureAwait(false);
         var hash = await hashes.OfAsync(request.AssemblyPath, cancellationToken).ConfigureAwait(false);
+        await verification.EnsureAsync(
+            replica, new PooledTypeSource(request.PluginTypeId, request.Version, request.AssemblyPath, hash, request.Declared), cancellationToken).ConfigureAwait(false);
         var bound = new PooledBinding(PooledBindingKind.Type, request.PluginTypeId, request.SubjectId, replica.ReplicaId, request.HostServices);
         var settings = egress.Open(bound);
         ScopeGrant grant;

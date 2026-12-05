@@ -222,7 +222,7 @@ public sealed class NativeHotInstallTypeVisibilityTests
                 loader, NullLogger<PluginLoader>.Instance, Reeve.Application.Versioning.HostRuntimeVersion.Current, new PluginsOptions()),
             Reeve.Tests.Shared.InertPooledFactories.Create(),
             registry, NullLogger<NativeRegistrar>.Instance, new Reeve.Tests.Shared.Fakes.FakeTargetableTypes(), runtimeRecords: runtimeRecords, bootLedger: ledger, blockRegistry: blocks, alertSubscribers: slots,
-            pooledParts: Reeve.Tests.Shared.InertPartsRegistrar.Create(blocks, ledger, runtimeRecords, slots));
+            pooledParts: Reeve.Tests.Shared.InertPartsRegistrar.Create(blocks, ledger, runtimeRecords, slots), verification: Reeve.Tests.Shared.InertTypeVerification.Instance);
 
         var settingsStore = Reeve.Infrastructure.IntegrationTests.IntegrationSettingsStoreTestFactory.Create(
             db,

@@ -15,6 +15,7 @@ internal static class InertPooledFactories
     {
         var replicas = Substitute.For<IPoolReplicas>();
         return new PooledPluginFactories(
+            InertTypeVerification.Instance,
             new PluginAssemblyHashes(NullLogger<PluginAssemblyHashes>.Instance),
             replicas,
             new PoolCalls(() => replicas),

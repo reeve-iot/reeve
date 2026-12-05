@@ -27,6 +27,9 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
 
     private readonly string pluginTypeId;
     private readonly string assemblyPath;
+    private readonly string? version;
+    private readonly PluginDeclaration declared;
+    private readonly IPooledTypeVerification verification;
     private readonly PluginAssemblyHashes hashes;
     private readonly IReadOnlyDictionary<string, string> config;
     private readonly IPluginHostServices host;
@@ -50,6 +53,9 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
         Guid instanceId,
         string pluginTypeId,
         string assemblyPath,
+        string? version,
+        PluginDeclaration declared,
+        IPooledTypeVerification verification,
         PluginAssemblyHashes hashes,
         IReadOnlyDictionary<string, string> config,
         IPluginHostServices host,
@@ -70,6 +76,9 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
         InstanceId = instanceId;
         this.pluginTypeId = pluginTypeId;
         this.assemblyPath = assemblyPath;
+        this.version = version;
+        this.declared = declared;
+        this.verification = verification;
         this.hashes = hashes;
         this.config = config;
         this.host = host;
@@ -109,6 +118,8 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
         var running = await WaitForPoolAsync(cancellationToken).ConfigureAwait(false);
         var replicaId = running.ReplicaId;
         var assemblySha256 = await hashes.OfAsync(assemblyPath, cancellationToken).ConfigureAwait(false);
+        await verification.EnsureAsync(
+            running, new PooledTypeSource(pluginTypeId, version, assemblyPath, assemblySha256, declared), cancellationToken).ConfigureAwait(false);
         var bound = new PooledBinding(PooledBindingKind.Instance, pluginTypeId, InstanceId, replicaId, host);
         binding = bound;
         bound.BeginStart(cancellationToken);

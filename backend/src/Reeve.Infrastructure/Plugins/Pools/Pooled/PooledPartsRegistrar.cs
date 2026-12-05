@@ -33,10 +33,12 @@ internal sealed class PooledPartsRegistrar : IPooledPartsBoot
     private readonly ISafeModeState safeMode;
     private readonly PooledTriggerServices triggerServices;
     private readonly Repairs.IAlertSubscriberSlots alertSlots;
+    private readonly PluginTypeActivationGate activationGate;
     private readonly ILogger<PooledPartsRegistrar> logger;
     private readonly IReadOnlyList<PooledPartsOwner> bootOwners;
     private readonly Lock sync = new();
     private readonly Dictionary<string, PooledPartsOwner> current = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, Task> withdrawals = new(StringComparer.OrdinalIgnoreCase);
 
     public PooledPartsRegistrar(
         IPluginAssemblyPaths assemblyPaths,
@@ -49,6 +51,7 @@ internal sealed class PooledPartsRegistrar : IPooledPartsBoot
         ISafeModeState safeMode,
         PooledTriggerServices triggerServices,
         Repairs.IAlertSubscriberSlots alertSlots,
+        PluginTypeActivationGate activationGate,
         ILogger<PooledPartsRegistrar> logger,
         IReadOnlyList<PooledPartsOwner> bootOwners)
     {
@@ -62,6 +65,7 @@ internal sealed class PooledPartsRegistrar : IPooledPartsBoot
         this.safeMode = safeMode;
         this.triggerServices = triggerServices;
         this.alertSlots = alertSlots;
+        this.activationGate = activationGate;
         this.logger = logger;
         this.bootOwners = bootOwners;
         foreach (var owner in bootOwners)
@@ -170,6 +174,53 @@ internal sealed class PooledPartsRegistrar : IPooledPartsBoot
         });
     }
 
+    public RegistryCommit CommitWhileCurrent(PooledPartsOwner owner, RegistryCommit commit)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        ArgumentNullException.ThrowIfNull(commit);
+        return write =>
+        {
+            var written = false;
+            var committed = commit(() =>
+            {
+                if (!ReferenceEquals(CurrentOf(owner.PluginTypeId), owner))
+                {
+                    return;
+                }
+
+                write();
+                written = true;
+            });
+            return committed && written;
+        };
+    }
+
+    public Task WithdrawAsync(string pluginTypeId, string? version, string reason)
+    {
+        ArgumentNullException.ThrowIfNull(pluginTypeId);
+        ArgumentNullException.ThrowIfNull(reason);
+        var withdrawal = CurrentOf(pluginTypeId) is { } owner
+            ? WithdrawOwnerAsync(owner, version, reason)
+            : Task.CompletedTask;
+        lock (sync)
+        {
+            withdrawals[pluginTypeId] = withdrawal;
+        }
+
+        return withdrawal;
+    }
+
+    public Task Withdrawn(string pluginTypeId)
+    {
+        lock (sync)
+        {
+            return withdrawals.GetValueOrDefault(pluginTypeId) ?? Task.CompletedTask;
+        }
+    }
+
+    internal void Withdraw(PooledTypeRefusal refusal) =>
+        _ = WithdrawAsync(refusal.PluginTypeId, refusal.Version, PoolCallLimits.CutMessage($"{refusal.Problem} ({refusal.Code})")!);
+
     public RegistryCommit CommitForgetting(string pluginTypeId, RegistryCommit commit)
     {
         ArgumentNullException.ThrowIfNull(commit);
@@ -228,6 +279,34 @@ internal sealed class PooledPartsRegistrar : IPooledPartsBoot
                     owner.PluginTypeId, reason);
                 records.RecordBlocks(owner.PluginTypeId, BlockSwapOutcome.NotSwapped(owner.Version, reason));
             }
+        }
+    }
+
+    private async Task WithdrawOwnerAsync(PooledPartsOwner owner, string? version, string reason)
+    {
+        try
+        {
+            using var exclusive = await activationGate.EnterAsync(owner.PluginTypeId, CancellationToken.None).ConfigureAwait(false);
+            if (!ReferenceEquals(CurrentOf(owner.PluginTypeId), owner))
+            {
+                return;
+            }
+
+            var prepared = RefusedParts(owner, version, reason);
+            var commit = CommitWhileCurrent(owner, RegistryCommits.Immediate);
+            _ = prepared.Blocks?.Complete([], null, commit);
+            _ = prepared.Triggers?.Complete([], null, commit);
+            if (prepared.AlertSubscribers is { } subscribers)
+            {
+                _ = await subscribers.CompleteAsync([], null, commit, CancellationToken.None).ConfigureAwait(false);
+            }
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(
+                exception,
+                "The workflow blocks, trigger types and alert subscribers of the refused plugin type '{PluginTypeId}' could not be withdrawn.",
+                owner.PluginTypeId);
         }
     }
 
