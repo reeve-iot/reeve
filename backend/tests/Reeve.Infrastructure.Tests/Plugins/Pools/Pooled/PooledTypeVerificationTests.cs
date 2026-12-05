@@ -429,6 +429,58 @@ public sealed class PooledTypeVerificationTests
         written.Should().Equal("second becomes current", "current write");
     }
 
+    [Fact]
+    public async Task A_refusal_of_one_declaration_does_not_answer_for_another_declaration_of_the_same_file()
+    {
+        var replica = pool.Publish();
+        var installed = WithBlock(Block());
+        var updated = WithBlock(Block() with { DisplayName = "Changed" });
+        pool.Answer(Described(installed));
+
+        await Assert.ThrowsAsync<PooledPluginCallException>(() => verification.EnsureAsync(replica, Source(updated), CancellationToken.None)).GuardedAsync("the refusal of the update");
+        await verification.EnsureAsync(replica, Source(installed), CancellationToken.None).GuardedAsync("the verification of the installed declaration");
+
+        var again = await Assert.ThrowsAsync<PooledPluginCallException>(() => verification.EnsureAsync(replica, Source(updated), CancellationToken.None)).GuardedAsync("the kept refusal of the update");
+        again.Code.Should().Be(PluginCallCodes.DeclarationMismatch);
+        pool.Requests.Should().HaveCount(2, "the update was refused once and the installed declaration was described once");
+    }
+
+    [Fact]
+    public async Task A_match_of_one_declaration_does_not_answer_for_another_declaration_of_the_same_file()
+    {
+        var replica = pool.Publish();
+        var installed = WithBlock(Block());
+        var updated = WithBlock(Block() with { DisplayName = "Changed" });
+        pool.Answer(Described(installed));
+
+        await verification.EnsureAsync(replica, Source(installed), CancellationToken.None).GuardedAsync("the verification of the installed declaration");
+        var refused = await Assert.ThrowsAsync<PooledPluginCallException>(() => verification.EnsureAsync(replica, Source(updated), CancellationToken.None)).GuardedAsync("the verification of the update");
+
+        refused.Code.Should().Be(PluginCallCodes.DeclarationMismatch);
+        pool.Requests.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task Forgetting_a_type_clears_the_verdicts_of_all_its_declarations()
+    {
+        var replica = pool.Publish();
+        var installed = WithBlock(Block());
+        var updated = WithBlock(Block() with { DisplayName = "Changed" });
+        pool.Answer(Described(installed));
+        await verification.EnsureAsync(replica, Source(installed), CancellationToken.None).GuardedAsync("the verification of the installed declaration");
+        await Assert.ThrowsAsync<PooledPluginCallException>(() => verification.EnsureAsync(replica, Source(updated), CancellationToken.None)).GuardedAsync("the refusal of the update");
+        pool.Requests.Should().HaveCount(2);
+
+        verification.Forget(TypeId);
+
+        verification.RefusalOf(TypeId).Should().BeNull();
+        pool.Answer(Described(updated));
+        await verification.EnsureAsync(replica, Source(updated), CancellationToken.None).GuardedAsync("the verification of the update after the forgetting");
+        pool.Answer(Described(installed));
+        await verification.EnsureAsync(replica, Source(installed), CancellationToken.None).GuardedAsync("the verification of the installed declaration after the forgetting");
+        pool.Requests.Should().HaveCount(4, "both declarations are described again");
+    }
+
     private static PluginTypeDescriptor Described(PluginDeclaration declaration) =>
         new(TypeId, declaration.Factory, declaration.Parts);
 

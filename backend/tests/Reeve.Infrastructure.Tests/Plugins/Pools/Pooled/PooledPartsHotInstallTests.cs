@@ -1,10 +1,17 @@
+using System.Text.Json.Serialization.Metadata;
 using AwesomeAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using Reeve.Application.Auditing;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.PluginHost.Loading;
 using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Plugins.Declarations;
+using Reeve.PluginHost.Protocol.Session;
 using Reeve.Tests.Shared;
 using ReeveWorkflow.Abstractions;
 using Xunit;
@@ -288,6 +295,38 @@ public sealed class PooledPartsHotInstallTests : IDisposable
         completed.AlertSubscribersOutcome.Should().Be(AlertSubscriberSwapOutcome.Live(Target));
     }
 
+    [Fact]
+    public async Task After_a_refused_update_with_the_same_file_the_installed_versions_block_still_executes()
+    {
+        var directory = Stage(BlocksOnlyId);
+        var audit = Substitute.For<IAuditWriter>();
+        var scopes = new ServiceCollection().AddSingleton(audit).BuildServiceProvider();
+        var verification = new PooledTypeVerification(
+            TimeProvider.System, () => rig.Records, scopes.GetRequiredService<IServiceScopeFactory>(), NullLogger<PooledTypeVerification>.Instance);
+        var native = rig.NativeRegistrar(rig.Registrar(), verification);
+        await (await native.RegisterFromDirectoryAsync(directory, Target, CancellationToken.None)).AfterInstanceCallsAsync([], RegistryCommits.Immediate);
+        var installed = ((PooledWorkflowBlockFactory)rig.Blocks.Find(Counting)!).Owner;
+        var pool = new DescribingPool(new PluginTypeDescriptor(BlocksOnlyId, installed.Declared.Factory, installed.Declared.Parts));
+        var replica = pool.Publish();
+        Restage(directory, BlocksOnlyId, "2.1.0", descriptor => WithCountingInput(descriptor, "String"));
+        var outcome = await native.RegisterFromDirectoryAsync(directory, "2.1.0", CancellationToken.None);
+        var failed = new ActivationCall(CallKind.Registration, new FaultSubject.Registration(BlocksOnlyId), new CallResult.Failed("boom", "2.1.0"));
+        var completed = await outcome.AfterInstanceCallsAsync([failed], RegistryCommits.Immediate);
+        completed.BlocksOutcome!.Result.Should().Be(PartSwapResult.NotSwapped);
+        var updated = PluginDeclarations.Of(WithCountingInput(
+            new PluginTypeDescriptor(BlocksOnlyId, installed.Declared.Factory, installed.Declared.Parts), "String"));
+        var hash = await PooledFactories.Hashes.OfAsync(installed.AssemblyPath, CancellationToken.None);
+
+        var refused = await Assert.ThrowsAsync<PooledPluginCallException>(
+            () => verification.EnsureAsync(replica, new PooledTypeSource(BlocksOnlyId, "2.1.0", installed.AssemblyPath, hash, updated), CancellationToken.None)).WaitAsync(HangGuard);
+        var running = ((PooledWorkflowBlockFactory)rig.Blocks.Find(Counting)!).Owner;
+        await verification.EnsureAsync(
+            replica, new PooledTypeSource(BlocksOnlyId, running.Version, running.AssemblyPath, hash, running.Declared), CancellationToken.None).WaitAsync(HangGuard);
+
+        refused.Code.Should().Be(PluginCallCodes.DeclarationMismatch);
+        running.Should().BeSameAs(installed);
+    }
+
     private string Stage(string typeId, string fixture = "PluginWithBlocksOnly", string dll = "PluginWithBlocksOnly.dll")
     {
         var directory = rig.StageInstall(fixture, dll, typeId);
@@ -308,4 +347,22 @@ public sealed class PooledPartsHotInstallTests : IDisposable
 
     private static string DllOf(string directory, string typeId) =>
         Path.GetFullPath(Path.Combine(directory, typeId == BlocksOnlyId ? "PluginWithBlocksOnly.dll" : "PluginWithLazyDependency.dll"));
+
+    private sealed class DescribingPool(PluginTypeDescriptor answer) : IPoolCaller
+    {
+        public PoolReplica Publish() =>
+            new(PoolIds.Default, PoolReplicaId.New(), Environment.ProcessId, this, CancellationToken.None);
+
+        public Task<TResponse> CallAsync<TRequest, TResponse>(
+            string target,
+            TRequest request,
+            JsonTypeInfo<TRequest> requestInfo,
+            JsonTypeInfo<TResponse> responseInfo,
+            PoolCallOptions options,
+            CancellationToken cancellationToken)
+        {
+            target.Should().Be(LifecycleTargets.Describe);
+            return Task.FromResult((TResponse)(object)answer);
+        }
+    }
 }

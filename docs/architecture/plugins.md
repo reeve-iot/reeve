@@ -396,21 +396,23 @@ changed shape, a dropped block and a new id all take effect at once. When the ac
 and no host failure cut it short, one registry write after them replaces the plugin's block set and the ledger records
 the blocks at the new version, so the swap leaves no part kind behind. Otherwise the blocks stay until an activation of
 the version that succeeds or the next boot (`blocks not swapped: <reason>`). A failed call or host failure fails the
-activation, so the badge names that failure and `blocks not swapped` is only in the replica's log. A swap that the
-registry refused some ids for names them (`blocks swapped live, except …, which the block registry refused`), for an id
-another owner holds or a block that is not an action. A plugin that exports only blocks counts as registered at the new
-version once they are swapped, and a first install's blocks register at once. Each replica logs its own outcome and
-keeps the last one in its runtime records and in the state report it publishes, on every door, an uninstall clearing it.
-A type is reported while it has instances or a block outcome (the last update's or the uninstall's), and once more when
-its last outcome is cleared, so a plugin without instances is reported too; The plugin's admin page reads the serving
-replica's records and the peers' last reports for every counted member (`GET api/plugins/types/{id}/replica-outcomes`);
-a replica that does not serve the route answers `404`, and the page says the outcomes are not available there. The page
-reads them again every two seconds while a retirement waits for live runs, and for up to a minute from each new
-disagreement among the reporting replicas (one recorded the uninstall and another has not yet, or their last updates
-name different versions), since a peer's outcome arrives with its next report. A retirement outcome carries the block
-ids the replica retired, so the executions list's plugin filter finds the runs a peer's kept blocks serve after this
-replica removed or never loaded its own. A roll turn's reason carries the outcome only when the turn's activation
-succeeded. A plugin without instances has no badge.
+activation, so the badge names that failure and `blocks not swapped` is only in the replica's log. Until then the type's
+blocks, triggers and alert subscribers keep running the installed version's code from its directory while the type list
+shows the new version, and the log line and the replica's outcome name the version that was not activated, not the one
+still running. A swap that the registry refused some ids for names them (`blocks swapped live, except …, which the block
+registry refused`), for an id another owner holds or a block that is not an action. A plugin that exports only blocks
+counts as registered at the new version once they are swapped, and a first install's blocks register at once. Each
+replica logs its own outcome and keeps the last one in its runtime records and in the state report it publishes, on
+every door, an uninstall clearing it. A type is reported while it has instances or a block outcome (the last update's or
+the uninstall's), and once more when its last outcome is cleared, so a plugin without instances is reported too; The
+plugin's admin page reads the serving replica's records and the peers' last reports for every counted member (`GET
+api/plugins/types/{id}/replica-outcomes`); a replica that does not serve the route answers `404`, and the page says the
+outcomes are not available there. The page reads them again every two seconds while a retirement waits for live runs,
+and for up to a minute from each new disagreement among the reporting replicas (one recorded the uninstall and another
+has not yet, or their last updates name different versions), since a peer's outcome arrives with its next report. A
+retirement outcome carries the block ids the replica retired, so the executions list's plugin filter finds the runs a
+peer's kept blocks serve after this replica removed or never loaded its own. A roll turn's reason carries the outcome
+only when the turn's activation succeeded. A plugin without instances has no badge.
 
 Alert subscribers are swapped in place after the same instance calls. The hot registration reads the subscriber types
 the new manifest declares; when the calls answered at the target and no host failure cut the activation short, the alert
@@ -1572,23 +1574,26 @@ lane with a budget of 30 s (`PooledTypeVerification.DescribeBudget`) and compare
 through `PluginDeclarations.FirstDifference`, which leaves out the schema version at the top and so lets a manifest of a
 later schema version match.
 
-A match is kept for the replica's process, the type and the hash, and is dropped when the process is lost: a new pool
-process describes the assembly again, so a file that was replaced while the backend ran is found at its first use on the
-new process. Callers that arrive while a describe runs share it, so sixteen block executions that are the first use of
-one type make one call and receive one answer. A caller that gives up stops waiting and leaves the describe to the
-others.
+A match is kept for the replica's process, the type, the hash and the declaration, and is dropped when the process is
+lost: a new pool process describes the assembly again, so a file that was replaced while the backend ran is found at its
+first use on the new process. Callers that arrive while a describe runs share it, so sixteen block executions that are
+the first use of one type make one call and receive one answer. A caller that gives up stops waiting and leaves the
+describe to the others. A match or a refusal answers for the declaration it judged only: a file that two releases share
+is described once for each distinct declaration, so the refusal of an update does not answer for the installed release
+that runs the same file.
 
 A difference refuses the type with `declaration_mismatch`, and the text names the first differing member path, for
 example `parts.blocks[1].inputs[0].type`, and no value. A describe that fails with `assembly_not_loadable`,
 `type_not_found`, `factory_failed`, `preflight_host_type_missing`, `plugin_failed`, `response_too_large` or
 `malformed_response` judges the artifact and refuses the type with the pool's code and text, which names the host types
-the plugin lacks for `preflight_host_type_missing`. The refusal is kept for the type and the hash until the type is
-reinstalled or released: every later use fails with it without a pool call, and only a match for the same file clears
-it, never a match for another file of the type. The refusal has one text, the problem: the instance faults with it, and
-the registration occurrence and a block's failure read `code: problem`. A block failure keeps that text instead of the
-texts of an execution that ran out of room or lost its pool. When it is first kept, it is recorded as the type's
-registration occurrence as `code: problem`, audited as `plugin.load.rejected` with the type and the code, and the pooled
-parts registrar withdraws the type's workflow blocks, trigger types and alert subscribers with the problem as the
+the plugin lacks for `preflight_host_type_missing`. The refusal is kept for the type, the hash and the declaration until
+the type is reinstalled or released: every later use of that declaration fails with it without a pool call, and only a
+match for the same file and declaration clears it, never a match for another file or another declaration of the type.
+`RefusalOf` answers with the last refusal kept for the type. The refusal has one text, the problem: the instance faults
+with it, and the registration occurrence and a block's failure read `code: problem`. A block failure keeps that text
+instead of the texts of an execution that ran out of room or lost its pool. When it is first kept, it is recorded as the
+type's registration occurrence as `code: problem`, audited as `plugin.load.rejected` with the type and the code, and the
+pooled parts registrar withdraws the type's workflow blocks, trigger types and alert subscribers with the problem as the
 reason. The withdrawal waits for the type's activation gate in the background, so the refused call, which can be a block
 execution or the open of a scope, never waits for a hot install that holds the gate, and it withdraws only while the
 owner that was refused, identified by its assembly path and version, is still the current owner of the type: a reinstall
