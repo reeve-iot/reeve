@@ -528,8 +528,9 @@ version arrives only with the replica's own turn. Starting, resuming and submitt
 options flow resolve the type the same way: a type still not loaded answers 503 `PLUGIN_TYPE_NOT_LOADED`
 and leaves the flow as it was, and a replica takes over a flow whose owner has gone only once it has
 loaded the flow's type. These resolutions wait for the boot start pass to finish after a replica first serves (at most 30 seconds per instance), bounded also by the request's cancellation, so a request in that window waits for it. Reload, hot-registration and the three install markers — *Requires restart*,
-*Rejected* and *Backend too old* — are **per-replica**, and the replica that served the install writes
-them; roll the deployment to converge plugin code globally.
+*Rejected* and *Backend too old* — are **per-replica**. A peer's activation writes no *Requires restart* and no
+*Rejected* marker; a start or reload on any replica writes *Backend too old* when it is refused for a reason a host
+upgrade cures. Roll the deployment to converge plugin code globally.
 
 The type catalog and the permissions panel use the serving request's pinned `plugin_type` state: an uninstalled type is
 hidden and its permissions GET and PUT answer not found. An installed type this replica has not loaded is hidden from
@@ -561,11 +562,13 @@ keeps serving when the judgement refused the reload before it stopped the instan
 pool or was not answered within its budget, the old copy is stopped and the new copy's start verifies the type again:
 what the install reads depends on that verification, and it reads *Rejected* with no copy running when the start meets
 the refusal. A native or WASM start or reload that faults in the installed version's own code — or that the saved
-configuration blocks, lacking a field that version requires and gives no default for — writes no install marker at all:
-the instance's health reads *Faulted* with that reason, and the replica's recovery sweep re-attempts the start every
-`Plugins:InstanceSweepInterval`. A peer applying an install applied from the generation writes no marker, and points at
-the instance's health on that replica with a warning when an activation that ran did not succeed; one that never ran
-only logs.
+configuration blocks, lacking a field that version requires and gives no default for — can leave no install marker
+(see [the table of an install's
+outcome](../architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help)).
+The instance's health reads *Faulted* with that reason, and the replica's recovery sweep re-attempts the start every
+`Plugins:InstanceSweepInterval`. A peer applying an install applied from the generation writes no *Requires restart* and
+no *Rejected* marker, and points at the instance's health on that replica with a
+warning when an activation that ran did not succeed; one that never ran only logs.
 
 A type with no installation record is refused and its files are removed. When `Plugins:CustomPluginsDirectory`
 separates the install root from the image's own directory, the boot scan loads nothing for a type that has directories
