@@ -373,8 +373,9 @@ verification of the build against its declaration, and the manifest's selection 
 a kept verification refusal is per process, and `plugin_failed` and `factory_failed` are among the judging codes, so a
 restart is not a promise. A reload that the judgement refuses before it stops the instance leaves the old copy running
 until that copy stops for any reason; its next start is at the new version and meets the kept refusal. When the
-judgement could not reach a pool, the old copy is stopped and the new copy's start meets the verdict: the answer is
-*Rejected* and no copy runs. One classifier reads the activation both lanes build, so a WASM start that fails in a host
+judgement could not reach a pool or was not answered within its budget, the old copy is stopped and the new copy's start
+verifies the type again: the answer depends on that verification, and it is *Rejected* with no copy running when the
+start meets the verdict. One classifier reads the activation both lanes build, so a WASM start that fails in a host
 step, a native start or reload that finds the pool lost (`pool_not_running`, `session_ended`) or whose verification
 describe overran its budget (`deadline_exceeded`) and a native version whose alert subscribers answered after restart
 all read *Requires restart*. The pool describes the workflow blocks, workflow triggers and alert subscribers of a native
@@ -399,9 +400,11 @@ the pooled parts registrar builds a factory for each; the replica compares them 
 changed shape, a dropped block and a new id all take effect at once. When the activation's calls answered at the target
 and no host failure cut it short, one registry write after them replaces the plugin's block set and the ledger records
 the blocks at the new version, so the swap leaves no part kind behind. Otherwise the blocks stay until an activation of
-the version that succeeds or the next boot (`blocks not swapped: <reason>`). A host failure or a call that fails with
-the pool lost fails the activation, and the badge names that call. A call that fails in the version's own code leaves no
-badge, because it reads no outcome; the plugin's replica outcome (`blocks not swapped: <reason>`) and the log name it.
+the version that succeeds or the next boot (`blocks not swapped: <reason>`). A host failure or a call that did not
+succeed fails the activation, and the badge names the host failure or the first failed call, unless every failed call
+failed in the version's own code. A lost pool, a describe that overran its budget and a host failure are not the
+version's own and leave the badge. A failure in the version's own code leaves no badge when it is the only kind, because
+the activation then reads no outcome; the plugin's replica outcome (`blocks not swapped: <reason>`) and the log name it.
 Until an activation of the version succeeds or the backend starts, the type's blocks, triggers and alert subscribers
 keep running the code of the version before from its directory while the type list shows the new version, and the log
 line and the replica's outcome name the version that was not activated, not the one still running. A swap that the

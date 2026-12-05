@@ -57,7 +57,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         SetConfig();
         manager = ManagerListing();
 
-        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
+        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
 
         RequireOk(result);
         manager.IsInstanceRunning(_instanceId).Should().BeTrue();
@@ -74,7 +74,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         manager = ManagerListing();
         await rig.LoseReplica();
 
-        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
+        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
 
         var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
         failed.Reason.Should().Contain(PooledPlugin.PoolNotRunningMessage).And.NotContain("cannot run in the pool");
@@ -138,7 +138,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         SetConfig();
         manager = NewManager(pooledTypes: TypesWhoseStartFails(PooledCallFailures.DescribeOverran(FixtureTypeId, PooledTypeVerification.DescribeBudget)));
 
-        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
+        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
 
         var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
         failed.Version.Should().BeNull("an overrun is not the version's own failure");
@@ -157,7 +157,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         SetConfig();
         manager = NewManager(pooledTypes: TypesWhoseStartFails(PooledCallFailures.PoolEndedDuringVerification(FixtureTypeId)));
 
-        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
+        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
 
         var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
         failed.Version.Should().BeNull();

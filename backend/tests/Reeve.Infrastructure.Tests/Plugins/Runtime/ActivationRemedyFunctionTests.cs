@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Xunit;
 
@@ -276,6 +277,12 @@ public sealed class ActivationRemedyFunctionTests
     [Fact]
     public void A_native_start_that_met_no_pool_needs_a_restart() =>
         Classify(Ran(RegOk(), Start(new CallResult.Failed("The pool process that ran this plugin is not running.", null))))
+            .Remedy.Should().Be(ActivationRemedy.Restart);
+
+    [Fact]
+    public void A_native_start_whose_describe_overran_its_budget_needs_a_restart() =>
+        Classify(Ran(RegOk(), Start(new CallResult.Failed(
+                PooledCallFailures.DescribeOverran("zwave", PooledTypeVerification.DescribeBudget).Message, null))))
             .Remedy.Should().Be(ActivationRemedy.Restart);
 
     [Fact]

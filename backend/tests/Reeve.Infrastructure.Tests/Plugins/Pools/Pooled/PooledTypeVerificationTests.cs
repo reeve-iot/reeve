@@ -3,6 +3,7 @@ using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Reeve.Application.Auditing;
 using Reeve.Infrastructure.Automations;
@@ -33,11 +34,17 @@ public sealed class PooledTypeVerificationTests
 
     public PooledTypeVerificationTests()
     {
-        var provider = new ServiceCollection().AddSingleton(audit).BuildServiceProvider();
-        verification = new PooledTypeVerification(
-            TimeProvider.System, () => records, provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<PooledTypeVerification>.Instance);
-        verification.Refused += raised.Add;
+        verification = BuildVerification(TimeProvider.System);
         pool.Answer(Described(PooledFactories.MinimalDeclaration));
+    }
+
+    private PooledTypeVerification BuildVerification(TimeProvider clock)
+    {
+        var provider = new ServiceCollection().AddSingleton(audit).BuildServiceProvider();
+        var built = new PooledTypeVerification(
+            clock, () => records, provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<PooledTypeVerification>.Instance);
+        built.Refused += raised.Add;
+        return built;
     }
 
     [Fact]
@@ -200,6 +207,32 @@ public sealed class PooledTypeVerificationTests
             () => verification.EnsureAsync(replica, Source(PooledFactories.MinimalDeclaration), CancellationToken.None)).GuardedAsync("the overrun");
         pool.Answer(Described(PooledFactories.MinimalDeclaration));
         await verification.EnsureAsync(replica, Source(PooledFactories.MinimalDeclaration), CancellationToken.None).GuardedAsync("the verification after the overrun");
+
+        overran.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
+        overran.Message.Should().Contain(TypeId).And.Contain("30 s").And.NotContain("not running");
+        PooledCallFailures.MetNoPool(overran).Should().BeFalse();
+        PooledCallFailures.CarriesNoVersion(overran).Should().BeTrue();
+        overran.IsVerificationVerdict.Should().BeFalse();
+        pool.Requests.Should().HaveCount(2);
+        raised.Should().BeEmpty();
+        records.Occurrences.ForType(TypeId).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_describe_that_the_budget_timer_cancelled_is_the_same_overrun_and_keeps_nothing()
+    {
+        var clock = new FakeTimeProvider();
+        var timed = BuildVerification(clock);
+        var replica = pool.Publish();
+        pool.HoldUntilCancelled();
+
+        var describing = timed.EnsureAsync(replica, Source(PooledFactories.MinimalDeclaration), CancellationToken.None);
+        await pool.WaitForRequestAsync().GuardedAsync("the describe request");
+        describing.IsCompleted.Should().BeFalse("the budget has not elapsed");
+        clock.Advance(PooledTypeVerification.DescribeBudget);
+        var overran = await Assert.ThrowsAsync<PooledPluginCallException>(() => describing).GuardedAsync("the overrun");
+        pool.Answer(Described(PooledFactories.MinimalDeclaration));
+        await timed.EnsureAsync(replica, Source(PooledFactories.MinimalDeclaration), CancellationToken.None).GuardedAsync("the verification after the overrun");
 
         overran.Code.Should().Be(PoolCallCodes.DeadlineExceeded);
         overran.Message.Should().Contain(TypeId).And.Contain("30 s").And.NotContain("not running");
@@ -591,6 +624,7 @@ public sealed class PooledTypeVerificationTests
         private readonly Lock gate = new();
         private readonly List<DescribeTypeRequest> requests = [];
         private readonly TaskCompletionSource requested = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private CancellationTokenSource heldCall = new();
         private Func<Task<PluginTypeDescriptor>> next = () => throw new InvalidOperationException("The scripted pool has no answer.");
 
         public IReadOnlyList<DescribeTypeRequest> Requests
@@ -613,6 +647,13 @@ public sealed class PooledTypeVerificationTests
 
         public void AnswerWhen(Task<PluginTypeDescriptor> answer) => next = () => answer;
 
+        public void HoldUntilCancelled() =>
+            next = async () =>
+            {
+                await Task.Delay(Timeout.Infinite, heldCall.Token).ConfigureAwait(false);
+                throw new InvalidOperationException("The held call was not cancelled.");
+            };
+
         public void Fail(PoolCallException exception) => next = () => Task.FromException<PluginTypeDescriptor>(exception);
 
         public async Task<TResponse> CallAsync<TRequest, TResponse>(
@@ -632,6 +673,7 @@ public sealed class PooledTypeVerificationTests
 
             requested.TrySetResult();
 
+            heldCall = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             return (TResponse)(object)await next().ConfigureAwait(false);
         }
     }
