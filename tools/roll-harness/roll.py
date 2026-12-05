@@ -68,8 +68,41 @@ def sh(args: list[str], check: bool = True, input_text: str | None = None, timeo
 REDIS_CLI_SCRIPT = 'REDISCLI_AUTH="$(cat /run/secrets/redis_password)" exec redis-cli -e "$@"'
 
 
-def old_image_reference(pair: dict[str, str]) -> str:
-    return f"{os.environ['BACKEND_IMAGE']}:{pair['old_version']}"
+def old_image_reference(base: str, pair: dict[str, str]) -> str:
+    return f"{base}:{pair['old_version']}"
+
+
+def check_redis_script_runs(script: str, failures: list[str]) -> None:
+    sentinel = "sentinel-redis-password"
+    caller = ["--pattern", "k:*", "it's \"quoted\" and spaced", "0"]
+    work = tempfile.mkdtemp()
+    try:
+        record = os.path.join(work, "record")
+        stubs = {
+            "cat": f"#!/bin/sh\nprintf '%s' '{sentinel}'\n",
+            "redis-cli": f"#!/bin/sh\n{{ printf '%s\\n' \"$REDISCLI_AUTH\"; for a in \"$@\"; do printf '%s\\n' \"$a\"; done; }} > '{record}'\n",
+        }
+        for name, body in stubs.items():
+            path = os.path.join(work, name)
+            with open(path, "w") as handle:
+                handle.write(body)
+            os.chmod(path, 0o755)
+        result = subprocess.run(["sh", "-c", script, "redis-cli", *caller], capture_output=True, text=True,
+                                env={"PATH": f"{work}:/usr/bin:/bin"})
+        if result.returncode != 0 or not os.path.exists(record):
+            failures.append(f"the Redis script did not run its redis-cli: {result.returncode} {result.stderr.strip()}")
+            return
+        with open(record) as handle:
+            seen = handle.read().split("\n")[:-1]
+        auth, arguments = seen[0], seen[1:]
+        if arguments != ["-e", *caller]:
+            failures.append(f"redis-cli saw {arguments!r}, wanted -e first and the caller's arguments intact")
+        if auth != sentinel:
+            failures.append("redis-cli did not get the password in REDISCLI_AUTH")
+        if any(sentinel in argument for argument in arguments):
+            failures.append("the Redis password reached redis-cli's arguments")
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
 
 
 def until(what: str, predicate, timeout: float, interval: float = 2.0):
@@ -580,7 +613,7 @@ def main(argv: list[str]) -> int:
         parser.error("BACKEND_IMAGE (the registry path of the backend image, no tag) must be set")
     workdir = tempfile.mkdtemp(prefix="roll-")
     candidate = f"reeve-roll-candidate:{args.project}"
-    old_image = old_image_reference(pair)
+    old_image = old_image_reference(os.environ["BACKEND_IMAGE"], pair)
     stack = Stack(args.project, workdir, {r: old_image for r in REPLICAS})
     run = Run(stack, pair, workdir)
     run.out = args.out
@@ -645,8 +678,7 @@ def self_test() -> int:
         if "__" in text:
             failures.append(f"{plugin} keeps a placeholder")
         json.loads(text)
-    os.environ["BACKEND_IMAGE"] = "r/b"
-    if old_image_reference({"old_tag": "v1.1.0", "old_version": "1.1.0"}) != "r/b:1.1.0":
+    if old_image_reference("r/b", {"old_tag": "v1.1.0", "old_version": "1.1.0"}) != "r/b:1.1.0":
         failures.append("the old image reference is not the version without the v")
     probe = Stack("t", "/nonexistent", {r: "i" for r in REPLICAS})
     probe.secret_env = {"ROLL_SECRET_REDIS_PASSWORD": "sentinel-redis-password"}
@@ -676,9 +708,12 @@ def self_test() -> int:
     for command in formed:
         if "sentinel-redis-password" in " ".join(command):
             failures.append("the Redis password is on the command line")
-        script = command[command.index("-c") + 1] if "-c" in command else ""
-        if "redis-cli -e " not in script or "/run/secrets/redis_password" not in script:
-            failures.append("the Redis command carries no -e or does not read the secret file inside the container")
+    tails = [command[command.index("-c") + 2:] for command in formed if "-c" in command]
+    if tails != [["redis-cli", "--scan", "--pattern", "k:*"], ["redis-cli", "EVAL", "return 1", "0"]]:
+        failures.append(f"the arguments after the Redis script are not redis-cli and the caller's arguments: {tails!r}")
+    scripts = [command[command.index("-c") + 1] for command in formed if "-c" in command]
+    if scripts:
+        check_redis_script_runs(scripts[0], failures)
     refusing = Stack("t", "/nonexistent", {})
     refusing.call = lambda *args, **kwargs: (400, {"title": "refused"})
     try:

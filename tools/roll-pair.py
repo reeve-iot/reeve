@@ -205,7 +205,7 @@ def run(argv: list[str]) -> int:
             image = image_reference(os.environ["BACKEND_IMAGE"], pair)
             if not image_exists(image):
                 raise Refusal(f"old build image {image} is not in the registry; "
-                              f"release {pair['old_tag']} was never published")
+                              "the reference could not be pulled")
     except Refusal as exc:
         print(f"roll-pair: refused: {exc}", file=sys.stderr)
         return 1
@@ -279,6 +279,10 @@ def self_test() -> int:
             for key, value in (want or {}).items():
                 if got.get(key) != value:
                     failures.append(f"{name}: {key}={got.get(key)!r}, wanted {value!r}")
+            if code == 0 and got["mode"] != "none":
+                want_image = f"r/b:{got['old_tag'][1:]}"
+                if image_reference("r/b", got) != want_image:
+                    failures.append(f"{name}: image reference is {image_reference('r/b', got)!r}, wanted {want_image!r}")
             for tag_name, _ in tags:
                 sh("tag", "-d", tag_name)
             sh("checkout", "-q", "-f", "main")
@@ -316,13 +320,6 @@ def self_test() -> int:
         expect("a proof roll-from on a tag run is refused", {"ROLL_TAG": "v1.2.0-rc.1", "ROLL_OLD_REF": "v1.1.0", "ROLL_FROM_OVERRIDE": "1.1.0"}, "v1.2.0-rc.1", 1)
         expect("a malformed proof roll-from exits 64", {"ROLL_OLD_REF": "v1.1.0", "ROLL_FROM_OVERRIDE": "1.1"}, "main", 64)
         expect("no release below is refused", {"ROLL_TAG": "v1.0.0"}, "v1.0.0", 1)
-
-    for base, pair, want in (
-            ("ghcr.io/o/backend", {"old_tag": "v1.1.0", "old_version": "1.1.0"}, "ghcr.io/o/backend:1.1.0"),
-            ("r/b", {"old_tag": "v2.0.1", "old_version": "2.0.1"}, "r/b:2.0.1")):
-        got = image_reference(base, pair)
-        if got != want:
-            failures.append(f"image reference of {pair['old_tag']} is {got!r}, wanted {want!r}")
 
     for failure in failures:
         print(f"roll-pair self-test FAIL: {failure}", file=sys.stderr)
