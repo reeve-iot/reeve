@@ -5,6 +5,12 @@ namespace Reeve.Tests.Shared;
 
 internal static class TestBuildOutput
 {
+#if DEBUG
+    public const string Configuration = "Debug";
+#else
+    public const string Configuration = "Release";
+#endif
+
     public static readonly string FixtureTargetFramework = Metadata("ReeveSdkTargetFramework");
 
     private static string Metadata(string key) =>

@@ -21,7 +21,6 @@ namespace Reeve.Api.IntegrationTests.MultiReplicaPlugins;
 [Collection("IntegrationTests")]
 public sealed class PluginInstanceCrossReplicaApiTests : IAsyncLifetime
 {
-
     private const string PluginTypeId = "hello-world";
     private const string Version = "1.0.0";
 

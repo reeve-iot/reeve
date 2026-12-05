@@ -565,7 +565,7 @@ public sealed class WorkloadNetworkParameterReseedApiTests : IAsyncLifetime
         db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
             Guid.NewGuid(), repoId, "1.1.0", DateTimeOffset.UtcNow,
             BuildManifest(sha, declareUserNamespace, "1.1.0"),
-            "https://github.com/octocat/targeted/releases/download/v1.1.0/HelloWorldPlugin.dll",
+            $"https://github.com/octocat/targeted/releases/download/v1.1.0/{HelloWorldManifest.DllAssetName}",
             sha, isYanked: false, DateTimeOffset.UtcNow));
         await db.SaveChangesAsync();
     }

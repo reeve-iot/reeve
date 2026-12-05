@@ -76,7 +76,7 @@ public sealed class PluginPermissionsApiTests : IDisposable
             TestAuthHandler.UserId, clock.UtcNow, null));
         db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
             Guid.NewGuid(), repoId, version, clock.UtcNow, manifest,
-            "https://github.com/octocat/perm-plugin/releases/download/v1.0.0/HelloWorldPlugin.dll",
+            $"https://github.com/octocat/perm-plugin/releases/download/v1.0.0/{HelloWorldManifest.DllAssetName}",
             sha, isYanked: false, clock.UtcNow));
         await db.SaveChangesAsync();
         return (repoId, version, dllBytes);
@@ -207,7 +207,7 @@ public sealed class PluginPermissionsApiTests : IDisposable
             });
             db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
                 Guid.NewGuid(), repoId, "2.0.0", clock.UtcNow, manifestV2,
-                "https://github.com/octocat/perm-plugin/releases/download/v2.0.0/HelloWorldPlugin.dll",
+                $"https://github.com/octocat/perm-plugin/releases/download/v2.0.0/{HelloWorldManifest.DllAssetName}",
                 sha, isYanked: false, clock.UtcNow));
             await db.SaveChangesAsync();
         }
@@ -252,7 +252,7 @@ public sealed class PluginPermissionsApiTests : IDisposable
                     permissions = new[] { PluginPermissions.DevicesRead, PluginPermissions.ScenesControl },
                     declared = HelloWorldManifest.Section(),
                 }),
-                "https://github.com/octocat/perm-plugin/releases/download/v2.0.0/HelloWorldPlugin.dll",
+                $"https://github.com/octocat/perm-plugin/releases/download/v2.0.0/{HelloWorldManifest.DllAssetName}",
                 sha, isYanked: false, clock.UtcNow));
             await db.SaveChangesAsync();
         }

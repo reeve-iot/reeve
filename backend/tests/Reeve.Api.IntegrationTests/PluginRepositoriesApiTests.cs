@@ -198,7 +198,7 @@ public sealed class PluginRepositoriesApiTests : IDisposable
                 "1.0.0",
                 clock.UtcNow,
                 manifest,
-                "https://github.com/octocat/Hello-World/releases/download/v1.0.0/HelloWorldPlugin.dll",
+                $"https://github.com/octocat/Hello-World/releases/download/v1.0.0/{HelloWorldManifest.DllAssetName}",
                 "00000000000000000000000000000000000000000000000000000000000000aa",
                 isYanked: false,
                 clock.UtcNow);
@@ -817,8 +817,8 @@ public sealed class PluginRepositoriesApiTests : IDisposable
         const string releasesPath = "/repos/octocat/Plugins/releases";
         const string manifest1Url = "https://release-assets.githubusercontent.com/fixture/1.0.0/reeve-plugin.json";
         const string manifest2Url = "https://release-assets.githubusercontent.com/fixture/2.0.0/reeve-plugin.json";
-        const string dll1Url = "https://release-assets.githubusercontent.com/fixture/1.0.0/HelloWorldPlugin.dll";
-        const string dll2Url = "https://release-assets.githubusercontent.com/fixture/2.0.0/HelloWorldPlugin.dll";
+        const string dll1Url = $"https://release-assets.githubusercontent.com/fixture/1.0.0/{HelloWorldManifest.DllAssetName}";
+        const string dll2Url = $"https://release-assets.githubusercontent.com/fixture/2.0.0/{HelloWorldManifest.DllAssetName}";
         const string sha1 = "1111111111111111111111111111111111111111111111111111111111111111";
         const string sha2 = "2222222222222222222222222222222222222222222222222222222222222222";
 

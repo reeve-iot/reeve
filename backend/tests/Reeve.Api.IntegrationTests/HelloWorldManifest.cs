@@ -10,7 +10,7 @@ internal static class HelloWorldManifest
     public const string ExportedTypeId = "hello-world";
 
     public static string DllPath { get; } = Path.GetFullPath(Path.Combine(
-        AppContext.BaseDirectory, "..", "..", "..", "..", "..", "..", "examples", "HelloWorldPlugin", "bin", BuildConfiguration, TestBuildOutput.FixtureTargetFramework, DllAssetName));
+        AppContext.BaseDirectory, "..", "..", "..", "..", "..", "..", "examples", "HelloWorldPlugin", "bin", TestBuildOutput.Configuration, TestBuildOutput.FixtureTargetFramework, DllAssetName));
 
     public static string SectionJson { get; } = DeclaredManifests.Section(DllPath, ExportedTypeId).ToJsonString();
 
@@ -34,10 +34,4 @@ internal static class HelloWorldManifest
 
         return manifest.ToJsonString();
     }
-
-#if DEBUG
-    private const string BuildConfiguration = "Debug";
-#else
-    private const string BuildConfiguration = "Release";
-#endif
 }
