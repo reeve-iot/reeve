@@ -780,72 +780,86 @@ public sealed class PluginMeterForwarderTests
     public async Task A_flush_larger_than_one_report_is_split_and_every_report_fits_a_frame()
     {
         const int Sets = 2000;
-        await using var pair = new SessionPair();
-        var received = new List<MetricsReport>();
-        var points = 0;
-        var allArrived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var sessionStillServing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        pair.B.Handle(
-            MetricsTargets.Report,
-            PoolPluginJson.Default.MetricsReport,
-            PoolProtocolJson.Default.PoolEmpty,
-            (report, _, _) =>
-            {
-                lock (received)
+        var pair = new SessionPair();
+        try
+        {
+            var received = new List<MetricsReport>();
+            var points = 0;
+            var allArrived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var sessionStillServing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            pair.B.Handle(
+                MetricsTargets.Report,
+                PoolPluginJson.Default.MetricsReport,
+                PoolProtocolJson.Default.PoolEmpty,
+                (report, _, _) =>
                 {
-                    received.Add(report);
-                    points += report.Points.Count;
-                    if (points >= Sets)
+                    lock (received)
                     {
-                        allArrived.TrySetResult();
+                        received.Add(report);
+                        points += report.Points.Count;
+                        if (points >= Sets)
+                        {
+                            allArrived.TrySetResult();
+                        }
+
+                        if (points > Sets)
+                        {
+                            sessionStillServing.TrySetResult();
+                        }
                     }
 
-                    if (points > Sets)
-                    {
-                        sessionStillServing.TrySetResult();
-                    }
+                    return Task.FromResult(new PoolEmpty());
+                });
+            await pair.StartAsync();
+            using var caller = new GatedPoolCaller(pair.A, pair.TimeA);
+            var time = new ObservedTimeProvider();
+            var logs = new RecordingLoggerFactory();
+            var forwarder = new PluginMeterForwarder(caller, time, logs.CreateLogger("test"));
+            try
+            {
+                forwarder.Start();
+                var meter = new Meter("Reeve.Plugins.Test." + Guid.NewGuid().ToString("N"));
+                var counter = meter.CreateCounter<int>("c");
+                var keys = Enumerable.Range(0, MetricsWireLimits.MaxTagsPerSet)
+                    .Select(number => number.ToString("D2", CultureInfo.InvariantCulture) + new string('ж', MetricsWireLimits.MaxTagKeyLength - 2))
+                    .ToArray();
+                for (var set = 0; set < Sets; set++)
+                {
+                    var value = set.ToString("D4", CultureInfo.InvariantCulture) + new string('é', MetricsWireLimits.MaxTagValueLength - 4);
+                    counter.Add(1, keys.Select(key => new KeyValuePair<string, object?>(key, value)).ToArray());
                 }
 
-                return Task.FromResult(new PoolEmpty());
-            });
-        await pair.StartAsync();
-        using var caller = new GatedPoolCaller(pair.A, pair.TimeA);
-        var time = new ObservedTimeProvider();
-        var logs = new RecordingLoggerFactory();
-        await using var forwarder = new PluginMeterForwarder(caller, time, logs.CreateLogger("test"));
-        forwarder.Start();
-        var meter = new Meter("Reeve.Plugins.Test." + Guid.NewGuid().ToString("N"));
-        var counter = meter.CreateCounter<int>("c");
-        var keys = Enumerable.Range(0, MetricsWireLimits.MaxTagsPerSet)
-            .Select(number => number.ToString("D2", CultureInfo.InvariantCulture) + new string('ж', MetricsWireLimits.MaxTagKeyLength - 2))
-            .ToArray();
-        for (var set = 0; set < Sets; set++)
-        {
-            var value = set.ToString("D4", CultureInfo.InvariantCulture) + new string('é', MetricsWireLimits.MaxTagValueLength - 4);
-            counter.Add(1, keys.Select(key => new KeyValuePair<string, object?>(key, value)).ToArray());
+                await time.WhenTimerCreated(MetricsWireLimits.FlushInterval).WaitAsync(HangGuard);
+                time.Advance(MetricsWireLimits.FlushInterval);
+                await Task.WhenAny(allArrived.Task, forwarder.Stopped, logs.WaitForAsync(entry => entry.Level >= LogLevel.Warning)).WaitAsync(HangGuard);
+
+                List<MetricsReport> reports;
+                lock (received)
+                {
+                    reports = [.. received];
+                }
+
+                logs.Entries.Where(entry => entry.Level >= LogLevel.Warning).Should().BeEmpty();
+                forwarder.Stopped.IsCompleted.Should().BeFalse();
+                reports.Should().HaveCountGreaterThan(1);
+                reports.Sum(report => report.Points.Count).Should().Be(Sets);
+                reports.Sum(report => report.Dropped).Should().Be(0);
+                reports.Select(report => JsonSerializer.SerializeToUtf8Bytes(report, PoolPluginJson.Default.MetricsReport).Length)
+                    .Should().OnlyContain(length => length <= MetricsWireLimits.MaxReportBytes);
+                counter.Add(1, new KeyValuePair<string, object?>(keys[0], "after"));
+                time.Advance(MetricsWireLimits.FlushInterval);
+                await sessionStillServing.Task.WaitAsync(HangGuard);
+                meter.Dispose();
+            }
+            finally
+            {
+                await forwarder.DisposeAsync().AsTask().WaitAsync(HangGuard);
+            }
         }
-
-        await time.WhenTimerCreated(MetricsWireLimits.FlushInterval).WaitAsync(HangGuard);
-        time.Advance(MetricsWireLimits.FlushInterval);
-        await Task.WhenAny(allArrived.Task, forwarder.Stopped, logs.WaitForAsync(entry => entry.Level >= LogLevel.Warning)).WaitAsync(HangGuard);
-
-        List<MetricsReport> reports;
-        lock (received)
+        finally
         {
-            reports = [.. received];
+            await pair.DisposeAsync().AsTask().WaitAsync(HangGuard);
         }
-
-        logs.Entries.Where(entry => entry.Level >= LogLevel.Warning).Should().BeEmpty();
-        forwarder.Stopped.IsCompleted.Should().BeFalse();
-        reports.Should().HaveCountGreaterThan(1);
-        reports.Sum(report => report.Points.Count).Should().Be(Sets);
-        reports.Sum(report => report.Dropped).Should().Be(0);
-        reports.Select(report => JsonSerializer.SerializeToUtf8Bytes(report, PoolPluginJson.Default.MetricsReport).Length)
-            .Should().OnlyContain(length => length <= MetricsWireLimits.MaxReportBytes);
-        counter.Add(1, new KeyValuePair<string, object?>(keys[0], "after"));
-        time.Advance(MetricsWireLimits.FlushInterval);
-        await sessionStillServing.Task.WaitAsync(HangGuard);
-        meter.Dispose();
     }
 
     [Fact]
