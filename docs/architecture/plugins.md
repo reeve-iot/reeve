@@ -3192,7 +3192,9 @@ architecture rests on three rules.
   schema embedded in the tool; the schema cannot express uniqueness, cross-field or path-policy rules, so the
   parser is the authority for those. `validate` runs the tool's own pre-flight over manifest and DLL through a
   metadata-only load context (code only the tool carries; the host runs none of it) and refuses a `declared`
-  section the install refuses, or a built manifest without one (`declaration_missing`); unless `--metadata-only` is
+  section the install refuses, or a built manifest without one (`declaration_missing`; a manifest is built when it
+  names `builds` or its `sha256` is not the placeholder, and one with the placeholder and no `builds` is a source
+  manifest wherever it lies, which passes without the section); unless `--metadata-only` is
   given it then loads the plugin in the tool's own process and compares the section with the code, so only
   `--metadata-only` runs no plugin code. Nothing uploads, and it
   grades the floor of the selected build.

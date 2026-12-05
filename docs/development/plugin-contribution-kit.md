@@ -126,13 +126,16 @@ reeve-plugindev validate \
     --dll ./bin/Debug/net11.0/Reeve.Plugins.MyWeatherInput.dll
 ```
 
-Pass the manifest the build wrote beside the DLL, which carries the `declared` section, or the manifest `pack`
-wrote. The validator runs the manifest through the parser the backend's install uses, then the
+To learn what an install will say, validate the manifest `pack` wrote (Step 5), which names `builds` and carries
+the `declared` section. The validator runs the manifest through the parser the backend's install uses, then the
 tool's `MetadataLoadContext`-based pre-flight, so "passes locally" for that manifest implies that the install
-accepts it and that the build matches it. A built manifest without a `declared` section is refused as
-`declaration_missing`, as a host refuses it. The source manifest, `./reeve-plugin.json`, passes without the section
-and the tool says on standard error that the build or `pack` adds it: a pass for the source manifest does not
-imply that the release is accepted. A source manifest's placeholder `sha256`
+accepts it and that the build matches it. A built manifest, one that names `builds` or whose `sha256` is not the
+placeholder `REPLACED_BY_CI`, without a `declared` section is refused as `declaration_missing`, as a host refuses it.
+A manifest that still carries the placeholder and no `builds` is a source manifest, wherever it lies, and that
+includes the copy the build writes beside the DLL, because `declare` leaves the placeholder as it is. For a source
+manifest `validate` checks the manifest against the code and passes without the section, and the tool says on
+standard error that the build or `pack` adds it: a pass for a source manifest does not imply that the release is
+accepted. A source manifest's placeholder `sha256`
 (`REPLACED_BY_CI`) is replaced by the hash of `--dll` before the parse. A `declared` section the install refuses is
 refused in both modes. By default the tool also loads the plugin in its own process, describes it and compares the
 result with the section (`declaration_mismatch`, `declaration_failed`); add `--metadata-only` to run no plugin code.

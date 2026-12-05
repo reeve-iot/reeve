@@ -157,20 +157,20 @@ internal static class ValidateCommand
         switch (result)
         {
             case PreflightValidationResult.Success:
-                if (DeclarationJudgement(document!, isSource) is { } refusedByInstall)
+                var sourceWithoutDeclaration = isSource && document!.Declared is null && document.DeclaredProblem is null;
+                if (sourceWithoutDeclaration)
+                {
+                    Console.Error.WriteLine(
+                        "The manifest has no declared section. pack or the build writes it, and a host refuses a release without it.");
+                }
+                else if (DeclarationJudgement(document!) is { } refusedByInstall)
                 {
                     log.LogWarning("Declaration rejected: {Code} — {Details}", refusedByInstall.Code, string.Join("; ", refusedByInstall.Details));
                     Console.WriteLine(JsonSerializer.Serialize(refusedByInstall));
                     return 3;
                 }
 
-                if (isSource && document!.Declared is null)
-                {
-                    Console.Error.WriteLine(
-                        "The manifest has no declared section. pack or the build writes it, and a host refuses a release without it.");
-                }
-
-                if (!parsed.ContainsKey("metadata-only") && DeclarationRefusal(dllPath, manifest.PluginTypeId, document.Declared) is { } refusedByDeclaration)
+                if (!parsed.ContainsKey("metadata-only") && DeclarationRefusal(dllPath, manifest.PluginTypeId, document!.Declared) is { } refusedByDeclaration)
                 {
                     log.LogWarning("Declaration rejected: {Code} — {Details}", refusedByDeclaration.Code, string.Join("; ", refusedByDeclaration.Details));
                     Console.WriteLine(JsonSerializer.Serialize(refusedByDeclaration));
@@ -193,13 +193,8 @@ internal static class ValidateCommand
     internal const string DeclarationMismatch = "declaration_mismatch";
     internal const string DeclarationFailed = "declaration_failed";
 
-    private static PreflightValidationFailure? DeclarationJudgement(PluginRepositoryService.ManifestDocument document, bool isSource)
+    private static PreflightValidationFailure? DeclarationJudgement(PluginRepositoryService.ManifestDocument document)
     {
-        if (isSource && document.Declared is null && document.DeclaredProblem is null)
-        {
-            return null;
-        }
-
         try
         {
             PluginRepositoryService.RefuseDeclarationProblem(document);

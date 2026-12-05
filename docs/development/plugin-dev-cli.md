@@ -75,15 +75,18 @@ reeve-plugindev validate \
 - It runs the manifest through the parser the backend's install uses (`invalid_manifest` and the other install
   reasons), with a source manifest's placeholder `sha256` (`REPLACED_BY_CI`) replaced by the hash of `--dll`. It then
   runs the tool's own pre-flight against the DLL, through `MetadataLoadContext`, so no plugin code executes.
+- It then judges the `declared` section as the install does, in both modes and before the comparison below. A section
+  the backend refuses is rejected with `invalid_declaration` and the backend's reason. A built manifest, one that names
+  `builds` or whose `sha256` is not the placeholder `REPLACED_BY_CI`, without the section is rejected with
+  `declaration_missing`. A source manifest, one with no `builds` and the placeholder `sha256`, wherever it lies,
+  passes without the section and the tool writes one line to standard error: the manifest has no declared section,
+  `pack` or the build writes it, and a host refuses a release without it. The manifest in a build directory is a
+  source manifest until `pack` writes it, because `declare` leaves the placeholder as it is; the install gate's
+  judgement of the declaration is therefore made for the manifest `pack` writes.
 - Unless `--metadata-only` is given, it then loads the plugin's code in this process with the pool host's describer, as
   `declare` does, and compares what the code declares with the manifest's `declared` section. A build `declare` would
   refuse, among them a plugin that uses a host type the tool's SDK does not have (`preflight_host_type_missing`), is
-  rejected with `declaration_failed`. The tool then judges the `declared` section as the install does, in both modes
-  and before the comparison: a section the backend refuses is rejected with `invalid_declaration` and the backend's
-  reason, and a built manifest without the section, one that lists `builds` or carries a real `sha256`, is rejected with
-  `declaration_missing`. A source manifest, with no `builds` and the placeholder `sha256`, that lacks the section
-  passes, and the tool writes one line to standard error: the manifest has no declared section, `pack` or the build
-  writes it, and a host refuses a release without it. A section that differs from the code is rejected with
+  rejected with `declaration_failed`. A section that differs from the code is rejected with
   `declaration_mismatch`, naming the member path of the first difference and no
   value ("The manifest's declaration differs from the code at `factory.displayName`. Pack the plugin again.").
   `--metadata-only` skips the comparison, so no plugin code runs.

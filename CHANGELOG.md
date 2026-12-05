@@ -17,8 +17,9 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
 - `reeve-plugindev declare` writes what a build declares into its manifest's `declared` section, and
   `reeve-plugindev validate` compares the section with the code (`declaration_mismatch`, `declaration_failed`);
   it judges the section as the install does: a section the install refuses is refused as `invalid_declaration`, and a
-  built manifest without it as `declaration_missing`. A source manifest without it passes with a note on standard
-  error.
+  built manifest (one that names `builds` or whose `sha256` is not the placeholder, as the manifest `pack` writes) without
+  it as `declaration_missing`. A source manifest (the placeholder and no `builds`, wherever it lies, the build
+  directory's copy included) without it passes with a note on standard error.
   See [the CLI reference](docs/development/plugin-dev-cli.md#declare-write-what-a-build-declares-into-its-manifest).
 - `reeve-plugindev pack` loads every build with the plugin host's describer and writes the result as the manifest's
   `declared` section. It refuses a build that needs an assembly it does not ship and the plugin host does not provide
