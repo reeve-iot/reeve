@@ -48,4 +48,4 @@ until curl -sf -o /dev/null -m 5 "http://127.0.0.1:${BACKEND_PORT:-5000}/api/aut
 done
 
 echo "==> stack up. Reminder: the shared stack rotates the bootstrap admin password between runs —"
-echo "    POST http://127.0.0.1:5000/api/test/reset restores it to admin123! before a spec run."
+echo "    POST http://127.0.0.1:${BACKEND_PORT:-5000}/api/test/reset restores the default before a spec run."
