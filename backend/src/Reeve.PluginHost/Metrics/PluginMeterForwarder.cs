@@ -1,0 +1,243 @@
+using System.Diagnostics.Metrics;
+using System.Numerics;
+using Microsoft.Extensions.Logging;
+using Reeve.PluginHost.Facade;
+using Reeve.PluginHost.Protocol;
+using Reeve.PluginHost.Protocol.Messages;
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
+
+namespace Reeve.PluginHost.Metrics;
+
+internal sealed partial class PluginMeterForwarder : IAsyncDisposable
+{
+    private const int LoggedNameLength = 512;
+
+    private readonly IPoolCaller caller;
+    private readonly TimeProvider timeProvider;
+    private readonly ILogger logger;
+    private readonly MeterReportBuilder builder;
+    private readonly CancellationTokenSource stopping = new();
+    private MeterListener? listener;
+    private Task loop = Task.CompletedTask;
+
+    public PluginMeterForwarder(IPoolCaller caller, TimeProvider timeProvider, ILogger logger, MeterReportBuilder? builder = null)
+    {
+        this.builder = builder ?? new MeterReportBuilder();
+        this.caller = caller;
+        this.timeProvider = timeProvider;
+        this.logger = logger;
+    }
+
+    public Task Stopped => loop;
+
+    public void Start()
+    {
+        var created = new MeterListener
+        {
+            InstrumentPublished = Publish,
+            MeasurementsCompleted = Complete,
+        };
+        Listen<byte>(created);
+        Listen<short>(created);
+        Listen<int>(created);
+        ListenLong(created);
+        Listen<float>(created);
+        Listen<double>(created);
+        Listen<decimal>(created);
+        listener = created;
+        created.Start();
+        loop = InstanceLoops.Run(RunAsync);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await stopping.CancelAsync().ConfigureAwait(false);
+        listener?.Dispose();
+        try
+        {
+            await loop.ConfigureAwait(false);
+        }
+        finally
+        {
+            stopping.Dispose();
+        }
+    }
+
+    private void ListenLong(MeterListener target) =>
+        target.SetMeasurementEventCallback<long>((_, measurement, tags, state) =>
+        {
+            if (measurement > MetricsWireLimits.MaxExactInteger || measurement < -MetricsWireLimits.MaxExactInteger)
+            {
+                if (state is InstrumentState)
+                {
+                    builder.CountDropped(1);
+                }
+
+                return;
+            }
+
+            Measure(state, measurement, tags);
+        });
+
+    private void Listen<T>(MeterListener target)
+        where T : struct, INumber<T> =>
+        target.SetMeasurementEventCallback<T>((_, measurement, tags, state) => Measure(state, double.CreateTruncating(measurement), tags));
+
+    private void Measure(object? state, double value, ReadOnlySpan<KeyValuePair<string, object?>> tags)
+    {
+        if (state is not InstrumentState instrument)
+        {
+            return;
+        }
+
+        try
+        {
+            builder.Record(instrument, value, tags);
+        }
+        catch (Exception)
+        {
+            builder.CountDropped(1);
+        }
+    }
+
+    private void Publish(Instrument instrument, MeterListener source)
+    {
+        try
+        {
+            var admission = builder.Admit(instrument);
+            if (admission.State is { } state)
+            {
+                source.EnableMeasurementEvents(instrument, state);
+            }
+            else if (admission.Refusal is { } refusal)
+            {
+                LogInstrumentRefused(
+                    logger,
+                    PoolCallLimits.CutTo(instrument.Name, LoggedNameLength),
+                    PoolCallLimits.CutTo(instrument.Meter.Name, LoggedNameLength),
+                    refusal);
+            }
+        }
+        catch (Exception exception)
+        {
+            LogInstrumentFailed(logger, exception);
+        }
+    }
+
+    private void Complete(Instrument instrument, object? state)
+    {
+        if (state is not InstrumentState completed)
+        {
+            return;
+        }
+
+        try
+        {
+            builder.Complete(completed);
+        }
+        catch (Exception exception)
+        {
+            LogInstrumentFailed(logger, exception);
+        }
+    }
+
+    private async Task RunAsync()
+    {
+        var token = stopping.Token;
+        using var timer = new PeriodicTimer(MetricsWireLimits.FlushInterval, timeProvider);
+        try
+        {
+            while (await timer.WaitForNextTickAsync(token).ConfigureAwait(false))
+            {
+                PollObservableInstruments();
+                if (!await SendAsync(builder.Take(), token).ConfigureAwait(false))
+                {
+                    return;
+                }
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+        }
+        catch (Exception exception)
+        {
+            LogLoopFailed(logger, exception);
+        }
+    }
+
+    private void PollObservableInstruments()
+    {
+        try
+        {
+            listener!.RecordObservableInstruments();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        catch (Exception exception)
+        {
+            LogObservableFailed(logger, exception is AggregateException aggregate ? aggregate.InnerExceptions.Count : 1, exception);
+        }
+    }
+
+    private async Task<bool> SendAsync(MeterFlush flush, CancellationToken token)
+    {
+        var options = new PoolCallOptions(Deadline: PoolDeadlines.Call, Owner: PoolOwners.Metrics);
+        while (flush.NextReport() is { } report)
+        {
+            try
+            {
+                await caller.CallAsync(
+                    MetricsTargets.Report,
+                    report.Wire,
+                    PoolPluginJson.Default.MetricsReport,
+                    PoolProtocolJson.Default.PoolEmpty,
+                    options,
+                    token).ConfigureAwait(false);
+                flush.Answered(report);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                return false;
+            }
+            catch (Exception exception)
+            {
+                if (exception is PoolCallException { Code: PoolCallCodes.SessionEnded } or ObjectDisposedException)
+                {
+                    return false;
+                }
+
+                flush.Failed(report);
+                if (exception is PoolCallException call)
+                {
+                    LogReportFailed(logger, call.Code);
+                }
+                else
+                {
+                    LogReportFaulted(logger, exception);
+                }
+            }
+        }
+
+        return true;
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The instrument {Instrument} of the meter {Meter} is not collected: {Reason}.")]
+    private static partial void LogInstrumentRefused(ILogger logger, string instrument, string meter, string reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "An instrument of a plugin meter could not be handled and is not collected.")]
+    private static partial void LogInstrumentFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Failed} observable instrument callbacks failed during the flush; the other callbacks are reported.")]
+    private static partial void LogObservableFailed(ILogger logger, int failed, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A metrics report was not delivered: {Code}. Its measurements are counted as dropped.")]
+    private static partial void LogReportFailed(ILogger logger, string code);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A metrics report was not delivered because of an unexpected error. Its measurements are counted as dropped.")]
+    private static partial void LogReportFaulted(ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The plugin metrics loop failed and reports no more measurements.")]
+    private static partial void LogLoopFailed(ILogger logger, Exception exception);
+}

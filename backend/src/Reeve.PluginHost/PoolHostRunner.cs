@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Reeve.PluginHost.Instances;
+using Reeve.PluginHost.Metrics;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Handshake;
 using Reeve.PluginHost.Protocol.Messages;
@@ -84,6 +85,7 @@ public sealed partial class PoolHostRunner
             });
 
         using var caller = new GatedPoolCaller(session, timeProvider);
+        await using var meters = new PluginMeterForwarder(caller, timeProvider, loggerFactory.CreateLogger<PluginMeterForwarder>());
         await using var instances = new PoolInstanceHost(caller, timeProvider, loggerFactory);
         await using var types = new PoolTypeHost(caller, instances, timeProvider, loggerFactory);
         instances.Register(session);
@@ -98,6 +100,7 @@ public sealed partial class PoolHostRunner
             endpoints.Register(session, types, instances);
         }
 
+        meters.Start();
         var end = await session.RunAsync(cancellationToken).ConfigureAwait(false);
         var sessionEnd = new TeardownClock(PoolInstanceHost.ShutdownBudget, timeProvider);
         await types.CloseAllAsync(sessionEnd).ConfigureAwait(false);
