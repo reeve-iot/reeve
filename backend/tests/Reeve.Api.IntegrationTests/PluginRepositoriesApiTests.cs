@@ -69,7 +69,11 @@ public sealed class PluginRepositoriesApiTests : IDisposable
     {
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        return await db.AuditEntries.AnyAsync(a => a.EventType == "plugin.load.rejected" && a.MetadataJson!.Contains(pluginTypeId));
+        var rejected = await db.AuditEntries
+            .Where(a => a.EventType == "plugin.load.rejected")
+            .Select(a => a.MetadataJson)
+            .ToListAsync();
+        return rejected.Any(metadata => metadata is not null && metadata.Contains(pluginTypeId, StringComparison.Ordinal));
     }
 
     private static async Task<bool> WaitUntilAsync(Func<Task<bool>> condition)
