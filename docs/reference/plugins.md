@@ -15,12 +15,12 @@ manifest, permission, consent and install pipeline.
 
 | Loader | Runtime | Boundary | Use it for |
 |---|---|---|---|
-| `native` | A .NET assembly in a collectible assembly load context | None — in-process, full trust | Arbitrary .NET libraries, native SDKs, raw sockets, in-process speed |
-| `wasm` | A WebAssembly module in an embedded runtime | A real capability sandbox | Community and less-trusted code |
+| `native` | A .NET assembly in a collectible assembly load context in the pool process, a child of the backend | None — full trust, as the backend's operating-system user | Arbitrary .NET libraries, native SDKs, raw sockets |
+| `wasm` | A WebAssembly module in an embedded runtime in the backend | A real capability sandbox | Community and less-trusted code |
 
-Native plugins run with the full trust of the backend process, so the permission model there is defence in depth.
-In the WASM lane an ungranted capability is a host import that returns a wire-level denial, with no in-process
-reflection to escape through.
+Native plugins run with the full trust of the backend's operating-system user, so the permission model there is
+defence in depth. In the WASM lane an ungranted capability is a host import that returns a wire-level denial, with
+no in-process reflection to escape through.
 
 The WASM lane is experimental. No production plugin is built on it, and a release may extend it, change its ABI
 incompatibly or remove it; see
