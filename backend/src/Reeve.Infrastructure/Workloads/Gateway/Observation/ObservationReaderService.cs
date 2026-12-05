@@ -123,7 +123,6 @@ internal sealed class ObservationReaderService : BackgroundService, IObservation
         }
     }
 
-    Task IObservationReaders.PollNowAsync(Guid instanceId, CancellationToken ct) => PollNowAsync(instanceId, ct);
 
     internal long Rounds
     {

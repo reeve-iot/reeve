@@ -232,7 +232,9 @@ manifest's `minBackendVersion` is checked against. The plugin ABI carries its ow
   threw on or that was skipped for a changed plugin load makes the answer incomplete, and so does a wait that ended
   at its timeout, a poll that failed, or a restore that left the plugin at a checkpoint before the owner's position.
   The answer is built from one published status that carries the position it was published with, so a position that
-  already includes a lost or failed frame is never paired with a status that does not know it.
+  already includes a lost or failed frame is never paired with a status that does not know it. A handover whose plugin
+  threw on a frame of its drain is reported incomplete: the drain is judged on a status published after its last
+  delivery, and the end of a drain no longer discards a failure recorded before it.
 - A refused outbound connection of a subject that is no plugin instance raises its `egress.denied` alert. A workflow
   block or alert subscriber of a plugin type, the config flow of a new instance, a WASM trigger, the Matter bridge's
   host services and the OAuth token exchange of a config flow were recorded against an id that is no row of

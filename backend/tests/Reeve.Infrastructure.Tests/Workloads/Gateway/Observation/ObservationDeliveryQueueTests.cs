@@ -222,6 +222,23 @@ public sealed class ObservationDeliveryQueueTests
     }
 
     [Fact]
+    public async Task A_clear_says_whether_it_dropped_work_and_which_generation_stands_after_it()
+    {
+        var queue = Queue();
+        queue.Clear().Stranded.Should().BeFalse("an idle queue drops nothing");
+        queue.TryEnqueue(Entry(1));
+        queue.TryEnqueue(Entry(2));
+        await queue.DequeueAsync(CancellationToken.None);
+
+        var (stranded, generation) = queue.Clear();
+
+        stranded.Should().BeTrue("one item was queued and one was being delivered");
+        generation.Should().Be(queue.Generation);
+        queue.Finished();
+        queue.Clear().Stranded.Should().BeFalse("nothing is left once the delivery ended");
+    }
+
+    [Fact]
     public void Clearing_releases_everything_and_ends_the_overflow_run()
     {
         var process = new ObservationProcessBudget(Large);

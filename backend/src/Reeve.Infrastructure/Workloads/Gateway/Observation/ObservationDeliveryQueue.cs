@@ -145,9 +145,14 @@ internal sealed class ObservationDeliveryQueue(long capacityBytes, ObservationPr
         }
     }
 
-    public void Clear()
+    public (bool Stranded, long Generation) Clear()
     {
-        lock (_lock) ClearLocked();
+        lock (_lock)
+        {
+            var stranded = _items.Count + _taken > 0;
+            ClearLocked();
+            return (stranded, _generation);
+        }
     }
 
     private void ClearLocked()

@@ -73,6 +73,7 @@ internal sealed class ObservationInstanceReader : IAsyncDisposable
     private int _recoverNow;
     private int _ownerHole;
     private (StreamId At, long Generation)? _observerHole;
+    private bool _overflowPending;
 
     private bool _started;
     private bool _pollFaulted;
@@ -158,7 +159,7 @@ internal sealed class ObservationInstanceReader : IAsyncDisposable
 
     internal bool ObserverHolePending
     {
-        get { lock (_drainLock) return _observerHole is not null; }
+        get { lock (_drainLock) return _observerHole is not null || _overflowPending; }
     }
 
     public ObservationReaderStatus Status => Volatile.Read(ref _status);
@@ -208,13 +209,10 @@ internal sealed class ObservationInstanceReader : IAsyncDisposable
             _drainOpenId = null;
             _drainWindow = null;
             _drained = null;
+            if (ending is not null) ClearQueueLocked();
         }
 
-        if (ending is null) return;
-        var stranded = _queue.Outstanding > 0;
-        _queue.Clear();
-        if (stranded) OpenReaderGap(ObservationGapReason.ReaderOverflow);
-        ending.Finish(ObservationDrainOutcome.Released);
+        ending?.Finish(ObservationDrainOutcome.Released);
     }
 
     public void ReportOwnerHole()
@@ -639,15 +637,26 @@ internal sealed class ObservationInstanceReader : IAsyncDisposable
         if (recover) Interlocked.Exchange(ref _recoverNow, 1);
     }
 
+    private void ClearQueueLocked()
+    {
+        var (stranded, generation) = _queue.Clear();
+        if (stranded) _overflowPending = true;
+        if (_observerHole is { } held) _observerHole = (held.At, generation);
+    }
+
     private void OpenObserverHole()
     {
         (StreamId At, long Generation)? hole;
+        bool overflow;
         lock (_drainLock)
         {
             hole = _observerHole;
+            overflow = _overflowPending;
             _observerHole = null;
+            _overflowPending = false;
         }
 
+        if (overflow) OpenReaderGap(ObservationGapReason.ReaderOverflow);
         if (hole is not { } failed || failed.Generation != _queue.Generation) return;
         _follower.OpenGap(ObservationGapReason.ObserverFailed, failed.At);
         ReportGap(ObservationGapReason.ObserverFailed, failed.At);

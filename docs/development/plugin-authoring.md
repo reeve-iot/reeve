@@ -856,7 +856,7 @@ the plugin threw on or skipped is not restored yet. A restore that takes the rep
 the wait: the frames after the checkpoint are read and applied again first. A timeout of zero or less does not wait and
 polls nothing: it answers from the status this replica last published, by the same rule. Otherwise read what you
 translate against, as you would without replication. `GetFreshnessAsync` answers without waiting, from the status last
-published, and its `Complete` is `false` while a frame the plugin threw on is not yet part of a published gap.
+published, and a status published after the plugin threw on a frame is not `Complete`.
 `RequestCheckpointAsync` hints the owner to publish a checkpoint. It is lossy and rate-limited, so calling it in a loop
 costs one write.
 
