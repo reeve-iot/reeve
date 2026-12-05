@@ -65,6 +65,13 @@ public sealed class PluginRepositoriesApiTests : IDisposable
             .FirstOrDefaultAsync();
     }
 
+    private async Task<bool> RejectedAuditExistsAsync(string pluginTypeId)
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        return await db.AuditEntries.AnyAsync(a => a.EventType == "plugin.load.rejected" && a.MetadataJson!.Contains(pluginTypeId));
+    }
+
     private static async Task<bool> WaitUntilAsync(Func<Task<bool>> condition)
     {
         var deadline = DateTime.UtcNow + InstanceStart;
@@ -438,6 +445,7 @@ public sealed class PluginRepositoriesApiTests : IDisposable
             records.Changed -= Observe;
         }
 
+        (await WaitUntilAsync(() => RejectedAuditExistsAsync(impostorTypeId))).Should().BeTrue("the refusal of the type is audited as plugin.load.rejected");
         (await IdentityMismatchAuditAsync()).Should().BeNull("a pooled factory is described by the pool, so no loaded factory can declare another type id");
     }
 

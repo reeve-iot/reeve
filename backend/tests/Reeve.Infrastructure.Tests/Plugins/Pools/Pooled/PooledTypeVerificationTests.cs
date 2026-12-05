@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization.Metadata;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Auditing;
@@ -278,7 +279,7 @@ public sealed class PooledTypeVerificationTests
         await registrar.RegisterBootAsync(CancellationToken.None);
         var held = await rig.Gate.EnterAsync(PooledPartsRig.FixtureTypeId, CancellationToken.None);
 
-        var withdrawing = registrar.WithdrawAsync(PooledPartsRig.FixtureTypeId, first.Version, "refused");
+        var withdrawing = registrar.WithdrawAsync(PooledPartsRig.FixtureTypeId, first.Version, first.AssemblyPath, "refused");
         var second = rig.Owner(parts: PooledPartsRig.Parts(PooledPartsRig.FixtureBlock(EchoId)));
         var reinstall = registrar.Prepare(second, second.Version);
         reinstall.Blocks!.Complete([], null, registrar.CommitMakingCurrent(second, RegistryCommits.Immediate)).Should().NotBeNull();
@@ -299,11 +300,118 @@ public sealed class PooledTypeVerificationTests
         var registrar = rig.Registrar([owner]);
         await registrar.RegisterBootAsync(CancellationToken.None);
 
-        await registrar.WithdrawAsync(PooledPartsRig.FixtureTypeId, owner.Version, "the plugin does not match its manifest").GuardedAsync("the withdrawal");
+        await registrar.WithdrawAsync(PooledPartsRig.FixtureTypeId, owner.Version, owner.AssemblyPath, "the plugin does not match its manifest").GuardedAsync("the withdrawal");
 
         rig.Blocks.Find(EchoId).Should().BeNull();
         rig.Records.Read(PooledPartsRig.FixtureTypeId).Blocks.Should().Be(BlockSwapOutcome.NotSwapped(owner.Version, "the plugin does not match its manifest"));
         await registrar.Withdrawn(PooledPartsRig.FixtureTypeId).GuardedAsync("the recorded withdrawal");
+    }
+
+    [Fact]
+    public async Task A_refusal_reads_the_same_in_the_fault_the_block_failure_and_the_occurrence()
+    {
+        pool.Answer(Described(WithBlock(Block() with { DisplayName = "Changed" })));
+
+        var refused = await Assert.ThrowsAsync<PooledPluginCallException>(
+            () => verification.EnsureAsync(pool.Publish(), Source(WithBlock(Block())), CancellationToken.None)).GuardedAsync("the refusal");
+
+        var refusal = verification.RefusalOf(TypeId)!;
+        refused.Message.Should().Be($"{refusal.Code}: {refusal.Problem}");
+        records.Occurrences.ForType(TypeId).Single().LatestReason.Should().Be(refused.Message);
+        var failure = PooledBlockFailures.Map(refused, EchoId);
+        failure.Should().BeOfType<PooledBlockException>().Which.Message.Should().Be(refused.Message);
+    }
+
+    [Fact]
+    public async Task A_refusal_for_a_describe_answer_that_is_too_large_does_not_read_as_outputs_that_do_not_fit()
+    {
+        pool.Fail(new PoolCallException(PoolCallCodes.ResponseTooLarge, "The answer is larger than one frame."));
+
+        var refused = await Assert.ThrowsAsync<PooledPluginCallException>(
+            () => verification.EnsureAsync(pool.Publish(), Source(PooledFactories.MinimalDeclaration), CancellationToken.None)).GuardedAsync("the refusal");
+
+        var failure = PooledBlockFailures.Map(refused, EchoId);
+        failure.Should().BeOfType<PooledBlockException>();
+        failure.Message.Should().Be(refused.Message).And.NotContain("do not fit");
+    }
+
+    [Fact]
+    public async Task A_pool_that_is_not_running_during_the_verification_does_not_read_as_lost_while_executing()
+    {
+        pool.Fail(new PoolCallException(PoolCallCodes.SessionEnded, "The session ended."));
+
+        var transient = await Assert.ThrowsAsync<PooledPluginCallException>(
+            () => verification.EnsureAsync(pool.Publish(), Source(PooledFactories.MinimalDeclaration), CancellationToken.None)).GuardedAsync("the transient failure");
+
+        var failure = PooledBlockFailures.Map(transient, EchoId);
+        failure.Should().BeOfType<PooledBlockException>();
+        failure.Message.Should().Be(transient.Message).And.NotContain("was lost while the block was executing");
+    }
+
+    [Fact]
+    public async Task A_success_for_another_file_clears_the_refusal_of_the_earlier_one()
+    {
+        var replica = pool.Publish();
+        pool.Answer(Described(WithBlock(Block() with { DisplayName = "Changed" })));
+        await Assert.ThrowsAsync<PooledPluginCallException>(() => verification.EnsureAsync(replica, Source(WithBlock(Block())), CancellationToken.None)).GuardedAsync("the refusal");
+        verification.RefusalOf(TypeId).Should().NotBeNull();
+
+        pool.Answer(Described(WithBlock(Block())));
+        await verification.EnsureAsync(replica, Source(WithBlock(Block()), sha: "replaced"), CancellationToken.None).GuardedAsync("the verification of the replaced file");
+
+        verification.RefusalOf(TypeId).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_failed_audit_write_is_logged_as_a_warning()
+    {
+        var logs = new RecordingLoggerProvider();
+        using var loggers = LoggerFactory.Create(builder => builder.AddProvider(logs).SetMinimumLevel(LogLevel.Trace));
+        var failing = Substitute.For<IAuditWriter>();
+        failing.WriteAsync(Arg.Any<AuditEntry>(), Arg.Any<CancellationToken>()).Returns(Task.FromException(new InvalidOperationException("the store is down")));
+        var provider = new ServiceCollection().AddSingleton(failing).BuildServiceProvider();
+        var auditing = new PooledTypeVerification(
+            TimeProvider.System, () => records, provider.GetRequiredService<IServiceScopeFactory>(), loggers.CreateLogger<PooledTypeVerification>());
+        pool.Answer(Described(WithBlock(Block() with { DisplayName = "Changed" })));
+
+        await Assert.ThrowsAsync<PooledPluginCallException>(() => auditing.EnsureAsync(pool.Publish(), Source(WithBlock(Block())), CancellationToken.None)).GuardedAsync("the refusal");
+
+        logs.Entries.Single(entry => entry.Message.Contains("plugin.load.rejected")).Level.Should().Be(LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task A_refusal_of_the_replaced_owner_leaves_the_new_owner()
+    {
+        using var rig = new PooledPartsRig();
+        var first = rig.Owner(path: "/plugins/first/Fixture.dll", version: "1.0.0", parts: PooledPartsRig.Parts(PooledPartsRig.FixtureBlock(EchoId)));
+        var registrar = rig.Registrar([first]);
+        await registrar.RegisterBootAsync(CancellationToken.None);
+        var second = rig.Owner(path: "/plugins/second/Fixture.dll", version: "2.0.0", parts: PooledPartsRig.Parts(PooledPartsRig.FixtureBlock(EchoId)));
+        registrar.Prepare(second, second.Version).Blocks!.Complete([], null, registrar.CommitMakingCurrent(second, RegistryCommits.Immediate));
+
+        await registrar.WithdrawAsync(PooledPartsRig.FixtureTypeId, first.Version, first.AssemblyPath, "refused for the replaced owner").GuardedAsync("the withdrawal");
+
+        rig.Blocks.Find(EchoId).Should().BeOfType<PooledWorkflowBlockFactory>();
+        registrar.CurrentOf(PooledPartsRig.FixtureTypeId).Should().BeSameAs(second);
+        rig.Records.Read(PooledPartsRig.FixtureTypeId).Blocks.Should().Be(BlockSwapOutcome.Live(second.Version));
+    }
+
+    [Fact]
+    public void A_commit_guarded_by_an_owner_writes_nothing_once_another_owner_is_current()
+    {
+        using var rig = new PooledPartsRig();
+        var first = rig.Owner(path: "/plugins/first/Fixture.dll", version: "1.0.0");
+        var second = rig.Owner(path: "/plugins/second/Fixture.dll", version: "2.0.0");
+        var registrar = rig.Registrar([first]);
+        var written = new List<string>();
+
+        registrar.CommitMakingCurrent(second, RegistryCommits.Immediate)(() => written.Add("second becomes current"));
+        var stale = registrar.CommitWhileCurrent(first, RegistryCommits.Immediate)(() => written.Add("stale write"));
+        var current = registrar.CommitWhileCurrent(second, RegistryCommits.Immediate)(() => written.Add("current write"));
+
+        stale.Should().BeFalse();
+        current.Should().BeTrue();
+        written.Should().Equal("second becomes current", "current write");
     }
 
     private static PluginTypeDescriptor Described(PluginDeclaration declaration) =>

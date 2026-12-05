@@ -81,8 +81,8 @@ internal static class PooledFactories
         new PluginPartsDescriptor([], [], []));
 
     public static PooledScopeRequest ScopeRequest(
-        string pluginTypeId, string assemblyPath, Guid subjectId, IPluginHostServices host, string? version = null) =>
-        new(pluginTypeId, assemblyPath, subjectId, host, MinimalDeclaration, version);
+        string pluginTypeId, string assemblyPath, Guid subjectId, IPluginHostServices host, string? version = null, PluginDeclaration? declaration = null) =>
+        new(pluginTypeId, assemblyPath, subjectId, host, declaration ?? MinimalDeclaration, version);
 
     public static PluginRegistry EmptyRegistry(TimeProvider timeProvider) =>
         new(

@@ -1500,13 +1500,17 @@ example `parts.blocks[1].inputs[0].type`, and no value. A describe that fails wi
 `type_not_found`, `factory_failed`, `preflight_host_type_missing`, `plugin_failed`, `response_too_large` or
 `malformed_response` judges the artifact and refuses the type with the pool's code and text, which names the host types
 the plugin lacks for `preflight_host_type_missing`. The refusal is kept for the type and the hash until the type is
-reinstalled or released: every later use fails with it without a pool call. When it is first kept, it is recorded as the
+reinstalled or released: every later use fails with it without a pool call. A later match for another file of the type
+clears it. The refusal reads `code: text` in the instance's fault, in a block's failure and in the registration
+occurrence, and a block failure keeps that text instead of the texts of an execution that ran out of room or lost its
+pool. When it is first kept, it is recorded as the
 type's registration occurrence as `code: text`, audited as `plugin.load.rejected` with the type and the code, and the
 pooled parts registrar withdraws the type's workflow blocks, trigger types and alert subscribers with the refusal as the
 reason. The withdrawal waits for the type's activation gate in the background, so the refused call, which can be a block
 execution or the open of a scope, never waits for a hot install that holds the gate, and it withdraws only while the owner
-that was refused is still the current owner of the type: a reinstall that registered another owner meanwhile keeps its
-parts. The registry keeps the type's factory, so a listing shows the type with its occurrence until it is reinstalled.
+that was refused, identified by its assembly path and version, is still the current owner of the type: a reinstall that
+registered another owner meanwhile keeps its parts. The registry keeps the type's factory, so a listing shows the type
+with its occurrence until it is reinstalled.
 The instances of the type fault with the refusal's text and the recovery retries them as it retries any start.
 
 A failure that does not judge the artifact keeps nothing: `pool_not_running` (a lost session, a deadline or a pool that

@@ -12,9 +12,11 @@ using Reeve.Infrastructure.Security;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Loading;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Plugins.Declarations;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.Tests.Shared;
 using Xunit;
@@ -24,6 +26,7 @@ namespace Reeve.Infrastructure.Tests.Plugins.Pools;
 public sealed class PooledScopeEndToEndTests : PooledManagerTestBase, IAsyncLifetime
 {
     private const string FixtureTypeId = "pool-fixture";
+    private const string LazyDependencyTypeId = "lazy-dependency";
     private const string SourceId = "fixture-1";
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
@@ -103,8 +106,8 @@ public sealed class PooledScopeEndToEndTests : PooledManagerTestBase, IAsyncLife
         files.Add(notAssembly);
         var missing = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.dll");
 
-        var unloadable = () => OpenAsync(assemblyPath: notAssembly, withEgressGate: true);
-        var unreadable = () => OpenAsync(assemblyPath: missing, withEgressGate: true);
+        var unloadable = () => OpenAsync(assemblyPath: notAssembly, withEgressGate: true, describedAssemblyPath: PoolFixtureAssemblies.PathOf("PluginForPool"));
+        var unreadable = () => OpenAsync(assemblyPath: missing, withEgressGate: true, describedAssemblyPath: PoolFixtureAssemblies.PathOf("PluginForPool"));
 
         (await unloadable.Should().ThrowAsync<PooledPluginCallException>()).Which.Code.Should().Be(PluginCallCodes.AssemblyNotLoadable);
         (await unreadable.Should().ThrowAsync<PooledPluginCallException>()).Which.Code.Should().Be(PluginCallCodes.AssemblyNotLoadable);
@@ -116,27 +119,27 @@ public sealed class PooledScopeEndToEndTests : PooledManagerTestBase, IAsyncLife
     }
 
     [Fact]
-    public async Task A_subscriber_whose_constructor_needs_a_missing_assembly_names_the_subscriber_and_the_assembly()
+    public async Task A_type_whose_registration_needs_a_missing_assembly_is_refused_before_a_scope_opens_naming_the_registration_and_the_assembly()
     {
-        var failure = await ActivateLazySubscriberAsync(dependency: null);
+        var failure = await OpenRefusedLazyPluginAsync(dependency: null);
 
         failure.Code.Should().Be(PluginCallCodes.FactoryFailed);
-        failure.Message.Should().Contain("LazyDependencyAlertSubscriber").And.Contain("Newtonsoft.Json");
+        failure.Message.Should().Contain("LazyDependencyTriggers").And.Contain("Newtonsoft.Json");
         failure.Message.Should().NotContain(Path.DirectorySeparatorChar.ToString());
     }
 
     [Fact]
-    public async Task A_subscriber_whose_constructor_needs_an_assembly_that_is_not_an_image_names_it_without_a_directory()
+    public async Task A_type_whose_registration_needs_an_assembly_that_is_not_an_image_is_refused_naming_it_without_a_directory()
     {
-        var failure = await ActivateLazySubscriberAsync(dependency: "not an assembly"u8.ToArray());
+        var failure = await OpenRefusedLazyPluginAsync(dependency: "not an assembly"u8.ToArray());
 
         failure.Code.Should().Be(PluginCallCodes.FactoryFailed);
-        failure.Message.Should().Contain("LazyDependencyAlertSubscriber").And.Contain("BadImageFormatException").And.Contain("Newtonsoft.Json");
+        failure.Message.Should().Contain("LazyDependencyTriggers").And.Contain("BadImageFormatException").And.Contain("Newtonsoft.Json");
         failure.Message.Should().NotContain(Path.DirectorySeparatorChar.ToString());
         failure.Message.Should().NotContain(Path.GetTempPath());
     }
 
-    private async Task<PooledPluginCallException> ActivateLazySubscriberAsync(byte[]? dependency)
+    private async Task<PooledPluginCallException> OpenRefusedLazyPluginAsync(byte[]? dependency)
     {
         await container.ReplicaAsync();
         var staged = Directory.CreateTempSubdirectory("lazy-dependency-").FullName;
@@ -152,16 +155,12 @@ public sealed class PooledScopeEndToEndTests : PooledManagerTestBase, IAsyncLife
             await File.WriteAllBytesAsync(Path.Combine(staged, "Newtonsoft.Json.dll"), dependency, TestContext.Current.CancellationToken);
         }
 
-        var scope = await OpenAsync(assemblyPath: Path.Combine(staged, "PluginWithLazyDependency.dll"));
-        var activate = () => scope.CallAsync(
-            AlertTargets.Activate,
-            new AlertActivateRequest("PluginWithLazyDependency.LazyDependencyAlertSubscriber"),
-            PoolPluginJson.Default.AlertActivateRequest,
-            PoolProtocolJson.Default.PoolEmpty,
-            PoolDeadlines.Call,
-            CancellationToken.None);
+        var open = () => OpenAsync(
+            assemblyPath: Path.Combine(staged, "PluginWithLazyDependency.dll"),
+            typeId: LazyDependencyTypeId,
+            describedAssemblyPath: PoolFixtureAssemblies.PathOf("PluginWithLazyDependency"));
 
-        return (await activate.Should().ThrowAsync<PooledPluginCallException>()).Which;
+        return (await open.Should().ThrowAsync<PooledPluginCallException>()).Which;
     }
 
     [Fact]
@@ -279,8 +278,11 @@ public sealed class PooledScopeEndToEndTests : PooledManagerTestBase, IAsyncLife
         return probe;
     }
 
-    private async Task<PooledScope> OpenAsync(string? assemblyPath = null, bool withEgressGate = false)
+    private async Task<PooledScope> OpenAsync(
+        string? assemblyPath = null, bool withEgressGate = false, string typeId = FixtureTypeId, string? describedAssemblyPath = null)
     {
+        var declared = PluginDeclarations.Of(new PluginTypeDescriber().Describe(
+            new DescribeTypeRequest(describedAssemblyPath ?? assemblyPath ?? PoolFixtureAssemblies.PathOf("PluginForPool"), typeId)));
         var subjectId = Guid.NewGuid();
         var scopeHost = PoolHostFakes.Create();
         if (withEgressGate)
@@ -289,7 +291,8 @@ public sealed class PooledScopeEndToEndTests : PooledManagerTestBase, IAsyncLife
         }
 
         var scope = await Scopes.OpenAsync(
-            PooledFactories.ScopeRequest(FixtureTypeId, assemblyPath ?? PoolFixtureAssemblies.PathOf("PluginForPool"), subjectId, scopeHost.Host),
+            PooledFactories.ScopeRequest(
+                typeId, assemblyPath ?? PoolFixtureAssemblies.PathOf("PluginForPool"), subjectId, scopeHost.Host, declaration: declared),
             CancellationToken.None).WaitAsync(HangGuard);
         opened.Add(scope);
         return scope;

@@ -1,4 +1,6 @@
+using System.Text.Json.Serialization.Metadata;
 using AwesomeAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -9,11 +11,17 @@ using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Reeve.Infrastructure.Automations.Seams;
 using Reeve.Infrastructure.DependencyInjection;
+using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Repairs;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Leases;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Plugins.Runtime;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
 using Reeve.PluginAbstractions.Alerts;
 using Reeve.Infrastructure.Tests.DependencyInjection;
 using Reeve.Tests.Shared;
@@ -24,6 +32,9 @@ namespace Reeve.Infrastructure.Tests.Plugins.Pools;
 
 public sealed class PoolRegistrationTests
 {
+    private const string WiredTypeId = "wired-type";
+    private const string WiredAssemblyPath = "/plugins/wired/Wired.dll";
+
     [Fact]
     public void The_pool_process_launcher_and_the_supervisor_are_built_from_the_real_registration()
     {
@@ -113,15 +124,44 @@ public sealed class PoolRegistrationTests
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
         services.AddClusterCapture(configuration);
-        services.WithoutNativeBootLoad();
+        var store = Guid.NewGuid().ToString("N");
+        services.AddScoped(_ => new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>().UseInMemoryDatabase(store).Options));
         services.RemoveAll<IConnectionMultiplexer>();
         services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
         services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
         await using var provider = services.BuildServiceProvider();
 
         provider.GetRequiredService<Reeve.Infrastructure.Plugins.PluginRegistry>().Should().NotBeNull();
-        provider.GetRequiredService<IPooledTypeVerification>().Should().BeOfType<PooledTypeVerification>();
-        provider.GetRequiredService<PooledPartsRegistrar>().Should().NotBeNull();
+        var verification = provider.GetRequiredService<IPooledTypeVerification>();
+        var registrar = provider.GetRequiredService<PooledPartsRegistrar>();
+        var records = provider.GetRequiredService<PluginRuntimeRecords>();
+        verification.Should().BeOfType<PooledTypeVerification>();
+
+        var declared = PooledFactories.MinimalDeclaration;
+        var owner = new PooledPartsOwner(WiredTypeId, WiredAssemblyPath, "1.0.0", PluginManifestPermissions.Empty, declared);
+        registrar.CommitMakingCurrent(owner, RegistryCommits.Immediate)(() => { });
+        var describing = new DescribingPool(new PluginTypeDescriptor(WiredTypeId, declared.Factory! with { DisplayName = "Another plugin" }, declared.Parts));
+        var source = new PooledTypeSource(WiredTypeId, "1.0.0", WiredAssemblyPath, "a1b2c3", declared);
+        await Assert.ThrowsAsync<PooledPluginCallException>(() => verification.EnsureAsync(describing.Publish(), source, CancellationToken.None)).WaitAsync(TimeSpan.FromSeconds(60));
+        await registrar.Withdrawn(WiredTypeId).WaitAsync(TimeSpan.FromSeconds(60));
+
+        var outcome = records.Read(WiredTypeId).Blocks!;
+        outcome.Result.Should().Be(PartSwapResult.NotSwapped);
+        outcome.Reason.Should().Contain(PluginCallCodes.DeclarationMismatch);
+    }
+
+    private sealed class DescribingPool(PluginTypeDescriptor answer) : IPoolCaller
+    {
+        public PoolReplica Publish() => new(PoolIds.Default, PoolReplicaId.New(), Environment.ProcessId, this, CancellationToken.None);
+
+        public Task<TResponse> CallAsync<TRequest, TResponse>(
+            string target,
+            TRequest request,
+            JsonTypeInfo<TRequest> requestInfo,
+            JsonTypeInfo<TResponse> responseInfo,
+            PoolCallOptions options,
+            CancellationToken cancellationToken) =>
+            Task.FromResult((TResponse)(object)answer);
     }
 
     private static ServiceProvider BuildLeaseProvider(Action<IServiceCollection>? configure = null, string? hostPath = null)

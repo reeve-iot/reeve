@@ -195,12 +195,13 @@ internal sealed class PooledPartsRegistrar : IPooledPartsBoot
         };
     }
 
-    public Task WithdrawAsync(string pluginTypeId, string? version, string reason)
+    public Task WithdrawAsync(string pluginTypeId, string? version, string assemblyPath, string reason)
     {
         ArgumentNullException.ThrowIfNull(pluginTypeId);
+        ArgumentNullException.ThrowIfNull(assemblyPath);
         ArgumentNullException.ThrowIfNull(reason);
-        var withdrawal = CurrentOf(pluginTypeId) is { } owner
-            ? WithdrawOwnerAsync(owner, version, reason)
+        var withdrawal = CurrentOf(pluginTypeId) is { } owner && IsOwner(owner, version, assemblyPath)
+            ? WithdrawOwnerAsync(owner, version, assemblyPath, reason)
             : Task.CompletedTask;
         lock (sync)
         {
@@ -219,7 +220,7 @@ internal sealed class PooledPartsRegistrar : IPooledPartsBoot
     }
 
     internal void Withdraw(PooledTypeRefusal refusal) =>
-        _ = WithdrawAsync(refusal.PluginTypeId, refusal.Version, PoolCallLimits.CutMessage($"{refusal.Problem} ({refusal.Code})")!);
+        _ = WithdrawAsync(refusal.PluginTypeId, refusal.Version, refusal.AssemblyPath, PoolCallLimits.CutMessage($"{refusal.Problem} ({refusal.Code})")!);
 
     public RegistryCommit CommitForgetting(string pluginTypeId, RegistryCommit commit)
     {
@@ -282,12 +283,15 @@ internal sealed class PooledPartsRegistrar : IPooledPartsBoot
         }
     }
 
-    private async Task WithdrawOwnerAsync(PooledPartsOwner owner, string? version, string reason)
+    private static bool IsOwner(PooledPartsOwner owner, string? version, string assemblyPath) =>
+        string.Equals(owner.Version, version, StringComparison.Ordinal) && SamePath(owner.AssemblyPath, assemblyPath);
+
+    private async Task WithdrawOwnerAsync(PooledPartsOwner owner, string? version, string assemblyPath, string reason)
     {
         try
         {
             using var exclusive = await activationGate.EnterAsync(owner.PluginTypeId, CancellationToken.None).ConfigureAwait(false);
-            if (!ReferenceEquals(CurrentOf(owner.PluginTypeId), owner))
+            if (!ReferenceEquals(CurrentOf(owner.PluginTypeId), owner) || !IsOwner(owner, version, assemblyPath))
             {
                 return;
             }

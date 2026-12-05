@@ -12,7 +12,7 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 internal sealed record PooledTypeSource(
     string PluginTypeId, string? Version, string AssemblyPath, string AssemblySha256, PluginDeclaration Declared);
 
-internal sealed record PooledTypeRefusal(string PluginTypeId, string? Version, string Code, string Problem);
+internal sealed record PooledTypeRefusal(string PluginTypeId, string? Version, string AssemblyPath, string Code, string Problem);
 
 internal interface IPooledTypeVerification
 {
@@ -117,6 +117,7 @@ internal sealed class PooledTypeVerification(
                 refusal = new PooledTypeRefusal(
                     source.PluginTypeId,
                     source.Version,
+                    source.AssemblyPath,
                     PluginCallCodes.DeclarationMismatch,
                     NativePluginRefusals.DeclarationMismatchProblem(source.PluginTypeId, source.Version, difference));
             }
@@ -124,7 +125,7 @@ internal sealed class PooledTypeVerification(
         catch (PooledPluginCallException exception) when (JudgingCodes.Contains(exception.Code))
         {
             refusal = new PooledTypeRefusal(
-                source.PluginTypeId, source.Version, exception.Code, PoolCallLimits.CutMessage(exception.Message)!);
+                source.PluginTypeId, source.Version, source.AssemblyPath, exception.Code, PoolCallLimits.CutMessage(exception.Message)!);
         }
         catch (Exception exception)
         {
@@ -133,18 +134,23 @@ internal sealed class PooledTypeVerification(
 
         if (transient is not null)
         {
-            Drop(replica, source, verdict.Task);
+            lock (sync)
+            {
+                _ = Drop(replica, source, verdict.Task);
+            }
+
             verdict.SetException(transient);
             return;
         }
 
         if (refusal is null)
         {
+            ClearRefusalOfOtherFile(source);
             verdict.SetResult();
             return;
         }
 
-        if (Drop(replica, source, verdict.Task) && Keep(source, refusal))
+        if (Refuse(replica, source, verdict.Task, refusal))
         {
             Report(refusal);
         }
@@ -186,10 +192,15 @@ internal sealed class PooledTypeVerification(
         }
     }
 
-    private bool Keep(PooledTypeSource source, PooledTypeRefusal refusal)
+    private bool Refuse(PoolReplica replica, PooledTypeSource source, Task verdict, PooledTypeRefusal refusal)
     {
         lock (sync)
         {
+            if (!Drop(replica, source, verdict))
+            {
+                return false;
+            }
+
             if (refusals.TryGetValue(source.PluginTypeId, out var kept)
                 && string.Equals(kept.AssemblySha256, source.AssemblySha256, StringComparison.OrdinalIgnoreCase))
             {
@@ -198,6 +209,18 @@ internal sealed class PooledTypeVerification(
 
             refusals[source.PluginTypeId] = new KeptRefusal(source.AssemblySha256, refusal);
             return true;
+        }
+    }
+
+    private void ClearRefusalOfOtherFile(PooledTypeSource source)
+    {
+        lock (sync)
+        {
+            if (refusals.TryGetValue(source.PluginTypeId, out var kept)
+                && !string.Equals(kept.AssemblySha256, source.AssemblySha256, StringComparison.OrdinalIgnoreCase))
+            {
+                refusals.Remove(source.PluginTypeId);
+            }
         }
     }
 
@@ -239,7 +262,7 @@ internal sealed class PooledTypeVerification(
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            logger.LogDebug(exception, "The plugin.load.rejected audit entry of the plugin type '{PluginTypeId}' could not be written.", refusal.PluginTypeId);
+            logger.LogWarning(exception, "The plugin.load.rejected audit entry of the plugin type '{PluginTypeId}' could not be written.", refusal.PluginTypeId);
         }
     }
 
@@ -265,21 +288,18 @@ internal sealed class PooledTypeVerification(
 
     private bool Drop(PoolReplica replica, PooledTypeSource source, Task verdict)
     {
-        lock (sync)
+        if (verdicts.TryGetValue(replica.ReplicaId, out var ofReplica)
+            && ofReplica.TryGetValue(KeyOf(source), out var current)
+            && ReferenceEquals(current, verdict))
         {
-            if (verdicts.TryGetValue(replica.ReplicaId, out var ofReplica)
-                && ofReplica.TryGetValue(KeyOf(source), out var current)
-                && ReferenceEquals(current, verdict))
-            {
-                return ofReplica.Remove(KeyOf(source));
-            }
-
-            return false;
+            return ofReplica.Remove(KeyOf(source));
         }
+
+        return false;
     }
 
     private static PooledPluginCallException Failure(PooledTypeRefusal refusal) =>
-        new(refusal.Code, $"{refusal.Problem} ({refusal.Code})");
+        PooledCallFailures.Verification(refusal.Code, $"{refusal.Code}: {refusal.Problem}");
 
     private static string KeyPrefix(string pluginTypeId) => pluginTypeId.ToLowerInvariant() + "\n";
 
