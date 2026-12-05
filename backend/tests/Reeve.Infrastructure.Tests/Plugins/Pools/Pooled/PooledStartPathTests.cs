@@ -462,7 +462,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         types.FactoryAt(FixtureTypeId, Arg.Any<string>()).Returns(new PooledTypeSelection.Selected(factory, "1.0.0"));
         manager = NewManager(pooledTypes: types);
 
-        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
+        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
 
         var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
         failed.RepeatsOnBoot.Should().BeTrue();
@@ -479,7 +479,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
             .Returns(new PooledTypeSelection.Refused("no_manifest_names_the_build", "No manifest names this build."));
         manager = NewManager(pooledTypes: types);
 
-        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
+        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
 
         var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
         failed.RepeatsOnBoot.Should().BeTrue();
@@ -496,7 +496,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
             $$"""{"pluginTypeId":"{{FixtureTypeId}}","version":"1.0.0","dllAssetName":"A.dll","builds":[{"runtime":"net10.0","dllAssetName":"A.dll"}]}""");
         manager = NewManager(pooledTypes: Substitute.For<IPooledPluginTypes>());
 
-        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
+        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
 
         var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
         failed.Reason.Should().Be("invalid_manifest");
@@ -882,9 +882,9 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         var types = Substitute.For<IPooledPluginTypes>();
         types.FactoryAt(FixtureTypeId, Arg.Any<string>()).Returns(new PooledTypeSelection.Selected(factory, "1.0.0"));
         manager = NewManager(pooledTypes: types);
-        RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None));
+        RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard));
 
-        var result = await manager.ReloadPluginInstanceWithResultAsync(_instanceId, CancellationToken.None);
+        var result = await manager.ReloadPluginInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
 
         var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
         failed.Version.Should().BeNull("a failed stop of the old copy is not the target version's own code");

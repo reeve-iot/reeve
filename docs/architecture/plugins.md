@@ -401,27 +401,29 @@ changed shape, a dropped block and a new id all take effect at once. When the ac
 and no host failure cut it short, one registry write after them replaces the plugin's block set and the ledger records
 the blocks at the new version, so the swap leaves no part kind behind. Otherwise the blocks stay until an activation of
 the version that succeeds or the next boot (`blocks not swapped: <reason>`). A host failure or a call that did not
-succeed fails the activation, and the badge names the host failure or the first failed call, unless every failed call
-failed in the version's own code. A lost pool, a describe that overran its budget and a host failure are not the
-version's own and leave the badge. A failure in the version's own code leaves no badge when it is the only kind, because
-the activation then reads no outcome; the plugin's replica outcome (`blocks not swapped: <reason>`) and the log name it.
-Until an activation of the version succeeds or the backend starts, the type's blocks, triggers and alert subscribers
-keep running the code of the version before from its directory while the type list shows the new version, and the log
-line and the replica's outcome name the version that was not activated, not the one still running. A swap that the
-registry refused some ids for names them (`blocks swapped live, except …, which the block
-registry refused`), for an id another owner holds or a block that is not an action. A plugin that exports only blocks
-counts as registered at the new version once they are swapped, and a first install's blocks register at once. Each
-replica logs its own outcome and keeps the last one in its runtime records and in the state report it publishes, on
-every door, an uninstall clearing it. A type is reported while it has instances or a block outcome (the last update's or
-the uninstall's), and once more when its last outcome is cleared, so a plugin without instances is reported too; The
-plugin's admin page reads the serving replica's records and the peers' last reports for every counted member (`GET
-api/plugins/types/{id}/replica-outcomes`); a replica that does not serve the route answers `404`, and the page says the
-outcomes are not available there. The page reads them again every two seconds while a retirement waits for live runs,
-and for up to a minute from each new disagreement among the reporting replicas (one recorded the uninstall and another
-has not yet, or their last updates name different versions), since a peer's outcome arrives with its next report. A
-retirement outcome carries the block ids the replica retired, so the executions list's plugin filter finds the runs a
-peer's kept blocks serve after this replica removed or never loaded its own. A roll turn's reason carries the outcome
-only when the turn's activation succeeded. A plugin without instances has no badge.
+succeed fails the activation, and an activation that does not succeed reads *Requires restart*, unless it failed with no
+host failure and every call that did not succeed is a start or reload that failed in the version's own code; then the
+activation reads no outcome and the instance has no badge. The badge of a WASM instance carries the activation's reason,
+which is the text of the first failure, or the registration's decline reason. The badge of a native instance carries a
+fixed text that says its load or its type registration fell short, and the failed call is named in the replica's warning
+log, not in the badge; a native activation has no host failure. The plugin's replica outcome (`blocks not swapped:
+<reason>`) and the log name a failure in the version's own code. Until an activation of the version succeeds or the
+backend starts, the type's blocks, triggers and alert subscribers keep running the code of the version before from its
+directory while the type list shows the new version, and the log line and the replica's outcome name the version that
+was not activated, not the one still running. A swap that the registry refused some ids for names them (`blocks swapped
+live, except …, which the block registry refused`), for an id another owner holds or a block that is not an action. A
+plugin that exports only blocks counts as registered at the new version once they are swapped, and a first install's
+blocks register at once. Each replica logs its own outcome and keeps the last one in its runtime records and in the
+state report it publishes, on every door, an uninstall clearing it. A type is reported while it has instances or a block
+outcome (the last update's or the uninstall's), and once more when its last outcome is cleared, so a plugin without
+instances is reported too; The plugin's admin page reads the serving replica's records and the peers' last reports for
+every counted member (`GET api/plugins/types/{id}/replica-outcomes`); a replica that does not serve the route answers
+`404`, and the page says the outcomes are not available there. The page reads them again every two seconds while a
+retirement waits for live runs, and for up to a minute from each new disagreement among the reporting replicas (one
+recorded the uninstall and another has not yet, or their last updates name different versions), since a peer's outcome
+arrives with its next report. A retirement outcome carries the block ids the replica retired, so the executions list's
+plugin filter finds the runs a peer's kept blocks serve after this replica removed or never loaded its own. A roll
+turn's reason carries the outcome only when the turn's activation succeeded. A plugin without instances has no badge.
 
 Alert subscribers are swapped in place after the same instance calls. The hot registration reads the subscriber types
 the new manifest declares; when the calls answered at the target and no host failure cut the activation short, the alert

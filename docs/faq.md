@@ -48,13 +48,14 @@ scans, so the inventory converges within one scan interval.
 
 Cause: an install made on one replica reaches the others by broadcast and by catch-up. A replica that has not loaded the
 type yet waits up to `Plugins:TypeCatchUpTimeout` (it may have to pull the artifact) and then answers 503. A native
-plugin's alert subscribers need a restart only when one could not be built or
-activated (the badge's reason then ends with `alert subscribers after restart:` and why). Its workflow blocks need one
-only when an instance reload or start failed because the pool was lost or the verification describe overran its budget
-(the badge names that call; the replica's log says `blocks not swapped:` and why). A reload or start that fails in the
-version's own code leaves no badge: the blocks stay at the version before until an activation succeeds or the backend
-starts, and the plugin's replica outcomes and the log name the failure. A plugin that exports only blocks has no badge,
-so its outcome is only in each replica's log.
+plugin's alert subscribers need a restart only when one could not be built or activated (the badge's reason then ends
+with `alert subscribers after restart:` and why). Its workflow blocks need one when the activation does not succeed,
+unless the only failures are an instance reload or start that failed in the version's own code (then there is no badge).
+Otherwise the badge reads a fixed text that does not name the failed call (see the plugin install reference); the
+replica's log names it and says `blocks not swapped:` and why. A reload or start that fails in the version's own code
+leaves no badge: the blocks stay at the version before until an activation succeeds or the backend starts, and the
+plugin's replica outcomes and the log name the failure. A plugin that exports only blocks has no badge, so its outcome
+is only in each replica's log.
 
 Fix: retry after the `Retry-After` interval, or restart the replica the badge names. The badge tells a plain
 restart-needed apart from a refusal of the artifact (install another version) and from a backend that is too old

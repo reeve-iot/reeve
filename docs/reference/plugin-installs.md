@@ -545,10 +545,14 @@ which this build writes for alert subscribers alone. Workflow blocks reach the i
 the replica swaps them live: it builds them from the declaration of the installed manifest, and when every call of the
 activation answered at that version with no host failure it writes the new block set after those calls and records the
 blocks at the installed version. A changed or dropped block needs no restart. A call that did not succeed or left an
-instance at another version fails the activation, so the instance's reason names the first such call, and the replica's
-log carries `blocks not swapped: <reason>`. The instance reaches a restart reason only when a call that failed met a
-lost pool, a describe that overran its budget or another failure outside the version's own code, or when a host failure
-cut the activation short; when every failed call failed in the version's own code the instance has no badge. A plugin
+instance at another version fails the activation, and the replica's log carries `blocks not swapped: <reason>`. An
+activation that does not succeed reads *Requires restart*, unless it failed and every call that did not succeed is a
+start or reload that failed in the version's own code; then the instance has no badge. The badge of a native instance
+does not carry the failed call's text. It reads "Native plugin updated but could not be loaded without a service
+restart." when the instance's own start or reload fell short, and "Native plugin updated, but its type could not be
+registered without a service restart." otherwise. The first failed call is named in the replica's warning log ("is not
+running version … a restart is required"); the install response carries only `requiresRestart`. A WASM instance's badge
+carries the activation's reason, which is the first failure's text, or the registration's decline reason. A plugin
 without instances has no badge and its install response carries only `requiresRestart`, so its block outcome is only in
 each replica's log. Alert subscribers reach the installed version the same way, after the same calls: the alert bus
 swaps each of the plugin's slots in place, adds a slot for a new type and withdraws a dropped type's slot, and records
