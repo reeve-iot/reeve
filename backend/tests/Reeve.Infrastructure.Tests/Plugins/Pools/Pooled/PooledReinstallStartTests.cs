@@ -75,6 +75,28 @@ public sealed class PooledReinstallStartTests : IDisposable
             .Should().BeSameAs(registry.FindRegistered(TypeId)!.Factory);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Boot_registers_the_directory_of_the_recorded_installation_when_another_installation_holds_the_same_version(bool recordedCreatedFirst)
+    {
+        var recorded = Guid.NewGuid();
+        if (recordedCreatedFirst)
+            PackedInstalls.Stage(root, recorded, Version, "PluginForPool", "PluginForPool.dll", TypeId);
+        foreach (var _ in Enumerable.Range(0, StaleInstallations))
+            PackedInstalls.Stage(root, Guid.NewGuid(), Version, "PluginForPool", "PluginForPool.dll", TypeId);
+        if (!recordedCreatedFirst)
+            PackedInstalls.Stage(root, recorded, Version, "PluginForPool", "PluginForPool.dll", TypeId);
+        var catalogue = NativeCatalogues.Over(new PluginsOptions { PluginsDirectory = root }, PinnedTo(recorded));
+
+        var scan = catalogue.Scan(
+            new Dictionary<string, string?> { [TypeId] = Version },
+            new Dictionary<string, Guid> { [TypeId] = recorded });
+
+        scan.Entries.Should().ContainSingle().Which.DirectoryPath
+            .Should().Be(Path.Combine(root, recorded.ToString("D"), Version));
+    }
+
     private static IServiceScopeFactory PinnedTo(Guid repositoryId)
     {
         var database = "reinstall-" + Guid.NewGuid().ToString("N");

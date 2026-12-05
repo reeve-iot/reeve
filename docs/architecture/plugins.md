@@ -1974,7 +1974,9 @@ because a native type's parts take effect without one.
    assembly the catalogue chose. `Refused`, `Missing` or another path refuses all parts of the owner, with an Error log
    that names the owner and the outcome: an open with another hash retires the type's current context in the pool, so
    two callers with two paths would retire each other's context at every call. Only an install root edited by hand, or
-   a catalogue and a resolver that disagree about the pinned version, reach this.
+   a catalogue and a resolver that disagree about the pinned version, reach this. The boot scan, the WASM boot
+   registration and the resolver choose among directories holding the pinned version by one rule: the directory of the
+   installation the install record names comes first.
 2. It builds one block factory per declared block. The factory answers every member of `IWorkflowBlockFactory` from the
    declaration, a port type through the parser a declaration in process goes through; its `Source` is the declared
    one, else the owner id and the owner's version. The owner's version is the manifest's, so the ledger and the block

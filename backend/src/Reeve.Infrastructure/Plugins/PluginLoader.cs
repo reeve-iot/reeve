@@ -58,7 +58,7 @@ public sealed class PluginLoader(
             foreach (var entry in LoadSigningInfo(root))
                 signingInfoByEntryPath.TryAdd(entry.Key, entry.Value);
 
-        return Load(pluginRoots, ledger, ReadInstalledVersionsByTypeId(), signingInfoByEntryPath);
+        return Load(pluginRoots, ledger, ReadInstalledVersionsByTypeId(), signingInfoByEntryPath, ReadInstallationIdsByTypeId());
     }
 
     internal (IReadOnlyDictionary<string, IPluginFactory> Factories,
@@ -79,7 +79,8 @@ public sealed class PluginLoader(
         IReadOnlyList<string> pluginRoots,
         NativeBootLedger? ledger,
         Dictionary<string, string> installedVersionByTypeId,
-        IReadOnlyDictionary<string, DllSigningInfo>? preloadedSigningInfoByEntryPath)
+        IReadOnlyDictionary<string, DllSigningInfo>? preloadedSigningInfoByEntryPath,
+        IReadOnlyDictionary<string, Guid>? installationByTypeId = null)
     {
         var factories = new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase);
         var allMatchers = new List<DiscoveryMatcher>();
@@ -101,7 +102,7 @@ public sealed class PluginLoader(
         }
 
         var catalogue = new NativePluginCatalogue(this, logger, hostRuntime, _options);
-        var selection = catalogue.Select(roots, installedVersionByTypeId, ledger);
+        var selection = catalogue.Select(roots, installedVersionByTypeId, ledger, installationByTypeId);
         var entryResolutions = selection.EntryResolutions;
         var manifestDirectories = selection.ManifestDirectories;
         var installManifests = selection.Picked;
@@ -724,7 +725,8 @@ public sealed class PluginLoader(
 
     internal static InstalledPluginManifest? PickInstalledManifest(
         IEnumerable<InstalledPluginManifest> candidates,
-        string? installedVersion)
+        string? installedVersion,
+        Guid? installationId = null)
     {
         var list = candidates as IList<InstalledPluginManifest> ?? candidates.ToList();
         if (list.Count == 0)
@@ -732,15 +734,20 @@ public sealed class PluginLoader(
 
         if (!string.IsNullOrWhiteSpace(installedVersion))
         {
-            var byDirectory = list.FirstOrDefault(m => string.Equals(
-                Path.GetFileName(m.DirectoryPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)),
-                installedVersion,
-                StringComparison.Ordinal));
+            var byDirectory = list
+                .Where(m => string.Equals(
+                    Path.GetFileName(m.DirectoryPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)),
+                    installedVersion,
+                    StringComparison.Ordinal))
+                .OrderBy(m => InstallationRank(m.DirectoryPath, installationId))
+                .FirstOrDefault();
             if (byDirectory != null)
                 return byDirectory;
 
-            var byManifest = list.FirstOrDefault(
-                m => string.Equals(m.Version, installedVersion, StringComparison.OrdinalIgnoreCase));
+            var byManifest = list
+                .Where(m => string.Equals(m.Version, installedVersion, StringComparison.OrdinalIgnoreCase))
+                .OrderBy(m => InstallationRank(m.DirectoryPath, installationId))
+                .FirstOrDefault();
             if (byManifest != null)
                 return byManifest;
 
@@ -754,6 +761,15 @@ public sealed class PluginLoader(
                 highest = list[i];
         }
         return highest;
+    }
+
+    internal static int InstallationRank(string versionDirectory, Guid? installationId)
+    {
+        var parent = Path.GetDirectoryName(versionDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        return installationId is { } id
+            && string.Equals(Path.GetFileName(parent), id.ToString("D"), StringComparison.OrdinalIgnoreCase)
+                ? 0
+                : 1;
     }
 
     internal static string DirectoryVersionOf(InstalledPluginManifest m)
@@ -787,6 +803,12 @@ public sealed class PluginLoader(
         }
     }
 
+    internal Dictionary<string, Guid> ReadInstallationIdsByTypeId()
+    {
+        using var scope = scopeFactory.CreateScope();
+        return LoadInstallationIdsByTypeId(scope.ServiceProvider.GetRequiredService<ReeveDbContext>());
+    }
+
     internal static string? PinOf(Dictionary<string, string> installedVersionByTypeId, string pluginTypeId) =>
         installedVersionByTypeId.TryGetValue(pluginTypeId, out var pinned) && !string.IsNullOrWhiteSpace(pinned)
             ? pinned
@@ -800,13 +822,18 @@ public sealed class PluginLoader(
         .ToList();
 
     internal static Dictionary<string, string> LoadInstalledVersionsByTypeId(ReeveDbContext db)
+        => PickedInstallations(db).ToDictionary(i => i.PluginTypeId.Trim(), i => i.InstalledVersion, StringComparer.OrdinalIgnoreCase);
+
+    internal static Dictionary<string, Guid> LoadInstallationIdsByTypeId(ReeveDbContext db)
+        => PickedInstallations(db).ToDictionary(i => i.PluginTypeId.Trim(), i => i.RepositoryId, StringComparer.OrdinalIgnoreCase);
+
+    private static IEnumerable<PluginInstallation> PickedInstallations(ReeveDbContext db)
         => db.PluginInstallations
             .AsNoTracking()
             .ToList()
             .GroupBy(i => i.PluginTypeId?.Trim() ?? string.Empty, StringComparer.OrdinalIgnoreCase)
             .Select(group => PluginInstallationPrecedence.Pick(group, group.Key))
-            .OfType<PluginInstallation>()
-            .ToDictionary(i => i.PluginTypeId.Trim(), i => i.InstalledVersion, StringComparer.OrdinalIgnoreCase);
+            .OfType<PluginInstallation>();
 
     internal static string SigningKeyOf(bool manifestOnDisk, Reeve.Application.Versioning.PluginEntry.Resolved entry) =>
         manifestOnDisk
@@ -855,7 +882,7 @@ public sealed class PluginLoader(
 
                     var installedManifest = PickInstalledManifest(
                         diskManifests.Where(m => m.PluginTypeId.Equals(typeId, StringComparison.OrdinalIgnoreCase)),
-                        installation.InstalledVersion);
+                        installation.InstalledVersion, installation.RepositoryId);
                     var entry = installedManifest is null
                         ? Reeve.Application.Versioning.PluginEntryResolver.ResolveManifest(manifestJson, hostRuntime).Entry
                         : (entryResolutions is not null

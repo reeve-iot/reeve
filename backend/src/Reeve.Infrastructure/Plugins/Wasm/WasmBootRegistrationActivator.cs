@@ -113,9 +113,10 @@ internal sealed class WasmBootRegistrationActivator(
             return 0;
 
         Dictionary<string, string> pins;
+        Dictionary<string, Guid> installations;
         try
         {
-            pins = ReadPins();
+            (pins, installations) = ReadPins();
         }
         catch (Exception ex) when (onlyMissing && only is null && !(ex is OperationCanceledException && ct.IsCancellationRequested))
         {
@@ -139,7 +140,7 @@ internal sealed class WasmBootRegistrationActivator(
                 }
             }
 
-            var manifest = PluginLoader.PickInstalledManifest(candidates, pin);
+            var manifest = PluginLoader.PickInstalledManifest(candidates, pin, installations.TryGetValue(pluginTypeId, out var installationId) ? installationId : null);
             if (manifest is null && scan is not null)
             {
                 scan.UnmetPins[pluginTypeId] = pin!;
@@ -194,12 +195,13 @@ internal sealed class WasmBootRegistrationActivator(
         return registered;
     }
 
-    private Dictionary<string, string> ReadPins()
+    private (Dictionary<string, string> Pins, Dictionary<string, Guid> Installations) ReadPins()
     {
         try
         {
             using var scope = scopeFactory.CreateScope();
-            return PluginLoader.LoadInstalledVersionsByTypeId(scope.ServiceProvider.GetRequiredService<ReeveDbContext>());
+            var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+            return (PluginLoader.LoadInstalledVersionsByTypeId(db), PluginLoader.LoadInstallationIdsByTypeId(db));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

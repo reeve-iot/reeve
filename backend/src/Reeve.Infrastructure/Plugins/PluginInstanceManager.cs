@@ -1014,7 +1014,6 @@ public sealed partial class PluginInstanceManager(
         Reeve.Application.Versioning.IHostRuntimeVersion host, Guid? installationId = null)
     {
         var hasTarget = !string.IsNullOrWhiteSpace(targetVersion);
-        var installationDirectory = installationId?.ToString("D");
 
         foreach (var pluginsPath in pluginRoots)
         {
@@ -1038,9 +1037,7 @@ public sealed partial class PluginInstanceManager(
                     .Where(candidate =>
                         string.Equals(DirectorySegmentName(candidate.Manifest.DirectoryPath), targetVersion, StringComparison.Ordinal)
                         || string.Equals(candidate.Manifest.Version, targetVersion, StringComparison.Ordinal))
-                    .OrderBy(candidate => string.Equals(
-                        DirectorySegmentName(Path.GetDirectoryName(candidate.Manifest.DirectoryPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))!),
-                        installationDirectory, StringComparison.OrdinalIgnoreCase) ? 0 : 1)
+                    .OrderBy(candidate => PluginLoader.InstallationRank(candidate.Manifest.DirectoryPath, installationId))
                     .FirstOrDefault()
                 : candidates
                     .OrderByDescending(candidate => candidate.Manifest.Version, Comparer<string?>.Create(PluginLoader.CompareInstalledVersions))

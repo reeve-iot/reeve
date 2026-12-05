@@ -31,7 +31,7 @@ internal static class NativePluginBootReader
                 []);
         }
 
-        var scan = catalogue.Scan(loader.ReadInstalledVersionsByTypeId().ToDictionary(entry => entry.Key, entry => (string?)entry.Value));
+        var scan = catalogue.Scan(loader.ReadInstalledVersionsByTypeId().ToDictionary(entry => entry.Key, entry => (string?)entry.Value), loader.ReadInstallationIdsByTypeId());
         var registered = new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase);
         var matchers = new List<DiscoveryMatcher>();
         var instanceless = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

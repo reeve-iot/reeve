@@ -11,7 +11,8 @@ internal sealed class NativePluginCatalogue(
     IHostRuntimeVersion hostRuntime,
     PluginsOptions options)
 {
-    public NativeCatalogueScan Scan(IReadOnlyDictionary<string, string?> installedVersionByTypeId)
+    public NativeCatalogueScan Scan(
+        IReadOnlyDictionary<string, string?> installedVersionByTypeId, IReadOnlyDictionary<string, Guid>? installationByTypeId = null)
     {
         var installed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var (typeId, version) in installedVersionByTypeId)
@@ -21,7 +22,7 @@ internal sealed class NativePluginCatalogue(
         if (roots.Count == 0)
             return new NativeCatalogueScan([], []);
 
-        var selection = Select(roots, installed, null);
+        var selection = Select(roots, installed, null, installationByTypeId);
         var signingInfo = new Dictionary<string, PluginLoader.DllSigningInfo>(StringComparer.OrdinalIgnoreCase);
         foreach (var root in roots)
             foreach (var entry in loader.LoadSigningInfo(root, selection.EntryResolutions))
@@ -143,7 +144,8 @@ internal sealed class NativePluginCatalogue(
     internal NativeSelection Select(
         IReadOnlyList<string> roots,
         Dictionary<string, string> installedVersionByTypeId,
-        NativeBootLedger? ledger)
+        NativeBootLedger? ledger,
+        IReadOnlyDictionary<string, Guid>? installationByTypeId = null)
     {
         var refusals = new List<NativePluginRefusal>();
         var manifestsByRoot = roots.ToDictionary(root => root, root => InstalledPluginManifest.ScanInstallRoot(
@@ -198,7 +200,9 @@ internal sealed class NativePluginCatalogue(
                 }
             }
 
-            var winner = PluginLoader.PickInstalledManifest(candidates, installedVersion);
+            var winner = PluginLoader.PickInstalledManifest(
+                candidates, installedVersion,
+                installationByTypeId is not null && installationByTypeId.TryGetValue(pluginTypeId, out var installationId) ? installationId : null);
             var onDisk = string.Join(", ", candidates.Select(PluginLoader.DirectoryVersionOf));
 
             if (winner is null)
