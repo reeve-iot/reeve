@@ -1590,20 +1590,21 @@ A difference refuses the type with `declaration_mismatch`, and the text names th
 example `parts.blocks[1].inputs[0].type`, and no value. A describe that fails with `assembly_not_loadable`,
 `type_not_found`, `factory_failed`, `preflight_host_type_missing`, `plugin_failed`, `response_too_large` or
 `malformed_response` judges the artifact and refuses the type with the pool's code and text, which names the host types
-the plugin lacks for `preflight_host_type_missing`. The refusal is kept for the type, the hash and the declaration until
-the type is reinstalled or released: every later use of that declaration fails with it without a pool call, and only a
-match for the same file and declaration clears it, never a match for another file or another declaration of the type.
-`RefusalOf` answers with the last refusal kept for the type. The refusal has one text, the problem: the instance faults
-with it, and the registration occurrence and a block's failure read `code: problem`. A block failure keeps that text
-instead of the texts of an execution that ran out of room or lost its pool. When it is first kept, it is recorded as the
-type's registration occurrence as `code: problem`, audited as `plugin.load.rejected` with the type and the code, and the
-pooled parts registrar withdraws the type's workflow blocks, trigger types and alert subscribers with the problem as the
-reason. The withdrawal waits for the type's activation gate in the background, so the refused call, which can be a block
-execution or the open of a scope, never waits for a hot install that holds the gate, and it withdraws only while the
-owner that was refused, identified by its assembly path and version, is still the current owner of the type: a reinstall
-that registered another owner meanwhile keeps its parts. The registry keeps the type's factory, so a listing shows the
-type with its occurrence until it is reinstalled. The instances of the type fault with the refusal's text and the
-recovery retries them as it retries any start.
+the plugin lacks for `preflight_host_type_missing`. The refusal is kept on this replica only, for the type, the hash and
+the declaration, until the type is registered again, reinstalled or released, or the process restarts: every later use
+of that declaration fails with it without a pool call, and only a match for the same file and declaration clears it,
+never a match for another file or another declaration of the type. `RefusalOf` answers with the last refusal kept for
+the type. The refusal has one text, the problem: the instance faults with it, and the registration occurrence and a
+block's failure read `code: problem`. A block failure keeps that text instead of the texts of an execution that ran out
+of room or lost its pool. When it is first kept, it is recorded as the type's registration occurrence as `code:
+problem`, audited as `plugin.load.rejected` with the type and the code, and the pooled parts registrar withdraws the
+type's workflow blocks, trigger types and alert subscribers with the problem as the reason. The withdrawal waits for the
+type's activation gate in the background, so the refused call, which can be a block execution or the open of a scope,
+never waits for a hot install that holds the gate, and it withdraws only while the owner that was refused, identified by
+its assembly path and version, is still the current owner of the type: a reinstall that registered another owner
+meanwhile keeps its parts. The registry keeps the type's factory, so a listing shows the type with its occurrence until
+it is reinstalled. The instances of the type fault with the refusal's text and the recovery retries them as it retries
+any start.
 
 A failure that does not judge the artifact keeps nothing: `pool_not_running` (a lost session, a deadline or a pool that
 has not come up), `busy` and `handler_failed`, a fault of the pool's handler, fail the use that asked, and the next use

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using Microsoft.Extensions.Logging;
+using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Egress;
 
@@ -16,6 +17,7 @@ internal sealed partial class Socks5Server(
     private readonly Socks5WrongCredentialsLog wrongCredentials = new(timeProvider, logger);
     private readonly Lock gate = new();
     private readonly Lock lifecycle = new();
+    [SingleNodeState("The connections this process accepted on its own listener from its own pool replica. A peer replica accepts on its own listener, and a restarted process starts with none because the connections ended with it.")]
     private readonly HashSet<Socks5Connection> open = [];
     private readonly CancellationTokenSource stopSource = new();
     private TaskCompletionSource idle = NewIdle(completed: true);

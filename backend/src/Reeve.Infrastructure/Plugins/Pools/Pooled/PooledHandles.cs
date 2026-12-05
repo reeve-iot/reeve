@@ -56,8 +56,10 @@ internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<P
     [SingleNodeState("The handles the bindings of this process opened in this replica. A peer replica holds its own, a restarted process starts with none, and the pool that held the other end of a handle is gone with the process.")]
     private readonly Dictionary<PooledBinding, Dictionary<Guid, Entry>> table = [];
 
+    [SingleNodeState("The handles of this process that are being closed. A peer replica closes its own, and a restarted process has none because the handles ended with it.")]
     private readonly HashSet<Entry> closing = [];
 
+    [SingleNodeState("The bindings of this process whose handles were closed because the binding ended. A peer replica ends its own bindings, and a restarted process starts with none because it holds no binding.")]
     private readonly ConditionalWeakTable<PooledBinding, object> unbound = [];
 
     private bool disposed;

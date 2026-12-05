@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
@@ -8,6 +9,7 @@ internal sealed class PluginAssemblyHashes : IPluginAssemblyHashes
 {
     private readonly ILogger<PluginAssemblyHashes> logger;
     private readonly Func<string, CancellationToken, Task<string>> compute;
+    [SingleNodeState("The hashes this process computed of the assemblies on its own disk, keyed by path. Nothing coordinates on them: a peer replica hashes the files it reads, and a restarted process hashes each assembly again when it next needs the hash.")]
     private readonly ConcurrentDictionary<string, Hashed> hashed = new(PathComparer());
 
     public PluginAssemblyHashes(ILogger<PluginAssemblyHashes> logger)

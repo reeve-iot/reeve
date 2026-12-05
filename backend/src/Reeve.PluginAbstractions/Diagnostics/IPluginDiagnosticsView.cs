@@ -1,7 +1,8 @@
 namespace Reeve.PluginAbstractions.Diagnostics;
 
 /// <summary>Optional UI descriptor for the diagnostics panel; <see langword="null"/> opts out. The
-/// iframe allowlist is a per-operator UX guard, NOT a sandboxing primitive — plugins are already trusted in-process DLLs.</summary>
+/// iframe allowlist is a per-operator UX guard, NOT a sandboxing primitive: a native plugin is already trusted code
+/// that runs in the pool process shared by every native type.</summary>
 public interface IPluginDiagnosticsView
 {
     /// <summary>Returns <see langword="null"/> to opt out. <paramref name="ct"/> is bound to a
