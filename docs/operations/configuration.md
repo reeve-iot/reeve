@@ -718,19 +718,31 @@ proxy fails the start of the host. See [egress of a pooled plugin](../architectu
 | `Plugins:Pools:Default:ShutdownTimeout` | `00:00:15` | At shutdown, both the deadline of the shutdown request and how long the backend then waits for the process to exit before it kills it. The pool ends its own work within 5 s of its session ending, and the session then drains for up to 5 s: a value of 10 s or less leaves no margin and can kill the pool in the middle of that teardown. 1 s to 60 s |
 | `Plugins:Pools:Default:HeartbeatSeconds` | `5` | The heartbeat interval of the session. The session ends after three silent intervals. 1 to 30 |
 
-**What a pooled plugin carries.** Every native plugin type runs in the pool. A pooled plugin has the baseline host services and the gated facades its grant holds, including object storage, the device state feeds, `IHostTlsTrust` whatever the grant and, when the grant holds `http.outbound`, the vended HTTP client, whose requests go through the backend's proxy ([egress of a pooled plugin](../architecture/security/network-egress.md#egress-of-a-pooled-plugin)). It also has `IOutputPluginLocator`, which the pool answers from its own instances, and `IPluginConnectionOwnership`, which needs no grant and whose lease the backend holds. The driver, output, notification, peer call, view, navigation, diagnostics, source removal, discovery, onboarding, HTTP endpoint, camera media origin, camera plane ingest, WebRTC source, adapter telemetry ingest, adapter data frame ingest, adapter observation, observation checkpoint and drain capabilities, its flows, and the workflow blocks, workflow triggers and alert subscribers of its manifest are carried. A native plugin needs a `reeve-plugin.json` with a `declared` section; the backend registers the type, its blocks, trigger types and alert subscribers from that section when it starts, whether or not the pool process is up.
+**What a pooled plugin carries.** Every native plugin type runs in the pool; there is no list of pooled types, and a
+setting named `Plugins:Pools:Default:Types` is not read. A pooled plugin has the baseline host
+services and the gated facades its grant holds, including object storage, the device state feeds, `IHostTlsTrust`
+whatever the grant and, when the grant holds `http.outbound`, the vended HTTP client, whose requests go through the
+backend's proxy ([egress of a pooled plugin](../architecture/security/network-egress.md#egress-of-a-pooled-plugin)). It
+also has `IOutputPluginLocator`, which the pool answers from its own instances, and `IPluginConnectionOwnership`, which
+needs no grant and whose lease the backend holds. The driver, output, notification, peer call, view, navigation,
+diagnostics, source removal, discovery, onboarding, HTTP endpoint, camera media origin, camera plane ingest, WebRTC
+source, adapter telemetry ingest, adapter data frame ingest, adapter observation, observation checkpoint and drain
+capabilities, its flows, and the workflow blocks, workflow triggers and alert subscribers of its manifest are carried. A
+native plugin needs a `reeve-plugin.json` with a `declared` section; the backend registers the type, its blocks, trigger
+types and alert subscribers from that section when it starts, whether or not the pool process is up.
 
 **Connection leases of pooled plugins.** A pooled plugin's connection lease is held by the backend and checked by the
 pool every 5 s and a check can wait its whole 5 s deadline, so the mutex must still be valid for at least 12 s after a
-renewal interval (the check interval, the check deadline and 2 s of margin). The host refuses to start,
-when `ClusterMutex:TimeToLive` minus the cluster `SafetyMargin` minus
-`ClusterMutex:RenewInterval` is below that, whether or not a plugin is installed, with `ClusterMutex leaves {seconds} s of validity after a renewal interval;
-pooled plugins check their connection leases every 5 s and need at least 12 s.` The defaults leave 17 s. A pool that does not acknowledge a lost lease within 2 s is killed and restarted, and every instance in
-it restarts. The backend logs at Warning `The pool did not acknowledge that a connection lease of the plugin instance
-<id> is lost; its replica is abandoned.` and at Error `Pool default replica <id> is abandoned: it did not acknowledge a
-lost connection lease`. The backend logs at Error `Pool default process <pid> did not exit within 00:00:05 after it was
-killed.` when a killed pool process has not exited after 5 s. The instances are restarted and the pool's leases are
-released after that anyway, the one case in which a release can come while the process could still run.
+renewal interval (the check interval, the check deadline and 2 s of margin). The host refuses to start, when
+`ClusterMutex:TimeToLive` minus the cluster `SafetyMargin` minus `ClusterMutex:RenewInterval` is below that, whether or
+not a plugin is installed, with `ClusterMutex leaves {seconds} s of validity after a renewal interval; pooled plugins
+check their connection leases every 5 s and need at least 12 s.` The defaults leave 17 s. A pool that does not
+acknowledge a lost lease within 2 s is killed and restarted, and every instance in it restarts. The backend logs at
+Warning `The pool did not acknowledge that a connection lease of the plugin instance <id> is lost; its replica is
+abandoned.` and at Error `Pool default replica <id> is abandoned: it did not acknowledge a lost connection lease`. The
+backend logs at Error `Pool default process <pid> did not exit within 00:00:05 after it was killed.` when a killed pool
+process has not exited after 5 s. The instances are restarted and the pool's leases are released after that anyway, the
+one case in which a release can come while the process could still run.
 
 ### Plugin configuration flows
 

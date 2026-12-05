@@ -10,12 +10,24 @@ and [secrets and audit](secrets-and-audit.md).
 
 ### A native plugin is not contained
 
-A native plugin is a .NET assembly loaded into the backend process. It can reach the database
-connection, the cache and the data-protection key ring by reflection, whatever its declared permissions say.
-The permission prompt is consent and an audit trail, not containment, because in-process isolation cannot be
-built on the runtime. Mitigation: install native plugins only from publishers you would let run any program
-on the server, prefer the sandboxed WASM lane for community code, and pin or trust signing keys. See
+A native plugin is a .NET assembly that runs in the default pool process, a child of the backend in its container. The
+process shares the backend's operating-system user, files and network, so the plugin can reach whatever that user can
+read or connect to, whatever its declared permissions say. The permission prompt is consent and an audit trail, not
+containment. Mitigation: install native plugins only from publishers you would let run any program on the server,
+prefer the sandboxed WASM lane for community code, and pin or trust signing keys. See
 [plugin trust](plugin-trust.md#the-two-lanes).
+
+### A native plugin's manifest is not signed
+
+A native plugin's `reeve-plugin.json` carries the `declared` section that the backend builds the plugin's type, its
+workflow blocks, triggers and alert subscribers from, and the manifest is not covered by the artifact's signature: a
+signature covers the build's files, and the manifest is written by the host or the packer beside them. Whoever can
+write the plugin directory can change the section. Verification before the first use limits what that buys: the pool
+describes the assembly at the first use of a type on each pool process and the backend refuses the type when the
+description differs from the section, so a section cannot make an assembly do or declare something it does not
+contain. The section grants nothing by itself: every permission, host and device type a plugin holds is an operator's
+grant, clamped to what the manifest requests, and consent is recorded per grant, so a changed section can widen only
+what a plugin requests and never what it holds. Mitigation: keep the plugin volume writable only by the backend.
 
 ### The sandboxed lane is experimental
 

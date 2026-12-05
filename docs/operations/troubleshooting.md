@@ -210,7 +210,7 @@ Matter bridge symptoms are in [the Matter bridge guide](matter-bridge.md#trouble
 | A pooled plugin's request throws `PluginEgressNotAllowedException` | The host and port are not among the hosts the plugin's grant admits | Grant the host and port to the plugin. The blocked-egress log lists the attempt |
 | A certificate alert for a pooled plugin's host appears twice for one binding | One subsystem, `plugin:{type}:{id}`, is observed by the backend, and the other, `plugin:{type}:{id}:pool`, is reported by the pool process | Expected. Each is cleared by an accepted handshake of its own subsystem. See [certificate rejection alerts](../architecture/security/network-egress.md#certificate-rejection-alerts) |
 | The log shows at Error "The workflow blocks, trigger types and alert subscribers of the pooled plugin type '…' are not registered: …", and none of the plugin's blocks, trigger types or alert subscribers is available | The installed assembly is not the one the catalogue selected, is refused, or is not selected at all, so none of the type's parts is registered. A refusal is final | Read the reason at the end of the line, fix or update the plugin, and install the update or restart the backend: the parts are registered again at an install, an update or the next start |
-| The log shows at Error "Refusing the pooled …" or "Refusing a pooled …" followed by "block", "trigger type" or "alert subscriber" and the part's id, its name or the plugin type | One part's description is refused alone, and the line ends with the reason and "The block is left out." (trigger types: "The trigger type is left out.", alert subscribers: "The alert subscriber is left out."). The reason is a text that is missing or longer than 2048 characters, a block port that is both an input and an output, a null entry in a list, or, for trigger types and alert subscribers, an id or name described twice | Fix the description in the plugin. The part is registered at the next install, update or backend start; the plugin's other parts are unaffected |
+| The log shows at Error "Refusing the pooled …" or "Refusing a pooled …" followed by "block", "trigger type" or "alert subscriber" and the part's id, its name or the plugin type | One part's description is refused alone, and the line ends with the reason and "The block is left out." (trigger types: "The trigger type is left out.", alert subscribers: "The alert subscriber is left out."). The reason is a text that is missing or longer than 2048 characters, a block port that is both an input and an output, a null entry in a list, or, for trigger types and alert subscribers, an id or name described twice | Fix the description in the plugin. The part is registered at the next install, update or backend start; at boot and at a hot install the plugin's other parts are unaffected, and the install gate refuses such a release as `block_declaration_refused` or `invalid_declaration` |
 | The log shows at Error "The workflow blocks of the pooled plugin type '…' are not registered: the block '…' is refused: …" | The workflow engine refuses the shape of one block, for example a block that declares sub-canvases or suspension. Only the named block is refused; the type's other blocks, trigger types and alert subscribers are registered | Read the reason at the end of the line, fix the block in the plugin, and install the update or restart the backend |
 | A workflow node of a pooled plugin's block fails with the code `plugin-pool-lost` and the message "The pool that runs the block '…' was lost while the block was executing." | The pool process ended while the block was executing. The node follows its own retry and error policy, and a retry runs in a new scope after the relaunch | Look for the entries under the row about plugins that read `Faulted`. |
 | A workflow node of a pooled plugin's block fails with `plugin-block-input-too-large` or `block-output-too-large` | The inputs or the outputs of one execution do not fit into one pool call of 1048576 bytes once written as JSON | Pass less data through the block, for example a reference to the data instead of the data |
@@ -227,6 +227,52 @@ Matter bridge symptoms are in [the Matter bridge guide](matter-bridge.md#trouble
 | Devices and their history are gone after a plugin was removed | The removal was an instance delete: every source of those devices belonged to that instance, so the aggregates were hard-deleted. Uninstalling the type takes nothing — it cascades nothing and is refused while any instance exists | Devices with a second source only lost that source. Restore from backup if the history mattered. No removal keeps them: an uninstall needs zero instances, and reaching zero is what deletes the devices only this plugin sourced |
 | Deleting a plugin instance answers 409, saying some of its workload instances did not reach Terminating | A workload row could not be moved to Terminating, and deleting the instance would orphan it: the teardown faulted, an operator-owned row's credential could not be revoked, or the row's write lost a race three times in a row | The delete retries the teardown up to three times first. The instance is then disabled and marked Deleting, and no replica starts it again: enabling, updating and reloading it answer 409, and the plugin list offers only Delete. Retry the delete, which continues the teardown. If it keeps refusing, look for the workload library's "Failed to begin uninstall of workload instance" error for each blocked row |
 | A workload stays in `Terminating` and its teardown never finishes (the provider is gone, or the runtime cannot be reached) | The platform deletes the row only after the provider confirms the runtime is gone, and it keeps retrying. When the provider can never answer, the `.stuck` Repairs issue is raised after `Workloads:Repairs:StuckWarningAfterSeconds` (15 minutes by default) | On the plugin's Deployment page choose **Forget workload** (it needs the integration-management permission and the workload operations switch on). The platform then stops tracking the workload, deletes its record and revokes its credentials once, calls no provider, and audits `workloads.forget`. Remove the leftover runtime and volumes yourself (containers carry the label `dev.reeve-iot.workload-instance`, pods `reeve-iot.dev/workload-instance`). It is refused with 409 for a row that is not stuck in `Terminating` and while the plugin has an update in progress (`POST /api/workloads/{id}/forget`) |
+
+### A native plugin type the backend refuses
+
+The backend reads a native plugin's factory, workflow blocks, trigger types and alert subscribers from the `declared`
+section of its `reeve-plugin.json` and loads no assembly to do so; the pool describes the assembly at the first use of
+the type on each pool process and the backend compares the answer with the section. A type that is refused stays
+installed with its grant, consent, files and workloads, and only its code does not run. Each refusal has one code and
+one text. Every instance of the type reads `Faulted` with the text, the recovery retries it as it retries any start, the
+boot and the first-use refusals are audited as `plugin.load.rejected` with the code as `reason`, and an install or
+update refused at the gate answers 422 with the code. What to do for each:
+
+- `declaration_missing`: the plugin was packed before the declaration existed (the text says "was packed without its
+  declaration" and names Reeve.PluginDev 1.3.0). Update the plugin to a release that carries one. Until then the
+  plugin's workloads keep running and the update away from it is judged against the installed release as before. An
+  auto-update never offers a release that was synced before the upgrade and has no declaration: it offers one once a
+  sync of the repository finds a release with a declaration, and a sync skips a release without one.
+- `invalid_declaration`: the section cannot be read or fails the backend's checks, or a trigger type or alert
+  subscriber is refused. The text names the member or the check, never a declared value. Update the plugin or ask its
+  publisher for a release packed with a current Reeve.PluginDev.
+- `nothing_declared`: the release declares no plugin type, block, trigger or alert subscriber, so it would contribute
+  nothing. The install is refused. The publisher repacks it.
+- `no_factory_declared`: the version an instance is pinned to declares parts only and no plugin type that runs
+  instances. Update the plugin to a version that declares one.
+- `block_declaration_refused`: the release declares a workflow block this host's workflow library refuses. The text
+  names the block ids and a fixed reason per block. The publisher builds against this host's workflow library.
+- `declaration_mismatch`: the assembly beside the manifest differs from the section. The text names the first
+  differing member path, for example `parts.blocks[1].inputs[0].type`, and no value. Reinstall the plugin or update it.
+  A plugin whose declared text is built from its runtime environment can differ on some hosts, so it is refused at the
+  first use on those: the publisher builds declared texts from constants.
+- `type_not_found`, `assembly_not_loadable`, `factory_failed`, `preflight_host_type_missing`, `plugin_failed`,
+  `response_too_large`, `malformed_response`: the pool could not describe the assembly or the assembly does not
+  export the type. The text is the pool's and names a file, never a directory; for `preflight_host_type_missing` it
+  names the host types the plugin lacks and needs a release built for this host. Reinstall or update the plugin.
+- `pool_not_running`: the default pool was not up for the start or the verification. It is not a refusal of the
+  plugin: nothing is kept, the recovery retries the start, and a workflow block fails with `plugin-pool-lost` and goes
+  through its retry policy. See the row about plugins that read `Faulted` for a pool that does not come up.
+- `manifest_missing`: a `Reeve.Plugins.*.dll` has no `reeve-plugin.json` beside it and is not loaded; the log names the
+  file. Install the plugin from a repository, or pack it with `reeve-plugindev`, and remove the stray file.
+- `assembly_missing` and `entry_dll_missing`: the assembly the manifest names is not on this replica's disk. Reinstall
+  the plugin; a replica that boots with an empty plugin volume restores the files of an installed version itself.
+- `not_a_managed_assembly` and `signature_rejected`: the entry file is not a .NET assembly, or its signature does not
+  verify while `Plugins:RequireSignature` is on. Reinstall or update the plugin from a trusted repository.
+- `no_install_record` and `pinned_version_missing`: a plugin in a separate install root has no installation record,
+  so it is not loaded and its directories are removed, or the record pins a version the replica's volume does not
+  hold. Install the plugin again from its repository, or reinstall the pinned version.
+- `reserved_plugin_type_id`: the manifest's type id is one the platform reserves. The publisher renames the type.
 
 ### Plugin storage at boot
 

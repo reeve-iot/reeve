@@ -32,6 +32,13 @@ To check before starting, compare the running version (`/version`, or the Cluste
 - Back up retained workload volumes. Mark the claims worth keeping with the storage-retention annotation before the chart upgrade, or a pruning sync deletes them.
 - Pin the release with a chart version from the registry, which fixes the chart and its images together, or with an image tag. Do not use `latest`. On a mutable tag with `imagePullPolicy: Always`, a pod re-created during the upgrade pulls whatever the tag points to by then.
 - Check that no plugin update or install is running. While host builds are split, an install or update answers `409 host_builds_mixed`. One already running finishes or halts first ([a plugin update that halts](#a-plugin-update-that-halts)).
+- Update every native plugin to a release that carries a declaration (packed with Reeve.PluginDev 1.3.0 or later)
+  before you upgrade the platform. The backend reads a native plugin's code from the `declared` section of its
+  manifest, and an install or update answers 409 `host_builds_mixed` while host builds are split. A plugin that was
+  not updated stays installed with its grant, consent, files and workloads, but its type is refused with
+  `declaration_missing` at boot: every instance reads `Faulted` with the text that says to update the plugin, and an
+  auto-update offers no release that was synced before the upgrade and has no declaration. Update it after the upgrade
+  from a release that has one ([troubleshooting](troubleshooting.md#a-native-plugin-type-the-backend-refuses)).
 - Check that the fleet is healthy: every replica `active` on the Cluster tab and no `cluster.start_refused` alert.
 - Confirm someone holds `workloads.approve`, so a workload that asks for consent can be approved.
 - Read the changelog of every release in between, for a prerequisite or a behaviour that differs while the builds are mixed.
@@ -182,7 +189,13 @@ Once the last old replica has drained, a gate may have raised the floor above th
 
 ### Frozen names
 
-Change-log types, owned-unit kinds, placer capability names, Ask kinds, bus channels and SignalR hub methods must stay the same between an old and a new build for a roll to work. A release that renames or removes one keeps the old name through a contract step, adding the new name for a rename, or becomes a full-stop release by raising `ReeveRollFrom` to its own core. An owned-unit kind whose work no build needs any more is removed without a step: the placer places a kind only on replicas that register it, so replicas of the earlier release keep it among themselves until the roll ends, and its row in `reeve_cluster.owned` stays behind. The [host roll harness](../development/e2e-testing.md#host-roll-harness) rolls forwards and back between the release a build's `ReeveRollFrom` names and the candidate.
+Change-log types, owned-unit kinds, placer capability names, Ask kinds, bus channels and SignalR hub methods must stay
+the same between an old and a new build for a roll to work. A release that renames or removes one keeps the old name
+through a contract step, adding the new name for a rename, or becomes a full-stop release by raising `ReeveRollFrom` to
+its own core. An owned-unit kind whose work no build needs any more is removed without a step: the placer places a kind
+only on replicas that register it, so replicas of the earlier release keep it among themselves until the roll ends, and
+its row in `reeve_cluster.owned` stays behind. The [host roll harness](../development/e2e-testing.md#host-roll-harness)
+rolls forwards and back between the release a build's `ReeveRollFrom` names and the candidate.
 
 ## The full stop
 

@@ -281,10 +281,13 @@ HTTP client that performs the download.
 The validated manifest is persisted next to the artifact, and the loader resolves the entry assembly from its
 `dllAssetName`, never from a filename glob.
 
-After load, the discovered factory's plugin type id **must equal the manifest's** or the instance
-start is refused and `plugin.load.identity_mismatch` is audited. A hand-edited on-disk manifest is
-obeyed, which is inside the trust model; a swapped artifact is still caught by the assembly watcher's
-hash (within an hour when its length and timestamp are preserved); load-time verification stays the gate.
+The backend builds a native type from the manifest's `declared` section and loads no assembly to do so. Before the
+first use of the type on a pool process, the pool describes the assembly beside the manifest and the backend compares
+the answer with the section: an assembly that exports no plugin of the manifest's type id is refused `type_not_found`,
+one that differs anywhere is refused `declaration_mismatch` naming the member path, and either refusal is audited as
+`plugin.load.rejected`. A hand-edited on-disk manifest is obeyed as far as it matches its assembly, which is inside the
+trust model; a swapped artifact is still caught by the assembly watcher's hash (within an hour when its length and
+timestamp are preserved) and, on a pool process that has not described it, by that comparison.
 
 ### One artefact, several builds
 
@@ -339,9 +342,9 @@ signature over the bytes on disk, so a build replaced after install records `Ver
 The GitHub and GitLab channels download one assembly and cannot carry a list: a manifest from them that
 declares `builds` is skipped at sync and refused at install as `invalid_build`.
 
-Which build loads is decided at load time on every boot, registration, reload and start, not at install; see
-[which entry file loads](plugins.md#which-entry-file-loads). The declaration the install gate judges is the manifest's own,
-and the gate loads no assembly.
+Which build loads is decided at load time on every boot, registration, reload and start, not at install; see [which
+entry file loads](plugins.md#which-entry-file-loads). The declaration the install gate judges is the manifest's own, and
+the gate loads no assembly.
 
 `reeve-plugindev pack` writes the list layout, with tar entries sorted and fixed timestamps, and refuses
 a layer at or above the `MaxAssetSizeBytes` extraction cap that the install path extracts under.
@@ -365,13 +368,12 @@ A manifest states which hosts it runs on in three places, and the host checks al
   any reference is newer (`preflight_assembly_missing`: "The plugin references X 2.0.0.0; the host provides 1.0.0.0").
   A plugin built against a newer SDK package than the host therefore needs a host upgrade, even if it declares no
   `minBackendVersion`.
-- A plugin must not use a type of a shared SDK assembly that the host does not provide. Pre-flight reads every type
-  the plugin references in a shared assembly and refuses the plugin when one is missing
-  (`preflight_host_type_missing`: "The plugin uses X, which this host does not provide"). The backend runs it before a
-  reload, and the pool runs the same check when it describes an assembly that this host build has not described.
-  A release built against a contract a later host removed, `IMqttEgress` for example, needs a rebuild against the
-  current SDK. Publishers should set `minBackendVersion` to the host release that ships the SDK version they compiled
-  against.
+- A plugin must not use a type of a shared SDK assembly that the host does not provide. Pre-flight reads every type the
+  plugin references in a shared assembly and refuses the plugin when one is missing (`preflight_host_type_missing`: "The
+  plugin uses X, which this host does not provide"). The backend runs it before a reload, and the pool runs the same
+  check each time it describes an assembly, which is at the first use of a type on each pool process. A release built
+  against a contract a later host removed, `IMqttEgress` for example, needs a rebuild against the current SDK.
+  Publishers should set `minBackendVersion` to the host release that ships the SDK version they compiled against.
 
 `Repositories:CompatibilityEnforcement` selects `Enforce` (the default) or `Warn`. A plugin outside its range is not
 loaded in `Enforce` mode and the refusal is audited, naming the range. The check runs at install, at reload and at
@@ -560,7 +562,7 @@ The reason also sets the HTTP status of an install. `release_not_found` and `rep
 
 | Symptom | Cause | Do |
 |---|---|---|
-| A plugin installs and never starts | The loaded factory's type id differs from the manifest's, or the artifact is not a real managed assembly | Read the instance error and the identity-mismatch audit; the publisher fixes the manifest or the build |
+| A plugin installs and never starts | The assembly exports no plugin of the manifest's type id (`type_not_found`), does not match the manifest's `declared` section (`declaration_mismatch`), or is not a real managed assembly | Read the instance error and the `plugin.load.rejected` audit; the publisher fixes the manifest or the build |
 | A plugin disappears after a restart, or works on one replica only | Artifacts are per-replica storage, and reload and hot-registration are per-replica | Boot self-heal restores it from the cluster's stored copy or, failing that, from the source, reading the installation record rather than the grant, so it works with zero instances; roll the deployment to converge plugin code globally. See [three independent states](plugin-installs.md#three-independent-states) and [where an installed artifact lives](plugin-installs.md#where-an-installed-artifact-lives) |
 | A newly published plugin never appears | An index refresh returned "not modified", or one bad entry failed the whole materialization pass | Re-pointing an index URL keeps the old validator and can produce a false "unchanged" |
 | Every release of a repository reports verification failed | The wrong public key was pinned | Verify a real release offline against the **manifest's** hash before pinning |
