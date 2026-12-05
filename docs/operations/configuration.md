@@ -698,11 +698,14 @@ The pool process receives only these environment variables of the backend: `PATH
 whose name starts with `DOTNET_`. A setting supplied to the backend under a `DOTNET_`-prefixed name therefore reaches
 the pool process. A relative `HostPath` is resolved against the backend's working directory. The pool process shares the
 memory limit of the backend's container and cannot be bounded separately: every `DOTNET_GC*` setting reaches both
-processes, and a pooled plugin that leaks memory can end the container and with it the replica. Every native plugin type
-shares that one process, and the process is the unit of isolation: the backend
-authenticates the pool, not the instance or the scope, so one pooled plugin can reach another's tokens,
-configuration, egress grant and leases, and set its OAuth refresh context
+processes, and a pooled plugin that leaks memory can end the container and with it the replica
+([sizing](requirements.md#sizing)). Every native plugin type shares that one process, and the process is the unit of
+isolation: the backend authenticates the pool, not the instance or the scope, so one pooled plugin can reach
+another's tokens, configuration, egress grant and leases, and set its OAuth refresh context
 ([why](../architecture/plugins.md#the-pool-process-is-the-unit-of-isolation)).
+
+No health check reads the pool process: a replica whose pool does not start stays ready
+([what to alert on](observability.md#what-to-alert-on)).
 
 Each replica runs the egress proxy of the pool. It listens on `127.0.0.1` on a free port,
 and the pool process shares the backend's network namespace, so it reaches the proxy there. A failure to bind the
@@ -718,8 +721,7 @@ proxy fails the start of the host. See [egress of a pooled plugin](../architectu
 | `Plugins:Pools:Default:ShutdownTimeout` | `00:00:15` | At shutdown, both the deadline of the shutdown request and how long the backend then waits for the process to exit before it kills it. The pool ends its own work within 5 s of its session ending, and the session then drains for up to 5 s: a value of 10 s or less leaves no margin and can kill the pool in the middle of that teardown. 1 s to 60 s |
 | `Plugins:Pools:Default:HeartbeatSeconds` | `5` | The heartbeat interval of the session. The session ends after three silent intervals. 1 to 30 |
 
-**What a pooled plugin carries.** Every native plugin type runs in the pool; there is no list of pooled types, and a
-setting named `Plugins:Pools:Default:Types` is not read. A pooled plugin has the baseline host
+**What a pooled plugin carries.** Every native plugin type runs in the pool. A pooled plugin has the baseline host
 services and the gated facades its grant holds, including object storage, the device state feeds, `IHostTlsTrust`
 whatever the grant and, when the grant holds `http.outbound`, the vended HTTP client, whose requests go through the
 backend's proxy ([egress of a pooled plugin](../architecture/security/network-egress.md#egress-of-a-pooled-plugin)). It
