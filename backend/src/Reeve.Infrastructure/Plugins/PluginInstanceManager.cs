@@ -88,8 +88,6 @@ public sealed partial class PluginInstanceManager(
     private readonly ConcurrentDictionary<Guid, (string PluginTypeId, string ErrorMessage)> faultedPlugins = new();
     private readonly PluginAbandonedCalls abandonedCalls = new();
     private readonly SecretReferenceWaitTracker secretWaits = new();
-    private const string PoolLostRefusal = "pool_lost";
-
     private readonly PluginRecoveryBackoff recoveryBackoff = new();
 
     private readonly ConcurrentDictionary<Guid, (string PluginTypeId, string ErrorMessage)> faultsStandingDuringAttempt = new();
@@ -162,9 +160,11 @@ public sealed partial class PluginInstanceManager(
         {
             cancellationToken.ThrowIfCancellationRequested();
             var previousReason = faultedPlugins.TryGetValue(instanceId, out var fault) ? fault.ErrorMessage : null;
+            var noPoolReported = recoveryBackoff.IsNoPoolReported(instanceId);
             if (!TryRequestStart(instanceId, out var completion))
                 continue;
-            logger.LogWarning(
+            logger.Log(
+                noPoolReported ? LogLevel.Debug : LogLevel.Warning,
                 "Enabled plugin instance {InstanceId} is not running on this replica (reason: {Reason}); re-attempting start.",
                 instanceId, previousReason ?? "never registered");
             requested++;
@@ -203,7 +203,7 @@ public sealed partial class PluginInstanceManager(
 
     private void LogRecoveryFailedAgain(Guid instanceId, Exception? failure)
     {
-        if (failure is not null && Pools.Pooled.PooledCallFailures.IsPoolLost(failure))
+        if (failure is not null && Pools.Pooled.PooledCallFailures.MetNoPool(failure))
         {
             logger.LogDebug(failure, "Recovery start for plugin instance {InstanceId} met no pool; the next sweep retries it.", instanceId);
             return;
@@ -254,7 +254,7 @@ public sealed partial class PluginInstanceManager(
                 recoveryBackoff.Reset(instanceId);
             else if (exit.Result is CallResult.Failed)
             {
-                if (exit.Failure?.SourceException is not { } failure || !Pools.Pooled.PooledCallFailures.IsPoolLost(failure))
+                if (exit.Failure?.SourceException is not { } failure || !Pools.Pooled.PooledCallFailures.MetNoPool(failure))
                     recoveryBackoff.RecordFailure(instanceId, op.ReadRevision, pluginsOptions.Value.InstanceSweepInterval, systemClock.UtcNow);
             }
             return exit;
@@ -749,7 +749,7 @@ public sealed partial class PluginInstanceManager(
 
             var refusal = StartRefusalOf(ex, compatibilityWarning);
             var failure = refusal.Failure;
-            var startFailureLevel = Pools.Pooled.PooledCallFailures.IsPoolLost(ex) && !recoveryBackoff.IsNewRefusal(instanceId, PoolLostRefusal)
+            var startFailureLevel = Pools.Pooled.PooledCallFailures.MetNoPool(ex) && !recoveryBackoff.ReportNoPool(instanceId)
                 ? LogLevel.Debug
                 : LogLevel.Error;
             if (compatibilityWarning is null)

@@ -8,6 +8,7 @@ internal sealed class PluginRecoveryBackoff
 
     private readonly ConcurrentDictionary<Guid, FailedStart> failures = new();
     private readonly ConcurrentDictionary<Guid, string> reportedRefusals = new();
+    private readonly ConcurrentDictionary<Guid, bool> noPoolReported = new();
 
     private sealed record FailedStart(int Attempts, DateTimeOffset RetryAtUtc, long? BuiltOnRevision);
 
@@ -17,10 +18,13 @@ internal sealed class PluginRecoveryBackoff
         return TimeSpan.FromTicks((long)Math.Min(sweepInterval.Ticks * intervals, Cap.Ticks));
     }
 
-    public void RecordFailure(Guid instanceId, long? builtOnRevision, TimeSpan sweepInterval, DateTimeOffset now) =>
+    public void RecordFailure(Guid instanceId, long? builtOnRevision, TimeSpan sweepInterval, DateTimeOffset now)
+    {
+        noPoolReported.TryRemove(instanceId, out _);
         failures.AddOrUpdate(instanceId,
             _ => new FailedStart(1, now + DelayAfter(1, sweepInterval), builtOnRevision),
             (_, current) => new FailedStart(current.Attempts + 1, now + DelayAfter(current.Attempts + 1, sweepInterval), builtOnRevision));
+    }
 
     public bool IsRetryDue(Guid instanceId, DateTimeOffset now) =>
         !failures.TryGetValue(instanceId, out var failure) || failure.RetryAtUtc <= now;
@@ -35,9 +39,18 @@ internal sealed class PluginRecoveryBackoff
     {
         failures.TryRemove(instanceId, out _);
         reportedRefusals.TryRemove(instanceId, out _);
+        noPoolReported.TryRemove(instanceId, out _);
     }
 
-    public void ResetAll() => failures.Clear();
+    public void ResetAll()
+    {
+        failures.Clear();
+        noPoolReported.Clear();
+    }
+
+    public bool ReportNoPool(Guid instanceId) => noPoolReported.TryAdd(instanceId, true);
+
+    public bool IsNoPoolReported(Guid instanceId) => noPoolReported.ContainsKey(instanceId);
 
     public DateTimeOffset? RetryAt(Guid instanceId) =>
         failures.TryGetValue(instanceId, out var failure) ? failure.RetryAtUtc : null;

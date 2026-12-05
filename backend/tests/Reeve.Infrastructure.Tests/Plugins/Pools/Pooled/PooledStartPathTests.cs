@@ -3,6 +3,7 @@ using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using NSubstitute;
+using Reeve.Application.Versioning;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
@@ -103,22 +104,31 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         manager.SelectInstancesNeedingRecovery([(_instanceId, FixtureTypeId)]).Should().Equal(_instanceId);
     }
 
-    [Theory]
-    [InlineData(PoolCallCodes.SessionEnded)]
-    [InlineData(PluginCallCodes.PoolNotRunning)]
-    public async Task An_instance_that_met_no_pool_three_times_is_due_again_at_the_next_sweep(string code)
+    [Fact]
+    public async Task An_instance_that_met_no_pool_three_times_is_due_again_at_the_next_sweep()
+    {
+        manager = ManagerWithNoPool();
+
+        for (var attempt = 1; attempt <= 3; attempt++)
+        {
+            await StartMeetingNoPoolAsync(attempt);
+            manager.SelectInstancesNeedingRecovery([(_instanceId, FixtureTypeId)]).Should().Equal([_instanceId], $"attempt {attempt} met no pool");
+        }
+
+        manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().Contain(PluginCallCodes.PoolNotRunning);
+    }
+
+    [Fact]
+    public async Task A_start_that_was_running_when_its_pool_ended_still_backs_off()
     {
         InstallPoolFixture();
         SetConfig();
-        manager = NewManager(pooledTypes: TypesWhoseStartFails(new PooledPluginCallException(code, "the pool is away")));
+        manager = NewManager(pooledTypes: TypesWhoseStartFails(PooledCallFailures.PoolNotRunning()));
 
-        for (var attempt = 0; attempt < 3; attempt++)
-        {
-            await RecoverAsync();
-            manager.SelectInstancesNeedingRecovery([(_instanceId, FixtureTypeId)]).Should().Equal([_instanceId], $"attempt {attempt + 1} met no pool");
-        }
+        await RecoverAsync();
+        await RecoverAsync();
 
-        manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().Contain("the pool is away");
+        manager.SelectInstancesNeedingRecovery([(_instanceId, FixtureTypeId)]).Should().BeEmpty();
     }
 
     [Fact]
@@ -137,19 +147,112 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     [Fact]
     public async Task A_repeated_start_without_a_pool_is_logged_as_an_error_once()
     {
+        var logger = new RecordingLogger<PluginInstanceManager>();
+        manager = ManagerWithNoPool(logger);
+
+        for (var attempt = 1; attempt <= 3; attempt++)
+            await StartMeetingNoPoolAsync(attempt);
+
+        Count(logger, LogLevel.Error, "Failed to start plugin instance").Should().Be(1);
+        Count(logger, LogLevel.Debug, "Failed to start plugin instance").Should().Be(2);
+    }
+
+    [Fact]
+    public async Task The_sweep_reports_an_instance_that_meets_no_pool_at_the_warning_level_once_and_at_debug_while_it_repeats()
+    {
+        var logger = new RecordingLogger<PluginInstanceManager>();
+        manager = ManagerWithNoPool(logger);
+        _records.MarkBootFinished();
+
+        for (var sweep = 1; sweep <= 4; sweep++)
+            await SweepMeetingNoPoolAsync(sweep);
+
+        await Spin.UntilAsync(() => Count(logger, LogLevel.Debug, "met no pool") == 4, HangGuard);
+        Count(logger, LogLevel.Warning, "re-attempting start").Should().Be(1);
+        Count(logger, LogLevel.Debug, "re-attempting start").Should().Be(3);
+        Count(logger, LogLevel.Warning, "failed again").Should().Be(0);
+        Count(logger, LogLevel.Error, "Failed to start plugin instance").Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_failure_of_another_kind_ends_the_stretch_and_the_next_start_without_a_pool_is_reported_in_full_again()
+    {
+        var logger = new RecordingLogger<PluginInstanceManager>();
         InstallPoolFixture();
         SetConfig();
+        var noPool = PooledFactories.TypesOver(
+            new NeverPublishedReplicas(), new PoolCalls(() => new NeverPublishedReplicas()), rig.Bindings, rig.Time,
+            options: new PluginsOptions { PluginsDirectory = _root });
+        var types = new SwitchableTypes(noPool);
+        manager = NewManager(logger: logger, pooledTypes: types);
+        await StartMeetingNoPoolAsync(1);
+        await StartMeetingNoPoolAsync(2);
+        Count(logger, LogLevel.Error, "Failed to start plugin instance").Should().Be(1);
+
+        types.Current = TypesWhoseStartFails(new InvalidOperationException("the plugin refused"));
+        await RecoverAsync();
+        types.Current = noPool;
+        await StartMeetingNoPoolAsync(3);
+
+        Count(logger, LogLevel.Error, "Failed to start plugin instance").Should().Be(3);
+    }
+
+    [Fact]
+    public async Task An_instance_of_a_warned_type_that_meets_no_pool_writes_the_compatibility_warning_and_its_audit_row_once()
+    {
         var logger = new RecordingLogger<PluginInstanceManager>();
-        manager = NewManager(logger: logger, pooledTypes: TypesWhoseStartFails(PooledCallFailures.PoolNotRunning()));
+        _enforcer = new FixedEnforcer(CompatibilityDecision.Warned, "requires host >= 8.5.0; running host is 8.4.1.");
+        manager = ManagerWithNoPool(logger);
+        _records.MarkBootFinished();
 
-        await RecoverAsync();
-        await RecoverAsync();
-        await RecoverAsync();
+        for (var sweep = 1; sweep <= 3; sweep++)
+            await SweepMeetingNoPoolAsync(sweep);
 
-        logger.Entries.Count(entry => entry.Level == LogLevel.Error && entry.Message.Contains("Failed to start plugin instance", StringComparison.Ordinal))
-            .Should().Be(1);
-        logger.Entries.Count(entry => entry.Level == LogLevel.Debug && entry.Message.Contains("Failed to start plugin instance", StringComparison.Ordinal))
-            .Should().Be(2);
+        Count(logger, LogLevel.Warning, "compatibility:").Should().Be(1);
+        await _audit.Received(1).WriteAsync(
+            Arg.Is<Reeve.Application.Auditing.AuditEntry>(entry => entry.Action == "plugin.compatibility.warned"), Arg.Any<CancellationToken>());
+        Count(logger, LogLevel.Error, "Failed to start plugin instance").Should().Be(1);
+    }
+
+    private sealed class SwitchableTypes(IPooledPluginTypes current) : IPooledPluginTypes
+    {
+        public IPooledPluginTypes Current { get; set; } = current;
+
+        public PooledTypeSelection FactoryAt(string pluginTypeId, string assemblyPath) => Current.FactoryAt(pluginTypeId, assemblyPath);
+    }
+
+    private static int Count(RecordingLogger<PluginInstanceManager> logger, LogLevel level, string fragment) =>
+        logger.Entries.Count(entry => entry.Level == level && entry.Message.Contains(fragment, StringComparison.Ordinal));
+
+    private PluginInstanceManager ManagerWithNoPool(RecordingLogger<PluginInstanceManager>? logger = null)
+    {
+        InstallPoolFixture();
+        SetConfig();
+        return NewManager(
+            logger: logger,
+            pooledTypes: PooledFactories.TypesOver(
+                new NeverPublishedReplicas(), new PoolCalls(() => new NeverPublishedReplicas()), rig.Bindings, rig.Time,
+                options: new PluginsOptions { PluginsDirectory = _root }));
+    }
+
+    private async Task StartMeetingNoPoolAsync(int attempt)
+    {
+        manager!.TryRequestStart(_instanceId, out var completion).Should().BeTrue();
+        await FailWaitForPoolAsync(attempt);
+        await completion.WaitAsync(HangGuard);
+    }
+
+    private async Task SweepMeetingNoPoolAsync(int sweep)
+    {
+        (await manager!.RecoverEnabledInstancesAsync(CancellationToken.None).WaitAsync(HangGuard)).Should().Be(1, $"sweep {sweep} finds the instance due");
+        await FailWaitForPoolAsync(sweep);
+        await manager.SettledAsync(_instanceId).WaitAsync(HangGuard);
+    }
+
+    private async Task FailWaitForPoolAsync(int occurrence)
+    {
+        await rig.Time.WaitForTimerAsync(PooledPlugin.PoolComesUp, occurrence);
+        rig.Time.Advance(PooledPlugin.PoolComesUp);
     }
 
     private async Task RecoverAsync()

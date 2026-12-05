@@ -1674,12 +1674,18 @@ for a type with no factory at all answers with the problem text of the latest re
 "is not loaded" when it has none. Creating the pooled plugin starts the pool part: waiting for the local replica of the
 default pool is bounded by `PooledPlugin.PoolComesUp` (20 s, read through the factory's `TimeProvider`), and a pool that
 has not come up within it fails the start with the code `pool_not_running` (`PluginCallCodes.PoolNotRunning`). A start
-that fails because the pool was lost (`pool_not_running`, `session_ended`) records no failure in the recovery's backoff:
-the instance is due at every sweep while the pool is away, each sweep costs one start that waits up to `PoolComesUp`,
-and the instance starts at the first sweep after the pool is back. The instance stays faulted with the pool-not-running
-text meanwhile. The failure is logged at Error for the first of a stretch of lost-pool failures of an instance and at
-Debug while it repeats; a start that runs, a stop or an explicit start of the instance begins a new stretch. Every other
-failed start backs off as before. The rest of the start is the identity check, the
+that met no pool (`pool_not_running`, from the wait for the pool or from the type's verification) records no failure
+in the recovery's backoff: the instance is due at every sweep while the pool is away, each sweep costs one start that
+waits up to `PoolComesUp`, and the instance starts at the first sweep after the pool is back. The instance stays
+faulted with the pool-not-running text meanwhile. A start whose own `plugin.create` or `plugin.start` call was running
+when the pool ended (`session_ended`) counts against the instance like any other failure and backs off, so a plugin
+that ends the pool in its own start does not end it again at every sweep. `PooledCallFailures.MetNoPool` is the
+predicate; `IsPoolLost` covers both codes. The first failed start of a stretch of "met no pool" failures of an
+instance is logged at Error, and the sweep's "re-attempting start" line, the repeated failure and the sweep's outcome
+line are Debug while the stretch lasts. The stretch ends when a start of the instance succeeds or fails for another
+reason, or when the instance is stopped or started explicitly; the next "met no pool" is logged at Error again. The
+report has its own state in `PluginRecoveryBackoff` and does not disturb the one-time compatibility warning of the
+instance. The rest of the start is the identity check, the
 sensitive fields and configuration, the host services, and the lifecycle-bounded start, in which `plugin.create` and
 `plugin.start` run in the pool. The backend holds no load context for the instance.
 
