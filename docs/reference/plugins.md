@@ -420,7 +420,7 @@ and the version field in the frame, not the package version, is what a receiver 
 
 ## Multiple replicas
 
-Every in-process plugin loads on **every** replica.
+Every plugin loads on **every** replica. A native plugin's code runs in the pool process of each replica.
 
 ### Plugin instance health
 

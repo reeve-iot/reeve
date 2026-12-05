@@ -46,12 +46,10 @@ scans, so the inventory converges within one scan interval.
 
 ### A request for a just-installed plugin answers 503, or the plugin shows "restart required"
 
-Cause: an install made on one replica reaches the others by broadcast and by catch-up. A replica that has not loaded
-the type yet waits up to `Plugins:TypeCatchUpTimeout` (it may have to pull the artifact) and then answers 503. A
-native plugin's triggers load only at boot, so a version registered while the host runs needs a restart for
-them. Its alert subscribers need one only when one could not be built or
-activated (the badge's reason then ends with `alert subscribers after restart:` and why). Its workflow blocks need one only when a block changed shape or is no
-longer exported (the badge's reason then ends with `blocks after restart:` and why), or an instance reload or start
+Cause: an install made on one replica reaches the others by broadcast and by catch-up. A replica that has not loaded the
+type yet waits up to `Plugins:TypeCatchUpTimeout` (it may have to pull the artifact) and then answers 503. A native
+plugin's alert subscribers need a restart only when one could not be built or activated (the badge's reason then ends
+with `alert subscribers after restart:` and why). Its workflow blocks need one only when an instance reload or start
 failed (the badge names that call; only the replica's log says `blocks not swapped:` and why). A plugin that exports
 only blocks has no badge, so its outcome is only in each replica's log.
 

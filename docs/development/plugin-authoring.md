@@ -298,12 +298,12 @@ Implement start, stop, health and async disposal. **`StartAsync` must observe it
 
 ### Serializing your own types
 
-Every reflection-based `System.Text.Json` call on one of your types caches that type in the host process, outside your load context. That covers `JsonSerializer.Serialize(value)` and `Deserialize<T>`, the `System.Net.Http.Json` helpers (`GetFromJsonAsync`, `PostAsJsonAsync`, `ReadFromJsonAsync`), options you create yourself, and the host serializing an object of your type that you handed it as audit or issue metadata. A cached type keeps your load context, and every assembly in it, loaded. The host clears these caches when your instance stops and when a start fails, so a stop, a reload and an update unload your code ([the plugin host](../architecture/plugins.md#the-host-releases-the-json-serializers-type-caches-when-native-plugin-code-ends)). Two habits keep that working:
+Every reflection-based `System.Text.Json` call on one of your types caches that type in the pool process, outside your load context. That covers `JsonSerializer.Serialize(value)` and `Deserialize<T>`, the `System.Net.Http.Json` helpers (`GetFromJsonAsync`, `PostAsJsonAsync`, `ReadFromJsonAsync`), options you create yourself, and the host serializing an object of your type that you handed it as audit or issue metadata. A cached type keeps your load context, and every assembly in it, loaded. The pool clears these caches when it retires your load context, so a stop, a reload and an update can unload your code ([the plugin host](../architecture/plugins.md#the-host-releases-the-json-serializers-type-caches-when-native-plugin-code-ends)). Two habits keep that working:
 
 - **Prefer a source-generated `JsonSerializerContext` for your own types.** Generated metadata lives in your assembly and never enters the process caches, so there is nothing to release. Pass `MyJson.Default.MyRecord` to `JsonSerializer`, to the `System.Net.Http.Json` overloads that take a `JsonTypeInfo<T>`, and to the host seams that accept one ([JSON source generation](json-source-generation.md)).
-- **Serialize nothing after `DisposeAsync` returns.** A task that outlives the instance and serializes one of your types caches it again after the host's release. Your context then stays loaded until the host checks the unloaded context again, one minute, ten minutes and one hour after the stop.
+- **Serialize nothing after `DisposeAsync` returns.** A task that outlives the instance and serializes one of your types caches it again after the pool's release. Your context then stays loaded until the pool process ends.
 
-The host releases `System.Text.Json` only. A library that caches your types in static state outside your load context, in the framework or in an assembly the host shares with you, keeps your context loaded until the backend restarts. One hour after the stop the host logs a warning that names the plugin and counts the context in `reeve_plugin_alc_retained_total`. A library you ship in your own artifact loads into your context and unloads with it.
+The pool releases `System.Text.Json` only. A library that caches your types in static state outside your load context, in the framework or in an assembly the pool shares with you, keeps your context loaded until the pool process ends; the backend neither warns about it nor counts it in `reeve_plugin_alc_retained_total`. A library you ship in your own artifact loads into your context and unloads with it.
 
 ### HTTP endpoints
 
@@ -606,7 +606,7 @@ The blocks of a native plugin run in the pool, and the backend registers them fr
 `reeve-plugin.json`, so they differ from the same blocks in the backend in these ways.
 
 - The backend registers your blocks from the declaration packed with the release, so the blocks follow the installed
-  version and a changed shape takes effect at once, without the restart a plugin in the backend needs.
+  version and a changed shape takes effect at once, without a restart.
 - `context.Types` is empty, so return plain values of the port's CLR shape: a `string`, a `double`, a `long`, a `bool`,
   a `DateTimeOffset`, or a list or a dictionary of them.
 - A port of a host type, a device for example, arrives as its JSON form: a scalar, or a `JsonElement` for an object or

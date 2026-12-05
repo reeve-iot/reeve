@@ -536,32 +536,26 @@ them; roll the deployment to converge plugin code globally.
 
 The type catalog and the permissions panel use the serving request's pinned `plugin_type` state: an uninstalled type is hidden and its permissions GET and PUT answer not found. An installed type this replica has not loaded is hidden from the catalog; a new instance request for it follows the catch-up behavior above. Creating an instance of a type the pinned state records as uninstalled is refused with the same not-found answer (404), before any catch-up is tried. The native trigger types are built at boot, so an uninstall does not unload them on any replica; only a restart does. A WebAssembly trigger type is unregistered by its uninstall, and the trigger host stops every trigger of it that is still armed at its next sync, at most 30 seconds later. An uninstall drops the type's discovery matchers on each replica as it unregisters the type, and withdraws its alert subscribers: no new alert reaches them, and each replaced facade is disposed once the deliveries in progress end, waited for at most 30 seconds.
 
-A hot native install reads *Requires restart* when the installed version declares endpoints, workflow blocks,
-system-alert subscribers or triggers that the replica has not loaded at that version, or when
-parts loaded at another version are still loaded — an update that drops them included, since they stay until
-the next boot. The verdict is kept per kind: a kind loaded at the installed version drops out of it. Workflow blocks
-reach the installed version without a boot when the replica swaps them live: every block it has registered for the
-plugin is exported again with an equal shape, and every call of the activation answered at that version with no
-host failure. The replica then writes the new block set after those calls and records the blocks at the installed
-version; otherwise, for a changed or dropped block, the restart reason ends with ``(blocks after restart: block `x`
-changed shape)`` or ``block `x` is no longer exported``. A call that did not succeed or left an instance at another
-version fails the activation, so the instance's reason names that call, and the replica's log carries
-`blocks not swapped: <reason>`; it reaches a restart reason only on an instance whose own reload succeeded while
-another instance's call failed. A plugin without instances has no badge and its install response carries only
-`requiresRestart`, so its block outcome is only in each replica's log. Alert subscribers reach the installed
-version the same way, after the same calls: the alert bus swaps each of the plugin's slots in place, adds a slot for a
-new type and withdraws a dropped type's slot, and records the kind at the installed version; a subscriber that cannot
-be built or activated leaves every slot of the plugin until the next boot, and the restart reason ends with
-`(alert subscribers after restart: <reason>)`. The reason
-names the kinds the installed version declares that are still behind; when only kinds the installed version no
-longer declares are behind it names none, saying only that the parts loaded at boot stay. Reinstalling the version that booted
-them reads nothing, also when one of its parts threw while boot built it: boot counts every kind an artifact declares
-as loaded at the booted version before it builds any part, so after such a throw an update to a version without
-boot-only parts still reads *Requires restart*, the replica reports *loaded at V, needs a restart*, and the replaced
-factory's load context is logged as kept until restart, and a WASM start that fails in a host step reads *Requires restart* too. A native artifact
-some of whose types cannot be loaded — a missing dependency — registers the types that did load, logs one warning
-for that module in the process, and records a fault at its version at boot and on a hot install; a plugin roll
-halts on that fault at the target version. A WASM start that faults in the installed version's own code
+A hot native install reads *Requires restart* only when a part kind the replica holds stays at the version before: a
+block or alert subscriber swap that did not take place leaves its kind there, and a native type declares no kind as
+boot-only. The verdict is kept per kind: a kind loaded at the installed version drops out of it. Workflow blocks reach
+the installed version without a boot when the replica swaps them live: it builds them from the declaration of the
+installed manifest, and when every call of the activation answered at that version with no host failure it writes the
+new block set after those calls and records the blocks at the installed version. A changed or dropped block needs no
+restart. A call that did not succeed or left an instance at another version fails the activation, so the instance's
+reason names that call, and the replica's log carries `blocks not swapped: <reason>`; it reaches a restart reason only
+on an instance whose own reload succeeded while another instance's call failed. A plugin without instances has no badge
+and its install response carries only `requiresRestart`, so its block outcome is only in each replica's log. Alert
+subscribers reach the installed version the same way, after the same calls: the alert bus swaps each of the plugin's
+slots in place, adds a slot for a new type and withdraws a dropped type's slot, and records the kind at the installed
+version; a subscriber that cannot be built or activated leaves every slot of the plugin until the next boot, and the
+restart reason ends with `(alert subscribers after restart: <reason>)`. A restart reason that names no kind says only
+that the parts loaded at boot stay until the service restarts. A WASM start that fails in a host step reads *Requires
+restart* too. A native artifact whose assembly or a dependency of it the pool cannot load is registered from its
+manifest like any other. Its first use describes the assembly in the pool, which answers with a judging code such as
+`assembly_not_loadable`, and the type is refused with that code and text and recorded as the type's registration
+occurrence ([first-use
+verification](../architecture/plugins.md#the-pool-verifies-a-type-before-its-first-use)). A WASM start that faults in the installed version's own code
 — or that the saved configuration blocks, lacking a field that version requires and gives no default for
 — writes no install marker at all: the instance's health reads *Faulted* with that reason, and the
 replica's recovery sweep re-attempts the start every `Plugins:InstanceSweepInterval`. A peer applying an
@@ -570,8 +564,8 @@ activation that ran did not succeed; one that never ran only logs.
 
 A type with no installation record is refused and its files are removed. When `Plugins:CustomPluginsDirectory`
 separates the install root from the image's own directory, the boot scan loads nothing for a type that has directories
-in the install root and no installation record, native or WASM, and the native loader deletes those directories. The
-loader never falls back to the highest version on disk for such a type. This clears an uninstall that a replica
+in the install root and no installation record, native or WASM, and the native boot deletes those directories. The
+boot never falls back to the highest version on disk for such a type. This clears an uninstall that a replica
 missed, a crash between an install's files and its record, and a hand-copied development drop:
 install a development build through the repository path, or keep it in the image directory. Nothing else writes this
 replica's root while it boots, so the record read the boot already took decides, and the boot waits for no lock. Four things stop it:

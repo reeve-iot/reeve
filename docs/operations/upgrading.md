@@ -335,17 +335,15 @@ Removing a repository deletes the repository's cached release metadata and unins
 
 ### Hot installs and live swaps
 
-A hot native install reads `Requires restart` when the installed version's workflow blocks, triggers or alert subscribers have not been loaded at that version, or when the ones the booted version registered are still loaded.
+A hot native install reads `Requires restart` only when a part kind the replica holds stays at the version before: a block or alert subscriber swap that did not take place leaves its kind there.
 
-The blocks, triggers and alert subscribers of a plugin that runs in a pool are never among them: the backend registers
-them from the pool's description.
+The blocks, triggers and alert subscribers of a native plugin are never boot-only: the backend registers them from the plugin's declaration, so an install does not read `Requires restart` for them.
 
-**Workflow blocks.** Each replica swaps them live when every block it has registered for the plugin is exported again with an equal shape and the instance reload succeeded. A replica logs one of:
+**Workflow blocks.** Each replica swaps them live from the installed manifest's declaration when the instance reload succeeded, whatever changed in their shapes. A replica logs one of:
 - `blocks swapped live`
-- `blocks after restart: <reason>` (a changed or dropped block)
 - `blocks not swapped: <reason>` (a failed reload or start, which a retried turn can still swap)
 
-A plugin whose only boot-only parts are blocks then reads no `Requires restart`. The instance badge and a roll turn's reason show the first two. After a failed reload or start they name that call, and `blocks not swapped` is only in the replica's log, as is every outcome of a plugin without instances. A shape change or a dropped block still needs a restart of each replica.
+The instance badge and a roll turn's reason show the first. After a failed reload or start they name that call, and `blocks not swapped` is only in the replica's log, as is every outcome of a plugin without instances. A changed or dropped block needs no restart.
 
 **Alert subscribers.** Each replica swaps them in place after its instance reload succeeded. A replica logs `alert subscribers swapped live`, `alert subscribers after restart: <reason>` (a subscriber that could not be built or activated) or `alert subscribers not swapped: <reason>`. A plugin with blocks and an alert subscriber (Ntfy, Discord webhook) reads no `Requires restart` when both swap. An uninstall withdraws the plugin's subscribers on each replica without a restart.
 
@@ -399,7 +397,7 @@ The System status Alerts tab shows the `plugin.roll_incomplete` alert (Plugin up
 
 It answers 404 for an unknown update, or when the plugin type's roll belongs to another update.
 
-For a native plugin with workflow blocks, the `outcomeReason` of a turn whose activation succeeded ends with what that replica did with them: `; blocks swapped live`, or `; blocks after restart: <reason>` when a block changed shape or is no longer exported. A fallback alone does not fail the turn. An instance call that did not succeed, or that left an instance at another version, fails the turn, and its reason names that call. The replica's log then reads `blocks not swapped: <reason>`.
+For a native plugin with workflow blocks, the `outcomeReason` of a turn whose activation succeeded ends with what that replica did with them: `; blocks swapped live`. A fallback alone does not fail the turn. An instance call that did not succeed, or that left an instance at another version, fails the turn, and its reason names that call. The replica's log then reads `blocks not swapped: <reason>`.
 
 A pod stopped during its turn lets the turn finish for up to `TurnDrainSeconds` (10 s). A turn that releases in that time records its outcome, `interrupted` if the stop cut it short, and the walk carries on. A second interrupted turn in one update halts with `two turns ended with their replica stopping`, so two host rollouts inside one update's walk need one Retry.
 

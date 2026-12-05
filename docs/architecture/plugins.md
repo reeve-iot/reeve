@@ -362,19 +362,18 @@ is possible, because the artifact is the layer blob and cannot be rebuilt from i
 
 ### An install reports one blocked outcome, and *Requires restart* only when a restart could help
 
-An install that leaves the committed version inactive on the serving replica reports exactly one of:
-*Requires restart* when the version is not active there and a restart could change that, *Backend too old*
-when the version declares a host floor this backend is below, or *Rejected* when the replica refused the
-artifact's registration for a reason the next boot would repeat. One classifier reads the activation both
-lanes build, so a WASM start that fails in a host step and a native version whose boot-only parts load only at
-the next boot both read *Requires restart*. A pooled type has no boot-only workflow block or workflow trigger,
-because the pool describes them and the backend registers them from its declaration, so an install never reads
-*Requires restart* because of either. A WASM start that fails in the version's own code reads no
-outcome: it stays the instance's health, which the recovery sweep retries. A WASM call its caller cancels is a
-cancellation, decided from the call's token, because the runtime reports a cancel with the text its own
-timeout uses. The remedy is classified from the call results, not from the activation verdict: once the
-replica is stopping the verdict turns every non-ok result into an interruption, so a floor or a repeating
-refusal would read as a restart that could help.
+An install that leaves the committed version inactive on the serving replica reports exactly one of: *Requires restart*
+when the version is not active there and a restart could change that, *Backend too old* when the version declares a host
+floor this backend is below, or *Rejected* when the replica refused the artifact's registration for a reason the next
+boot would repeat. One classifier reads the activation both lanes build, so a WASM start that fails in a host step and a
+native version one of whose part swaps did not take place both read *Requires restart*. A native type has no boot-only
+workflow block, workflow trigger or alert subscriber, because the pool describes them and the backend registers them
+from its declaration, so an install reads *Requires restart* for none of them unless a swap that did not take place
+leaves a kind at the version before. A WASM start that fails in the version's own code reads no outcome: it stays the
+instance's health, which the recovery sweep retries. A WASM call its caller cancels is a cancellation, decided from the
+call's token, because the runtime reports a cancel with the text its own timeout uses. The remedy is classified from the
+call results, not from the activation verdict: once the replica is stopping the verdict turns every non-ok result into
+an interruption, so a floor or a repeating refusal would read as a restart that could help.
 
 At most one of `RequiresRestart`, `HostUpgradeReason` and `ArtifactRejectedReason` is set, on the install
 response and on the instance badge, so no surface reconciles a restart promise with a deterministic refusal.
@@ -385,33 +384,30 @@ and a peer's would flap. Rolling the deployment converges them.
 Discovery matchers are not boot-only: the write that registers a native factory also replaces its matchers in the
 index.
 
-Workflow blocks are swapped live on each replica when their shapes are unchanged. The hot registration keeps the block
-factories it reads, and the replica compares them with the blocks it has registered for the plugin: every registered id
-must be exported again with an equal shape, and new ids are allowed. When that holds, the activation's calls answered at
-the target and no host failure cut it short, one registry write after them replaces the plugin's block set, the ledger
-records the blocks at the new version, and *Requires restart* names only the kinds still behind, so a plugin whose only
-boot-only kind is blocks reads none. Otherwise the blocks stay until the next boot (``blocks after restart: block `x`
-changed shape``), or, when a call did not succeed or the host failed, until an activation of the version that succeeds
-or the next boot (`blocks not swapped: <reason>`). The restart reason on the instance badge names a changed or dropped
-block; a failed call or host failure fails the activation, so the badge names that failure and `blocks not swapped` is
-only in the replica's log. A swap that the registry refused some new ids for names them
-(`blocks swapped live, except …, which the block registry refused`), for an id another owner holds or a block that is
-not an action. A plugin that exports only blocks counts as registered at the new version once they are swapped, and a
-first install's blocks register at once, since nothing is registered to compare with. Each replica logs its own outcome
-and keeps the last one in its runtime records and in the state report it publishes, on every door, an uninstall clearing
-it. A type is reported while it has instances or a block outcome (the last update's or the uninstall's), and once more
-when its last outcome is cleared, so a plugin without instances is reported too; The plugin's admin page reads the
-serving replica's records and the peers' last reports for every counted member
-(`GET api/plugins/types/{id}/replica-outcomes`); a replica that does not serve the route answers `404`, and the page
-says the outcomes are not available there. The page reads them again every two seconds while a retirement waits for live
-runs, and for up to a minute from each new disagreement among the reporting replicas (one recorded the uninstall and
-another has not yet, or their last updates name different versions), since a peer's outcome arrives with its next
-report. A retirement outcome carries the block ids the replica retired, so the executions list's plugin filter finds the
-runs a peer's kept blocks serve after this replica removed or never loaded its own. A roll turn's reason carries the
-outcome only when the turn's activation succeeded. A plugin without instances has no badge.
+Workflow blocks are swapped live on each replica. The hot registration reads the blocks the new manifest declares and
+the pooled parts registrar builds a factory for each; the replica compares them with nothing it has registered, so a
+changed shape, a dropped block and a new id all take effect at once. When the activation's calls answered at the target
+and no host failure cut it short, one registry write after them replaces the plugin's block set and the ledger records
+the blocks at the new version, so the swap leaves no part kind behind. Otherwise the blocks stay until an activation of
+the version that succeeds or the next boot (`blocks not swapped: <reason>`). A failed call or host failure fails the
+activation, so the badge names that failure and `blocks not swapped` is only in the replica's log. A swap that the
+registry refused some ids for names them (`blocks swapped live, except …, which the block registry refused`), for an id
+another owner holds or a block that is not an action. A plugin that exports only blocks counts as registered at the new
+version once they are swapped, and a first install's blocks register at once. Each replica logs its own outcome and
+keeps the last one in its runtime records and in the state report it publishes, on every door, an uninstall clearing it.
+A type is reported while it has instances or a block outcome (the last update's or the uninstall's), and once more when
+its last outcome is cleared, so a plugin without instances is reported too; The plugin's admin page reads the serving
+replica's records and the peers' last reports for every counted member (`GET api/plugins/types/{id}/replica-outcomes`);
+a replica that does not serve the route answers `404`, and the page says the outcomes are not available there. The page
+reads them again every two seconds while a retirement waits for live runs, and for up to a minute from each new
+disagreement among the reporting replicas (one recorded the uninstall and another has not yet, or their last updates
+name different versions), since a peer's outcome arrives with its next report. A retirement outcome carries the block
+ids the replica retired, so the executions list's plugin filter finds the runs a peer's kept blocks serve after this
+replica removed or never loaded its own. A roll turn's reason carries the outcome only when the turn's activation
+succeeded. A plugin without instances has no badge.
 
-Alert subscribers are swapped in place after the same instance calls The hot registration keeps the subscriber types of
-the new version's context; when the calls answered at the target and no host failure cut the activation short, the alert
+Alert subscribers are swapped in place after the same instance calls. The hot registration reads the subscriber types
+the new manifest declares; when the calls answered at the target and no host failure cut the activation short, the alert
 bus builds a subscriber for each type on the plugin's current grant and, after the activation's registry commit, swaps
 each of the plugin's slots in place under its lock, adds a slot for a new type and withdraws the slot of a dropped one,
 so an alert reaches the old or the new subscriber and never neither. The ledger then records the kind at the new
@@ -420,9 +416,9 @@ activated leaves all the plugin's slots as they were (`alert subscribers after r
 host failure leaves them too (`alert subscribers not swapped: <reason>`), and the outcome is recorded and reported like
 the block outcome. A replaced or withdrawn subscriber's facade is disposed once the deliveries in progress on its slot
 end, waited for at most 30 seconds. An uninstall withdraws the plugin's slots on every replica that removes the type.
-The subscribers of a pooled type are the same slots, built from the manifest's declaration instead of from the context
-in the backend, and a retired slot's scope in the pool is closed before its facade is disposed ([the backend delivers an
-alert to a pooled subscriber through its slot](#the-backend-delivers-an-alert-to-a-pooled-subscriber-through-its-slot)).
+The subscribers of a native type are slots built from the manifest's declaration, and a retired slot's scope in the pool
+is closed before its facade is disposed ([the backend delivers an alert to a pooled subscriber through its
+slot](#the-backend-delivers-an-alert-to-a-pooled-subscriber-through-its-slot)).
 
 ### A changed artifact on disk is flagged, never reloaded by itself
 
@@ -509,10 +505,10 @@ the host serializes, and a plugin's own use of the shared singletons pins its co
 from a source-generated `JsonSerializerContext` lives in the plugin's assembly and enters neither cache
 ([JSON source generation](../development/json-source-generation.md)).
 
-Only `System.Text.Json` is released. A context that another process-wide cache holds stays loaded and counts
-towards `reeve_plugin_alc_retained_total` ([observability](../operations/observability.md)). On a runtime
-without the handler the host logs one warning, and plugin types stay cached until the framework prunes them
-([constraints](constraints.md#native-plugin-code-that-ended-is-followed-by-a-serializer-cache-release)).
+Only `System.Text.Json` is released. A context that another process-wide cache holds stays loaded until the pool process
+ends, and the backend's `reeve_plugin_alc_retained_total` ([observability](../operations/observability.md)) does not
+count it. On a runtime without the handler the host logs one warning, and plugin types stay cached until the framework
+prunes them ([constraints](constraints.md#native-plugin-code-that-ended-is-followed-by-a-serializer-cache-release)).
 
 ### Instance health is the fleet's verdict
 
@@ -1627,18 +1623,23 @@ The backend resolves the installed assembly from the manifest persisted beside i
 pins and, when several installations hold that version, from the installation directory the record names, and checks its
 compatibility as for any instance. It then asks for the type's factory at that path (`IPooledPluginTypes.FactoryAt`):
 the factory the registry holds when it is a `PooledPluginFactory` at that path, otherwise a factory made from the
-manifest of the version directory that holds the assembly (the nearest enclosing directory with a `reeve-plugin.json`,
-because a packed build sits under its framework directory), which is how an instance whose install record pins another
-version than the registered one starts. A refusal of the manifest (`declaration_missing`, `invalid_declaration`,
-`entry_dll_missing`, a refused framework, `no_factory_declared` for a manifest that declares parts only) fails the start
-with its problem text and records the occurrence; it is logged at Error when it is new and below Error when the recovery
-sweep repeats it. The backend never falls back to the registry's factory for an installed assembly. A start with no
-native path runs the registry's factory in place when it is not a `PooledPluginFactory` (a WASM type, or a factory a
-host registered itself), refuses a `PooledPluginFactory` whose assembly is gone with `assembly_missing`, and for a type
-with no factory at all answers with the problem text of the latest registration occurrence of the type, or "is not
-loaded" when it has none. Creating the pooled plugin starts the pool part: waiting for the local replica of the default
-pool is bounded by `PooledPlugin.PoolComesUp` (20 s, read through the factory's `TimeProvider`), and a pool that has not
-come up within it fails the start with the code `pool_not_running` (`PluginCallCodes.PoolNotRunning`), which the
+manifest that owns the assembly. The owner is the outermost directory with a `reeve-plugin.json`, searched from the
+configured plugin root that holds the assembly down to the assembly's directory and leaving staging out, as the boot
+scan finds it, because a packed build sits under its framework directory. That is how an instance whose install record
+pins another version than the registered one starts. The manifest passes the checks a hot registration makes before it
+builds the factory: the entry file is a managed assembly and, under `Plugins:RequireSignature`, its signature verifies.
+An assembly under no configured root has no owner and is refused with `manifest_missing` and the text "belongs to no
+installed plugin version", which tells the operator to reinstall the plugin. A refusal of the manifest
+(`declaration_missing`, `invalid_declaration`, `entry_dll_missing`, a refused framework, `no_factory_declared` for a
+manifest that declares parts only, `not_a_managed_assembly`, `signature_rejected`, `signing_info_unavailable`) fails the
+start with its problem text and records the occurrence; it is logged at Error when it is new and below Error when the
+recovery sweep repeats it. The backend never falls back to the registry's factory for an installed assembly. A start
+with no native path runs the registry's factory in place when it is not a `PooledPluginFactory` (a WASM type, or a
+factory a host registered itself), refuses a `PooledPluginFactory` whose assembly is gone with `assembly_missing`, and
+for a type with no factory at all answers with the problem text of the latest registration occurrence of the type, or
+"is not loaded" when it has none. Creating the pooled plugin starts the pool part: waiting for the local replica of the
+default pool is bounded by `PooledPlugin.PoolComesUp` (20 s, read through the factory's `TimeProvider`), and a pool that
+has not come up within it fails the start with the code `pool_not_running` (`PluginCallCodes.PoolNotRunning`), which the
 existing recovery retries. The rest of the start is the same as for a plugin in the backend: the identity check, the
 sensitive fields and configuration, the host services, and the lifecycle-bounded start, in which `plugin.create` and
 `plugin.start` run in the pool. The instance has no load context in the backend, so a reload allocates none and waits
@@ -1996,9 +1997,14 @@ because a native type's parts take effect without one.
    assembly the catalogue chose. `Refused`, `Missing` or another path refuses all parts of the owner, with an Error log
    that names the owner and the outcome: an open with another hash retires the type's current context in the pool, so
    two callers with two paths would retire each other's context at every call. Only an install root edited by hand, or
-   a catalogue and a resolver that disagree about the pinned version, reach this. The boot scan, the WASM boot
-   registration and the resolver choose among directories holding the pinned version by one rule: the directory of the
-   installation the install record names comes first.
+   an install record the resolver could not read at start, reaches this. The boot scan, the resolver, the WASM boot
+   registration and the workload manifest source choose among the directories of a type through one function,
+   `InstalledManifestSelection`, so they cannot disagree about the pinned version. With a pin, the directory named
+   for the pinned version wins, and among several the directory of the installation the install record names comes
+   first. With no pin, an install-root directory that has no install record is left out before the pick: boot
+   deletes it and the resolver leaves it on disk. A recorded installation whose entry file is missing or is not a
+   managed assembly is refused, and no other directory runs in its place. When the install record could not be read at
+   start, the resolver applies no unrecorded filter.
 2. It builds one block factory per declared block. The factory answers every member of `IWorkflowBlockFactory` from the
    declaration, a port type through the parser a declaration in process goes through; its `Source` is the declared
    one, else the owner id and the owner's version. The owner's version is the manifest's, so the ledger and the block
@@ -2011,9 +2017,9 @@ because a native type's parts take effect without one.
 4. It hands the factories to the block swap a native hot install uses. The block registry applies its own rules to each
    block (no control flow, no reserved script id, no shadowing of another owner's block) and refuses a block alone, so
    the commit, the activation shortfall, the ledger entry (`WorkflowBlocks` at the installed version) and the recorded
-   block outcome are the ones of a hot-installed native type. The swap skips the shape criterion that sends a changed
-   native shape to the next restart: no load context in the backend holds the old code, so a changed shape takes effect
-   at once. A pooled type that has no plugin factory answers `Ok` for its registration once its blocks are swapped.
+   block outcome are the ones of a hot-installed native type. The swap applies no shape criterion: no load context in
+   the backend holds the old code, so a changed shape takes effect at once. A native type that has no plugin factory
+   answers `Ok` for its registration once its blocks are swapped.
 
 `RegisterBootAsync` registers the owners of the boot catalogue in `Program`, right after the plugin registry is built
 and before any hosted service starts, and the compilation sweep command does the same before it compiles, so the sweep
