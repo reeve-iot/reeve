@@ -37,7 +37,7 @@ public sealed class PluginManagementServiceReloadNotRunningTests : IDisposable
     {
         var message = await RefusalOfAsync(isEnabled: true);
 
-        message.Should().Contain($"'{_instanceId}' is not running");
+        message.Should().Contain($"'{_instanceId}' is not running on this replica");
         message.Should().NotContainEquivalentOf("enable it");
         message.Should().Contain("health");
     }

@@ -1418,7 +1418,7 @@ public sealed class PluginManagementService(
 
             throw new InvalidOperationException(
                 instance.IsEnabled
-                    ? $"Plugin instance '{instanceId}' is not running. Its health says why."
+                    ? $"Plugin instance '{instanceId}' is not running on this replica. Check its health for the reason."
                     : $"Plugin instance '{instanceId}' is not running. Enable it before attempting reload.");
         }
         catch (Exception ex)

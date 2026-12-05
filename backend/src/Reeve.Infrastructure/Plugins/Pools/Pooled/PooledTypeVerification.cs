@@ -48,9 +48,9 @@ internal sealed class PooledTypeVerification(
     private readonly Lock sync = new();
     [SingleNodeState("The verification verdicts this process holds for the types of its own pool replicas, keyed by replica and declaration. A peer replica verifies against its own pools, and a restarted process starts with none and verifies each type again when it next uses it.")]
     private readonly Dictionary<PoolReplicaId, Dictionary<string, Task>> verdicts = [];
-    [SingleNodeState("The refusals this process raised for the declarations it verified. A refusal is kept on this replica only: a peer replica refuses from its own verification, and the refusal ends when the type is registered again or the process restarts.")]
+    [SingleNodeState("The refusals this process raised for the declarations it verified. A refusal is kept on this replica only: a peer replica refuses from its own verification, and the refusal ends when the type is registered again, released or matched by the same key later, or when the process restarts.")]
     private readonly Dictionary<string, PooledTypeRefusal> refusals = new(StringComparer.Ordinal);
-    [SingleNodeState("The last refusal this process kept for each type, shown while the type is refused. It is kept on this replica only, until the type is registered again or the process restarts, and a peer replica shows its own.")]
+    [SingleNodeState("The last refusal this process kept for each type, shown while the type is refused. It is kept on this replica only, until the type is registered again, released or matched by the same key later, or the process restarts, and a peer replica shows its own.")]
     private readonly Dictionary<string, KeptRefusal> lastRefusals = new(StringComparer.OrdinalIgnoreCase);
 
     public event Action<PooledTypeRefusal>? Refused;

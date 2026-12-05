@@ -12,9 +12,9 @@ internal sealed class MirroredMeters : IDisposable
     private const double MaxExactInteger = MetricsWireLimits.MaxExactInteger;
 
     private readonly Lock gate = new();
-    [SingleNodeState("The meters this process mirrors for its own pool replica, keyed by the pool's id. A peer replica mirrors the meters of its own pool, and a restarted process starts with none and receives its pool's declarations again.")]
+    [SingleNodeState("The meters this process mirrors for its own pool replica, keyed by the id the pool gave each meter. A peer replica mirrors the meters of its own pool, and a new pool session or a restarted process starts with none and receives its pool's declarations again.")]
     private readonly Dictionary<int, MirroredMeter> meters = [];
-    [SingleNodeState("The instruments of the mirrored meters of this process, keyed by the pool's id. A peer replica mirrors the instruments of its own pool, and a restarted process starts with none and receives its pool's declarations again.")]
+    [SingleNodeState("The instruments of the mirrored meters of this process, keyed by the id the pool gave each instrument. A peer replica mirrors the instruments of its own pool, and a new pool session or a restarted process starts with none and receives its pool's declarations again.")]
     private readonly Dictionary<int, MirroredInstrument> instruments = [];
     private bool disposed;
 
